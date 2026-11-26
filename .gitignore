@@ -172,3 +172,19 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# hearth: Juniper's data folder (memories, diary, letters); never commit
+data/
+
+# Databases and logs, wherever they end up
+*.sqlite3
+*.sqlite3-*
+*.db
+*.log
+
+# Front door secrets (commit config.example.php instead)
+frontdoor/config.php
+
+# Windows clutter
+Thumbs.db
+desktop.ini
