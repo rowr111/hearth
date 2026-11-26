@@ -1,0 +1,136 @@
+"""Needs and mood, worked out by plain code with no model call.
+
+Each need is a level from 0 (satisfied) to 1 (desperate). Needs rise steadily with
+time; an activity eases the needs it satisfies, gradually over its length, and a need
+that is being eased does not rise meanwhile. Repetition raises the novelty need, and
+doing something new eases it: Juniper fears boredom.
+
+The mind never sees the numbers, only plain feelings ("quite curious, a little tired").
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Self
+
+from hearth.moves import NEEDS, Activity
+
+# How much each need rises per hour of world time.
+# Company holds steady while nothing in the world can ease it, so Juniper is not left
+# lonely with no way out. Give it a rate (around 0.02) once something can, such as
+# notes from the owner.
+RISE_PER_HOUR: Mapping[str, float] = {
+    "rest": 0.06,
+    "curiosity": 0.05,
+    "company": 0.0,
+    "expression": 0.04,
+    "quiet": 0.03,
+    "novelty": 0.02,
+}
+
+STARTING_LEVELS: Mapping[str, float] = {
+    "rest": 0.3,
+    "curiosity": 0.5,
+    "company": 0.2,
+    "expression": 0.4,
+    "quiet": 0.2,
+    "novelty": 0.3,
+}
+
+# Boredom: how many recent activities count, how much a repeat adds to the novelty
+# need for each time it was already done recently, and how much something new eases it.
+REPEAT_WINDOW = 6
+REPEAT_RISE = 0.08
+NEW_RELIEF = 0.1
+
+# How each need feels when it is strong, and the words for how strong, strongest first.
+FEELINGS: Mapping[str, str] = {
+    "rest": "tired",
+    "curiosity": "curious",
+    "company": "lonely",
+    "expression": "eager to make something",
+    "quiet": "frazzled",
+    "novelty": "bored",
+}
+STRENGTHS = ((0.8, "very"), (0.6, "quite"), (0.4, "a little"))
+MOODS = ((0.7, "cheerful"), (0.5, "content"), (0.3, "a bit low"))
+LOWEST_MOOD = "grumpy"
+
+
+@dataclass(slots=True)
+class Needs:
+    levels: dict[str, float]
+    updated_at: datetime
+    recent: list[str] = field(default_factory=list)
+
+    @classmethod
+    def start(cls, at: datetime) -> Self:
+        return cls(levels=dict(STARTING_LEVELS), updated_at=at)
+
+    def advance(
+        self, until: datetime, activity: Activity | None, speed: float = 1.0
+    ) -> None:
+        """Move the needs along to `until`, with `activity` under way the whole time.
+
+        The caller splits time at each start and finish, so one call never spans a
+        change of activity. Time never runs backwards: an earlier `until` does nothing.
+        """
+        if until <= self.updated_at:
+            return
+        hours = (until - self.updated_at).total_seconds() / 3600 * speed
+        eases = activity.satisfies if activity is not None else {}
+        for need in NEEDS:
+            if need in eases:
+                change = -eases[need] * (hours * 60 / activity.minutes)
+            else:
+                change = RISE_PER_HOUR[need] * hours
+            self.levels[need] = _clamp(self.levels[need] + change)
+        self.updated_at = until
+
+    def finished(self, activity: Activity) -> None:
+        """Note that an activity was finished, for boredom."""
+        repeats = self.recent.count(activity.label)
+        if repeats:
+            change = REPEAT_RISE * repeats
+        else:
+            change = -NEW_RELIEF
+        self.levels["novelty"] = _clamp(self.levels["novelty"] + change)
+        self.recent = [*self.recent, activity.label][-REPEAT_WINDOW:]
+
+    @property
+    def mood(self) -> float:
+        """From 0 (grumpy) to 1 (cheerful): lower when needs are strong, overall and
+        especially the strongest one."""
+        values = [self.levels[need] for need in NEEDS]
+        return _clamp(1 - (0.5 * sum(values) / len(values) + 0.5 * max(values)))
+
+    def strongest(self) -> list[str]:
+        """Need names from strongest to weakest."""
+        return sorted(NEEDS, key=lambda need: self.levels[need], reverse=True)
+
+    def describe(self) -> str:
+        """How Juniper feels, in plain words, for the observation."""
+        felt = []
+        for need in self.strongest():
+            strength = _first_at_or_above(self.levels[need], STRENGTHS)
+            if strength is not None:
+                felt.append(f"{strength} {FEELINGS[need]}")
+        mood = _first_at_or_above(self.mood, MOODS) or LOWEST_MOOD
+        feelings = f"You feel {_join(felt)}." if felt else "You feel at ease."
+        return f"{feelings} On the whole you are {mood}."
+
+
+def _first_at_or_above(
+    value: float, scale: tuple[tuple[float, str], ...]
+) -> str | None:
+    return next((word for threshold, word in scale if value >= threshold), None)
+
+
+def _clamp(value: float) -> float:
+    return min(1.0, max(0.0, value))
+
+
+def _join(items: list[str]) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]

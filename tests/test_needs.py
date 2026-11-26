@@ -1,0 +1,151 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from hearth.config import PROJECT_ROOT
+from hearth.moves import NEEDS, Activity
+from hearth.needs import NEW_RELIEF, REPEAT_RISE, RISE_PER_HOUR, Needs
+from hearth.world import load_town
+
+START = datetime(2026, 11, 27, 14, tzinfo=UTC)
+
+TINKER = Activity(
+    label="tinker at the workbench",
+    doing="tinkering at the workbench",
+    minutes=45,
+    when=frozenset(),
+    satisfies={"expression": 0.4, "curiosity": 0.2},
+)
+
+
+def needs_at(base=0.5, **levels):
+    """Needs with every level at `base` unless given."""
+    return Needs(
+        levels={need: levels.get(need, base) for need in NEEDS}, updated_at=START
+    )
+
+
+def later(**kwargs):
+    return START + timedelta(**kwargs)
+
+
+def test_starting_needs_are_all_in_range():
+    needs = Needs.start(START)
+    assert set(needs.levels) == set(NEEDS)
+    assert all(0 <= level <= 1 for level in needs.levels.values())
+
+
+def test_needs_rise_with_time():
+    needs = needs_at(rest=0.2)
+    needs.advance(later(hours=5), activity=None)
+    assert needs.levels["rest"] == pytest.approx(0.2 + 5 * RISE_PER_HOUR["rest"])
+    assert needs.updated_at == later(hours=5)
+
+
+def test_needs_never_go_above_one_or_below_zero():
+    needs = needs_at(rest=0.95, expression=0.1)
+    needs.advance(later(hours=10), activity=None)
+    assert needs.levels["rest"] == 1.0
+    needs.advance(later(hours=11), activity=TINKER)
+    assert needs.levels["expression"] == 0.0
+
+
+def test_an_activity_eases_its_needs_and_pauses_their_rise():
+    needs = needs_at()
+    needs.advance(later(minutes=45), activity=TINKER)
+    assert needs.levels["expression"] == pytest.approx(0.5 - 0.4)
+    assert needs.levels["curiosity"] == pytest.approx(0.5 - 0.2)
+    assert needs.levels["rest"] == pytest.approx(0.5 + 0.75 * RISE_PER_HOUR["rest"])
+
+
+def test_part_of_an_activity_eases_part_of_the_need():
+    needs = needs_at()
+    needs.advance(later(minutes=15), activity=TINKER)
+    assert needs.levels["expression"] == pytest.approx(0.5 - 0.4 / 3)
+
+
+def test_speed_makes_needs_change_faster():
+    needs = needs_at(rest=0.2)
+    needs.advance(later(minutes=1), activity=None, speed=60)
+    assert needs.levels["rest"] == pytest.approx(0.2 + RISE_PER_HOUR["rest"])
+
+
+def test_time_never_runs_backwards():
+    needs = needs_at()
+    needs.advance(later(hours=1), activity=None)
+    before = dict(needs.levels)
+    needs.advance(later(minutes=30), activity=None)
+    assert needs.levels == before
+    assert needs.updated_at == later(hours=1)
+
+
+def test_a_full_night_of_sleep_restores_rest():
+    sleep = next(
+        activity
+        for activity in load_town(PROJECT_ROOT / "content" / "places.toml")
+        .places["home"]
+        .activities
+        if activity.label == "sleep"
+    )
+    needs = needs_at(rest=0.9)
+    needs.advance(later(minutes=sleep.minutes), activity=sleep)
+    assert needs.levels["rest"] == 0.0
+
+
+def test_doing_something_new_eases_boredom():
+    needs = needs_at(novelty=0.5)
+    needs.finished(TINKER)
+    assert needs.levels["novelty"] == pytest.approx(0.5 - NEW_RELIEF)
+
+
+def test_repetition_makes_boredom_grow_faster_each_time():
+    needs = needs_at(novelty=0.2)
+    needs.finished(TINKER)  # new: eases it
+    needs.finished(TINKER)  # done once recently
+    needs.finished(TINKER)  # done twice recently
+    expected = 0.2 - NEW_RELIEF + REPEAT_RISE * 1 + REPEAT_RISE * 2
+    assert needs.levels["novelty"] == pytest.approx(expected)
+
+
+def test_only_recent_activities_count_as_repeats():
+    needs = needs_at(novelty=0.5)
+    needs.finished(TINKER)
+    for number in range(6):
+        needs.finished(
+            Activity(f"thing {number}", "doing a thing", 10, frozenset(), {})
+        )
+    needs.levels["novelty"] = 0.5
+    needs.finished(TINKER)  # long enough ago to feel new again
+    assert needs.levels["novelty"] == pytest.approx(0.5 - NEW_RELIEF)
+
+
+def test_mood_follows_the_needs():
+    assert needs_at(base=0.0).mood == 1.0
+    assert needs_at(base=1.0).mood == 0.0
+    calm = needs_at(base=0.2)
+    one_strong = needs_at(base=0.2, novelty=0.9)
+    assert one_strong.mood < calm.mood
+
+
+def test_feelings_are_described_strongest_first():
+    needs = needs_at(base=0.1, novelty=0.85, rest=0.45, curiosity=0.65)
+    assert needs.describe() == (
+        "You feel very bored, quite curious and a little tired. "
+        "On the whole you are a bit low."
+    )
+
+
+def test_feeling_at_ease_when_no_need_is_strong():
+    needs = needs_at(base=0.1)
+    assert needs.describe() == "You feel at ease. On the whole you are cheerful."
+
+
+def test_the_strongest_need_comes_first():
+    needs = needs_at(base=0.1, company=0.7)
+    assert needs.strongest()[0] == "company"
+
+
+def test_company_holds_steady_while_nothing_can_ease_it():
+    needs = needs_at(company=0.2)
+    needs.advance(later(hours=48), activity=None)
+    assert needs.levels["company"] == 0.2
