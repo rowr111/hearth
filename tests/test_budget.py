@@ -7,6 +7,7 @@ from hearth.budget import Budget, Usage, cost
 from hearth.clock import ManualClock
 
 HAIKU = "claude-haiku-5-5"
+OPUS = "claude-opus-5-5"
 MORNING = datetime(2026, 11, 27, 9).astimezone()
 
 
@@ -73,3 +74,38 @@ def test_the_allowance_runs_out(conn):
 
 def test_a_zero_allowance_is_spent_from_the_start(conn):
     assert Budget(conn, ManualClock(MORNING), allowance_usd=0).exhausted()
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        (Usage(input_tokens=1_000_000, output_tokens=0), 4.00),
+        (Usage(input_tokens=0, output_tokens=1_000_000), 20.00),
+        (Usage(input_tokens=0, output_tokens=0, cache_read_tokens=1_000_000), 0.20),
+        (Usage(input_tokens=0, output_tokens=0, cache_write_tokens=1_000_000), 8.00),
+    ],
+)
+def test_the_cost_of_an_opus_call(usage, expected):
+    assert cost(OPUS, usage) == pytest.approx(expected)
+
+
+def test_opus_may_only_use_the_first_three_quarters_of_the_allowance(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=1.0)
+    assert budget.allows(OPUS)
+    assert budget.allows(HAIKU)
+
+    budget.record(HAIKU, Usage(input_tokens=7_000_000, output_tokens=0))  # $0.70
+    assert budget.allows(OPUS)
+    budget.record(HAIKU, Usage(input_tokens=1_000_000, output_tokens=0))  # $0.80
+    assert not budget.allows(OPUS)
+    assert budget.allows(HAIKU)
+
+    budget.record(HAIKU, Usage(input_tokens=2_000_000, output_tokens=0))  # $1.00
+    assert not budget.allows(HAIKU)
+    assert budget.exhausted()
+
+
+def test_nothing_is_allowed_on_a_zero_allowance(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=0)
+    assert not budget.allows(OPUS)
+    assert not budget.allows(HAIKU)

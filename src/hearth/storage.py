@@ -6,9 +6,11 @@ the database as it was. Migrations are only ever added, never edited once real d
 depends on them.
 """
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 MIGRATIONS: tuple[str, ...] = (
     # Version 1: a small key/value table for facts about the database itself,
@@ -99,6 +101,27 @@ def db_time(moment: datetime) -> str:
 
 def parse_db_time(text: str) -> datetime:
     return datetime.fromisoformat(text)
+
+
+def save_state(conn: sqlite3.Connection, name: str, value: Any, at: datetime) -> None:
+    """Save one named piece of the resident's state as JSON, replacing what was there.
+
+    It does not commit: wrap calls in `with conn:` so related pieces save together.
+    """
+    conn.execute(
+        """
+        INSERT INTO state (name, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT (name) DO UPDATE
+        SET value = excluded.value, updated_at = excluded.updated_at
+        """,
+        (name, json.dumps(value), db_time(at)),
+    )
+
+
+def load_state_value(conn: sqlite3.Connection, name: str) -> Any | None:
+    """One named piece of the resident's state, or None if it was never saved."""
+    row = conn.execute("SELECT value FROM state WHERE name = ?", (name,)).fetchone()
+    return json.loads(row[0]) if row is not None else None
 
 
 def _migrate(conn: sqlite3.Connection) -> None:

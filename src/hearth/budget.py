@@ -3,17 +3,17 @@
 Each call's cost is worked out from the tokens it used, at the model's published rates,
 and added to today's total (by local date). The total is saved with the resident's
 state, so it survives a restart. Once it reaches the allowance, the mind stops calling
-the API until the next day.
+the API until the next day. The big model may only use the first part of the day's
+allowance, so the rest is always there for routine moves.
 """
 
-import json
 import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
 from hearth.clock import Clock, to_local
-from hearth.storage import db_time
+from hearth.storage import load_state_value, save_state
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,15 @@ RATES: dict[str, Rates] = {
     "claude-haiku-5-5": Rates(
         input=0.10, output=0.50, cache_read=0.01, cache_write=0.20
     ),
+    "claude-opus-5-5": Rates(
+        input=4.00, output=20.00, cache_read=0.20, cache_write=8.00
+    ),
+}
+
+# How much of the day's allowance each model may use before it is no longer allowed.
+# A model not listed may use all of it.
+SHARE_OF_ALLOWANCE: dict[str, float] = {
+    "claude-opus-5-5": 0.75,
 }
 
 
@@ -66,8 +75,7 @@ class Budget:
         self.conn = conn
         self.clock = clock
         self.allowance_usd = allowance_usd
-        row = conn.execute("SELECT value FROM state WHERE name = 'budget'").fetchone()
-        saved = json.loads(row["value"]) if row is not None else {}
+        saved = load_state_value(conn, "budget") or {}
         day = saved.get("day")
         self._day = date.fromisoformat(day) if day else None
         self._spent = float(saved.get("spent_usd", 0.0))
@@ -84,6 +92,11 @@ class Budget:
 
     def exhausted(self) -> bool:
         return self.spent_today() >= self.allowance_usd
+
+    def allows(self, model: str) -> bool:
+        """Whether a call to this model is still within today's allowance."""
+        share = SHARE_OF_ALLOWANCE.get(model, 1.0)
+        return self.spent_today() < self.allowance_usd * share
 
     def record(self, model: str, usage: Usage) -> float:
         """Add one call's cost to today's total, save it, and return the cost."""
@@ -119,11 +132,4 @@ class Budget:
             "calls": self._calls,
         }
         with self.conn:
-            self.conn.execute(
-                """
-                INSERT INTO state (name, value, updated_at) VALUES ('budget', ?, ?)
-                ON CONFLICT (name) DO UPDATE
-                SET value = excluded.value, updated_at = excluded.updated_at
-                """,
-                (json.dumps(value), db_time(self.clock.now())),
-            )
+            save_state(self.conn, "budget", value, self.clock.now())

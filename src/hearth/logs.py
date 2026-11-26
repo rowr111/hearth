@@ -63,3 +63,6 @@ def setup_logging(logs_dir: Path, level: int = logging.INFO) -> None:
     terminal = logging.StreamHandler(sys.stderr)
     terminal.setFormatter(formatter)
     logging.basicConfig(level=level, handlers=[file_handler, terminal], force=True)
+    # The SDK's HTTP library logs every request; the budget's own line for each API
+    # call already says what happened, so only its warnings are kept.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

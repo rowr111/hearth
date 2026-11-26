@@ -19,7 +19,7 @@ from hearth.memory import Memory
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, save_state
 from hearth.world import Event, Outcome, Town, Underway, World, WorldState
 
 TICK_SECONDS = 1.0
@@ -83,14 +83,7 @@ class Loop:
             )
         with self.conn:
             for name, value in saved:
-                self.conn.execute(
-                    """
-                    INSERT INTO state (name, value, updated_at) VALUES (?, ?, ?)
-                    ON CONFLICT (name) DO UPDATE
-                    SET value = excluded.value, updated_at = excluded.updated_at
-                    """,
-                    (name, json.dumps(value), db_time(now)),
-                )
+                save_state(self.conn, name, value, now)
         self._saved_at = now
 
     def _catch_up(self) -> bool:

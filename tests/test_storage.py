@@ -103,3 +103,31 @@ def test_times_are_stored_in_one_sortable_format():
     assert storage.parse_db_time(text) == moment.replace(microsecond=0).astimezone(UTC)
     with pytest.raises(ValueError):
         storage.db_time(datetime(2026, 11, 27, 9))
+
+
+def test_state_values_are_saved_and_replaced(tmp_path):
+    conn = storage.connect(tmp_path / "hearth.sqlite3")
+    moment = datetime(2026, 11, 27, 9, tzinfo=UTC)
+    try:
+        assert storage.load_state_value(conn, "thing") is None
+        with conn:
+            storage.save_state(conn, "thing", {"a": 1}, moment)
+        assert storage.load_state_value(conn, "thing") == {"a": 1}
+        with conn:
+            storage.save_state(conn, "thing", [2, 3], moment)
+        assert storage.load_state_value(conn, "thing") == [2, 3]
+        assert conn.execute("SELECT count(*) FROM state").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_state_saved_inside_a_failed_transaction_is_not_kept(tmp_path):
+    conn = storage.connect(tmp_path / "hearth.sqlite3")
+    moment = datetime(2026, 11, 27, 9, tzinfo=UTC)
+    try:
+        with pytest.raises(RuntimeError), conn:
+            storage.save_state(conn, "thing", "half saved", moment)
+            raise RuntimeError("something went wrong")
+        assert storage.load_state_value(conn, "thing") is None
+    finally:
+        conn.close()
