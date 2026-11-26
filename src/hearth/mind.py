@@ -2,18 +2,28 @@
 
 Every mind returns the same kind of decision, so the loop treats them all alike. The
 scripted mind follows simple rules and costs nothing, which makes it useful for
-watching and testing the world.
+watching and testing the world. The Claude mind asks Claude to choose, within the
+daily allowance, and goes on autopilot when it cannot.
 """
 
+import logging
 import random
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
+import anthropic
+
+from hearth import prompts
+from hearth.budget import Budget, Usage
 from hearth.clock import part_of_day, to_local
+from hearth.identity import Identity
+from hearth.memory import Memory
 from hearth.moves import Activity, Go, Move
 from hearth.needs import FEELINGS, STRENGTHS, Needs
 from hearth.world import MAX_MOVES_PER_CHOICE, World
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,3 +126,123 @@ def _join_or(items: list[str]) -> str:
     if len(items) <= 1:
         return "".join(items)
     return ", ".join(items[:-1]) + " or " + items[-1]
+
+
+# Claude mind: routine moves use the small model, at low effort to keep its thinking
+# short. The answer is a few dozen words, so MAX_TOKENS mostly leaves room to think.
+ROUTINE_MODEL = "claude-haiku-5-5"
+EFFORT = "low"
+MAX_TOKENS = 2048
+RECENT_FEED = 8
+
+TIRED = "I'm too tired to think much"
+FOGGY = "My thoughts are foggy just now"
+
+
+class ClaudeMind:
+    """Asks Claude to choose from what is on offer, and goes on autopilot when it
+    cannot: when the day's allowance is spent, or the API fails or refuses."""
+
+    def __init__(
+        self,
+        client: anthropic.Anthropic,
+        identity: Identity,
+        memory: Memory,
+        budget: Budget,
+        autopilot: Mind | None = None,
+    ) -> None:
+        self.client = client
+        self.system = prompts.system_prompt(identity)
+        self.memory = memory
+        self.budget = budget
+        self.autopilot = autopilot if autopilot is not None else ScriptedMind()
+
+    def decide(self, world: World, needs: Needs) -> Decision:
+        if self.budget.exhausted():
+            return self._carry_on(world, needs, TIRED)
+
+        labels = [move.label for move in world.offered_moves()]
+        now = world.clock.now()
+        situation = prompts.situation_prompt(
+            world.observe(),
+            needs.describe(),
+            self.memory.recall(world.state.location, now),
+            self.memory.recent_feed(RECENT_FEED),
+            now,
+        )
+        try:
+            response = self.client.messages.create(
+                model=ROUTINE_MODEL,
+                max_tokens=MAX_TOKENS,
+                system=[
+                    {
+                        "type": "text",
+                        "text": self.system,
+                        "cache_control": {"type": "ephemeral", "ttl": "1h"},
+                    }
+                ],
+                messages=[{"role": "user", "content": situation}],
+                output_config={
+                    "effort": EFFORT,
+                    "format": {
+                        "type": "json_schema",
+                        "schema": prompts.answer_schema(labels),
+                    },
+                },
+            )
+        except (
+            anthropic.AuthenticationError,
+            anthropic.PermissionDeniedError,
+        ) as error:
+            log.error(
+                "The API key was not accepted (%s): %s",
+                error.status_code,
+                error.message,
+            )
+            return self._carry_on(world, needs, FOGGY)
+        except anthropic.APIStatusError as error:
+            log.warning("The API answered %s: %s", error.status_code, error.message)
+            return self._carry_on(world, needs, FOGGY)
+        except anthropic.APIConnectionError as error:
+            log.warning("Could not reach the API: %s", error)
+            return self._carry_on(world, needs, FOGGY)
+
+        self.budget.record(ROUTINE_MODEL, _usage(response.usage))
+        if response.stop_reason != "end_turn":
+            log.warning("The answer stopped early (%s).", response.stop_reason)
+            return self._carry_on(world, needs, FOGGY)
+        text = next(
+            (block.text for block in response.content if block.type == "text"), ""
+        )
+        answer = prompts.parse_answer(text, labels)
+        if answer is None:
+            log.warning("The answer could not be used.")
+            return self._carry_on(world, needs, FOGGY)
+        return Decision(
+            consider=answer.consider, moves=answer.moves, because=answer.because
+        )
+
+    def _carry_on(self, world: World, needs: Needs, why: str) -> Decision:
+        """Autopilot: carry on with the last activity if it is on offer, otherwise
+        follow the simple rules."""
+        offered = {move.label for move in world.offered_moves()}
+        last = needs.recent[-1] if needs.recent else None
+        if last in offered:
+            return Decision(
+                consider=f"{why}.",
+                moves=(last,),
+                because=f"{why}, so I'll {last} again.",
+            )
+        fallback = self.autopilot.decide(world, needs)
+        return Decision(
+            consider=f"{why}.", moves=fallback.moves, because=fallback.because
+        )
+
+
+def _usage(usage: Any) -> Usage:
+    return Usage(
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_input_tokens or 0,
+        cache_write_tokens=usage.cache_creation_input_tokens or 0,
+    )

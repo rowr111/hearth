@@ -3,16 +3,21 @@
 import argparse
 import logging
 import math
+import os
 import sys
 from collections.abc import Sequence
 
+import anthropic
+
 from hearth import storage
+from hearth.budget import Budget
 from hearth.clock import SystemClock
 from hearth.config import PROJECT_ROOT, ConfigError, load_config
 from hearth.identity import IdentityError, load_resident
 from hearth.logs import setup_logging
 from hearth.loop import Loop
-from hearth.mind import ScriptedMind
+from hearth.memory import Memory
+from hearth.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.storage import StorageError
 from hearth.web import HOST, load_page_context, start_page_server
 from hearth.world import WorldError, load_town
@@ -20,6 +25,9 @@ from hearth.world import WorldError, load_town
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
 
 DEFAULT_PORT = 8765
+
+# Seconds to wait for one API call, so the world is never stuck waiting for long.
+API_TIMEOUT = 60.0
 
 log = logging.getLogger("hearth")
 
@@ -42,9 +50,12 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="run the world and the local page")
     run.add_argument(
         "--mind",
-        choices=("scripted",),
+        choices=("scripted", "claude"),
         default="scripted",
-        help="who decides: scripted follows simple rules and costs nothing",
+        help=(
+            "who decides: scripted follows simple rules and costs nothing (default); "
+            "claude spends API credit, within the daily allowance"
+        ),
     )
     run.add_argument(
         "--port",
@@ -76,7 +87,25 @@ def _run(args: argparse.Namespace) -> int:
             storage.schema_version(conn),
         )
         clock = SystemClock()
-        loop = Loop(conn, town, clock, ScriptedMind(), speed=args.speed)
+        if args.mind == "claude" and not os.environ.get("ANTHROPIC_API_KEY"):
+            print(
+                "hearth: --mind claude needs ANTHROPIC_API_KEY. Put the key in .env and "
+                "run: uv run --env-file .env hearth run --mind claude",
+                file=sys.stderr,
+            )
+            return 1
+        mind: Mind = ScriptedMind()
+        if args.mind == "claude":
+            budget = Budget(conn, clock, config.daily_allowance_usd)
+            client = anthropic.Anthropic(timeout=API_TIMEOUT)
+            mind = ClaudeMind(client, resident, Memory(conn), budget)
+            log.info(
+                "Daily allowance $%.2f; $%.4f spent today over %d calls.",
+                config.daily_allowance_usd,
+                budget.spent_today(),
+                budget.calls_today(),
+            )
+        loop = Loop(conn, town, clock, mind, speed=args.speed)
         log.info(
             "%s the %s is %s, with %d character lines. Mind: %s. Speed: %gx. Port: %d.",
             resident.name,

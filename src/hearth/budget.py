@@ -1,0 +1,129 @@
+"""The daily spending allowance, tracked from API usage.
+
+Each call's cost is worked out from the tokens it used, at the model's published rates,
+and added to today's total (by local date). The total is saved with the resident's
+state, so it survives a restart. Once it reaches the allowance, the mind stops calling
+the API until the next day.
+"""
+
+import json
+import logging
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+
+from hearth.clock import Clock, to_local
+from hearth.storage import db_time
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class Rates:
+    """US dollars per million tokens."""
+
+    input: float
+    output: float
+    cache_read: float
+    cache_write: float
+
+
+# Rates for prompts of up to 100K tokens, which every prompt here is far below. Cache
+# writes are priced for the one-hour cache lifetime the mind asks for.
+RATES: dict[str, Rates] = {
+    "claude-haiku-5-5": Rates(
+        input=0.10, output=0.50, cache_read=0.01, cache_write=0.20
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Usage:
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+
+def cost(model: str, usage: Usage) -> float:
+    """What one call cost, in US dollars."""
+    try:
+        rates = RATES[model]
+    except KeyError:
+        raise ValueError(f"No rates are known for model {model!r}.") from None
+    return (
+        usage.input_tokens * rates.input
+        + usage.output_tokens * rates.output
+        + usage.cache_read_tokens * rates.cache_read
+        + usage.cache_write_tokens * rates.cache_write
+    ) / 1_000_000
+
+
+class Budget:
+    def __init__(
+        self, conn: sqlite3.Connection, clock: Clock, allowance_usd: float
+    ) -> None:
+        self.conn = conn
+        self.clock = clock
+        self.allowance_usd = allowance_usd
+        row = conn.execute("SELECT value FROM state WHERE name = 'budget'").fetchone()
+        saved = json.loads(row["value"]) if row is not None else {}
+        day = saved.get("day")
+        self._day = date.fromisoformat(day) if day else None
+        self._spent = float(saved.get("spent_usd", 0.0))
+        self._calls = int(saved.get("calls", 0))
+
+    def spent_today(self) -> float:
+        return self._spent if self._day == self._today() else 0.0
+
+    def calls_today(self) -> int:
+        return self._calls if self._day == self._today() else 0
+
+    def remaining(self) -> float:
+        return max(0.0, self.allowance_usd - self.spent_today())
+
+    def exhausted(self) -> bool:
+        return self.spent_today() >= self.allowance_usd
+
+    def record(self, model: str, usage: Usage) -> float:
+        """Add one call's cost to today's total, save it, and return the cost."""
+        spent = cost(model, usage)
+        today = self._today()
+        if self._day != today:
+            self._day, self._spent, self._calls = today, 0.0, 0
+        self._spent += spent
+        self._calls += 1
+        self._save()
+        log.info(
+            "API call to %s: %d tokens in (%d from cache, %d written to cache), "
+            "%d out, $%.5f. Today: $%.4f of $%.2f over %d calls.",
+            model,
+            usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_tokens,
+            usage.output_tokens,
+            spent,
+            self._spent,
+            self.allowance_usd,
+            self._calls,
+        )
+        return spent
+
+    def _today(self) -> date:
+        return to_local(self.clock.now()).date()
+
+    def _save(self) -> None:
+        value = {
+            "day": self._day.isoformat() if self._day else None,
+            "spent_usd": self._spent,
+            "calls": self._calls,
+        }
+        with self.conn:
+            self.conn.execute(
+                """
+                INSERT INTO state (name, value, updated_at) VALUES ('budget', ?, ?)
+                ON CONFLICT (name) DO UPDATE
+                SET value = excluded.value, updated_at = excluded.updated_at
+                """,
+                (json.dumps(value), db_time(self.clock.now())),
+            )
