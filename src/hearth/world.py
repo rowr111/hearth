@@ -305,14 +305,14 @@ class World:
             left = (underway.ends_at - now).total_seconds() * self.speed / 60
             doing = f"You are {underway.move.doing}, with {_minutes_text(left)} to go."
         paths = [
-            f"{self.town.places[key].name} ({_minutes_text(minutes)})"
+            f"{self.town.places[key].go_label} ({_minutes_text(minutes)})"
             for key, minutes in place.exits.items()
         ]
         return Observation(
             time=f"It is {local:%A} {part_of_day(local)}, {_clock_text(local)}.",
             place=f"You are {place.where}. {place.description}",
             surroundings=f"Around you: {_join(place.things)}." if place.things else "",
-            paths=f"From here you can walk to {_join(paths)}." if paths else "",
+            paths=f"From here you can {_join(paths, last=' or ')}." if paths else "",
             doing=doing,
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
             moves=tuple(move.label for move in self.offered_moves()),

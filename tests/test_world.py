@@ -254,7 +254,7 @@ def test_the_observation_reads_plainly_and_hides_internal_ids():
     assert "afternoon, 2:00 pm" in text
     assert "You are in the meadow. Long grass." in text
     assert "Around you: a gate." in text
-    assert "From here you can walk to the shed (4 minutes)." in text
+    assert "From here you can go to the shed (4 minutes)." in text
     assert "- lie in the grass" in text
     assert "place_one" not in text
     assert "place_two" not in text
