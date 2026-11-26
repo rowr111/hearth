@@ -10,7 +10,7 @@ from dataclasses import dataclass
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished.
-WRITINGS = ("diary",)
+WRITINGS = ("diary", "letter")
 READINGS = ("diary", "mail")
 
 # Things that can be true or not, depending on what has happened, and the reason an
@@ -18,6 +18,7 @@ READINGS = ("diary", "mail")
 CONDITIONS = {
     "older diary": "there is nothing older in the diary to read yet",
     "mail waiting": "there is no mail waiting",
+    "letter to answer": "there is no letter to answer",
 }
 
 

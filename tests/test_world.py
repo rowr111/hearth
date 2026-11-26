@@ -331,3 +331,11 @@ def test_the_mailbox_is_checked_only_when_mail_is_waiting():
     assert "check the mailbox" not in offered(world)
     world.conditions = frozenset({"mail waiting"})
     assert "check the mailbox" in offered(world)
+
+
+def test_a_reply_is_offered_only_when_a_letter_waits_for_an_answer():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON))
+    assert "write a reply" not in offered(world)
+    world.conditions = frozenset({"letter to answer"})
+    assert "write a reply" in offered(world)

@@ -75,6 +75,35 @@ class Letters:
                 [(db_time(at), letter.id) for letter in letters],
             )
 
+    def unanswered(self) -> list[Letter]:
+        """Letters the resident has read but not yet answered, oldest first."""
+        return self._select(
+            "direction = 'to resident' AND read_at IS NOT NULL AND answered_at IS NULL "
+            "ORDER BY at, id"
+        )
+
+    def reply(self, answering: list[Letter], at: datetime, text: str) -> Letter:
+        """The resident's reply to one person's letters, marking them all answered."""
+        if not answering:
+            raise LetterError("A reply needs a letter to answer.")
+        people = {letter.person for letter in answering}
+        if len(people) != 1:
+            raise LetterError("A reply answers one person's letters at a time.")
+        cleaned = clean_letter_text(text)
+        with self.conn:
+            cursor = self.conn.execute(
+                """
+                INSERT INTO letters (at, person, direction, text, in_reply_to)
+                VALUES (?, ?, 'from resident', ?, ?)
+                """,
+                (db_time(at), people.pop(), cleaned, answering[-1].id),
+            )
+            self.conn.executemany(
+                "UPDATE letters SET answered_at = ? WHERE id = ?",
+                [(db_time(at), letter.id) for letter in answering],
+            )
+        return self._get(cursor.lastrowid)
+
     def recent(self, person: str, limit: int = 20) -> list[Letter]:
         """The latest letters to and from a person, oldest first."""
         rows = self._select(

@@ -46,6 +46,8 @@ FEED_LIMIT = 40
 MEMORY_LIMIT = 10
 NOTES_SHOWN = 10
 MAX_BODY_BYTES = 16 * 1024
+# How much of an oversized request to read and discard so the sender sees the refusal.
+MAX_DISCARD_BYTES = 1024 * 1024
 
 # Pages load nothing but their own stylesheet: no scripts, no outside requests. Forms
 # may only post back here, and no other site may show these pages inside its own.
@@ -197,7 +199,8 @@ def render_note_page(context: PageContext, sent: bool = False) -> str:
         notes = Letters(conn).recent(KEEPER, NOTES_SHOWN)
     finally:
         conn.close()
-    items = "\n".join(_note_item(letter) for letter in reversed(notes))
+    name = context.resident.name
+    items = "\n".join(_note_item(letter, name) for letter in reversed(notes))
     return context.note_template.substitute(
         name=_e(context.resident.name),
         keeper=_e(context.resident.keeper),
@@ -217,15 +220,20 @@ def leave_note(context: PageContext, text: str) -> Letter:
         conn.close()
 
 
-def _note_item(letter: Letter) -> str:
-    if letter.direction != "to resident":
-        return ""
+def _note_item(letter: Letter, name: str) -> str:
     at = to_local(letter.at)
-    status = (
-        f"read {to_local(letter.read_at):%a %H:%M}"
-        if letter.read_at
-        else "in the mailbox"
-    )
+    if letter.direction == "from resident":
+        return (
+            f'<li class="reply"><time>{at:%a %H:%M}</time> '
+            f'<span class="status">{_e(name)} wrote back</span>'
+            f'<p class="entry">{_e(letter.text)}</p></li>'
+        )
+    if letter.answered_at:
+        status = "answered"
+    elif letter.read_at:
+        status = f"read {to_local(letter.read_at):%a %H:%M}"
+    else:
+        status = "in the mailbox"
     return (
         f'<li><time>{at:%a %H:%M}</time> <span class="status">{_e(status)}</span>'
         f'<p class="entry">{_e(letter.text)}</p></li>'
@@ -282,6 +290,20 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        # Read the body before answering anything: closing a connection with unread
+        # data aborts it on some systems, and the sender would never see the answer.
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.close_connection = True
+            self.send_error(HTTPStatus.BAD_REQUEST)
+            return
+        if not 0 <= length <= MAX_BODY_BYTES:
+            self._discard(length)
+            self.send_error(HTTPStatus.CONTENT_TOO_LARGE, "That note is far too long.")
+            return
+        raw = self.rfile.read(length)
+
         if not self._host_ok():
             return
         if urlsplit(self.path).path != "/note":
@@ -296,16 +318,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not content_type.startswith("application/x-www-form-urlencoded"):
             self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
             return
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            self.send_error(HTTPStatus.BAD_REQUEST)
-            return
-        if length > MAX_BODY_BYTES:
-            self.close_connection = True
-            self.send_error(HTTPStatus.CONTENT_TOO_LARGE, "That note is far too long.")
-            return
-        body = self.rfile.read(length).decode("utf-8", errors="replace")
+        body = raw.decode("utf-8", errors="replace")
         try:
             fields = parse_qs(body, max_num_fields=5)
         except ValueError:
@@ -329,6 +342,16 @@ class _Handler(BaseHTTPRequestHandler):
         for header, value in SECURITY_HEADERS.items():
             self.send_header(header, value)
         self.end_headers()
+
+    def _discard(self, length: int) -> None:
+        """Read and throw away an oversized body, up to a limit, then close."""
+        remaining = min(max(length, 0), MAX_DISCARD_BYTES)
+        while remaining > 0:
+            chunk = self.rfile.read(min(remaining, 64 * 1024))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+        self.close_connection = True
 
     def _host_ok(self) -> bool:
         """Only answer requests addressed to this machine by its own name."""

@@ -11,7 +11,7 @@ from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
 from hearth.identity import Identity
-from hearth.letters import MAX_LETTER_CHARS, Letters
+from hearth.letters import KEEPER, MAX_LETTER_CHARS, Letters
 from hearth.loop import Loop
 from hearth.memory import Memory
 from hearth.mind import ScriptedMind
@@ -280,3 +280,15 @@ def test_only_form_posts_are_accepted(server, setup):
     )
     assert status == 415
     assert waiting(setup) == []
+
+
+def test_juniper_s_replies_show_on_the_note_page(server, setup):
+    conn, _, context = setup
+    letters = Letters(conn)
+    note = letters.leave(KEEPER, context.clock.now(), "Hello!")
+    letters.mark_read([note], context.clock.now())
+    letters.reply([note], context.clock.now(), "Hello back <3")
+    _, _, page = get(server, "/note")
+    assert b"Juniper wrote back" in page
+    assert b"Hello back &lt;3" in page
+    assert b"answered" in page

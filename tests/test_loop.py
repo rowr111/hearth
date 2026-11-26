@@ -225,7 +225,7 @@ def test_finishing_the_diary_writes_an_entry(conn, tmp_path):
     writer = FakeWriter()
     loop, clock, diary = diary_loop(conn, tmp_path, writer)
     loop.step()
-    clock.advance(timedelta(minutes=20))
+    clock.advance(timedelta(minutes=10))
     loop.step()
 
     [entry] = diary.entries_on(AFTERNOON.date())
@@ -238,7 +238,7 @@ def test_finishing_the_diary_writes_an_entry(conn, tmp_path):
 def test_when_no_words_come_the_feed_says_so(conn, tmp_path):
     loop, clock, diary = diary_loop(conn, tmp_path, FakeWriter(text=None))
     loop.step()
-    clock.advance(timedelta(minutes=20))
+    clock.advance(timedelta(minutes=10))
     loop.step()
     assert diary.entries_on(AFTERNOON.date()) == []
     assert "sat with the diary but found no words" in feed(conn, "did")
@@ -334,3 +334,82 @@ def test_with_no_mail_the_mailbox_is_not_on_offer(conn):
     )
     loop.step()
     assert loop.world.state.underway.move.label != "check the mailbox"
+
+
+class Prefer:
+    """A mind that picks the first of its favourite moves that is on offer."""
+
+    def __init__(self, *labels):
+        self.labels = labels
+
+    def decide(self, world, needs):
+        offered = [move.label for move in world.offered_moves()]
+        label = next((label for label in self.labels if label in offered), offered[0])
+        return Decision(consider="", moves=(label,), because="")
+
+
+class LetterWriter(FakeWriter):
+    def __init__(self, text="Thank you, Keeper."):
+        super().__init__()
+        self.letter_text = text
+        self.letter_contexts = []
+
+    def write_letter(self, context):
+        self.letter_contexts.append(context)
+        return self.letter_text
+
+
+def test_juniper_reads_the_note_and_writes_back(conn):
+    letters = Letters(conn)
+    letters.leave(KEEPER, AFTERNOON, "How is the workshop?")
+    writer = LetterWriter()
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("write a reply", "check the mailbox"),
+        writer=writer,
+        letters=letters,
+        keeper="the Keeper",
+    )
+    loop.step()  # checks the mailbox
+    clock.advance(timedelta(minutes=5))
+    loop.step()  # reads the note, then chooses to write a reply
+    assert loop.world.state.underway.move.label == "write a reply"
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+
+    [context] = writer.letter_contexts
+    assert context.sender == "the Keeper"
+    assert [letter.text for letter in context.letters] == ["How is the workshop?"]
+    assert letters.unanswered() == []
+    assert letters.recent(KEEPER)[-1].text == "Thank you, Keeper."
+    assert "wrote back to the Keeper" in feed(conn, "did")
+    texts = [
+        row["text"]
+        for row in conn.execute(
+            "SELECT text FROM memories WHERE person = 'keeper' ORDER BY id"
+        )
+    ]
+    assert texts[-1] == 'wrote back to the Keeper: "Thank you, Keeper."'
+
+
+def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
+    letters = Letters(conn)
+    note = letters.leave(KEEPER, AFTERNOON, "Hello?")
+    letters.mark_read([note], AFTERNOON)
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("write a reply"),
+        writer=LetterWriter(text=None),
+        letters=letters,
+    )
+    loop.step()
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    assert "sat down to write back but found no words" in feed(conn, "did")
+    assert [letter.text for letter in letters.unanswered()] == ["Hello?"]

@@ -18,14 +18,14 @@ from typing import Any
 from hearth.clock import Clock, to_local
 from hearth.diary import Diary, excerpt
 from hearth.identity import DEFAULT_KEEPER
-from hearth.letters import KEEPER, Letters
+from hearth.letters import KEEPER, LetterError, Letters
 from hearth.memory import Memory, when_text
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
 from hearth.storage import db_time, parse_db_time, save_state
 from hearth.world import Event, Outcome, Town, Underway, World, WorldState
-from hearth.writer import DiaryContext, Writer
+from hearth.writer import DiaryContext, LetterContext, Writer
 
 TICK_SECONDS = 1.0
 SAVE_EVERY = timedelta(minutes=1)
@@ -69,7 +69,9 @@ class Loop:
         self.keeper = keeper
         self.memory = Memory(conn)
         world_state, needs = load_state(conn, town)
-        self.world = World(town, clock, world_state, speed)
+        self.world = World(
+            town, clock, world_state, speed, conditions_source=self._conditions
+        )
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
         self._decided_at: datetime | None = None
@@ -78,7 +80,6 @@ class Loop:
 
     def step(self) -> None:
         """One tick of the world."""
-        self.world.conditions = self._conditions()
         changed = self._catch_up()
         if self.world.idle:
             self._decide()
@@ -155,6 +156,8 @@ class Loop:
                             self._reread_diary(event.at, place)
                         if event.move.reads == "mail":
                             self._read_mail(event.at, place)
+                        if event.move.writes == "letter":
+                            self._write_letter(event.at, place)
                     current = None
                 case "arrived":
                     current = None
@@ -170,7 +173,55 @@ class Loop:
             conditions.add("older diary")
         if self.letters is not None and self.letters.unread():
             conditions.add("mail waiting")
+        if self.letters is not None and self.letters.unanswered():
+            conditions.add("letter to answer")
         return frozenset(conditions)
+
+    def _write_letter(self, at: datetime, place: str) -> None:
+        """Write back to one person whose letters have been read but not answered."""
+        if self.writer is None or self.letters is None:
+            return
+        waiting = self.letters.unanswered()
+        if not waiting:
+            return
+        person = waiting[0].person
+        answering = [letter for letter in waiting if letter.person == person]
+        sender = self._name_of(person)
+        day = to_local(at).date()
+        context = LetterContext(
+            now=at,
+            sender=sender,
+            letters=answering,
+            recollections=self.memory.recall_about(person, at),
+            feelings=self.needs.describe(),
+            today=[
+                entry
+                for entry in self.memory.recent_feed(FEED_FOR_WRITING)
+                if to_local(entry.at).date() == day
+            ],
+        )
+        text = self.writer.write_letter(context)
+        reply = None
+        if text is not None:
+            try:
+                reply = self.letters.reply(answering, at, text)
+            except LetterError as error:
+                log.info("The reply could not be kept: %s", error)
+        if reply is None:
+            self.memory.add_feed(at, "did", "sat down to write back but found no words")
+            return
+        self.memory.add_feed(at, "did", f"wrote back to {sender}")
+        self.memory.remember(
+            at,
+            place,
+            f'wrote back to {sender}: "{excerpt(reply.text)}"',
+            LETTER_MEMORY_STRENGTH,
+            person=person,
+        )
+        log.info("Wrote back to %s (%d words).", sender, len(reply.text.split()))
+
+    def _name_of(self, person: str) -> str:
+        return self.keeper if person == KEEPER else "someone"
 
     def _read_mail(self, at: datetime, place: str) -> None:
         """Read every letter waiting in the mailbox, and remember each one."""
@@ -178,7 +229,7 @@ class Loop:
             return
         waiting = self.letters.unread()
         for letter in waiting:
-            sender = self.keeper if letter.person == KEEPER else "someone"
+            sender = self._name_of(letter.person)
             self.memory.add_feed(
                 at, "noticed", f'read a note from {sender}: "{letter.text}"'
             )

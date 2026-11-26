@@ -19,11 +19,12 @@
 #                morning, afternoon, evening, night); any time if left out
 #     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
 #                company, expression, quiet, novelty)
-#     writes     optional: what finishing it writes ("diary" for a diary entry)
+#     writes     optional: what finishing it writes ("diary" for a diary entry,
+#                "letter" for a reply to a letter it has read)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox)
-#     only_when  optional: a condition it needs ("older diary", "mail waiting");
-#                it is only on offer while that is true
+#     only_when  optional: a condition it needs ("older diary", "mail waiting",
+#                "letter to answer"); it is only on offer while that is true
 #
 # The resident's name never appears here: it lives in its identity file.
 
@@ -74,7 +75,7 @@ satisfies = { quiet = 0.2 }
 [[places.home.activities]]
 label = "write in the diary"
 doing = "writing in the diary"
-minutes = 20
+minutes = 10
 satisfies = { expression = 0.3, quiet = 0.2 }
 writes = "diary"
 
@@ -93,6 +94,14 @@ minutes = 5
 satisfies = { company = 0.4 }
 reads = "mail"
 only_when = "mail waiting"
+
+[[places.home.activities]]
+label = "write a reply"
+doing = "writing a reply"
+minutes = 10
+satisfies = { company = 0.3, expression = 0.2 }
+writes = "letter"
+only_when = "letter to answer"
 
 # --- Workshop ---------------------------------------------------------------------
 

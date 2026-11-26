@@ -63,3 +63,37 @@ def test_control_characters_are_removed_but_lines_are_kept():
     assert clean_letter_text("Hi\x00 there\r\nsecond line\x1b[31m") == (
         "Hi there\nsecond line[31m"
     )
+
+
+def test_a_read_letter_waits_for_an_answer_until_the_reply(letters):
+    first = letters.leave(KEEPER, MORNING, "How was the rain?")
+    second = letters.leave(KEEPER, MORNING + timedelta(minutes=1), "And the thyme?")
+    assert letters.unanswered() == []  # not read yet
+
+    letters.mark_read([first, second], MORNING + timedelta(hours=1))
+    assert [letter.text for letter in letters.unanswered()] == [
+        "How was the rain?",
+        "And the thyme?",
+    ]
+
+    reply = letters.reply(
+        letters.unanswered(), MORNING + timedelta(hours=2), "Wet! Green!"
+    )
+    assert reply.direction == "from resident"
+    assert reply.person == KEEPER
+    assert reply.in_reply_to == second.id
+    assert letters.unanswered() == []
+    assert [letter.text for letter in letters.recent(KEEPER)] == [
+        "How was the rain?",
+        "And the thyme?",
+        "Wet! Green!",
+    ]
+
+
+def test_a_reply_needs_one_person_s_letters(letters):
+    with pytest.raises(LetterError, match="a letter to answer"):
+        letters.reply([], MORNING, "Hello?")
+    mine = letters.leave(KEEPER, MORNING, "hi")
+    theirs = letters.leave("friend", MORNING, "hello")
+    with pytest.raises(LetterError, match="one person"):
+        letters.reply([mine, theirs], MORNING, "Hello both!")

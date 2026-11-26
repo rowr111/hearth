@@ -8,7 +8,7 @@ the world writes, so they cannot leak into a prompt.
 
 import math
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -262,13 +262,27 @@ class World:
         clock: Clock,
         state: WorldState | None = None,
         speed: float = 1.0,
+        conditions_source: Callable[[], frozenset[str]] | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
         self.state = state if state is not None else WorldState(location=town.start)
         self.speed = speed
-        # Which conditions are true right now; the loop keeps this up to date.
-        self.conditions: frozenset[str] = frozenset()
+        # Where to find out which conditions are true, asked each time they matter, so
+        # a letter read a moment ago counts at once. Without one, a fixed set is used.
+        self._conditions_source = conditions_source
+        self._fixed_conditions: frozenset[str] = frozenset()
+
+    @property
+    def conditions(self) -> frozenset[str]:
+        """Which conditions are true right now."""
+        if self._conditions_source is not None:
+            return self._conditions_source()
+        return self._fixed_conditions
+
+    @conditions.setter
+    def conditions(self, value: frozenset[str]) -> None:
+        self._fixed_conditions = frozenset(value)
 
     @property
     def place(self) -> Place:
@@ -348,10 +362,12 @@ class World:
                     destination=key,
                 )
             )
+        conditions = self.conditions
         moves += [
             activity
             for activity in place.activities
-            if activity.possible_in(part) and self.condition_met(activity)
+            if activity.possible_in(part)
+            and (activity.only_when is None or activity.only_when in conditions)
         ]
         return moves
 
