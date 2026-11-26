@@ -1,0 +1,404 @@
+"""The text world: the source of truth about what is true and which moves are on offer.
+
+The world says what is true and which moves are on offer. The mind chooses one to three
+of them, the world carries each out or refuses it with a reason, and the result shows
+up in the next observation. Internal ids, such as place keys, never appear in anything
+the world writes, so they cannot leak into a prompt.
+"""
+
+import math
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from hearth.clock import Clock, part_of_day, to_local
+from hearth.moves import NEEDS, Activity, Go, Move
+
+PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
+MAX_MOVES_PER_CHOICE = 3
+
+
+class WorldError(Exception):
+    """The world's definition (content/places.toml) has a mistake in it."""
+
+
+# --- The town's definition --------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    key: str
+    name: str
+    where: str
+    go_label: str
+    description: str
+    things: tuple[str, ...]
+    exits: Mapping[str, float]
+    activities: tuple[Activity, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Town:
+    places: Mapping[str, Place]
+    start: str
+
+
+def load_town(path: Path) -> Town:
+    try:
+        with path.open("rb") as file:
+            data = tomllib.load(file)
+    except tomllib.TOMLDecodeError as error:
+        raise WorldError(f"{path.name} is not valid TOML: {error}") from error
+    return parse_town(data)
+
+
+def parse_town(data: Mapping[str, Any]) -> Town:
+    raw_places = data.get("places")
+    if not isinstance(raw_places, Mapping) or not raw_places:
+        raise WorldError("The town needs at least one place under [places].")
+    places = {key: _parse_place(key, raw) for key, raw in raw_places.items()}
+
+    start = data.get("start")
+    if start not in places:
+        raise WorldError(f"'start' must name one of the places, not {start!r}.")
+
+    for place in places.values():
+        for neighbour, minutes in place.exits.items():
+            if neighbour not in places:
+                raise WorldError(
+                    f"A path from {place.key} leads to unknown place {neighbour!r}."
+                )
+            if place.key not in places[neighbour].exits:
+                raise WorldError(
+                    f"The path from {place.key} to {neighbour} has no way back: "
+                    f"list {place.key} in the exits of {neighbour} too."
+                )
+            if places[neighbour].exits[place.key] != minutes:
+                raise WorldError(
+                    f"The path between {place.key} and {neighbour} takes a different "
+                    "number of minutes in each direction."
+                )
+
+    for place in places.values():
+        labels = [activity.label for activity in place.activities]
+        labels += [places[neighbour].go_label for neighbour in place.exits]
+        duplicates = sorted({label for label in labels if labels.count(label) > 1})
+        if duplicates:
+            raise WorldError(
+                f"In {place.key}, these moves share a label: {duplicates}."
+            )
+
+    return Town(places=places, start=start)
+
+
+def _parse_place(key: str, raw: Any) -> Place:
+    if not isinstance(raw, Mapping):
+        raise WorldError(f"Place {key!r} must be a table.")
+    where = f"place {key!r}"
+    name = _text(raw, "name", where)
+    exits = raw.get("exits", {})
+    if not isinstance(exits, Mapping):
+        raise WorldError(
+            f"In {where}, 'exits' must map neighbouring places to minutes."
+        )
+    for neighbour, minutes in exits.items():
+        _minutes(minutes, f"{where}, the path to {neighbour}")
+    things = raw.get("things", [])
+    if not isinstance(things, list) or not all(
+        isinstance(t, str) and t for t in things
+    ):
+        raise WorldError(f"In {where}, 'things' must be a list of words.")
+    activities = raw.get("activities", [])
+    if not isinstance(activities, list):
+        raise WorldError(f"In {where}, 'activities' must be a list of [[activities]].")
+    return Place(
+        key=key,
+        name=name,
+        where=_text(raw, "where", where),
+        go_label=_text(raw, "go", where) if "go" in raw else f"go to {name}",
+        description=_text(raw, "description", where),
+        things=tuple(things),
+        exits={neighbour: float(minutes) for neighbour, minutes in exits.items()},
+        activities=tuple(
+            _parse_activity(item, f"{where}, activity {number}")
+            for number, item in enumerate(activities, start=1)
+        ),
+    )
+
+
+def _parse_activity(raw: Any, where: str) -> Activity:
+    if not isinstance(raw, Mapping):
+        raise WorldError(f"In {where}: an activity must be a table.")
+    when = raw.get("when", [])
+    if not isinstance(when, list) or not set(when) <= PARTS_OF_DAY:
+        raise WorldError(
+            f"In {where}, 'when' must list parts of the day from {sorted(PARTS_OF_DAY)}."
+        )
+    satisfies = raw.get("satisfies", {})
+    if not isinstance(satisfies, Mapping):
+        raise WorldError(f"In {where}, 'satisfies' must map needs to amounts.")
+    for need, amount in satisfies.items():
+        if need not in NEEDS:
+            raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
+        if not isinstance(amount, int | float) or not 0 <= amount <= 1:
+            raise WorldError(
+                f"In {where}, how much it eases {need} must be from 0 to 1."
+            )
+    return Activity(
+        label=_text(raw, "label", where),
+        doing=_text(raw, "doing", where),
+        minutes=_minutes(raw.get("minutes"), where),
+        when=frozenset(when),
+        satisfies={need: float(amount) for need, amount in satisfies.items()},
+    )
+
+
+def _text(raw: Mapping[str, Any], key: str, where: str) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise WorldError(f"In {where}, '{key}' must be some text.")
+    return value.strip()
+
+
+def _minutes(value: Any, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
+        raise WorldError(f"In {where}, minutes must be a number more than 0.")
+    return float(value)
+
+
+# --- What is happening ------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """What came of one chosen move: it started, or it was refused with a reason."""
+
+    label: str
+    started: bool
+    reason: str = ""
+
+    def describe(self) -> str:
+        if self.started:
+            return f"{self.label}: started"
+        return f"{self.label}: not possible, {self.reason}"
+
+
+@dataclass(frozen=True, slots=True)
+class Event:
+    """Something that happened in the world, for the feed and for memory."""
+
+    at: datetime
+    kind: Literal["started", "finished", "arrived", "refused"]
+    text: str
+    move: Move | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Underway:
+    move: Move
+    started_at: datetime
+    ends_at: datetime
+
+
+@dataclass(slots=True)
+class WorldState:
+    location: str
+    underway: Underway | None = None
+    plan: list[str] = field(default_factory=list)
+    outcomes: list[Outcome] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class Observation:
+    """What is true right now, in plain words, for the mind and for the page."""
+
+    time: str
+    place: str
+    surroundings: str
+    paths: str
+    doing: str
+    outcomes: tuple[str, ...]
+    moves: tuple[str, ...]
+
+    def render(self) -> str:
+        lines = [self.time, self.place]
+        lines += [line for line in (self.surroundings, self.paths) if line]
+        lines.append(self.doing)
+        if self.outcomes:
+            lines.append("What came of your last choices:")
+            lines += [f"- {outcome}" for outcome in self.outcomes]
+        if self.moves:
+            lines.append("You could:")
+            lines += [f"- {move}" for move in self.moves]
+        return "\n".join(lines)
+
+
+# --- The world --------------------------------------------------------------------
+
+
+class World:
+    def __init__(
+        self,
+        town: Town,
+        clock: Clock,
+        state: WorldState | None = None,
+        speed: float = 1.0,
+    ) -> None:
+        self.town = town
+        self.clock = clock
+        self.state = state if state is not None else WorldState(location=town.start)
+        self.speed = speed
+
+    @property
+    def place(self) -> Place:
+        return self.town.places[self.state.location]
+
+    @property
+    def idle(self) -> bool:
+        """True when nothing is under way or planned, so the mind should choose."""
+        return self.state.underway is None and not self.state.plan
+
+    def offered_moves(self) -> list[Move]:
+        """The moves on offer right now. Nothing is on offer while busy."""
+        if self.state.underway is not None:
+            return []
+        return self._moves_at(self.clock.now())
+
+    def choose(self, labels: Sequence[str]) -> list[Event]:
+        """Take the mind's choice of one to three moves, and start the first that can."""
+        if not self.idle:
+            raise RuntimeError("Choices can only be made when nothing is under way.")
+        if not 1 <= len(labels) <= MAX_MOVES_PER_CHOICE:
+            raise ValueError(f"Choose between 1 and {MAX_MOVES_PER_CHOICE} moves.")
+        self.state.outcomes = []
+        self.state.plan = list(labels)
+        return self._start_next(self.clock.now())
+
+    def update(self) -> list[Event]:
+        """Move time along: finish what is due, then start the next planned move.
+
+        After a long pause (the program was stopped, or the machine slept) this
+        catches up, finishing and starting moves at the times they would have.
+        """
+        now = self.clock.now()
+        events: list[Event] = []
+        while (underway := self.state.underway) is not None and now >= underway.ends_at:
+            events += self._finish(underway)
+            events += self._start_next(underway.ends_at)
+        if self.state.underway is None and self.state.plan:
+            events += self._start_next(now)
+        return events
+
+    def observe(self) -> Observation:
+        now = self.clock.now()
+        local = to_local(now)
+        place = self.place
+        underway = self.state.underway
+        if underway is None:
+            doing = "You are not doing anything in particular."
+        else:
+            left = (underway.ends_at - now).total_seconds() * self.speed / 60
+            doing = f"You are {underway.move.doing}, with {_minutes_text(left)} to go."
+        paths = [
+            f"{self.town.places[key].name} ({_minutes_text(minutes)})"
+            for key, minutes in place.exits.items()
+        ]
+        return Observation(
+            time=f"It is {local:%A} {part_of_day(local)}, {_clock_text(local)}.",
+            place=f"You are {place.where}. {place.description}",
+            surroundings=f"Around you: {_join(place.things)}." if place.things else "",
+            paths=f"From here you can walk to {_join(paths)}." if paths else "",
+            doing=doing,
+            outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
+            moves=tuple(move.label for move in self.offered_moves()),
+        )
+
+    def _moves_at(self, moment: datetime) -> list[Move]:
+        place = self.place
+        part = part_of_day(to_local(moment))
+        moves: list[Move] = []
+        for key, minutes in place.exits.items():
+            destination = self.town.places[key]
+            moves.append(
+                Go(
+                    label=destination.go_label,
+                    doing=f"walking to {destination.name}",
+                    minutes=minutes,
+                    destination=key,
+                )
+            )
+        moves += [
+            activity for activity in place.activities if activity.possible_in(part)
+        ]
+        return moves
+
+    def _start_next(self, at: datetime) -> list[Event]:
+        events: list[Event] = []
+        while self.state.plan and self.state.underway is None:
+            label = self.state.plan.pop(0)
+            move = next((m for m in self._moves_at(at) if m.label == label), None)
+            if move is None:
+                reason = self._why_not(label, at)
+                self.state.outcomes.append(Outcome(label, started=False, reason=reason))
+                events.append(Event(at, "refused", f"could not {label}: {reason}"))
+                continue
+            ends_at = at + timedelta(minutes=move.minutes / self.speed)
+            self.state.underway = Underway(move, started_at=at, ends_at=ends_at)
+            self.state.outcomes.append(Outcome(label, started=True))
+            events.append(Event(at, "started", f"started {move.doing}", move))
+        return events
+
+    def _finish(self, underway: Underway) -> list[Event]:
+        self.state.underway = None
+        move = underway.move
+        if isinstance(move, Go):
+            self.state.location = move.destination
+            return [
+                Event(underway.ends_at, "arrived", f"arrived {self.place.where}", move)
+            ]
+        return [Event(underway.ends_at, "finished", f"finished {move.doing}", move)]
+
+    def _why_not(self, label: str, at: datetime) -> str:
+        """A plain reason a move is not on offer, so the mind learns from refusals."""
+        here = self.place
+        if label == here.go_label:
+            return f"you are already {here.where}"
+        for activity in here.activities:
+            if activity.label == label:
+                return f"you can only {label} {_when_text(activity.when)}"
+        for place in self.town.places.values():
+            if label == place.go_label:
+                return f"no path leads from here to {place.name}"
+            if any(activity.label == label for activity in place.activities):
+                return f"you can only do that {place.where}"
+        return "that is not something you can do right now"
+
+
+def _when_text(parts: frozenset[str]) -> str:
+    order = ["early morning", "morning", "afternoon", "evening", "night"]
+    names = [
+        ("at night" if part == "night" else f"in the {part}")
+        for part in order
+        if part in parts
+    ]
+    return _join(names, last=" or ")
+
+
+def _join(items: Sequence[str], last: str = " and ") -> str:
+    items = list(items)
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + last + items[-1]
+
+
+def _minutes_text(minutes: float) -> str:
+    whole = max(1, math.ceil(minutes - 1e-9))
+    return "1 minute" if whole == 1 else f"{whole} minutes"
+
+
+def _clock_text(local: datetime) -> str:
+    hour = local.hour % 12 or 12
+    return f"{hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"

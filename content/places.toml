@@ -1,0 +1,149 @@
+# The places in the town: what is in them, what can be done there, and how they
+# connect. This is the world's definition; what has happened lives in data/.
+#
+# Each place has:
+#   name         how the place is named in a sentence ("the garden")
+#   where        how being there reads ("in the garden")
+#   go           optional label for the move that goes there (default "go to <name>")
+#   description  a sentence or two about the place
+#   things       what can be seen there
+#   exits        neighbouring places and how many minutes the walk takes; every path
+#                is listed from both ends
+#   activities   what can be done there:
+#     label      the move as it is offered ("tinker at the workbench")
+#     doing      how it reads while under way ("tinkering at the workbench")
+#     minutes    how long one go takes
+#     when       optional: the parts of the day it is possible in (early morning,
+#                morning, afternoon, evening, night); any time if left out
+#     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
+#                company, expression, quiet, novelty)
+#
+# The resident's name never appears here: it lives in its identity file.
+
+start = "home"
+
+# --- Home -------------------------------------------------------------------------
+
+[places.home]
+name = "home"
+where = "at home"
+go = "go home"
+description = "A snug den under the roots of an old oak, with a round wooden door."
+things = ["a heap of blankets", "a lamp with a green shade", "a basket of odds and ends"]
+exits = { garden = 2, workshop = 3 }
+
+[[places.home.activities]]
+label = "sleep"
+doing = "sleeping"
+minutes = 480
+when = ["night"]
+satisfies = { rest = 1.0 }
+
+[[places.home.activities]]
+label = "take a nap"
+doing = "napping"
+minutes = 45
+when = ["early morning", "morning", "afternoon", "evening"]
+satisfies = { rest = 0.3 }
+
+[[places.home.activities]]
+label = "curl up by the lamp"
+doing = "curled up by the lamp"
+minutes = 30
+satisfies = { quiet = 0.4, rest = 0.1 }
+
+[[places.home.activities]]
+label = "tidy the den"
+doing = "tidying the den"
+minutes = 20
+satisfies = { quiet = 0.2 }
+
+# --- Workshop ---------------------------------------------------------------------
+
+[places.workshop]
+name = "the workshop"
+where = "in the workshop"
+description = "A crooked shed full of shelves. The workbench stands under the window."
+things = ["the workbench", "jars of screws and springs", "a shelf of half-mended things"]
+exits = { home = 3, garden = 2 }
+
+[[places.workshop.activities]]
+label = "tinker at the workbench"
+doing = "tinkering at the workbench"
+minutes = 45
+satisfies = { expression = 0.4, curiosity = 0.2 }
+
+[[places.workshop.activities]]
+label = "sort the jars of parts"
+doing = "sorting the jars of parts"
+minutes = 20
+satisfies = { quiet = 0.3 }
+
+[[places.workshop.activities]]
+label = "look over the half-mended things"
+doing = "looking over the half-mended things"
+minutes = 15
+satisfies = { curiosity = 0.3 }
+
+# --- Garden -----------------------------------------------------------------------
+
+[places.garden]
+name = "the garden"
+where = "in the garden"
+description = "A patch of grass and herbs behind the den, with an old bench and a mossy stone wall."
+things = ["an old bench", "a mossy stone wall", "a bed of herbs"]
+exits = { home = 2, workshop = 2, stream = 5 }
+
+[[places.garden.activities]]
+label = "sit on the bench and watch"
+doing = "sitting on the bench, watching"
+minutes = 20
+satisfies = { quiet = 0.3, curiosity = 0.1 }
+
+[[places.garden.activities]]
+label = "look around the garden"
+doing = "looking around the garden"
+minutes = 15
+satisfies = { curiosity = 0.3, novelty = 0.2 }
+
+[[places.garden.activities]]
+label = "water the herbs"
+doing = "watering the herbs"
+minutes = 10
+when = ["early morning", "morning", "afternoon", "evening"]
+satisfies = { quiet = 0.2 }
+
+[[places.garden.activities]]
+label = "watch the stars"
+doing = "watching the stars"
+minutes = 30
+when = ["night"]
+satisfies = { curiosity = 0.3, quiet = 0.3, novelty = 0.1 }
+
+# --- The path by the stream -------------------------------------------------------
+
+[places.stream]
+name = "the path by the stream"
+where = "on the path by the stream"
+description = "A narrow path beside a quick, clear stream, with stepping stones and reeds."
+things = ["the stream", "stepping stones", "tall reeds"]
+exits = { garden = 5 }
+
+[[places.stream.activities]]
+label = "walk along the stream"
+doing = "walking along the stream"
+minutes = 30
+satisfies = { novelty = 0.3, curiosity = 0.2 }
+
+[[places.stream.activities]]
+label = "skip stones"
+doing = "skipping stones"
+minutes = 15
+when = ["early morning", "morning", "afternoon", "evening"]
+satisfies = { novelty = 0.2, expression = 0.1 }
+
+[[places.stream.activities]]
+label = "sit on a stepping stone and listen"
+doing = "sitting on a stepping stone, listening"
+minutes = 20
+satisfies = { quiet = 0.4 }

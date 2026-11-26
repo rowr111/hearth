@@ -1,0 +1,269 @@
+import copy
+from datetime import datetime, timedelta
+
+import pytest
+
+from hearth.clock import ManualClock
+from hearth.config import PROJECT_ROOT
+from hearth.world import World, WorldError, load_town, parse_town
+
+
+def local(year, month, day, hour, minute=0):
+    """An aware moment at this local wall-clock time, so tests pass in any time zone."""
+    return datetime(year, month, day, hour, minute).astimezone()
+
+
+AFTERNOON = local(2026, 11, 27, 14)
+NIGHT = local(2026, 11, 27, 23)
+
+# A tiny town with deliberately odd keys, to check they never reach the text.
+SMALL = {
+    "start": "place_one",
+    "places": {
+        "place_one": {
+            "name": "the meadow",
+            "where": "in the meadow",
+            "description": "Long grass.",
+            "things": ["a gate"],
+            "exits": {"place_two": 4},
+            "activities": [
+                {
+                    "label": "lie in the grass",
+                    "doing": "lying in the grass",
+                    "minutes": 30,
+                    "satisfies": {"rest": 0.2},
+                },
+                {
+                    "label": "count stars",
+                    "doing": "counting stars",
+                    "minutes": 10,
+                    "when": ["night"],
+                },
+            ],
+        },
+        "place_two": {
+            "name": "the shed",
+            "where": "in the shed",
+            "description": "Dusty.",
+            "exits": {"place_one": 4},
+            "activities": [
+                {"label": "fix the chair", "doing": "fixing the chair", "minutes": 60}
+            ],
+        },
+    },
+}
+
+
+def make_world(start=AFTERNOON, speed=1.0):
+    clock = ManualClock(start)
+    return World(parse_town(SMALL), clock, speed=speed), clock
+
+
+def offered(world):
+    return [move.label for move in world.offered_moves()]
+
+
+# --- The definition ---------------------------------------------------------------
+
+
+def test_the_real_town_is_valid():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON))
+    assert world.offered_moves()
+    assert "go to the path by the stream" not in offered(world)  # not next to home
+
+
+def _broken(change):
+    data = copy.deepcopy(SMALL)
+    change(data)
+    return data
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda d: d.update(start="nowhere"), "'start'"),
+        (lambda d: d["places"]["place_one"]["exits"].update(attic=2), "unknown place"),
+        (lambda d: d["places"]["place_two"].update(exits={}), "no way back"),
+        (
+            lambda d: d["places"]["place_two"]["exits"].update(place_one=9),
+            "each direction",
+        ),
+        (
+            lambda d: d["places"]["place_one"]["activities"][0].update(
+                satisfies={"snacks": 0.5}
+            ),
+            "is not a need",
+        ),
+        (
+            lambda d: d["places"]["place_one"]["activities"][0].update(
+                when=["teatime"]
+            ),
+            "'when'",
+        ),
+        (
+            lambda d: d["places"]["place_one"]["activities"][0].update(minutes=0),
+            "minutes must be",
+        ),
+        (
+            lambda d: d["places"]["place_one"]["activities"][0].update(
+                label="go to the shed"
+            ),
+            "share a label",
+        ),
+    ],
+)
+def test_mistakes_in_the_definition_are_reported(change, problem):
+    with pytest.raises(WorldError, match=problem):
+        parse_town(_broken(change))
+
+
+# --- Moves on offer ---------------------------------------------------------------
+
+
+def test_moves_on_offer_depend_on_place_and_time():
+    world, _ = make_world(AFTERNOON)
+    assert offered(world) == ["go to the shed", "lie in the grass"]
+    night_world, _ = make_world(NIGHT)
+    assert "count stars" in offered(night_world)
+
+
+def test_an_activity_runs_for_its_minutes():
+    world, clock = make_world()
+    events = world.choose(["lie in the grass"])
+    assert [event.kind for event in events] == ["started"]
+    assert world.offered_moves() == []
+    assert not world.idle
+
+    clock.advance(timedelta(minutes=29))
+    assert world.update() == []
+    clock.advance(timedelta(minutes=1))
+    events = world.update()
+    assert [(event.kind, event.text) for event in events] == [
+        ("finished", "finished lying in the grass")
+    ]
+    assert world.idle
+    assert "lie in the grass" in offered(world)
+
+
+def test_walking_takes_you_to_the_next_place():
+    world, clock = make_world()
+    world.choose(["go to the shed"])
+    clock.advance(timedelta(minutes=4))
+    events = world.update()
+    assert [event.text for event in events] == ["arrived in the shed"]
+    assert world.place.name == "the shed"
+    assert offered(world) == ["go to the meadow", "fix the chair"]
+
+
+def test_a_plan_carries_on_after_each_move():
+    world, clock = make_world()
+    world.choose(["go to the shed", "fix the chair"])
+    clock.advance(timedelta(minutes=4))
+    assert [event.kind for event in world.update()] == ["arrived", "started"]
+    clock.advance(timedelta(minutes=60))
+    assert [event.kind for event in world.update()] == ["finished"]
+    assert world.idle
+
+
+def test_catching_up_after_a_long_pause():
+    world, clock = make_world()
+    world.choose(["go to the shed", "fix the chair"])
+    clock.advance(timedelta(hours=3))
+    events = world.update()
+    assert [event.kind for event in events] == ["arrived", "started", "finished"]
+    assert events[0].at == AFTERNOON + timedelta(minutes=4)
+    assert events[2].at == AFTERNOON + timedelta(minutes=64)
+    assert world.idle
+
+
+def test_speed_makes_activities_and_walks_shorter():
+    world, clock = make_world(speed=60)
+    world.choose(["lie in the grass"])
+    clock.advance(timedelta(seconds=30))
+    assert [event.kind for event in world.update()] == ["finished"]
+
+
+# --- Choices and refusals ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("label", "reason"),
+    [
+        ("fix the chair", "you can only do that in the shed"),
+        ("count stars", "you can only count stars at night"),
+        ("go to the meadow", "you are already in the meadow"),
+        ("dance a jig", "that is not something you can do right now"),
+    ],
+)
+def test_refusals_give_a_reason(label, reason):
+    world, _ = make_world()
+    events = world.choose([label])
+    assert [(event.kind, event.text) for event in events] == [
+        ("refused", f"could not {label}: {reason}")
+    ]
+    assert world.state.outcomes[0].reason == reason
+    assert world.idle
+
+
+def test_no_path_to_a_place_that_is_not_next_door():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON))
+    world.choose(["go to the path by the stream"])
+    assert world.state.outcomes[0].reason == (
+        "no path leads from here to the path by the stream"
+    )
+
+
+def test_a_refused_move_is_skipped_and_the_next_one_starts():
+    world, _ = make_world()
+    world.choose(["fix the chair", "lie in the grass"])
+    assert [outcome.started for outcome in world.state.outcomes] == [False, True]
+    outcomes = world.observe().outcomes
+    assert outcomes[0].startswith("fix the chair: not possible")
+    assert outcomes[1] == "lie in the grass: started"
+
+
+def test_a_new_choice_clears_the_old_outcomes():
+    world, _ = make_world()
+    world.choose(["dance a jig"])
+    world.choose(["lie in the grass"])
+    assert [outcome.label for outcome in world.state.outcomes] == ["lie in the grass"]
+
+
+def test_choosing_while_busy_is_a_mistake():
+    world, _ = make_world()
+    world.choose(["lie in the grass"])
+    with pytest.raises(RuntimeError):
+        world.choose(["go to the shed"])
+
+
+@pytest.mark.parametrize("labels", [[], ["a", "b", "c", "d"]])
+def test_choosing_none_or_too_many_is_a_mistake(labels):
+    world, _ = make_world()
+    with pytest.raises(ValueError):
+        world.choose(labels)
+
+
+# --- Observations -----------------------------------------------------------------
+
+
+def test_the_observation_reads_plainly_and_hides_internal_ids():
+    world, _ = make_world()
+    text = world.observe().render()
+    assert "afternoon, 2:00 pm" in text
+    assert "You are in the meadow. Long grass." in text
+    assert "Around you: a gate." in text
+    assert "From here you can walk to the shed (4 minutes)." in text
+    assert "- lie in the grass" in text
+    assert "place_one" not in text
+    assert "place_two" not in text
+
+
+def test_the_observation_while_busy():
+    world, clock = make_world()
+    world.choose(["lie in the grass"])
+    clock.advance(timedelta(minutes=10))
+    observation = world.observe()
+    assert observation.doing == "You are lying in the grass, with 20 minutes to go."
+    assert observation.moves == ()
