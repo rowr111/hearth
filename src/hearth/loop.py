@@ -46,6 +46,7 @@ class Loop:
         self.world = World(town, clock, world_state, speed)
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
+        self._decided_at: datetime | None = None
         self._feeling = _strong_feeling(self.needs)
         self._saved_at: datetime | None = None
 
@@ -72,11 +73,16 @@ class Loop:
 
     def save(self) -> None:
         now = self.clock.now()
+        saved = [
+            ("world", world_to_json(self.world.state)),
+            ("needs", needs_to_json(self.needs)),
+        ]
+        if self.last_decision is not None and self._decided_at is not None:
+            saved.append(
+                ("decision", decision_to_json(self.last_decision, self._decided_at))
+            )
         with self.conn:
-            for name, value in (
-                ("world", world_to_json(self.world.state)),
-                ("needs", needs_to_json(self.needs)),
-            ):
+            for name, value in saved:
                 self.conn.execute(
                     """
                     INSERT INTO state (name, value, updated_at) VALUES (?, ?, ?)
@@ -97,6 +103,7 @@ class Loop:
     def _decide(self) -> None:
         decision = self.mind.decide(self.world, self.needs)
         self.last_decision = decision
+        self._decided_at = self.clock.now()
         log.info(
             "Considered: %s Chose: %s. Because: %s",
             decision.consider,
@@ -222,6 +229,15 @@ def needs_to_json(needs: Needs) -> dict[str, Any]:
         "levels": dict(needs.levels),
         "updated_at": db_time(needs.updated_at),
         "recent": list(needs.recent),
+    }
+
+
+def decision_to_json(decision: Decision, at: datetime) -> dict[str, Any]:
+    return {
+        "at": db_time(at),
+        "consider": decision.consider,
+        "moves": list(decision.moves),
+        "because": decision.because,
     }
 
 

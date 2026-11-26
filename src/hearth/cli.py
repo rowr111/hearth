@@ -14,6 +14,7 @@ from hearth.logs import setup_logging
 from hearth.loop import Loop
 from hearth.mind import ScriptedMind
 from hearth.storage import StorageError
+from hearth.web import HOST, load_page_context, start_page_server
 from hearth.world import WorldError, load_town
 
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
@@ -74,7 +75,8 @@ def _run(args: argparse.Namespace) -> int:
             config.paths.root,
             storage.schema_version(conn),
         )
-        loop = Loop(conn, town, SystemClock(), ScriptedMind(), speed=args.speed)
+        clock = SystemClock()
+        loop = Loop(conn, town, clock, ScriptedMind(), speed=args.speed)
         log.info(
             "%s the %s is %s, with %d character lines. Mind: %s. Speed: %gx. Port: %d.",
             resident.name,
@@ -85,8 +87,24 @@ def _run(args: argparse.Namespace) -> int:
             args.speed,
             args.port,
         )
+        context = load_page_context(
+            config.paths.database, town, resident, clock, args.speed
+        )
+        try:
+            server = start_page_server(context, args.port)
+        except OSError as error:
+            print(
+                f"hearth: could not open the local page on port {args.port}: {error}",
+                file=sys.stderr,
+            )
+            return 1
+        log.info("Watch %s at http://%s:%d/", resident.name, HOST, server.server_port)
         log.info("Press Ctrl+C to stop.")
-        loop.run()
+        try:
+            loop.run()
+        finally:
+            server.shutdown()
+            server.server_close()
     finally:
         conn.close()
     return 0
