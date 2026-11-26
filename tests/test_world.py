@@ -5,7 +5,7 @@ import pytest
 
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
-from hearth.world import World, WorldError, load_town, parse_town
+from hearth.world import World, WorldError, WorldState, load_town, parse_town
 
 
 def local(year, month, day, hour, minute=0):
@@ -267,3 +267,14 @@ def test_the_observation_while_busy():
     observation = world.observe()
     assert observation.doing == "You are lying in the grass, with 20 minutes to go."
     assert observation.moves == ()
+
+
+def test_walking_reads_naturally_for_every_place():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON))
+    world.choose(["go to the garden"])
+    assert world.observe().doing.startswith("You are walking to the garden,")
+
+    garden = World(town, ManualClock(AFTERNOON), WorldState(location="garden"))
+    garden.choose(["go home"])
+    assert garden.observe().doing.startswith("You are walking home,")

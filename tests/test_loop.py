@@ -1,0 +1,185 @@
+import random
+from datetime import datetime, timedelta
+from itertools import pairwise
+
+import pytest
+
+from hearth import storage
+from hearth.clock import ManualClock
+from hearth.config import PROJECT_ROOT
+from hearth.loop import Loop, load_state
+from hearth.mind import Decision, ScriptedMind
+from hearth.moves import NEEDS
+from hearth.needs import Needs
+from hearth.world import World, load_town
+
+TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+
+
+def local(year, month, day, hour, minute=0):
+    return datetime(year, month, day, hour, minute).astimezone()
+
+
+MORNING = local(2026, 11, 27, 9)
+AFTERNOON = local(2026, 11, 27, 14)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = storage.connect(tmp_path / "hearth.sqlite3")
+    yield connection
+    connection.close()
+
+
+def make_loop(conn, clock, seed=1):
+    return Loop(conn, TOWN, clock, ScriptedMind(random.Random(seed)))
+
+
+def live(loop, clock, hours, tick=timedelta(minutes=1)):
+    end = clock.now() + timedelta(hours=hours)
+    while clock.now() < end:
+        clock.advance(tick)
+        loop.step()
+
+
+def feed(conn, kind=None):
+    query = "SELECT kind, text FROM feed ORDER BY id"
+    rows = conn.execute(query).fetchall()
+    return [row["text"] for row in rows if kind is None or row["kind"] == kind]
+
+
+def needs_with(at, base=0.1, **levels):
+    return Needs(levels={need: levels.get(need, base) for need in NEEDS}, updated_at=at)
+
+
+# --- A day in the life ------------------------------------------------------------
+
+
+def test_juniper_lives_a_full_day(conn):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock)
+    live(loop, clock, hours=24)
+
+    did = feed(conn, "did")
+    assert sum(text.startswith("finished ") for text in did) > 10
+    assert any(text.startswith("arrived ") for text in did)
+    assert "finished sleeping" in did
+    assert conn.execute("SELECT count(*) FROM memories").fetchone()[0] > 10
+
+
+def test_juniper_only_ever_picks_moves_on_offer(conn):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock, seed=7)
+    live(loop, clock, hours=48)
+    assert not [text for text in feed(conn, "did") if text.startswith("could not ")]
+
+
+def test_feelings_go_in_the_feed_only_when_they_change(conn):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock)
+    live(loop, clock, hours=24)
+    felt = feed(conn, "felt")
+    assert felt
+    assert len(felt) < 24 * 60 / 4  # far fewer than one per tick
+    assert all(first != second for first, second in pairwise(felt))
+
+
+# --- Saving, stopping and restarting ----------------------------------------------
+
+
+def test_the_state_is_saved_as_it_changes(conn):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock)
+    loop.step()
+    world, needs = load_state(conn, TOWN)
+    assert world == loop.world.state
+    assert needs == loop.needs
+
+
+def test_a_restart_carries_on_where_it_left_off(conn):
+    clock = ManualClock(MORNING)
+    first = make_loop(conn, clock)
+    live(first, clock, hours=3)
+    first.save()
+
+    second = make_loop(conn, clock)
+    assert second.world.state == first.world.state
+    assert second.needs == first.needs
+
+
+def test_a_restart_catches_up_on_the_time_it_was_stopped(conn):
+    clock = ManualClock(MORNING)
+    first = make_loop(conn, clock)
+    live(first, clock, hours=1)
+    first.save()
+    entries_before = len(feed(conn))
+
+    clock.advance(timedelta(hours=5))
+    second = make_loop(conn, clock)
+    second.step()
+    assert second.needs.updated_at == clock.now()
+    assert len(feed(conn)) > entries_before
+    assert second.world.state.underway is not None  # finished up and chose again
+
+
+def test_ctrl_c_saves_and_stops(conn):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock)
+    ticks = []
+
+    def sleep(seconds):
+        ticks.append(seconds)
+        clock.advance(timedelta(seconds=seconds))
+        if len(ticks) == 3:
+            raise KeyboardInterrupt
+
+    loop.run(sleep=sleep)
+    world, needs = load_state(conn, TOWN)
+    assert world == loop.world.state
+    assert needs.updated_at <= clock.now()
+
+
+def test_nothing_saved_yet_means_a_fresh_start(conn):
+    assert load_state(conn, TOWN) == (None, None)
+    loop = make_loop(conn, ManualClock(MORNING))
+    assert loop.world.place.key == TOWN.start
+
+
+# --- The scripted mind ------------------------------------------------------------
+
+
+def test_the_scripted_mind_eases_the_strongest_need_here():
+    world = World(TOWN, ManualClock(AFTERNOON))
+    decision = ScriptedMind(random.Random(1)).decide(
+        world, needs_with(AFTERNOON, rest=0.9)
+    )
+    assert decision.moves == ("take a nap",)
+    assert decision.because == "I feel very tired, so I'll take a nap."
+
+
+def test_the_scripted_mind_does_not_overstate_weak_needs():
+    world = World(TOWN, ManualClock(AFTERNOON))
+    decision = ScriptedMind(random.Random(1)).decide(world, needs_with(AFTERNOON))
+    assert decision.because.startswith("Nothing is pressing, so I'll ")
+
+
+def test_the_scripted_mind_walks_next_door_for_what_it_needs():
+    world = World(TOWN, ManualClock(AFTERNOON))
+    decision = ScriptedMind(random.Random(1)).decide(
+        world, needs_with(AFTERNOON, expression=0.9)
+    )
+    assert decision.moves == ("go to the workshop", "tinker at the workbench")
+
+
+def test_the_scripted_mind_avoids_what_it_just_did():
+    world = World(TOWN, ManualClock(AFTERNOON))
+    needs = needs_with(AFTERNOON, rest=0.6, quiet=0.6)
+    needs.recent = ["take a nap", "take a nap"]
+    decision = ScriptedMind(random.Random(1)).decide(world, needs)
+    assert decision.moves != ("take a nap",)
+
+
+@pytest.mark.parametrize("moves", [(), ("a", "b", "c", "d")])
+def test_a_decision_has_one_to_three_moves(moves):
+    with pytest.raises(ValueError):
+        Decision(consider="", moves=moves, because="")

@@ -7,10 +7,16 @@ import sys
 from collections.abc import Sequence
 
 from hearth import storage
-from hearth.config import ConfigError, load_config
+from hearth.clock import SystemClock
+from hearth.config import PROJECT_ROOT, ConfigError, load_config
 from hearth.identity import IdentityError, load_resident
 from hearth.logs import setup_logging
+from hearth.loop import Loop
+from hearth.mind import ScriptedMind
 from hearth.storage import StorageError
+from hearth.world import WorldError, load_town
+
+TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
 
 DEFAULT_PORT = 8765
 
@@ -21,7 +27,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.handler(args)
-    except (ConfigError, IdentityError, StorageError) as error:
+    except (ConfigError, IdentityError, StorageError, WorldError) as error:
         print(f"hearth: {error}", file=sys.stderr)
         return 1
 
@@ -35,9 +41,9 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="run the world and the local page")
     run.add_argument(
         "--mind",
-        choices=("scripted", "claude"),
+        choices=("scripted",),
         default="scripted",
-        help="who decides: simple free rules (default), or Claude, which spends credit",
+        help="who decides: scripted follows simple rules and costs nothing",
     )
     run.add_argument(
         "--port",
@@ -60,6 +66,7 @@ def _run(args: argparse.Namespace) -> int:
     config.paths.create()
     setup_logging(config.paths.logs)
     resident = load_resident(config.paths.identity)
+    town = load_town(TOWN_FILE)
     conn = storage.connect(config.paths.database)
     try:
         log.info(
@@ -67,16 +74,19 @@ def _run(args: argparse.Namespace) -> int:
             config.paths.root,
             storage.schema_version(conn),
         )
+        loop = Loop(conn, town, SystemClock(), ScriptedMind(), speed=args.speed)
         log.info(
-            "%s the %s is home, with %d character lines. Mind: %s. Speed: %gx. Port: %d.",
+            "%s the %s is %s, with %d character lines. Mind: %s. Speed: %gx. Port: %d.",
             resident.name,
             resident.species,
+            loop.world.place.where,
             len(resident.lines),
             args.mind,
             args.speed,
             args.port,
         )
-        log.info("The world is not built yet, so there is nothing more to run.")
+        log.info("Press Ctrl+C to stop.")
+        loop.run()
     finally:
         conn.close()
     return 0

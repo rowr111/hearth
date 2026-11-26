@@ -34,6 +34,7 @@ class Place:
     name: str
     where: str
     go_label: str
+    going: str
     description: str
     things: tuple[str, ...]
     exits: Mapping[str, float]
@@ -119,6 +120,7 @@ def _parse_place(key: str, raw: Any) -> Place:
         name=name,
         where=_text(raw, "where", where),
         go_label=_text(raw, "go", where) if "go" in raw else f"go to {name}",
+        going=_text(raw, "going", where) if "going" in raw else f"walking to {name}",
         description=_text(raw, "description", where),
         things=tuple(things),
         exits={neighbour: float(minutes) for neighbour, minutes in exits.items()},
@@ -325,7 +327,7 @@ class World:
             moves.append(
                 Go(
                     label=destination.go_label,
-                    doing=f"walking to {destination.name}",
+                    doing=destination.going,
                     minutes=minutes,
                     destination=key,
                 )

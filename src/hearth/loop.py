@@ -1,0 +1,267 @@
+"""The loop: keeps the world, needs and memory moving, and asks the mind to choose.
+
+Every tick it catches the world up, moves the needs along, and records what happened in
+the feed and memory. When the resident has nothing under way, it asks the mind for its
+next moves. The resident's state is saved as it changes, so a restart carries on where
+it left off, catching up on the time the program was stopped.
+"""
+
+import json
+import logging
+import sqlite3
+import time
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
+from typing import Any
+
+from hearth.clock import Clock
+from hearth.memory import Memory
+from hearth.mind import Decision, Mind
+from hearth.moves import NEEDS, Activity, Go, Move
+from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
+from hearth.storage import db_time, parse_db_time
+from hearth.world import Event, Outcome, Town, Underway, World, WorldState
+
+TICK_SECONDS = 1.0
+SAVE_EVERY = timedelta(minutes=1)
+
+log = logging.getLogger(__name__)
+
+
+class Loop:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        town: Town,
+        clock: Clock,
+        mind: Mind,
+        speed: float = 1.0,
+    ) -> None:
+        self.conn = conn
+        self.clock = clock
+        self.mind = mind
+        self.speed = speed
+        self.memory = Memory(conn)
+        world_state, needs = load_state(conn, town)
+        self.world = World(town, clock, world_state, speed)
+        self.needs = needs if needs is not None else Needs.start(clock.now())
+        self.last_decision: Decision | None = None
+        self._feeling = _strong_feeling(self.needs)
+        self._saved_at: datetime | None = None
+
+    def step(self) -> None:
+        """One tick of the world."""
+        changed = self._catch_up()
+        if self.world.idle:
+            self._decide()
+            changed = True
+        self._note_feelings()
+        if changed or self._save_due():
+            self.save()
+
+    def run(self, sleep: Callable[[float], None] = time.sleep) -> None:
+        """Tick until stopped with Ctrl+C. The state is saved however it stops."""
+        try:
+            while True:
+                self.step()
+                sleep(TICK_SECONDS)
+        except KeyboardInterrupt:
+            log.info("Stopping.")
+        finally:
+            self.save()
+
+    def save(self) -> None:
+        now = self.clock.now()
+        with self.conn:
+            for name, value in (
+                ("world", world_to_json(self.world.state)),
+                ("needs", needs_to_json(self.needs)),
+            ):
+                self.conn.execute(
+                    """
+                    INSERT INTO state (name, value, updated_at) VALUES (?, ?, ?)
+                    ON CONFLICT (name) DO UPDATE
+                    SET value = excluded.value, updated_at = excluded.updated_at
+                    """,
+                    (name, json.dumps(value), db_time(now)),
+                )
+        self._saved_at = now
+
+    def _catch_up(self) -> bool:
+        underway = self.world.state.underway
+        place = self.world.state.location
+        events = self.world.update()
+        self._apply(events, underway.move if underway else None, place)
+        return bool(events)
+
+    def _decide(self) -> None:
+        decision = self.mind.decide(self.world, self.needs)
+        self.last_decision = decision
+        log.info(
+            "Considered: %s Chose: %s. Because: %s",
+            decision.consider,
+            "; ".join(decision.moves),
+            decision.because,
+        )
+        place = self.world.state.location
+        self._apply(self.world.choose(decision.moves), None, place)
+
+    def _apply(self, events: Sequence[Event], current: Move | None, place: str) -> None:
+        """Move the needs along through the events in order, recording each one.
+
+        `current` is what was under way before the first event, and `place` is where
+        the resident was, so needs and memories follow what was true at each moment.
+        """
+        for event in events:
+            self.needs.advance(event.at, _easing(current), self.speed)
+            self.memory.record(event, place)
+            log.info("%s", event.text)
+            match event.kind:
+                case "started":
+                    current = event.move
+                case "finished":
+                    if isinstance(event.move, Activity):
+                        self.needs.finished(event.move)
+                    current = None
+                case "arrived":
+                    current = None
+                    if isinstance(event.move, Go):
+                        place = event.move.destination
+        self.needs.advance(self.clock.now(), _easing(current), self.speed)
+
+    def _note_feelings(self) -> None:
+        """Put a feeling in the feed only when the strongest feeling changes."""
+        feeling = _strong_feeling(self.needs)
+        if feeling != self._feeling:
+            self._feeling = feeling
+            text = f"felt {feeling}" if feeling else "felt at ease"
+            self.memory.add_feed(self.clock.now(), "felt", text)
+
+    def _save_due(self) -> bool:
+        return self._saved_at is None or self.clock.now() - self._saved_at >= SAVE_EVERY
+
+
+def _easing(move: Move | None) -> Activity | None:
+    """The activity easing needs right now, if any. Walking eases nothing."""
+    return move if isinstance(move, Activity) else None
+
+
+def _strong_feeling(needs: Needs) -> str | None:
+    need = needs.strongest()[0]
+    for threshold, word in STRENGTHS:
+        if needs.levels[need] >= threshold:
+            return f"{word} {FEELINGS[need]}"
+    return None
+
+
+# --- Saving and loading -----------------------------------------------------------
+
+
+def load_state(
+    conn: sqlite3.Connection, town: Town
+) -> tuple[WorldState | None, Needs | None]:
+    """The saved world and needs, or None for each that has not been saved yet."""
+    saved = {
+        row["name"]: json.loads(row["value"])
+        for row in conn.execute("SELECT name, value FROM state").fetchall()
+    }
+    world = world_from_json(saved["world"], town) if "world" in saved else None
+    needs = needs_from_json(saved["needs"]) if "needs" in saved else None
+    return world, needs
+
+
+def world_to_json(state: WorldState) -> dict[str, Any]:
+    underway = state.underway
+    return {
+        "location": state.location,
+        "underway": None
+        if underway is None
+        else {
+            "move": _move_to_json(underway.move),
+            "started_at": db_time(underway.started_at),
+            "ends_at": db_time(underway.ends_at),
+        },
+        "plan": list(state.plan),
+        "outcomes": [
+            {"label": o.label, "started": o.started, "reason": o.reason}
+            for o in state.outcomes
+        ],
+    }
+
+
+def world_from_json(data: dict[str, Any], town: Town) -> WorldState:
+    location = data["location"]
+    if location not in town.places:
+        log.warning(
+            "The saved place is no longer in the town; starting from the start."
+        )
+        return WorldState(location=town.start)
+    underway = None
+    if data["underway"] is not None:
+        move = _move_from_json(data["underway"]["move"])
+        if isinstance(move, Go) and move.destination not in town.places:
+            log.warning("A saved walk leads to a place no longer in the town; dropped.")
+        else:
+            underway = Underway(
+                move=move,
+                started_at=parse_db_time(data["underway"]["started_at"]),
+                ends_at=parse_db_time(data["underway"]["ends_at"]),
+            )
+    return WorldState(
+        location=location,
+        underway=underway,
+        plan=list(data["plan"]),
+        outcomes=[
+            Outcome(o["label"], o["started"], o["reason"]) for o in data["outcomes"]
+        ],
+    )
+
+
+def needs_to_json(needs: Needs) -> dict[str, Any]:
+    return {
+        "levels": dict(needs.levels),
+        "updated_at": db_time(needs.updated_at),
+        "recent": list(needs.recent),
+    }
+
+
+def needs_from_json(data: dict[str, Any]) -> Needs:
+    saved = data["levels"]
+    return Needs(
+        levels={need: float(saved.get(need, STARTING_LEVELS[need])) for need in NEEDS},
+        updated_at=parse_db_time(data["updated_at"]),
+        recent=list(data["recent"]),
+    )
+
+
+# A move is saved whole, so something under way finishes as it began even if the
+# town's definition changes in the meantime.
+def _move_to_json(move: Move) -> dict[str, Any]:
+    if isinstance(move, Go):
+        return {
+            "kind": "go",
+            "label": move.label,
+            "doing": move.doing,
+            "minutes": move.minutes,
+            "destination": move.destination,
+        }
+    return {
+        "kind": "activity",
+        "label": move.label,
+        "doing": move.doing,
+        "minutes": move.minutes,
+        "when": sorted(move.when),
+        "satisfies": dict(move.satisfies),
+    }
+
+
+def _move_from_json(data: dict[str, Any]) -> Move:
+    if data["kind"] == "go":
+        return Go(data["label"], data["doing"], data["minutes"], data["destination"])
+    return Activity(
+        data["label"],
+        data["doing"],
+        data["minutes"],
+        frozenset(data["when"]),
+        dict(data["satisfies"]),
+    )
