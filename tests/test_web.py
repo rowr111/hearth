@@ -292,3 +292,10 @@ def test_juniper_s_replies_show_on_the_note_page(server, setup):
     assert b"Juniper wrote back" in page
     assert b"Hello back &lt;3" in page
     assert b"answered" in page
+
+
+def test_the_referrer_policy_lets_browsers_send_the_form_s_real_origin(server):
+    # Under "no-referrer", browsers send the note form's Origin as "null", which the
+    # origin check rightly refuses; "same-origin" sends the page's own address.
+    _, headers, _ = get(server, "/note")
+    assert headers["Referrer-Policy"] == "same-origin"

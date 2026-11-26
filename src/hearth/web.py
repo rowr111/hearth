@@ -51,12 +51,14 @@ MAX_DISCARD_BYTES = 1024 * 1024
 
 # Pages load nothing but their own stylesheet: no scripts, no outside requests. Forms
 # may only post back here, and no other site may show these pages inside its own.
+# The referrer policy is "same-origin", not "no-referrer": under "no-referrer" a
+# browser sends the note form's Origin as "null", and the origin check refuses it.
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
 
@@ -279,9 +281,7 @@ class _Handler(BaseHTTPRequestHandler):
                     page = render_note_page(context, sent=url.query == "sent=1")
             except sqlite3.Error:
                 log.exception("Could not read the database for the page.")
-                self.send_error(
-                    HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment."
-                )
+                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
                 return
             self._send(page.encode("utf-8"), "text/html; charset=utf-8")
         elif url.path == "/style.css":
@@ -300,7 +300,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if not 0 <= length <= MAX_BODY_BYTES:
             self._discard(length)
-            self.send_error(HTTPStatus.CONTENT_TOO_LARGE, "That note is far too long.")
+            self.send_error(HTTPStatus.CONTENT_TOO_LARGE, "That note is far too long")
             return
         raw = self.rfile.read(length)
 
@@ -311,7 +311,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):
             self.send_error(
-                HTTPStatus.FORBIDDEN, "Notes can only be left from the hearth page."
+                HTTPStatus.FORBIDDEN, "Notes can only be left from the hearth page"
             )
             return
         content_type = self.headers.get("Content-Type", "")
@@ -328,13 +328,13 @@ class _Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(token.encode(), self.server.context.token.encode()):
             self.send_error(
                 HTTPStatus.FORBIDDEN,
-                "This form has expired. Reload the note page and try again.",
+                "This form has expired. Reload the note page and try again",
             )
             return
         try:
             leave_note(self.server.context, fields.get("note", [""])[0])
         except LetterError as error:
-            self.send_error(HTTPStatus.BAD_REQUEST, str(error))
+            self.send_error(HTTPStatus.BAD_REQUEST, str(error).rstrip("."))
             return
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", "/note?sent=1")
