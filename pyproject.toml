@@ -20,7 +20,12 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "prek>=0.5.11",
+    "pytest>=9.2.0",
 ]
 
 [tool.ruff.lint]
 extend-select = ["I", "UP", "B"]
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]

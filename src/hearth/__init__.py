@@ -1,2 +1,5 @@
-def main() -> None:
-    print("Hello from hearth!")
+"""hearth: a warm place where a small creature lives."""
+
+from hearth.cli import main
+
+__all__ = ["main"]
