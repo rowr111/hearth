@@ -16,12 +16,11 @@ from typing import Self
 from hearth.moves import NEEDS, Activity
 
 # How much each need rises per hour of world time.
-# Company holds steady while nothing in the world can ease it, so Juniper is not left
-# lonely with no way out.
+# Company rises slowly; letters in the mailbox ease it.
 RISE_PER_HOUR: Mapping[str, float] = {
     "rest": 0.06,
     "curiosity": 0.05,
-    "company": 0.0,
+    "company": 0.02,
     "expression": 0.04,
     "quiet": 0.03,
     "novelty": 0.02,

@@ -17,6 +17,8 @@ from typing import Any
 
 from hearth.clock import Clock, to_local
 from hearth.diary import Diary, excerpt
+from hearth.identity import DEFAULT_KEEPER
+from hearth.letters import KEEPER, Letters
 from hearth.memory import Memory, when_text
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
@@ -36,6 +38,9 @@ VOICE_ENTRIES = 3
 # How strong the memory of rereading an old entry starts.
 REREAD_MEMORY_STRENGTH = 0.5
 
+# How strong the memory of reading a letter starts: letters matter.
+LETTER_MEMORY_STRENGTH = 0.7
+
 log = logging.getLogger(__name__)
 
 
@@ -50,6 +55,8 @@ class Loop:
         writer: Writer | None = None,
         diary: Diary | None = None,
         rng: random.Random | None = None,
+        letters: Letters | None = None,
+        keeper: str = DEFAULT_KEEPER,
     ) -> None:
         self.conn = conn
         self.clock = clock
@@ -58,6 +65,8 @@ class Loop:
         self.writer = writer
         self.diary = diary
         self.rng = rng if rng is not None else random.Random()
+        self.letters = letters
+        self.keeper = keeper
         self.memory = Memory(conn)
         world_state, needs = load_state(conn, town)
         self.world = World(town, clock, world_state, speed)
@@ -144,6 +153,8 @@ class Loop:
                             self._write_diary(event.at, place)
                         if event.move.reads == "diary":
                             self._reread_diary(event.at, place)
+                        if event.move.reads == "mail":
+                            self._read_mail(event.at, place)
                     current = None
                 case "arrived":
                     current = None
@@ -157,7 +168,29 @@ class Loop:
         today = to_local(self.clock.now()).date()
         if self.diary is not None and self.diary.has_entries_before(today):
             conditions.add("older diary")
+        if self.letters is not None and self.letters.unread():
+            conditions.add("mail waiting")
         return frozenset(conditions)
+
+    def _read_mail(self, at: datetime, place: str) -> None:
+        """Read every letter waiting in the mailbox, and remember each one."""
+        if self.letters is None:
+            return
+        waiting = self.letters.unread()
+        for letter in waiting:
+            sender = self.keeper if letter.person == KEEPER else "someone"
+            self.memory.add_feed(
+                at, "noticed", f'read a note from {sender}: "{letter.text}"'
+            )
+            self.memory.remember(
+                at,
+                place,
+                f'{sender} wrote: "{excerpt(letter.text)}"',
+                LETTER_MEMORY_STRENGTH,
+                person=letter.person,
+            )
+        self.letters.mark_read(waiting, at)
+        log.info("Read %d letters.", len(waiting))
 
     def _reread_diary(self, at: datetime, place: str) -> None:
         """Reread an older entry: note what it said, and bring back that day."""

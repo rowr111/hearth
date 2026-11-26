@@ -2,6 +2,7 @@ import http.client
 import random
 from dataclasses import replace
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 import pytest
 
@@ -10,6 +11,7 @@ from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
 from hearth.identity import Identity
+from hearth.letters import MAX_LETTER_CHARS, Letters
 from hearth.loop import Loop
 from hearth.memory import Memory
 from hearth.mind import ScriptedMind
@@ -117,7 +119,9 @@ def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
     status, headers, body = get(server, "/")
     assert status == 200
     assert headers["Content-Type"] == "text/html; charset=utf-8"
-    assert headers["Content-Security-Policy"] == "default-src 'none'; style-src 'self'"
+    assert headers["Content-Security-Policy"] == (
+        "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
+    )
     assert headers["Cache-Control"] == "no-store"
     assert b"What Juniper is told" in body
 
@@ -142,8 +146,10 @@ def test_nothing_else_is_served(server, path):
     assert status == 404
 
 
-def test_only_reading_is_allowed(server):
+def test_posting_is_only_for_the_note_form(server):
     status, _, _ = get(server, "/", method="POST")
+    assert status == 404
+    status, _, _ = get(server, "/note", method="PUT")
     assert status == 501
 
 
@@ -159,3 +165,118 @@ def test_today_s_diary_is_on_the_page_and_escaped(setup, tmp_path):
 def test_no_diary_yet(setup):
     _, _, context = setup
     assert "Nothing written today yet." in render_page(context)
+
+
+# --- Leaving a note ---------------------------------------------------------------
+
+
+def post_note(server, fields, origin="own", content_type=None, host=None, body=None):
+    headers = {"Content-Type": content_type or "application/x-www-form-urlencoded"}
+    if origin == "own":
+        headers["Origin"] = f"http://{HOST}:{server.server_port}"
+    elif origin is not None:
+        headers["Origin"] = origin
+    if host is not None:
+        headers["Host"] = host
+    connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
+    try:
+        connection.request(
+            "POST",
+            "/note",
+            body=body if body is not None else urlencode(fields),
+            headers=headers,
+        )
+        response = connection.getresponse()
+        return response.status, dict(response.getheaders()), response.read()
+    finally:
+        connection.close()
+
+
+def waiting(setup):
+    conn, _, _ = setup
+    return [letter.text for letter in Letters(conn).unread()]
+
+
+def test_the_main_page_links_to_the_note_page_in_a_new_tab(setup):
+    _, _, context = setup
+    assert '<a href="/note" target="_blank" rel="noopener">' in render_page(context)
+
+
+def test_the_note_page_has_a_form_carrying_the_token(server, setup):
+    _, _, context = setup
+    status, _, body = get(server, "/note")
+    assert status == 200
+    assert f'name="token" value="{context.token}"'.encode() in body
+    assert b"Your note, from the Keeper" in body
+
+
+def test_a_good_note_lands_in_the_mailbox(server, setup):
+    _, _, context = setup
+    status, headers, _ = post_note(
+        server, {"token": context.token, "note": "Hello <Juniper> & good night"}
+    )
+    assert status == 303
+    assert headers["Location"] == "/note?sent=1"
+    assert waiting(setup) == ["Hello <Juniper> & good night"]
+
+    _, _, page = get(server, "/note?sent=1")
+    assert b"Your note is in the mailbox." in page
+    assert b"Hello &lt;Juniper&gt; &amp; good night" in page
+    assert b"in the mailbox" in page
+
+
+@pytest.mark.parametrize("token", ["", "wrong", "café"])
+def test_a_note_without_the_right_token_is_refused(server, setup, token):
+    status, _, _ = post_note(server, {"token": token, "note": "hi"})
+    assert status == 403
+    assert waiting(setup) == []
+
+
+@pytest.mark.parametrize("origin", [None, "https://example.com", "null"])
+def test_a_note_from_anywhere_but_this_page_is_refused(server, setup, origin):
+    _, _, context = setup
+    status, _, _ = post_note(
+        server, {"token": context.token, "note": "hi"}, origin=origin
+    )
+    assert status == 403
+    assert waiting(setup) == []
+
+
+def test_requests_for_another_host_name_are_refused(server, setup):
+    _, _, context = setup
+    connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
+    try:
+        connection.request("GET", "/", headers={"Host": "evil.example"})
+        assert connection.getresponse().status == 421
+    finally:
+        connection.close()
+    status, _, _ = post_note(
+        server, {"token": context.token, "note": "hi"}, host="evil.example"
+    )
+    assert status == 421
+    assert waiting(setup) == []
+
+
+@pytest.mark.parametrize("note", ["", "   ", "x" * (MAX_LETTER_CHARS + 1)])
+def test_an_empty_or_overlong_note_is_refused(server, setup, note):
+    _, _, context = setup
+    status, _, _ = post_note(server, {"token": context.token, "note": note})
+    assert status == 400
+    assert waiting(setup) == []
+
+
+def test_a_huge_request_is_refused_without_reading_it(server, setup):
+    _, _, context = setup
+    body = urlencode({"token": context.token, "note": "x" * 40_000})
+    status, _, _ = post_note(server, {}, body=body)
+    assert status == 413
+    assert waiting(setup) == []
+
+
+def test_only_form_posts_are_accepted(server, setup):
+    _, _, context = setup
+    status, _, _ = post_note(
+        server, {"token": context.token, "note": "hi"}, content_type="application/json"
+    )
+    assert status == 415
+    assert waiting(setup) == []

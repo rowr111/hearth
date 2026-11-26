@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hearth: a note for $name</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>A note for $name</h1>
+  <p class="subtitle">$name will find it in the mailbox by the round door, the next time it looks.</p>
+</header>
+<main class="single">
+  <section class="write">
+    $sent
+    <form method="post" action="/note">
+      <input type="hidden" name="token" value="$token">
+      <label for="note">Your note, from $keeper</label>
+      <textarea id="note" name="note" rows="6" maxlength="$max" required></textarea>
+      <button type="submit">Leave it in the mailbox</button>
+    </form>
+  </section>
+  <section class="notes">
+    <h2>Notes you have left</h2>
+    <ul>
+$notes
+    </ul>
+  </section>
+</main>
+</body>
+</html>

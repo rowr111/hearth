@@ -129,3 +129,65 @@ footer {
   margin: 0.25rem 0 0;
   white-space: pre-wrap;
 }
+
+a {
+  color: var(--accent);
+}
+
+.actions {
+  margin: 0 0 1rem;
+}
+
+main.single {
+  grid-template-columns: 1fr;
+}
+
+form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+label {
+  color: var(--soft);
+}
+
+textarea,
+button {
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+textarea {
+  width: 100%;
+  padding: 0.5rem;
+  background: var(--paper);
+  resize: vertical;
+}
+
+button {
+  justify-self: start;
+  padding: 0.4rem 0.9rem;
+  background: var(--card);
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+.sent {
+  margin-top: 0;
+  color: var(--accent);
+}
+
+.status {
+  color: var(--soft);
+  font-size: 0.85em;
+}
+
+.notes .entry {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+}

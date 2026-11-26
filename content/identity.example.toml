@@ -6,6 +6,9 @@
 name = "Thistle"
 species = "hedgehog"
 
+# Optional: what the resident calls the owner (default "the Keeper").
+keeper = "the Keeper"
+
 # Character lines written by the owner. A locked line is an anchor: the resident can
 # grow around it but never changes or drops it. Unlocked lines are a starting point.
 

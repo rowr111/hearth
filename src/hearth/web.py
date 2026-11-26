@@ -1,15 +1,23 @@
 """The local page: a view of the resident's world, served only to this machine.
 
-It reads the database read-only and changes nothing, so watching never affects the
-resident: showing a memory here does not count as recalling it. It serves exactly two
-fixed things, the page and its stylesheet, and never opens a file named in a request.
-Every value on the page is escaped. The page reloads itself every few seconds, so it
-needs no JavaScript.
+The main page reads the database read-only, so watching never affects the resident:
+showing a memory here does not count as recalling it. The one thing that writes is the
+note form, which leaves a letter in the mailbox. Only fixed paths are served (the main
+page, the note page and the stylesheet), and no file is ever opened from a name in a
+request. Every value is escaped. No page needs JavaScript: the main page reloads
+itself every few seconds.
+
+The note form is protected even though only this machine can reach it, because any
+website open in a browser here could otherwise send it requests. Each form carries a
+secret token, a request must come from this page's own address, and every request's
+Host must name this machine, which also stops a site that points its own name at it.
 """
 
+import hmac
 import html
 import json
 import logging
+import secrets
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -18,12 +26,14 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from string import Template
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from hearth import storage
 from hearth.clock import Clock, to_local
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
 from hearth.identity import Identity
+from hearth.letters import KEEPER, MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.loop import load_state
 from hearth.memory import LOOKBACK, strength_now, when_text
 from hearth.storage import db_time, parse_db_time
@@ -34,10 +44,15 @@ WEB_DIR = PROJECT_ROOT / "web"
 REFRESH_SECONDS = 2
 FEED_LIMIT = 40
 MEMORY_LIMIT = 10
+NOTES_SHOWN = 10
+MAX_BODY_BYTES = 16 * 1024
 
-# The page loads nothing but its own stylesheet: no scripts, no outside requests.
+# Pages load nothing but their own stylesheet: no scripts, no outside requests. Forms
+# may only post back here, and no other site may show these pages inside its own.
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'",
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
+    ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
@@ -54,7 +69,9 @@ class PageContext:
     clock: Clock
     speed: float
     template: Template
+    note_template: Template
     stylesheet: bytes
+    token: str
     diary: Diary | None = None
 
 
@@ -66,6 +83,7 @@ def load_page_context(
     speed: float = 1.0,
     diary: Diary | None = None,
 ) -> PageContext:
+    """Everything the pages need. The note form's secret token is new each run."""
     return PageContext(
         database=database,
         town=town,
@@ -73,7 +91,9 @@ def load_page_context(
         clock=clock,
         speed=speed,
         template=Template((WEB_DIR / "page.html").read_text(encoding="utf-8")),
+        note_template=Template((WEB_DIR / "note.html").read_text(encoding="utf-8")),
         stylesheet=(WEB_DIR / "style.css").read_bytes(),
+        token=secrets.token_urlsafe(32),
         diary=diary,
     )
 
@@ -171,6 +191,47 @@ def _memories(conn: sqlite3.Connection, now: datetime) -> str:
     )
 
 
+def render_note_page(context: PageContext, sent: bool = False) -> str:
+    conn = _connect_read_only(context.database)
+    try:
+        notes = Letters(conn).recent(KEEPER, NOTES_SHOWN)
+    finally:
+        conn.close()
+    items = "\n".join(_note_item(letter) for letter in reversed(notes))
+    return context.note_template.substitute(
+        name=_e(context.resident.name),
+        keeper=_e(context.resident.keeper),
+        token=_e(context.token),
+        max=MAX_LETTER_CHARS,
+        sent='<p class="sent">Your note is in the mailbox.</p>' if sent else "",
+        notes=items or "<li>No notes yet.</li>",
+    )
+
+
+def leave_note(context: PageContext, text: str) -> Letter:
+    """Leave a note from the Keeper in the mailbox. Raises LetterError if it cannot."""
+    conn = storage.connect(context.database)
+    try:
+        return Letters(conn).leave(KEEPER, context.clock.now(), text)
+    finally:
+        conn.close()
+
+
+def _note_item(letter: Letter) -> str:
+    if letter.direction != "to resident":
+        return ""
+    at = to_local(letter.at)
+    status = (
+        f"read {to_local(letter.read_at):%a %H:%M}"
+        if letter.read_at
+        else "in the mailbox"
+    )
+    return (
+        f'<li><time>{at:%a %H:%M}</time> <span class="status">{_e(status)}</span>'
+        f'<p class="entry">{_e(letter.text)}</p></li>'
+    )
+
+
 def _connect_read_only(database: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
@@ -198,21 +259,87 @@ class _Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     def do_GET(self) -> None:
-        path = urlsplit(self.path).path
-        if path == "/":
+        if not self._host_ok():
+            return
+        url = urlsplit(self.path)
+        context = self.server.context
+        if url.path in ("/", "/note"):
             try:
-                body = render_page(self.server.context).encode("utf-8")
+                if url.path == "/":
+                    page = render_page(context)
+                else:
+                    page = render_note_page(context, sent=url.query == "sent=1")
             except sqlite3.Error:
                 log.exception("Could not read the database for the page.")
                 self.send_error(
                     HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment."
                 )
                 return
-            self._send(body, "text/html; charset=utf-8")
-        elif path == "/style.css":
-            self._send(self.server.context.stylesheet, "text/css; charset=utf-8")
+            self._send(page.encode("utf-8"), "text/html; charset=utf-8")
+        elif url.path == "/style.css":
+            self._send(context.stylesheet, "text/css; charset=utf-8")
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_POST(self) -> None:
+        if not self._host_ok():
+            return
+        if urlsplit(self.path).path != "/note":
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        if self.headers.get("Origin") not in self._own_addresses("http://"):
+            self.send_error(
+                HTTPStatus.FORBIDDEN, "Notes can only be left from the hearth page."
+            )
+            return
+        content_type = self.headers.get("Content-Type", "")
+        if not content_type.startswith("application/x-www-form-urlencoded"):
+            self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(HTTPStatus.BAD_REQUEST)
+            return
+        if length > MAX_BODY_BYTES:
+            self.close_connection = True
+            self.send_error(HTTPStatus.CONTENT_TOO_LARGE, "That note is far too long.")
+            return
+        body = self.rfile.read(length).decode("utf-8", errors="replace")
+        try:
+            fields = parse_qs(body, max_num_fields=5)
+        except ValueError:
+            self.send_error(HTTPStatus.BAD_REQUEST)
+            return
+        token = fields.get("token", [""])[0]
+        if not hmac.compare_digest(token.encode(), self.server.context.token.encode()):
+            self.send_error(
+                HTTPStatus.FORBIDDEN,
+                "This form has expired. Reload the note page and try again.",
+            )
+            return
+        try:
+            leave_note(self.server.context, fields.get("note", [""])[0])
+        except LetterError as error:
+            self.send_error(HTTPStatus.BAD_REQUEST, str(error))
+            return
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", "/note?sent=1")
+        self.send_header("Content-Length", "0")
+        for header, value in SECURITY_HEADERS.items():
+            self.send_header(header, value)
+        self.end_headers()
+
+    def _host_ok(self) -> bool:
+        """Only answer requests addressed to this machine by its own name."""
+        if self.headers.get("Host") in self._own_addresses(""):
+            return True
+        self.send_error(HTTPStatus.MISDIRECTED_REQUEST)
+        return False
+
+    def _own_addresses(self, scheme: str) -> set[str]:
+        port = self.server.server_port
+        return {f"{scheme}{HOST}:{port}", f"{scheme}localhost:{port}"}
 
     def _send(self, body: bytes, content_type: str) -> None:
         self.send_response(HTTPStatus.OK)

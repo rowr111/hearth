@@ -15,6 +15,7 @@ from hearth.clock import SystemClock
 from hearth.config import PROJECT_ROOT, ConfigError, load_config
 from hearth.diary import Diary
 from hearth.identity import IdentityError, load_resident
+from hearth.letters import Letters
 from hearth.logs import setup_logging
 from hearth.loop import Loop
 from hearth.memory import Memory
@@ -121,6 +122,8 @@ def _run(args: argparse.Namespace) -> int:
             speed=args.speed,
             writer=writer,
             diary=Diary(config.paths.diary),
+            letters=Letters(conn),
+            keeper=resident.keeper,
         )
         log.info(
             "%s the %s is %s, with %d character lines. Mind: %s. Speed: %gx. Port: %d.",

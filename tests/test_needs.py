@@ -145,7 +145,8 @@ def test_the_strongest_need_comes_first():
     assert needs.strongest()[0] == "company"
 
 
-def test_company_holds_steady_while_nothing_can_ease_it():
+def test_company_rises_slowly():
     needs = needs_at(company=0.2)
-    needs.advance(later(hours=48), activity=None)
-    assert needs.levels["company"] == 0.2
+    needs.advance(later(hours=10), activity=None)
+    assert needs.levels["company"] == pytest.approx(0.2 + 10 * RISE_PER_HOUR["company"])
+    assert 0 < RISE_PER_HOUR["company"] < RISE_PER_HOUR["rest"]

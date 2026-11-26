@@ -112,9 +112,17 @@ class Memory:
             else:
                 self._insert_feed(event.at, "did", event.text)
 
-    def remember(self, at: datetime, place: str, text: str, strength: float) -> None:
+    def remember(
+        self,
+        at: datetime,
+        place: str,
+        text: str,
+        strength: float,
+        person: str | None = None,
+    ) -> None:
+        """Make a memory. `person` is the internal key of who it is about, if anyone."""
         with self.conn:
-            self._insert_memory(at, place, text, strength)
+            self._insert_memory(at, place, text, strength, person)
 
     def strengthen_day(self, day: date, now: datetime) -> int:
         """Strengthen every memory from a local day, as rereading that day does.
@@ -140,16 +148,27 @@ class Memory:
 
     def recall(self, place: str, now: datetime) -> list[Recollection]:
         """Bring back the strongest memories of this place, and strengthen them."""
+        return self._recall("place", place, now)
+
+    def recall_about(self, person: str, now: datetime) -> list[Recollection]:
+        """Bring back the strongest memories about a person, and strengthen them."""
+        return self._recall("person", person, now)
+
+    def _recall(
+        self, cue: Literal["place", "person"], value: str, now: datetime
+    ) -> list[Recollection]:
+        if cue not in ("place", "person"):
+            raise ValueError(f"Memories cannot be recalled by {cue!r}.")
         rows = self.conn.execute(
-            """
+            f"""
             SELECT id, at, text, strength, touched_at FROM memories
-            WHERE place = ?
+            WHERE {cue} = ?
               AND touched_at >= ?
               AND at <= ?
               AND (recalled_at IS NULL OR recalled_at <= ?)
             """,
             (
-                place,
+                value,
                 db_time(now - LOOKBACK),
                 db_time(now - RECALL_MIN_AGE),
                 db_time(now - RECALL_COOLDOWN),
@@ -201,14 +220,19 @@ class Memory:
         )
 
     def _insert_memory(
-        self, at: datetime, place: str, text: str, strength: float
+        self,
+        at: datetime,
+        place: str,
+        text: str,
+        strength: float,
+        person: str | None = None,
     ) -> None:
         self.conn.execute(
             """
-            INSERT INTO memories (at, place, text, strength, touched_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO memories (at, place, person, text, strength, touched_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (db_time(at), place, text, strength, db_time(at)),
+            (db_time(at), place, person, text, strength, db_time(at)),
         )
 
 

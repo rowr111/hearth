@@ -14,7 +14,8 @@ from typing import Any
 
 MIGRATIONS: tuple[str, ...] = (
     # Version 1: a small key/value table for facts about the database itself,
-    # the resident's current state, the live feed and short-term memories.
+    # the resident's current state, the live feed and short-term memories,
+    # and letters.
     """
     CREATE TABLE meta (
         key TEXT PRIMARY KEY,
@@ -43,10 +44,13 @@ MIGRATIONS: tuple[str, ...] = (
     -- Short-term memories. Strength fades from touched_at (when it was made or last
     -- recalled); `place` is the internal key of where it happened, used as a cue for
     -- recall and never shown.
+    -- `person` is the internal key of who a memory is about, if anyone, also a cue
+    -- for recall and never shown.
     CREATE TABLE memories (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
         place TEXT NOT NULL,
+        person TEXT,
         text TEXT NOT NULL,
         strength REAL NOT NULL CHECK (strength BETWEEN 0 AND 1),
         touched_at TEXT NOT NULL,
@@ -54,6 +58,21 @@ MIGRATIONS: tuple[str, ...] = (
         recalls INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX memories_by_place ON memories (place, touched_at);
+    CREATE INDEX memories_by_person ON memories (person, touched_at);
+
+    -- Letters between people and the resident: notes left for it, and its replies.
+    -- `person` is an internal key such as 'keeper', never shown.
+    CREATE TABLE letters (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        person TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK (direction IN ('to resident', 'from resident')),
+        text TEXT NOT NULL,
+        in_reply_to INTEGER REFERENCES letters (id),
+        read_at TEXT,
+        answered_at TEXT
+    ) STRICT;
+    CREATE INDEX letters_by_person ON letters (person, at);
     """,
 )
 

@@ -205,3 +205,14 @@ def test_rereading_a_day_strengthens_that_day_s_memories(memory):
         strength_now(0.6, tuesday, now) + REREAD_BOOST
     )
     assert rows["rained all day"] == 0.6
+
+
+def test_memories_about_a_person_are_recalled_wherever_they_were_made(memory):
+    memory.remember(
+        START, "home", "the Keeper wrote about the rain", 0.7, person="keeper"
+    )
+    memory.remember(START, "home", "tidied the den", 0.9)
+    recalled = memory.recall_about("keeper", START + timedelta(hours=2))
+    assert [recollection.text for recollection in recalled] == [
+        "the Keeper wrote about the rain"
+    ]

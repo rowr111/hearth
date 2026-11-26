@@ -20,11 +20,16 @@ class CharacterLine:
     locked: bool = False
 
 
+# What the resident calls the owner, if the identity file does not say.
+DEFAULT_KEEPER = "the Keeper"
+
+
 @dataclass(frozen=True, slots=True)
 class Identity:
     name: str
     species: str
     lines: tuple[CharacterLine, ...]
+    keeper: str = DEFAULT_KEEPER
 
 
 def load_resident(identity_dir: Path) -> Identity:
@@ -67,7 +72,10 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
         _parse_line(raw, f"{source}, line entry {number}")
         for number, raw in enumerate(raw_lines, start=1)
     )
-    return Identity(name=name, species=species, lines=lines)
+    keeper = (
+        _required_text(data, "keeper", source) if "keeper" in data else DEFAULT_KEEPER
+    )
+    return Identity(name=name, species=species, lines=lines, keeper=keeper)
 
 
 def _parse_line(raw: object, where: str) -> CharacterLine:

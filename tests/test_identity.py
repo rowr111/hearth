@@ -81,3 +81,20 @@ def test_bad_values_are_reported(tmp_path, text, problem):
 def test_the_committed_example_is_valid():
     identity = load_identity(PROJECT_ROOT / "content" / "identity.example.toml")
     assert identity.lines
+
+
+def test_what_the_resident_calls_the_owner(tmp_path):
+    # Before the [[lines]] tables, so it is a top-level key, not part of a line.
+    write(tmp_path, "juniper.toml", 'keeper = "the Lamplighter"\n' + VALID)
+    assert load_resident(tmp_path).keeper == "the Lamplighter"
+
+
+def test_the_owner_is_the_keeper_unless_the_file_says_otherwise(tmp_path):
+    write(tmp_path, "juniper.toml", 'name = "Juniper"\nspecies = "raccoon"\n')
+    assert load_resident(tmp_path).keeper == "the Keeper"
+
+
+def test_an_empty_keeper_name_is_refused(tmp_path):
+    write(tmp_path, "juniper.toml", 'name = "J"\nspecies = "r"\nkeeper = ""\n')
+    with pytest.raises(IdentityError, match="'keeper'"):
+        load_resident(tmp_path)

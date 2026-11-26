@@ -20,9 +20,10 @@
 #     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
 #                company, expression, quiet, novelty)
 #     writes     optional: what finishing it writes ("diary" for a diary entry)
-#     reads      optional: what finishing it reads ("diary" for an older entry)
-#     only_when  optional: a condition it needs, such as "older diary"; it is only
-#                on offer while that is true
+#     reads      optional: what finishing it reads ("diary" for an older entry,
+#                "mail" for letters waiting in the mailbox)
+#     only_when  optional: a condition it needs ("older diary", "mail waiting");
+#                it is only on offer while that is true
 #
 # The resident's name never appears here: it lives in its identity file.
 
@@ -36,7 +37,12 @@ where = "at home"
 go = "go home"
 going = "walking home"
 description = "A snug den under the roots of an old oak, with a round wooden door."
-things = ["a heap of blankets", "a lamp with a green shade", "a basket of odds and ends"]
+things = [
+    "a heap of blankets",
+    "a lamp with a green shade",
+    "a basket of odds and ends",
+    "a mailbox by the round door",
+]
 exits = { garden = 2, workshop = 3 }
 
 [[places.home.activities]]
@@ -79,6 +85,14 @@ minutes = 20
 satisfies = { quiet = 0.3, curiosity = 0.1 }
 reads = "diary"
 only_when = "older diary"
+
+[[places.home.activities]]
+label = "check the mailbox"
+doing = "checking the mailbox"
+minutes = 5
+satisfies = { company = 0.4 }
+reads = "mail"
+only_when = "mail waiting"
 
 # --- Workshop ---------------------------------------------------------------------
 

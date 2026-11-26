@@ -8,6 +8,7 @@ from hearth import storage
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
+from hearth.letters import KEEPER, Letters
 from hearth.loop import Loop, load_state
 from hearth.mind import Decision, ScriptedMind
 from hearth.moves import NEEDS
@@ -289,3 +290,47 @@ def test_without_older_entries_rereading_is_not_on_offer(conn, tmp_path):
     )
     loop.step()
     assert loop.world.state.underway.move.label != "read the old diary"
+
+
+# --- Mail -------------------------------------------------------------------------
+
+
+def test_juniper_reads_the_keeper_s_note(conn):
+    letters = Letters(conn)
+    letters.leave(KEEPER, AFTERNOON, "I planted some thyme for you.")
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("check the mailbox"),
+        letters=letters,
+        keeper="the Keeper",
+    )
+    loop.needs.levels["company"] = 0.6
+    loop.step()
+    assert loop.world.state.underway.move.label == "check the mailbox"
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+
+    assert feed(conn, "noticed") == [
+        'read a note from the Keeper: "I planted some thyme for you."'
+    ]
+    assert letters.unread() == []
+    assert loop.needs.levels["company"] < 0.6
+    [about] = conn.execute(
+        "SELECT text FROM memories WHERE person = 'keeper'"
+    ).fetchall()
+    assert about["text"] == 'the Keeper wrote: "I planted some thyme for you."'
+
+
+def test_with_no_mail_the_mailbox_is_not_on_offer(conn):
+    loop = Loop(
+        conn,
+        TOWN,
+        ManualClock(AFTERNOON),
+        ChooseFirst("check the mailbox"),
+        letters=Letters(conn),
+    )
+    loop.step()
+    assert loop.world.state.underway.move.label != "check the mailbox"

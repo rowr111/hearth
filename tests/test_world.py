@@ -323,3 +323,11 @@ def test_unknown_readings_and_conditions_are_mistakes(field, value):
     )
     with pytest.raises(WorldError, match=f"'{field}'"):
         parse_town(data)
+
+
+def test_the_mailbox_is_checked_only_when_mail_is_waiting():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON))
+    assert "check the mailbox" not in offered(world)
+    world.conditions = frozenset({"mail waiting"})
+    assert "check the mailbox" in offered(world)

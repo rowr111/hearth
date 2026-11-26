@@ -11,12 +11,13 @@ NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished.
 WRITINGS = ("diary",)
-READINGS = ("diary",)
+READINGS = ("diary", "mail")
 
 # Things that can be true or not, depending on what has happened, and the reason an
 # activity that needs one is refused while it is not true.
 CONDITIONS = {
     "older diary": "there is nothing older in the diary to read yet",
+    "mail waiting": "there is no mail waiting",
 }
 
 
