@@ -39,7 +39,7 @@ def load_resident(identity_dir: Path) -> Identity:
         names = ", ".join(file.name for file in files)
         raise IdentityError(
             f"Found {len(files)} identity files in {identity_dir} ({names}). "
-            "hearth has one resident for now, so keep just one."
+            "hearth has one resident, so keep just one."
         )
     return load_identity(files[0])
 

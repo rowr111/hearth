@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -78,3 +78,28 @@ def test_failed_migration_leaves_the_database_as_it_was(tmp_path, monkeypatch):
         assert "half_done" not in tables
     finally:
         raw.close()
+
+
+def test_version_one_has_every_table(tmp_path):
+    conn = storage.connect(tmp_path / "hearth.sqlite3")
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert {"meta", "state", "feed", "memories"} <= tables
+    finally:
+        conn.close()
+
+
+def test_times_are_stored_in_one_sortable_format():
+    moment = datetime(
+        2026, 11, 27, 9, 30, 15, 123456, tzinfo=timezone(timedelta(hours=-8))
+    )
+    text = storage.db_time(moment)
+    assert text == "2026-11-27T17:30:15+00:00"
+    assert storage.parse_db_time(text) == moment.replace(microsecond=0).astimezone(UTC)
+    with pytest.raises(ValueError):
+        storage.db_time(datetime(2026, 11, 27, 9))

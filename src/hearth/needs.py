@@ -17,8 +17,7 @@ from hearth.moves import NEEDS, Activity
 
 # How much each need rises per hour of world time.
 # Company holds steady while nothing in the world can ease it, so Juniper is not left
-# lonely with no way out. Give it a rate (around 0.02) once something can, such as
-# notes from the owner.
+# lonely with no way out.
 RISE_PER_HOUR: Mapping[str, float] = {
     "rest": 0.06,
     "curiosity": 0.05,

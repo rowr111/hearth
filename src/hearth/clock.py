@@ -47,7 +47,7 @@ def to_local(moment: datetime) -> datetime:
 def part_of_day(local: datetime) -> str:
     """A plain name for the time of day, from a local time.
 
-    Fixed hours for now; real sunrise and sunset can replace them later.
+    Fixed hours, the same all year.
     """
     hour = local.hour
     if hour < 5:

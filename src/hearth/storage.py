@@ -7,17 +7,51 @@ depends on them.
 """
 
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 MIGRATIONS: tuple[str, ...] = (
-    # Version 1: a small key/value table for facts about the database itself.
+    # Version 1: a small key/value table for facts about the database itself,
+    # the resident's current state, the live feed and short-term memories.
     """
     CREATE TABLE meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) STRICT;
     INSERT INTO meta (key, value)
-        VALUES ('created_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+        VALUES ('created_at', strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'));
+
+    -- The resident's current state (such as the world and its needs) as JSON, saved
+    -- as it changes so everything carries on after a restart.
+    CREATE TABLE state (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    ) STRICT;
+
+    -- Everything that happens: what the resident did, noticed and felt.
+    CREATE TABLE feed (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('did', 'noticed', 'felt')),
+        text TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX feed_by_time ON feed (at);
+
+    -- Short-term memories. Strength fades from touched_at (when it was made or last
+    -- recalled); `place` is the internal key of where it happened, used as a cue for
+    -- recall and never shown.
+    CREATE TABLE memories (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        place TEXT NOT NULL,
+        text TEXT NOT NULL,
+        strength REAL NOT NULL CHECK (strength BETWEEN 0 AND 1),
+        touched_at TEXT NOT NULL,
+        recalled_at TEXT,
+        recalls INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX memories_by_place ON memories (place, touched_at);
     """,
 )
 
@@ -51,6 +85,20 @@ def connect(path: Path) -> sqlite3.Connection:
 
 def schema_version(conn: sqlite3.Connection) -> int:
     return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def db_time(moment: datetime) -> str:
+    """A moment as stored in the database: UTC, ISO 8601, to the second.
+
+    Every stored time uses this one format, so times sort correctly as text.
+    """
+    if moment.tzinfo is None:
+        raise ValueError("only aware datetimes can be stored")
+    return moment.astimezone(UTC).isoformat(timespec="seconds")
+
+
+def parse_db_time(text: str) -> datetime:
+    return datetime.fromisoformat(text)
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
