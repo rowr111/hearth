@@ -13,7 +13,7 @@ memory that has faded is only left out.
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from hearth.clock import to_local
@@ -39,6 +39,9 @@ RECALL_THRESHOLD = 0.2
 RECALL_MIN_AGE = timedelta(hours=1)
 RECALL_COOLDOWN = timedelta(hours=12)
 RECALL_BOOST = 0.1
+
+# Rereading a day (in the diary) brings back that day's memories, strengthening each.
+REREAD_BOOST = 0.15
 
 # Anything untouched for this long has faded far below the threshold, so recall never
 # needs to look further back.
@@ -112,6 +115,28 @@ class Memory:
     def remember(self, at: datetime, place: str, text: str, strength: float) -> None:
         with self.conn:
             self._insert_memory(at, place, text, strength)
+
+    def strengthen_day(self, day: date, now: datetime) -> int:
+        """Strengthen every memory from a local day, as rereading that day does.
+
+        Returns how many memories were strengthened.
+        """
+        start = datetime.combine(day, time()).astimezone()
+        end = datetime.combine(day + timedelta(days=1), time()).astimezone()
+        rows = self.conn.execute(
+            "SELECT id, strength, touched_at FROM memories WHERE at >= ? AND at < ?",
+            (db_time(start), db_time(end)),
+        ).fetchall()
+        with self.conn:
+            for row in rows:
+                current = strength_now(
+                    row["strength"], parse_db_time(row["touched_at"]), now
+                )
+                self.conn.execute(
+                    "UPDATE memories SET strength = ?, touched_at = ? WHERE id = ?",
+                    (min(1.0, current + REREAD_BOOST), db_time(now), row["id"]),
+                )
+        return len(rows)
 
     def recall(self, place: str, now: datetime) -> list[Recollection]:
         """Bring back the strongest memories of this place, and strengthen them."""

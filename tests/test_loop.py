@@ -249,3 +249,43 @@ def test_a_diary_entry_under_way_survives_a_restart(conn, tmp_path):
     loop.save()
     again = make_loop(conn, clock)
     assert again.world.state.underway.move.writes == "diary"
+
+
+# --- Rereading the diary ----------------------------------------------------------
+
+
+def test_an_older_diary_lets_juniper_reread_it(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(AFTERNOON - timedelta(days=3), "I found a blue feather. It was lovely.")
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("read the old diary"),
+        diary=diary,
+        rng=random.Random(1),
+    )
+    loop.step()
+    assert loop.world.state.underway.move.label == "read the old diary"
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+
+    weekday = f"{(AFTERNOON - timedelta(days=3)):%A}"
+    assert feed(conn, "noticed") == [
+        f'reread the diary entry written on {weekday}: "I found a blue feather."'
+    ]
+
+
+def test_without_older_entries_rereading_is_not_on_offer(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(AFTERNOON, "Written today.")
+    loop = Loop(
+        conn,
+        TOWN,
+        ManualClock(AFTERNOON),
+        ChooseFirst("read the old diary"),
+        diary=diary,
+    )
+    loop.step()
+    assert loop.world.state.underway.move.label != "read the old diary"

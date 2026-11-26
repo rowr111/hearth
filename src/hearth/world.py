@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.clock import Clock, part_of_day, to_local
-from hearth.moves import NEEDS, WRITINGS, Activity, Go, Move
+from hearth.moves import CONDITIONS, NEEDS, READINGS, WRITINGS, Activity, Go, Move
 
 PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
 MAX_MOVES_PER_CHOICE = 3
@@ -152,6 +152,14 @@ def _parse_activity(raw: Any, where: str) -> Activity:
     writes = raw.get("writes")
     if writes is not None and writes not in WRITINGS:
         raise WorldError(f"In {where}, 'writes' must be one of {WRITINGS}.")
+    reads = raw.get("reads")
+    if reads is not None and reads not in READINGS:
+        raise WorldError(f"In {where}, 'reads' must be one of {READINGS}.")
+    only_when = raw.get("only_when")
+    if only_when is not None and only_when not in CONDITIONS:
+        raise WorldError(
+            f"In {where}, 'only_when' must be one of {sorted(CONDITIONS)}."
+        )
     return Activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
@@ -159,6 +167,8 @@ def _parse_activity(raw: Any, where: str) -> Activity:
         when=frozenset(when),
         satisfies={need: float(amount) for need, amount in satisfies.items()},
         writes=writes,
+        reads=reads,
+        only_when=only_when,
     )
 
 
@@ -257,6 +267,8 @@ class World:
         self.clock = clock
         self.state = state if state is not None else WorldState(location=town.start)
         self.speed = speed
+        # Which conditions are true right now; the loop keeps this up to date.
+        self.conditions: frozenset[str] = frozenset()
 
     @property
     def place(self) -> Place:
@@ -337,9 +349,15 @@ class World:
                 )
             )
         moves += [
-            activity for activity in place.activities if activity.possible_in(part)
+            activity
+            for activity in place.activities
+            if activity.possible_in(part) and self.condition_met(activity)
         ]
         return moves
+
+    def condition_met(self, activity: Activity) -> bool:
+        """Whether the condition an activity needs, if any, is true right now."""
+        return activity.only_when is None or activity.only_when in self.conditions
 
     def _start_next(self, at: datetime) -> list[Event]:
         events: list[Event] = []
@@ -374,6 +392,8 @@ class World:
             return f"you are already {here.where}"
         for activity in here.activities:
             if activity.label == label:
+                if not self.condition_met(activity):
+                    return CONDITIONS[activity.only_when]
                 return f"you can only {label} {_when_text(activity.when)}"
         for place in self.town.places.values():
             if label == place.go_label:

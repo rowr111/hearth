@@ -9,15 +9,24 @@ from dataclasses import dataclass
 
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
-# What an activity can write when it is finished.
+# What an activity can write, or read, when it is finished.
 WRITINGS = ("diary",)
+READINGS = ("diary",)
+
+# Things that can be true or not, depending on what has happened, and the reason an
+# activity that needs one is refused while it is not true.
+CONDITIONS = {
+    "older diary": "there is nothing older in the diary to read yet",
+}
 
 
 @dataclass(frozen=True, slots=True)
 class Activity:
     """Something to do in a place, such as tinkering at the workbench.
 
-    `writes` names what finishing it writes, such as a diary entry, if anything.
+    `writes` and `reads` name what finishing it writes or reads, such as the diary,
+    if anything. `only_when` names a condition it needs, such as there being older
+    diary entries; it is only on offer while that is true.
     """
 
     label: str
@@ -26,6 +35,8 @@ class Activity:
     when: frozenset[str]
     satisfies: Mapping[str, float]
     writes: str | None = None
+    reads: str | None = None
+    only_when: str | None = None
 
     def possible_in(self, part_of_day: str) -> bool:
         return not self.when or part_of_day in self.when

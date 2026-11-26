@@ -109,7 +109,7 @@ class ScriptedMind:
         return [
             (self._appeal(activity, needs) * WALK_FACTOR, (go, activity), activity)
             for activity in destination.activities
-            if activity.possible_in(part)
+            if activity.possible_in(part) and world.condition_met(activity)
         ]
 
     def _appeal(self, activity: Activity, needs: Needs) -> float:

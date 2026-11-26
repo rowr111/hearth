@@ -8,6 +8,7 @@ it left off, catching up on the time the program was stopped.
 
 import json
 import logging
+import random
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
@@ -15,8 +16,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from hearth.clock import Clock, to_local
-from hearth.diary import Diary
-from hearth.memory import Memory
+from hearth.diary import Diary, excerpt
+from hearth.memory import Memory, when_text
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
@@ -32,6 +33,9 @@ SAVE_EVERY = timedelta(minutes=1)
 FEED_FOR_WRITING = 300
 VOICE_ENTRIES = 3
 
+# How strong the memory of rereading an old entry starts.
+REREAD_MEMORY_STRENGTH = 0.5
+
 log = logging.getLogger(__name__)
 
 
@@ -45,6 +49,7 @@ class Loop:
         speed: float = 1.0,
         writer: Writer | None = None,
         diary: Diary | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self.conn = conn
         self.clock = clock
@@ -52,6 +57,7 @@ class Loop:
         self.speed = speed
         self.writer = writer
         self.diary = diary
+        self.rng = rng if rng is not None else random.Random()
         self.memory = Memory(conn)
         world_state, needs = load_state(conn, town)
         self.world = World(town, clock, world_state, speed)
@@ -63,6 +69,7 @@ class Loop:
 
     def step(self) -> None:
         """One tick of the world."""
+        self.world.conditions = self._conditions()
         changed = self._catch_up()
         if self.world.idle:
             self._decide()
@@ -135,12 +142,41 @@ class Loop:
                         self.needs.finished(event.move)
                         if event.move.writes == "diary":
                             self._write_diary(event.at, place)
+                        if event.move.reads == "diary":
+                            self._reread_diary(event.at, place)
                     current = None
                 case "arrived":
                     current = None
                     if isinstance(event.move, Go):
                         place = event.move.destination
         self.needs.advance(self.clock.now(), _easing(current), self.speed)
+
+    def _conditions(self) -> frozenset[str]:
+        """Which conditions are true right now, from what is in the database."""
+        conditions = set()
+        today = to_local(self.clock.now()).date()
+        if self.diary is not None and self.diary.has_entries_before(today):
+            conditions.add("older diary")
+        return frozenset(conditions)
+
+    def _reread_diary(self, at: datetime, place: str) -> None:
+        """Reread an older entry: note what it said, and bring back that day."""
+        if self.diary is None:
+            return
+        entry = self.diary.pick_to_reread(to_local(at).date(), self.rng)
+        if entry is None:
+            self.memory.add_feed(at, "noticed", "found nothing older in the diary")
+            return
+        text = (
+            f"reread the diary entry written {when_text(entry.at, at)}: "
+            f'"{excerpt(entry.text)}"'
+        )
+        self.memory.add_feed(at, "noticed", text)
+        self.memory.remember(at, place, text, REREAD_MEMORY_STRENGTH)
+        brought_back = self.memory.strengthen_day(to_local(entry.at).date(), at)
+        log.info(
+            "Reread an old entry; %d memories from that day came back.", brought_back
+        )
 
     def _write_diary(self, at: datetime, place: str) -> None:
         """Write today's diary entry, from what happened today and how it feels."""
@@ -298,6 +334,8 @@ def _move_to_json(move: Move) -> dict[str, Any]:
         "when": sorted(move.when),
         "satisfies": dict(move.satisfies),
         "writes": move.writes,
+        "reads": move.reads,
+        "only_when": move.only_when,
     }
 
 
@@ -311,4 +349,6 @@ def _move_from_json(data: dict[str, Any]) -> Move:
         frozenset(data["when"]),
         dict(data["satisfies"]),
         data.get("writes"),
+        data.get("reads"),
+        data.get("only_when"),
     )

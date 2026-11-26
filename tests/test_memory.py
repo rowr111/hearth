@@ -11,6 +11,7 @@ from hearth.memory import (
     RECALL_COOLDOWN,
     RECALL_LIMIT,
     REFUSED_STRENGTH,
+    REREAD_BOOST,
     Memory,
     strength_now,
     when_text,
@@ -190,3 +191,17 @@ def test_recollections_say_when(memory):
     assert (
         recollection.describe(local(2026, 11, 27, 9)) == "yesterday: watched the stars"
     )
+
+
+def test_rereading_a_day_strengthens_that_day_s_memories(memory):
+    tuesday = local(2026, 11, 24, 15)
+    memory.remember(tuesday, "garden", "saw a heron", 0.6)
+    memory.remember(tuesday + timedelta(days=1), "garden", "rained all day", 0.6)
+    now = local(2026, 11, 27, 20)
+
+    assert memory.strengthen_day(tuesday.date(), now) == 1
+    rows = {row["text"]: row["strength"] for row in memories(memory)}
+    assert rows["saw a heron"] == pytest.approx(
+        strength_now(0.6, tuesday, now) + REREAD_BOOST
+    )
+    assert rows["rained all day"] == 0.6

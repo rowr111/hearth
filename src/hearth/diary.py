@@ -5,6 +5,7 @@ files read naturally on their own. A line inside an entry that looks like a head
 is changed slightly when written, so entries always read back as they were meant.
 """
 
+import random
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -59,8 +60,47 @@ class Diary:
                 break
         return entries[-limit:] if limit else []
 
+    def days(self) -> list[date]:
+        """Every day that has a diary file, oldest first."""
+        days = []
+        for path in self.folder.glob("*/*.txt"):
+            try:
+                days.append(date.fromisoformat(path.stem))
+            except ValueError:
+                continue
+        return sorted(days)
+
+    def has_entries_before(self, day: date) -> bool:
+        return any(earlier < day for earlier in self.days())
+
+    def pick_to_reread(self, today: date, rng: random.Random) -> Entry | None:
+        """An older entry to reread: one from this day last year if there is one,
+        otherwise one from a random earlier day."""
+        earlier = [day for day in self.days() if day < today]
+        if not earlier:
+            return None
+        year_ago = _a_year_before(today)
+        day = year_ago if year_ago in earlier else rng.choice(earlier)
+        entries = self.entries_on(day)
+        return rng.choice(entries) if entries else None
+
     def _path(self, day: date) -> Path:
         return self.folder / f"{day:%Y}" / f"{day:%Y-%m-%d}.txt"
+
+
+def excerpt(text: str, max_words: int = 30) -> str:
+    """The first sentence of an entry, cut to `max_words` words if it runs long."""
+    first = re.match(r"\s*(.+?[.!?])(\s|$)", text, re.DOTALL)
+    sentence = " ".join((first.group(1) if first else text).split())
+    words = sentence.split()
+    return sentence if len(words) <= max_words else " ".join(words[:max_words]) + "..."
+
+
+def _a_year_before(day: date) -> date:
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:  # 29 February, in a year without one
+        return day.replace(year=day.year - 1, day=28)
 
 
 def _parse(day: date, text: str) -> list[Entry]:

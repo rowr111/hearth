@@ -295,3 +295,31 @@ def test_an_unknown_kind_of_writing_is_a_mistake():
     )
     with pytest.raises(WorldError, match="'writes'"):
         parse_town(data)
+
+
+def test_an_activity_needing_a_condition_is_offered_only_while_it_holds():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON))
+    assert "read the old diary" not in offered(world)
+    world.conditions = frozenset({"older diary"})
+    assert "read the old diary" in offered(world)
+
+
+def test_choosing_it_without_the_condition_is_refused_with_a_reason():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON))
+    world.choose(["read the old diary"])
+    assert world.state.outcomes[0].reason == (
+        "there is nothing older in the diary to read yet"
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("reads", "newspaper"), ("only_when", "full moon")]
+)
+def test_unknown_readings_and_conditions_are_mistakes(field, value):
+    data = _broken(
+        lambda d: d["places"]["place_one"]["activities"][0].update({field: value})
+    )
+    with pytest.raises(WorldError, match=f"'{field}'"):
+        parse_town(data)

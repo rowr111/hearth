@@ -1,6 +1,9 @@
+import random
 from datetime import date, datetime
 
-from hearth.diary import Diary
+import pytest
+
+from hearth.diary import Diary, excerpt
 
 
 def local(year, month, day, hour, minute=0):
@@ -67,3 +70,48 @@ def test_letters_with_accents_survive(tmp_path):
     diary.write(local(2026, 11, 27, 9), "A café by the stream, déjà vu.")
     [entry] = diary.entries_on(date(2026, 11, 27))
     assert entry.text == "A café by the stream, déjà vu."
+
+
+def test_which_days_have_entries(tmp_path):
+    diary = Diary(tmp_path)
+    diary.write(local(2026, 11, 27, 9), "Thursday.")
+    diary.write(local(2026, 11, 25, 9), "Tuesday.")
+    assert diary.days() == [date(2026, 11, 25), date(2026, 11, 27)]
+    assert diary.has_entries_before(date(2026, 11, 27))
+    assert not diary.has_entries_before(date(2026, 11, 25))
+
+
+def test_rereading_prefers_this_day_last_year(tmp_path):
+    diary = Diary(tmp_path)
+    diary.write(local(2025, 11, 27, 20), "A year ago today.")
+    diary.write(local(2026, 11, 20, 20), "Last week.")
+    for seed in range(5):
+        entry = diary.pick_to_reread(date(2026, 11, 27), random.Random(seed))
+        assert entry.text == "A year ago today."
+
+
+def test_otherwise_rereading_picks_an_earlier_day(tmp_path):
+    diary = Diary(tmp_path)
+    diary.write(local(2026, 11, 20, 20), "Last week.")
+    diary.write(local(2026, 11, 27, 9), "Today.")
+    entry = diary.pick_to_reread(date(2026, 11, 27), random.Random(1))
+    assert entry.text == "Last week."
+
+
+def test_nothing_to_reread_without_earlier_days(tmp_path):
+    diary = Diary(tmp_path)
+    diary.write(local(2026, 11, 27, 9), "Today.")
+    assert diary.pick_to_reread(date(2026, 11, 27), random.Random(1)) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("I mended the lamp. Then I slept.", "I mended the lamp."),
+        ("Is it spring?\nMaybe.", "Is it spring?"),
+        ("No full stop at all", "No full stop at all"),
+        (" ".join(["word"] * 40) + ".", " ".join(["word"] * 30) + "..."),
+    ],
+)
+def test_an_excerpt_is_the_first_sentence(text, expected):
+    assert excerpt(text) == expected
