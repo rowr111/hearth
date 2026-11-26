@@ -14,16 +14,23 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from hearth.clock import Clock
+from hearth.clock import Clock, to_local
+from hearth.diary import Diary
 from hearth.memory import Memory
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
 from hearth.storage import db_time, parse_db_time, save_state
 from hearth.world import Event, Outcome, Town, Underway, World, WorldState
+from hearth.writer import DiaryContext, Writer
 
 TICK_SECONDS = 1.0
 SAVE_EVERY = timedelta(minutes=1)
+
+# Writing a diary entry: how far back in the feed to look for today's events, and how
+# many earlier entries to show so the resident keeps its own voice.
+FEED_FOR_WRITING = 300
+VOICE_ENTRIES = 3
 
 log = logging.getLogger(__name__)
 
@@ -36,11 +43,15 @@ class Loop:
         clock: Clock,
         mind: Mind,
         speed: float = 1.0,
+        writer: Writer | None = None,
+        diary: Diary | None = None,
     ) -> None:
         self.conn = conn
         self.clock = clock
         self.mind = mind
         self.speed = speed
+        self.writer = writer
+        self.diary = diary
         self.memory = Memory(conn)
         world_state, needs = load_state(conn, town)
         self.world = World(town, clock, world_state, speed)
@@ -122,12 +133,37 @@ class Loop:
                 case "finished":
                     if isinstance(event.move, Activity):
                         self.needs.finished(event.move)
+                        if event.move.writes == "diary":
+                            self._write_diary(event.at, place)
                     current = None
                 case "arrived":
                     current = None
                     if isinstance(event.move, Go):
                         place = event.move.destination
         self.needs.advance(self.clock.now(), _easing(current), self.speed)
+
+    def _write_diary(self, at: datetime, place: str) -> None:
+        """Write today's diary entry, from what happened today and how it feels."""
+        if self.writer is None or self.diary is None:
+            return
+        day = to_local(at).date()
+        context = DiaryContext(
+            now=at,
+            today=[
+                entry
+                for entry in self.memory.recent_feed(FEED_FOR_WRITING)
+                if to_local(entry.at).date() == day
+            ],
+            feelings=self.needs.describe(),
+            recollections=self.memory.recall(place, at),
+            earlier_entries=self.diary.recent(VOICE_ENTRIES),
+        )
+        text = self.writer.write_diary(context)
+        if text is None:
+            self.memory.add_feed(at, "did", "sat with the diary but found no words")
+            return
+        self.diary.write(at, text)
+        log.info("Wrote a diary entry of %d words.", len(text.split()))
 
     def _note_feelings(self) -> None:
         """Put a feeling in the feed only when the strongest feeling changes."""
@@ -261,6 +297,7 @@ def _move_to_json(move: Move) -> dict[str, Any]:
         "minutes": move.minutes,
         "when": sorted(move.when),
         "satisfies": dict(move.satisfies),
+        "writes": move.writes,
     }
 
 
@@ -273,4 +310,5 @@ def _move_from_json(data: dict[str, Any]) -> Move:
         data["minutes"],
         frozenset(data["when"]),
         dict(data["satisfies"]),
+        data.get("writes"),
     )

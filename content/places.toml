@@ -19,6 +19,7 @@
 #                morning, afternoon, evening, night); any time if left out
 #     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
 #                company, expression, quiet, novelty)
+#     writes     optional: what finishing it writes ("diary" for a diary entry)
 #
 # The resident's name never appears here: it lives in its identity file.
 
@@ -60,6 +61,13 @@ label = "tidy the den"
 doing = "tidying the den"
 minutes = 20
 satisfies = { quiet = 0.2 }
+
+[[places.home.activities]]
+label = "write in the diary"
+doing = "writing in the diary"
+minutes = 20
+satisfies = { expression = 0.3, quiet = 0.2 }
+writes = "diary"
 
 # --- Workshop ---------------------------------------------------------------------
 

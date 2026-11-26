@@ -1,5 +1,6 @@
 import http.client
 import random
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from hearth import storage
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
+from hearth.diary import Diary
 from hearth.identity import Identity
 from hearth.loop import Loop
 from hearth.memory import Memory
@@ -143,3 +145,17 @@ def test_nothing_else_is_served(server, path):
 def test_only_reading_is_allowed(server):
     status, _, _ = get(server, "/", method="POST")
     assert status == 501
+
+
+def test_today_s_diary_is_on_the_page_and_escaped(setup, tmp_path):
+    _, _, context = setup
+    diary = Diary(tmp_path / "diary")
+    diary.write(context.clock.now(), "I found a <shiny> thing & kept it.")
+    page = render_page(replace(context, diary=diary))
+    assert "I found a &lt;shiny&gt; thing &amp; kept it." in page
+    assert "<shiny>" not in page
+
+
+def test_no_diary_yet(setup):
+    _, _, context = setup
+    assert "Nothing written today yet." in render_page(context)

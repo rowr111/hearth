@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 from hearth.clock import Clock, to_local
 from hearth.config import PROJECT_ROOT
+from hearth.diary import Diary
 from hearth.identity import Identity
 from hearth.loop import load_state
 from hearth.memory import LOOKBACK, strength_now, when_text
@@ -54,10 +55,16 @@ class PageContext:
     speed: float
     template: Template
     stylesheet: bytes
+    diary: Diary | None = None
 
 
 def load_page_context(
-    database: Path, town: Town, resident: Identity, clock: Clock, speed: float = 1.0
+    database: Path,
+    town: Town,
+    resident: Identity,
+    clock: Clock,
+    speed: float = 1.0,
+    diary: Diary | None = None,
 ) -> PageContext:
     return PageContext(
         database=database,
@@ -67,6 +74,7 @@ def load_page_context(
         speed=speed,
         template=Template((WEB_DIR / "page.html").read_text(encoding="utf-8")),
         stylesheet=(WEB_DIR / "style.css").read_bytes(),
+        diary=diary,
     )
 
 
@@ -100,7 +108,19 @@ def _render(context: PageContext, conn: sqlite3.Connection) -> str:
         thought=_thought(conn),
         feed=_feed(conn) or "<li>Nothing yet.</li>",
         memories=_memories(conn, now) or "<li>No memories yet.</li>",
+        diary=_diary(context, now) or "<p>Nothing written today yet.</p>",
         updated=_e(f"{to_local(now):%H:%M:%S}"),
+    )
+
+
+def _diary(context: PageContext, now: datetime) -> str:
+    if context.diary is None:
+        return ""
+    entries = context.diary.entries_on(to_local(now).date())
+    return "\n".join(
+        f'<article><time>{entry.at:%H:%M}</time><p class="entry">{_e(entry.text)}</p>'
+        "</article>"
+        for entry in reversed(entries)
     )
 
 

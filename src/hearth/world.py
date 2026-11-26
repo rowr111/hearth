@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.clock import Clock, part_of_day, to_local
-from hearth.moves import NEEDS, Activity, Go, Move
+from hearth.moves import NEEDS, WRITINGS, Activity, Go, Move
 
 PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
 MAX_MOVES_PER_CHOICE = 3
@@ -149,12 +149,16 @@ def _parse_activity(raw: Any, where: str) -> Activity:
             raise WorldError(
                 f"In {where}, how much it eases {need} must be from 0 to 1."
             )
+    writes = raw.get("writes")
+    if writes is not None and writes not in WRITINGS:
+        raise WorldError(f"In {where}, 'writes' must be one of {WRITINGS}.")
     return Activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
         minutes=_minutes(raw.get("minutes"), where),
         when=frozenset(when),
         satisfies={need: float(amount) for need, amount in satisfies.items()},
+        writes=writes,
     )
 
 

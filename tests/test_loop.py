@@ -7,6 +7,7 @@ import pytest
 from hearth import storage
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
+from hearth.diary import Diary
 from hearth.loop import Loop, load_state
 from hearth.mind import Decision, ScriptedMind
 from hearth.moves import NEEDS
@@ -183,3 +184,68 @@ def test_the_scripted_mind_avoids_what_it_just_did():
 def test_a_decision_has_one_to_three_moves(moves):
     with pytest.raises(ValueError):
         Decision(consider="", moves=moves, because="")
+
+
+# --- Writing the diary ------------------------------------------------------------
+
+
+class ChooseFirst:
+    """A mind that always picks one particular move when it is on offer."""
+
+    def __init__(self, label):
+        self.label = label
+
+    def decide(self, world, needs):
+        offered = [move.label for move in world.offered_moves()]
+        label = self.label if self.label in offered else offered[0]
+        return Decision(consider="", moves=(label,), because="")
+
+
+class FakeWriter:
+    def __init__(self, text="Today was a good day."):
+        self.text = text
+        self.contexts = []
+
+    def write_diary(self, context):
+        self.contexts.append(context)
+        return self.text
+
+
+def diary_loop(conn, tmp_path, writer):
+    clock = ManualClock(AFTERNOON)
+    diary = Diary(tmp_path / "diary")
+    loop = Loop(
+        conn, TOWN, clock, ChooseFirst("write in the diary"), writer=writer, diary=diary
+    )
+    return loop, clock, diary
+
+
+def test_finishing_the_diary_writes_an_entry(conn, tmp_path):
+    writer = FakeWriter()
+    loop, clock, diary = diary_loop(conn, tmp_path, writer)
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+
+    [entry] = diary.entries_on(AFTERNOON.date())
+    assert entry.text == "Today was a good day."
+    [context] = writer.contexts
+    assert "finished writing in the diary" in [e.text for e in context.today]
+    assert context.feelings == loop.needs.describe()
+
+
+def test_when_no_words_come_the_feed_says_so(conn, tmp_path):
+    loop, clock, diary = diary_loop(conn, tmp_path, FakeWriter(text=None))
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    assert diary.entries_on(AFTERNOON.date()) == []
+    assert "sat with the diary but found no words" in feed(conn, "did")
+
+
+def test_a_diary_entry_under_way_survives_a_restart(conn, tmp_path):
+    loop, clock, _ = diary_loop(conn, tmp_path, FakeWriter())
+    loop.step()
+    loop.save()
+    again = make_loop(conn, clock)
+    assert again.world.state.underway.move.writes == "diary"

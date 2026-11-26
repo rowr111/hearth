@@ -13,6 +13,7 @@ from hearth import storage
 from hearth.budget import Budget
 from hearth.clock import SystemClock
 from hearth.config import PROJECT_ROOT, ConfigError, load_config
+from hearth.diary import Diary
 from hearth.identity import IdentityError, load_resident
 from hearth.logs import setup_logging
 from hearth.loop import Loop
@@ -21,6 +22,7 @@ from hearth.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.storage import StorageError
 from hearth.web import HOST, load_page_context, start_page_server
 from hearth.world import WorldError, load_town
+from hearth.writer import ClaudeWriter, ScriptedWriter, Writer
 
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
 
@@ -28,6 +30,8 @@ DEFAULT_PORT = 8765
 
 # Seconds to wait for one API call, so the world is never stuck waiting for long.
 API_TIMEOUT = 60.0
+# Writing takes the big model longer than choosing a move does.
+WRITING_TIMEOUT = 180.0
 
 log = logging.getLogger("hearth")
 
@@ -95,17 +99,29 @@ def _run(args: argparse.Namespace) -> int:
             )
             return 1
         mind: Mind = ScriptedMind()
+        writer: Writer = ScriptedWriter()
         if args.mind == "claude":
             budget = Budget(conn, clock, config.daily_allowance_usd)
             client = anthropic.Anthropic(timeout=API_TIMEOUT)
             mind = ClaudeMind(client, resident, Memory(conn), budget)
+            writer = ClaudeWriter(
+                client.with_options(timeout=WRITING_TIMEOUT), resident, budget
+            )
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
                 config.daily_allowance_usd,
                 budget.spent_today(),
                 budget.calls_today(),
             )
-        loop = Loop(conn, town, clock, mind, speed=args.speed)
+        loop = Loop(
+            conn,
+            town,
+            clock,
+            mind,
+            speed=args.speed,
+            writer=writer,
+            diary=Diary(config.paths.diary),
+        )
         log.info(
             "%s the %s is %s, with %d character lines. Mind: %s. Speed: %gx. Port: %d.",
             resident.name,
@@ -117,7 +133,12 @@ def _run(args: argparse.Namespace) -> int:
             args.port,
         )
         context = load_page_context(
-            config.paths.database, town, resident, clock, args.speed
+            config.paths.database,
+            town,
+            resident,
+            clock,
+            args.speed,
+            diary=Diary(config.paths.diary),
         )
         try:
             server = start_page_server(context, args.port)

@@ -278,3 +278,20 @@ def test_walking_reads_naturally_for_every_place():
     garden = World(town, ManualClock(AFTERNOON), WorldState(location="garden"))
     garden.choose(["go home"])
     assert garden.observe().doing.startswith("You are walking home,")
+
+
+def test_activities_can_write_something():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    [diary] = [
+        a for a in town.places["home"].activities if a.label == "write in the diary"
+    ]
+    assert diary.writes == "diary"
+    assert all(a.writes is None for a in town.places["workshop"].activities)
+
+
+def test_an_unknown_kind_of_writing_is_a_mistake():
+    data = _broken(
+        lambda d: d["places"]["place_one"]["activities"][0].update(writes="novel")
+    )
+    with pytest.raises(WorldError, match="'writes'"):
+        parse_town(data)
