@@ -1,0 +1,285 @@
+"""What each page shows, from a database seeded through the real stores."""
+
+import random
+from datetime import datetime, timedelta
+
+import pytest
+
+from hearth import storage
+from hearth.budget import Budget, Usage
+from hearth.character import UNSUPPORTED_FOR, Character, ProposedLine
+from hearth.clock import ManualClock
+from hearth.config import PROJECT_ROOT
+from hearth.finds import Find, Finds
+from hearth.growth import Growth, ProposedBelief, Snapshot
+from hearth.identity import CharacterLine, Identity
+from hearth.interests import Interests, ProposedInterest
+from hearth.loop import Loop
+from hearth.memory import Memory
+from hearth.mind import ScriptedMind
+from hearth.moves import NEEDS, Activity
+from hearth.nights import Nights
+from hearth.pages import GAUGES, load_page_context, render_page
+from hearth.reflection import reflection_day
+from hearth.threads import ProposedThread, Threads
+from hearth.world import load_town
+
+TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+NOW = datetime(2026, 11, 27, 15).astimezone()
+RESIDENT = Identity(
+    "Juniper",
+    "raccoon",
+    (
+        CharacterLine("Juniper mends broken things.", locked=True),
+        CharacterLine("Juniper fears boredom."),
+    ),
+)
+DAY = ["I hummed the whole time I fixed the lamp.", "a pale moth circling the lamp"]
+
+
+@pytest.fixture
+def world(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    clock = ManualClock(NOW)
+    loop = Loop(conn, TOWN, clock, ScriptedMind(random.Random(1)))
+    loop.step()
+    context = load_page_context(path, TOWN, RESIDENT, clock, allowance=3.0)
+    yield conn, context
+    conn.close()
+
+
+def page(context, path):
+    return render_page(context, path)
+
+
+# --- The menu ---------------------------------------------------------------------
+
+
+def test_every_page_has_the_menu_with_its_own_page_marked(world):
+    _, context = world
+    for path in ("/", "/self", "/days", "/memories"):
+        text = page(context, path)
+        assert f'<a href="{path}" aria-current="page">' in text
+        assert '<a href="/self">' in text or path == "/self"
+        assert '<a href="/note" target="_blank" rel="noopener">Leave a note</a>' in text
+    assert "Who Juniper is" in page(context, "/")
+    assert "Juniper&#x27;s days" in page(context, "/")
+
+
+def test_the_page_about_now_reloads_often_and_the_others_now_and_then(world):
+    _, context = world
+    assert '<meta http-equiv="refresh" content="2">' in page(context, "/")
+    assert '<meta http-equiv="refresh" content="30">' in page(context, "/self")
+
+
+# --- Now --------------------------------------------------------------------------
+
+
+def test_each_need_is_a_gauge_of_how_well_it_is_met(world):
+    _, context = world
+    assert set(GAUGES) == set(NEEDS)
+    text = page(context, "/")
+    for label in [*GAUGES.values(), "Mood"]:
+        assert f'<label class="gauge">{label} <meter' in text
+    assert 'optimum="1"' in text
+
+
+def test_what_it_is_holding_is_shown(world):
+    conn, context = world
+    Finds(conn, [Find("a rusty key", "stream", "object", "a rusty key")]).come_across(
+        "stream", NOW, random.Random(1)
+    )
+    text = page(context, "/")
+    assert "In its paws: a rusty key, found on the path by the stream." in text
+
+
+# --- Who it is --------------------------------------------------------------------
+
+
+def test_the_character_sheet_shows_yours_beside_its_own(world):
+    conn, context = world
+    Character(conn, RESIDENT).revise(
+        [ProposedLine("I hum when I am busy.", "hummed the whole time")], [], DAY, NOW
+    )
+    text = page(context, "/self")
+    assert "2 written, 1 added by Juniper" in text
+    assert 'Juniper mends broken things. <span class="status">locked</span>' in text
+    assert "I hum when I am busy." in text
+    assert '"hummed the whole time": borne out on 1 night, since 27 Nov' in text
+
+
+def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
+    conn, context = world
+    character = Character(conn, RESIDENT)
+    character.revise(
+        [
+            ProposedLine("I hum when I am busy.", "hummed the whole time"),
+            ProposedLine("Moths fascinate me.", "a pale moth circling"),
+        ],
+        [],
+        DAY,
+        NOW - timedelta(days=40),
+    )
+    hum, moths = character.own_lines()
+    character.revise([], [hum.id], DAY, NOW - timedelta(days=38))  # let go of
+    assert character.drop_unsupported(NOW) == [moths]  # nothing bore it out
+    growth = Growth(conn)
+    nap = next(a for a in TOWN.places["home"].activities if a.label == "take a nap")
+    for _ in range(3):
+        growth.record(NOW, nap, Snapshot(nap.label, NOW, 0.4, {}), 0.6, {}, 0.4)
+    growth.replace_beliefs(
+        [ProposedBelief("Naps restore me.", nap.label, "lifts")], NOW
+    )
+
+    text = page(context, "/self")
+    assert "let go</span> I hum when I am busy." in text
+    assert (
+        f'faded</span> Moths fascinate me.<p class="evidence">nothing bore it out for '
+        f"{UNSUPPORTED_FOR.days} nights" in text
+    )
+    assert "came to believe</span> Naps restore me." in text
+    assert text.index("Naps restore me.") < text.index("let go</span>")
+    assert 'Naps restore me. <span class="status">borne out 3 times</span>' in text
+    assert "Nothing yet: Juniper is still who you wrote." in text
+
+
+def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes(world):
+    conn, context = world
+    Threads(conn).revise(
+        [
+            ProposedThread(
+                "tell the Keeper about the lamp",
+                "fixed the lamp",
+                kind="promise",
+                person="keeper",
+            )
+        ],
+        ["I fixed the lamp today."],
+        NOW - timedelta(days=1),
+    )
+    Nights(conn).record(
+        NOW.date() - timedelta(days=1), NOW, "A good day.", ("Oil the hinge.",)
+    )
+    text = page(context, "/self")
+    assert (
+        "tell the Keeper about the lamp (a promise to the Keeper) "
+        '<span class="status">since 26 Nov</span>' in text
+    )
+    assert "Notes for tomorrow" in text
+    assert "<li>Oil the hinge.</li>" in text
+    assert '<span class="number">1</span> thing on its mind' in text
+    assert '<span class="number">2</span> lines you wrote' in text
+
+
+def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
+    conn, context = world
+    interests = Interests(conn)
+    day = reflection_day(NOW)
+    for offset in (3, 1):
+        night = day - timedelta(days=offset)
+        interests.revise(
+            [
+                ProposedInterest(
+                    "moths", "a pale moth circling", None if offset == 3 else 1
+                )
+            ],
+            [],
+            DAY,
+            night,
+            datetime.combine(night, datetime.min.time()).astimezone(),
+        )
+    interests.seed(["the moon"], NOW - timedelta(days=40))
+    gone = interests.fade(day, NOW)
+    assert [i.name for i in gone] == ["the moon"]
+    text = page(context, "/self")
+    assert 'moths <span class="status">curious</span>' in text
+    assert 'aria-label="fed on 2 of the last 14 nights"' in text
+    assert text.count('class="night fed"') == 2
+    assert "Used to be into: the moon (until 27 Nov)" in text
+
+
+def test_practice_and_today_s_spending(world):
+    conn, context = world
+    growth = Growth(conn)
+    tinker = Activity("tinker", "tinkering", 45, frozenset(), {}, skill="tinkering")
+    for _ in range(2):
+        growth.record(NOW, tinker, Snapshot("tinker", NOW, 0.4, {}), 0.6, {}, 0.4)
+    Budget(conn, ManualClock(NOW), 3.0).record(
+        "claude-haiku-5-5", Usage(input_tokens=1_000_000, output_tokens=0)
+    )
+    text = page(context, "/self")
+    assert 'tinkering <span class="status">2 goes</span>' in text
+    assert "$0.10 of $3.00 so far today, over 1 call." in text
+
+
+# --- Its days ---------------------------------------------------------------------
+
+
+def test_the_days_page_shows_nights_finds_and_closed_threads(world):
+    conn, context = world
+    nights = Nights(conn)
+    nights.record(NOW.date() - timedelta(days=2), NOW, "Rain all day.", ())
+    nights.record(NOW.date() - timedelta(days=1), NOW, "I fixed the lamp.", ())
+    finds = Finds(conn, [Find("a blue feather", "garden", "object", "a feather")])
+    finds.come_across("garden", NOW - timedelta(days=1), random.Random(1))
+    finds.keep_held(NOW - timedelta(days=1))
+    threads = Threads(conn)
+    threads.revise(
+        [ProposedThread("mend the lamp", "fixed the lamp today")],
+        ["I fixed the lamp today."],
+        NOW - timedelta(days=2),
+    )
+    [lamp] = threads.open_threads()
+    threads.revise(
+        [ProposedThread(lamp.text, "fixed the lamp today", "done", lamp.id)],
+        ["I fixed the lamp today."],
+        NOW - timedelta(days=1),
+    )
+    text = page(context, "/days")
+    assert '<p class="entry">I fixed the lamp.</p>' in text
+    assert "Rain all day." in text
+    assert "a blue feather, in the garden" in text
+    assert "done</span> mend the lamp" in text
+
+
+# --- Memories ---------------------------------------------------------------------
+
+
+def test_kept_memories_and_strongest_lately_are_apart_and_looking_changes_nothing(
+    world,
+):
+    conn, context = world
+    memory = Memory(conn)
+    memory.remember(NOW - timedelta(days=60), "garden", "the first snow", 0.6)
+    memory.remember(NOW - timedelta(hours=3), "home", "watched the rain", 0.6)
+    first_snow = conn.execute(
+        "SELECT id FROM memories WHERE text = 'the first snow'"
+    ).fetchone()["id"]
+    memory.keep(first_snow, NOW - timedelta(days=59))
+    before = [tuple(row) for row in conn.execute("SELECT * FROM memories")]
+    text = page(context, "/memories")
+    kept, lately = text.split("Strongest lately")
+    assert "the first snow" in kept
+    assert "watched the rain" in lately
+    assert "the first snow" not in lately
+    assert [tuple(row) for row in conn.execute("SELECT * FROM memories")] == before
+
+
+# --- Escaping ---------------------------------------------------------------------
+
+
+def test_everything_juniper_wrote_is_escaped_on_every_page(world):
+    conn, context = world
+    risky = "<script>x</script>"
+    day = [f"I saw {risky} by the lamp today."]
+    Character(conn, RESIDENT).revise(
+        [ProposedLine(f"I like {risky}.", "by the lamp today")], [], day, NOW
+    )
+    Threads(conn).revise(
+        [ProposedThread(f"find {risky}", "by the lamp today")], day, NOW
+    )
+    Nights(conn).record(NOW.date() - timedelta(days=1), NOW, risky, (risky,))
+    for path in ("/", "/self", "/days", "/memories"):
+        assert "<script>" not in page(context, path)
+    assert "&lt;script&gt;" in page(context, "/self")

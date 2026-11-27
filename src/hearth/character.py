@@ -55,7 +55,8 @@ _QUOTE_TRIM = (
 
 @dataclass(frozen=True, slots=True)
 class OwnLine:
-    """A line the resident wrote about itself. `id` is internal and never shown."""
+    """A line the resident wrote about itself. `id` is internal and never shown.
+    `dropped_at` is when it let the line go or the line faded, if it has."""
 
     id: int
     text: str
@@ -63,6 +64,17 @@ class OwnLine:
     formed_at: datetime
     borne_out_at: datetime
     nights: int
+    dropped_at: datetime | None = None
+
+
+def how_it_ended(line: OwnLine) -> str | None:
+    """How a line ended: "faded" if nothing bore it out for too long, "let go" if the
+    resident let it go, or None while it holds."""
+    if line.dropped_at is None:
+        return None
+    if line.dropped_at - line.borne_out_at > UNSUPPORTED_FOR:
+        return "faded"
+    return "let go"
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,11 +102,18 @@ class Character:
 
     def own_lines(self) -> list[OwnLine]:
         """The lines of its own it holds now, oldest first."""
+        return self._lines("WHERE dropped_at IS NULL")
+
+    def history(self) -> list[OwnLine]:
+        """Every line of its own it has ever held, oldest first, including those it
+        let go of and those that faded."""
+        return self._lines("")
+
+    def _lines(self, where: str) -> list[OwnLine]:
         rows = self.conn.execute(
-            """
-            SELECT id, text, evidence, formed_at, borne_out_at, nights
-            FROM character_lines
-            WHERE dropped_at IS NULL
+            f"""
+            SELECT id, text, evidence, formed_at, borne_out_at, nights, dropped_at
+            FROM character_lines {where}
             ORDER BY formed_at, id
             """
         ).fetchall()
@@ -106,6 +125,9 @@ class Character:
                 formed_at=parse_db_time(row["formed_at"]),
                 borne_out_at=parse_db_time(row["borne_out_at"]),
                 nights=row["nights"],
+                dropped_at=(
+                    parse_db_time(row["dropped_at"]) if row["dropped_at"] else None
+                ),
             )
             for row in rows
         ]

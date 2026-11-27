@@ -64,6 +64,15 @@ class ProposedInterest:
 
 
 @dataclass(frozen=True, slots=True)
+class FormerInterest:
+    """Something it used to be into, and when it stopped."""
+
+    name: str
+    formed_at: datetime
+    dropped_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class InterestChanges:
     """What a night's reflection changed: interests new tonight, ones that have just
     become hobbies, and ones let go of."""
@@ -181,6 +190,37 @@ class Interests:
             hobbies=tuple(hobbies),
             let_go=tuple(dropped),
         )
+
+    def nights_fed(self, interest_id: int, first: date, last: date) -> set[date]:
+        """The nights from `first` to `last` that fed an interest."""
+        return {
+            date.fromisoformat(day)
+            for (day,) in self.conn.execute(
+                """
+                SELECT day FROM interest_feeds
+                WHERE interest = ? AND day >= ? AND day <= ?
+                """,
+                (interest_id, first.isoformat(), last.isoformat()),
+            )
+        }
+
+    def former(self, limit: int) -> list[FormerInterest]:
+        """What it used to be into, the most recently dropped first."""
+        rows = self.conn.execute(
+            """
+            SELECT name, formed_at, dropped_at FROM interests
+            WHERE dropped_at IS NOT NULL ORDER BY dropped_at DESC, id DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [
+            FormerInterest(
+                name=row["name"],
+                formed_at=parse_db_time(row["formed_at"]),
+                dropped_at=parse_db_time(row["dropped_at"]),
+            )
+            for row in rows
+        ]
 
     def fade(self, day: date, at: datetime) -> list[Interest]:
         """Drop every interest nothing has fed for DROPPED_AFTER, as of `day`."""

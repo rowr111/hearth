@@ -1,0 +1,509 @@
+"""The local pages: views of the resident's world, served only to this machine.
+
+Every page reads the database read-only, so watching never affects the resident:
+showing a memory here does not count as recalling it. Every value is escaped. No page
+needs JavaScript: each reloads itself, the page about right now every few seconds and
+the others now and then.
+
+- Now: how well each of its needs is met, as gauges; what it is told; what it is
+  thinking and holding; the feed.
+- Who it is: what is on its mind; its character sheet, the owner's lines beside its
+  own; how its lines and beliefs have changed; what it has decided; what it is into;
+  its practice; what today has cost.
+- Its days: last night's look back, the days before in brief, today's diary, what it
+  found and kept, the threads it closed, and the noticeboard.
+- Memories: what it keeps for good, and what it remembers most just now.
+"""
+
+import html
+import json
+import secrets
+import sqlite3
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from string import Template
+
+from hearth.board import Board
+from hearth.budget import Budget
+from hearth.character import UNSUPPORTED_FOR, Character, OwnLine, how_it_ended
+from hearth.clock import Clock, to_local
+from hearth.config import PROJECT_ROOT
+from hearth.diary import Diary
+from hearth.finds import Finds
+from hearth.growth import Growth
+from hearth.identity import CharacterLine, Identity
+from hearth.interests import HOBBY_WITHIN, Interest, Interests
+from hearth.letters import KEEPER
+from hearth.loop import load_state
+from hearth.memory import Memory, StoredMemory, when_text
+from hearth.needs import Needs
+from hearth.nights import Nights
+from hearth.reflection import reflection_day
+from hearth.storage import parse_db_time
+from hearth.threads import Threads, describe
+from hearth.words import times
+from hearth.world import Town, World
+
+WEB_DIR = PROJECT_ROOT / "web"
+
+FEED_LIMIT = 40
+KEPT_SHOWN = 20
+RECENT_SHOWN = 10
+CHANGES_SHOWN = 30
+CLOSED_SHOWN = 10
+FINDS_SHOWN = 20
+NIGHTS_SHOWN = 7
+FORMER_SHOWN = 10
+
+# Each need as a gauge, named for what fills it: a full gauge means the need is well
+# met. Mood has a gauge of its own.
+GAUGES = {
+    "rest": "Energy",
+    "curiosity": "Wonder",
+    "company": "Company",
+    "expression": "Expression",
+    "quiet": "Calm",
+    "novelty": "Freshness",
+}
+# Browsers colour a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
+GAUGE_LOW = 0.3
+GAUGE_HIGH = 0.7
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """A page: where it is served, its template, and how often it reloads itself
+    (in seconds)."""
+
+    path: str
+    template: str
+    refresh: int
+
+
+PAGES = {
+    page.path: page
+    for page in (
+        Page("/", "now", 2),
+        Page("/self", "self", 30),
+        Page("/days", "days", 30),
+        Page("/memories", "memories", 30),
+    )
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PageContext:
+    """Everything the pages need. `allowance` is the day's spending allowance, if
+    known, to show beside what has been spent."""
+
+    database: Path
+    town: Town
+    resident: Identity
+    clock: Clock
+    speed: float
+    templates: Mapping[str, Template]
+    stylesheet: bytes
+    token: str
+    diary: Diary | None = None
+    allowance: float | None = None
+
+
+def load_page_context(
+    database: Path,
+    town: Town,
+    resident: Identity,
+    clock: Clock,
+    speed: float = 1.0,
+    diary: Diary | None = None,
+    allowance: float | None = None,
+) -> PageContext:
+    """Everything the pages need. The note form's secret token is new each run."""
+    names = ["layout", "note", *(page.template for page in PAGES.values())]
+    return PageContext(
+        database=database,
+        town=town,
+        resident=resident,
+        clock=clock,
+        speed=speed,
+        templates={
+            name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
+            for name in names
+        },
+        stylesheet=(WEB_DIR / "style.css").read_bytes(),
+        token=secrets.token_urlsafe(32),
+        diary=diary,
+        allowance=allowance,
+    )
+
+
+def render_page(context: PageContext, path: str = "/") -> str:
+    """The page served at `path`, one of PAGES."""
+    page = PAGES[path]
+    now = context.clock.now()
+    conn = connect_read_only(context.database)
+    try:
+        content = _CONTENT[page.template](context, conn, now)
+    finally:
+        conn.close()
+    name = context.resident.name
+    return context.templates["layout"].substitute(
+        name=esc(name),
+        species=esc(context.resident.species),
+        title=esc(name),
+        refresh=page.refresh,
+        menu=_menu(name, page),
+        content=content,
+        updated=esc(f"{to_local(now):%H:%M:%S}"),
+    )
+
+
+def connect_read_only(database: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def esc(text: str) -> str:
+    return html.escape(text, quote=True)
+
+
+def _menu(name: str, current: Page) -> str:
+    links = [
+        ("/", "Now"),
+        ("/self", f"Who {name} is"),
+        ("/days", f"{name}'s days"),
+        ("/memories", "Memories"),
+    ]
+    items = [
+        f'<a href="{path}" aria-current="page">{esc(label)}</a>'
+        if path == current.path
+        else f'<a href="{path}">{esc(label)}</a>'
+        for path, label in links
+    ]
+    items.append('<a href="/note" target="_blank" rel="noopener">Leave a note</a>')
+    return "\n".join(items)
+
+
+def _list(items: list[str], empty: str) -> str:
+    return "\n".join(items) if items else f"<li>{esc(empty)}</li>"
+
+
+def _day(at: datetime) -> str:
+    return esc(f"{to_local(at):%d %b}")
+
+
+# --- Now --------------------------------------------------------------------------
+
+
+def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    name = context.resident.name
+    world_state, needs = load_state(conn, context.town)
+    if world_state is None or needs is None:
+        observation, feelings, gauges = f"{name} is just waking up.", "", ""
+    else:
+        world = World(context.town, context.clock, world_state, context.speed)
+        observation = world.observe().render()
+        feelings = needs.describe()
+        gauges = _gauges(needs)
+    held = Finds(conn, ()).held()
+    holding = ""
+    if held is not None:
+        place = context.town.places.get(held.place)
+        where = f", found {place.where}" if place else ""
+        holding = f'<p class="holding">In its paws: {esc(held.name + where)}.</p>'
+    return context.templates["now"].substitute(
+        name=esc(name),
+        gauges=gauges or f"<p>{esc(name)} is just waking up.</p>",
+        observation=esc(observation),
+        feelings=esc(feelings),
+        thought=_thought(conn),
+        holding=holding,
+        feed=_list(_feed(conn), "Nothing yet."),
+    )
+
+
+def _gauges(needs: Needs) -> str:
+    gauges = [(label, 1 - needs.levels[need]) for need, label in GAUGES.items()]
+    gauges.append(("Mood", needs.mood))
+    return "\n".join(
+        f'<label class="gauge">{esc(label)} '
+        f'<meter min="0" max="1" low="{GAUGE_LOW}" high="{GAUGE_HIGH}" optimum="1" '
+        f'value="{value:.2f}">{round(value * 100)}%</meter></label>'
+        for label, value in gauges
+    )
+
+
+def _thought(conn: sqlite3.Connection) -> str:
+    row = conn.execute("SELECT value FROM state WHERE name = 'decision'").fetchone()
+    if row is None:
+        return "<p>Nothing yet.</p>"
+    decision = json.loads(row["value"])
+    at = to_local(parse_db_time(decision["at"]))
+    return (
+        f"<p><time>{at:%H:%M}</time> {esc(decision['consider'])}</p>"
+        f"<p>{esc(decision['because'])}</p>"
+    )
+
+
+def _feed(conn: sqlite3.Connection) -> list[str]:
+    rows = conn.execute(
+        "SELECT at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (FEED_LIMIT,)
+    ).fetchall()
+    items = []
+    for row in rows:
+        at = to_local(parse_db_time(row["at"]))
+        kind = esc(row["kind"])
+        items.append(
+            f'<li><time>{at:%H:%M}</time> <span class="kind kind-{kind}">{kind}</span> '
+            f"{esc(row['text'])}</li>"
+        )
+    return items
+
+
+# --- Who it is --------------------------------------------------------------------
+
+
+def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    name = context.resident.name
+    day = reflection_day(now)
+    people = {KEEPER: context.resident.keeper}
+    character = Character(conn, context.resident)
+    owner, own = context.resident.lines, character.own_lines()
+    open_threads = Threads(conn).open_threads()
+    interests = Interests(conn)
+    active = interests.active(day)
+    growth = Growth(conn)
+    night = Nights(conn).latest()
+    tiles = [
+        _tile(len(owner), "line you wrote", "lines you wrote"),
+        _tile(len(own), f"line {name} added", f"lines {name} added"),
+        _tile(len(open_threads), "thing on its mind", "things on its mind"),
+        _tile(len(active), "thing it is into", "things it is into"),
+    ]
+    notes = ""
+    if night is not None and night.notes:
+        notes = "<h3>Notes for tomorrow</h3>\n<ul>\n" + "\n".join(
+            f"<li>{esc(note)}</li>" for note in night.notes
+        )
+        notes += "\n</ul>"
+    former = interests.former(FORMER_SHOWN)
+    used_to = ""
+    if former:
+        used_to = '<p class="status">Used to be into: ' + esc(
+            ", ".join(
+                f"{f.name} (until {to_local(f.dropped_at):%d %b})" for f in former
+            )
+        )
+        used_to += "</p>"
+    beliefs = sorted(growth.beliefs(), key=lambda b: b.evidence, reverse=True)
+    return context.templates["self"].substitute(
+        name=esc(name),
+        tiles="\n".join(tiles),
+        threads=_list(
+            [
+                f"<li>{esc(describe(t, people))} "
+                f'<span class="status">since {_day(t.opened_at)}</span></li>'
+                for t in open_threads
+            ],
+            "Nothing open just now.",
+        ),
+        notes=notes,
+        sheet_count=esc(f"{len(owner)} written, {len(own)} added by {name}"),
+        owner_lines=_list([_owner_line(line) for line in owner], "None written."),
+        own_lines=_list(
+            [_own_line(line) for line in own],
+            f"Nothing yet: {name} is still who you wrote.",
+        ),
+        changes=_list(_changes(character, growth), "No changes yet."),
+        beliefs=_list(
+            [
+                f"<li>{esc(b.text)} "
+                f'<span class="status">borne out {times(b.evidence)}</span></li>'
+                for b in beliefs
+            ],
+            "Nothing decided yet.",
+        ),
+        interests=_list(
+            [_interest(interests, i, day) for i in active], "Nothing in particular yet."
+        ),
+        former=used_to,
+        practice=_list(
+            [
+                f'<li>{esc(craft)} <span class="status">{goes} goes</span></li>'
+                for craft, goes in growth.practice().items()
+            ],
+            "No practice yet.",
+        ),
+        spending=esc(_spending(context, conn)),
+    )
+
+
+def _tile(number: int, one: str, many: str) -> str:
+    words = one if number == 1 else many
+    return f'<p class="tile"><span class="number">{number}</span> {esc(words)}</p>'
+
+
+def _owner_line(line: CharacterLine) -> str:
+    locked = ' <span class="status">locked</span>' if line.locked else ""
+    return f"<li>{esc(line.text)}{locked}</li>"
+
+
+def _own_line(line: OwnLine) -> str:
+    return (
+        f"<li>{esc(line.text)}"
+        f'<p class="evidence">"{esc(line.evidence)}": borne out on '
+        f"{line.nights} {'night' if line.nights == 1 else 'nights'}, since "
+        f"{_day(line.formed_at)}</p></li>"
+    )
+
+
+def _changes(character: Character, growth: Growth) -> list[str]:
+    """Every change to its own lines and its beliefs, newest first."""
+    events: list[tuple[datetime, str, str, str]] = []
+    for line in character.history():
+        events.append(
+            (line.formed_at, "added", line.text, f'borne out by "{line.evidence}"')
+        )
+        ended = how_it_ended(line)
+        if line.dropped_at is not None and ended == "faded":
+            detail = f"nothing bore it out for {UNSUPPORTED_FOR.days} nights"
+            events.append((line.dropped_at, "faded", line.text, detail))
+        elif line.dropped_at is not None and ended == "let go":
+            events.append((line.dropped_at, "let go", line.text, ""))
+    for belief in growth.belief_history():
+        events.append((belief.formed_at, "came to believe", belief.text, ""))
+        if belief.dropped_at is not None:
+            events.append((belief.dropped_at, "stopped believing", belief.text, ""))
+    events.sort(key=lambda event: event[0], reverse=True)
+    return [
+        f'<li><time>{_day(at)}</time> <span class="kind">{esc(kind)}</span> '
+        f"{esc(text)}"
+        + (f'<p class="evidence">{esc(detail)}</p>' if detail else "")
+        + "</li>"
+        for at, kind, text, detail in events[:CHANGES_SHOWN]
+    ]
+
+
+def _interest(interests: Interests, interest: Interest, day: date) -> str:
+    stage = {"hobby": "a hobby", "fading": "fading"}.get(interest.stage, "curious")
+    if interest.last_fed is None and interest.given:
+        stage = "given to start with"
+    first = day - HOBBY_WITHIN + timedelta(days=1)
+    fed = interests.nights_fed(interest.id, first, day)
+    nights = [first + timedelta(days=n) for n in range(HOBBY_WITHIN.days)]
+    strip = "".join(
+        f'<span class="night{" fed" if night in fed else ""}" '
+        f'title="{night:%d %b}"></span>'
+        for night in nights
+    )
+    label = f"fed on {len(fed)} of the last {HOBBY_WITHIN.days} nights"
+    return (
+        f'<li>{esc(interest.name)} <span class="status">{esc(stage)}</span>'
+        f'<span class="nights" role="img" aria-label="{esc(label)}">{strip}</span></li>'
+    )
+
+
+def _spending(context: PageContext, conn: sqlite3.Connection) -> str:
+    budget = Budget(conn, context.clock, context.allowance or 0.0)
+    spent = f"${budget.spent_today():.2f}"
+    if context.allowance is not None:
+        spent += f" of ${context.allowance:.2f}"
+    calls = budget.calls_today()
+    return f"{spent} so far today, over {calls} {'call' if calls == 1 else 'calls'}."
+
+
+# --- Its days ---------------------------------------------------------------------
+
+
+def _days(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    name = context.resident.name
+    nights = Nights(conn).recent(NIGHTS_SHOWN + 1)
+    last = nights[-1] if nights else None
+    if last is not None and last.summary:
+        last_night = (
+            f"<p><time>{last.day:%A %d %b}</time></p>"
+            f'<p class="entry">{esc(last.summary)}</p>'
+        )
+    else:
+        last_night = f"<p>{esc(name)} has not looked back on a day yet.</p>"
+    week = [
+        f"<li><time>{night.day:%a %d %b}</time> {esc(night.summary)}</li>"
+        for night in reversed(nights[:-1])
+        if night.summary
+    ]
+    kept = list(reversed(Finds(conn, ()).kept()))[:FINDS_SHOWN]
+    finds = []
+    for found in kept:
+        place = context.town.places.get(found.place)
+        where = f", {place.where}" if place else ""
+        finds.append(
+            f"<li><time>{_day(found.at)}</time> {esc(found.name + where)}</li>"
+        )
+    closed = [
+        f"<li><time>{_day(t.closed_at)}</time> "
+        f'<span class="kind">{esc(t.outcome or "")}</span> {esc(t.text)}</li>'
+        for t in Threads(conn).closed(CLOSED_SHOWN)
+        if t.closed_at is not None
+    ]
+    return context.templates["days"].substitute(
+        last_night=last_night,
+        week=_list(week, "Nothing yet."),
+        diary=_diary(context, now) or "<p>Nothing written today yet.</p>",
+        finds=_list(finds, "Nothing kept yet."),
+        closed=_list(closed, "Nothing closed yet."),
+        board=_list(_board(conn), "Nothing pinned yet."),
+    )
+
+
+def _diary(context: PageContext, now: datetime) -> str:
+    if context.diary is None:
+        return ""
+    entries = context.diary.entries_on(to_local(now).date())
+    return "\n".join(
+        f'<article><time>{entry.at:%H:%M}</time><p class="entry">{esc(entry.text)}</p>'
+        "</article>"
+        for entry in reversed(entries)
+    )
+
+
+def _board(conn: sqlite3.Connection) -> list[str]:
+    return [
+        f'<li><span class="kind kind-{esc(pin.kind)}">{esc(pin.kind)}</span> '
+        f"{esc(pin.text)}"
+        f"{' <span class="status">answered</span>' if pin.answered_at else ''}</li>"
+        for pin in Board(conn).pinned()
+    ]
+
+
+# --- Memories ---------------------------------------------------------------------
+
+
+def _memories(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    memory = Memory(conn)
+    return context.templates["memories"].substitute(
+        kept=_list(
+            [_memory(m, now) for m in memory.strongest(now, KEPT_SHOWN, kept=True)],
+            "Nothing kept for good yet.",
+        ),
+        recent=_list(
+            [_memory(m, now) for m in memory.strongest(now, RECENT_SHOWN)],
+            "No memories yet.",
+        ),
+    )
+
+
+def _memory(memory: StoredMemory, now: datetime) -> str:
+    return (
+        f'<li><span class="strength">{memory.strength:.2f}</span> '
+        f"{esc(when_text(memory.at, now))}: {esc(memory.text)}</li>"
+    )
+
+
+_CONTENT: dict[str, Callable[[PageContext, sqlite3.Connection, datetime], str]] = {
+    "now": _now,
+    "self": _self,
+    "days": _days,
+    "memories": _memories,
+}

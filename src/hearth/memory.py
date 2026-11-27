@@ -207,16 +207,30 @@ class Memory:
             """,
             (db_time(start), db_time(end)),
         ).fetchall()
-        return [
-            StoredMemory(
-                id=row["id"],
-                at=parse_db_time(row["at"]),
-                text=row["text"],
-                strength=_current(row, now),
-                kept=row["kept_at"] is not None,
+        return [_stored(row, now) for row in rows]
+
+    def strongest(
+        self, now: datetime, limit: int, kept: bool = False
+    ) -> list[StoredMemory]:
+        """The strongest memories now, strongest first: kept ones, or short-term ones
+        touched within LOOKBACK. This only looks: it does not count as recalling them.
+        """
+        if kept:
+            where, values = "kept_at IS NOT NULL", ()
+        else:
+            where, values = (
+                "kept_at IS NULL AND touched_at >= ?",
+                (db_time(now - LOOKBACK),),
             )
-            for row in rows
-        ]
+        rows = self.conn.execute(
+            f"""
+            SELECT id, at, text, strength, touched_at, kept_at FROM memories
+            WHERE {where}
+            """,
+            values,
+        ).fetchall()
+        memories = [_stored(row, now) for row in rows]
+        return sorted(memories, key=lambda m: m.strength, reverse=True)[:limit]
 
     def keep(self, memory_id: int, at: datetime, text: str | None = None) -> bool:
         """Make a short-term memory long-term, in new words if given (the feed keeps
@@ -378,6 +392,16 @@ class Memory:
             """,
             (db_time(at), place, person, text, strength, db_time(at)),
         )
+
+
+def _stored(row: sqlite3.Row, now: datetime) -> StoredMemory:
+    return StoredMemory(
+        id=row["id"],
+        at=parse_db_time(row["at"]),
+        text=row["text"],
+        strength=_current(row, now),
+        kept=row["kept_at"] is not None,
+    )
 
 
 def _current(row: sqlite3.Row, now: datetime) -> float:

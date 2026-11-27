@@ -26,10 +26,11 @@ from hearth.loop import Loop
 from hearth.memory import Memory
 from hearth.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.nights import Nights
+from hearth.pages import load_page_context
 from hearth.reflection import ClaudeReflector, Reflector, ScriptedReflector
 from hearth.storage import StorageError
 from hearth.threads import Threads
-from hearth.web import HOST, load_page_context, start_page_server
+from hearth.web import HOST, start_page_server
 from hearth.world import WorldError, load_town
 from hearth.writer import ClaudeWriter, ScriptedWriter, Writer
 
@@ -184,6 +185,7 @@ def _run(args: argparse.Namespace) -> int:
             clock,
             args.speed,
             diary=Diary(config.paths.diary),
+            allowance=config.daily_allowance_usd,
         )
         try:
             server = start_page_server(context, args.port)

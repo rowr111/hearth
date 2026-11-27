@@ -64,12 +64,16 @@ class ProposedBelief:
 
 @dataclass(frozen=True, slots=True)
 class Belief:
+    """A belief, with how many goes bear it out now. `dropped_at` is when it was let
+    go of, if it has been."""
+
     id: int
     text: str
     activity: str
     effect: Effect
     evidence: int
     formed_at: datetime
+    dropped_at: datetime | None = None
 
 
 class Growth:
@@ -141,11 +145,18 @@ class Growth:
 
     def beliefs(self) -> list[Belief]:
         """What the resident believes now, oldest first, each with its evidence."""
+        return self._beliefs("WHERE dropped_at IS NULL")
+
+    def belief_history(self) -> list[Belief]:
+        """Every belief it has held, oldest first, including those it let go of."""
+        return self._beliefs("")
+
+    def _beliefs(self, where: str) -> list[Belief]:
         stats = {s.activity: s for s in self.stats()}
         rows = self.conn.execute(
-            """
-            SELECT id, text, activity, effect, formed_at FROM beliefs
-            WHERE dropped_at IS NULL ORDER BY formed_at, id
+            f"""
+            SELECT id, text, activity, effect, formed_at, dropped_at FROM beliefs
+            {where} ORDER BY formed_at, id
             """
         ).fetchall()
         return [
@@ -156,6 +167,7 @@ class Growth:
                 effect=row[3],
                 evidence=_evidence(stats.get(row[2]), row[3]),
                 formed_at=parse_db_time(row[4]),
+                dropped_at=parse_db_time(row[5]) if row[5] else None,
             )
             for row in rows
         ]

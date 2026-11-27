@@ -16,7 +16,8 @@ from hearth.letters import KEEPER, MAX_LETTER_CHARS, Letters
 from hearth.loop import Loop
 from hearth.memory import Memory
 from hearth.mind import ScriptedMind
-from hearth.web import HOST, load_page_context, render_page, start_page_server
+from hearth.pages import PAGES, load_page_context, render_page
+from hearth.web import HOST, start_page_server
 from hearth.world import load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -87,17 +88,18 @@ def test_everything_on_the_page_is_escaped(setup):
     assert "&lt;b&gt;Juniper&lt;/b&gt;" in page
 
 
-def test_a_page_before_anything_happens(tmp_path):
+def test_the_pages_before_anything_happens(tmp_path):
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(MORNING))
     try:
-        page = render_page(
-            load_page_context(path, TOWN, RESIDENT, ManualClock(MORNING))
-        )
+        pages = {path: render_page(context, path) for path in PAGES}
     finally:
         conn.close()
-    assert "Juniper is just waking up." in page
-    assert "No memories yet." in page
+    assert "Juniper is just waking up." in pages["/"]
+    assert "Nothing yet: Juniper is still who you wrote." in pages["/self"]
+    assert "Juniper has not looked back on a day yet." in pages["/days"]
+    assert "No memories yet." in pages["/memories"]
 
 
 def test_showing_memories_does_not_count_as_recalling_them(setup):
@@ -154,18 +156,18 @@ def test_posting_is_only_for_the_note_form(server):
     assert status == 501
 
 
-def test_today_s_diary_is_on_the_page_and_escaped(setup, tmp_path):
+def test_today_s_diary_is_on_the_days_page_and_escaped(setup, tmp_path):
     _, _, context = setup
     diary = Diary(tmp_path / "diary")
     diary.write(context.clock.now(), "I found a <shiny> thing & kept it.")
-    page = render_page(replace(context, diary=diary))
+    page = render_page(replace(context, diary=diary), "/days")
     assert "I found a &lt;shiny&gt; thing &amp; kept it." in page
     assert "<shiny>" not in page
 
 
 def test_no_diary_yet(setup):
     _, _, context = setup
-    assert "Nothing written today yet." in render_page(context)
+    assert "Nothing written today yet." in render_page(context, "/days")
 
 
 # --- Leaving a note ---------------------------------------------------------------
@@ -318,10 +320,10 @@ def test_the_referrer_policy_lets_browsers_send_the_form_s_real_origin(server):
 # --- The noticeboard --------------------------------------------------------------
 
 
-def test_the_noticeboard_is_on_the_main_page_escaped(setup):
+def test_the_noticeboard_is_on_the_days_page_escaped(setup):
     conn, _, context = setup
     Board(conn).pin(context.clock.now(), "wish", "I wish for <b>cake</b> & tea")
-    page = render_page(context)
+    page = render_page(context, "/days")
     assert "I wish for &lt;b&gt;cake&lt;/b&gt; &amp; tea" in page
     assert "<b>cake</b>" not in page
 
@@ -359,3 +361,14 @@ def test_a_note_cannot_answer_something_not_pinned(server, setup, about):
     )
     assert status == 400
     assert waiting(setup) == []
+
+
+@pytest.mark.parametrize("path", ["/", "/self", "/days", "/memories"])
+def test_every_page_is_served_with_safe_headers(server, path):
+    status, headers, body = get(server, path)
+    assert status == 200
+    assert headers["Content-Type"] == "text/html; charset=utf-8"
+    assert headers["Content-Security-Policy"] == (
+        "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
+    )
+    assert f'<a href="{path}" aria-current="page">'.encode() in body

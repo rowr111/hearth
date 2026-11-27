@@ -38,7 +38,8 @@ DRIFTS_AFTER = timedelta(days=14)
 
 @dataclass(frozen=True, slots=True)
 class Thread:
-    """A thread. `id` and `person` are internal and never shown."""
+    """A thread. `id` and `person` are internal and never shown. `closed_at` and
+    `outcome` ("done", "given up" or "drifted") say how it ended, once it has."""
 
     id: int
     kind: Kind
@@ -49,6 +50,8 @@ class Thread:
     opened_at: datetime
     moved_at: datetime
     nights: int
+    closed_at: datetime | None = None
+    outcome: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,11 +101,22 @@ class Threads:
 
     def open_threads(self) -> list[Thread]:
         """The threads open now, oldest first."""
+        return self._select("closed_at IS NULL ORDER BY opened_at, id")
+
+    def closed(self, limit: int) -> list[Thread]:
+        """The threads closed most recently, newest first."""
+        return self._select(
+            "closed_at IS NOT NULL ORDER BY closed_at DESC, id DESC LIMIT ?", (limit,)
+        )
+
+    def _select(self, where: str, values: Sequence[object] = ()) -> list[Thread]:
         rows = self.conn.execute(
-            """
-            SELECT id, kind, person, craft, text, evidence, opened_at, moved_at, nights
-            FROM threads WHERE closed_at IS NULL ORDER BY opened_at, id
-            """
+            f"""
+            SELECT id, kind, person, craft, text, evidence, opened_at, moved_at, nights,
+                closed_at, outcome
+            FROM threads WHERE {where}
+            """,
+            values,
         ).fetchall()
         return [
             Thread(
@@ -115,6 +129,10 @@ class Threads:
                 opened_at=parse_db_time(row["opened_at"]),
                 moved_at=parse_db_time(row["moved_at"]),
                 nights=row["nights"],
+                closed_at=(
+                    parse_db_time(row["closed_at"]) if row["closed_at"] else None
+                ),
+                outcome=row["outcome"],
             )
             for row in rows
         ]
