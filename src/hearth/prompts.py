@@ -16,7 +16,7 @@ from hearth.clock import to_local
 from hearth.identity import Identity
 from hearth.memory import FeedEntry, Recollection, when_text
 from hearth.nights import Night
-from hearth.words import join, times
+from hearth.words import join
 from hearth.world import MAX_MOVES_PER_CHOICE, Observation
 
 
@@ -102,7 +102,7 @@ def situation_prompt(
     recollections: Sequence[Recollection],
     recent: Sequence[FeedEntry],
     now: datetime,
-    practice: Mapping[str, int] | None = None,
+    practice: Mapping[str, str] | None = None,
     voice: Sequence[str] = (),
     holding: str | None = None,
     kept: Sequence[str] = (),
@@ -126,8 +126,10 @@ def situation_prompt(
     if kept:
         parts.append(f"Things you have found and kept: {join(kept)}.")
     if practice:
-        crafts = ", ".join(f"{skill} {times(goes)}" for skill, goes in practice.items())
-        parts.append(f"Your practice so far: {crafts}.")
+        crafts = ", ".join(
+            f"{skill} ({standing})" for skill, standing in practice.items()
+        )
+        parts.append(f"Your crafts: {crafts}.")
     if recollections:
         parts.append("You remember:")
         parts += [f"- {recollection.describe(now)}" for recollection in recollections]

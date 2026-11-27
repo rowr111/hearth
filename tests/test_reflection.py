@@ -12,7 +12,7 @@ from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import MAX_OWN_LINES, OwnLine, ProposedLine
 from hearth.clock import ManualClock, day_number, day_of, reflection_day
-from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
+from hearth.crafts import MAX_OWN_CRAFTS, SET_ASIDE_AFTER, Craft, ProposedCraft
 from hearth.diary import Entry
 from hearth.growth import MAX_BELIEFS, ActivityStats, Belief
 from hearth.identity import CharacterLine, Identity
@@ -77,7 +77,7 @@ CONTEXT = ReflectionContext(
             1, "Sorting jars is a chore.", "sort the jars of parts", "lowers", 3, NIGHT
         )
     ],
-    practice={"tinkering": 6},
+    practice={"tinkering": "learning"},
     memories=MEMORIES,
 )
 
@@ -296,7 +296,7 @@ def test_the_reflection_prompt_holds_the_diary_the_measurements_and_old_beliefs(
         "- tinker at the workbench: 6 goes, a much bigger lift than most; it lifted "
         "your mood 5 times and lowered it once" in text
     )
-    assert "Your practice so far: tinkering 6 times." in text
+    assert "Your crafts: tinkering (learning)." in text
     assert "- Sorting jars is a chore." in text
 
 
@@ -865,3 +865,35 @@ def test_each_moment_says_how_often_it_happened_and_how_it_felt():
     text = reflection_prompt(context)
     assert "1. 21:00 skipped stones (3 times and you were cheerful)" in text
     assert "2. 22:00 tidied the den\n" in text
+
+
+def test_set_aside_crafts_can_be_taken_up_by_name():
+    aside = Craft(
+        9,
+        "weaving",
+        "home",
+        "why",
+        "a quote",
+        NIGHT,
+        "yes",
+        NIGHT,
+        set_aside_at=NIGHT - timedelta(days=1),
+    )
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, set_aside=[aside])
+    text = reflection_prompt(context)
+    since = day_number(aside.set_aside_at)
+    assert f"Crafts you have set aside: weaving (since day {since})." in text
+    assert "You have room to take one up again." in text
+    schema = reflection_schema([], set_aside=["weaving"])
+    assert schema["properties"]["take_up"]["enum"] == ["weaving", ""]
+    assert "take_up" not in reflection_schema([])["properties"]
+    answer = json.dumps({"take_up": "weaving"})
+    assert parse_reflection(answer, [], [], set_aside=["weaving"]).take_up == "weaving"
+    assert parse_reflection(answer, [], []).take_up is None
+    blank = json.dumps({"take_up": ""})
+    assert parse_reflection(blank, [], [], set_aside=["weaving"]).take_up is None
+
+
+def test_the_reflection_system_prompt_explains_setting_crafts_aside():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"for {SET_ASIDE_AFTER.days} days is set aside" in text

@@ -79,7 +79,9 @@ class DiaryContext:
 class PracticeContext:
     """What the resident has to go on for a note after a go at a craft: the craft,
     how the go reads ("tinkering at the workbench"), its latest notes on that craft,
-    and its open projects in it, each described."""
+    and its open projects in it, each described. `standing` is how it stands at the
+    craft now, in words ("getting the hang of it"), and `away_days` how many days it
+    had been since its last go, if long enough to have gone rusty."""
 
     now: datetime
     craft: str
@@ -87,6 +89,8 @@ class PracticeContext:
     feelings: str
     earlier_notes: Sequence[PracticeNote] = ()
     projects: Sequence[str] = ()
+    standing: str = ""
+    away_days: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,9 +393,15 @@ def practice_prompt(context: PracticeContext) -> str:
     parts = [
         f"It is {town_moment(context.now)}.",
         f"You have just finished {context.doing}{practicing}.",
-        "",
-        context.feelings,
     ]
+    if context.standing:
+        parts.append(f"At {context.craft}, you are {context.standing}.")
+    if context.away_days is not None:
+        parts.append(
+            f"It had been {context.away_days} days since your last go, so you were "
+            "rusty."
+        )
+    parts += ["", context.feelings]
     if context.projects:
         parts += ["", f"What you are working on in {context.craft}:"]
         parts += [f"- {project}" for project in context.projects]

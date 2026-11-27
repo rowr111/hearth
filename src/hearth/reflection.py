@@ -43,7 +43,7 @@ from hearth.clock import (
     reflection_day,
     to_local,
 )
-from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
+from hearth.crafts import MAX_OWN_CRAFTS, SET_ASIDE_AFTER, Craft, ProposedCraft
 from hearth.diary import Entry, excerpt
 from hearth.growth import (
     EFFECTS,
@@ -125,14 +125,16 @@ class ReflectionContext:
     internal keys, for promises to them; `crafts` are the crafts a project can be in.
     `own_crafts` are the crafts the owner said yes to, `asking` an ask still waiting
     for an answer, and `places` names the town's places by their internal keys, for
-    where a new craft would be practiced.
+    where a new craft would be practiced. `practice` is how it stands at each craft,
+    in words ("getting the hang of it"), and `set_aside` the crafts of its own it has
+    set aside, which it can take up again.
     """
 
     day: date
     diary_entries: Sequence[Entry]
     stats: Sequence[ActivityStats]
     beliefs: Sequence[Belief]
-    practice: Mapping[str, int]
+    practice: Mapping[str, str]
     memories: Sequence[StoredMemory] = ()
     own_lines: Sequence[OwnLine] = ()
     earlier_nights: Sequence[Night] = ()
@@ -143,6 +145,7 @@ class ReflectionContext:
     own_crafts: Sequence[Craft] = ()
     asking: Craft | None = None
     places: Mapping[str, str] = field(default_factory=dict)
+    set_aside: Sequence[Craft] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -167,7 +170,8 @@ class Reflection:
     the day in its own words, if it gave one, and `notes` what it leaves itself for
     tomorrow. `threads` are the threads it opened, moved on or closed. `interests`
     are the interests the day fed, and `let_go_interests` the internal ids of those
-    it let go of. `new_craft` is a craft it asks to learn, if any."""
+    it let go of. `new_craft` is a craft it asks to learn, if any, and `take_up` the
+    name of a set-aside craft it takes up again, if any."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -179,6 +183,7 @@ class Reflection:
     interests: tuple[ProposedInterest, ...] = ()
     let_go_interests: tuple[int, ...] = ()
     new_craft: ProposedCraft | None = None
+    take_up: str | None = None
 
 
 class Reflector(Protocol):
@@ -263,7 +268,11 @@ class ClaudeReflector:
                 "format": {
                     "type": "json_schema",
                     "schema": reflection_schema(
-                        activities, context.people, context.crafts, context.places
+                        activities,
+                        context.people,
+                        context.crafts,
+                        context.places,
+                        [craft.name for craft in context.set_aside],
                     ),
                 },
             },
@@ -306,6 +315,7 @@ class ClaudeReflector:
             crafts=context.crafts,
             interests=context.interests,
             places=context.places,
+            set_aside=[craft.name for craft in context.set_aside],
         )
 
 
@@ -367,7 +377,9 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "say why in a sentence, give evidence like your lines, and choose where in "
         f"town you would practice it. You can have up to {MAX_OWN_CRAFTS} crafts of "
         "your own and ask for one at a time; most nights you will not ask. To ask for "
-        "nothing, leave the name empty.\n\n"
+        "nothing, leave the name empty. A craft of your own you have not practiced "
+        f"for {SET_ASIDE_AFTER.days} days is set aside, and you can take it up again "
+        "by name when you have room for it, without asking.\n\n"
         "Then sum up your day in two to four sentences of your own, the way you would "
         f"put it to yourself, and leave yourself up to {MAX_NOTES} short notes for "
         "tomorrow: something to try, to remember or to follow up. Tonight's notes "
@@ -418,9 +430,9 @@ def reflection_prompt(context: ReflectionContext) -> str:
         )
     if context.practice:
         crafts = ", ".join(
-            f"{skill} {times(goes)}" for skill, goes in context.practice.items()
+            f"{skill} ({standing})" for skill, standing in context.practice.items()
         )
-        parts += ["", f"Your practice so far: {crafts}."]
+        parts += ["", f"Your crafts: {crafts}."]
     parts += ["", "What you believed before tonight:"]
     if context.beliefs:
         parts += [f"- {belief.text}" for belief in context.beliefs]
@@ -473,7 +485,18 @@ def reflection_prompt(context: ReflectionContext) -> str:
         )
     elif len(context.own_crafts) >= MAX_OWN_CRAFTS:
         parts.append("You have as many crafts of your own as you can.")
-    if context.own_crafts or context.asking is not None:
+    if context.set_aside:
+        aside = ", ".join(
+            f"{craft.name} (since day {day_number(craft.set_aside_at)})"
+            for craft in context.set_aside
+            if craft.set_aside_at is not None
+        )
+        room = len(context.own_crafts) < MAX_OWN_CRAFTS
+        parts.append(
+            f"Crafts you have set aside: {aside}."
+            + (" You have room to take one up again." if room else "")
+        )
+    if context.own_crafts or context.asking is not None or context.set_aside:
         parts.append("")
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
@@ -539,6 +562,7 @@ def reflection_schema(
     people: Mapping[str, str] | None = None,
     crafts: Sequence[str] = (),
     places: Mapping[str, str] | None = None,
+    set_aside: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
@@ -628,6 +652,8 @@ def reflection_schema(
         "required": ["name", "place", "reason", "evidence"],
         "additionalProperties": False,
     }
+    if set_aside:
+        properties["take_up"] = {"type": "string", "enum": [*set_aside, ""]}
     properties["notes"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
@@ -647,6 +673,7 @@ def parse_reflection(
     crafts: Sequence[str] = (),
     interests: Sequence[Interest] = (),
     places: Mapping[str, str] | None = None,
+    set_aside: Sequence[str] = (),
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
     activities, moments that were on offer, lines, threads and interests numbered as
@@ -675,6 +702,7 @@ def parse_reflection(
         interests=_interests(data.get("interests"), interests),
         let_go_interests=_by_number(data.get("let_go_interests"), interests),
         new_craft=_new_craft(data.get("new_craft"), places or {}),
+        take_up=data.get("take_up") if data.get("take_up") in set_aside else None,
     )
 
 

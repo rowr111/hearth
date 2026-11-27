@@ -30,6 +30,7 @@ from hearth.memory import Memory
 from hearth.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.nights import Nights
 from hearth.pages import load_page_context
+from hearth.practice import Practice
 from hearth.reflection import ClaudeReflector, Reflector, ScriptedReflector
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.threads import Threads
@@ -135,6 +136,7 @@ def _run(args: argparse.Namespace) -> int:
             )
             return 1
         growth = Growth(conn)
+        practice = Practice(conn)
         character = Character(conn, resident)
         nights = Nights(conn)
         finds = Finds(conn, finds_list)
@@ -160,6 +162,7 @@ def _run(args: argparse.Namespace) -> int:
                 finds=finds,
                 threads=threads,
                 interests=interests,
+                practice=practice,
             )
             writing_client = client.with_options(timeout=WRITING_TIMEOUT)
             writer = ClaudeWriter(writing_client, resident, budget, character=character)
@@ -203,6 +206,7 @@ def _run(args: argparse.Namespace) -> int:
             weather=weather,
             happenings=happenings,
             chores=Chores(conn, town),
+            practice=practice,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

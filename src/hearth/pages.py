@@ -52,6 +52,7 @@ from hearth.loop import had_enough, load_state, stale_on
 from hearth.memory import Memory, StoredMemory, feeling, when_text
 from hearth.needs import Needs
 from hearth.nights import Nights
+from hearth.practice import Practice
 from hearth.storage import load_state_value, parse_db_time
 from hearth.threads import Threads, describe
 from hearth.weather import KEEP_FOR, Weather, weather_from_json
@@ -383,29 +384,35 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             [_interest(interests, i, day) for i in active], "Nothing in particular yet."
         ),
         former=used_to,
-        practice=_list(_practice(conn, context, growth), "No practice yet."),
+        practice=_list(_practice(conn, context, now), "No practice yet."),
         asking=_asking(conn, context),
         spending=esc(_spending(context, conn)),
     )
 
 
 def _practice(
-    conn: sqlite3.Connection, context: PageContext, growth: Growth
+    conn: sqlite3.Connection, context: PageContext, now: datetime
 ) -> list[str]:
     """Each craft it has practiced, and each of its own not yet tried: how many goes,
-    since when it is its own, and its latest note on it."""
+    its level and whether it is rusty, since when it is its own or set aside, and its
+    latest note on it."""
     crafts = Crafts(conn, context.town)
     own = {craft.name: craft for craft in crafts.own()}
-    goes = dict(growth.practice())
+    aside = {craft.name: craft for craft in crafts.set_aside()}
+    standings = Practice(conn).standings()
     items = []
-    for craft in [*goes, *(name for name in own if name not in goes)]:
-        count = goes.get(craft, 0)
-        status = (
-            f"{count} {'go' if count == 1 else 'goes'}" if count else "not tried yet"
-        )
+    for craft in dict.fromkeys([*standings, *own, *aside]):
+        standing = standings.get(craft)
+        if standing is None:
+            status = "not tried yet"
+        else:
+            goes = f"{standing.goes} {'go' if standing.goes == 1 else 'goes'}"
+            status = f"{goes}, {standing.describe(now)}"
         if craft in own:
             since = own[craft].answered_at or own[craft].asked_at
             status += f", its own since day {day_number(since)}"
+        elif craft in aside and aside[craft].set_aside_at is not None:
+            status += f", set aside since day {day_number(aside[craft].set_aside_at)}"
         latest = crafts.notes(craft, 1)
         note = f'<p class="entry">{esc(latest[0].text)}</p>' if latest else ""
         items.append(

@@ -10,6 +10,11 @@ added without the owner's yes.
 After each go at a craft that leaves no written work of its own, the resident writes
 itself a short note on how it went (see writer). The notes are kept here, so later
 goes and its diary can build on them.
+
+A craft of its own it has not practiced for SET_ASIDE_AFTER is set aside: it leaves
+the town and frees its place under MAX_OWN_CRAFTS, but nothing about it is lost. In
+nightly reflection the resident can take one up again, when there is room, without
+asking the owner again, since they said yes once.
 """
 
 import re
@@ -29,6 +34,9 @@ from hearth.world import Town
 MAX_OWN_CRAFTS = 3
 ASK_AGAIN_AFTER = timedelta(days=7)
 
+# A craft of its own with no go for this long (town time) is set aside.
+SET_ASIDE_AFTER = timedelta(days=14)
+
 # A craft's name: one to MAX_NAME_WORDS plain words ("pressing flowers").
 MAX_NAME_WORDS = 3
 MAX_NAME_CHARS = 30
@@ -46,7 +54,8 @@ MAX_NOTE_CHARS = 300
 @dataclass(frozen=True, slots=True)
 class Craft:
     """A craft the resident asked to learn. `id` and `place` are internal and never
-    shown. `answer` is None while it waits for one, then "yes" or "no"."""
+    shown. `answer` is None while it waits for one, then "yes" or "no". `set_aside_at`
+    is when a craft of its own was set aside, if it is."""
 
     id: int
     name: str
@@ -57,6 +66,7 @@ class Craft:
     answer: str | None = None
     answered_at: datetime | None = None
     told_at: datetime | None = None
+    set_aside_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +132,7 @@ class Crafts:
             or self.waiting() is not None
             or len(self.own()) >= MAX_OWN_CRAFTS
             or name in SKILLS
-            or any(craft.name == name for craft in self.own())
+            or any(craft.name == name for craft in self.own() + self.set_aside())
             or self._said_no_lately(name, at)
         ):
             return None
@@ -147,8 +157,45 @@ class Crafts:
         return found[-1] if found else None
 
     def own(self) -> list[Craft]:
-        """The crafts of its own: every ask the owner said yes to, oldest first."""
-        return self._select("answer = 'yes'")
+        """The crafts of its own in use: every ask the owner said yes to, not set
+        aside, oldest first."""
+        return self._select("answer = 'yes' AND archived_at IS NULL")
+
+    def set_aside(self) -> list[Craft]:
+        """The crafts of its own it has set aside, oldest first."""
+        return self._select("answer = 'yes' AND archived_at IS NOT NULL")
+
+    def set_aside_idle(
+        self, at: datetime, last_go: Callable[[str], datetime | None]
+    ) -> list[Craft]:
+        """Set aside each craft of its own with no go (`last_go` says when its last
+        was, if ever) for SET_ASIDE_AFTER since its last go, or since the owner said
+        yes if it never had one. Returns the crafts set aside now."""
+        idle = []
+        for craft in self.own():
+            since = last_go(craft.name) or craft.answered_at or craft.asked_at
+            if at - since >= SET_ASIDE_AFTER:
+                idle.append(craft)
+        with self.conn:
+            for craft in idle:
+                self.conn.execute(
+                    "UPDATE crafts SET archived_at = ? WHERE id = ?",
+                    (db_time(at), craft.id),
+                )
+        return [replace(craft, set_aside_at=at) for craft in idle]
+
+    def take_up(self, name: str) -> Craft | None:
+        """Take a set-aside craft up again, if there is room for it under
+        MAX_OWN_CRAFTS. Returns it, or None if it is not set aside or there is no
+        room."""
+        found = [craft for craft in self.set_aside() if craft.name == name]
+        if not found or len(self.own()) >= MAX_OWN_CRAFTS:
+            return None
+        with self.conn:
+            self.conn.execute(
+                "UPDATE crafts SET archived_at = NULL WHERE id = ?", (found[0].id,)
+            )
+        return replace(found[0], set_aside_at=None)
 
     def answer(self, craft_id: int, yes: bool, at: datetime) -> Craft | None:
         """The owner's answer to the waiting ask. Returns the ask, now answered, or
@@ -227,7 +274,7 @@ class Crafts:
         rows = self.conn.execute(
             f"""
             SELECT id, name, place, reason, evidence, asked_at, answer, answered_at,
-                told_at
+                told_at, archived_at
             FROM crafts WHERE {where} ORDER BY asked_at, id
             """,
             values,
@@ -243,6 +290,7 @@ class Crafts:
                 answer=row["answer"],
                 answered_at=_time_or_none(row["answered_at"]),
                 told_at=_time_or_none(row["told_at"]),
+                set_aside_at=_time_or_none(row["archived_at"]),
             )
             for row in rows
         ]

@@ -234,7 +234,8 @@ MIGRATIONS: tuple[str, ...] = (
     -- Crafts the resident asked to learn, in nightly reflection, and the owner's
     -- answers. `place` is the internal key of where it practices one, never shown.
     -- `answer` is NULL while the ask waits, then 'yes' or 'no' (at `answered_at`);
-    -- `told_at` is when the resident heard the answer.
+    -- `told_at` is when the resident heard the answer. `archived_at` is when a craft
+    -- of its own was set aside for going unpracticed; NULL while it is in use.
     CREATE TABLE crafts (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -244,7 +245,20 @@ MIGRATIONS: tuple[str, ...] = (
         asked_at TEXT NOT NULL,
         answer TEXT CHECK (answer IN ('yes', 'no')),
         answered_at TEXT,
-        told_at TEXT
+        told_at TEXT,
+        archived_at TEXT
+    ) STRICT;
+
+    -- How the resident stands at each craft it has had a go at (see practice):
+    -- `credit` is its credited goes, which set its level, `goes` how many it really
+    -- had, and `peak` the credit it is working back up to after going rusty (0 when
+    -- it is not).
+    CREATE TABLE practice (
+        craft TEXT PRIMARY KEY,
+        credit REAL NOT NULL CHECK (credit >= 0),
+        goes INTEGER NOT NULL CHECK (goes >= 0),
+        last_go_at TEXT NOT NULL,
+        peak REAL NOT NULL DEFAULT 0
     ) STRICT;
 
     -- The short note the resident writes itself after a go at a craft that leaves

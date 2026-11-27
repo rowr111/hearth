@@ -11,6 +11,7 @@ from hearth.crafts import (
     MAX_OWN_CRAFTS,
     PRACTICE_EASES,
     PRACTICE_MINUTES,
+    SET_ASIDE_AFTER,
     Craft,
     Crafts,
     ProposedCraft,
@@ -210,3 +211,42 @@ def test_after_a_no_it_waits_a_real_week_however_fast_the_town_runs(tmp_path):
     real.advance(ASK_AGAIN_AFTER)
     assert crafts.ask(proposed(), DAY_TEXTS, town.now()) is not None
     conn.close()
+
+
+# --- Setting aside and taking up ------------------------------------------------------
+
+
+def test_a_craft_left_unpracticed_is_set_aside_and_frees_its_place(crafts):
+    whittling = given(crafts, "whittling")
+    weaving = given(crafts, "weaving")
+    later = NOW + SET_ASIDE_AFTER
+
+    def last_go(name):
+        return later - timedelta(days=1) if name == "weaving" else None
+
+    [aside] = crafts.set_aside_idle(later, last_go)
+    assert (aside.name, aside.set_aside_at) == ("whittling", later)
+    assert [c.name for c in crafts.own()] == ["weaving"]
+    assert [c.name for c in crafts.set_aside()] == ["whittling"]
+    assert crafts.activities_at(whittling.place) == (practice_activity(weaving),)
+    assert crafts.set_aside_idle(later, last_go) == []
+
+
+def test_a_set_aside_craft_is_not_asked_for_again_but_can_be_taken_up(crafts):
+    given(crafts, "whittling")
+    crafts.set_aside_idle(NOW + SET_ASIDE_AFTER, lambda name: None)
+    assert crafts.ask(proposed("whittling"), DAY_TEXTS, NOW + SET_ASIDE_AFTER) is None
+    taken = crafts.take_up("whittling")
+    assert (taken.name, taken.set_aside_at) == ("whittling", None)
+    assert [c.name for c in crafts.own()] == ["whittling"]
+    assert crafts.take_up("whittling") is None  # not set aside any more
+    assert crafts.take_up("weaving") is None
+
+
+def test_a_craft_is_only_taken_up_when_there_is_room(crafts):
+    given(crafts, "whittling")
+    crafts.set_aside_idle(NOW + SET_ASIDE_AFTER, lambda name: None)
+    for name in ("weaving", "knot tying", "pressing flowers")[:MAX_OWN_CRAFTS]:
+        given(crafts, name, NOW + SET_ASIDE_AFTER)
+    assert crafts.take_up("whittling") is None
+    assert [c.name for c in crafts.set_aside()] == ["whittling"]

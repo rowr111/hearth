@@ -13,6 +13,7 @@ from hearth.clock import (
     ManualClock,
     TownClock,
     clock_text,
+    day_number,
     day_of,
     reflection_day,
     to_local,
@@ -30,6 +31,7 @@ from hearth.mind import ScriptedMind
 from hearth.moves import NEEDS, Activity
 from hearth.nights import Nights
 from hearth.pages import GAUGES, load_page_context, render_page
+from hearth.practice import Practice
 from hearth.storage import save_state
 from hearth.threads import ProposedThread, Threads
 from hearth.weather import KEEP_FOR, Weather, weather_to_json
@@ -213,15 +215,14 @@ def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
 
 def test_practice_and_today_s_spending(world):
     conn, context = world
-    growth = Growth(conn)
-    tinker = Activity("tinker", "tinkering", 45, frozenset(), {}, skill="tinkering")
-    for _ in range(2):
-        growth.record(NOW, tinker, Snapshot("tinker", NOW, 0.4, {}), 0.6, {}, 0.4)
+    practice = Practice(conn)
+    for hours in (2, 1):
+        practice.go("tinkering", NOW - timedelta(hours=hours))
     Budget(conn, ManualClock(NOW), 3.0).record(
         "claude-haiku-5-5", Usage(input_tokens=1_000_000, output_tokens=0)
     )
     text = page(context, "/self")
-    assert 'tinkering <span class="status">2 goes</span>' in text
+    assert 'tinkering <span class="status">2 goes, new to it</span>' in text
     assert "$0.10 of $3.00 so far today, over 1 call." in text
 
 
@@ -235,14 +236,13 @@ def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):
         )
         if name == "whittling":
             crafts.answer(craft.id, True, NOW)
-    growth = Growth(conn)
-    whittle = Activity("practice", "practicing", 30, frozenset(), {}, skill="whittling")
-    growth.record(NOW, whittle, Snapshot("practice", NOW, 0.4, {}), 0.6, {}, 0.4)
+    Practice(conn).go("whittling", NOW - timedelta(hours=1))
     crafts.add_note(NOW, "whittling", "The knife <slipped> & I nicked the bark.")
     crafts.add_note(NOW, "tinkering", "The spring held.")
     text = page(context, "/self")
     assert (
-        f'whittling <span class="status">1 go, its own since day {day_of(date(2026, 11, 27))}</span>'
+        f'whittling <span class="status">1 go, new to it, its own since day '
+        f"{day_of(date(2026, 11, 27))}</span>"
         '<p class="entry">The knife &lt;slipped&gt; &amp; I nicked the bark.</p>'
     ) in text
     assert "Asking you if it can learn weaving" in text
@@ -414,5 +414,30 @@ def test_the_now_page_tells_what_feels_stale_today(world):
     text = page(context, "/")
     assert (
         "After so much tinkering at the workbench yesterday, it feels stale today."
+        in text
+    )
+
+
+def test_crafts_show_their_level_rust_and_when_one_was_set_aside(world):
+    conn, context = world
+    practice = Practice(conn)
+    for go in range(12):
+        practice.go("tinkering", NOW - timedelta(days=20, hours=go))
+    crafts = Crafts(conn, TOWN)
+    craft = crafts.ask(
+        ProposedCraft("whittling", "workshop", "why", "a pale moth circling"),
+        DAY,
+        NOW - timedelta(days=30),
+    )
+    crafts.answer(craft.id, True, NOW - timedelta(days=30))
+    crafts.set_aside_idle(NOW - timedelta(days=2), lambda name: None)
+    text = page(context, "/self")
+    assert (
+        'tinkering <span class="status">12 goes, getting the hang of it, but rusty</span>'
+        in text
+    )
+    aside = day_number(NOW - timedelta(days=2))
+    assert (
+        f'whittling <span class="status">not tried yet, set aside since day {aside}</span>'
         in text
     )

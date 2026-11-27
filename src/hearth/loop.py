@@ -34,6 +34,7 @@ from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
 from hearth.nights import Nights
+from hearth.practice import RUST_AFTER, Practice
 from hearth.reflection import (
     Reflection,
     ReflectionContext,
@@ -130,6 +131,8 @@ PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
 # How strong the memory of asking to learn a craft starts, and of hearing the answer;
 # and how many of its latest notes on a craft it looks back on after a go at it.
 ASK_MEMORY_STRENGTH = 0.6
+# How strong the memory of setting a craft aside, or taking it up again, starts.
+SET_ASIDE_STRENGTH = 0.5
 ANSWER_MEMORY_STRENGTH = 0.7
 EARLIER_PRACTICE_NOTES = 3
 
@@ -161,11 +164,13 @@ class Loop:
         weather: WeatherSource | None = None,
         happenings: Sequence[Happening] = (),
         chores: Chores | None = None,
+        practice: Practice | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
         from, if anywhere. `happenings` are the small things that can happen to it,
-        and `chores` how the town's chores stand."""
+        `chores` how the town's chores stand, and `practice` how it stands at its
+        crafts."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -190,6 +195,7 @@ class Loop:
         self.happenings = tuple(happenings)
         # The local hour the last happening was rolled for: at most one an hour.
         self._happened_hour: datetime | None = None
+        self.practice = practice
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -345,8 +351,8 @@ class Loop:
                             self._put_back(event.at)
                         if event.move.reads == "finds":
                             self._look_over_finds(event.at, place)
-                        if event.move.skill and event.move.writes is None:
-                            self._note_practice(event.at, event.move)
+                        if event.move.skill:
+                            self._practice_go(event.at, event.move)
                         if event.move.tends and self.chores is not None:
                             self.chores.tend(event.move.tends, event.at)
                     current = None
@@ -395,6 +401,7 @@ class Loop:
         for tomorrow."""
         if self.reflector is None or self.growth is None:
             return
+        self._set_aside_idle_crafts(at)
         entries = []
         if self.diary is not None:
             for calendar_day in (day, day + timedelta(days=1)):
@@ -409,7 +416,7 @@ class Loop:
             diary_entries=entries,
             stats=self.growth.stats(),
             beliefs=self.growth.beliefs(),
-            practice=self.growth.practice(),
+            practice=self.practice.described(at) if self.practice else {},
             memories=memorable(self.memory.memories_between(start, end, at)),
             own_lines=self.character.own_lines() if self.character else (),
             earlier_nights=(
@@ -422,6 +429,7 @@ class Loop:
             own_crafts=self.crafts.own() if self.crafts else (),
             asking=self.crafts.waiting() if self.crafts else None,
             places={key: place.name for key, place in self.world.town.places.items()},
+            set_aside=self.crafts.set_aside() if self.crafts else (),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
@@ -453,6 +461,7 @@ class Loop:
         self._revise_interests(reflection, context, at)
         self._let_interests_fade(day, at)
         self._ask_for_craft(reflection, context, at)
+        self._take_up(reflection, at)
         self._remember_night(day, reflection, at)
         log.info(
             "Reflected on day %d: %d beliefs held, %d new; %d memories kept; %d lines "
@@ -1086,7 +1095,58 @@ class Loop:
             return f"{self.keeper} said yes: it can learn {craft.name}{where}"
         return f"{self.keeper} said no to learning {craft.name}, for now"
 
-    def _note_practice(self, at: datetime, activity: Activity) -> None:
+    def _practice_go(self, at: datetime, activity: Activity) -> None:
+        """Credit a go at a craft, and write itself a note on how it went if the go
+        left no written work of its own."""
+        if activity.skill is None:
+            return
+        before = self.practice.standing(activity.skill) if self.practice else None
+        after = self.practice.go(activity.skill, at) if self.practice else None
+        if activity.writes is not None:
+            return
+        away = before.away(at) if before is not None else None
+        self._note_practice(
+            at,
+            activity,
+            standing=after.describe(at) if after is not None else "",
+            away_days=away.days if away is not None and away >= RUST_AFTER else None,
+        )
+
+    def _set_aside_idle_crafts(self, at: datetime) -> None:
+        """Set aside the crafts of its own it has not practiced for a while."""
+        if self.crafts is None:
+            return
+
+        def last_go(name: str) -> datetime | None:
+            standing = self.practice.standing(name) if self.practice else None
+            return standing.last_go if standing is not None else None
+
+        for craft in self.crafts.set_aside_idle(at, last_go):
+            text = f"set {craft.name} aside for now"
+            self.memory.add_feed(at, "noticed", text)
+            self.memory.remember(
+                at, self.world.state.location, text, SET_ASIDE_STRENGTH
+            )
+
+    def _take_up(self, reflection: Reflection, at: datetime) -> None:
+        """Take up again the set-aside craft a night's reflection named, if any."""
+        if self.crafts is None or reflection.take_up is None:
+            return
+        craft = self.crafts.take_up(reflection.take_up)
+        if craft is None:
+            log.info("Could not take up %r again: no room.", reflection.take_up)
+            return
+        text = f"took up {craft.name} again"
+        self.memory.add_feed(at, "did", text)
+        self.memory.remember(at, self.world.state.location, text, SET_ASIDE_STRENGTH)
+
+    def _note_practice(
+        self,
+        at: datetime,
+        activity: Activity,
+        standing: str = "",
+        away_days: int | None = None,
+    ) -> None:
         """Write itself a note on how a go at a craft went."""
         if self.writer is None or self.crafts is None or activity.skill is None:
             return
@@ -1106,6 +1166,8 @@ class Loop:
                 if self.threads
                 else ()
             ),
+            standing=standing,
+            away_days=away_days,
         )
         text = self.writer.write_practice_note(context)
         note = self.crafts.add_note(at, craft, text) if text is not None else None

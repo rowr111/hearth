@@ -29,6 +29,7 @@ from hearth.memory import Memory
 from hearth.moves import Activity, Go, Move
 from hearth.needs import FEELINGS, STRENGTHS, Needs
 from hearth.nights import Nights
+from hearth.practice import Practice
 from hearth.threads import Threads, describe
 from hearth.words import join
 from hearth.world import MAX_MOVES_PER_CHOICE, World
@@ -171,6 +172,7 @@ class ClaudeMind:
         finds: Finds | None = None,
         threads: Threads | None = None,
         interests: Interests | None = None,
+        practice: Practice | None = None,
     ) -> None:
         self.client = client
         self.identity = identity
@@ -184,6 +186,7 @@ class ClaudeMind:
         self.finds = finds
         self.threads = threads
         self.interests = interests
+        self.practice = practice
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
@@ -224,7 +227,7 @@ class ClaudeMind:
             self.memory.recall(world.state.location, now, cue),
             recent,
             now,
-            practice=self.growth.practice() if self.growth else None,
+            practice=self.practice.described(now) if self.practice else None,
             voice=self._voice(),
             holding=holding,
             kept=self._kept(),

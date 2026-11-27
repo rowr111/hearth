@@ -24,6 +24,7 @@ from hearth.mind import FELT, Decision, ScriptedMind
 from hearth.moves import NEEDS
 from hearth.needs import Needs
 from hearth.nights import Nights
+from hearth.practice import RUST_AFTER, Practice
 from hearth.reflection import Keep, Reflection
 from hearth.storage import load_state_value
 from hearth.threads import ProposedThread, Threads
@@ -583,6 +584,7 @@ class FakeReflector:
         self.keep_first = keep_first
         self.lines = list(lines)
         self.let_go_all = False
+        self.take_up = None
         self.summary = None
         self.notes = ()
         self.threads = []
@@ -610,6 +612,7 @@ class FakeReflector:
                 tuple(i.id for i in context.interests) if self.let_go_interests else ()
             ),
             new_craft=self.new_craft,
+            take_up=self.take_up,
         )
 
 
@@ -1684,3 +1687,81 @@ def test_a_stale_activity_eases_needs_half_as_much(tmp_path):
     fresh = expression_after_tinkering(tmp_path / "fresh.sqlite3", stale=False)
     stale = expression_after_tinkering(tmp_path / "stale.sqlite3", stale=True)
     assert 0.9 - stale == pytest.approx((0.9 - fresh) * STALE_EASE, abs=0.02)
+
+
+# --- Levels, rust, and setting crafts aside -------------------------------------------
+
+
+def test_each_go_at_a_craft_counts_toward_its_level(conn):
+    clock = ManualClock(AFTERNOON)
+    practice = Practice(conn)
+    mind = Prefer(
+        "tinker at the workbench", "go to the workshop", "sort the jars of parts"
+    )
+    loop = Loop(conn, TOWN, clock, mind, practice=practice)
+    live(loop, clock, hours=2)
+    standing = practice.standing("tinkering")
+    assert standing is not None and standing.goes >= 1
+    assert practice.standing("writing") is None
+
+
+def test_coming_back_after_a_while_the_note_knows_it_was_rusty(conn):
+    clock = ManualClock(AFTERNOON)
+    practice = Practice(conn)
+    for go in range(12):
+        practice.go("tinkering", AFTERNOON - RUST_AFTER - timedelta(days=2, hours=go))
+    writer = PracticeWriter()
+    mind = Prefer("tinker at the workbench", "go to the workshop")
+    loop, _ = crafts_loop(conn, clock, mind, writer=writer, practice=practice)
+    live(loop, clock, hours=1)
+    [first, *_] = writer.practice
+    assert first.away_days == (RUST_AFTER + timedelta(days=2)).days
+    assert first.standing.endswith(", but rusty")
+
+
+def test_a_craft_left_unpracticed_is_set_aside_at_night(conn):
+    clock = ManualClock(AFTERNOON)
+    crafts = Crafts(conn, TOWN)
+    asked_at = AFTERNOON - timedelta(days=20)
+    craft = crafts.ask(WHITTLING, ["found a smooth piece of driftwood"], asked_at)
+    crafts.answer(craft.id, True, asked_at)
+    reflector = FakeReflector()
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        growth=Growth(conn),
+        reflector=reflector,
+        crafts=crafts,
+        practice=Practice(conn),
+    )
+    loop.step()
+    assert "set whittling aside for now" in feed(conn, "noticed")
+    [context] = reflector.contexts
+    assert [c.name for c in context.set_aside] == ["whittling"]
+    assert crafts.own() == []
+
+
+def test_reflection_can_take_a_set_aside_craft_up_again(conn):
+    clock = ManualClock(AFTERNOON)
+    crafts = Crafts(conn, TOWN)
+    asked_at = AFTERNOON - timedelta(days=20)
+    craft = crafts.ask(WHITTLING, ["found a smooth piece of driftwood"], asked_at)
+    crafts.answer(craft.id, True, asked_at)
+    crafts.set_aside_idle(AFTERNOON - timedelta(days=3), lambda name: None)
+    reflector = FakeReflector()
+    reflector.take_up = "whittling"
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        growth=Growth(conn),
+        reflector=reflector,
+        crafts=crafts,
+        practice=Practice(conn),
+    )
+    loop.step()
+    assert "took up whittling again" in feed(conn, "did")
+    assert [c.name for c in crafts.own()] == ["whittling"]

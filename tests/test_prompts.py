@@ -198,10 +198,18 @@ def test_what_the_resident_has_learned_goes_in_the_stable_part():
     assert "What you have learned" not in prompts.system_prompt(IDENTITY)
 
 
-def test_practice_goes_in_the_changing_part():
-    text = situation(practice={"tinkering": 12, "writing": 1})
-    assert "Your practice so far: tinkering 12 times, writing once." in text
-    assert "Your practice so far" not in situation()
+def test_how_it_stands_at_its_crafts_goes_in_the_changing_part():
+    text = situation(
+        practice={
+            "tinkering": "getting the hang of it",
+            "writing": "learning, but rusty",
+        }
+    )
+    assert (
+        "Your crafts: tinkering (getting the hang of it), writing (learning, but rusty)."
+        in text
+    )
+    assert "Your crafts" not in situation()
 
 
 def test_the_mind_is_asked_for_a_thought_not_an_explanation():

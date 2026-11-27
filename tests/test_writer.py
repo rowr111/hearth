@@ -564,3 +564,19 @@ def test_the_diary_prompt_holds_the_notes_it_made_after_practicing():
     assert "What you noted after practicing today:\n- " in text
     assert "tinkering: The spring kept slipping." in text
     assert "noted after practicing" not in diary_prompt(CONTEXT)
+
+
+def test_the_practice_prompt_says_how_it_stands_and_whether_it_was_rusty():
+    context = PracticeContext(
+        now=EVENING,
+        craft="tinkering",
+        doing="tinkering at the workbench",
+        feelings="You feel content.",
+        standing="getting the hang of it, but rusty",
+        away_days=9,
+    )
+    text = practice_prompt(context)
+    assert "At tinkering, you are getting the hang of it, but rusty." in text
+    assert "It had been 9 days since your last go, so you were rusty." in text
+    plain = practice_prompt(practice_context())
+    assert "At tinkering" not in plain and "since your last go" not in plain

@@ -24,6 +24,7 @@ from hearth.mind import EFFORT, FOGGY, ROUTINE_MODEL, TIRED, ClaudeMind
 from hearth.moves import NEEDS, Activity
 from hearth.needs import Needs
 from hearth.nights import Nights
+from hearth.practice import Practice
 from hearth.threads import ProposedThread, Threads
 from hearth.world import World, load_town
 
@@ -191,13 +192,18 @@ def test_beliefs_and_practice_reach_the_prompt(conn):
         [ProposedBelief("Naps restore me.", nap.label, "lifts")], AFTERNOON
     )
 
+    practice = Practice(conn)
+    for go in range(3):
+        practice.go("tinkering", AFTERNOON - timedelta(hours=go))
+
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
     mind.growth = growth
+    mind.practice = practice
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert "- Naps restore me." in call["system"][0]["text"]
-    assert "Your practice so far: tinkering 3 times." in call["messages"][0]["content"]
+    assert "Your crafts: tinkering (learning)." in call["messages"][0]["content"]
 
 
 def test_lines_from_its_diary_reach_the_prompt(conn, tmp_path):
