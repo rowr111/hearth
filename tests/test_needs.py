@@ -71,12 +71,6 @@ def test_part_of_an_activity_eases_part_of_the_need():
     assert needs.levels["expression"] == pytest.approx(0.5 - 0.4 / 3)
 
 
-def test_speed_makes_needs_change_faster():
-    needs = needs_at(rest=0.2)
-    needs.advance(later(minutes=1), activity=None, speed=60)
-    assert needs.levels["rest"] == pytest.approx(0.2 + RISE_PER_HOUR["rest"])
-
-
 def test_time_never_runs_backwards():
     needs = needs_at()
     needs.advance(later(hours=1), activity=None)

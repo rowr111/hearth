@@ -15,14 +15,9 @@ from hearth.world import Chore, Town
 
 
 class Chores:
-    def __init__(
-        self, conn: sqlite3.Connection, town: Town, speed: float = 1.0
-    ) -> None:
-        """`speed` runs chores down faster, along with activities and needs, for
-        development."""
+    def __init__(self, conn: sqlite3.Connection, town: Town) -> None:
         self.conn = conn
         self.town = town
-        self.speed = speed
 
     def start(self, at: datetime) -> None:
         """Count every chore not yet tended as tended at `at`."""
@@ -54,10 +49,10 @@ class Chores:
             if key not in tended:
                 states[key] = "going"
                 continue
-            left = tended[key] + self._scaled(chore.lasts) - now
+            left = tended[key] + chore.lasts - now
             if left <= timedelta(0):
                 states[key] = "out"
-            elif left <= self._scaled(chore.warns):
+            elif left <= chore.warns:
                 states[key] = "low"
             else:
                 states[key] = "going"
@@ -87,6 +82,3 @@ class Chores:
     def _tended(self) -> dict[str, datetime]:
         rows = self.conn.execute("SELECT chore, tended_at FROM chores").fetchall()
         return {row["chore"]: parse_db_time(row["tended_at"]) for row in rows}
-
-    def _scaled(self, span: timedelta) -> timedelta:
-        return span / self.speed

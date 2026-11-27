@@ -1378,11 +1378,7 @@ class Skies:
         self.known = self._next
 
     def set(self, kind, wind=10.0):
-        self._next = (
-            None
-            if kind is None
-            else Weather(AFTERNOON, kind, 8.0, wind, wind, True, ())
-        )
+        self._next = None if kind is None else Weather(AFTERNOON, kind, 8.0, wind, wind)
 
     def current(self, now):
         self.known = self._next

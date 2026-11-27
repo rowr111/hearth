@@ -35,6 +35,7 @@ from hearth.clock import (
     clock_text,
     day_number,
     day_of,
+    part_of_day,
     real_clock,
     reflection_day,
     to_local,
@@ -113,7 +114,6 @@ class PageContext:
     town: Town
     resident: Identity
     clock: Clock
-    speed: float
     templates: Mapping[str, Template]
     stylesheet: bytes
     token: str
@@ -126,7 +126,6 @@ def load_page_context(
     town: Town,
     resident: Identity,
     clock: Clock,
-    speed: float = 1.0,
     diary: Diary | None = None,
     allowance: float | None = None,
 ) -> PageContext:
@@ -137,7 +136,6 @@ def load_page_context(
         town=town,
         resident=resident,
         clock=clock,
-        speed=speed,
         templates={
             name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
             for name in names
@@ -233,9 +231,8 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             context.town,
             context.clock,
             world_state,
-            context.speed,
             weather_source=lambda: weather,
-            chores_source=lambda: Chores(conn, context.town, context.speed).states(now),
+            chores_source=lambda: Chores(conn, context.town).states(now),
         )
         observation = world.observe().render()
         feelings = needs.describe()
@@ -250,7 +247,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         name=esc(name),
         gauges=gauges or f"<p>{esc(name)} is just waking up.</p>",
         observation=esc(observation),
-        weather=_weather_line(weather),
+        weather=_weather_line(weather, part_of_day(to_local(now)) != "night"),
         feelings=esc(feelings),
         thought=_thought(conn),
         holding=holding,
@@ -266,13 +263,13 @@ def _weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     return weather
 
 
-def _weather_line(weather: Weather | None) -> str:
+def _weather_line(weather: Weather | None, daylight: bool) -> str:
     """The weather in a few words, kept at the top of the page while it is known."""
     if weather is None:
         return ""
     # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
     return (
-        f'<p class="weather">{esc(weather.brief())} <span class="status">(weather '
+        f'<p class="weather">{esc(weather.brief(daylight))} <span class="status">(weather '
         'from <a href="https://open-meteo.com/">Open-Meteo</a>)</span></p>'
     )
 

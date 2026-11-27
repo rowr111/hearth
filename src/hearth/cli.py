@@ -2,7 +2,6 @@
 
 import argparse
 import logging
-import math
 import os
 import sys
 from collections.abc import Sequence
@@ -101,12 +100,6 @@ def build_parser() -> argparse.ArgumentParser:
             "10 minutes"
         ),
     )
-    run.add_argument(
-        "--speed",
-        type=_speed,
-        default=1.0,
-        help="development only: run activities and needs this many times faster",
-    )
     run.set_defaults(handler=_run)
     return parser
 
@@ -193,7 +186,6 @@ def _run(args: argparse.Namespace) -> int:
             town,
             clock,
             mind,
-            speed=args.speed,
             writer=writer,
             diary=Diary(config.paths.diary, real_time=clock.real_of),
             letters=Letters(conn),
@@ -210,11 +202,11 @@ def _run(args: argparse.Namespace) -> int:
             crafts=Crafts(conn, town, real_time=clock.real_of),
             weather=weather,
             happenings=happenings,
-            chores=Chores(conn, town, args.speed),
+            chores=Chores(conn, town),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "
-            "Pace: %gx (a town day every %s). Speed: %gx. Port: %d.",
+            "Pace: %gx (a town day every %s). Port: %d.",
             resident.name,
             resident.species,
             loop.world.place.where,
@@ -223,7 +215,6 @@ def _run(args: argparse.Namespace) -> int:
             args.mind,
             pace,
             _real_span(timedelta(days=1) / pace),
-            args.speed,
             args.port,
         )
         context = load_page_context(
@@ -231,7 +222,6 @@ def _run(args: argparse.Namespace) -> int:
             town,
             resident,
             clock,
-            args.speed,
             diary=Diary(config.paths.diary, real_time=clock.real_of),
             allowance=config.daily_allowance_usd,
         )
@@ -276,10 +266,3 @@ def _port(value: str) -> int:
     if not 1 <= port <= 65535:
         raise argparse.ArgumentTypeError("must be between 1 and 65535")
     return port
-
-
-def _speed(value: str) -> float:
-    speed = float(value)
-    if not (math.isfinite(speed) and speed > 0):
-        raise argparse.ArgumentTypeError("must be a number more than 0")
-    return speed

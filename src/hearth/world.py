@@ -432,7 +432,6 @@ class World:
         town: Town,
         clock: Clock,
         state: WorldState | None = None,
-        speed: float = 1.0,
         conditions_source: Callable[[], frozenset[str]] | None = None,
         extras_source: Callable[[str], Sequence[Activity]] | None = None,
         weather_source: Callable[[], Weather | None] | None = None,
@@ -441,7 +440,6 @@ class World:
         self.town = town
         self.clock = clock
         self.state = state if state is not None else WorldState(location=town.start)
-        self.speed = speed
         # Where to find out which conditions are true, asked each time they matter, so
         # a letter read a moment ago counts at once. Without one, a fixed set is used.
         self._conditions_source = conditions_source
@@ -449,8 +447,7 @@ class World:
         # Where to find activities added to a place since the town was loaded (crafts
         # the owner has said yes to), by the place's key, asked each time they matter.
         self._extras_source = extras_source
-        # Where to find the weather now, if anywhere: it is told to the mind, and its
-        # sunrise is when sleep ends.
+        # Where to find the weather now, if anywhere: it is told to the mind.
         self._weather_source = weather_source
         # Where to find how each chore stands, by its key ("going", "low", "out").
         # Without one, every chore counts as going.
@@ -539,7 +536,7 @@ class World:
         if underway is None:
             doing = "You are not doing anything in particular."
         else:
-            left = (underway.ends_at - now).total_seconds() * self.speed / 60
+            left = (underway.ends_at - now).total_seconds() / 60
             doing = f"You are {underway.move.doing}, with {_minutes_text(left)} to go."
         paths = [
             f"{self.town.places[key].go_label} ({_minutes_text(minutes)})"
@@ -553,7 +550,11 @@ class World:
             doing=doing,
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
             moves=tuple(move.label for move in self.offered_moves()),
-            weather=weather.describe() if (weather := self.weather) else "",
+            weather=(
+                weather.describe(daylight=part_of_day(local) != "night")
+                if (weather := self.weather)
+                else ""
+            ),
             notices=tuple(self._notices()),
         )
 
@@ -617,9 +618,9 @@ class World:
                 self.state.outcomes.append(Outcome(label, started=False, reason=reason))
                 events.append(Event(at, "refused", f"could not {label}: {reason}"))
                 continue
-            ends_at = at + timedelta(minutes=move.minutes / self.speed)
+            ends_at = at + timedelta(minutes=move.minutes)
             if isinstance(move, Activity) and move.until_dawn:
-                ends_at = min(ends_at, next_dawn(at, self.weather))
+                ends_at = min(ends_at, next_dawn(at))
             self.state.underway = Underway(move, started_at=at, ends_at=ends_at)
             self.state.outcomes.append(Outcome(label, started=True))
             events.append(Event(at, "started", f"started {move.doing}", move))

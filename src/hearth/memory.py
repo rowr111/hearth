@@ -644,7 +644,8 @@ def _current(row: sqlite3.Row, now: datetime) -> float:
 
 
 def when_text(at: datetime, now: datetime) -> str:
-    """When something happened, in plain words, relative to now and in local time."""
+    """When something happened, in plain words, relative to now, in town days (which
+    begin at 4 am): "earlier today", "yesterday", "12 days ago"."""
     days = (reflection_day(now) - reflection_day(at)).days
     if days <= 0:
         return "earlier today"

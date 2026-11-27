@@ -82,7 +82,6 @@ class Needs:
         self,
         until: datetime,
         activity: Activity | None,
-        speed: float = 1.0,
         extra: Mapping[str, float] | None = None,
     ) -> None:
         """Move the needs along to `until`, with `activity` under way the whole time.
@@ -93,7 +92,7 @@ class Needs:
         """
         if until <= self.updated_at:
             return
-        hours = (until - self.updated_at).total_seconds() / 3600 * speed
+        hours = (until - self.updated_at).total_seconds() / 3600
         eases = activity.satisfies if activity is not None else {}
         costs = activity.costs if activity is not None else {}
         asleep = activity is not None and activity.sleep

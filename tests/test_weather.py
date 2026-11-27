@@ -33,14 +33,13 @@ def local(year, month, day, hour, minute=0):
     return datetime(year, month, day, hour, minute).astimezone()
 
 
-def answer(code=61, temperature=5.2, wind=12.0, gusts=30.0, day=1, sunrises=()):
+def answer(code=61, temperature=5.2, wind=12.0, gusts=30.0):
     current = {
         "time": 1795874400,
         "interval": 900,
         "temperature_2m": temperature,
         "weather_code": code,
         "wind_speed_10m": wind,
-        "is_day": day,
     }
     if gusts is not None:
         current["wind_gusts_10m"] = gusts
@@ -49,21 +48,18 @@ def answer(code=61, temperature=5.2, wind=12.0, gusts=30.0, day=1, sunrises=()):
         "longitude": -0.1,
         "utc_offset_seconds": 0,
         "current": current,
-        "daily": {"time": [], "sunrise": list(sunrises)},
     }
 
 
-def sky(kind="rain", temperature=5.0, wind=10.0, gusts=15.0, day=True, sunrises=()):
-    return Weather(NOW, kind, temperature, wind, gusts, day, tuple(sunrises))
+def sky(kind="rain", temperature=5.0, wind=10.0, gusts=15.0):
+    return Weather(NOW, kind, temperature, wind, gusts)
 
 
 # --- Reading Open-Meteo's answer -----------------------------------------------------
 
 
 def test_an_answer_becomes_plain_weather():
-    sunrise = datetime(2026, 11, 29, 7, 40, tzinfo=UTC)
-    weather = parse_forecast(answer(sunrises=[int(sunrise.timestamp())]), NOW)
-    assert weather == Weather(NOW, "rain", 5.2, 12.0, 30.0, True, (sunrise,))
+    assert parse_forecast(answer(), NOW) == Weather(NOW, "rain", 5.2, 12.0, 30.0)
 
 
 @pytest.mark.parametrize(
@@ -101,8 +97,7 @@ def test_without_gusts_the_wind_stands_in():
         answer(code="rain"),
         answer(code=True),
         answer(temperature="cold"),
-        answer(day=2),
-        answer(sunrises=["7:40"]),
+        answer(wind=None),
         {"error": True, "reason": "Cannot initialize WeatherVariable"},
     ],
 )
@@ -121,14 +116,7 @@ def test_an_answer_not_in_the_shape_asked_for_is_refused(data):
             sky("rain", 5.4, 45.0, 70.0),
             "Outside it is raining and cold (5 degrees Celsius), with a strong wind.",
         ),
-        (
-            sky("clear", 21.0, day=True),
-            "Outside it is sunny and warm (21 degrees Celsius).",
-        ),
-        (
-            sky("clear", 14.0, day=False),
-            "Outside it is clear and mild (14 degrees Celsius).",
-        ),
+        (sky("clear", 21.0), "Outside it is sunny and warm (21 degrees Celsius)."),
         (
             sky("overcast", 9.0, 12.0, 25.0),
             "Outside it is overcast and chilly (9 degrees Celsius), with a breeze.",
@@ -143,6 +131,13 @@ def test_an_answer_not_in_the_shape_asked_for_is_refused(data):
 )
 def test_the_weather_in_plain_words(weather, words):
     assert weather.describe() == words
+
+
+def test_a_clear_sky_is_sunny_only_by_day_in_the_town():
+    assert sky("clear", 14.0).describe(daylight=False) == (
+        "Outside it is clear and mild (14 degrees Celsius)."
+    )
+    assert sky("clear", 3.0).brief(daylight=False) == "Clear, 3 degrees"
 
 
 def test_wet_clear_and_wild_weather():
@@ -166,26 +161,10 @@ def test_only_wet_weather_wears_on_it_outdoors():
 # --- Dawn --------------------------------------------------------------------------
 
 
-def test_without_weather_dawn_is_at_half_past_seven():
-    assert next_dawn(local(2026, 11, 28, 23), None) == local(2026, 11, 29, 7, 30)
-    assert next_dawn(local(2026, 11, 29, 2), None) == local(2026, 11, 29, 7, 30)
-
-
-def test_dawn_is_the_next_sunrise_the_weather_knows():
-    sunrises = (local(2026, 11, 28, 7, 41), local(2026, 11, 29, 7, 43))
-    weather = sky(sunrises=sunrises)
-    assert next_dawn(local(2026, 11, 28, 23), weather) == sunrises[1]
-    assert next_dawn(local(2026, 11, 28, 3), weather) == sunrises[0]
-
-
-def test_however_early_the_sun_rises_it_sleeps_until_six():
-    weather = sky(sunrises=(local(2026, 6, 21, 3, 50),))
-    assert next_dawn(local(2026, 6, 21, 1), weather) == local(2026, 6, 21, 6)
-
-
-def test_when_the_sunrises_it_knows_are_past_dawn_is_at_half_past_seven():
-    weather = sky(sunrises=(local(2026, 11, 27, 7, 40),))
-    assert next_dawn(local(2026, 11, 28, 23), weather) == local(2026, 11, 29, 7, 30)
+def test_the_town_s_dawn_is_at_half_past_seven_its_time():
+    assert next_dawn(local(2026, 11, 28, 23)) == local(2026, 11, 29, 7, 30)
+    assert next_dawn(local(2026, 11, 29, 2)) == local(2026, 11, 29, 7, 30)
+    assert next_dawn(local(2026, 11, 29, 7, 30)) == local(2026, 11, 30, 7, 30)
 
 
 # --- Asking for it -----------------------------------------------------------------
@@ -240,7 +219,7 @@ def test_weather_heard_before_a_restart_counts_until_the_next_is_due():
 
 
 def test_weather_is_saved_and_read_back():
-    weather = sky(sunrises=(local(2026, 11, 29, 7, 43),))
+    weather = sky()
     assert weather_from_json(weather_to_json(weather)) == weather
     assert weather_from_json(None) is None
     assert weather_from_json({"kind": "hail"}) is None
@@ -274,7 +253,7 @@ def test_open_meteo_is_asked_for_only_what_is_needed(requests):
     assert url.startswith("https://api.open-meteo.com/v1/forecast?")
     assert "latitude=51.5&longitude=-0.1&" in url
     assert "current=temperature_2m%2Cweather_code%2Cwind_speed_10m" in url
-    assert "daily=sunrise" in url
+    assert "daily" not in url and "is_day" not in url
     assert "timeformat=unixtime" in url
     assert request.get_header("User-agent") == USER_AGENT
     assert timeout == weather_module.TIMEOUT_SECONDS
@@ -300,8 +279,7 @@ def test_open_meteo_failing_is_a_weather_error(requests, failure):
     ("weather", "words"),
     [
         (sky("rain", 5.4, 45.0, 70.0), "Rain, 5 degrees, strong wind"),
-        (sky("clear", 21.0, day=True), "Sunny, 21 degrees"),
-        (sky("clear", 3.0, day=False), "Clear, 3 degrees"),
+        (sky("clear", 21.0), "Sunny, 21 degrees"),
         (sky("partly cloudy", 9.0, 12.0, 25.0), "Partly cloudy, 9 degrees, breezy"),
         (sky("storm", -0.4), "Storm, 0 degrees, strong wind"),
     ],

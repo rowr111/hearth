@@ -56,9 +56,9 @@ SMALL = {
 }
 
 
-def make_world(start=AFTERNOON, speed=1.0):
+def make_world(start=AFTERNOON):
     clock = ManualClock(start)
-    return World(parse_town(SMALL), clock, speed=speed), clock
+    return World(parse_town(SMALL), clock), clock
 
 
 def offered(world):
@@ -177,13 +177,6 @@ def test_catching_up_after_a_long_pause():
     assert events[0].at == AFTERNOON + timedelta(minutes=4)
     assert events[2].at == AFTERNOON + timedelta(minutes=64)
     assert world.idle
-
-
-def test_speed_makes_activities_and_walks_shorter():
-    world, clock = make_world(speed=60)
-    world.choose(["lie in the grass"])
-    clock.advance(timedelta(seconds=30))
-    assert [event.kind for event in world.update()] == ["finished"]
 
 
 # --- Choices and refusals ---------------------------------------------------------
@@ -545,16 +538,23 @@ def test_sleep_ends_at_dawn_when_it_comes_first():
     assert late.state.underway.ends_at == local(2026, 11, 28, 7, 30)
 
 
-def test_sleep_ends_at_the_sunrise_the_weather_knows():
-    sunrise = local(2026, 11, 28, 7, 52)
-    weather = Weather(AFTERNOON, "clear", 3.0, 5.0, 8.0, False, (sunrise,))
+def test_sleep_ends_at_the_town_s_dawn_whatever_the_weather():
+    weather = Weather(AFTERNOON, "clear", 3.0, 5.0, 8.0)
     world, _ = home_at(2, weather)
     world.choose(["sleep"])
-    assert world.state.underway.ends_at == sunrise
+    assert world.state.underway.ends_at == local(2026, 11, 28, 7, 30)
+
+
+def test_a_clear_sky_is_sunny_by_day_and_clear_at_night_in_the_town():
+    weather = Weather(AFTERNOON, "clear", 14.0, 5.0, 8.0)
+    day, _ = home_at(14, weather)
+    night, _ = home_at(23, weather)
+    assert day.observe().weather.startswith("Outside it is sunny")
+    assert night.observe().weather.startswith("Outside it is clear")
 
 
 def test_the_weather_is_told_when_it_is_known():
-    weather = Weather(AFTERNOON, "rain", 6.0, 10.0, 15.0, True)
+    weather = Weather(AFTERNOON, "rain", 6.0, 10.0, 15.0)
     told, _ = home_at(14, weather)
     assert told.observe().weather == weather.describe()
     assert weather.describe() in told.observe().render()

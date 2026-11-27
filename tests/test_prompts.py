@@ -284,7 +284,7 @@ def test_what_it_is_into_is_in_the_stable_prompt():
 
 
 def test_the_weather_comes_right_after_where_it_is():
-    rain = Weather(MORNING, "rain", 6.0, 10.0, 15.0, True)
+    rain = Weather(MORNING, "rain", 6.0, 10.0, 15.0)
     world = World(TOWN, ManualClock(MORNING), weather_source=lambda: rain)
     text = situation(observation=world.observe())
     place = text.index("You are in the meadow.")

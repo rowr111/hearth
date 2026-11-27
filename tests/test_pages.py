@@ -347,7 +347,7 @@ def test_everything_juniper_wrote_is_escaped_on_every_page(world):
 def test_the_now_page_tells_the_weather_and_credits_where_it_is_from(world):
     conn, context = world
     assert "Open-Meteo" not in page(context, "/")
-    rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0, True)
+    rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0)
     with conn:
         save_state(conn, "weather", weather_to_json(rain), NOW)
     text = page(context, "/")
@@ -362,7 +362,7 @@ def test_the_now_page_tells_the_weather_and_credits_where_it_is_from(world):
 
 def test_weather_heard_too_long_ago_is_not_shown(world):
     conn, context = world
-    old = Weather(NOW - KEEP_FOR - timedelta(minutes=1), "rain", 6.0, 10.0, 15.0, True)
+    old = Weather(NOW - KEEP_FOR - timedelta(minutes=1), "rain", 6.0, 10.0, 15.0)
     with conn:
         save_state(conn, "weather", weather_to_json(old), NOW)
     text = page(context, "/")

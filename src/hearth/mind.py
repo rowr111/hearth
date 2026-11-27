@@ -113,7 +113,7 @@ class ScriptedMind:
     def _options_after_walking(
         self, world: World, go: Go, needs: Needs
     ) -> list[tuple[float, tuple[Move, ...], Activity]]:
-        arrival = world.clock.now() + timedelta(minutes=go.minutes / world.speed)
+        arrival = world.clock.now() + timedelta(minutes=go.minutes)
         part = part_of_day(to_local(arrival))
         destination = world.town.places[go.destination]
         return [

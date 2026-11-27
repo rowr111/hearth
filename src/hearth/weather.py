@@ -1,4 +1,4 @@
-"""The real weather outside, and when the sun comes up.
+"""The real weather outside.
 
 Once an hour hearth asks Open-Meteo (open-meteo.com) for the weather at the owner's
 rough location (see config): the only thing it sends is that location. The data is
@@ -7,7 +7,9 @@ the weather: it is told about it, gets wet in it, and a stormy night wakes it.
 
 When Open-Meteo cannot be reached, the last weather known still counts for a few
 hours, and then there is none: the resident never stops for want of a forecast.
-Without any weather the sky counts as clear and dry, and dawn comes at DEFAULT_DAWN.
+Without any weather the sky counts as clear and dry. The weather is always the real
+weather now, but the town keeps its own days (see clock), so its dawn comes at
+DEFAULT_DAWN, town time, not with the real sunrise.
 """
 
 import json
@@ -35,10 +37,8 @@ REFRESH_EVERY = timedelta(hours=1)
 RETRY_AFTER = timedelta(minutes=10)
 KEEP_FOR = timedelta(hours=3)
 
-# When the sun comes up, local time, when the weather does not say. However early
-# the sun rises in high summer, the resident sleeps until at least EARLIEST_WAKE.
+# When the town's day begins (town time): sleep ends then if not before.
 DEFAULT_DAWN = time(7, 30)
-EARLIEST_WAKE = time(6, 0)
 
 # The WMO weather codes Open-Meteo gives, as plain kinds of weather.
 KINDS: Mapping[int, str] = {
@@ -124,17 +124,14 @@ class WeatherError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Weather:
-    """The weather at one moment: `temperature` in degrees Celsius, `wind` and
-    `gusts` (the most in the past hour) in km/h, and `sunrises` the coming days'
-    sunrises."""
+    """The weather at one moment: `temperature` in degrees Celsius, and `wind` and
+    `gusts` (the most in the past hour) in km/h."""
 
     at: datetime
     kind: str
     temperature: float
     wind: float
     gusts: float
-    day: bool
-    sunrises: tuple[datetime, ...] = ()
 
     @property
     def wet(self) -> bool:
@@ -149,10 +146,11 @@ class Weather:
         """Stormy or very windy: enough to wake the resident in the night."""
         return self.kind == "storm" or self.wind >= WINDY or self.gusts >= GUSTY
 
-    def describe(self) -> str:
+    def describe(self, daylight: bool = True) -> str:
         """In plain words: "Outside it is raining and cold (5 degrees Celsius), with
-        a strong wind." """
-        sky = "sunny" if self.sunny else SKY[self.kind]
+        a strong wind." `daylight` is whether it is day in the town, so a clear sky
+        reads as sunny."""
+        sky = "sunny" if self.kind == "clear" and daylight else SKY[self.kind]
         warmth = next(
             (word for least, word in TEMPERATURES if self.temperature >= least),
             COLDEST,
@@ -163,18 +161,14 @@ class Weather:
             f"({round(self.temperature)} degrees Celsius){wind.get(self.windiness, '')}."
         )
 
-    def brief(self) -> str:
+    def brief(self, daylight: bool = True) -> str:
         """In a few words, for the pages: "Rain, 5 degrees, strong wind"."""
-        parts = ["Sunny" if self.sunny else BRIEF[self.kind]]
+        parts = ["Sunny" if self.kind == "clear" and daylight else BRIEF[self.kind]]
         parts.append(f"{round(self.temperature)} degrees")
         wind = {"strong": "strong wind", "breeze": "breezy"}
         if self.windiness is not None:
             parts.append(wind[self.windiness])
         return ", ".join(parts)
-
-    @property
-    def sunny(self) -> bool:
-        return self.kind == "clear" and self.day
 
     @property
     def windiness(self) -> str | None:
@@ -194,18 +188,8 @@ def outdoor_rises(weather: Weather | None) -> Mapping[str, float]:
     return {need: rise * factor for need, rise in WET_RISES.items()}
 
 
-def next_dawn(after: datetime, weather: Weather | None) -> datetime:
-    """When it next wakes with the sun after `after`: the first sunrise the weather
-    knows of, but not before EARLIEST_WAKE that day; or DEFAULT_DAWN, local time,
-    when the weather knows none."""
-    if weather is not None:
-        coming = [
-            max(sunrise, _local_time(sunrise, EARLIEST_WAKE))
-            for sunrise in weather.sunrises
-        ]
-        coming = [dawn for dawn in coming if dawn > after]
-        if coming:
-            return min(coming)
+def next_dawn(after: datetime) -> datetime:
+    """The town's next dawn after `after`: DEFAULT_DAWN, town time."""
     dawn = _local_time(after, DEFAULT_DAWN)
     if dawn <= after:
         dawn = _local_time(after + timedelta(days=1), DEFAULT_DAWN)
@@ -219,17 +203,14 @@ def _local_time(moment: datetime, at: time) -> datetime:
 
 
 def open_meteo(latitude: float, longitude: float) -> Callable[[], Any]:
-    """A way to ask Open-Meteo for the weather now and the next two days' sunrises,
-    with times as Unix timestamps. Raises WeatherError if it cannot."""
+    """A way to ask Open-Meteo for the weather now, with times as Unix timestamps.
+    Raises WeatherError if it cannot."""
     query = urllib.parse.urlencode(
         {
             "latitude": latitude,
             "longitude": longitude,
-            "current": "temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day",
-            "daily": "sunrise",
-            "timezone": "auto",
+            "current": "temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m",
             "timeformat": "unixtime",
-            "forecast_days": 2,
         }
     )
     request = urllib.request.Request(
@@ -256,8 +237,6 @@ def parse_forecast(data: Any, at: datetime) -> Weather:
         temperature = current["temperature_2m"]
         wind = current["wind_speed_10m"]
         gusts = current.get("wind_gusts_10m")
-        day = current["is_day"]
-        sunrises = data.get("daily", {}).get("sunrise", [])
     except (KeyError, TypeError, AttributeError) as error:
         raise WeatherError(f"Open-Meteo's answer is missing {error}") from None
     numbers = (temperature, wind, *([gusts] if gusts is not None else []))
@@ -265,9 +244,6 @@ def parse_forecast(data: Any, at: datetime) -> Weather:
         not _whole(code)
         or int(code) not in KINDS
         or not all(_number(n) for n in numbers)
-        or day not in (0, 1)
-        or not isinstance(sunrises, list)
-        or not all(_whole(s) for s in sunrises)
     ):
         raise WeatherError("Open-Meteo's answer is not in the expected shape")
     return Weather(
@@ -276,8 +252,6 @@ def parse_forecast(data: Any, at: datetime) -> Weather:
         temperature=float(temperature),
         wind=float(wind),
         gusts=float(gusts) if gusts is not None else float(wind),
-        day=day == 1,
-        sunrises=tuple(datetime.fromtimestamp(int(s), UTC) for s in sunrises),
     )
 
 
@@ -313,8 +287,6 @@ def weather_to_json(weather: Weather) -> dict[str, Any]:
         "temperature": weather.temperature,
         "wind": weather.wind,
         "gusts": weather.gusts,
-        "day": weather.day,
-        "sunrises": [sunrise.isoformat() for sunrise in weather.sunrises],
     }
 
 
@@ -327,8 +299,6 @@ def weather_from_json(data: dict[str, Any] | None) -> Weather | None:
         temperature=float(data["temperature"]),
         wind=float(data["wind"]),
         gusts=float(data["gusts"]),
-        day=bool(data["day"]),
-        sunrises=tuple(datetime.fromisoformat(s) for s in data["sunrises"]),
     )
 
 

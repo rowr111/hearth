@@ -24,6 +24,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
    - `HEARTH_DAILY_ALLOWANCE_USD`: the most it may spend on the API in a day (3.00 if left empty).
    - `HEARTH_LATITUDE` and `HEARTH_LONGITUDE`: optional, your rough location, for real weather (see Weather below).
    - `HEARTH_DATA_DIR`: where its data lives (`data` in the project folder if left empty).
+   - `HEARTH_PACE`: how many times as fast as real time the town runs (4 if left empty, a town day every 6 real hours).
 
    `.env` is git-ignored. Never commit it.
 
@@ -43,7 +44,7 @@ To run it free, with simple rules instead of Claude:
 uv run --env-file .env hearth run --mind scripted
 ```
 
-`--port` picks another port, and `--speed` (for development) runs activities and needs faster. `uv run hearth run --help` lists the options.
+`--port` picks another port, and `--pace` sets how fast the town runs for one run, such as `--pace 144` for a town day every 10 minutes while testing. `uv run hearth run --help` lists the options.
 
 ## The pages
 
@@ -61,7 +62,7 @@ With Claude, hearth uses Claude Haiku for its moment-to-moment choices and Claud
 
 ## Weather
 
-If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for the weather once an hour, sending only your location, rounded to about 10 km. Your creature is told the weather, gets wet in the rain, can be woken by a storm, and wakes with the sunrise. Without a location there is no weather, and the sky always counts as clear. Weather data by Open-Meteo, under CC BY 4.0.
+If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for the weather once an hour, sending only your location, rounded to about 10 km. Your creature is told the weather, gets wet in the rain, and can be woken by a storm. Without a location there is no weather, and the sky always counts as clear. Weather data by Open-Meteo, under CC BY 4.0.
 
 ## Where things live
 

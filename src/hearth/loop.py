@@ -134,7 +134,6 @@ class Loop:
         town: Town,
         clock: Clock,
         mind: Mind,
-        speed: float = 1.0,
         writer: Writer | None = None,
         diary: Diary | None = None,
         rng: random.Random | None = None,
@@ -161,7 +160,6 @@ class Loop:
         self.conn = conn
         self.clock = clock
         self.mind = mind
-        self.speed = speed
         self.writer = writer
         self.diary = diary
         self.rng = rng if rng is not None else random.Random()
@@ -196,7 +194,6 @@ class Loop:
             town,
             clock,
             world_state,
-            speed,
             conditions_source=self._conditions,
             extras_source=self._own_activities,
             weather_source=lambda: self.weather,
@@ -291,9 +288,7 @@ class Loop:
         the resident was, so needs and memories follow what was true at each moment.
         """
         for event in events:
-            self.needs.advance(
-                event.at, _easing(current), self.speed, self._weather_rises(place)
-            )
+            self.needs.advance(event.at, _easing(current), self._weather_rises(place))
             self.memory.record(event, place)
             log.info("%s", event.text)
             match event.kind:
@@ -346,7 +341,7 @@ class Loop:
                         place = event.move.destination
                         self._get_wet(event.at, place)
         self.needs.advance(
-            self.clock.now(), _easing(current), self.speed, self._weather_rises(place)
+            self.clock.now(), _easing(current), self._weather_rises(place)
         )
 
     def _measure(self, at: datetime, activity: Activity) -> None:
@@ -356,7 +351,7 @@ class Loop:
         if self.growth is None or before is None or before.activity != activity.label:
             return
         idle = Needs(levels=dict(before.needs), updated_at=before.started_at)
-        idle.advance(at, None, self.speed)
+        idle.advance(at, None)
         self.growth.record(
             at, activity, before, self.needs.mood, dict(self.needs.levels), idle.mood
         )
@@ -643,7 +638,7 @@ class Loop:
         happening = pick(self.happenings, place, to_local(now), asleep, self.rng)
         if happening is None:
             return False
-        self.needs.advance(now, _easing(move), self.speed, self._weather_rises(place))
+        self.needs.advance(now, _easing(move), self._weather_rises(place))
         self.needs.nudge(happening.changes)
         self.memory.add_feed(now, "noticed", happening.text)
         if happening.memory is not None:
@@ -722,7 +717,7 @@ class Loop:
             return False
         self._woken_from = underway.started_at
         text = WOKEN["storm" if self.weather.kind == "storm" else "wind"]
-        self.needs.advance(now, _easing(underway.move), self.speed)
+        self.needs.advance(now, _easing(underway.move))
         self.needs.nudge({"rest": WOKEN_REST})
         self.memory.add_feed(now, "noticed", text)
         self.memory.remember(

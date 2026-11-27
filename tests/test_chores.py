@@ -62,11 +62,3 @@ def test_running_out_is_noted_once_until_it_is_tended_and_runs_out_again(chores)
     chores.tend("lamp", out + timedelta(hours=2))
     again = out + timedelta(hours=2) + LAMP.lasts  # the clock has run down too
     assert "lamp" in [chore.key for chore in chores.newly_out(again)]
-
-
-def test_at_speed_chores_run_down_faster(tmp_path):
-    conn = storage.connect(tmp_path / "fast.sqlite3")
-    fast = Chores(conn, TOWN, speed=10)
-    fast.start(NOW)
-    assert fast.states(NOW + LAMP.lasts / 10)["lamp"] == "out"
-    conn.close()
