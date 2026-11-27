@@ -342,7 +342,12 @@ def test_the_now_page_tells_the_weather_and_credits_where_it_is_from(world):
         save_state(conn, "weather", weather_to_json(rain), NOW)
     text = page(context, "/")
     assert rain.describe() in text
-    assert '<a href="https://open-meteo.com/">Open-Meteo</a>' in text
+    assert (
+        '<p class="weather">Rain, 6 degrees <span class="status">(weather from '
+        '<a href="https://open-meteo.com/">Open-Meteo</a>)</span></p>'
+    ) in text
+    assert text.index('class="weather"') < text.index('class="gauges"')
+    assert "Open-Meteo" not in page(context, "/self")
 
 
 def test_weather_heard_too_long_ago_is_not_shown(world):

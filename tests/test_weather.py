@@ -294,3 +294,17 @@ def test_open_meteo_failing_is_a_weather_error(requests, failure):
     replies.append(failure)
     with pytest.raises(WeatherError):
         open_meteo(51.5, -0.1)()
+
+
+@pytest.mark.parametrize(
+    ("weather", "words"),
+    [
+        (sky("rain", 5.4, 45.0, 70.0), "Rain, 5 degrees, strong wind"),
+        (sky("clear", 21.0, day=True), "Sunny, 21 degrees"),
+        (sky("clear", 3.0, day=False), "Clear, 3 degrees"),
+        (sky("partly cloudy", 9.0, 12.0, 25.0), "Partly cloudy, 9 degrees, breezy"),
+        (sky("storm", -0.4), "Storm, 0 degrees, strong wind"),
+    ],
+)
+def test_the_weather_in_a_few_words(weather, words):
+    assert weather.brief() == words

@@ -241,6 +241,12 @@ select {
   border-bottom: 2px solid var(--accent);
 }
 
+/* Now: the weather in a few words, kept at the top */
+.weather {
+  margin: 0 0 0.5rem;
+  font-size: 0.9em;
+}
+
 /* Now: how well each need is met, along the top */
 
 section.gauges {

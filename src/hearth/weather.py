@@ -68,6 +68,17 @@ SKY = {
     "snow": "snowing",
     "storm": "stormy",
 }
+# The kinds in a word or two, for the pages ("Rain, 5 degrees").
+BRIEF = {
+    "clear": "Clear",
+    "partly cloudy": "Partly cloudy",
+    "overcast": "Overcast",
+    "fog": "Fog",
+    "drizzle": "Drizzle",
+    "rain": "Rain",
+    "snow": "Snow",
+    "storm": "Storm",
+}
 TURNS = {
     "clear": "the sky cleared",
     "partly cloudy": "the clouds broke up",
@@ -141,21 +152,38 @@ class Weather:
     def describe(self) -> str:
         """In plain words: "Outside it is raining and cold (5 degrees Celsius), with
         a strong wind." """
-        sky = "sunny" if self.kind == "clear" and self.day else SKY[self.kind]
+        sky = "sunny" if self.sunny else SKY[self.kind]
         warmth = next(
             (word for least, word in TEMPERATURES if self.temperature >= least),
             COLDEST,
         )
-        if self.wild:
-            wind = ", with a strong wind"
-        elif max(self.wind, self.gusts) >= BREEZE:
-            wind = ", with a breeze"
-        else:
-            wind = ""
+        wind = {"strong": ", with a strong wind", "breeze": ", with a breeze"}
         return (
             f"Outside it is {sky} and {warmth} "
-            f"({round(self.temperature)} degrees Celsius){wind}."
+            f"({round(self.temperature)} degrees Celsius){wind.get(self.windiness, '')}."
         )
+
+    def brief(self) -> str:
+        """In a few words, for the pages: "Rain, 5 degrees, strong wind"."""
+        parts = ["Sunny" if self.sunny else BRIEF[self.kind]]
+        parts.append(f"{round(self.temperature)} degrees")
+        wind = {"strong": "strong wind", "breeze": "breezy"}
+        if self.windiness is not None:
+            parts.append(wind[self.windiness])
+        return ", ".join(parts)
+
+    @property
+    def sunny(self) -> bool:
+        return self.kind == "clear" and self.day
+
+    @property
+    def windiness(self) -> str | None:
+        """ "strong" when wild, "breeze" from BREEZE, otherwise None."""
+        if self.wild:
+            return "strong"
+        if max(self.wind, self.gusts) >= BREEZE:
+            return "breeze"
+        return None
 
 
 def outdoor_rises(weather: Weather | None) -> Mapping[str, float]:

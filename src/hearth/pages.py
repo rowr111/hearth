@@ -239,13 +239,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         name=esc(name),
         gauges=gauges or f"<p>{esc(name)} is just waking up.</p>",
         observation=esc(observation),
-        # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
-        credit=(
-            '<p class="status">Weather from '
-            '<a href="https://open-meteo.com/">Open-Meteo</a>.</p>'
-            if weather is not None
-            else ""
-        ),
+        weather=_weather_line(weather),
         feelings=esc(feelings),
         thought=_thought(conn),
         holding=holding,
@@ -259,6 +253,17 @@ def _weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     if weather is None or now - weather.at > KEEP_FOR:
         return None
     return weather
+
+
+def _weather_line(weather: Weather | None) -> str:
+    """The weather in a few words, kept at the top of the page while it is known."""
+    if weather is None:
+        return ""
+    # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
+    return (
+        f'<p class="weather">{esc(weather.brief())} <span class="status">(weather '
+        'from <a href="https://open-meteo.com/">Open-Meteo</a>)</span></p>'
+    )
 
 
 def _gauges(needs: Needs) -> str:
