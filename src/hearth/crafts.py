@@ -14,7 +14,7 @@ goes and its diary can build on them.
 
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -24,7 +24,8 @@ from hearth.storage import db_time, parse_db_time
 from hearth.world import Town
 
 # At most this many crafts of its own, and one ask waiting at a time. A craft the
-# owner said no to is not asked for again until ASK_AGAIN_AFTER has passed.
+# owner said no to is not asked for again until ASK_AGAIN_AFTER has passed, in real
+# time.
 MAX_OWN_CRAFTS = 3
 ASK_AGAIN_AFTER = timedelta(days=7)
 
@@ -89,9 +90,17 @@ def practice_activity(craft: Craft) -> Activity:
 
 
 class Crafts:
-    def __init__(self, conn: sqlite3.Connection, town: Town) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        town: Town,
+        real_time: Callable[[datetime], datetime] | None = None,
+    ) -> None:
+        """`real_time` gives the real moment of a town moment (see clock): the wait
+        before asking again after a no is a real week, since it is about the owner."""
         self.conn = conn
         self.town = town
+        self._real_time = real_time
 
     def ask(
         self, proposed: ProposedCraft, day_texts: Sequence[str], at: datetime
@@ -207,8 +216,10 @@ class Crafts:
         return [_note(row) for row in rows]
 
     def _said_no_lately(self, name: str, at: datetime) -> bool:
+        real = self._real_time or (lambda moment: moment)
         return any(
-            craft.answered_at is not None and at - craft.answered_at < ASK_AGAIN_AFTER
+            craft.answered_at is not None
+            and real(at) - real(craft.answered_at) < ASK_AGAIN_AFTER
             for craft in self._select("answer = 'no' AND name = ?", (name,))
         )
 

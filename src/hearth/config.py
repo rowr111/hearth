@@ -13,6 +13,10 @@ from pathlib import Path
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DAILY_ALLOWANCE_USD = 3.00
 
+# How many times as fast as real time the town's time runs: at 4, a town day passes
+# every 6 real hours.
+DEFAULT_PACE = 4.0
+
 # The owner's location, for the weather, is kept to this many decimal places (about
 # 10 km), so the weather service only learns the rough area.
 LOCATION_DECIMALS = 1
@@ -97,11 +101,13 @@ class DataPaths:
 @dataclass(frozen=True, slots=True)
 class Config:
     """`location` is the rough latitude and longitude for the weather, or None to
-    have no weather."""
+    have no weather. `pace` is how many times as fast as real time the town's time
+    runs."""
 
     paths: DataPaths
     daily_allowance_usd: float
     location: tuple[float, float] | None = None
+    pace: float = DEFAULT_PACE
 
 
 def load_config(environ: Mapping[str, str] = os.environ) -> Config:
@@ -112,7 +118,10 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         environ.get("HEARTH_LATITUDE"), environ.get("HEARTH_LONGITUDE")
     )
     return Config(
-        paths=DataPaths(data_dir), daily_allowance_usd=allowance, location=location
+        paths=DataPaths(data_dir),
+        daily_allowance_usd=allowance,
+        location=location,
+        pace=parse_pace(environ.get("HEARTH_PACE"), "HEARTH_PACE"),
     )
 
 
@@ -142,6 +151,21 @@ def _parse_allowance(value: str | None) -> float:
             f"HEARTH_DAILY_ALLOWANCE_USD must be zero or more, not {value!r}."
         )
     return allowance
+
+
+def parse_pace(value: str | None, name: str = "the pace") -> float:
+    """A pace: a number above 0 (1 is real time), or DEFAULT_PACE if empty."""
+    if not value:
+        return DEFAULT_PACE
+    try:
+        pace = float(value)
+    except ValueError:
+        raise ConfigError(
+            f"{name} must be a number, such as 4, not {value!r}."
+        ) from None
+    if not math.isfinite(pace) or pace <= 0:
+        raise ConfigError(f"{name} must be more than 0, not {value!r}.")
+    return pace
 
 
 def _parse_location(

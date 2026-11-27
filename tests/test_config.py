@@ -82,3 +82,14 @@ def test_the_location_is_kept_only_roughly():
 def test_a_bad_location_is_refused(latitude, longitude, problem):
     with pytest.raises(ConfigError, match=problem):
         load_config({"HEARTH_LATITUDE": latitude, "HEARTH_LONGITUDE": longitude})
+
+
+def test_the_pace_defaults_to_four_and_is_read():
+    assert load_config({}).pace == 4.0
+    assert load_config({"HEARTH_PACE": "24"}).pace == 24.0
+
+
+@pytest.mark.parametrize("value", ["fast", "0", "-2", "inf"])
+def test_a_bad_pace_is_refused(value):
+    with pytest.raises(ConfigError, match="HEARTH_PACE"):
+        load_config({"HEARTH_PACE": value})

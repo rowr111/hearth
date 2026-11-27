@@ -11,7 +11,7 @@ import pytest
 from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import MAX_OWN_LINES, OwnLine, ProposedLine
-from hearth.clock import ManualClock, reflection_day, to_local
+from hearth.clock import ManualClock, day_number, day_of, reflection_day
 from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
 from hearth.diary import Entry
 from hearth.growth import MAX_BELIEFS, ActivityStats, Belief
@@ -504,9 +504,10 @@ EARLIER = [
 def test_the_reflection_prompt_holds_the_days_before_and_the_latest_notes():
     context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, earlier_nights=EARLIER)
     text = reflection_prompt(context)
+    wednesday, thursday = day_of(date(2026, 11, 25)), day_of(date(2026, 11, 26))
     assert (
-        "The days before, in brief:\n- Wednesday: Rain all day.\n"
-        "- Thursday: I found the old clock." in text
+        f"The days before, in brief:\n- day {wednesday}: Rain all day.\n"
+        f"- day {thursday}: I found the old clock." in text
     )
     assert (
         "The notes you left yourself before tonight:\n- Try the clock spring.\n"
@@ -778,7 +779,7 @@ def test_the_reflection_prompt_names_its_crafts_and_any_ask_waiting():
         CONTEXT.day, [], STATS, [], {}, own_crafts=[WHITTLING], asking=asking
     )
     text = reflection_prompt(context)
-    since = f"{to_local(WHITTLING.asked_at):%d %b}"
+    since = f"day {day_number(WHITTLING.asked_at)}"
     assert f"Crafts of your own: whittling (since {since})." in text
     assert "You have asked if you can learn weaving; no answer yet" in text
     assert "Crafts of your own" not in reflection_prompt(CONTEXT)

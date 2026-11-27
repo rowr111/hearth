@@ -18,7 +18,7 @@ from typing import Any
 from hearth.board import BOARD_SIZE, Board, BoardError, Pin
 from hearth.character import Character
 from hearth.chores import Chores
-from hearth.clock import Clock, reflection_day, to_local
+from hearth.clock import Clock, day_of, real_clock, reflection_day, to_local
 from hearth.crafts import Craft, Crafts, PracticeNote
 from hearth.diary import Diary, excerpt
 from hearth.finds import Finds, Found
@@ -219,7 +219,8 @@ class Loop:
         # End the read left open since the last write, so this tick sees what others
         # (such as the note page) have written since.
         self.conn.commit()
-        changed = self._check_weather(self.clock.now())
+        # The weather is asked for by real time, however fast the town runs.
+        changed = self._check_weather(real_clock(self.clock).now())
         changed |= self._catch_up()
         changed |= self._keep_what_is_still_held(self.clock.now())
         changed |= self._hear_answers(self.clock.now())
@@ -371,6 +372,9 @@ class Loop:
         due = today if falling_asleep else today - timedelta(days=1)
         if self._reflected_day is not None and self._reflected_day >= due:
             return False
+        if day_of(due) < 1:  # the town had not begun yet: nothing to look back on
+            self._reflected_day = due
+            return False
         self._reflect(due, now)
         return True
 
@@ -417,8 +421,8 @@ class Loop:
             self._let_threads_drift(at)
             self._let_interests_fade(day, at)
             log.info(
-                "Reflected on %s; beliefs left as they were; %d memories kept.",
-                day,
+                "Reflected on day %d; beliefs left as they were; %d memories kept.",
+                day_of(day),
                 kept,
             )
             return
@@ -441,9 +445,9 @@ class Loop:
         self._ask_for_craft(reflection, context, at)
         self._remember_night(day, reflection, at)
         log.info(
-            "Reflected on %s: %d beliefs held, %d new; %d memories kept; %d lines of "
-            "its own; %d threads open; %d interests.",
-            day,
+            "Reflected on day %d: %d beliefs held, %d new; %d memories kept; %d lines "
+            "of its own; %d threads open; %d interests.",
+            day_of(day),
             len(self.growth.beliefs()),
             len(new),
             kept,
@@ -574,7 +578,7 @@ class Loop:
         earlier = self.nights.latest()
         self.nights.record(day, at, reflection.summary or "", reflection.notes)
         if reflection.summary:
-            log.info("Summed up %s: %s", day, reflection.summary)
+            log.info("Summed up day %d: %s", day_of(day), reflection.summary)
         carried = set(earlier.notes) if earlier else set()
         for note in reflection.notes:
             if note not in carried:
@@ -594,7 +598,7 @@ class Loop:
     def _conditions(self) -> frozenset[str]:
         """Which conditions are true right now, from what is in the database."""
         conditions = set()
-        today = to_local(self.clock.now()).date()
+        today = reflection_day(self.clock.now())
         if self.diary is not None and self.diary.has_entries_before(today):
             conditions.add("older diary")
         if self.letters is not None and self.letters.unread():
@@ -805,7 +809,7 @@ class Loop:
         person = waiting[0].person
         answering = [letter for letter in waiting if letter.person == person]
         sender = self._name_of(person)
-        day = to_local(at).date()
+        day = reflection_day(at)
         context = LetterContext(
             now=at,
             sender=sender,
@@ -818,7 +822,7 @@ class Loop:
             today=[
                 entry
                 for entry in self.memory.recent_feed(FEED_FOR_WRITING)
-                if to_local(entry.at).date() == day
+                if reflection_day(entry.at) == day
             ],
             promises=(
                 [t.text for t in self.threads.promises_to(person)]
@@ -901,7 +905,7 @@ class Loop:
         """Pin a wish or a question on the noticeboard."""
         if self.writer is None or self.board is None:
             return
-        day = to_local(at).date()
+        day = reflection_day(at)
         context = PinContext(
             now=at,
             keeper=self.keeper,
@@ -910,7 +914,7 @@ class Loop:
             today=[
                 entry
                 for entry in self.memory.recent_feed(FEED_FOR_WRITING)
-                if to_local(entry.at).date() == day
+                if reflection_day(entry.at) == day
             ],
             interests=self._described_interests(at),
         )
@@ -951,7 +955,7 @@ class Loop:
             if self.interests
             else []
         )
-        entry = self.diary.pick_to_reread(to_local(at).date(), self.rng, into)
+        entry = self.diary.pick_to_reread(reflection_day(at), self.rng, into)
         if entry is None:
             self.memory.add_feed(at, "noticed", "found nothing older in the diary")
             return
@@ -961,7 +965,7 @@ class Loop:
         )
         self.memory.add_feed(at, "noticed", text)
         self.memory.remember(at, place, text, REREAD_MEMORY_STRENGTH)
-        brought_back = self.memory.strengthen_day(to_local(entry.at).date(), at)
+        brought_back = self.memory.strengthen_day(reflection_day(entry.at), at)
         log.info(
             "Reread an old entry; %d memories from that day came back.", brought_back
         )
@@ -973,11 +977,11 @@ class Loop:
         """
         if self.writer is None or self.diary is None:
             return
-        day = to_local(at).date()
+        day = reflection_day(at)
         today = [
             entry
             for entry in self.memory.recent_feed(FEED_FOR_WRITING)
-            if to_local(entry.at).date() == day
+            if reflection_day(entry.at) == day
         ]
         context = DiaryContext(
             now=at,

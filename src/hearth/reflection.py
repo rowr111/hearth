@@ -36,7 +36,13 @@ from hearth.character import (
     OwnLine,
     ProposedLine,
 )
-from hearth.clock import DAY_STARTS_AT, reflection_day, to_local
+from hearth.clock import (
+    DAY_STARTS_AT,
+    day_number,
+    day_of,
+    reflection_day,
+    to_local,
+)
 from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
 from hearth.diary import Entry, excerpt
 from hearth.growth import (
@@ -371,11 +377,11 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
 
 
 def reflection_prompt(context: ReflectionContext) -> str:
-    parts = [f"Today was {context.day:%A %d %B}.", ""]
+    parts = [f"Today was day {day_of(context.day)}.", ""]
     summaries = [night for night in context.earlier_nights if night.summary]
     if summaries:
         parts.append("The days before, in brief:")
-        parts += [f"- {night.day:%A}: {night.summary}" for night in summaries]
+        parts += [f"- day {day_of(night.day)}: {night.summary}" for night in summaries]
         parts.append("")
     if context.diary_entries:
         parts.append("Your diary today:")
@@ -456,7 +462,7 @@ def reflection_prompt(context: ReflectionContext) -> str:
     parts.append("")
     if context.own_crafts:
         crafts = ", ".join(
-            f"{craft.name} (since {to_local(craft.answered_at or craft.asked_at):%d %b})"
+            f"{craft.name} (since day {day_number(craft.answered_at or craft.asked_at)})"
             for craft in context.own_crafts
         )
         parts.append(f"Crafts of your own: {crafts}.")

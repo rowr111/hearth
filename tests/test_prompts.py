@@ -250,7 +250,7 @@ def test_last_night_s_look_back_and_notes_are_in_the_stable_prompt():
 def test_an_older_night_says_when_it_was():
     monday = Night(date(2026, 11, 23), MORNING - timedelta(days=4), "Quiet.", ())
     text = prompts.system_prompt(IDENTITY, night=monday, now=MORNING)
-    assert "On Monday you looked back on your day:\nQuiet." in text
+    assert "4 days ago you looked back on your day:\nQuiet." in text
     assert "Notes you left yourself" not in text
 
 

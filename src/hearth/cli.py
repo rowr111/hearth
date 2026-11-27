@@ -6,6 +6,7 @@ import math
 import os
 import sys
 from collections.abc import Sequence
+from datetime import timedelta
 
 import anthropic
 
@@ -14,8 +15,8 @@ from hearth.board import Board
 from hearth.budget import Budget
 from hearth.character import Character
 from hearth.chores import Chores
-from hearth.clock import SystemClock
-from hearth.config import PROJECT_ROOT, ConfigError, load_config
+from hearth.clock import SystemClock, TownClock, paces_from_json, paces_to_json
+from hearth.config import PROJECT_ROOT, ConfigError, load_config, parse_pace
 from hearth.crafts import Crafts
 from hearth.diary import Diary
 from hearth.finds import Finds, FindsError, load_finds
@@ -31,7 +32,7 @@ from hearth.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.nights import Nights
 from hearth.pages import load_page_context
 from hearth.reflection import ClaudeReflector, Reflector, ScriptedReflector
-from hearth.storage import StorageError, load_state_value
+from hearth.storage import StorageError, load_state_value, save_state
 from hearth.threads import Threads
 from hearth.weather import WeatherSource, open_meteo, weather_from_json
 from hearth.web import HOST, start_page_server
@@ -91,6 +92,16 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"port for the local page on 127.0.0.1 (default {DEFAULT_PORT})",
     )
     run.add_argument(
+        "--pace",
+        type=_pace,
+        default=None,
+        help=(
+            "how many times as fast as real time the town runs, for this run "
+            "(default: HEARTH_PACE, or 4); for testing, 144 passes a town day every "
+            "10 minutes"
+        ),
+    )
+    run.add_argument(
         "--speed",
         type=_speed,
         default=1.0,
@@ -115,7 +126,14 @@ def _run(args: argparse.Namespace) -> int:
             config.paths.root,
             storage.schema_version(conn),
         )
-        clock = SystemClock()
+        # The town keeps its own, faster time; the allowance keeps to real time.
+        real = SystemClock()
+        pace = args.pace if args.pace is not None else config.pace
+        clock = TownClock.carry_on(
+            real, pace, paces_from_json(load_state_value(conn, "town clock"))
+        )
+        with conn:
+            save_state(conn, "town clock", paces_to_json(clock), real.now())
         if args.mind == "claude" and not os.environ.get("ANTHROPIC_API_KEY"):
             print(
                 "hearth: --mind claude needs ANTHROPIC_API_KEY. Put the key in .env and "
@@ -135,7 +153,7 @@ def _run(args: argparse.Namespace) -> int:
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
         if args.mind == "claude":
-            budget = Budget(conn, clock, config.daily_allowance_usd)
+            budget = Budget(conn, real, config.daily_allowance_usd)
             client = anthropic.Anthropic(timeout=API_TIMEOUT)
             mind = ClaudeMind(
                 client,
@@ -143,7 +161,7 @@ def _run(args: argparse.Namespace) -> int:
                 Memory(conn),
                 budget,
                 growth=growth,
-                diary=Diary(config.paths.diary),
+                diary=Diary(config.paths.diary, real_time=clock.real_of),
                 character=character,
                 nights=nights,
                 finds=finds,
@@ -177,7 +195,7 @@ def _run(args: argparse.Namespace) -> int:
             mind,
             speed=args.speed,
             writer=writer,
-            diary=Diary(config.paths.diary),
+            diary=Diary(config.paths.diary, real_time=clock.real_of),
             letters=Letters(conn),
             keeper=resident.keeper,
             resident_name=resident.name,
@@ -189,20 +207,22 @@ def _run(args: argparse.Namespace) -> int:
             finds=finds,
             threads=threads,
             interests=interests,
-            crafts=Crafts(conn, town),
+            crafts=Crafts(conn, town, real_time=clock.real_of),
             weather=weather,
             happenings=happenings,
             chores=Chores(conn, town, args.speed),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "
-            "Speed: %gx. Port: %d.",
+            "Pace: %gx (a town day every %s). Speed: %gx. Port: %d.",
             resident.name,
             resident.species,
             loop.world.place.where,
             len(resident.lines),
             len(character.own_lines()),
             args.mind,
+            pace,
+            _real_span(timedelta(days=1) / pace),
             args.speed,
             args.port,
         )
@@ -212,7 +232,7 @@ def _run(args: argparse.Namespace) -> int:
             resident,
             clock,
             args.speed,
-            diary=Diary(config.paths.diary),
+            diary=Diary(config.paths.diary, real_time=clock.real_of),
             allowance=config.daily_allowance_usd,
         )
         try:
@@ -233,6 +253,22 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     return 0
+
+
+def _real_span(span: timedelta) -> str:
+    """A span of real time in plain words: "6 hours", "10 minutes"."""
+    hours = span.total_seconds() / 3600
+    if hours >= 1:
+        return f"{hours:g} hours" if hours != 1 else "hour"
+    minutes = span.total_seconds() / 60
+    return f"{minutes:.3g} minutes" if minutes != 1 else "minute"
+
+
+def _pace(value: str) -> float:
+    try:
+        return parse_pace(value, "--pace")
+    except ConfigError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def _port(value: str) -> int:

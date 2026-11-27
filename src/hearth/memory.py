@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
-from hearth.clock import reflection_day, to_local
+from hearth.clock import DAY_STARTS_AT, reflection_day
 from hearth.fixation import MEMORY_CEILING, content_words, crowding
 from hearth.storage import db_time, parse_db_time
 from hearth.words import join, times
@@ -250,13 +250,14 @@ class Memory:
             self._add_memory(at, place, text, strength, person)
 
     def strengthen_day(self, day: date, now: datetime) -> int:
-        """Strengthen every memory from a local day, as rereading that day does:
-        those that first happened then, and those that last did.
+        """Strengthen every memory from one of the town's days (days begin at
+        4 am), as rereading that day does: those that first happened then, and those
+        that last did.
 
         Returns how many memories were strengthened.
         """
-        start = datetime.combine(day, time()).astimezone()
-        end = datetime.combine(day + timedelta(days=1), time()).astimezone()
+        start = datetime.combine(day, time()).astimezone() + DAY_STARTS_AT
+        end = start + timedelta(days=1)
         rows = self.conn.execute(
             """
             SELECT id, strength, touched_at, kept_at FROM memories
@@ -644,12 +645,9 @@ def _current(row: sqlite3.Row, now: datetime) -> float:
 
 def when_text(at: datetime, now: datetime) -> str:
     """When something happened, in plain words, relative to now and in local time."""
-    then, today = to_local(at).date(), to_local(now).date()
-    days = (today - then).days
+    days = (reflection_day(now) - reflection_day(at)).days
     if days <= 0:
         return "earlier today"
     if days == 1:
         return "yesterday"
-    if days < 7:
-        return f"on {then:%A}"
-    return f"on {then.day} {then:%B}"
+    return f"{days} days ago"

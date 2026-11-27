@@ -1,14 +1,14 @@
 import http.client
 import random
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
 
 from hearth import storage
 from hearth.board import Board
-from hearth.clock import ManualClock
+from hearth.clock import ManualClock, TownClock, to_local
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts, ProposedCraft
 from hearth.diary import Diary
@@ -18,7 +18,7 @@ from hearth.loop import Loop
 from hearth.memory import Memory
 from hearth.mind import ScriptedMind
 from hearth.pages import PAGES, load_page_context, render_page
-from hearth.web import HOST, start_page_server
+from hearth.web import HOST, render_note_page, start_page_server
 from hearth.world import load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -479,3 +479,18 @@ def test_an_answer_from_anywhere_but_this_page_is_refused(server, setup, origin)
     craft = ask(setup)
     assert answer(server, setup, craft, origin=origin)[0] == 403
     assert still_waiting(setup) == craft
+
+
+def test_your_notes_show_at_the_real_time_you_left_them(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    real = ManualClock(datetime(2026, 11, 28, 3, tzinfo=UTC))
+    town = TownClock.carry_on(real, 4)
+    real.advance(timedelta(hours=7))
+    Letters(conn).leave(KEEPER, town.now(), "Hello from the real world.")
+    conn.close()
+    context = load_page_context(path, TOWN, RESIDENT, town)
+    page = render_note_page(context)
+    real_left = to_local(real.now())
+    assert f"<time>{real_left:%a %H:%M}</time>" in page
+    assert f"<time>{to_local(town.now()):%a %H:%M}</time>" not in page

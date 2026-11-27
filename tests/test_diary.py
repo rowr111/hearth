@@ -1,8 +1,9 @@
 import random
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from hearth.clock import day_of
 from hearth.diary import MAX_EXCERPT_CHARS, Diary, excerpt
 
 
@@ -13,10 +14,10 @@ def local(year, month, day, hour, minute=0):
 def test_an_entry_is_written_to_the_day_s_file_and_reads_back(tmp_path):
     diary = Diary(tmp_path / "diary")
     written = diary.write(local(2026, 11, 27, 21, 30), "Today I mended the lamp.\n")
-    path = tmp_path / "diary" / "2026" / "2026-11-27.txt"
-    assert (
-        path.read_text(encoding="utf-8")
-        == "--- 21:30 ---\nToday I mended the lamp.\n\n"
+    path = tmp_path / "diary" / "2026" / f"day-{day_of(date(2026, 11, 27)):04d}.txt"
+    real = local(2026, 11, 27, 21, 30).astimezone(UTC)
+    assert path.read_text(encoding="utf-8") == (
+        f"--- 21:30 (written {real:%Y-%m-%d %H:%M} UTC) ---\nToday I mended the lamp.\n\n"
     )
     assert diary.entries_on(date(2026, 11, 27)) == [written]
     assert written.text == "Today I mended the lamp."
@@ -152,3 +153,41 @@ def test_otherwise_rereading_prefers_an_entry_about_something_it_is_into(tmp_pat
         assert entry.text == "I oiled the old clocks in the workshop."
     entry = diary.pick_to_reread(date(2026, 11, 27), random.Random(1), ["kites"])
     assert entry is not None  # nothing about kites: any earlier day will do
+
+
+def test_a_day_s_file_is_named_by_its_town_day_in_its_real_year(tmp_path):
+    def a_year_later(moment):
+        return moment.replace(year=moment.year + 1)
+
+    diary = Diary(tmp_path / "diary", real_time=a_year_later)
+    diary.write(local(2000, 1, 12, 9), "Day twelve.")
+    assert (tmp_path / "diary" / "2001" / "day-0012.txt").is_file()
+    assert [e.text for e in diary.entries_on(date(2000, 1, 12))] == ["Day twelve."]
+
+
+def test_an_entry_written_after_midnight_belongs_to_the_day_before(tmp_path):
+    diary = Diary(tmp_path / "diary")
+    late = diary.write(local(2026, 11, 28, 1, 15), "Still up.")
+    assert diary.entries_on(date(2026, 11, 27)) == [late]
+    assert late.at == local(2026, 11, 28, 1, 15)
+    assert diary.entries_on(date(2026, 11, 28)) == []
+
+
+def test_each_entry_keeps_the_real_moment_it_was_written(tmp_path):
+    def six_hours_on(moment):
+        return moment + timedelta(hours=6)
+
+    diary = Diary(tmp_path / "diary", real_time=six_hours_on)
+    at = local(2026, 11, 27, 9, 40)
+    written = diary.write(at, "A real time too.")
+    assert written.written == (at + timedelta(hours=6)).astimezone(UTC)
+    assert diary.entries_on(date(2026, 11, 27)) == [written]
+
+
+def test_an_entry_from_before_real_times_were_kept_still_reads_back(tmp_path):
+    folder = tmp_path / "diary" / "2026"
+    folder.mkdir(parents=True)
+    name = f"day-{day_of(date(2026, 11, 27)):04d}.txt"
+    (folder / name).write_text("--- 09:40 ---\nAn old one.\n\n", encoding="utf-8")
+    [entry] = Diary(tmp_path / "diary").entries_on(date(2026, 11, 27))
+    assert (entry.text, entry.written) == ("An old one.", None)

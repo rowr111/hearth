@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from hearth import storage
+from hearth.clock import ManualClock, TownClock
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import (
     ASK_AGAIN_AFTER,
@@ -195,3 +196,17 @@ def test_notes_between_two_times(crafts):
     crafts.add_note(NOW + timedelta(hours=1), "whittling", "later")
     notes = crafts.notes_between(NOW - timedelta(hours=1), NOW + timedelta(hours=1))
     assert [note.text for note in notes] == ["today"]
+
+
+def test_after_a_no_it_waits_a_real_week_however_fast_the_town_runs(tmp_path):
+    conn = storage.connect(tmp_path / "town.sqlite3")
+    real = ManualClock(NOW)
+    town = TownClock.carry_on(real, 4)
+    crafts = Crafts(conn, TOWN, real_time=town.real_of)
+    craft = crafts.ask(proposed(), DAY_TEXTS, town.now())
+    crafts.answer(craft.id, False, town.now())
+    real.advance(timedelta(days=2))  # eight town days
+    assert crafts.ask(proposed(), DAY_TEXTS, town.now()) is None
+    real.advance(ASK_AGAIN_AFTER)
+    assert crafts.ask(proposed(), DAY_TEXTS, town.now()) is not None
+    conn.close()

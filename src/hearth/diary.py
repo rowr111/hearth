@@ -1,32 +1,49 @@
-"""The diary: plain-text files, one per day, in diary/YYYY/YYYY-MM-DD.txt.
+"""The diary: plain-text files, one per town day, in diary/<year>/day-0012.txt.
 
-Each entry starts with a heading line giving the local time it was written, so the
-files read naturally on their own. A line inside an entry that looks like a heading
-is changed slightly when written, so entries always read back as they were meant.
+The town's days are numbered, not dated (see clock), and begin at 4 am; each file
+sits in a folder for the real year its day fell in. Each entry starts with a heading
+line giving the local time it was written in the town, and the real moment, in UTC,
+so the files read naturally on their own and the pages can show when it really was.
+A line inside an entry that looks like a heading is changed slightly when written, so
+entries always read back as they were meant.
 """
 
 import random
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
-from hearth.clock import to_local
+from hearth.clock import DAY_STARTS_AT, TOWN_FIRST_DAY, day_of, reflection_day, to_local
 from hearth.fixation import content_words
 
-HEADING = re.compile(r"^--- (\d{2}):(\d{2}) ---$")
+HEADING = re.compile(
+    r"^--- (\d{2}):(\d{2})(?: \(written (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\))? ---$"
+)
+FILE_NAME = re.compile(r"day-(\d+)")
 
 
 @dataclass(frozen=True, slots=True)
 class Entry:
+    """`at` is when it was written in the town, and `written` the real moment, in
+    UTC, if known."""
+
     at: datetime
     text: str
+    written: datetime | None = None
 
 
 class Diary:
-    def __init__(self, folder: Path) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        real_time: Callable[[datetime], datetime] | None = None,
+    ) -> None:
+        """`real_time` gives the real moment of a town moment (see clock), for the
+        year folder a day's file goes in; without it, the two are the same."""
         self.folder = folder
+        self._real_time = real_time
 
     def write(self, at: datetime, text: str) -> Entry:
         """Add an entry for the moment `at`, and return it as it will read back."""
@@ -35,26 +52,27 @@ class Diary:
             f"- {line}" if HEADING.match(line) else line
             for line in text.strip().splitlines()
         )
-        path = self._path(local.date())
+        real = (self._real_time(at) if self._real_time else at).astimezone(UTC)
+        real = real.replace(second=0, microsecond=0)
+        path = self._path(reflection_day(at))
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8", newline="\n") as file:
-            file.write(f"--- {local:%H:%M} ---\n{body}\n\n")
-        return Entry(at=local.replace(second=0, microsecond=0), text=body)
+            file.write(
+                f"--- {local:%H:%M} (written {real:%Y-%m-%d %H:%M} UTC) ---\n{body}\n\n"
+            )
+        return Entry(at=local.replace(second=0, microsecond=0), text=body, written=real)
 
     def entries_on(self, day: date) -> list[Entry]:
-        path = self._path(day)
-        if not path.is_file():
+        """The entries of one of the town's days (days begin at 4 am)."""
+        path = self._found(day)
+        if path is None:
             return []
         return _parse(day, path.read_text(encoding="utf-8"))
 
     def recent(self, limit: int, before: date | None = None) -> list[Entry]:
         """The latest `limit` entries (from days before `before`, if given), oldest first."""
         entries: list[Entry] = []
-        for path in sorted(self.folder.glob("*/*.txt"), reverse=True):
-            try:
-                day = date.fromisoformat(path.stem)
-            except ValueError:
-                continue
+        for day, path in sorted(self._files().items(), reverse=True):
             if before is not None and day >= before:
                 continue
             entries = _parse(day, path.read_text(encoding="utf-8")) + entries
@@ -64,13 +82,7 @@ class Diary:
 
     def days(self) -> list[date]:
         """Every day that has a diary file, oldest first."""
-        days = []
-        for path in self.folder.glob("*/*.txt"):
-            try:
-                days.append(date.fromisoformat(path.stem))
-            except ValueError:
-                continue
-        return sorted(days)
+        return sorted(self._files())
 
     def has_entries_before(self, day: date) -> bool:
         return any(earlier < day for earlier in self.days())
@@ -100,7 +112,23 @@ class Diary:
         return rng.choice(entries) if entries else None
 
     def _path(self, day: date) -> Path:
-        return self.folder / f"{day:%Y}" / f"{day:%Y-%m-%d}.txt"
+        """Where a day's file goes: in a folder for the real year the day began in."""
+        began = datetime.combine(day, time()).astimezone() + DAY_STARTS_AT
+        real = self._real_time(began) if self._real_time else began
+        return self.folder / f"{to_local(real):%Y}" / f"day-{day_of(day):04d}.txt"
+
+    def _found(self, day: date) -> Path | None:
+        """A day's file, wherever it is."""
+        return self._files().get(day)
+
+    def _files(self) -> dict[date, Path]:
+        """Every day's file, by its day."""
+        files = {}
+        for path in self.folder.glob("*/day-*.txt"):
+            name = FILE_NAME.fullmatch(path.stem)
+            if name is not None:
+                files[TOWN_FIRST_DAY + timedelta(days=int(name.group(1)) - 1)] = path
+        return files
 
 
 # A first sentence ends at a period, exclamation point or question mark followed by a
@@ -139,17 +167,26 @@ def _a_year_before(day: date) -> date:
 def _parse(day: date, text: str) -> list[Entry]:
     entries: list[Entry] = []
     at: datetime | None = None
+    written: datetime | None = None
     lines: list[str] = []
     for line in text.splitlines():
         heading = HEADING.match(line)
         if heading:
             if at is not None:
-                entries.append(Entry(at, "\n".join(lines).strip()))
+                entries.append(Entry(at, "\n".join(lines).strip(), written))
             hour, minute = int(heading.group(1)), int(heading.group(2))
             at = datetime.combine(day, time(hour, minute)).astimezone()
+            if timedelta(hours=hour, minutes=minute) < DAY_STARTS_AT:
+                at += timedelta(days=1)  # written after midnight, before the day ended
+            real = heading.group(3)
+            written = (
+                datetime.strptime(real, "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+                if real
+                else None
+            )
             lines = []
         elif at is not None:
             lines.append(line)
     if at is not None:
-        entries.append(Entry(at, "\n".join(lines).strip()))
+        entries.append(Entry(at, "\n".join(lines).strip(), written))
     return entries

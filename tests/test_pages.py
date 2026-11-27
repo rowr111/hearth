@@ -1,7 +1,7 @@
 """What each page shows, from a database seeded through the real stores."""
 
 import random
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -9,9 +9,17 @@ from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import UNSUPPORTED_FOR, Character, ProposedLine
 from hearth.chores import Chores
-from hearth.clock import ManualClock, reflection_day
+from hearth.clock import (
+    ManualClock,
+    TownClock,
+    clock_text,
+    day_of,
+    reflection_day,
+    to_local,
+)
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts, ProposedCraft
+from hearth.diary import Diary
 from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import CharacterLine, Identity
@@ -109,7 +117,8 @@ def test_the_character_sheet_shows_yours_beside_its_own(world):
     assert "2 written, 1 added by Juniper" in text
     assert 'Juniper mends broken things. <span class="status">locked</span>' in text
     assert "I hum when I am busy." in text
-    assert '"hummed the whole time": borne out on 1 night, since 27 Nov' in text
+    since = f"day {day_of(date(2026, 11, 27))}"
+    assert f'"hummed the whole time": borne out on 1 night, since {since}' in text
 
 
 def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
@@ -167,7 +176,7 @@ def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes(world):
     text = page(context, "/self")
     assert (
         "tell the Keeper about the lamp (a promise to the Keeper) "
-        '<span class="status">since 26 Nov</span>' in text
+        f'<span class="status">since day {day_of(date(2026, 11, 26))}</span>' in text
     )
     assert "Notes for tomorrow" in text
     assert "<li>Oil the hinge.</li>" in text
@@ -199,7 +208,7 @@ def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
     assert 'moths <span class="status">curious</span>' in text
     assert 'aria-label="fed on 2 of the last 14 nights"' in text
     assert text.count('class="night fed"') == 2
-    assert "Used to be into: the moon (until 27 Nov)" in text
+    assert f"Used to be into: the moon (until day {day_of(date(2026, 11, 27))})" in text
 
 
 def test_practice_and_today_s_spending(world):
@@ -233,7 +242,7 @@ def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):
     crafts.add_note(NOW, "tinkering", "The spring held.")
     text = page(context, "/self")
     assert (
-        'whittling <span class="status">1 go, its own since 27 Nov</span>'
+        f'whittling <span class="status">1 go, its own since day {day_of(date(2026, 11, 27))}</span>'
         '<p class="entry">The knife &lt;slipped&gt; &amp; I nicked the bark.</p>'
     ) in text
     assert "Asking you if it can learn weaving" in text
@@ -370,3 +379,22 @@ def test_the_now_page_shows_what_the_chores_tell_it(world):
     assert "The lamp&#x27;s oil is getting low." in text
     assert "The clock on the shelf has stopped." in text
     assert "but you are not sure of the time." in text
+
+
+def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    real = ManualClock(datetime(2026, 11, 28, 3, tzinfo=UTC))
+    town = TownClock.carry_on(real, 4)
+    real.advance(timedelta(hours=1))
+    diary = Diary(tmp_path / "diary", real_time=town.real_of)
+    diary.write(town.now(), "Day one, and the lamp is lit.")
+    Loop(conn, TOWN, town, ScriptedMind(random.Random(1))).step()
+    conn.close()
+    context = load_page_context(path, TOWN, RESIDENT, town, diary=diary)
+    text = page(context, "/days")
+    assert f"<time>{clock_text(to_local(town.now()))}</time>" in text
+    assert f"(written {to_local(real.now()):%a %d %b, %H:%M})" in text
+    assert "Day one, and the lamp is lit." in text
+    updated = f"Updated {to_local(real.now()):%H:%M:%S}."
+    assert updated in text

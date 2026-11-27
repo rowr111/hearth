@@ -8,7 +8,7 @@ from hearth import storage
 from hearth.board import Board
 from hearth.character import Character, ProposedLine
 from hearth.chores import Chores
-from hearth.clock import ManualClock
+from hearth.clock import ManualClock, TownClock, day_of
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts, ProposedCraft
 from hearth.diary import Diary
@@ -288,9 +288,8 @@ def test_an_older_diary_lets_juniper_reread_it(conn, tmp_path):
     clock.advance(timedelta(minutes=20))
     loop.step()
 
-    weekday = f"{(AFTERNOON - timedelta(days=3)):%A}"
     assert feed(conn, "noticed") == [
-        f'reread the diary entry written on {weekday}: "I found a blue feather."'
+        'reread the diary entry written 3 days ago: "I found a blue feather."'
     ]
 
 
@@ -1579,3 +1578,15 @@ def test_with_no_notes_yet_there_is_nothing_to_reread(conn):
     )
     assert "has notes" not in loop._conditions()
     assert "reread your old notes" not in [m.label for m in loop.world.offered_moves()]
+
+
+def test_a_new_town_does_not_look_back_on_a_day_before_it_began(conn):
+    real = ManualClock(datetime(2026, 11, 28, 3).astimezone())
+    town = TownClock.carry_on(real, 4)
+    reflector = FakeReflector()
+    loop = growth_loop(conn, town, Prefer("tidy the den"), reflector)
+    loop.step()
+    assert reflector.contexts == []
+    real.advance(timedelta(hours=6))  # into day 2
+    live(loop, real, hours=0.1)
+    assert [day_of(context.day) for context in reflector.contexts] == [1]

@@ -203,8 +203,9 @@ def local(year, month, day, hour, minute=0):
     [
         (local(2026, 11, 27, 9), "earlier today"),
         (local(2026, 11, 26, 21), "yesterday"),
-        (local(2026, 11, 23, 12), "on Monday"),
-        (local(2026, 11, 3, 12), "on 3 November"),
+        (local(2026, 11, 23, 12), "4 days ago"),
+        (local(2026, 11, 3, 12), "24 days ago"),
+        (local(2026, 11, 27, 3), "yesterday"),  # days begin at 4 am
     ],
 )
 def test_when_things_happened_in_plain_words(then, expected):
@@ -516,11 +517,14 @@ def test_a_memory_keeps_how_it_felt_and_strong_feelings_stand_out(
 
 def test_a_recollection_says_how_often_and_how_it_felt(memory):
     moody = Memory(memory.conn, mood=lambda: 0.75)
+    morning = local(2026, 11, 27, 9)
     for hours in (0, 1, 2):
-        moody.remember(START + timedelta(hours=hours), "stream", "skipped stones", 0.5)
-    [recollection] = moody.recall("stream", START + timedelta(hours=5))
+        moody.remember(
+            morning + timedelta(hours=hours), "stream", "skipped stones", 0.5
+        )
+    [recollection] = moody.recall("stream", morning + timedelta(hours=5))
     assert (recollection.times, recollection.mood) == (3, 0.75)
-    assert recollection.describe(START + timedelta(hours=5)) == (
+    assert recollection.describe(morning + timedelta(hours=5)) == (
         "earlier today: skipped stones (3 times and you were cheerful)"
     )
 

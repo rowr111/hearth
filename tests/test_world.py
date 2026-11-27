@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth.clock import ManualClock
+from hearth.clock import ManualClock, day_number
 from hearth.config import PROJECT_ROOT
 from hearth.moves import Activity
 from hearth.weather import Weather
@@ -253,7 +253,7 @@ def test_choosing_none_or_too_many_is_a_mistake(labels):
 def test_the_observation_reads_plainly_and_hides_internal_ids():
     world, _ = make_world()
     text = world.observe().render()
-    assert "afternoon, 2:00 pm" in text
+    assert f"It is afternoon on day {day_number(AFTERNOON)}, 2:00 pm." in text
     assert "You are in the meadow. Long grass." in text
     assert "Around you: a gate." in text
     assert "From here you can go to the shed (4 minutes)." in text
@@ -653,9 +653,10 @@ def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
     town = load_town(PROJECT_ROOT / "content" / "places.toml")
     clock = ManualClock(local(2026, 11, 27, 14, 20))
     going = World(town, clock, chores_source=lambda: {"clock": "going"})
-    assert going.observe().time == "It is Friday afternoon, 2:20 pm."
+    day = day_number(clock.now())
+    assert going.observe().time == f"It is afternoon on day {day}, 2:20 pm."
     stopped = World(town, clock, chores_source=lambda: {"clock": "out"})
     assert stopped.observe().time == (
-        "It is Friday afternoon, but you are not sure of the time."
+        f"It is afternoon on day {day}, but you are not sure of the time."
     )
     assert "The clock on the shelf has stopped." in stopped.observe().notices

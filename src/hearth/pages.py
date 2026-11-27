@@ -30,10 +30,18 @@ from hearth.board import Board
 from hearth.budget import Budget
 from hearth.character import UNSUPPORTED_FOR, Character, OwnLine, how_it_ended
 from hearth.chores import Chores
-from hearth.clock import Clock, reflection_day, to_local
+from hearth.clock import (
+    Clock,
+    clock_text,
+    day_number,
+    day_of,
+    real_clock,
+    reflection_day,
+    to_local,
+)
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts
-from hearth.diary import Diary
+from hearth.diary import Diary, Entry
 from hearth.finds import Finds
 from hearth.growth import Growth
 from hearth.identity import CharacterLine, Identity
@@ -172,7 +180,8 @@ def in_layout(
         reload_note=reload_note,
         menu=_menu(name, path),
         content=content,
-        updated=esc(f"{to_local(context.clock.now()):%H:%M:%S}"),
+        # When the page was made, in real time, not the town's.
+        updated=esc(f"{to_local(real_clock(context.clock).now()):%H:%M:%S}"),
     )
 
 
@@ -207,7 +216,7 @@ def _list(items: list[str], empty: str) -> str:
 
 
 def _day(at: datetime) -> str:
-    return esc(f"{to_local(at):%d %b}")
+    return esc(f"day {day_number(at)}")
 
 
 # --- Now --------------------------------------------------------------------------
@@ -216,7 +225,7 @@ def _day(at: datetime) -> str:
 def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     name = context.resident.name
     world_state, needs = load_state(conn, context.town)
-    weather = _weather(conn, now)
+    weather = _weather(conn, real_clock(context.clock).now())
     if world_state is None or needs is None:
         observation, feelings, gauges = f"{name} is just waking up.", "", ""
     else:
@@ -337,7 +346,7 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     if former:
         used_to = '<p class="status">Used to be into: ' + esc(
             ", ".join(
-                f"{f.name} (until {to_local(f.dropped_at):%d %b})" for f in former
+                f"{f.name} (until day {day_number(f.dropped_at)})" for f in former
             )
         )
         used_to += "</p>"
@@ -395,7 +404,7 @@ def _practice(
         )
         if craft in own:
             since = own[craft].answered_at or own[craft].asked_at
-            status += f", its own since {to_local(since):%d %b}"
+            status += f", its own since day {day_number(since)}"
         latest = crafts.notes(craft, 1)
         note = f'<p class="entry">{esc(latest[0].text)}</p>' if latest else ""
         items.append(
@@ -470,7 +479,7 @@ def _interest(interests: Interests, interest: Interest, day: date) -> str:
     nights = [first + timedelta(days=n) for n in range(HOBBY_WITHIN.days)]
     strip = "".join(
         f'<span class="night{" fed" if night in fed else ""}" '
-        f'title="{night:%d %b}"></span>'
+        f'title="day {day_of(night)}"></span>'
         for night in nights
     )
     label = f"fed on {len(fed)} of the last {HOBBY_WITHIN.days} nights"
@@ -481,7 +490,7 @@ def _interest(interests: Interests, interest: Interest, day: date) -> str:
 
 
 def _spending(context: PageContext, conn: sqlite3.Connection) -> str:
-    budget = Budget(conn, context.clock, context.allowance or 0.0)
+    budget = Budget(conn, real_clock(context.clock), context.allowance or 0.0)
     spent = f"${budget.spent_today():.2f}"
     if context.allowance is not None:
         spent += f" of ${context.allowance:.2f}"
@@ -498,13 +507,13 @@ def _days(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     last = nights[-1] if nights else None
     if last is not None and last.summary:
         last_night = (
-            f"<p><time>{last.day:%A %d %b}</time></p>"
+            f"<p><time>Day {day_of(last.day)}</time></p>"
             f'<p class="entry">{esc(last.summary)}</p>'
         )
     else:
         last_night = f"<p>{esc(name)} has not looked back on a day yet.</p>"
     week = [
-        f"<li><time>{night.day:%a %d %b}</time> {esc(night.summary)}</li>"
+        f"<li><time>Day {day_of(night.day)}</time> {esc(night.summary)}</li>"
         for night in reversed(nights[:-1])
         if night.summary
     ]
@@ -535,11 +544,21 @@ def _days(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
 def _diary(context: PageContext, now: datetime) -> str:
     if context.diary is None:
         return ""
-    entries = context.diary.entries_on(to_local(now).date())
+    entries = context.diary.entries_on(reflection_day(now))
     return "\n".join(
-        f'<article><time>{entry.at:%H:%M}</time><p class="entry">{esc(entry.text)}</p>'
-        "</article>"
+        f"<article><time>{clock_text(to_local(entry.at))}</time>{_written(entry)}"
+        f'<p class="entry">{esc(entry.text)}</p></article>'
         for entry in reversed(entries)
+    )
+
+
+def _written(entry: Entry) -> str:
+    """When an entry was really written, in local time, if the diary knows."""
+    if entry.written is None:
+        return ""
+    return (
+        f' <span class="status">(written '
+        f"{esc(f'{to_local(entry.written):%a %d %b, %H:%M}')})</span>"
     )
 
 

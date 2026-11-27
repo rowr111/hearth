@@ -22,7 +22,7 @@ import anthropic
 from hearth.board import MAX_PIN_CHARS, PIN_KINDS, Pin, PinKind
 from hearth.budget import RATES, Budget, Usage
 from hearth.character import Character
-from hearth.clock import to_local
+from hearth.clock import day_number, day_of, to_local, town_moment
 from hearth.crafts import PracticeNote
 from hearth.diary import Entry
 from hearth.identity import Identity
@@ -336,7 +336,7 @@ def diary_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> st
 
 
 def diary_prompt(context: DiaryContext) -> str:
-    parts = [f"It is {to_local(context.now):%A %d %B, %H:%M}.", "", "Today so far:"]
+    parts = [f"It is {town_moment(context.now)}.", "", "Today so far:"]
     today = [entry for entry in context.today if not entry.text.startswith("started ")]
     parts += [
         f"- {to_local(entry.at):%H:%M} {entry.text}" for entry in today[-FEED_LINES:]
@@ -348,7 +348,7 @@ def diary_prompt(context: DiaryContext) -> str:
     summaries = [night for night in context.earlier_nights if night.summary]
     if summaries:
         parts += ["", "The last few days, in brief:"]
-        parts += [f"- {night.day:%A}: {night.summary}" for night in summaries]
+        parts += [f"- day {day_of(night.day)}: {night.summary}" for night in summaries]
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
         parts += ["", "Notes you left yourself:"]
@@ -367,7 +367,7 @@ def diary_prompt(context: DiaryContext) -> str:
     if context.earlier_entries:
         parts += ["", "Some of your earlier entries, so you keep your own voice:"]
         for entry in context.earlier_entries:
-            parts += [f"--- {to_local(entry.at):%A %d %B, %H:%M} ---", entry.text]
+            parts += [f"--- {town_moment(entry.at)} ---", entry.text]
     return "\n".join(parts)
 
 
@@ -387,7 +387,7 @@ def practice_prompt(context: PracticeContext) -> str:
         "" if context.craft in context.doing else f", practicing {context.craft}"
     )
     parts = [
-        f"It is {to_local(context.now):%A %d %B, %H:%M}.",
+        f"It is {town_moment(context.now)}.",
         f"You have just finished {context.doing}{practicing}.",
         "",
         context.feelings,
@@ -398,7 +398,8 @@ def practice_prompt(context: PracticeContext) -> str:
     if context.earlier_notes:
         parts += ["", f"Your last notes on {context.craft}:"]
         parts += [
-            f"- {to_local(note.at):%d %b} {note.text}" for note in context.earlier_notes
+            f"- day {day_number(note.at)}: {note.text}"
+            for note in context.earlier_notes
         ]
     else:
         parts += ["", f"This is the first note you have made on {context.craft}."]
@@ -419,10 +420,10 @@ def letter_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> s
 
 
 def letter_prompt(context: LetterContext) -> str:
-    parts = [f"It is {to_local(context.now):%A %d %B, %H:%M}.", ""]
+    parts = [f"It is {town_moment(context.now)}.", ""]
     parts.append(f"{context.sender} wrote to you:")
     for letter in context.letters:
-        parts += [f"--- {to_local(letter.at):%A %d %B, %H:%M} ---", letter.text]
+        parts += [f"--- {town_moment(letter.at)} ---", letter.text]
     parts += ["--- end of letters ---"]
     if context.recollections:
         parts += ["", f"You remember about {context.sender}:"]
@@ -455,7 +456,7 @@ def pin_system_prompt(
 
 
 def pin_prompt(context: PinContext) -> str:
-    parts = [f"It is {to_local(context.now):%A %d %B, %H:%M}.", ""]
+    parts = [f"It is {town_moment(context.now)}.", ""]
     if context.pinned:
         parts.append("Already on the noticeboard:")
         parts += [f"- ({pin.kind}) {pin.text}" for pin in context.pinned]

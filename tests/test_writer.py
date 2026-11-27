@@ -1,6 +1,6 @@
 """The writers, with a fake client: these tests never call the real API."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import anthropic
@@ -11,7 +11,7 @@ from hearth import storage
 from hearth.board import Pin
 from hearth.budget import Budget, Usage
 from hearth.character import Character, ProposedLine
-from hearth.clock import ManualClock
+from hearth.clock import ManualClock, day_of
 from hearth.crafts import PracticeNote
 from hearth.diary import Entry
 from hearth.identity import CharacterLine, Identity
@@ -411,7 +411,11 @@ def test_the_diary_prompt_holds_the_last_few_days_and_the_notes_it_left():
             earlier_nights=earlier,
         )
     )
-    assert "The last few days, in brief:\n- Thursday: I found the old clock." in text
+    thursday = day_of(date(2026, 11, 26))
+    assert (
+        f"The last few days, in brief:\n- day {thursday}: I found the old clock."
+        in text
+    )
     assert "Notes you left yourself:\n- Try the clock spring." in text
     assert "brief" not in diary_prompt(CONTEXT)
 

@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from hearth import storage
 from hearth.board import Board, Pin
-from hearth.clock import to_local
+from hearth.clock import Clock, real_time, to_local
 from hearth.crafts import Craft, Crafts
 from hearth.letters import KEEPER, MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.pages import (
@@ -81,7 +81,9 @@ def render_note_page(
     finally:
         conn.close()
     name = context.resident.name
-    items = "\n".join(_note_item(letter, name, about) for letter in reversed(notes))
+    items = "\n".join(
+        _note_item(letter, name, about, context.clock) for letter in reversed(notes)
+    )
     content = context.templates["note"].substitute(
         name=esc(context.resident.name),
         keeper=esc(context.resident.keeper),
@@ -173,8 +175,12 @@ def leave_note(context: PageContext, text: str, about: str = "") -> Letter:
         conn.close()
 
 
-def _note_item(letter: Letter, name: str, about: dict[int, Pin | None]) -> str:
-    at = to_local(letter.at)
+def _note_item(
+    letter: Letter, name: str, about: dict[int, Pin | None], clock: Clock
+) -> str:
+    """A note or reply, at the real time it was written, not the town's: the owner
+    lives in real time."""
+    at = to_local(real_time(clock, letter.at))
     if letter.direction == "from resident":
         return (
             f'<li class="reply"><time>{at:%a %H:%M}</time> '
@@ -184,7 +190,7 @@ def _note_item(letter: Letter, name: str, about: dict[int, Pin | None]) -> str:
     if letter.answered_at:
         status = "answered"
     elif letter.read_at:
-        status = f"read {to_local(letter.read_at):%a %H:%M}"
+        status = f"read {to_local(real_time(clock, letter.read_at)):%a %H:%M}"
     else:
         status = "in the mailbox"
     pin = about.get(letter.about_wish) if letter.about_wish is not None else None

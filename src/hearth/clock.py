@@ -3,10 +3,19 @@
 Times are always stored in UTC and shown in local time, so day and night, diary dates
 and moving to another machine all stay correct. Code asks a clock for the time instead
 of calling datetime.now() directly, so tests can move time along by hand.
+
+The town keeps its own time, which runs faster than real time (see TownClock), so
+anyone who looks in, wherever they are, usually finds the resident awake. Its days
+are numbered, not dated: day 1 is the town's first, counted from a starting date that
+is never shown. A few things keep to real time: the API allowance's day, how often
+the weather is asked for, and the times shown to the owner, such as when they left a
+note.
 """
 
-from datetime import UTC, date, datetime, timedelta
-from typing import Protocol
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any, Protocol, Self
 
 # A reflection day runs from 4 am to 4 am, so falling asleep after midnight still
 # looks back on the day before.
@@ -41,6 +50,110 @@ class ManualClock:
         if delta < timedelta(0):
             raise ValueError("time only moves forward")
         self._now += delta
+
+
+# The town's first moment: dawn on day 1, local time, on a starting date that is never
+# shown (only day numbers counted from it are).
+TOWN_FIRST_DAY = date(2000, 1, 1)
+TOWN_DAWN = time(7, 30)
+
+
+@dataclass(frozen=True, slots=True)
+class Pace:
+    """From the real moment `real` on, the town's time ran `pace` times as fast as real
+    time, starting from the town moment `town`."""
+
+    real: datetime
+    town: datetime
+    pace: float
+
+
+class TownClock:
+    """The town's time: real time run faster, at a pace set by the owner. Each change
+    of pace carries on from the town's time then, so the town's time never jumps."""
+
+    def __init__(self, real: Clock, paces: Sequence[Pace]) -> None:
+        if not paces:
+            raise ValueError("A town clock needs at least one pace.")
+        self.real = real
+        self.paces = tuple(paces)
+
+    @classmethod
+    def carry_on(cls, real: Clock, pace: float, paces: Sequence[Pace] = ()) -> Self:
+        """The town clock from its saved paces, going on at `pace` from now: starting
+        at dawn on day 1 if it never ran, and changing pace now if it was different."""
+        now = real.now()
+        if not paces:
+            first = datetime.combine(TOWN_FIRST_DAY, TOWN_DAWN).astimezone()
+            return cls(real, [Pace(now, first.astimezone(UTC), pace)])
+        clock = cls(real, paces)
+        if paces[-1].pace != pace:
+            clock = cls(real, [*paces, Pace(now, clock.now(), pace)])
+        return clock
+
+    def now(self) -> datetime:
+        return self.town_of(self.real.now())
+
+    def town_of(self, real: datetime) -> datetime:
+        """The town's time at a real moment."""
+        pace = next((p for p in reversed(self.paces) if p.real <= real), self.paces[0])
+        return pace.town + (real - pace.real) * pace.pace
+
+    def real_of(self, town: datetime) -> datetime:
+        """The real moment the town's time was `town`."""
+        pace = next((p for p in reversed(self.paces) if p.town <= town), self.paces[0])
+        return pace.real + (town - pace.town) / pace.pace
+
+
+def real_clock(clock: Clock) -> Clock:
+    """The real clock behind a town clock, or the clock itself."""
+    return clock.real if isinstance(clock, TownClock) else clock
+
+
+def real_time(clock: Clock, moment: datetime) -> datetime:
+    """The real moment a town moment was, by a town clock; otherwise the moment."""
+    return clock.real_of(moment) if isinstance(clock, TownClock) else moment
+
+
+def paces_to_json(clock: TownClock) -> list[dict[str, Any]]:
+    return [
+        {"real": p.real.isoformat(), "town": p.town.isoformat(), "pace": p.pace}
+        for p in clock.paces
+    ]
+
+
+def paces_from_json(data: list[dict[str, Any]] | None) -> list[Pace]:
+    return [
+        Pace(
+            datetime.fromisoformat(item["real"]),
+            datetime.fromisoformat(item["town"]),
+            float(item["pace"]),
+        )
+        for item in data or []
+    ]
+
+
+def day_number(moment: datetime) -> int:
+    """Which of the town's days a moment belongs to: 1 for its first (days begin at
+    4 am)."""
+    return (reflection_day(moment) - TOWN_FIRST_DAY).days + 1
+
+
+def day_of(day: date) -> int:
+    """The number of one of the town's days, given as its date."""
+    return (day - TOWN_FIRST_DAY).days + 1
+
+
+def town_moment(moment: datetime) -> str:
+    """A moment as the town tells it: "day 12, 9:40 am"."""
+    local = to_local(moment)
+    return f"day {day_number(moment)}, {clock_text(local)}"
+
+
+def clock_text(local: datetime) -> str:
+    """A time of day, from a local time: "9:40 am"."""
+    hour = local.hour % 12 or 12
+    return f"{hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"
 
 
 def to_local(moment: datetime) -> datetime:

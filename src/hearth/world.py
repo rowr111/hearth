@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from hearth.clock import Clock, part_of_day, to_local
+from hearth.clock import Clock, day_number, part_of_day, to_local
 from hearth.moves import (
     CONDITIONS,
     NEEDS,
@@ -560,7 +560,7 @@ class World:
     def _time_text(self, local: datetime) -> str:
         """The day, the part of it and the time, or no time while a chore that
         keeps time has run out."""
-        day = f"It is {local:%A} {part_of_day(local)}"
+        day = f"It is {part_of_day(local)} on day {day_number(local)}"
         states = self.chore_states
         if any(
             chore.hides_time and states[key] == "out"
