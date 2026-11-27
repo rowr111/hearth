@@ -4,13 +4,24 @@ The feed records everything that happens: what the resident did, noticed and fel
 Some of it also becomes a memory, with a strength from 0 to 1. Memories fade unless
 recalled. Recall is cued by place: being somewhere brings back what happened there,
 and recalling a memory strengthens it, so memories of places the resident keeps
-returning to stay alive while others fade.
+returning to stay alive while others fade. Recall is also cued by person, and by
+words: a memory comes back when what is in front of the resident shares two or more
+distinguishing words with it (a word found in nearly every memory reminds it of
+nothing).
+
+The same thing happening again strengthens the memory it already has instead of
+making a copy, but never past what a moment that mattered starts at: habits are
+remembered, just not as vividly. A memory keeps how the resident felt, and a strong
+feeling makes a stronger memory. Memories about someone start stronger than others:
+people are what it is asked about, and what somebody is waiting on.
 
 A memory is short-term until it is kept: in nightly reflection the resident keeps the
-few moments of its day that mattered, and a memory recalled often is kept too. Kept
-memories fade far more slowly. No memory fades below a floor, so rereading a day can
-still bring an old one back. A memory is not kept if too many vivid kept memories are
-already about the same thing (see fixation).
+few moments of its day that mattered, and a memory that something reminded it of
+(shared words, or a person) on different days is kept too. Kept memories fade far more slowly. No memory fades below
+a floor, so rereading a day can still bring an old one back. When too many vivid kept
+memories are already about the same thing (see fixation), a new one must be stronger
+than the weakest of them to be kept, and takes its place: that one goes back to
+fading.
 
 Fading is worked out when needed, from the time since a memory was last strengthened,
 so nothing has to rewrite the database as time passes. Nothing is ever deleted: a
@@ -19,14 +30,16 @@ memory that has faded is only left out.
 
 import logging
 import sqlite3
-from collections.abc import Collection
+from collections import Counter
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
-from hearth.clock import to_local
-from hearth.fixation import MEMORY_CEILING, over_ceiling
+from hearth.clock import reflection_day, to_local
+from hearth.fixation import MEMORY_CEILING, content_words, crowding
 from hearth.storage import db_time, parse_db_time
+from hearth.words import join, times
 from hearth.world import Event
 
 log = logging.getLogger(__name__)
@@ -49,6 +62,22 @@ FIRST_TIME_STRENGTH = 0.8
 FINISHED_STRENGTH = 0.5
 REFUSED_STRENGTH = 0.4
 
+# A memory about someone starts at least this strong, and is kept at least this
+# strong.
+PERSON_STRENGTH = 0.85
+
+# A moment when the resident was cheerful (mood at least CHEERFUL) or grumpy (below
+# GRUMPY), in needs' words, makes a memory FEELING_BOOST stronger.
+CHEERFUL = 0.7
+GRUMPY = 0.3
+FEELING_BOOST = 0.1
+
+# The same thing happening again, at the same place and about the same person, lifts
+# its memory REPEAT_SHARE of the way to REPEAT_CEILING, and never lowers it, so a
+# habit never outshines a moment that mattered (those start at 0.7 and up).
+REPEAT_SHARE = 0.2
+REPEAT_CEILING = 0.6
+
 # Recall: at most RECALL_LIMIT memories at a time, only those still at least
 # RECALL_THRESHOLD strong, not ones from the last RECALL_MIN_AGE (the recent feed
 # covers those), and not one recalled within RECALL_COOLDOWN. Each recall adds
@@ -59,6 +88,14 @@ RECALL_MIN_AGE = timedelta(hours=1)
 RECALL_COOLDOWN = timedelta(hours=12)
 RECALL_BOOST = 0.1
 
+# Recall by words brings back at most WORD_RECALL_LIMIT more memories from earlier
+# days (today is in the feed), each sharing at least SHARED_WORDS distinguishing words
+# with the cue, however faded. A word is distinguishing if it is in at most
+# DISTINGUISHING_SHARE of the memories from earlier days looked at (or in only one).
+WORD_RECALL_LIMIT = 2
+SHARED_WORDS = 2
+DISTINGUISHING_SHARE = 0.25
+
 # Rereading a day (in the diary) brings back that day's memories, strengthening each.
 REREAD_BOOST = 0.15
 
@@ -67,11 +104,18 @@ REREAD_BOOST = 0.15
 # the threshold, so recall always looks at them.
 LOOKBACK = timedelta(days=30)
 
-# Keeping a memory makes it this strong. A memory recalled KEEP_AFTER_RECALLS times is
-# kept as well.
+# Keeping a memory makes it this strong. A memory that something reminds the
+# resident of (shared words, or a person) on KEEP_AFTER_DAYS different days is kept
+# as well. Being somewhere does not count: it brings back the same strongest
+# memories of a place every day.
 KEEP_STRENGTH = 0.7
-KEEP_AFTER_RECALLS = 5
+KEEP_AFTER_DAYS = 2
 MAX_KEPT_CHARS = 160
+
+_COLUMNS = (
+    "id, at, last_at, times, place, person, text, strength, mood, touched_at, "
+    "recalled_at, recall_days, reminded_at, kept_at"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,23 +127,32 @@ class FeedEntry:
 
 @dataclass(frozen=True, slots=True)
 class Recollection:
+    """A memory brought back: `at` is when it last happened, `times` how often it
+    has, and `mood` how the resident felt then, if known."""
+
     at: datetime
     text: str
     strength: float
+    times: int = 1
+    mood: float | None = None
 
     def describe(self, now: datetime) -> str:
-        return f"{when_text(self.at, now)}: {self.text}"
+        return f"{when_text(self.at, now)}: {self.text}{detail(self.times, self.mood)}"
 
 
 @dataclass(frozen=True, slots=True)
 class StoredMemory:
-    """A memory as it is stored. `id` is internal and never shown."""
+    """A memory as it is stored. `id` is internal and never shown. `at` is when it
+    last happened, `times` how often it has, and `mood` how the resident felt then,
+    if known."""
 
     id: int
     at: datetime
     text: str
     strength: float
     kept: bool
+    times: int = 1
+    mood: float | None = None
 
 
 def strength_now(
@@ -112,12 +165,40 @@ def strength_now(
     return max(floor, strength * 0.5 ** (elapsed / half_life))
 
 
+def feeling(mood: float | None) -> str | None:
+    """How the resident felt, if strongly: "cheerful" or "grumpy"."""
+    if mood is None:
+        return None
+    if mood >= CHEERFUL:
+        return "cheerful"
+    if mood < GRUMPY:
+        return "grumpy"
+    return None
+
+
+def detail(count: int, mood: float | None) -> str:
+    """What a memory adds to its words for the resident: how often it happened, and
+    a strong feeling at the time, as " (4 times and you were cheerful)"."""
+    parts = [times(count)] if count > 1 else []
+    felt = feeling(mood)
+    if felt is not None:
+        parts.append(f"you were {felt}")
+    return f" ({join(parts)})" if parts else ""
+
+
 class Memory:
-    def __init__(self, conn: sqlite3.Connection, names: Collection[str] = ()) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        names: Collection[str] = (),
+        mood: Callable[[], float] | None = None,
+    ) -> None:
         """`names` (the resident's own, the Keeper's) never count toward the
-        fixation ceiling."""
+        fixation ceiling, nor as words to recall by. `mood`, if given, says how the
+        resident feels right now, which each new memory keeps."""
         self.conn = conn
         self.names = names
+        self._mood = mood
 
     def add_feed(self, at: datetime, kind: FeedKind, text: str) -> None:
         with self.conn:
@@ -149,10 +230,10 @@ class Memory:
                     )
                 else:
                     text, strength = event.text, FINISHED_STRENGTH
-                self._insert_memory(event.at, place, text, strength)
+                self._add_memory(event.at, place, text, strength)
             elif event.kind == "refused":
                 self._insert_feed(event.at, "did", event.text)
-                self._insert_memory(event.at, place, event.text, REFUSED_STRENGTH)
+                self._add_memory(event.at, place, event.text, REFUSED_STRENGTH)
             else:
                 self._insert_feed(event.at, "did", event.text)
 
@@ -166,10 +247,11 @@ class Memory:
     ) -> None:
         """Make a memory. `person` is the internal key of who it is about, if anyone."""
         with self.conn:
-            self._insert_memory(at, place, text, strength, person)
+            self._add_memory(at, place, text, strength, person)
 
     def strengthen_day(self, day: date, now: datetime) -> int:
-        """Strengthen every memory from a local day, as rereading that day does.
+        """Strengthen every memory from a local day, as rereading that day does:
+        those that first happened then, and those that last did.
 
         Returns how many memories were strengthened.
         """
@@ -178,9 +260,9 @@ class Memory:
         rows = self.conn.execute(
             """
             SELECT id, strength, touched_at, kept_at FROM memories
-            WHERE at >= ? AND at < ?
+            WHERE (at >= ? AND at < ?) OR (last_at >= ? AND last_at < ?)
             """,
-            (db_time(start), db_time(end)),
+            (db_time(start), db_time(end), db_time(start), db_time(end)),
         ).fetchall()
         with self.conn:
             for row in rows:
@@ -197,15 +279,15 @@ class Memory:
     def memories_between(
         self, start: datetime, end: datetime, now: datetime
     ) -> list[StoredMemory]:
-        """Every memory made from `start` up to `end`, oldest first, with how strong
-        each is now."""
+        """Every memory that happened from `start` up to `end`, for the first time or
+        again, in the order each last happened, with how strong each is now."""
         rows = self.conn.execute(
-            """
-            SELECT id, at, text, strength, touched_at, kept_at FROM memories
-            WHERE at >= ? AND at < ?
-            ORDER BY at, id
+            f"""
+            SELECT {_COLUMNS} FROM memories
+            WHERE (at >= ? AND at < ?) OR (last_at >= ? AND last_at < ?)
+            ORDER BY last_at, id
             """,
-            (db_time(start), db_time(end)),
+            (db_time(start), db_time(end), db_time(start), db_time(end)),
         ).fetchall()
         return [_stored(row, now) for row in rows]
 
@@ -223,11 +305,7 @@ class Memory:
                 (db_time(now - LOOKBACK),),
             )
         rows = self.conn.execute(
-            f"""
-            SELECT id, at, text, strength, touched_at, kept_at FROM memories
-            WHERE {where}
-            """,
-            values,
+            f"SELECT {_COLUMNS} FROM memories WHERE {where}", values
         ).fetchall()
         memories = [_stored(row, now) for row in rows]
         return sorted(memories, key=lambda m: m.strength, reverse=True)[:limit]
@@ -235,135 +313,230 @@ class Memory:
     def keep(self, memory_id: int, at: datetime, text: str | None = None) -> bool:
         """Make a short-term memory long-term, in new words if given (the feed keeps
         what really happened). Returns False if there is no such short-term memory,
-        or if keeping it would go over the fixation ceiling."""
+        or if it loses at the fixation ceiling."""
         row = self.conn.execute(
-            "SELECT text, strength, touched_at, kept_at FROM memories WHERE id = ?",
-            (memory_id,),
+            f"SELECT {_COLUMNS} FROM memories WHERE id = ?", (memory_id,)
         ).fetchone()
         if row is None or row["kept_at"] is not None:
             return False
         words = text.strip() if text else ""
         if not words or len(words) > MAX_KEPT_CHARS:
             words = row["text"]
-        if self._too_much_about(words, at):
+        current = _current(row, at)
+        let_go = self._make_room(words, current, at)
+        if let_go is None:
             return False
+        floor = PERSON_STRENGTH if row["person"] is not None else KEEP_STRENGTH
         with self.conn:
+            self._let_go(let_go, at)
             self.conn.execute(
                 """
                 UPDATE memories
                 SET kept_at = ?, strength = ?, touched_at = ?, text = ?
                 WHERE id = ?
                 """,
-                (
-                    db_time(at),
-                    max(_current(row, at), KEEP_STRENGTH),
-                    db_time(at),
-                    words,
-                    memory_id,
-                ),
+                (db_time(at), max(current, floor), db_time(at), words, memory_id),
             )
         return True
 
     def keep_well_recalled(self, at: datetime) -> int:
-        """Keep every short-term memory recalled at least KEEP_AFTER_RECALLS times,
-        the most recalled first, within the fixation ceiling.
+        """Keep every short-term memory that something reminded the resident of on
+        at least KEEP_AFTER_DAYS different days, the most often first, each as it
+        competes at the fixation ceiling. It carries its recalls with it: they already made it
+        stronger.
 
         Returns how many were kept.
         """
         rows = self.conn.execute(
-            """
-            SELECT id, text FROM memories
-            WHERE kept_at IS NULL AND recalls >= ?
-            ORDER BY recalls DESC, at
+            f"""
+            SELECT {_COLUMNS} FROM memories
+            WHERE kept_at IS NULL AND recall_days >= ?
+            ORDER BY recall_days DESC, at
             """,
-            (KEEP_AFTER_RECALLS,),
+            (KEEP_AFTER_DAYS,),
         ).fetchall()
         kept = 0
         for row in rows:
-            if self._too_much_about(row["text"], at):
+            current = _current(row, at)
+            let_go = self._make_room(row["text"], current, at)
+            if let_go is None:
                 continue
+            floor = PERSON_STRENGTH if row["person"] is not None else 0.0
             with self.conn:
+                self._let_go(let_go, at)
                 self.conn.execute(
-                    "UPDATE memories SET kept_at = ? WHERE id = ?",
-                    (db_time(at), row["id"]),
+                    """
+                    UPDATE memories SET kept_at = ?, strength = ?, touched_at = ?
+                    WHERE id = ?
+                    """,
+                    (db_time(at), max(current, floor), db_time(at), row["id"]),
                 )
             kept += 1
         return kept
 
-    def _too_much_about(self, text: str, now: datetime) -> bool:
-        """Whether keeping `text` would go over the fixation ceiling.
+    def _make_room(self, text: str, strength: float, now: datetime) -> list[int] | None:
+        """Which kept memories keeping `text`, `strength` strong now, would take the
+        place of: for each word or pair over the fixation ceiling, the weakest vivid
+        kept memory holding it, if `text` is stronger. None if `text` loses.
 
         Only kept memories still vivid, above their floor, count. One fades to its
         floor about a month after it was last kept or recalled, so the ceiling is
         about what the resident keeps now, not everything it ever kept.
         """
         rows = self.conn.execute(
-            """
-            SELECT text, strength, touched_at, kept_at FROM memories
-            WHERE kept_at IS NOT NULL
-            """
+            f"SELECT {_COLUMNS} FROM memories WHERE kept_at IS NOT NULL"
         ).fetchall()
-        vivid = [row["text"] for row in rows if _current(row, now) > KEPT_FLOOR]
-        crowded = over_ceiling(text, vivid, MEMORY_CEILING, self.names)
-        if crowded is not None:
-            log.info('Not keeping "%s": enough is kept about "%s".', text, crowded)
-        return crowded is not None
+        held = [(row, _current(row, now)) for row in rows]
+        held = [(row, current) for row, current in held if current > KEPT_FLOOR]
+        let_go: list[int] = []
+        while crowded := crowding(
+            text, [row["text"] for row, _ in held], MEMORY_CEILING, self.names
+        ):
+            about, positions = crowded[0]
+            weakest = min(positions, key=lambda position: held[position][1])
+            row, current = held.pop(weakest)
+            if current >= strength:
+                log.info(
+                    'Not keeping "%s": what is kept about "%s" is stronger.',
+                    text,
+                    about,
+                )
+                return None
+            log.info(
+                'Keeping "%s" in place of "%s", about "%s".', text, row["text"], about
+            )
+            let_go.append(row["id"])
+        return let_go
 
-    def recall(self, place: str, now: datetime) -> list[Recollection]:
-        """Bring back the strongest memories of this place, and strengthen them."""
-        return self._recall("place", place, now)
+    def _let_go(self, memory_ids: list[int], at: datetime) -> None:
+        """Send kept memories back to short-term, to fade from where they are now.
+        They must come back to mind on new days to be kept again."""
+        for memory_id in memory_ids:
+            row = self.conn.execute(
+                "SELECT strength, touched_at, kept_at FROM memories WHERE id = ?",
+                (memory_id,),
+            ).fetchone()
+            self.conn.execute(
+                """
+                UPDATE memories
+                SET kept_at = NULL, strength = ?, touched_at = ?, recall_days = 0
+                WHERE id = ?
+                """,
+                (_current(row, at), db_time(at), memory_id),
+            )
 
-    def recall_about(self, person: str, now: datetime) -> list[Recollection]:
-        """Bring back the strongest memories about a person, and strengthen them."""
-        return self._recall("person", person, now)
+    def recall(self, place: str, now: datetime, cue: str = "") -> list[Recollection]:
+        """Bring back the strongest memories of this place, and any from earlier days
+        that share distinguishing words with `cue`, and strengthen them."""
+        return self._recall("place", place, now, cue)
+
+    def recall_about(
+        self, person: str, now: datetime, cue: str = ""
+    ) -> list[Recollection]:
+        """Bring back the strongest memories about a person, and any from earlier
+        days that share distinguishing words with `cue`, and strengthen them."""
+        return self._recall("person", person, now, cue)
 
     def _recall(
-        self, cue: Literal["place", "person"], value: str, now: datetime
+        self, by: Literal["place", "person"], value: str, now: datetime, cue: str
     ) -> list[Recollection]:
-        if cue not in ("place", "person"):
-            raise ValueError(f"Memories cannot be recalled by {cue!r}.")
+        if by not in ("place", "person"):
+            raise ValueError(f"Memories cannot be recalled by {by!r}.")
         rows = self.conn.execute(
             f"""
-            SELECT id, at, text, strength, touched_at, kept_at FROM memories
-            WHERE {cue} = ?
-              AND (touched_at >= ? OR kept_at IS NOT NULL)
-              AND at <= ?
-              AND (recalled_at IS NULL OR recalled_at <= ?)
-            ORDER BY at DESC
+            SELECT {_COLUMNS} FROM memories
+            WHERE touched_at >= ? OR kept_at IS NOT NULL
+            ORDER BY last_at DESC
             """,
-            (
-                value,
-                db_time(now - LOOKBACK),
-                db_time(now - RECALL_MIN_AGE),
-                db_time(now - RECALL_COOLDOWN),
-            ),
+            (db_time(now - LOOKBACK),),
         ).fetchall()
+        ready = [row for row in rows if _ready(row, now)]
         # Newest first, and the sort is stable, so equally strong memories are
         # recalled newest first.
         scored = sorted(
-            ((_current(row, now), row) for row in rows),
+            ((_current(row, now), row) for row in ready if row[by] == value),
             key=lambda pair: pair[0],
             reverse=True,
         )
-        chosen = [(s, row) for s, row in scored if s >= RECALL_THRESHOLD][:RECALL_LIMIT]
+        cued = [(s, row) for s, row in scored if s >= RECALL_THRESHOLD][:RECALL_LIMIT]
+        by_words = self._by_words(cue, rows, ready, {row["id"] for _, row in cued}, now)
+        # Being reminded, by a person or by words, counts toward keeping a memory;
+        # being somewhere only strengthens it.
+        chosen = [(s, row, by == "person") for s, row in cued]
+        chosen += [(s, row, True) for s, row in by_words]
 
         recollections = []
         with self.conn:
-            for current, row in chosen:
+            for current, row, reminded in chosen:
                 strengthened = min(1.0, current + RECALL_BOOST)
+                last_reminded = row["reminded_at"]
+                new_day = reminded and (
+                    last_reminded is None
+                    or reflection_day(parse_db_time(last_reminded))
+                    != reflection_day(now)
+                )
                 self.conn.execute(
                     """
                     UPDATE memories
                     SET strength = ?, touched_at = ?, recalled_at = ?,
-                        recalls = recalls + 1
+                        reminded_at = ?, recall_days = recall_days + ?
                     WHERE id = ?
                     """,
-                    (strengthened, db_time(now), db_time(now), row["id"]),
+                    (
+                        strengthened,
+                        db_time(now),
+                        db_time(now),
+                        db_time(now) if reminded else last_reminded,
+                        int(new_day),
+                        row["id"],
+                    ),
                 )
                 recollections.append(
-                    Recollection(parse_db_time(row["at"]), row["text"], strengthened)
+                    Recollection(
+                        parse_db_time(row["last_at"]),
+                        row["text"],
+                        strengthened,
+                        row["times"],
+                        row["mood"],
+                    )
                 )
         return sorted(recollections, key=lambda recollection: recollection.at)
+
+    def _by_words(
+        self,
+        cue: str,
+        looked_at: list[sqlite3.Row],
+        ready: list[sqlite3.Row],
+        chosen: set[int],
+        now: datetime,
+    ) -> list[tuple[float, sqlite3.Row]]:
+        """The memories from earlier days that share at least SHARED_WORDS
+        distinguishing words with `cue`, the most shared first, then the strongest.
+        How often a word turns up is counted over the memories from earlier days
+        `looked_at`: today's, which the cue is often about, never make a word
+        common."""
+        wanted = content_words(cue, self.names)
+        today = reflection_day(now)
+        earlier = [
+            row
+            for row in looked_at
+            if reflection_day(parse_db_time(row["last_at"])) < today
+        ]
+        if not wanted or not earlier:
+            return []
+        words = {row["id"]: content_words(row["text"], self.names) for row in earlier}
+        found_in = Counter(word for held in words.values() for word in held & wanted)
+        most = max(1.0, DISTINGUISHING_SHARE * len(earlier))
+        telling = {word for word in wanted if 0 < found_in[word] <= most}
+        scored = []
+        for row in ready:
+            if row["id"] in chosen or row["id"] not in words:
+                continue
+            shared = len(words[row["id"]] & telling)
+            if shared >= SHARED_WORDS:
+                scored.append((shared, _current(row, now), row))
+        scored.sort(key=lambda found: (found[0], found[1]), reverse=True)
+        return [(current, row) for _, current, row in scored[:WORD_RECALL_LIMIT]]
 
     def _done_before(self, text: str) -> bool:
         row = self.conn.execute(
@@ -377,7 +550,7 @@ class Memory:
             (db_time(at), kind, text),
         )
 
-    def _insert_memory(
+    def _add_memory(
         self,
         at: datetime,
         place: str,
@@ -385,22 +558,77 @@ class Memory:
         strength: float,
         person: str | None = None,
     ) -> None:
+        """Make a memory, or strengthen the one it already has of the same thing at
+        the same place, about the same person."""
+        mood = self._mood() if self._mood is not None else None
+        if person is not None:
+            strength = max(strength, PERSON_STRENGTH)
+        if feeling(mood) is not None:
+            strength += FEELING_BOOST
+        strength = min(1.0, strength)
+        row = self.conn.execute(
+            f"""
+            SELECT {_COLUMNS} FROM memories
+            WHERE place = ? AND text = ? AND person IS ?
+            ORDER BY last_at DESC, id DESC LIMIT 1
+            """,
+            (place, text, person),
+        ).fetchone()
+        if row is None:
+            self.conn.execute(
+                """
+                INSERT INTO memories
+                    (at, last_at, place, person, text, strength, mood, touched_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    db_time(at),
+                    db_time(at),
+                    place,
+                    person,
+                    text,
+                    strength,
+                    mood,
+                    db_time(at),
+                ),
+            )
+            return
+        current = _current(row, at)
+        lifted = current + max(0.0, REPEAT_CEILING - current) * REPEAT_SHARE
         self.conn.execute(
             """
-            INSERT INTO memories (at, place, person, text, strength, touched_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            UPDATE memories
+            SET last_at = ?, times = times + 1, strength = ?, mood = ?, touched_at = ?
+            WHERE id = ?
             """,
-            (db_time(at), place, person, text, strength, db_time(at)),
+            (
+                db_time(at),
+                min(1.0, max(strength, lifted)),
+                mood,
+                db_time(at),
+                row["id"],
+            ),
         )
+
+
+def _ready(row: sqlite3.Row, now: datetime) -> bool:
+    """Whether a memory can come back now: not from the last RECALL_MIN_AGE, and not
+    recalled within RECALL_COOLDOWN."""
+    recalled = row["recalled_at"]
+    return parse_db_time(row["last_at"]) <= now - RECALL_MIN_AGE and (
+        recalled is None or parse_db_time(recalled) <= now - RECALL_COOLDOWN
+    )
 
 
 def _stored(row: sqlite3.Row, now: datetime) -> StoredMemory:
     return StoredMemory(
         id=row["id"],
-        at=parse_db_time(row["at"]),
+        at=parse_db_time(row["last_at"]),
         text=row["text"],
         strength=_current(row, now),
         kept=row["kept_at"] is not None,
+        times=row["times"],
+        mood=row["mood"],
     )
 
 

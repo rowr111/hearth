@@ -5,22 +5,29 @@ import pytest
 from hearth import storage
 from hearth.fixation import MEMORY_CEILING
 from hearth.memory import (
+    FEELING_BOOST,
     FINISHED_STRENGTH,
     FIRST_TIME_STRENGTH,
     FLOOR,
     HALF_LIFE,
-    KEEP_AFTER_RECALLS,
+    KEEP_AFTER_DAYS,
     KEEP_STRENGTH,
     KEPT_FLOOR,
     KEPT_HALF_LIFE,
     LOOKBACK,
     MAX_KEPT_CHARS,
+    PERSON_STRENGTH,
     RECALL_BOOST,
     RECALL_COOLDOWN,
     RECALL_LIMIT,
     REFUSED_STRENGTH,
+    REPEAT_CEILING,
+    REPEAT_SHARE,
     REREAD_BOOST,
+    WORD_RECALL_LIMIT,
     Memory,
+    detail,
+    feeling,
     strength_now,
     when_text,
 )
@@ -38,7 +45,10 @@ def memory(tmp_path):
 
 def memories(memory):
     return memory.conn.execute(
-        "SELECT text, strength, recalls FROM memories ORDER BY id"
+        """
+        SELECT id, at, last_at, times, text, strength, mood, recall_days, kept_at
+        FROM memories ORDER BY id
+        """
     ).fetchall()
 
 
@@ -138,7 +148,15 @@ def test_recall_strengthens_what_it_brings_back(memory):
     assert recollection.strength == pytest.approx(expected)
     [row] = memories(memory)
     assert row["strength"] == pytest.approx(expected)
-    assert row["recalls"] == 1
+
+
+def test_being_somewhere_is_not_being_reminded(memory):
+    memory.remember(START, "garden", "saw a hedgehog", 0.6)
+    for day in range(KEEP_AFTER_DAYS + 1):
+        memory.recall("garden", START + timedelta(days=day, hours=2))
+    [row] = memories(memory)
+    assert row["recall_days"] == 0
+    assert memory.keep_well_recalled(START + timedelta(days=5)) == 0
 
 
 def test_faded_memories_are_left_out_but_never_deleted(memory):
@@ -176,8 +194,8 @@ def test_a_memory_recalled_often_outlasts_one_that_is_not(memory):
 # --- Times ------------------------------------------------------------------------
 
 
-def local(year, month, day, hour):
-    return datetime(year, month, day, hour).astimezone()
+def local(year, month, day, hour, minute=0):
+    return datetime(year, month, day, hour, minute).astimezone()
 
 
 @pytest.mark.parametrize(
@@ -278,12 +296,12 @@ def test_keeping_puts_a_memory_in_new_words_and_happens_once(memory):
     assert all(row["strength"] == KEEP_STRENGTH for row in rows)
 
 
-def test_memories_recalled_often_are_kept(memory):
+def test_memories_recalled_on_different_days_are_kept(memory):
     memory.remember(START, "garden", "saw a heron", 0.6)
     memory.remember(START, "garden", "watched the rain", 0.6)
     memory.conn.execute(
-        "UPDATE memories SET recalls = ? WHERE text = 'saw a heron'",
-        (KEEP_AFTER_RECALLS,),
+        "UPDATE memories SET recall_days = ? WHERE text = 'saw a heron'",
+        (KEEP_AFTER_DAYS,),
     )
     memory.conn.commit()
     assert memory.keep_well_recalled(START) == 1
@@ -368,9 +386,269 @@ def test_with_names_given_the_keeper_is_left_out_of_the_count(memory):
     assert all(kind.keep(memory_id, START) for memory_id in ids(kind))
 
 
-def test_memories_recalled_often_are_kept_only_within_the_ceiling(memory):
+def test_memories_recalled_on_different_days_are_kept_only_within_the_ceiling(
+    memory,
+):
     for text in CLOCKS:
         memory.remember(START, "workshop", text, 0.5)
-    memory.conn.execute("UPDATE memories SET recalls = ?", (KEEP_AFTER_RECALLS,))
+    memory.conn.execute("UPDATE memories SET recall_days = ?", (KEEP_AFTER_DAYS,))
     memory.conn.commit()
     assert memory.keep_well_recalled(START) == MEMORY_CEILING.words
+
+
+def test_a_new_memory_stronger_than_the_weakest_takes_its_place(memory):
+    for text in CLOCKS[: MEMORY_CEILING.words]:
+        memory.remember(START, "workshop", text, 0.5)
+    for memory_id in ids(memory):
+        memory.keep(memory_id, START)
+    week_later = START + timedelta(weeks=1)  # the kept four have faded some
+    memory.remember(week_later, "workshop", "oiled the clock", 0.8)
+    [*_, oiled] = ids(memory)
+    assert memory.keep(oiled, week_later + timedelta(hours=1))
+    rows = memories(memory)
+    kept = [row["text"] for row in rows if row["kept_at"] is not None]
+    assert len(kept) == MEMORY_CEILING.words
+    assert "oiled the clock" in kept
+    [let_go] = [row for row in rows if row["kept_at"] is None]
+    assert let_go["text"] == CLOCKS[0]  # the first of the equally weak
+    assert let_go["recall_days"] == 0
+
+
+def test_a_memory_let_go_fades_again_from_where_it_was(memory):
+    for text in CLOCKS[: MEMORY_CEILING.words]:
+        memory.remember(START, "workshop", text, 0.5)
+    for memory_id in ids(memory):
+        memory.keep(memory_id, START)
+    later = START + timedelta(weeks=1)
+    before = strength_now(KEEP_STRENGTH, START, later, kept=True)
+    memory.remember(later, "workshop", "oiled the clock", 0.8)
+    memory.keep(ids(memory)[-1], later)
+    [let_go] = [m for m in memory.strongest(later, 10) if m.text == CLOCKS[0]]
+    assert let_go.strength == pytest.approx(before)
+    assert memory.strongest(later + 3 * HALF_LIFE, 10)[0].strength < before / 4
+
+
+# --- The same thing again ---------------------------------------------------------
+
+
+def test_the_same_thing_again_strengthens_the_memory_it_has(memory):
+    memory.record(finished("finished skipping stones"), place="stream")
+    memory.record(
+        finished("finished skipping stones", START + timedelta(hours=1)), "stream"
+    )
+    again = START + timedelta(hours=2)
+    memory.record(finished("finished skipping stones", again), place="stream")
+    first, repeated = memories(memory)
+    assert first["text"] == "finished skipping stones, for the first time"
+    assert (repeated["text"], repeated["times"]) == ("finished skipping stones", 2)
+    assert repeated["at"] == storage.db_time(START + timedelta(hours=1))
+    assert repeated["last_at"] == storage.db_time(again)
+    current = strength_now(FINISHED_STRENGTH, START + timedelta(hours=1), again)
+    lifted = current + (REPEAT_CEILING - current) * REPEAT_SHARE
+    assert repeated["strength"] == pytest.approx(max(FINISHED_STRENGTH, lifted))
+
+
+def test_habits_never_outshine_what_mattered(memory):
+    at = START
+    for _ in range(30):
+        at += timedelta(minutes=30)
+        memory.remember(at, "workshop", "sorted the jars", 0.5)
+    [row] = memories(memory)
+    assert row["times"] == 30
+    assert FINISHED_STRENGTH < row["strength"] <= REPEAT_CEILING
+
+
+def test_happening_again_never_weakens_a_memory(memory):
+    memory.remember(START, "garden", "saw the comet", 0.9)
+    later = START + timedelta(hours=3)
+    memory.remember(later, "garden", "saw the comet", 0.5)
+    [row] = memories(memory)
+    assert row["strength"] == pytest.approx(strength_now(0.9, START, later))
+
+
+def test_the_same_words_elsewhere_or_about_someone_else_are_their_own_memory(memory):
+    memory.remember(START, "garden", "sat and listened", 0.5)
+    memory.remember(START, "stream", "sat and listened", 0.5)
+    memory.remember(START, "garden", "sat and listened", 0.5, person="keeper")
+    assert len(memories(memory)) == 3
+
+
+def test_a_day_s_memories_include_older_ones_that_happened_again(memory):
+    memory.remember(START - timedelta(days=3), "home", "tidied the den", 0.5)
+    memory.remember(START + timedelta(hours=2), "home", "watched the rain", 0.5)
+    memory.remember(START + timedelta(hours=3), "home", "tidied the den", 0.5)
+    found = memory.memories_between(START, START + timedelta(days=1), START)
+    assert [(m.text, m.times) for m in found] == [
+        ("watched the rain", 1),
+        ("tidied the den", 2),
+    ]
+    assert found[1].at == START + timedelta(hours=3)
+
+
+def test_rereading_a_day_brings_back_what_last_happened_then(memory):
+    tuesday = local(2026, 11, 24, 15)
+    memory.remember(tuesday - timedelta(days=5), "home", "tidied the den", 0.5)
+    memory.remember(tuesday, "home", "tidied the den", 0.5)
+    assert memory.strengthen_day(tuesday.date(), local(2026, 11, 27, 20)) == 1
+
+
+# --- How it felt and who it was about ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("mood", "boost", "felt"),
+    [
+        (0.8, FEELING_BOOST, "cheerful"),
+        (0.5, 0.0, None),
+        (0.2, FEELING_BOOST, "grumpy"),
+    ],
+)
+def test_a_memory_keeps_how_it_felt_and_strong_feelings_stand_out(
+    memory, mood, boost, felt
+):
+    moody = Memory(memory.conn, mood=lambda: mood)
+    moody.remember(START, "stream", "skipped a stone six times", 0.5)
+    [row] = memories(memory)
+    assert row["mood"] == mood
+    assert row["strength"] == pytest.approx(0.5 + boost)
+    assert feeling(mood) == felt
+
+
+def test_a_recollection_says_how_often_and_how_it_felt(memory):
+    moody = Memory(memory.conn, mood=lambda: 0.75)
+    for hours in (0, 1, 2):
+        moody.remember(START + timedelta(hours=hours), "stream", "skipped stones", 0.5)
+    [recollection] = moody.recall("stream", START + timedelta(hours=5))
+    assert (recollection.times, recollection.mood) == (3, 0.75)
+    assert recollection.describe(START + timedelta(hours=5)) == (
+        "earlier today: skipped stones (3 times and you were cheerful)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("count", "mood", "words"),
+    [
+        (1, None, ""),
+        (1, 0.5, ""),
+        (4, None, " (4 times)"),
+        (1, 0.1, " (you were grumpy)"),
+        (2, 0.9, " (2 times and you were cheerful)"),
+    ],
+)
+def test_what_a_memory_adds_to_its_words(count, mood, words):
+    assert detail(count, mood) == words
+
+
+def test_memories_about_someone_start_strong_and_are_kept_strong(memory):
+    memory.remember(START, "home", "the Keeper wrote about moths", 0.7, person="keeper")
+    [row] = memories(memory)
+    assert row["strength"] == PERSON_STRENGTH
+    later = START + timedelta(days=2)
+    assert memory.keep(row["id"], later)
+    [kept] = memories(memory)
+    assert kept["strength"] == PERSON_STRENGTH
+
+
+# --- Recalled on different days ---------------------------------------------------
+
+
+HERON = "the Keeper asked about the heron"
+
+
+def test_a_reminder_counts_once_a_day(memory):
+    memory.remember(local(2026, 11, 26, 20), "garden", HERON, 0.8, person="keeper")
+    memory.recall_about("keeper", local(2026, 11, 27, 5))
+    memory.recall_about("keeper", local(2026, 11, 27, 18))
+    assert memories(memory)[0]["recall_days"] == 1
+    memory.recall_about("keeper", local(2026, 11, 28, 9))
+    assert memories(memory)[0]["recall_days"] == 2
+
+
+def test_a_day_begins_at_4_am_for_reminders_too(memory):
+    memory.remember(local(2026, 11, 26, 9), "garden", HERON, 0.8, person="keeper")
+    memory.recall_about("keeper", local(2026, 11, 26, 14))
+    memory.recall_about("keeper", local(2026, 11, 27, 3))  # still the 26th's day
+    assert memories(memory)[0]["recall_days"] == 1
+
+
+def test_a_place_recall_earlier_the_same_day_does_not_hide_a_reminder(memory):
+    memory.remember(local(2026, 11, 26, 9), "garden", HERON, 0.8, person="keeper")
+    memory.recall("garden", local(2026, 11, 26, 11))
+    memory.recall_about("keeper", local(2026, 11, 26, 23, 30))
+    assert memories(memory)[0]["recall_days"] == 1
+
+
+def test_being_reminded_on_two_days_keeps_a_memory(memory):
+    memory.remember(local(2026, 11, 26, 9), "garden", HERON, 0.8, person="keeper")
+    memory.recall_about("keeper", local(2026, 11, 26, 14))
+    assert memory.keep_well_recalled(local(2026, 11, 26, 23)) == 0
+    memory.recall_about("keeper", local(2026, 11, 27, 14))
+    assert memory.keep_well_recalled(local(2026, 11, 27, 23)) == 1
+    assert memories(memory)[0]["kept_at"] is not None
+
+
+# --- Recall by words --------------------------------------------------------------
+
+RAINY = [
+    "heard rain on the roof",
+    "watched rain on the window",
+    "smelled rain in the garden",
+    "rain dripped from the oak",
+    "found a blue feather by the stream",
+    "a heron stood in the stream",
+]
+
+
+def remember_all(memory, texts, at, place="home", strength=0.6):
+    for text in texts:
+        memory.remember(at, place, text, strength)
+
+
+def test_a_memory_sharing_distinguishing_words_comes_back_from_anywhere(memory):
+    remember_all(memory, RAINY, START - timedelta(days=10))
+    cue = "rain on the garden path, and a blue feather on the bench"
+    recalled = memory.recall("workshop", START, cue)
+    assert [r.text for r in recalled] == ["found a blue feather by the stream"]
+    assert memories(memory)[4]["recall_days"] == 1
+
+
+def test_a_word_in_many_memories_reminds_it_of_nothing(memory):
+    remember_all(memory, RAINY, START - timedelta(days=2))
+    assert memory.recall("workshop", START, "rain on the roof and the window") == []
+
+
+def test_recall_by_words_skips_today(memory):
+    remember_all(memory, RAINY, START - timedelta(hours=3))
+    cue = "a blue feather on the bench"
+    assert memory.recall("workshop", START, cue) == []
+
+
+QUIET = [
+    f"watched the {thing}"
+    for thing in ("moon", "stars", "snow", "fog", "owls", "bees", "clouds", "frost")
+]
+
+
+def test_recall_by_words_brings_back_only_a_few(memory):
+    feathers = [
+        f"found a blue feather by the {place}" for place in ("oak", "door", "gate")
+    ]
+    remember_all(memory, RAINY[:4] + QUIET + feathers, START - timedelta(days=2))
+    recalled = memory.recall("workshop", START, "a blue feather")
+    assert len(recalled) == WORD_RECALL_LIMIT
+
+
+def test_recall_by_words_adds_to_recall_by_place_without_repeating(memory):
+    others = [text for text in RAINY if "feather" not in text]
+    remember_all(memory, others, START - timedelta(days=2), place="stream")
+    remember_all(memory, [RAINY[4]], START - timedelta(days=2), "stream", 0.25)
+    recalled = memory.recall("stream", START, "a blue feather on the bench")
+    texts = [r.text for r in recalled]
+    assert len(texts) == len(set(texts)) == RECALL_LIMIT + 1
+    assert "found a blue feather by the stream" in texts
+
+
+def test_names_are_not_words_to_recall_by(memory):
+    kind = Memory(memory.conn, names=["Juniper", "the Keeper"])
+    remember_all(kind, [*RAINY, "the Keeper wrote back"], START - timedelta(days=2))
+    assert kind.recall("workshop", START, "Juniper wrote to the Keeper") == []

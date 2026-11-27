@@ -300,3 +300,16 @@ def test_what_it_is_into_reaches_the_stable_prompt(conn):
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert "What you are into: old clocks." in call["system"][0]["text"]
+
+
+def test_what_just_happened_brings_back_an_earlier_day(conn):
+    memory = Memory(conn)
+    memory.remember(
+        AFTERNOON - timedelta(days=3), "stream", "found a brass key by the stream", 0.4
+    )
+    memory.add_feed(AFTERNOON - timedelta(minutes=5), "noticed", "saw a brass key")
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert "found a brass key by the stream" in call["messages"][0]["content"]

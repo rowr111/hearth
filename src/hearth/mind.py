@@ -17,7 +17,7 @@ import anthropic
 from hearth import prompts
 from hearth.budget import Budget, Usage
 from hearth.character import Character
-from hearth.clock import part_of_day, to_local
+from hearth.clock import part_of_day, reflection_day, to_local
 from hearth.diary import Diary, excerpt
 from hearth.finds import Finds
 from hearth.growth import Growth
@@ -29,7 +29,6 @@ from hearth.memory import Memory
 from hearth.moves import Activity, Go, Move
 from hearth.needs import FEELINGS, STRENGTHS, Needs
 from hearth.nights import Nights
-from hearth.reflection import reflection_day
 from hearth.threads import Threads, describe
 from hearth.words import join
 from hearth.world import MAX_MOVES_PER_CHOICE, World
@@ -204,15 +203,25 @@ class ClaudeMind:
         system = prompts.system_prompt(
             self.identity, beliefs, own_lines, night, now, threads, interests
         )
+        observation = world.observe()
+        recent = self.memory.recent_feed(RECENT_FEED)
+        holding = self._holding(world)
+        # What is in front of it brings back earlier days that shared it: what it
+        # is holding, and what it noticed lately. Where it is already brings back
+        # that place's memories, and what it did would only bring back the first
+        # time it did each thing.
+        cue = "\n".join(
+            [holding or "", *(e.text for e in recent if e.kind == "noticed")]
+        )
         situation = prompts.situation_prompt(
-            world.observe(),
+            observation,
             needs.describe(),
-            self.memory.recall(world.state.location, now),
-            self.memory.recent_feed(RECENT_FEED),
+            self.memory.recall(world.state.location, now, cue),
+            recent,
             now,
             practice=self.growth.practice() if self.growth else None,
             voice=self._voice(),
-            holding=self._holding(world),
+            holding=holding,
             kept=self._kept(),
         )
         try:

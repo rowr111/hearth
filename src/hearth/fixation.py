@@ -5,7 +5,8 @@ it keeps is mostly one idea worded many ways. Plain code stops that, after the m
 a new item is refused when it would make any content word appear in more than a
 ceiling's worth of the items already held, or any pair of content words in more than
 its pair ceiling. Counting pairs catches an idea spread across several words, which a
-word ceiling alone lets through.
+word ceiling alone lets through. Kept memories compete instead of being refused: a
+new one may take the place of the weakest memory crowding it (see memory).
 
 Content words are what an item is about: small words, and the words hearth itself
 puts around a memory ("finished ...", "came to believe: ..."), never count, and
@@ -19,7 +20,7 @@ needs no word splitter.
 
 import re
 import unicodedata
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import combinations, groupby
@@ -515,21 +516,38 @@ def over_ceiling(
 ) -> str | None:
     """What adding `text` to the `held` items would push over the ceiling: a content
     word, or a pair of them joined by "and". None if nothing would."""
+    crowded = crowding(text, held, ceiling, names)
+    return crowded[0][0] if crowded else None
+
+
+def crowding(
+    text: str, held: Iterable[str], ceiling: Ceiling, names: Collection[str] = ()
+) -> list[tuple[str, list[int]]]:
+    """Everything adding `text` to the `held` items would push over the ceiling: each
+    content word, or pair of them joined by "and", with the positions in `held` of
+    the items it is already in. Words come first, each in order. Empty if nothing
+    would go over."""
     exempt = _name_words(names)
     new = _content(text, exempt)
-    word_counts: Counter[str] = Counter()
-    pair_counts: Counter[tuple[str, str]] = Counter()
-    for other in held:
+    with_word: defaultdict[str, list[int]] = defaultdict(list)
+    with_pair: defaultdict[tuple[str, str], list[int]] = defaultdict(list)
+    for position, other in enumerate(held):
         shared = _content(other, exempt) & new
-        word_counts.update(shared)
-        pair_counts.update(_pairs(shared))
-    for word in sorted(new):
-        if word_counts[word] >= ceiling.words:
-            return word
-    for pair in _pairs(new):
-        if pair_counts[pair] >= ceiling.pairs:
-            return " and ".join(pair)
-    return None
+        for word in shared:
+            with_word[word].append(position)
+        for pair in _pairs(shared):
+            with_pair[pair].append(position)
+    crowded = [
+        (word, with_word[word])
+        for word in sorted(new)
+        if len(with_word[word]) >= ceiling.words
+    ]
+    crowded += [
+        (" and ".join(pair), with_pair[pair])
+        for pair in _pairs(new)
+        if len(with_pair[pair]) >= ceiling.pairs
+    ]
+    return crowded
 
 
 def _name_words(names: Collection[str]) -> frozenset[str]:

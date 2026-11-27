@@ -11,7 +11,7 @@ import pytest
 from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import MAX_OWN_LINES, OwnLine, ProposedLine
-from hearth.clock import ManualClock, to_local
+from hearth.clock import ManualClock, reflection_day, to_local
 from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
 from hearth.diary import Entry
 from hearth.growth import MAX_BELIEFS, ActivityStats, Belief
@@ -30,7 +30,6 @@ from hearth.reflection import (
     ScriptedReflector,
     memorable,
     parse_reflection,
-    reflection_day,
     reflection_prompt,
     reflection_schema,
     reflection_span,
@@ -852,3 +851,16 @@ def test_claude_is_offered_the_town_s_places(conn):
     schema = call["output_config"]["format"]["schema"]
     place = schema["properties"]["new_craft"]["properties"]["place"]
     assert "the workshop" in place["enum"]
+
+
+def test_each_moment_says_how_often_it_happened_and_how_it_felt():
+    moments = [
+        StoredMemory(
+            21, NIGHT - timedelta(hours=2), "skipped stones", 0.6, False, 3, 0.8
+        ),
+        StoredMemory(22, NIGHT - timedelta(hours=1), "tidied the den", 0.5, False),
+    ]
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, memories=moments)
+    text = reflection_prompt(context)
+    assert "1. 21:00 skipped stones (3 times and you were cheerful)" in text
+    assert "2. 22:00 tidied the den\n" in text

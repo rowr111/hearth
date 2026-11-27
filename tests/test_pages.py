@@ -8,7 +8,7 @@ import pytest
 from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import UNSUPPORTED_FOR, Character, ProposedLine
-from hearth.clock import ManualClock
+from hearth.clock import ManualClock, reflection_day
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts, ProposedCraft
 from hearth.finds import Find, Finds
@@ -21,7 +21,6 @@ from hearth.mind import ScriptedMind
 from hearth.moves import NEEDS, Activity
 from hearth.nights import Nights
 from hearth.pages import GAUGES, load_page_context, render_page
-from hearth.reflection import reflection_day
 from hearth.threads import ProposedThread, Threads
 from hearth.world import load_town
 
@@ -301,6 +300,17 @@ def test_kept_memories_and_strongest_lately_are_apart_and_looking_changes_nothin
     assert "watched the rain" in lately
     assert "the first snow" not in lately
     assert [tuple(row) for row in conn.execute("SELECT * FROM memories")] == before
+
+
+def test_a_memory_shows_how_often_it_happened_and_a_strong_feeling(world):
+    conn, context = world
+    moody = Memory(conn, mood=lambda: 0.8)
+    for hours in (4, 3, 2):
+        moody.remember(NOW - timedelta(hours=hours), "stream", "skipped stones", 0.5)
+    Memory(conn).remember(NOW - timedelta(hours=1), "home", "tidied the den", 0.5)
+    text = page(context, "/memories")
+    assert 'skipped stones <span class="status">3 times, cheerful</span></li>' in text
+    assert "tidied the den</li>" in text
 
 
 # --- Escaping ---------------------------------------------------------------------

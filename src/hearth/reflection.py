@@ -36,7 +36,7 @@ from hearth.character import (
     OwnLine,
     ProposedLine,
 )
-from hearth.clock import to_local
+from hearth.clock import DAY_STARTS_AT, reflection_day, to_local
 from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
 from hearth.diary import Entry, excerpt
 from hearth.growth import (
@@ -57,7 +57,7 @@ from hearth.interests import (
     Interest,
     ProposedInterest,
 )
-from hearth.memory import StoredMemory
+from hearth.memory import StoredMemory, detail
 from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
 from hearth.prompts import introduction
 from hearth.threads import (
@@ -78,10 +78,6 @@ ROUTINE_MODEL = "claude-haiku-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 8000
 
-# A reflection day runs from 4 am to 4 am, so falling asleep after midnight still
-# looks back on the day before.
-DAY_STARTS_AT = timedelta(hours=4)
-
 # Each night the resident keeps at most MAX_KEPT of the day's moments, chosen from at
 # most MAX_DAY_MEMORIES of them (the strongest, each only once).
 MAX_KEPT = 3
@@ -92,11 +88,6 @@ MAX_DAY_MEMORIES = 40
 MUCH_BIGGER = 2.0
 BIGGER = 1.4
 SMALLER = 0.6
-
-
-def reflection_day(moment: datetime) -> date:
-    """The day a moment belongs to, for reflection: days begin at 4 am, local time."""
-    return (to_local(moment) - DAY_STARTS_AT).date()
 
 
 def reflection_span(day: date) -> tuple[datetime, datetime]:
@@ -396,8 +387,10 @@ def reflection_prompt(context: ReflectionContext) -> str:
     parts.append("")
     if context.memories:
         parts.append("Moments you remember from today:")
+        # Each at the last time it happened, with how often it has and how it felt.
         parts += [
             f"{number}. {to_local(memory.at):%H:%M} {memory.text}"
+            f"{detail(memory.times, memory.mood)}"
             for number, memory in enumerate(context.memories, start=1)
         ]
     else:

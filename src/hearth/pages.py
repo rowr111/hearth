@@ -29,7 +29,7 @@ from string import Template
 from hearth.board import Board
 from hearth.budget import Budget
 from hearth.character import UNSUPPORTED_FOR, Character, OwnLine, how_it_ended
-from hearth.clock import Clock, to_local
+from hearth.clock import Clock, reflection_day, to_local
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts
 from hearth.diary import Diary
@@ -39,10 +39,9 @@ from hearth.identity import CharacterLine, Identity
 from hearth.interests import HOBBY_WITHIN, Interest, Interests
 from hearth.letters import KEEPER
 from hearth.loop import load_state
-from hearth.memory import Memory, StoredMemory, when_text
+from hearth.memory import Memory, StoredMemory, feeling, when_text
 from hearth.needs import Needs
 from hearth.nights import Nights
-from hearth.reflection import reflection_day
 from hearth.storage import parse_db_time
 from hearth.threads import Threads, describe
 from hearth.words import times
@@ -541,9 +540,16 @@ def _memories(context: PageContext, conn: sqlite3.Connection, now: datetime) -> 
 
 
 def _memory(memory: StoredMemory, now: datetime) -> str:
+    """A memory at the last time it happened, with how often it has and how it
+    felt, if strongly."""
+    notes = [times(memory.times)] if memory.times > 1 else []
+    felt = feeling(memory.mood)
+    if felt is not None:
+        notes.append(felt)
+    extra = f' <span class="status">{esc(", ".join(notes))}</span>' if notes else ""
     return (
         f'<li><span class="strength">{memory.strength:.2f}</span> '
-        f"{esc(when_text(memory.at, now))}: {esc(memory.text)}</li>"
+        f"{esc(when_text(memory.at, now))}: {esc(memory.text)}{extra}</li>"
     )
 
 

@@ -105,10 +105,10 @@ def test_the_pages_before_anything_happens(tmp_path):
 
 def test_showing_memories_does_not_count_as_recalling_them(setup):
     conn, _, context = setup
-    before = conn.execute("SELECT id, strength, recalls FROM memories").fetchall()
+    before = conn.execute("SELECT id, strength, recall_days FROM memories").fetchall()
     assert before
     render_page(context)
-    after = conn.execute("SELECT id, strength, recalls FROM memories").fetchall()
+    after = conn.execute("SELECT id, strength, recall_days FROM memories").fetchall()
     assert [tuple(row) for row in after] == [tuple(row) for row in before]
 
 

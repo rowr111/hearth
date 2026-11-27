@@ -5,6 +5,7 @@ from hearth.fixation import (
     MEMORY_CEILING,
     Ceiling,
     content_words,
+    crowding,
     over_ceiling,
 )
 
@@ -101,3 +102,20 @@ def test_the_ceiling_works_in_japanese_too():
     held = [f"{NEKO}{GA}{IRU}"] * 4
     assert over_ceiling(f"{NIWA}{NI}{NEKO}", held[:3], MEMORY_CEILING) is None
     assert over_ceiling(f"{NIWA}{NI}{NEKO}", held, MEMORY_CEILING) == NEKO
+
+
+def test_crowding_says_what_is_over_and_which_items_hold_it():
+    held = [
+        "wound the clock",
+        "dusted the clock",
+        "fixed the brass clock",
+        "polished the brass clock",
+        "watched the rain",
+    ]
+    tight = Ceiling(words=4, pairs=2)
+    assert crowding("oiled the brass clock", held, tight) == [
+        ("clock", [0, 1, 2, 3]),
+        ("brass and clock", [2, 3]),
+    ]
+    assert crowding("watched the snow", held, tight) == []
+    assert over_ceiling("oiled the brass clock", held, tight) == "clock"

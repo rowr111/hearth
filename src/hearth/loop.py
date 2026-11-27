@@ -17,7 +17,7 @@ from typing import Any
 
 from hearth.board import BOARD_SIZE, Board, BoardError, Pin
 from hearth.character import Character
-from hearth.clock import Clock, to_local
+from hearth.clock import Clock, reflection_day, to_local
 from hearth.crafts import Craft, Crafts, PracticeNote
 from hearth.diary import Diary, excerpt
 from hearth.finds import Finds, Found
@@ -26,7 +26,7 @@ from hearth.identity import DEFAULT_KEEPER
 from hearth.interests import Interests
 from hearth.interests import describe as describe_interest
 from hearth.letters import KEEPER, LetterError, Letters
-from hearth.memory import Memory, when_text
+from hearth.memory import PERSON_STRENGTH, Memory, when_text
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
@@ -36,7 +36,6 @@ from hearth.reflection import (
     ReflectionContext,
     Reflector,
     memorable,
-    reflection_day,
     reflection_span,
 )
 from hearth.storage import db_time, load_state_value, parse_db_time, save_state
@@ -95,6 +94,9 @@ CLOSING = {
     "promise": "kept a promise",
 }
 THREAD_MEMORY_STRENGTH = 0.7
+# A promise is remembered from when it is made, as strongly as a memory about
+# someone, even a promise to itself: something is waiting on it.
+PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
 
 # How strong the memory of asking to learn a craft starts, and of hearing the answer;
 # and how many of its latest notes on a craft it looks back on after a go at it.
@@ -149,7 +151,11 @@ class Loop:
         self.threads = threads
         self.interests = interests
         self.crafts = crafts
-        self.memory = Memory(conn, names=[n for n in (resident_name, keeper) if n])
+        self.memory = Memory(
+            conn,
+            names=[n for n in (resident_name, keeper) if n],
+            mood=lambda: self.needs.mood,
+        )
         world_state, needs = load_state(conn, town)
         self.world = World(
             town,
@@ -438,8 +444,16 @@ class Loop:
             return
         changes = self.threads.revise(reflection.threads, context.day_texts(), at)
         for thread in changes.opened:
-            opening = OPENING[thread.kind]
-            self.memory.add_feed(at, "noticed", f'{opening}: "{thread.text}"')
+            text = f'{OPENING[thread.kind]}: "{thread.text}"'
+            self.memory.add_feed(at, "noticed", text)
+            if thread.kind == "promise":
+                self.memory.remember(
+                    at,
+                    self.world.state.location,
+                    text,
+                    PROMISE_MEMORY_STRENGTH,
+                    person=thread.person,
+                )
         for thread in changes.done:
             text = f'{CLOSING[thread.kind]}: "{thread.text}"'
             self.memory.add_feed(at, "noticed", text)
@@ -634,7 +648,10 @@ class Loop:
             now=at,
             sender=sender,
             letters=answering,
-            recollections=self.memory.recall_about(person, at),
+            # What they wrote brings back earlier days it touches on.
+            recollections=self.memory.recall_about(
+                person, at, cue="\n".join(letter.text for letter in answering)
+            ),
             feelings=self.needs.describe(),
             today=[
                 entry
@@ -777,15 +794,23 @@ class Loop:
         if self.writer is None or self.diary is None:
             return
         day = to_local(at).date()
+        today = [
+            entry
+            for entry in self.memory.recent_feed(FEED_FOR_WRITING)
+            if to_local(entry.at).date() == day
+        ]
         context = DiaryContext(
             now=at,
-            today=[
-                entry
-                for entry in self.memory.recent_feed(FEED_FOR_WRITING)
-                if to_local(entry.at).date() == day
-            ],
+            today=today,
             feelings=self.needs.describe(),
-            recollections=self.memory.recall(place, at),
+            # What it noticed today brings back earlier days that shared it. What it
+            # did is left out: doing the same things again would only bring back
+            # the first time it did each one.
+            recollections=self.memory.recall(
+                place,
+                at,
+                cue="\n".join(e.text for e in today if e.kind == "noticed"),
+            ),
             earlier_entries=self.diary.recent(VOICE_ENTRIES),
             writing=writing,
             earlier_nights=self.nights.recent(EARLIER_NIGHTS) if self.nights else (),

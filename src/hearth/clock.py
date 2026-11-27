@@ -5,8 +5,12 @@ and moving to another machine all stay correct. Code asks a clock for the time i
 of calling datetime.now() directly, so tests can move time along by hand.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
+
+# A reflection day runs from 4 am to 4 am, so falling asleep after midnight still
+# looks back on the day before.
+DAY_STARTS_AT = timedelta(hours=4)
 
 
 class Clock(Protocol):
@@ -42,6 +46,11 @@ class ManualClock:
 def to_local(moment: datetime) -> datetime:
     """The same moment in this machine's local time zone."""
     return moment.astimezone()
+
+
+def reflection_day(moment: datetime) -> date:
+    """The day a moment belongs to, for reflection: days begin at 4 am, local time."""
+    return (to_local(moment) - DAY_STARTS_AT).date()
 
 
 def part_of_day(local: datetime) -> str:

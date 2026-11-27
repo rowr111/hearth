@@ -43,25 +43,38 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX feed_by_time ON feed (at);
 
     -- Memories, short-term until kept. Strength fades from touched_at (when it was
-    -- made or last recalled); `place` is the internal key of where it happened, used
-    -- as a cue for recall and never shown.
+    -- made, last happened again, or last recalled); `place` is the internal key of
+    -- where it happened, used as a cue for recall and never shown.
     -- `person` is the internal key of who a memory is about, if anyone, also a cue
     -- for recall and never shown.
+    -- The same thing happening again strengthens the memory it already has: `at` is
+    -- when it first happened, `last_at` when it last did, and `times` how often.
+    -- `mood` is how the resident felt the last time it happened, from 0 (grumpy) to 1
+    -- (cheerful), if known.
+    -- `recall_days` counts the days something reminded the resident of it (shared
+    -- words, or a person), each day once (days begin at 4 am); `reminded_at` is when
+    -- that last happened. Being somewhere brings back a place's memories too, but
+    -- that does not count: it happens every day.
     -- `kept_at` is when a memory became long-term (kept in nightly reflection, or
-    -- recalled often); it is NULL while the memory is short-term.
+    -- recalled on different days); it is NULL while the memory is short-term.
     CREATE TABLE memories (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
+        last_at TEXT NOT NULL,
+        times INTEGER NOT NULL DEFAULT 1 CHECK (times >= 1),
         place TEXT NOT NULL,
         person TEXT,
         text TEXT NOT NULL,
         strength REAL NOT NULL CHECK (strength BETWEEN 0 AND 1),
+        mood REAL CHECK (mood BETWEEN 0 AND 1),
         touched_at TEXT NOT NULL,
         recalled_at TEXT,
-        recalls INTEGER NOT NULL DEFAULT 0,
+        recall_days INTEGER NOT NULL DEFAULT 0,
+        reminded_at TEXT,
         kept_at TEXT
     ) STRICT;
     CREATE INDEX memories_by_time ON memories (at);
+    CREATE INDEX memories_by_last_time ON memories (last_at);
     CREATE INDEX memories_by_place ON memories (place, touched_at);
     CREATE INDEX memories_by_person ON memories (person, touched_at);
 

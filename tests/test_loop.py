@@ -17,7 +17,7 @@ from hearth.identity import Identity
 from hearth.interests import Interests, ProposedInterest
 from hearth.letters import KEEPER, Letters
 from hearth.loop import Loop, load_state
-from hearth.memory import Memory
+from hearth.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.mind import Decision, ScriptedMind
 from hearth.moves import NEEDS
 from hearth.needs import Needs
@@ -776,11 +776,11 @@ def test_each_night_s_summary_and_notes_are_kept_and_carried_forward(conn, tmp_p
     assert feed(conn, "noticed").count(carried) == 1  # carried over, not new
 
 
-def test_a_memory_recalled_often_is_kept_at_night(conn):
+def test_a_memory_recalled_on_different_days_is_kept_at_night(conn):
     clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
     memory = Memory(conn)
     memory.remember(AFTERNOON - timedelta(days=3), "home", "a warm evening", 0.6)
-    conn.execute("UPDATE memories SET recalls = 5")
+    conn.execute("UPDATE memories SET recall_days = ?", (KEEP_AFTER_DAYS,))
     conn.commit()
     growth_loop(conn, clock, Prefer("tidy the den"), FakeReflector()).step()
     [kept_at] = conn.execute("SELECT kept_at FROM memories").fetchone()
@@ -1251,3 +1251,113 @@ def test_the_diary_is_written_with_today_s_practice_notes(conn, tmp_path):
     [context, *_] = writer.contexts
     assert [note.text for note in context.practice_notes] == ["today's go"]
     assert writer.practice == []
+
+
+# --- What it remembers, and what brings it back -----------------------------------
+
+
+def test_its_memories_keep_how_it_felt(conn):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock)
+    live(loop, clock, hours=2)
+    moods = [row["mood"] for row in conn.execute("SELECT mood FROM memories")]
+    assert moods
+    assert all(mood is not None and 0 <= mood <= 1 for mood in moods)
+
+
+def test_a_promise_is_remembered_from_when_it_is_made(conn):
+    clock = ManualClock(AFTERNOON)
+    Memory(conn).remember(
+        AFTERNOON - timedelta(days=1), "workshop", "took the pocket watch apart", 0.6
+    )
+    reflector = FakeReflector()
+    reflector.threads = [
+        ProposedThread("mending the pocket watch", "the pocket watch apart"),
+        ProposedThread(
+            "tell the Keeper about the watch",
+            "took the pocket watch",
+            kind="promise",
+            person="keeper",
+        ),
+    ]
+    loop, _ = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()
+    [(person, strength)] = conn.execute(
+        "SELECT person, strength FROM memories WHERE text LIKE 'made a promise%'"
+    ).fetchall()
+    assert person == KEEPER
+    assert strength >= PERSON_STRENGTH
+    assert not conn.execute(
+        "SELECT 1 FROM memories WHERE text LIKE 'took on a project%'"
+    ).fetchall()
+
+
+def test_today_s_own_words_bring_back_an_earlier_day_for_the_diary(conn, tmp_path):
+    memory = Memory(conn)
+    memory.remember(
+        AFTERNOON - timedelta(days=4),
+        "stream",
+        "found a blue feather by the stream",
+        0.4,
+    )
+    memory.add_feed(AFTERNOON - timedelta(hours=1), "noticed", "saw a blue feather")
+    writer = FakeWriter()
+    loop, clock, _ = diary_loop(conn, tmp_path, writer)
+    loop.step()
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [context] = writer.contexts
+    assert [r.text for r in context.recollections] == [
+        "found a blue feather by the stream"
+    ]
+
+
+def test_what_a_letter_says_brings_back_an_earlier_day(conn):
+    Memory(conn).remember(
+        AFTERNOON - timedelta(days=4),
+        "stream",
+        "found a blue feather by the stream",
+        0.4,
+    )
+    letters = Letters(conn)
+    letters.leave(KEEPER, AFTERNOON, "Did you ever find another blue feather?")
+    writer = LetterWriter()
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("write a reply", "check the mailbox"),
+        writer=writer,
+        letters=letters,
+        keeper="the Keeper",
+    )
+    loop.step()  # checks the mailbox
+    clock.advance(timedelta(minutes=5))
+    loop.step()  # reads the note, then chooses to write a reply
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [context] = writer.letter_contexts
+    assert "found a blue feather by the stream" in [
+        r.text for r in context.recollections
+    ]
+
+
+def test_what_it_did_today_does_not_bring_back_the_first_time_it_did_it(conn, tmp_path):
+    memory = Memory(conn)
+    memory.remember(
+        AFTERNOON - timedelta(days=4),
+        "garden",
+        "finished sitting on the bench, watching, for the first time",
+        0.4,
+    )
+    memory.add_feed(
+        AFTERNOON - timedelta(hours=1), "did", "finished sitting on the bench, watching"
+    )
+    writer = FakeWriter()
+    loop, clock, _ = diary_loop(conn, tmp_path, writer)
+    loop.step()
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [context] = writer.contexts
+    assert context.recollections == []
