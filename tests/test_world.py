@@ -339,3 +339,40 @@ def test_a_reply_is_offered_only_when_a_letter_waits_for_an_answer():
     assert "write a reply" not in offered(world)
     world.conditions = frozenset({"letter to answer"})
     assert "write a reply" in offered(world)
+
+
+def test_the_noticeboard_moves_need_room_or_something_pinned():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    world = World(town, ManualClock(AFTERNOON), WorldState(location="garden"))
+    assert "pin something on the noticeboard" not in offered(world)
+    assert "take something down from the noticeboard" not in offered(world)
+    world.conditions = frozenset({"room on the board", "something pinned"})
+    assert "pin something on the noticeboard" in offered(world)
+    assert "take something down from the noticeboard" in offered(world)
+
+
+def test_an_unknown_removal_is_a_mistake():
+    data = _broken(
+        lambda d: d["places"]["place_one"]["activities"][0].update(removes="the roof")
+    )
+    with pytest.raises(WorldError, match="'removes'"):
+        parse_town(data)
+
+
+def test_crafts_and_sleep_are_marked_on_activities():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    activities = {a.label: a for p in town.places.values() for a in p.activities}
+    assert activities["tinker at the workbench"].skill == "tinkering"
+    assert activities["write in the diary"].skill == "writing"
+    assert activities["skip stones"].skill is None
+    assert activities["sleep"].sleep
+    assert not activities["take a nap"].sleep
+
+
+@pytest.mark.parametrize(("field", "value"), [("skill", "juggling"), ("sleep", "yes")])
+def test_unknown_crafts_and_odd_sleep_values_are_mistakes(field, value):
+    data = _broken(
+        lambda d: d["places"]["place_one"]["activities"][0].update({field: value})
+    )
+    with pytest.raises(WorldError, match=f"'{field}'"):
+        parse_town(data)

@@ -15,7 +15,18 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.clock import Clock, part_of_day, to_local
-from hearth.moves import CONDITIONS, NEEDS, READINGS, WRITINGS, Activity, Go, Move
+from hearth.moves import (
+    CONDITIONS,
+    NEEDS,
+    READINGS,
+    REMOVALS,
+    SKILLS,
+    WRITINGS,
+    Activity,
+    Go,
+    Move,
+)
+from hearth.words import join
 
 PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
 MAX_MOVES_PER_CHOICE = 3
@@ -160,6 +171,15 @@ def _parse_activity(raw: Any, where: str) -> Activity:
         raise WorldError(
             f"In {where}, 'only_when' must be one of {sorted(CONDITIONS)}."
         )
+    removes = raw.get("removes")
+    if removes is not None and removes not in REMOVALS:
+        raise WorldError(f"In {where}, 'removes' must be one of {REMOVALS}.")
+    skill = raw.get("skill")
+    if skill is not None and skill not in SKILLS:
+        raise WorldError(f"In {where}, 'skill' must be one of {SKILLS}.")
+    sleep = raw.get("sleep", False)
+    if not isinstance(sleep, bool):
+        raise WorldError(f"In {where}, 'sleep' must be true or false.")
     return Activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
@@ -169,6 +189,9 @@ def _parse_activity(raw: Any, where: str) -> Activity:
         writes=writes,
         reads=reads,
         only_when=only_when,
+        removes=removes,
+        skill=skill,
+        sleep=sleep,
     )
 
 
@@ -341,8 +364,8 @@ class World:
         return Observation(
             time=f"It is {local:%A} {part_of_day(local)}, {_clock_text(local)}.",
             place=f"You are {place.where}. {place.description}",
-            surroundings=f"Around you: {_join(place.things)}." if place.things else "",
-            paths=f"From here you can {_join(paths, last=' or ')}." if paths else "",
+            surroundings=f"Around you: {join(place.things)}." if place.things else "",
+            paths=f"From here you can {join(paths, last=' or ')}." if paths else "",
             doing=doing,
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
             moves=tuple(move.label for move in self.offered_moves()),
@@ -426,14 +449,7 @@ def _when_text(parts: frozenset[str]) -> str:
         for part in order
         if part in parts
     ]
-    return _join(names, last=" or ")
-
-
-def _join(items: Sequence[str], last: str = " and ") -> str:
-    items = list(items)
-    if len(items) <= 1:
-        return "".join(items)
-    return ", ".join(items[:-1]) + last + items[-1]
+    return join(names, last=" or ")
 
 
 def _minutes_text(minutes: float) -> str:

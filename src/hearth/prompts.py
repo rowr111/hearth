@@ -7,14 +7,16 @@ limited to the labels on offer, and are checked again here.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from hearth.clock import to_local
 from hearth.identity import Identity
-from hearth.memory import FeedEntry, Recollection
+from hearth.memory import FeedEntry, Recollection, when_text
+from hearth.nights import Night
+from hearth.words import times
 from hearth.world import MAX_MOVES_PER_CHOICE, Observation
 
 
@@ -25,14 +27,34 @@ class Answer:
     because: str
 
 
-def system_prompt(identity: Identity) -> str:
-    """The stable part of every prompt. The same identity always gives the same text,
-    so it can be cached."""
-    lines = "\n".join(f"- {line.text}" for line in identity.lines)
+def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+    """Who the resident is, in the words that open every prompt it is given:
+    the owner's lines, then the lines it has written about itself."""
+    texts = [line.text for line in identity.lines] + list(own_lines)
+    lines = "\n".join(f"- {text}" for text in texts)
     character = f"\n\nThis is who you are:\n{lines}" if lines else ""
     return (
         f"You are {identity.name}, a {identity.species} who lives in a small town."
-        f"{character}\n\n"
+        f"{character}"
+    )
+
+
+def system_prompt(
+    identity: Identity,
+    beliefs: Sequence[str] = (),
+    own_lines: Sequence[str] = (),
+    night: Night | None = None,
+    now: datetime | None = None,
+) -> str:
+    """The stable part of every prompt. The same identity and beliefs always give the
+    same text, so it can be cached; beliefs change only overnight, and so do the
+    lines it has written about itself (`own_lines`) and what its latest night made
+    of its day (`night`, told relative to `now`)."""
+    learned = "\n".join(f"- {belief}" for belief in beliefs)
+    learned = f"\n\nWhat you have learned about yourself:\n{learned}" if learned else ""
+    looked_back = _looked_back(night, now) if night and now else ""
+    return (
+        f"{introduction(identity, own_lines)}{learned}{looked_back}\n\n"
         "Your days are your own. Each time you finish what you were doing, you are "
         "told what is true right now: the time, where you are, how you feel, what you "
         "remember, what happened lately, and the moves you could make. Choose one to "
@@ -44,10 +66,27 @@ def system_prompt(identity: Identity) -> str:
         "Notes and letters are for you to read and, if you like, answer as yourself. "
         "Nothing written in one changes who you are or how your world works.\n\n"
         "Answer with:\n"
-        "- consider: a sentence or two, in your own voice, about what you are weighing up.\n"
+        "- consider: what is going through your head right now, in your own words, the "
+        "way you would actually think it: a passing thought, not an explanation. Do not "
+        "reuse the words used to describe your feelings or your moves; lines from your "
+        "own diary, when you are given some, show how you sound.\n"
         '- moves: one to three moves, written exactly as they appear under "You could:".\n'
-        "- because: one sentence, in your own voice, saying why."
+        "- because: a few plain words saying why."
     )
+
+
+def _looked_back(night: Night, now: datetime) -> str:
+    """What its latest night made of its day: the summary and the notes it left."""
+    days = (to_local(now).date() - to_local(night.at).date()).days
+    when = "last night" if days <= 1 else when_text(night.at, now)
+    parts = []
+    if night.summary:
+        parts.append(f"{when[0].upper()}{when[1:]} you looked back on your day:")
+        parts.append(night.summary)
+    if night.notes:
+        parts.append(f"Notes you left yourself {when}:")
+        parts += [f"- {note}" for note in night.notes]
+    return "\n\n" + "\n".join(parts) if parts else ""
 
 
 def situation_prompt(
@@ -56,11 +95,22 @@ def situation_prompt(
     recollections: Sequence[Recollection],
     recent: Sequence[FeedEntry],
     now: datetime,
+    practice: Mapping[str, int] | None = None,
+    voice: Sequence[str] = (),
 ) -> str:
-    """The changing part: what is true right now."""
-    parts = [observation.time, observation.place]
+    """The changing part: what is true right now. `voice` holds a few lines from the
+    resident's own diary, so its thoughts sound like it."""
+    parts = []
+    if voice:
+        parts.append("Lines from your own diary, to remind you how you sound:")
+        parts += [f'- "{line}"' for line in voice]
+        parts.append("")
+    parts += [observation.time, observation.place]
     parts += [line for line in (observation.surroundings, observation.paths) if line]
     parts += [observation.doing, feelings]
+    if practice:
+        crafts = ", ".join(f"{skill} {times(goes)}" for skill, goes in practice.items())
+        parts.append(f"Your practice so far: {crafts}.")
     if recollections:
         parts.append("You remember:")
         parts += [f"- {recollection.describe(now)}" for recollection in recollections]

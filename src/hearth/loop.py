@@ -12,20 +12,32 @@ import random
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
+from hearth.board import BOARD_SIZE, Board, BoardError, Pin
+from hearth.character import Character
 from hearth.clock import Clock, to_local
 from hearth.diary import Diary, excerpt
+from hearth.growth import Growth, Snapshot
 from hearth.identity import DEFAULT_KEEPER
 from hearth.letters import KEEPER, LetterError, Letters
 from hearth.memory import Memory, when_text
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
-from hearth.storage import db_time, parse_db_time, save_state
+from hearth.nights import Nights
+from hearth.reflection import (
+    Reflection,
+    ReflectionContext,
+    Reflector,
+    memorable,
+    reflection_day,
+    reflection_span,
+)
+from hearth.storage import db_time, load_state_value, parse_db_time, save_state
 from hearth.world import Event, Outcome, Town, Underway, World, WorldState
-from hearth.writer import DiaryContext, LetterContext, Writer
+from hearth.writer import DiaryContext, LetterContext, PinContext, Writer
 
 TICK_SECONDS = 1.0
 SAVE_EVERY = timedelta(minutes=1)
@@ -40,6 +52,18 @@ REREAD_MEMORY_STRENGTH = 0.5
 
 # How strong the memory of reading a letter starts: letters matter.
 LETTER_MEMORY_STRENGTH = 0.7
+
+# How strong the memory of pinning something, or taking it down, starts.
+PIN_MEMORY_STRENGTH = 0.5
+
+# How strong the memory of coming to a new belief starts.
+BELIEF_MEMORY_STRENGTH = 0.6
+
+# How strong the memory of learning something about itself starts.
+CHARACTER_MEMORY_STRENGTH = 0.6
+
+# How many earlier days, in brief, the diary and nightly reflection are shown.
+EARLIER_NIGHTS = 3
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +81,15 @@ class Loop:
         rng: random.Random | None = None,
         letters: Letters | None = None,
         keeper: str = DEFAULT_KEEPER,
+        board: Board | None = None,
+        growth: Growth | None = None,
+        reflector: Reflector | None = None,
+        character: Character | None = None,
+        nights: Nights | None = None,
+        resident_name: str = "",
     ) -> None:
+        """`resident_name` and `keeper` are names, which never count towards the
+        fixation ceiling on what it keeps."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -67,7 +99,12 @@ class Loop:
         self.rng = rng if rng is not None else random.Random()
         self.letters = letters
         self.keeper = keeper
-        self.memory = Memory(conn)
+        self.board = board
+        self.growth = growth
+        self.reflector = reflector
+        self.character = character
+        self.nights = nights
+        self.memory = Memory(conn, names=[n for n in (resident_name, keeper) if n])
         world_state, needs = load_state(conn, town)
         self.world = World(
             town, clock, world_state, speed, conditions_source=self._conditions
@@ -77,14 +114,24 @@ class Loop:
         self._decided_at: datetime | None = None
         self._feeling = _strong_feeling(self.needs)
         self._saved_at: datetime | None = None
+        # How the resident was when the activity under way started, for measuring it.
+        self._measuring = snapshot_from_json(load_state_value(conn, "measuring"))
+        reflected = load_state_value(conn, "reflection") or {}
+        self._reflected_day = (
+            date.fromisoformat(reflected["day"]) if reflected.get("day") else None
+        )
 
     def step(self) -> None:
         """One tick of the world."""
+        # End the read left open since the last write, so this tick sees what others
+        # (such as the note page) have written since.
+        self.conn.commit()
         changed = self._catch_up()
         if self.world.idle:
             self._decide()
             changed = True
         self._note_feelings()
+        changed |= self._reflect_if_due(self.clock.now())
         if changed or self._save_due():
             self.save()
 
@@ -109,6 +156,9 @@ class Loop:
             saved.append(
                 ("decision", decision_to_json(self.last_decision, self._decided_at))
             )
+        saved.append(("measuring", snapshot_to_json(self._measuring)))
+        if self._reflected_day is not None:
+            saved.append(("reflection", {"day": self._reflected_day.isoformat()}))
         with self.conn:
             for name, value in saved:
                 save_state(self.conn, name, value, now)
@@ -147,23 +197,167 @@ class Loop:
             match event.kind:
                 case "started":
                     current = event.move
+                    if isinstance(event.move, Activity):
+                        self._measuring = Snapshot(
+                            event.move.label,
+                            event.at,
+                            self.needs.mood,
+                            dict(self.needs.levels),
+                        )
+                        if event.move.sleep:
+                            self._reflect_if_due(event.at, falling_asleep=True)
                 case "finished":
                     if isinstance(event.move, Activity):
                         self.needs.finished(event.move)
+                        self._measure(event.at, event.move)
                         if event.move.writes == "diary":
-                            self._write_diary(event.at, place)
+                            self._write_diary(event.at, place, event.move.doing)
                         if event.move.reads == "diary":
                             self._reread_diary(event.at, place)
                         if event.move.reads == "mail":
                             self._read_mail(event.at, place)
                         if event.move.writes == "letter":
                             self._write_letter(event.at, place)
+                        if event.move.writes == "pin":
+                            self._pin(event.at, place)
+                        if event.move.removes == "pin":
+                            self._take_down(event.at, place)
                     current = None
                 case "arrived":
                     current = None
                     if isinstance(event.move, Go):
                         place = event.move.destination
         self.needs.advance(self.clock.now(), _easing(current), self.speed)
+
+    def _measure(self, at: datetime, activity: Activity) -> None:
+        """Record what a finished activity did to mood and needs, against what doing
+        nothing for the same time would have done."""
+        before, self._measuring = self._measuring, None
+        if self.growth is None or before is None or before.activity != activity.label:
+            return
+        idle = Needs(levels=dict(before.needs), updated_at=before.started_at)
+        idle.advance(at, None, self.speed)
+        self.growth.record(
+            at, activity, before, self.needs.mood, dict(self.needs.levels), idle.mood
+        )
+
+    def _reflect_if_due(self, now: datetime, falling_asleep: bool = False) -> bool:
+        """Reflect once a day: on falling asleep, or at 4 am at the latest.
+
+        Returns True if it reflected.
+        """
+        if self.reflector is None or self.growth is None:
+            return False
+        today = reflection_day(now)
+        due = today if falling_asleep else today - timedelta(days=1)
+        if self._reflected_day is not None and self._reflected_day >= due:
+            return False
+        self._reflect(due, now)
+        return True
+
+    def _reflect(self, day: date, at: datetime) -> None:
+        """Look back on a day: update what the resident believes, keep the moments
+        that mattered, revise the lines it holds about itself, and keep its summary of
+        the day and its notes for tomorrow."""
+        if self.reflector is None or self.growth is None:
+            return
+        entries = []
+        if self.diary is not None:
+            for calendar_day in (day, day + timedelta(days=1)):
+                entries += [
+                    entry
+                    for entry in self.diary.entries_on(calendar_day)
+                    if reflection_day(entry.at) == day
+                ]
+        start, end = reflection_span(day)
+        context = ReflectionContext(
+            day=day,
+            diary_entries=entries,
+            stats=self.growth.stats(),
+            beliefs=self.growth.beliefs(),
+            practice=self.growth.practice(),
+            memories=memorable(self.memory.memories_between(start, end, at)),
+            own_lines=self.character.own_lines() if self.character else (),
+            earlier_nights=(
+                self.nights.recent(EARLIER_NIGHTS, before=day) if self.nights else ()
+            ),
+        )
+        reflection = self.reflector.reflect(context)
+        self._reflected_day = day
+        kept = self.memory.keep_well_recalled(at)
+        if reflection is None:
+            self._let_lines_fade(at)
+            log.info(
+                "Reflected on %s; beliefs left as they were; %d memories kept.",
+                day,
+                kept,
+            )
+            return
+        for keep in reflection.keep:
+            kept += self.memory.keep(keep.memory_id, at, keep.words)
+        new = []
+        if reflection.beliefs is not None:
+            new = self.growth.replace_beliefs(reflection.beliefs, at)
+        place = self.world.state.location
+        for belief in new:
+            text = f'came to believe: "{belief.text}"'
+            self.memory.add_feed(at, "noticed", text)
+            self.memory.remember(at, place, text, BELIEF_MEMORY_STRENGTH)
+        self._revise_character(reflection, context, at)
+        self._let_lines_fade(at)
+        self._remember_night(day, reflection, at)
+        log.info(
+            "Reflected on %s: %d beliefs held, %d new; %d memories kept; %d lines of "
+            "its own.",
+            day,
+            len(self.growth.beliefs()),
+            len(new),
+            kept,
+            len(self.character.own_lines()) if self.character else 0,
+        )
+
+    def _revise_character(
+        self, reflection: Reflection, context: ReflectionContext, at: datetime
+    ) -> None:
+        """Take in the lines about itself that a night's reflection gave or let go."""
+        if self.character is None:
+            return
+        revision = self.character.revise(
+            reflection.character, reflection.let_go, context.day_texts(), at
+        )
+        place = self.world.state.location
+        for line in revision.added:
+            text = f'learned about itself: "{line.text}"'
+            self.memory.add_feed(at, "noticed", text)
+            self.memory.remember(at, place, text, CHARACTER_MEMORY_STRENGTH)
+        for line in revision.let_go:
+            text = f'changed its mind about itself: "{line.text}"'
+            self.memory.add_feed(at, "noticed", text)
+
+    def _remember_night(self, day: date, reflection: Reflection, at: datetime) -> None:
+        """Keep the day summed up and the notes for tomorrow, which replace the last
+        night's notes; new notes show in the feed."""
+        if self.nights is None:
+            return
+        earlier = self.nights.latest()
+        self.nights.record(day, at, reflection.summary or "", reflection.notes)
+        if reflection.summary:
+            log.info("Summed up %s: %s", day, reflection.summary)
+        carried = set(earlier.notes) if earlier else set()
+        for note in reflection.notes:
+            if note not in carried:
+                self.memory.add_feed(at, "noticed", f'left itself a note: "{note}"')
+
+    def _let_lines_fade(self, at: datetime) -> None:
+        """Let fade the lines of its own that nothing has borne out for too long."""
+        if self.character is None:
+            return
+        for line in self.character.drop_unsupported(at):
+            log.info(
+                'A line of its own faded, last borne out on %s: "%s"',
+                to_local(line.borne_out_at).date(),
+                line.text,
+            )
 
     def _conditions(self) -> frozenset[str]:
         """Which conditions are true right now, from what is in the database."""
@@ -175,6 +369,12 @@ class Loop:
             conditions.add("mail waiting")
         if self.letters is not None and self.letters.unanswered():
             conditions.add("letter to answer")
+        if self.board is not None:
+            pinned = len(self.board.pinned())
+            if pinned < BOARD_SIZE:
+                conditions.add("room on the board")
+            if pinned:
+                conditions.add("something pinned")
         return frozenset(conditions)
 
     def _write_letter(self, at: datetime, place: str) -> None:
@@ -230,18 +430,71 @@ class Loop:
         waiting = self.letters.unread()
         for letter in waiting:
             sender = self._name_of(letter.person)
-            self.memory.add_feed(
-                at, "noticed", f'read a note from {sender}: "{letter.text}"'
-            )
+            pin = self._pin_answered_by(letter.about_wish)
+            if pin is not None:
+                read = f'read {sender}\'s answer to "{pin.text}": "{letter.text}"'
+                remembered = (
+                    f'{sender} answered "{excerpt(pin.text)}": "{excerpt(letter.text)}"'
+                )
+                self.board.answered(pin.id, at)
+            else:
+                read = f'read a note from {sender}: "{letter.text}"'
+                remembered = f'{sender} wrote: "{excerpt(letter.text)}"'
+            self.memory.add_feed(at, "noticed", read)
             self.memory.remember(
-                at,
-                place,
-                f'{sender} wrote: "{excerpt(letter.text)}"',
-                LETTER_MEMORY_STRENGTH,
-                person=letter.person,
+                at, place, remembered, LETTER_MEMORY_STRENGTH, person=letter.person
             )
         self.letters.mark_read(waiting, at)
         log.info("Read %d letters.", len(waiting))
+
+    def _pin_answered_by(self, about_wish: int | None) -> Pin | None:
+        if about_wish is None or self.board is None:
+            return None
+        return self.board.get(about_wish)
+
+    def _pin(self, at: datetime, place: str) -> None:
+        """Pin a wish or a question on the noticeboard."""
+        if self.writer is None or self.board is None:
+            return
+        day = to_local(at).date()
+        context = PinContext(
+            now=at,
+            keeper=self.keeper,
+            pinned=self.board.pinned(),
+            feelings=self.needs.describe(),
+            today=[
+                entry
+                for entry in self.memory.recent_feed(FEED_FOR_WRITING)
+                if to_local(entry.at).date() == day
+            ],
+        )
+        written = self.writer.write_pin(context)
+        pin = None
+        if written is not None:
+            try:
+                pin = self.board.pin(at, written.kind, written.text)
+            except BoardError as error:
+                log.info("Nothing pinned: %s", error)
+        if pin is None:
+            self.memory.add_feed(
+                at, "did", "stood at the noticeboard but could not think what to pin"
+            )
+            return
+        text = f'pinned a {pin.kind} on the noticeboard: "{pin.text}"'
+        self.memory.add_feed(at, "did", text)
+        self.memory.remember(at, place, text, PIN_MEMORY_STRENGTH)
+
+    def _take_down(self, at: datetime, place: str) -> None:
+        """Take one thing down from the noticeboard."""
+        if self.board is None:
+            return
+        pin = self.board.take_down(at)
+        if pin is None:
+            return
+        answered = ", answered" if pin.answered_at else ""
+        text = f'took "{excerpt(pin.text)}" down from the noticeboard{answered}'
+        self.memory.add_feed(at, "did", text)
+        self.memory.remember(at, place, text, PIN_MEMORY_STRENGTH)
 
     def _reread_diary(self, at: datetime, place: str) -> None:
         """Reread an older entry: note what it said, and bring back that day."""
@@ -262,8 +515,11 @@ class Loop:
             "Reread an old entry; %d memories from that day came back.", brought_back
         )
 
-    def _write_diary(self, at: datetime, place: str) -> None:
-        """Write today's diary entry, from what happened today and how it feels."""
+    def _write_diary(self, at: datetime, place: str, writing: str) -> None:
+        """Write today's diary entry, from what happened today and how it feels.
+
+        `writing` is how the writing activity itself reads ("writing in the diary").
+        """
         if self.writer is None or self.diary is None:
             return
         day = to_local(at).date()
@@ -277,6 +533,8 @@ class Loop:
             feelings=self.needs.describe(),
             recollections=self.memory.recall(place, at),
             earlier_entries=self.diary.recent(VOICE_ENTRIES),
+            writing=writing,
+            earlier_nights=self.nights.recent(EARLIER_NIGHTS) if self.nights else (),
         )
         text = self.writer.write_diary(context)
         if text is None:
@@ -390,6 +648,28 @@ def decision_to_json(decision: Decision, at: datetime) -> dict[str, Any]:
     }
 
 
+def snapshot_to_json(snapshot: Snapshot | None) -> dict[str, Any] | None:
+    if snapshot is None:
+        return None
+    return {
+        "activity": snapshot.activity,
+        "started_at": db_time(snapshot.started_at),
+        "mood": snapshot.mood,
+        "needs": dict(snapshot.needs),
+    }
+
+
+def snapshot_from_json(data: dict[str, Any] | None) -> Snapshot | None:
+    if not data or "started_at" not in data:
+        return None
+    return Snapshot(
+        data["activity"],
+        parse_db_time(data["started_at"]),
+        float(data["mood"]),
+        dict(data["needs"]),
+    )
+
+
 def needs_from_json(data: dict[str, Any]) -> Needs:
     saved = data["levels"]
     return Needs(
@@ -420,6 +700,9 @@ def _move_to_json(move: Move) -> dict[str, Any]:
         "writes": move.writes,
         "reads": move.reads,
         "only_when": move.only_when,
+        "removes": move.removes,
+        "skill": move.skill,
+        "sleep": move.sleep,
     }
 
 
@@ -435,4 +718,7 @@ def _move_from_json(data: dict[str, Any]) -> Move:
         data.get("writes"),
         data.get("reads"),
         data.get("only_when"),
+        data.get("removes"),
+        data.get("skill"),
+        bool(data.get("sleep", False)),
     )

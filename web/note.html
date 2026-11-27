@@ -16,6 +16,7 @@
     $sent
     <form method="post" action="/note">
       <input type="hidden" name="token" value="$token">
+      $about
       <label for="note">Your note, from $keeper</label>
       <textarea id="note" name="note" rows="6" maxlength="$max" required></textarea>
       <button type="submit">Leave it in the mailbox</button>

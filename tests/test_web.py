@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 import pytest
 
 from hearth import storage
+from hearth.board import Board
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
@@ -193,7 +194,9 @@ def post_note(server, fields, origin="own", content_type=None, host=None, body=N
 
 
 def waiting(setup):
+    """The notes in the mailbox, as the page's own connection left them."""
     conn, _, _ = setup
+    conn.commit()  # see what the server wrote through its own connection
     return [letter.text for letter in Letters(conn).unread()]
 
 
@@ -299,3 +302,49 @@ def test_the_referrer_policy_lets_browsers_send_the_form_s_real_origin(server):
     # origin check rightly refuses; "same-origin" sends the page's own address.
     _, headers, _ = get(server, "/note")
     assert headers["Referrer-Policy"] == "same-origin"
+
+
+# --- The noticeboard --------------------------------------------------------------
+
+
+def test_the_noticeboard_is_on_the_main_page_escaped(setup):
+    conn, _, context = setup
+    Board(conn).pin(context.clock.now(), "wish", "I wish for <b>cake</b> & tea")
+    page = render_page(context)
+    assert "I wish for &lt;b&gt;cake&lt;/b&gt; &amp; tea" in page
+    assert "<b>cake</b>" not in page
+
+
+def test_the_note_form_offers_what_is_pinned(server, setup):
+    conn, _, context = setup
+    pin = Board(conn).pin(context.clock.now(), "question", "Why is the moon <round>?")
+    _, _, page = get(server, "/note")
+    assert (
+        f'<option value="{pin.id}">(question) Why is the moon &lt;round&gt;?</option>'.encode()
+        in page
+    )
+
+
+def test_a_note_can_answer_a_pin(server, setup):
+    conn, _, context = setup
+    pin = Board(conn).pin(context.clock.now(), "wish", "I wish for a pond.")
+    status, _, _ = post_note(
+        server,
+        {"token": context.token, "note": "Digging tomorrow!", "about": str(pin.id)},
+    )
+    assert status == 303
+    conn.commit()  # see what the server wrote through its own connection
+    [note] = Letters(conn).unread()
+    assert note.about_wish == pin.id
+    _, _, page = get(server, "/note")
+    assert b"Answering: I wish for a pond." in page
+
+
+@pytest.mark.parametrize("about", ["999", "not a number"])
+def test_a_note_cannot_answer_something_not_pinned(server, setup, about):
+    _, _, context = setup
+    status, _, _ = post_note(
+        server, {"token": context.token, "note": "hi", "about": about}
+    )
+    assert status == 400
+    assert waiting(setup) == []

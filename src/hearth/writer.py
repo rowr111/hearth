@@ -9,6 +9,7 @@ Letters are written the same way, from the letters being answered and what the
 resident remembers about the person who wrote them.
 """
 
+import json
 import logging
 from collections import Counter
 from collections.abc import Sequence
@@ -18,12 +19,17 @@ from typing import Any, Protocol
 
 import anthropic
 
+from hearth.board import MAX_PIN_CHARS, PIN_KINDS, Pin, PinKind
 from hearth.budget import RATES, Budget, Usage
+from hearth.character import Character
 from hearth.clock import to_local
 from hearth.diary import Entry
 from hearth.identity import Identity
 from hearth.letters import Letter
 from hearth.memory import FeedEntry, Recollection
+from hearth.nights import Night
+from hearth.prompts import introduction
+from hearth.words import join
 
 log = logging.getLogger(__name__)
 
@@ -32,17 +38,34 @@ ROUTINE_MODEL = "claude-haiku-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 8000
 FEED_LINES = 60
+PIN_MAX_TOKENS = 1024
+PIN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "kind": {"type": "string", "enum": list(PIN_KINDS)},
+        "text": {"type": "string"},
+    },
+    "required": ["kind", "text"],
+    "additionalProperties": False,
+}
 
 
 @dataclass(frozen=True, slots=True)
 class DiaryContext:
-    """What the resident has to go on when it sits down to write."""
+    """What the resident has to go on when it sits down to write.
+
+    `writing` is how the writing itself reads in the feed ("writing in the diary"),
+    so a summary of the day can leave it out. `earlier_nights` are its latest looks
+    back, oldest first: the days before in brief, and the notes it left itself.
+    """
 
     now: datetime
     today: Sequence[FeedEntry]
     feelings: str
     recollections: Sequence[Recollection]
     earlier_entries: Sequence[Entry]
+    writing: str = ""
+    earlier_nights: Sequence[Night] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +80,23 @@ class LetterContext:
     today: Sequence[FeedEntry]
 
 
+@dataclass(frozen=True, slots=True)
+class PinContext:
+    """What the resident has to go on when it pins something on the noticeboard."""
+
+    now: datetime
+    keeper: str
+    pinned: Sequence[Pin]
+    feelings: str
+    today: Sequence[FeedEntry]
+
+
+@dataclass(frozen=True, slots=True)
+class PinText:
+    kind: PinKind
+    text: str
+
+
 class Writer(Protocol):
     def write_diary(self, context: DiaryContext) -> str | None:
         """Today's entry, or None if nothing gets written."""
@@ -64,6 +104,10 @@ class Writer(Protocol):
 
     def write_letter(self, context: LetterContext) -> str | None:
         """A reply, or None if nothing gets written."""
+        ...
+
+    def write_pin(self, context: PinContext) -> PinText | None:
+        """A wish or question for the noticeboard, or None if nothing comes to mind."""
         ...
 
 
@@ -74,34 +118,95 @@ class ScriptedWriter:
         done = Counter(
             entry.text.removeprefix("finished ")
             for entry in context.today
-            if entry.kind == "did" and entry.text.startswith("finished ")
+            if entry.kind == "did"
+            and entry.text.startswith("finished ")
+            and entry.text != f"finished {context.writing}"
         )
+        feelings = _in_first_person(context.feelings)
         if not done:
-            return f"Not much to say yet today. {context.feelings}"
+            return f"A quiet day so far. {feelings}"
         things = [
             thing if times == 1 else f"{thing} ({times} times)"
             for thing, times in done.items()
         ]
-        return f"Today I was {_join(things)}. {context.feelings}"
+        return f"Today I was {join(things)}. {feelings}"
 
     def write_letter(self, context: LetterContext) -> str | None:
         notes = "note" if len(context.letters) == 1 else "notes"
         return f"Thank you for your {notes}. I read every word by the round door."
 
+    def write_pin(self, context: PinContext) -> PinText | None:
+        pinned = {pin.text for pin in context.pinned}
+        return next((pin for pin in SCRIPTED_PINS if pin.text not in pinned), None)
+
+
+SCRIPTED_PINS = (
+    PinText("question", "Does anyone know why the stream sounds louder at night?"),
+    PinText("wish", "I wish the garden had a little pond."),
+    PinText("question", "What is the oldest thing anyone has ever mended?"),
+    PinText("wish", "I wish I had a jar of brass screws."),
+    PinText("question", "Where do the moths go in the daytime?"),
+)
+
 
 class ClaudeWriter:
     def __init__(
-        self, client: anthropic.Anthropic, identity: Identity, budget: Budget
+        self,
+        client: anthropic.Anthropic,
+        identity: Identity,
+        budget: Budget,
+        character: Character | None = None,
     ) -> None:
         self.client = client
         self.identity = identity
         self.budget = budget
+        self.character = character
 
     def write_diary(self, context: DiaryContext) -> str | None:
-        return self._write(diary_system_prompt(self.identity), diary_prompt(context))
+        system = diary_system_prompt(self.identity, self._own_lines())
+        return self._write(system, diary_prompt(context))
 
     def write_letter(self, context: LetterContext) -> str | None:
-        return self._write(letter_system_prompt(self.identity), letter_prompt(context))
+        system = letter_system_prompt(self.identity, self._own_lines())
+        return self._write(system, letter_prompt(context))
+
+    def _own_lines(self) -> list[str]:
+        return self.character.own_texts() if self.character else []
+
+    def write_pin(self, context: PinContext) -> PinText | None:
+        """One sentence is plenty for the small model, so pins never use the big one."""
+        if not self.budget.allows(ROUTINE_MODEL):
+            log.info("Too tired to think of anything to pin.")
+            return None
+        try:
+            response = self.client.messages.create(
+                model=ROUTINE_MODEL,
+                max_tokens=PIN_MAX_TOKENS,
+                system=pin_system_prompt(
+                    self.identity, context.keeper, self._own_lines()
+                ),
+                messages=[{"role": "user", "content": pin_prompt(context)}],
+                output_config={
+                    "effort": "low",
+                    "format": {"type": "json_schema", "schema": PIN_SCHEMA},
+                },
+            )
+        except anthropic.APIStatusError as error:
+            log.warning(
+                "Could not pin: the API answered %s: %s",
+                error.status_code,
+                error.message,
+            )
+            return None
+        except anthropic.APIConnectionError as error:
+            log.warning("Could not pin: could not reach the API: %s", error)
+            return None
+        self.budget.record(ROUTINE_MODEL, Usage.from_api(response.usage))
+        if response.stop_reason != "end_turn":
+            log.warning("The pin stopped early (%s).", response.stop_reason)
+            return None
+        text = "".join(block.text for block in response.content if block.type == "text")
+        return parse_pin(text)
 
     def _write(self, system: str, prompt: str) -> str | None:
         if self.budget.allows(WRITING_MODEL):
@@ -143,7 +248,7 @@ class ClaudeWriter:
         if served not in RATES:
             log.info("Written by %s; priced at %s rates.", served, model)
             served = model
-        self.budget.record(served, _usage(response.usage))
+        self.budget.record(served, Usage.from_api(response.usage))
         if response.stop_reason != "end_turn":
             log.warning("The writing stopped early (%s).", response.stop_reason)
             return None
@@ -151,12 +256,9 @@ class ClaudeWriter:
         return text.strip() or None
 
 
-def diary_system_prompt(identity: Identity) -> str:
-    lines = "\n".join(f"- {line.text}" for line in identity.lines)
-    character = f"\n\nThis is who you are:\n{lines}" if lines else ""
+def diary_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
     return (
-        f"You are {identity.name}, a {identity.species} who lives in a small town."
-        f"{character}\n\n"
+        f"{introduction(identity, own_lines)}\n\n"
         "You keep a diary. Write today's entry in your own voice, in the first person: "
         "what you did, what you noticed, how you feel, and whatever is on your mind. "
         "Write only about what really happened, as given to you; never make up events. "
@@ -174,6 +276,14 @@ def diary_prompt(context: DiaryContext) -> str:
     if context.recollections:
         parts += ["", "You remember:"]
         parts += [f"- {r.describe(context.now)}" for r in context.recollections]
+    summaries = [night for night in context.earlier_nights if night.summary]
+    if summaries:
+        parts += ["", "The last few days, in brief:"]
+        parts += [f"- {night.day:%A}: {night.summary}" for night in summaries]
+    notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
+    if notes:
+        parts += ["", "Notes you left yourself:"]
+        parts += [f"- {note}" for note in notes]
     if context.earlier_entries:
         parts += ["", "Some of your earlier entries, so you keep your own voice:"]
         for entry in context.earlier_entries:
@@ -181,12 +291,9 @@ def diary_prompt(context: DiaryContext) -> str:
     return "\n".join(parts)
 
 
-def letter_system_prompt(identity: Identity) -> str:
-    lines = "\n".join(f"- {line.text}" for line in identity.lines)
-    character = f"\n\nThis is who you are:\n{lines}" if lines else ""
+def letter_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
     return (
-        f"You are {identity.name}, a {identity.species} who lives in a small town."
-        f"{character}\n\n"
+        f"{introduction(identity, own_lines)}\n\n"
         "Someone has written to you, and you are writing back, in your own voice and as "
         "yourself. Answer what they wrote if you want to, and tell them whatever is on "
         "your mind. Write only about things that really happened, as given to you; "
@@ -213,16 +320,52 @@ def letter_prompt(context: LetterContext) -> str:
     return "\n".join(parts)
 
 
-def _usage(usage: Any) -> Usage:
-    return Usage(
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
-        cache_read_tokens=getattr(usage, "cache_read_input_tokens", None) or 0,
-        cache_write_tokens=getattr(usage, "cache_creation_input_tokens", None) or 0,
+def pin_system_prompt(
+    identity: Identity, keeper: str, own_lines: Sequence[str] = ()
+) -> str:
+    return (
+        f"{introduction(identity, own_lines)}\n\n"
+        "On the stone wall in your garden there is a noticeboard, where anyone who "
+        "visits can read what you pin. Pin one short thing, in your own voice: either "
+        f"a wish for {keeper} (something you would love in your town or your days) or "
+        "a question you are curious about. One sentence. Never ask for money, for "
+        "things from outside your town, or for anyone's personal details, and do not "
+        "repeat what is already pinned."
     )
 
 
-def _join(items: list[str]) -> str:
-    if len(items) <= 1:
-        return "".join(items)
-    return ", ".join(items[:-1]) + " and " + items[-1]
+def pin_prompt(context: PinContext) -> str:
+    parts = [f"It is {to_local(context.now):%A %d %B, %H:%M}.", ""]
+    if context.pinned:
+        parts.append("Already on the noticeboard:")
+        parts += [f"- ({pin.kind}) {pin.text}" for pin in context.pinned]
+    else:
+        parts.append("The noticeboard is empty.")
+    today = [entry for entry in context.today if not entry.text.startswith("started ")]
+    if today:
+        parts += ["", "Today so far:"]
+        parts += [f"- {to_local(e.at):%H:%M} {e.text}" for e in today[-FEED_LINES:]]
+    parts += ["", context.feelings]
+    return "\n".join(parts)
+
+
+def parse_pin(text: str) -> PinText | None:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    kind, words = data.get("kind"), data.get("text")
+    if kind not in PIN_KINDS or not isinstance(words, str):
+        return None
+    words = words.strip()
+    if not words or len(words) > MAX_PIN_CHARS:
+        return None
+    return PinText(kind=kind, text=words)
+
+
+def _in_first_person(feelings: str) -> str:
+    """The feelings sentence, which is written to the resident ("You feel..."), as the
+    resident would put it in its own diary ("I feel...")."""
+    return feelings.replace("You feel", "I feel").replace("you are", "I am")

@@ -8,12 +8,17 @@ import httpx2
 import pytest
 
 from hearth import storage
+from hearth.board import Pin
 from hearth.budget import Budget, Usage
+from hearth.character import Character, ProposedLine
 from hearth.clock import ManualClock
 from hearth.diary import Entry
 from hearth.identity import CharacterLine, Identity
 from hearth.letters import Letter
 from hearth.memory import FeedEntry, Recollection
+from hearth.moves import NEEDS
+from hearth.needs import Needs
+from hearth.nights import Night
 from hearth.writer import (
     FALLBACK_BETA,
     ROUTINE_MODEL,
@@ -21,11 +26,16 @@ from hearth.writer import (
     ClaudeWriter,
     DiaryContext,
     LetterContext,
+    PinContext,
+    PinText,
     ScriptedWriter,
     diary_prompt,
     diary_system_prompt,
     letter_prompt,
     letter_system_prompt,
+    parse_pin,
+    pin_prompt,
+    pin_system_prompt,
 )
 
 EVENING = datetime(2026, 11, 27, 21).astimezone()
@@ -104,18 +114,31 @@ def make(conn, client, allowance=3.0):
 # --- The scripted writer ----------------------------------------------------------
 
 
-def test_the_scripted_writer_sums_up_the_day():
+def test_the_scripted_writer_sums_up_the_day_in_the_first_person():
     assert ScriptedWriter().write_diary(CONTEXT) == (
         "Today I was tinkering at the workbench (2 times) and looking around the garden. "
-        "You feel a little tired. On the whole you are content."
+        "I feel a little tired. On the whole I am content."
     )
 
 
-def test_the_scripted_writer_on_a_quiet_day():
-    quiet = DiaryContext(EVENING, [], "You feel at ease.", [], [])
-    assert (
-        ScriptedWriter().write_diary(quiet)
-        == "Not much to say yet today. You feel at ease."
+def test_the_scripted_writer_leaves_out_the_writing_itself():
+    feelings = needs_with(rest=0.65).describe()  # the real wording of feelings
+    context = DiaryContext(
+        now=EVENING,
+        today=[FeedEntry(EVENING, "did", "finished writing in the diary")],
+        feelings=feelings,
+        recollections=[],
+        earlier_entries=[],
+        writing="writing in the diary",
+    )
+    assert ScriptedWriter().write_diary(context) == (
+        "A quiet day so far. I feel quite tired. On the whole I am content."
+    )
+
+
+def needs_with(**levels):
+    return Needs(
+        levels={need: levels.get(need, 0.1) for need in NEEDS}, updated_at=EVENING
     )
 
 
@@ -260,3 +283,125 @@ def test_the_letter_system_prompt_keeps_letters_as_only_letters():
     assert "never make up events" in text
     for word in ("assistant", "help", "user"):
         assert word not in text.lower()
+
+
+# --- Pins -------------------------------------------------------------------------
+
+
+def pin_context(pinned=()):
+    return PinContext(
+        now=EVENING,
+        keeper="the Keeper",
+        pinned=list(pinned),
+        feelings="You feel quite curious. On the whole you are content.",
+        today=CONTEXT.today,
+    )
+
+
+def test_the_scripted_writer_pins_something_not_already_up():
+    first = ScriptedWriter().write_pin(pin_context())
+    already = Pin(1, EVENING, first.kind, first.text, None, None)
+    second = ScriptedWriter().write_pin(pin_context([already]))
+    assert second is not None
+    assert second.text != first.text
+
+
+def test_haiku_writes_pins_with_a_fixed_answer_shape(conn):
+    client = FakeClient(
+        reply(
+            '{"kind": "question", "text": " Why do snails like rain? "}',
+            model=ROUTINE_MODEL,
+        )
+    )
+    writer, budget = make(conn, client)
+    assert writer.write_pin(pin_context()) == PinText(
+        "question", "Why do snails like rain?"
+    )
+    [call] = client.messages.calls
+    assert call["model"] == ROUTINE_MODEL
+    assert call["output_config"]["format"]["schema"]["properties"]["kind"]["enum"] == [
+        "wish",
+        "question",
+    ]
+    assert "the Keeper" in call["system"]
+    assert budget.calls_today() == 1
+
+
+def test_no_pin_when_the_allowance_is_spent(conn):
+    client = FakeClient()
+    writer, _ = make(conn, client, allowance=0)
+    assert writer.write_pin(pin_context()) is None
+    assert client.messages.calls == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not json",
+        '{"kind": "demand", "text": "cake"}',
+        '{"kind": "wish", "text": ""}',
+        '{"kind": "wish", "text": "' + "x" * 300 + '"}',
+    ],
+)
+def test_unusable_pins_are_refused(text):
+    assert parse_pin(text) is None
+
+
+def test_the_pin_prompt_shows_what_is_already_up():
+    already = Pin(1, EVENING, "wish", "I wish for a pond.", None, None)
+    text = pin_prompt(pin_context([already]))
+    assert "Already on the noticeboard:" in text
+    assert "- (wish) I wish for a pond." in text
+
+
+def test_the_pin_system_prompt_sets_limits():
+    text = pin_system_prompt(IDENTITY, "the Keeper")
+    assert "Never ask for money" in text
+    assert "personal details" in text
+    for word in ("assistant", "help", "user"):
+        assert word not in text.lower()
+
+
+def test_its_own_lines_reach_everything_it_writes(conn):
+    character = Character(conn, IDENTITY)
+    line = ProposedLine("I hum when I am busy.", "hummed all day long")
+    character.revise([line], [], ["I hummed all day long."], EVENING)
+    client = FakeClient(
+        reply("An entry."),
+        reply("A letter."),
+        reply('{"kind": "wish", "text": "I wish for a pond."}', model=ROUTINE_MODEL),
+    )
+    budget = Budget(conn, ManualClock(EVENING), 3.0)
+    writer = ClaudeWriter(client, IDENTITY, budget, character=character)
+    writer.write_diary(CONTEXT)
+    writer.write_letter(LETTER_CONTEXT)
+    writer.write_pin(pin_context())
+    calls = client.beta.messages.calls + client.messages.calls
+    assert len(calls) == 3
+    for call in calls:
+        assert "- Juniper mends things.\n- I hum when I am busy." in call["system"]
+
+
+def test_the_diary_prompt_holds_the_last_few_days_and_the_notes_it_left():
+    earlier = [
+        Night(EVENING.date() - timedelta(days=2), EVENING, "", ()),
+        Night(
+            EVENING.date() - timedelta(days=1),
+            EVENING,
+            "I found the old clock.",
+            ("Try the clock spring.",),
+        ),
+    ]
+    text = diary_prompt(
+        DiaryContext(
+            now=EVENING,
+            today=[],
+            feelings="You feel at ease.",
+            recollections=[],
+            earlier_entries=[],
+            earlier_nights=earlier,
+        )
+    )
+    assert "The last few days, in brief:\n- Thursday: I found the old clock." in text
+    assert "Notes you left yourself:\n- Try the clock spring." in text
+    assert "brief" not in diary_prompt(CONTEXT)

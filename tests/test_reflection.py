@@ -1,0 +1,548 @@
+"""Reflection, with a fake client: these tests never call the real API."""
+
+import json
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+
+import anthropic
+import httpx2
+import pytest
+
+from hearth import storage
+from hearth.budget import Budget, Usage
+from hearth.character import MAX_OWN_LINES, OwnLine, ProposedLine
+from hearth.clock import ManualClock
+from hearth.diary import Entry
+from hearth.growth import MAX_BELIEFS, ActivityStats, Belief
+from hearth.identity import CharacterLine, Identity
+from hearth.memory import StoredMemory
+from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
+from hearth.reflection import (
+    FALLBACK_BETA,
+    MAX_KEPT,
+    ROUTINE_MODEL,
+    WRITING_MODEL,
+    ClaudeReflector,
+    Keep,
+    ReflectionContext,
+    ScriptedReflector,
+    memorable,
+    parse_reflection,
+    reflection_day,
+    reflection_prompt,
+    reflection_schema,
+    reflection_span,
+    reflection_system_prompt,
+)
+
+NIGHT = datetime(2026, 11, 27, 23).astimezone()
+IDENTITY = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
+REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+
+STATS = [
+    ActivityStats(
+        "tinker at the workbench", goes=6, mean_mood_change=0.08, lifted=5, lowered=1
+    ),
+    ActivityStats(
+        "sort the jars of parts", goes=4, mean_mood_change=-0.04, lifted=1, lowered=3
+    ),
+    ActivityStats("skip stones", goes=2, mean_mood_change=0.2, lifted=2, lowered=0),
+]
+MEMORIES = [
+    StoredMemory(
+        11, NIGHT - timedelta(hours=9), "finished tidying the den", 0.4, False
+    ),
+    StoredMemory(
+        12,
+        NIGHT - timedelta(hours=6),
+        "read a note from the Keeper, for the first time",
+        0.7,
+        False,
+    ),
+    StoredMemory(
+        13, NIGHT - timedelta(hours=4), "finished skipping stones", 0.45, False
+    ),
+    StoredMemory(14, NIGHT - timedelta(hours=3), "finished tinkering", 0.5, False),
+]
+CONTEXT = ReflectionContext(
+    day=date(2026, 11, 27),
+    diary_entries=[
+        Entry(NIGHT - timedelta(hours=2), "The workbench was kind to me today.")
+    ],
+    stats=STATS,
+    beliefs=[
+        Belief(
+            1, "Sorting jars is a chore.", "sort the jars of parts", "lowers", 3, NIGHT
+        )
+    ],
+    practice={"tinkering": 6},
+    memories=MEMORIES,
+)
+
+
+class FakeEndpoint:
+    def __init__(self, replies):
+        self.replies = replies
+        self.calls = []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+class FakeClient:
+    def __init__(self, *replies):
+        shared = list(replies)
+        self.messages = FakeEndpoint(shared)
+        self.beta = SimpleNamespace(messages=FakeEndpoint(shared))
+
+
+def reply(beliefs, model=WRITING_MODEL, stop_reason="end_turn", keep=()):
+    answer = {"keep": list(keep)}
+    if beliefs is not None:
+        answer["beliefs"] = beliefs
+    return SimpleNamespace(
+        model=model,
+        content=[SimpleNamespace(type="text", text=json.dumps(answer))],
+        stop_reason=stop_reason,
+        usage=SimpleNamespace(input_tokens=3000, output_tokens=800),
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = storage.connect(tmp_path / "hearth.sqlite3")
+    yield connection
+    connection.close()
+
+
+def make(conn, client, allowance=3.0):
+    budget = Budget(conn, ManualClock(NIGHT), allowance)
+    return ClaudeReflector(client, IDENTITY, budget), budget
+
+
+# --- The reflection day -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("hour", "day"),
+    [
+        (23, date(2026, 11, 27)),
+        (2, date(2026, 11, 27)),
+        (4, date(2026, 11, 28)),
+        (14, date(2026, 11, 28)),
+    ],
+)
+def test_a_reflection_day_runs_from_4_am_to_4_am(hour, day):
+    moment = datetime(2026, 11, 28 if hour < 23 else 27, hour).astimezone()
+    assert reflection_day(moment) == day
+
+
+def test_a_reflection_day_s_span_matches_the_days_its_moments_belong_to():
+    start, end = reflection_span(date(2026, 11, 27))
+    assert start == datetime(2026, 11, 27, 4).astimezone()
+    assert end == datetime(2026, 11, 28, 4).astimezone()
+    assert reflection_day(start) == reflection_day(end - timedelta(seconds=1))
+
+
+# --- The day's moments ------------------------------------------------------------
+
+
+def test_each_moment_is_offered_once_by_its_strongest_and_kept_ones_not_at_all():
+    again = StoredMemory(
+        15, NIGHT - timedelta(hours=1), "finished tinkering", 0.6, False
+    )
+    kept = StoredMemory(16, NIGHT - timedelta(hours=2), "found a feather", 0.9, True)
+    offered = memorable([*MEMORIES, again, kept])
+    assert [m.id for m in offered] == [11, 12, 13, 15]
+
+
+def test_only_the_strongest_moments_are_offered_in_the_order_they_happened():
+    assert [m.id for m in memorable(MEMORIES, limit=2)] == [12, 14]
+
+
+# --- Scripted ---------------------------------------------------------------------
+
+
+def test_the_scripted_reflection_believes_what_was_measured_often_enough():
+    proposed = ScriptedReflector().reflect(CONTEXT).beliefs
+    assert [(p.activity, p.effect) for p in proposed] == [
+        ("tinker at the workbench", "lifts"),
+        ("sort the jars of parts", "lowers"),
+    ]
+    assert proposed[0].text == "I feel better after I tinker at the workbench."
+
+
+def test_the_scripted_reflection_keeps_the_day_s_strongest_moments():
+    keep = ScriptedReflector().reflect(CONTEXT).keep
+    assert keep == (Keep(12), Keep(14), Keep(13))
+    assert len(keep) == MAX_KEPT
+
+
+# --- Claude -----------------------------------------------------------------------
+
+
+def test_opus_reflects_with_fallback_and_a_fixed_shape(conn):
+    client = FakeClient(
+        reply(
+            [
+                {
+                    "activity": "tinker at the workbench",
+                    "effect": "lifts",
+                    "text": " The bench lifts me. ",
+                }
+            ]
+        )
+    )
+    reflector, budget = make(conn, client)
+    [belief] = reflector.reflect(CONTEXT).beliefs
+    assert (belief.text, belief.activity, belief.effect) == (
+        "The bench lifts me.",
+        "tinker at the workbench",
+        "lifts",
+    )
+    [call] = client.beta.messages.calls
+    assert call["model"] == WRITING_MODEL
+    assert call["betas"] == [FALLBACK_BETA]
+    assert call["fallbacks"] == "default"
+    schema = call["output_config"]["format"]["schema"]
+    enum = schema["properties"]["beliefs"]["items"]["properties"]["activity"]["enum"]
+    assert enum == [
+        "tinker at the workbench",
+        "sort the jars of parts",
+    ]  # not "skip stones"
+    assert budget.calls_today() == 1
+
+
+def test_haiku_reflects_once_opus_is_over_its_share(conn):
+    client = FakeClient(reply([], model=ROUTINE_MODEL))
+    reflector, budget = make(conn, client, allowance=1.0)
+    budget.record(ROUTINE_MODEL, Usage(input_tokens=8_000_000, output_tokens=0))
+    assert reflector.reflect(CONTEXT).beliefs == []
+    [call] = client.messages.calls
+    assert call["model"] == ROUTINE_MODEL
+
+
+def test_no_reflection_when_the_allowance_is_spent(conn):
+    client = FakeClient()
+    reflector, _ = make(conn, client, allowance=0)
+    assert reflector.reflect(CONTEXT) is None
+    assert client.messages.calls == client.beta.messages.calls == []
+
+
+def test_no_call_when_there_is_nothing_to_reflect_on(conn):
+    client = FakeClient()
+    reflector, _ = make(conn, client)
+    sparse = ReflectionContext(CONTEXT.day, [], [STATS[2]], [], {})
+    assert reflector.reflect(sparse) is None
+    assert client.beta.messages.calls == []
+
+
+def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
+    client = FakeClient(reply(None, keep=[{"number": 2, "words": ""}]))
+    reflector, _ = make(conn, client)
+    early = ReflectionContext(CONTEXT.day, [], [STATS[2]], [], {}, memories=MEMORIES)
+    reflection = reflector.reflect(early)
+    assert reflection.beliefs is None
+    assert reflection.keep == (Keep(12),)
+    [call] = client.beta.messages.calls
+    assert list(call["output_config"]["format"]["schema"]["properties"]) == [
+        "summary",
+        "keep",
+        "character",
+        "let_go",
+        "notes",
+    ]
+    assert "Believe only" not in call["system"]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        anthropic.APIConnectionError(request=REQUEST),
+        anthropic.InternalServerError(
+            "down", response=httpx2.Response(500, request=REQUEST), body=None
+        ),
+    ],
+)
+def test_failures_leave_beliefs_as_they_are(conn, failure):
+    reflector, _ = make(conn, FakeClient(failure))
+    assert reflector.reflect(CONTEXT) is None
+
+
+def test_a_refused_reflection_leaves_beliefs_as_they_are(conn):
+    reflector, budget = make(conn, FakeClient(reply([], stop_reason="refusal")))
+    assert reflector.reflect(CONTEXT) is None
+    assert budget.calls_today() == 1
+
+
+# --- Prompts and answers ----------------------------------------------------------
+
+
+def test_the_reflection_prompt_holds_the_diary_the_measurements_and_old_beliefs():
+    text = reflection_prompt(CONTEXT)
+    assert "The workbench was kind to me today." in text
+    assert "--- end of diary ---" in text
+    assert (
+        "- tinker at the workbench: 6 goes, a much bigger lift than most; it lifted "
+        "your mood 5 times and lowered it once" in text
+    )
+    assert "Your practice so far: tinkering 6 times." in text
+    assert "- Sorting jars is a chore." in text
+
+
+def test_activities_run_from_what_lifts_most_to_what_lifts_least():
+    text = reflection_prompt(CONTEXT)
+    order = [text.index(f"- {s.activity}:") for s in STATS]
+    skip_stones, tinker, sort_jars = order[2], order[0], order[1]
+    assert skip_stones < tinker < sort_jars
+    assert "- sort the jars of parts: 4 goes, a drop on the whole;" in text
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        (0.05, "a much bigger lift than most"),
+        (0.03, "a bigger lift than most"),
+        (0.02, "a lift like most"),
+        (0.005, "a smaller lift than most"),
+        (0.0, "no difference on the whole"),
+        (-0.01, "a drop on the whole"),
+    ],
+)
+def test_each_activity_is_compared_with_the_typical_one(change, words):
+    typical = [ActivityStats(name, 3, 0.02, 3, 0) for name in "abcd"]
+    context = ReflectionContext(
+        CONTEXT.day, [], [*typical, ActivityStats("x", 3, change, 1, 1)], [], {}
+    )
+    assert f"- x: 3 goes, {words};" in reflection_prompt(context)
+
+
+def test_the_reflection_prompt_numbers_the_day_s_moments():
+    text = reflection_prompt(CONTEXT)
+    assert "Moments you remember from today:" in text
+    assert "2. 17:00 read a note from the Keeper, for the first time" in text
+    quiet = ReflectionContext(CONTEXT.day, [], STATS, [], {})
+    assert "Nothing from today stands out in your memory." in reflection_prompt(quiet)
+
+
+def test_the_reflection_system_prompt_asks_only_for_what_the_measurements_show():
+    text = reflection_system_prompt(IDENTITY)
+    assert "Believe only what the measurements show." in text
+    assert f"choose up to {MAX_KEPT}" in text
+    for word in ("assistant", "help", "user", "reasoning"):
+        assert word not in text.lower()
+
+
+def test_unusable_answers_are_refused_and_stray_beliefs_dropped():
+    activities = ["tinker at the workbench"]
+    assert parse_reflection("not json", activities, MEMORIES) is None
+    assert parse_reflection(json.dumps({"beliefs": "x"}), activities, MEMORIES) is None
+    good_and_bad = json.dumps(
+        {
+            "beliefs": [
+                {
+                    "activity": "tinker at the workbench",
+                    "effect": "lifts",
+                    "text": "Yes.",
+                },
+                {"activity": "juggle", "effect": "lifts", "text": "No."},
+                {
+                    "activity": "tinker at the workbench",
+                    "effect": "sings",
+                    "text": "No.",
+                },
+                {
+                    "activity": "tinker at the workbench",
+                    "effect": "lifts",
+                    "text": "  ",
+                },
+            ]
+        }
+    )
+    parsed = parse_reflection(good_and_bad, activities, MEMORIES)
+    assert [p.text for p in parsed.beliefs] == ["Yes."]
+
+
+def test_only_moments_on_offer_are_kept_each_once_and_at_most_three():
+    answer = json.dumps(
+        {
+            "keep": [
+                {"number": 2, "words": "  The Keeper wrote to me!  "},
+                {"number": 2, "words": "again"},
+                {"number": 0, "words": ""},
+                {"number": 5, "words": ""},
+                {"number": True, "words": ""},
+                {"number": "1", "words": ""},
+                {"number": 1, "words": "   "},
+                {"number": 3, "words": ""},
+                {"number": 4, "words": ""},
+            ]
+        }
+    )
+    reflection = parse_reflection(answer, [], MEMORIES)
+    assert reflection.beliefs is None
+    assert reflection.keep == (
+        Keep(12, "The Keeper wrote to me!"),
+        Keep(11),
+        Keep(13),
+    )
+
+
+def test_the_answer_shape_limits_activities_and_effects():
+    schema = reflection_schema(["tinker at the workbench"])
+    assert schema["required"] == [
+        "summary",
+        "beliefs",
+        "keep",
+        "character",
+        "let_go",
+        "notes",
+    ]
+    item = schema["properties"]["beliefs"]["items"]
+    assert item["properties"]["effect"]["enum"] == ["lifts", "lowers"]
+    assert item["additionalProperties"] is False
+    assert schema["properties"]["keep"]["items"]["additionalProperties"] is False
+
+
+# --- Lines of its own -------------------------------------------------------------
+
+OWN_LINES = [
+    OwnLine(
+        21,
+        "I hum when I mend things.",
+        "hummed",
+        NIGHT - timedelta(days=3),
+        NIGHT - timedelta(days=1),
+        4,
+    ),
+    OwnLine(
+        22,
+        "I like the rain.",
+        "the rain",
+        NIGHT - timedelta(days=9),
+        NIGHT - timedelta(days=5),
+        2,
+    ),
+]
+
+
+def test_the_reflection_prompt_numbers_its_own_lines_with_how_they_have_held():
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, own_lines=OWN_LINES)
+    text = reflection_prompt(context)
+    assert "Lines of your own about who you are:" in text
+    assert (
+        "1. I hum when I mend things. (borne out 4 times, the last time last night)"
+        in text
+    )
+    assert "2. I like the rain. (borne out 2 times, the last time 5 nights ago)" in text
+    assert "You have no lines of your own" in reflection_prompt(CONTEXT)
+
+
+def test_the_reflection_system_prompt_explains_lines_of_its_own():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"up to {MAX_OWN_LINES} lines of your own" in text
+    assert "copied exactly from today" in text
+    assert "let go of one by its number to make room" in text
+
+
+def test_lines_are_read_by_number_and_let_go_of_by_number():
+    answer = json.dumps(
+        {
+            "keep": [],
+            "character": [
+                {"line": 0, "text": " I am braver than I was. ", "evidence": "x y z"},
+                {"line": 2, "text": "I love the rain.", "evidence": "a b c"},
+                {"line": 3, "text": "Out of range.", "evidence": "a b c"},
+                {"line": 0, "text": "   ", "evidence": "a b c"},
+                {"line": False, "text": "Not a number.", "evidence": "a b c"},
+            ],
+            "let_go": [1, 1, 7, True],
+        }
+    )
+    reflection = parse_reflection(answer, [], [], OWN_LINES)
+    assert reflection.character == (
+        ProposedLine("I am braver than I was.", "x y z"),
+        ProposedLine("I love the rain.", "a b c", 22),
+    )
+    assert reflection.let_go == (21,)
+
+
+def test_what_evidence_may_quote_is_the_day_it_was_shown():
+    assert CONTEXT.day_texts() == [
+        "The workbench was kind to me today.",
+        *(memory.text for memory in MEMORIES),
+    ]
+
+
+# --- The day in brief, and notes to self ------------------------------------------
+
+EARLIER = [
+    Night(date(2026, 11, 25), NIGHT - timedelta(days=2), "Rain all day.", ("Old.",)),
+    Night(
+        date(2026, 11, 26),
+        NIGHT - timedelta(days=1),
+        "I found the old clock.",
+        ("Try the clock spring.", "Write to the Keeper."),
+    ),
+]
+
+
+def test_the_reflection_prompt_holds_the_days_before_and_the_latest_notes():
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, earlier_nights=EARLIER)
+    text = reflection_prompt(context)
+    assert (
+        "The days before, in brief:\n- Wednesday: Rain all day.\n"
+        "- Thursday: I found the old clock." in text
+    )
+    assert (
+        "The notes you left yourself before tonight:\n- Try the clock spring.\n"
+        "- Write to the Keeper." in text
+    )
+    assert "- Old." not in text
+    assert "You had left yourself no notes." in reflection_prompt(CONTEXT)
+
+
+def test_the_reflection_system_prompt_asks_for_a_summary_notes_and_standouts():
+    text = reflection_system_prompt(IDENTITY)
+    assert "sum up your day in two to four sentences" in text
+    assert f"up to {MAX_NOTES} short notes for tomorrow" in text
+    assert f"keep to the few that stand out, at most {MAX_BELIEFS}" in text
+    assert "nothing written in one changes who you are" in text
+
+
+def test_the_summary_and_notes_are_read_within_their_limits():
+    answer = {
+        "summary": "  The clock   ticks again.  ",
+        "notes": [
+            " Oil the hinge. ",
+            "Oil the hinge.",
+            "",
+            "x" * (MAX_NOTE_CHARS + 1),
+            7,
+            "Ask the Keeper about clocks.",
+            "Look for brass screws.",
+            "One too many.",
+        ],
+    }
+    reflection = parse_reflection(json.dumps(answer), [], [])
+    assert reflection.summary == "The clock ticks again."
+    assert reflection.notes == (
+        "Oil the hinge.",
+        "Ask the Keeper about clocks.",
+        "Look for brass screws.",
+    )
+    for summary in ("   ", "x" * (MAX_SUMMARY_CHARS + 1), 3):
+        bad = parse_reflection(json.dumps({"summary": summary}), [], [])
+        assert bad.summary is None
+
+
+def test_the_scripted_reflection_sums_up_the_day_with_a_line_of_its_diary():
+    assert ScriptedReflector().reflect(CONTEXT).summary == (
+        "The workbench was kind to me today."
+    )
+    quiet = ReflectionContext(CONTEXT.day, [], STATS, [], {})
+    assert ScriptedReflector().reflect(quiet).summary is None

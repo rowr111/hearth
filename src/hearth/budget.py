@@ -11,6 +11,7 @@ import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from hearth.clock import Clock, to_local
 from hearth.storage import load_state_value, save_state
@@ -52,6 +53,16 @@ class Usage:
     output_tokens: int
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+
+    @classmethod
+    def from_api(cls, usage: Any) -> Usage:
+        """The token counts from an API response's `usage`."""
+        return cls(
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cache_read_tokens=getattr(usage, "cache_read_input_tokens", None) or 0,
+            cache_write_tokens=getattr(usage, "cache_creation_input_tokens", None) or 0,
+        )
 
 
 def cost(model: str, usage: Usage) -> float:

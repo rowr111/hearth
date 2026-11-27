@@ -97,3 +97,12 @@ def test_a_reply_needs_one_person_s_letters(letters):
     theirs = letters.leave("friend", MORNING, "hello")
     with pytest.raises(LetterError, match="one person"):
         letters.reply([mine, theirs], MORNING, "Hello both!")
+
+
+def test_a_note_can_answer_something_on_the_noticeboard(letters):
+    pin_id = letters.conn.execute(
+        "INSERT INTO wishes (at, kind, text) VALUES ('2026-11-27T09:00:00+00:00', 'wish', 'a pond')"
+    ).lastrowid
+    note = letters.leave(KEEPER, MORNING, "I will dig one!", about_wish=pin_id)
+    assert note.about_wish == pin_id
+    assert letters.leave(KEEPER, MORNING, "just hello").about_wish is None

@@ -20,11 +20,18 @@
 #     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
 #                company, expression, quiet, novelty)
 #     writes     optional: what finishing it writes ("diary" for a diary entry,
-#                "letter" for a reply to a letter it has read)
+#                "letter" for a reply to a letter it has read, "pin" for a wish
+#                or question on the noticeboard)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox)
+#     removes    optional: what finishing it takes away ("pin" takes one thing
+#                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
-#                "letter to answer"); it is only on offer while that is true
+#                "letter to answer", "room on the board", "something pinned");
+#                it is only on offer while that is true
+#     skill      optional: the craft it is practice at (tinkering, writing,
+#                drawing, music)
+#     sleep      optional: true for sleeping, when the day's reflection happens
 #
 # The resident's name never appears here: it lives in its identity file.
 
@@ -52,6 +59,7 @@ doing = "sleeping"
 minutes = 480
 when = ["night"]
 satisfies = { rest = 1.0 }
+sleep = true
 
 [[places.home.activities]]
 label = "take a nap"
@@ -78,6 +86,7 @@ doing = "writing in the diary"
 minutes = 10
 satisfies = { expression = 0.3, quiet = 0.2 }
 writes = "diary"
+skill = "writing"
 
 [[places.home.activities]]
 label = "read the old diary"
@@ -102,6 +111,7 @@ minutes = 10
 satisfies = { company = 0.3, expression = 0.2 }
 writes = "letter"
 only_when = "letter to answer"
+skill = "writing"
 
 # --- Workshop ---------------------------------------------------------------------
 
@@ -117,6 +127,7 @@ label = "tinker at the workbench"
 doing = "tinkering at the workbench"
 minutes = 45
 satisfies = { expression = 0.4, curiosity = 0.2 }
+skill = "tinkering"
 
 [[places.workshop.activities]]
 label = "sort the jars of parts"
@@ -136,8 +147,30 @@ satisfies = { curiosity = 0.3 }
 name = "the garden"
 where = "in the garden"
 description = "A patch of grass and herbs behind the den, with an old bench and a mossy stone wall."
-things = ["an old bench", "a mossy stone wall", "a bed of herbs"]
+things = [
+    "an old bench",
+    "a mossy stone wall",
+    "a bed of herbs",
+    "a noticeboard on the stone wall",
+]
 exits = { home = 2, workshop = 2, stream = 5 }
+
+[[places.garden.activities]]
+label = "pin something on the noticeboard"
+doing = "pinning something on the noticeboard"
+minutes = 5
+satisfies = { expression = 0.2, company = 0.1 }
+writes = "pin"
+only_when = "room on the board"
+skill = "writing"
+
+[[places.garden.activities]]
+label = "take something down from the noticeboard"
+doing = "taking something down from the noticeboard"
+minutes = 5
+satisfies = { quiet = 0.1 }
+removes = "pin"
+only_when = "something pinned"
 
 [[places.garden.activities]]
 label = "sit on the bench and watch"

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -109,3 +110,16 @@ def test_nothing_is_allowed_on_a_zero_allowance(conn):
     budget = Budget(conn, ManualClock(MORNING), allowance_usd=0)
     assert not budget.allows(OPUS)
     assert not budget.allows(HAIKU)
+
+
+def test_usage_is_read_from_an_api_response():
+    api = SimpleNamespace(
+        input_tokens=1200,
+        output_tokens=300,
+        cache_read_input_tokens=900,
+        cache_creation_input_tokens=None,
+    )
+    assert Usage.from_api(api) == Usage(1200, 300, 900, 0)
+    assert Usage.from_api(SimpleNamespace(input_tokens=5, output_tokens=7)) == Usage(
+        5, 7
+    )

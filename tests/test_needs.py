@@ -4,7 +4,13 @@ import pytest
 
 from hearth.config import PROJECT_ROOT
 from hearth.moves import NEEDS, Activity
-from hearth.needs import NEW_RELIEF, REPEAT_RISE, RISE_PER_HOUR, Needs
+from hearth.needs import (
+    NEW_RELIEF,
+    REPEAT_RISE,
+    RISE_PER_HOUR,
+    SLEEP_RISE_FACTOR,
+    Needs,
+)
 from hearth.world import load_town
 
 START = datetime(2026, 11, 27, 14, tzinfo=UTC)
@@ -150,3 +156,25 @@ def test_company_rises_slowly():
     needs.advance(later(hours=10), activity=None)
     assert needs.levels["company"] == pytest.approx(0.2 + 10 * RISE_PER_HOUR["company"])
     assert 0 < RISE_PER_HOUR["company"] < RISE_PER_HOUR["rest"]
+
+
+def test_other_needs_rise_slowly_while_asleep():
+    sleep = Activity(
+        "sleep", "sleeping", 480, frozenset({"night"}), {"rest": 1.0}, sleep=True
+    )
+    needs = needs_at(rest=0.8, curiosity=0.2)
+    needs.advance(later(hours=8), activity=sleep)
+    assert needs.levels["rest"] == 0.0
+    assert needs.levels["curiosity"] == pytest.approx(
+        0.2 + 8 * RISE_PER_HOUR["curiosity"] * SLEEP_RISE_FACTOR
+    )
+
+
+def test_a_night_s_sleep_leaves_the_resident_better_off():
+    sleep = Activity(
+        "sleep", "sleeping", 480, frozenset({"night"}), {"rest": 1.0}, sleep=True
+    )
+    needs = needs_at(base=0.3, rest=0.8)
+    before = needs.mood
+    needs.advance(later(hours=8), activity=sleep)
+    assert needs.mood > before

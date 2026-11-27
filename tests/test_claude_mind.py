@@ -1,7 +1,7 @@
 """The Claude mind, with a fake client: these tests never call the real API."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import anthropic
@@ -10,13 +10,17 @@ import pytest
 
 from hearth import storage
 from hearth.budget import Budget
+from hearth.character import Character, ProposedLine
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
+from hearth.diary import Diary
+from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import Identity
 from hearth.memory import Memory
 from hearth.mind import EFFORT, FOGGY, ROUTINE_MODEL, TIRED, ClaudeMind
-from hearth.moves import NEEDS
+from hearth.moves import NEEDS, Activity
 from hearth.needs import Needs
+from hearth.nights import Nights
 from hearth.world import World, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -166,3 +170,75 @@ def test_unusable_answers_mean_autopilot_but_are_still_paid_for(conn, bad_reply)
     decision = mind.decide(world, needs)
     assert decision.consider == f"{FOGGY}."
     assert budget.calls_today() == 1
+
+
+def test_beliefs_and_practice_reach_the_prompt(conn):
+    growth = Growth(conn)
+    nap = next(a for a in TOWN.places["home"].activities if a.label == "take a nap")
+    tinker = Activity("tinker", "tinkering", 45, frozenset(), {}, skill="tinkering")
+    for _ in range(3):
+        growth.record(
+            AFTERNOON, nap, Snapshot(nap.label, AFTERNOON, 0.4, {}), 0.6, {}, 0.4
+        )
+        growth.record(
+            AFTERNOON, tinker, Snapshot("tinker", AFTERNOON, 0.4, {}), 0.6, {}, 0.4
+        )
+    growth.replace_beliefs(
+        [ProposedBelief("Naps restore me.", nap.label, "lifts")], AFTERNOON
+    )
+
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.growth = growth
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert "- Naps restore me." in call["system"][0]["text"]
+    assert "Your practice so far: tinkering 3 times." in call["messages"][0]["content"]
+
+
+def test_lines_from_its_diary_reach_the_prompt(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(
+        AFTERNOON - timedelta(days=1), "The bench was kind to me. Then it rained."
+    )
+    diary.write(AFTERNOON - timedelta(hours=3), "I found a blue feather today.")
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.diary = diary
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    content = call["messages"][0]["content"]
+    assert '- "The bench was kind to me."' in content
+    assert '- "I found a blue feather today."' in content
+
+
+def test_its_own_lines_reach_the_stable_prompt(conn):
+    character = Character(conn, Identity("Juniper", "raccoon", ()))
+    line = ProposedLine("I hum when I mend things.", "hummed all day long")
+    character.revise([line], [], ["I hummed all day long."], AFTERNOON)
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.character = character
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert (
+        "This is who you are:\n- I hum when I mend things." in call["system"][0]["text"]
+    )
+
+
+def test_what_its_last_night_made_of_its_day_reaches_the_stable_prompt(conn):
+    nights = Nights(conn)
+    nights.record(
+        AFTERNOON.date() - timedelta(days=1),
+        AFTERNOON - timedelta(hours=15),
+        "I found the old clock.",
+        ("Try the clock spring.",),
+    )
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.nights = nights
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    system = call["system"][0]["text"]
+    assert "Last night you looked back on your day:\nI found the old clock." in system
+    assert "- Try the clock spring." in system

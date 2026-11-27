@@ -196,3 +196,23 @@ button:hover {
   padding-left: 0.75rem;
   border-left: 3px solid var(--accent);
 }
+
+select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  padding: 0.3rem;
+}
+
+.kind-wish,
+.kind-question {
+  color: var(--accent);
+}
+
+.about {
+  margin: 0.25rem 0 0;
+  color: var(--soft);
+  font-style: italic;
+}

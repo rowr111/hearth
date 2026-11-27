@@ -5,15 +5,23 @@ from itertools import pairwise
 import pytest
 
 from hearth import storage
+from hearth.board import Board
+from hearth.character import Character, ProposedLine
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
+from hearth.growth import Growth, ProposedBelief, Snapshot
+from hearth.identity import Identity
 from hearth.letters import KEEPER, Letters
 from hearth.loop import Loop, load_state
+from hearth.memory import Memory
 from hearth.mind import Decision, ScriptedMind
 from hearth.moves import NEEDS
 from hearth.needs import Needs
+from hearth.nights import Nights
+from hearth.reflection import Keep, Reflection
 from hearth.world import World, load_town
+from hearth.writer import PinText
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 
@@ -413,3 +421,383 @@ def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
     loop.step()
     assert "sat down to write back but found no words" in feed(conn, "did")
     assert [letter.text for letter in letters.unanswered()] == ["Hello?"]
+
+
+# --- The noticeboard --------------------------------------------------------------
+
+
+POND = PinText("wish", "I wish the garden had a pond.")
+
+
+class PinWriter(LetterWriter):
+    def __init__(self, pin=POND):
+        super().__init__()
+        self.pin = pin
+        self.pin_contexts = []
+
+    def write_pin(self, context):
+        self.pin_contexts.append(context)
+        return self.pin
+
+
+def board_loop(conn, writer, *favourites):
+    clock = ManualClock(AFTERNOON)
+    board = Board(conn)
+    letters = Letters(conn)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer(*favourites),
+        writer=writer,
+        letters=letters,
+        keeper="the Keeper",
+        board=board,
+    )
+    return loop, clock, board, letters
+
+
+def test_juniper_pins_a_wish_in_the_garden(conn):
+    writer = PinWriter()
+    loop, clock, board, _ = board_loop(
+        conn, writer, "pin something on the noticeboard", "go to the garden"
+    )
+    loop.step()  # walks to the garden
+    clock.advance(timedelta(minutes=2))
+    loop.step()  # arrives, starts pinning
+    assert loop.world.state.underway.move.label == "pin something on the noticeboard"
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+
+    [pin] = board.pinned()
+    assert (pin.kind, pin.text) == ("wish", "I wish the garden had a pond.")
+    assert writer.pin_contexts[0].keeper == "the Keeper"
+    assert 'pinned a wish on the noticeboard: "I wish the garden had a pond."' in feed(
+        conn, "did"
+    )
+
+
+def test_an_answer_to_a_wish_is_read_as_its_answer(conn):
+    loop, clock, board, letters = board_loop(conn, PinWriter(), "check the mailbox")
+    pin = board.pin(AFTERNOON, "wish", "I wish the garden had a pond.")
+    letters.leave(KEEPER, AFTERNOON, "I will dig one this weekend!", about_wish=pin.id)
+    loop.step()
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+
+    answer = (
+        'read the Keeper\'s answer to "I wish the garden had a pond.": '
+        '"I will dig one this weekend!"'
+    )
+    assert feed(conn, "noticed") == [answer]
+    assert board.get(pin.id).answered_at is not None
+
+
+def test_taking_something_down_from_the_noticeboard(conn):
+    loop, clock, board, _ = board_loop(
+        conn,
+        PinWriter(),
+        "take something down from the noticeboard",
+        "go to the garden",
+    )
+    board.pin(AFTERNOON, "question", "Where do moths go by day?")
+    loop.step()
+    clock.advance(timedelta(minutes=2))
+    loop.step()
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+    assert board.pinned() == []
+    assert 'took "Where do moths go by day?" down from the noticeboard' in feed(
+        conn, "did"
+    )
+
+
+def test_when_nothing_comes_to_mind_nothing_is_pinned(conn):
+    loop, clock, board, _ = board_loop(
+        conn,
+        PinWriter(pin=None),
+        "pin something on the noticeboard",
+        "go to the garden",
+    )
+    loop.step()
+    clock.advance(timedelta(minutes=2))
+    loop.step()
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+    assert board.pinned() == []
+    assert "stood at the noticeboard but could not think what to pin" in feed(
+        conn, "did"
+    )
+
+
+def test_a_note_left_through_another_connection_is_seen_on_the_next_tick(
+    conn, tmp_path
+):
+    loop = Loop(
+        conn,
+        TOWN,
+        ManualClock(AFTERNOON),
+        Prefer("check the mailbox"),
+        letters=Letters(conn),
+    )
+    loop.step()
+    loop.letters.unread()  # a read left open after the tick's last write
+    page = storage.connect(tmp_path / "hearth.sqlite3")  # the note page's connection
+    try:
+        Letters(page).leave(KEEPER, AFTERNOON, "Hello from the page!")
+    finally:
+        page.close()
+    loop.world.state.underway = None  # free to choose again right away
+    loop.step()
+    assert loop.world.state.underway.move.label == "check the mailbox"
+
+
+# --- Measurements and reflection --------------------------------------------------
+
+
+class FakeReflector:
+    def __init__(self, proposed=(), keep_first=False, lines=()):
+        self.proposed = list(proposed)
+        self.keep_first = keep_first
+        self.lines = list(lines)
+        self.let_go_all = False
+        self.summary = None
+        self.notes = ()
+        self.contexts = []
+
+    def reflect(self, context):
+        self.contexts.append(context)
+        keep = ()
+        if self.keep_first and context.memories:
+            keep = (Keep(context.memories[0].id, "I'll remember this one."),)
+        let_go = tuple(line.id for line in context.own_lines) if self.let_go_all else ()
+        return Reflection(
+            beliefs=list(self.proposed),
+            keep=keep,
+            character=tuple(self.lines),
+            let_go=let_go,
+            summary=self.summary,
+            notes=tuple(self.notes),
+        )
+
+
+def growth_loop(conn, clock, mind, reflector=None):
+    return Loop(conn, TOWN, clock, mind, growth=Growth(conn), reflector=reflector)
+
+
+def test_finishing_an_activity_measures_it(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = growth_loop(
+        conn, clock, Prefer("tinker at the workbench", "go to the workshop")
+    )
+    loop.step()  # walks to the workshop
+    clock.advance(timedelta(minutes=3))
+    loop.step()  # starts tinkering
+    clock.advance(timedelta(minutes=45))
+    loop.step()
+
+    [stats] = [
+        s for s in loop.growth.stats() if s.activity == "tinker at the workbench"
+    ]
+    assert stats.goes == 1
+    assert loop.growth.practice() == {"tinkering": 1}
+
+
+def test_a_measurement_under_way_survives_a_restart(conn):
+    clock = ManualClock(AFTERNOON)
+    first = growth_loop(conn, clock, Prefer("take a nap"))
+    first.step()
+    first.save()
+    clock.advance(timedelta(minutes=45))
+    second = growth_loop(conn, clock, Prefer("tidy the den"))
+    second.step()
+    assert [s.activity for s in second.growth.stats()] == ["take a nap"]
+
+
+def test_falling_asleep_starts_the_night_s_reflection_once(conn):
+    night = datetime(2026, 11, 27, 23).astimezone()
+    clock = ManualClock(night)
+    reflector = FakeReflector()
+    loop = growth_loop(conn, clock, Prefer("sleep"), reflector)
+    loop.step()
+    assert loop.world.state.underway.move.label == "sleep"
+    assert [c.day for c in reflector.contexts] == [night.date()]
+    clock.advance(timedelta(hours=1))
+    loop.step()
+    assert len(reflector.contexts) == 1
+
+
+def test_without_sleep_reflection_comes_at_4_am(conn):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    reflector = FakeReflector()
+    loop = growth_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()  # catches up on the day before
+    assert [str(c.day) for c in reflector.contexts] == ["2026-11-26"]
+
+    clock.advance(timedelta(hours=13, minutes=59))  # 03:59 the next morning
+    loop.step()
+    assert len(reflector.contexts) == 1
+    clock.advance(timedelta(minutes=1))  # 04:00
+    loop.step()
+    assert [str(c.day) for c in reflector.contexts] == ["2026-11-26", "2026-11-27"]
+
+
+def test_the_last_reflected_day_survives_a_restart(conn):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    reflector = FakeReflector()
+    growth_loop(conn, clock, Prefer("tidy the den"), reflector).step()
+    again = growth_loop(conn, clock, Prefer("tidy the den"), reflector)
+    again.step()
+    assert len(reflector.contexts) == 1
+
+
+def test_a_new_belief_shows_in_the_feed(conn):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    growth = Growth(conn)
+    nap = next(a for a in TOWN.places["home"].activities if a.label == "take a nap")
+    for number in range(3):
+        started = AFTERNOON - timedelta(days=1, minutes=number)
+        growth.record(started, nap, Snapshot(nap.label, started, 0.4, {}), 0.6, {}, 0.4)
+    reflector = FakeReflector([ProposedBelief("Naps restore me.", nap.label, "lifts")])
+    loop = Loop(
+        conn, TOWN, clock, Prefer("tidy the den"), growth=growth, reflector=reflector
+    )
+    loop.step()
+    assert 'came to believe: "Naps restore me."' in feed(conn, "noticed")
+
+
+def test_reflection_is_offered_the_day_s_moments_and_keeps_what_it_chooses(conn):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    memory = Memory(conn)
+    yesterday = datetime(2026, 11, 26, 15).astimezone()
+    memory.remember(yesterday, "garden", "found a blue feather", 0.6)
+    memory.remember(yesterday - timedelta(days=1), "garden", "an older day", 0.6)
+    reflector = FakeReflector(keep_first=True)
+    growth_loop(conn, clock, Prefer("tidy the den"), reflector).step()
+
+    [context] = reflector.contexts
+    assert [m.text for m in context.memories] == ["found a blue feather"]
+    row = conn.execute(
+        "SELECT text, kept_at FROM memories WHERE at = ?",
+        (storage.db_time(yesterday),),
+    ).fetchone()
+    assert row["text"] == "I'll remember this one."
+    assert row["kept_at"] is not None
+
+
+def test_a_line_its_day_bears_out_is_learned_and_can_be_let_go_of(conn):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    yesterday = datetime(2026, 11, 26, 15).astimezone()
+    Memory(conn).remember(
+        yesterday, "garden", "found a blue feather by the stream", 0.6
+    )
+    reflector = FakeReflector(
+        lines=[
+            ProposedLine("I notice small bright things.", "found a blue feather"),
+            ProposedLine("I am secretly a dragon.", "breathed fire all day"),
+        ]
+    )
+    character = Character(conn, Identity("Juniper", "raccoon", ()))
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        growth=Growth(conn),
+        reflector=reflector,
+        character=character,
+    )
+    loop.step()
+    assert 'learned about itself: "I notice small bright things."' in feed(
+        conn, "noticed"
+    )
+    assert character.own_texts() == ["I notice small bright things."]
+
+    reflector.lines, reflector.let_go_all = [], True
+    clock.advance(timedelta(days=1))
+    loop.step()
+    assert [line.text for line in reflector.contexts[-1].own_lines] == [
+        "I notice small bright things."
+    ]
+    assert 'changed its mind about itself: "I notice small bright things."' in feed(
+        conn, "noticed"
+    )
+    assert character.own_texts() == []
+
+
+def test_each_night_s_summary_and_notes_are_kept_and_carried_forward(conn, tmp_path):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    reflector = FakeReflector()
+    reflector.summary = "I found the old clock."
+    reflector.notes = ["Try the clock spring.", "Write to the Keeper."]
+    nights = Nights(conn)
+    writer = FakeWriter()
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("write in the diary"),
+        writer=writer,
+        diary=Diary(tmp_path / "diary"),
+        growth=Growth(conn),
+        reflector=reflector,
+        nights=nights,
+    )
+    loop.step()  # looks back on the 26th, then sits down to write
+    night = nights.latest()
+    assert (str(night.day), night.summary) == ("2026-11-26", "I found the old clock.")
+    noticed = feed(conn, "noticed")
+    assert 'left itself a note: "Try the clock spring."' in noticed
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [diary_context] = writer.contexts
+    assert diary_context.earlier_nights == [night]
+
+    reflector.summary, reflector.notes = "Quiet.", ["Write to the Keeper."]
+    clock.advance(timedelta(days=1))
+    loop.step()
+    assert reflector.contexts[-1].earlier_nights == [night]
+    assert nights.latest().notes == ("Write to the Keeper.",)
+    carried = 'left itself a note: "Write to the Keeper."'
+    assert feed(conn, "noticed").count(carried) == 1  # carried over, not new
+
+
+def test_a_memory_recalled_often_is_kept_at_night(conn):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    memory = Memory(conn)
+    memory.remember(AFTERNOON - timedelta(days=3), "home", "a warm evening", 0.6)
+    conn.execute("UPDATE memories SET recalls = 5")
+    conn.commit()
+    growth_loop(conn, clock, Prefer("tidy the den"), FakeReflector()).step()
+    [kept_at] = conn.execute("SELECT kept_at FROM memories").fetchone()
+    assert kept_at is not None
+
+
+def test_a_night_s_sleep_measures_as_better_than_staying_up(conn):
+    night = datetime(2026, 11, 27, 22).astimezone()
+    clock = ManualClock(night)
+    loop = growth_loop(conn, clock, Prefer("sleep"))
+    loop.needs.levels.update({"rest": 0.8, "curiosity": 0.5})
+    loop.step()
+    clock.advance(timedelta(hours=8))
+    loop.step()
+    [sleep] = [s for s in loop.growth.stats() if s.activity == "sleep"]
+    assert sleep.lifted == 1
+    assert sleep.mean_mood_change > 0
+
+
+def test_a_long_activity_is_not_blamed_for_needs_that_rise_anyway(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = growth_loop(
+        conn, clock, Prefer("tinker at the workbench", "go to the workshop")
+    )
+    loop.needs.levels.update({"expression": 0.7, "curiosity": 0.6})
+    loop.step()
+    clock.advance(timedelta(minutes=3))
+    loop.step()
+    clock.advance(timedelta(minutes=45))
+    loop.step()
+    [tinker] = [
+        s for s in loop.growth.stats() if s.activity == "tinker at the workbench"
+    ]
+    assert tinker.lifted == 1

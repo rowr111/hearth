@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Self
 
 from hearth.moves import NEEDS, Activity
+from hearth.words import join
 
 # How much each need rises per hour of world time.
 # Company rises slowly; letters in the mailbox ease it.
@@ -25,6 +26,10 @@ RISE_PER_HOUR: Mapping[str, float] = {
     "quiet": 0.03,
     "novelty": 0.02,
 }
+
+# While asleep, needs other than the ones sleep eases rise this much more slowly, so a
+# night's sleep leaves the resident better off, not hungrier for everything else.
+SLEEP_RISE_FACTOR = 0.25
 
 STARTING_LEVELS: Mapping[str, float] = {
     "rest": 0.3,
@@ -77,11 +82,13 @@ class Needs:
             return
         hours = (until - self.updated_at).total_seconds() / 3600 * speed
         eases = activity.satisfies if activity is not None else {}
+        asleep = activity is not None and activity.sleep
         for need in NEEDS:
             if need in eases:
                 change = -eases[need] * (hours * 60 / activity.minutes)
             else:
-                change = RISE_PER_HOUR[need] * hours
+                rise = RISE_PER_HOUR[need] * hours
+                change = rise * SLEEP_RISE_FACTOR if asleep else rise
             self.levels[need] = _clamp(self.levels[need] + change)
         self.updated_at = until
 
@@ -114,7 +121,7 @@ class Needs:
             if strength is not None:
                 felt.append(f"{strength} {FEELINGS[need]}")
         mood = _first_at_or_above(self.mood, MOODS) or LOWEST_MOOD
-        feelings = f"You feel {_join(felt)}." if felt else "You feel at ease."
+        feelings = f"You feel {join(felt)}." if felt else "You feel at ease."
         return f"{feelings} On the whole you are {mood}."
 
 
@@ -126,9 +133,3 @@ def _first_at_or_above(
 
 def _clamp(value: float) -> float:
     return min(1.0, max(0.0, value))
-
-
-def _join(items: list[str]) -> str:
-    if len(items) <= 1:
-        return "".join(items)
-    return ", ".join(items[:-1]) + " and " + items[-1]

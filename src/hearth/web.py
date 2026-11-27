@@ -29,6 +29,7 @@ from string import Template
 from urllib.parse import parse_qs, urlsplit
 
 from hearth import storage
+from hearth.board import Board, Pin
 from hearth.clock import Clock, to_local
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
@@ -133,7 +134,17 @@ def _render(context: PageContext, conn: sqlite3.Connection) -> str:
         feed=_feed(conn) or "<li>Nothing yet.</li>",
         memories=_memories(conn, now) or "<li>No memories yet.</li>",
         diary=_diary(context, now) or "<p>Nothing written today yet.</p>",
+        board=_board(conn) or "<li>Nothing pinned yet.</li>",
         updated=_e(f"{to_local(now):%H:%M:%S}"),
+    )
+
+
+def _board(conn: sqlite3.Connection) -> str:
+    return "\n".join(
+        f'<li><span class="kind kind-{_e(pin.kind)}">{_e(pin.kind)}</span> '
+        f"{_e(pin.text)}"
+        f"{' <span class="status">answered</span>' if pin.answered_at else ''}</li>"
+        for pin in Board(conn).pinned()
     )
 
 
@@ -199,30 +210,61 @@ def render_note_page(context: PageContext, sent: bool = False) -> str:
     conn = _connect_read_only(context.database)
     try:
         notes = Letters(conn).recent(KEEPER, NOTES_SHOWN)
+        board = Board(conn)
+        pinned = board.pinned()
+        about = {
+            letter.about_wish: board.get(letter.about_wish)
+            for letter in notes
+            if letter.about_wish is not None
+        }
     finally:
         conn.close()
     name = context.resident.name
-    items = "\n".join(_note_item(letter, name) for letter in reversed(notes))
+    items = "\n".join(_note_item(letter, name, about) for letter in reversed(notes))
     return context.note_template.substitute(
         name=_e(context.resident.name),
         keeper=_e(context.resident.keeper),
         token=_e(context.token),
         max=MAX_LETTER_CHARS,
         sent='<p class="sent">Your note is in the mailbox.</p>' if sent else "",
+        about=_about_choice(pinned),
         notes=items or "<li>No notes yet.</li>",
     )
 
 
-def leave_note(context: PageContext, text: str) -> Letter:
-    """Leave a note from the Keeper in the mailbox. Raises LetterError if it cannot."""
+def _about_choice(pinned: list[Pin]) -> str:
+    """A choice of which pin on the noticeboard a note answers, if anything is pinned."""
+    if not pinned:
+        return ""
+    options = "\n".join(
+        f'<option value="{pin.id}">({_e(pin.kind)}) {_e(pin.text)}</option>'
+        for pin in pinned
+    )
+    return (
+        '<label for="about">Answering something on the noticeboard?</label>\n'
+        '<select id="about" name="about">\n'
+        '<option value="">No, just a note</option>\n'
+        f"{options}\n</select>"
+    )
+
+
+def leave_note(context: PageContext, text: str, about: str = "") -> Letter:
+    """Leave a note from the Keeper in the mailbox, answering a pin on the noticeboard
+    if `about` names one. Raises LetterError if it cannot."""
     conn = storage.connect(context.database)
     try:
-        return Letters(conn).leave(KEEPER, context.clock.now(), text)
+        about_wish = None
+        if about:
+            pinned = {str(pin.id): pin.id for pin in Board(conn).pinned()}
+            if about not in pinned:
+                raise LetterError("That is no longer on the noticeboard.")
+            about_wish = pinned[about]
+        return Letters(conn).leave(KEEPER, context.clock.now(), text, about_wish)
     finally:
         conn.close()
 
 
-def _note_item(letter: Letter, name: str) -> str:
+def _note_item(letter: Letter, name: str, about: dict[int, Pin | None]) -> str:
     at = to_local(letter.at)
     if letter.direction == "from resident":
         return (
@@ -236,9 +278,13 @@ def _note_item(letter: Letter, name: str) -> str:
         status = f"read {to_local(letter.read_at):%a %H:%M}"
     else:
         status = "in the mailbox"
+    pin = about.get(letter.about_wish) if letter.about_wish is not None else None
+    answering = (
+        f'<p class="about">Answering: {_e(pin.text)}</p>' if pin is not None else ""
+    )
     return (
         f'<li><time>{at:%a %H:%M}</time> <span class="status">{_e(status)}</span>'
-        f'<p class="entry">{_e(letter.text)}</p></li>'
+        f'{answering}<p class="entry">{_e(letter.text)}</p></li>'
     )
 
 
@@ -332,7 +378,11 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         try:
-            leave_note(self.server.context, fields.get("note", [""])[0])
+            leave_note(
+                self.server.context,
+                fields.get("note", [""])[0],
+                fields.get("about", [""])[0],
+            )
         except LetterError as error:
             self.send_error(HTTPStatus.BAD_REQUEST, str(error).rstrip("."))
             return

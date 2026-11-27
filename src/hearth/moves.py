@@ -10,8 +10,12 @@ from dataclasses import dataclass
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished.
-WRITINGS = ("diary", "letter")
+WRITINGS = ("diary", "letter", "pin")
 READINGS = ("diary", "mail")
+REMOVALS = ("pin",)
+
+# The crafts an activity can be practice at.
+SKILLS = ("tinkering", "writing", "drawing", "music")
 
 # Things that can be true or not, depending on what has happened, and the reason an
 # activity that needs one is refused while it is not true.
@@ -19,6 +23,8 @@ CONDITIONS = {
     "older diary": "there is nothing older in the diary to read yet",
     "mail waiting": "there is no mail waiting",
     "letter to answer": "there is no letter to answer",
+    "room on the board": "the noticeboard is full",
+    "something pinned": "nothing is pinned on the noticeboard",
 }
 
 
@@ -26,9 +32,11 @@ CONDITIONS = {
 class Activity:
     """Something to do in a place, such as tinkering at the workbench.
 
-    `writes` and `reads` name what finishing it writes or reads, such as the diary,
-    if anything. `only_when` names a condition it needs, such as there being older
-    diary entries; it is only on offer while that is true.
+    `writes`, `reads` and `removes` name what finishing it writes, reads or takes
+    away, such as the diary or a pin on the noticeboard, if anything. `only_when`
+    names a condition it needs, such as there being older diary entries; it is only
+    on offer while that is true. `skill` names the craft it is practice at, if any,
+    and `sleep` marks sleeping, when the day's reflection happens.
     """
 
     label: str
@@ -39,6 +47,9 @@ class Activity:
     writes: str | None = None
     reads: str | None = None
     only_when: str | None = None
+    removes: str | None = None
+    skill: str | None = None
+    sleep: bool = False
 
     def possible_in(self, part_of_day: str) -> bool:
         return not self.when or part_of_day in self.when

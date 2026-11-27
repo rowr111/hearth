@@ -7,6 +7,7 @@ depends on them.
 """
 
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +16,7 @@ from typing import Any
 MIGRATIONS: tuple[str, ...] = (
     # Version 1: a small key/value table for facts about the database itself,
     # the resident's current state, the live feed and short-term memories,
-    # and letters.
+    # the noticeboard and letters, and what it measures and comes to believe.
     """
     CREATE TABLE meta (
         key TEXT PRIMARY KEY,
@@ -41,11 +42,13 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     CREATE INDEX feed_by_time ON feed (at);
 
-    -- Short-term memories. Strength fades from touched_at (when it was made or last
-    -- recalled); `place` is the internal key of where it happened, used as a cue for
-    -- recall and never shown.
+    -- Memories, short-term until kept. Strength fades from touched_at (when it was
+    -- made or last recalled); `place` is the internal key of where it happened, used
+    -- as a cue for recall and never shown.
     -- `person` is the internal key of who a memory is about, if anyone, also a cue
     -- for recall and never shown.
+    -- `kept_at` is when a memory became long-term (kept in nightly reflection, or
+    -- recalled often); it is NULL while the memory is short-term.
     CREATE TABLE memories (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -55,13 +58,27 @@ MIGRATIONS: tuple[str, ...] = (
         strength REAL NOT NULL CHECK (strength BETWEEN 0 AND 1),
         touched_at TEXT NOT NULL,
         recalled_at TEXT,
-        recalls INTEGER NOT NULL DEFAULT 0
+        recalls INTEGER NOT NULL DEFAULT 0,
+        kept_at TEXT
     ) STRICT;
+    CREATE INDEX memories_by_time ON memories (at);
     CREATE INDEX memories_by_place ON memories (place, touched_at);
     CREATE INDEX memories_by_person ON memories (person, touched_at);
 
+    -- The noticeboard: wishes and questions the resident pins up. Pins that come
+    -- down are kept, with when they came down.
+    CREATE TABLE wishes (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('wish', 'question')),
+        text TEXT NOT NULL,
+        answered_at TEXT,
+        taken_down_at TEXT
+    ) STRICT;
+
     -- Letters between people and the resident: notes left for it, and its replies.
-    -- `person` is an internal key such as 'keeper', never shown.
+    -- `person` is an internal key such as 'keeper', never shown. `about_wish` is the
+    -- pin on the noticeboard a letter answers, if any.
     CREATE TABLE letters (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -69,14 +86,78 @@ MIGRATIONS: tuple[str, ...] = (
         direction TEXT NOT NULL CHECK (direction IN ('to resident', 'from resident')),
         text TEXT NOT NULL,
         in_reply_to INTEGER REFERENCES letters (id),
+        about_wish INTEGER REFERENCES wishes (id),
         read_at TEXT,
         answered_at TEXT
     ) STRICT;
     CREATE INDEX letters_by_person ON letters (person, at);
+
+    -- What each finished activity did to the resident: its mood and needs before and
+    -- after. `skill` is the craft it practised, if any; needs are JSON.
+    -- `mood_if_idle` is the mood it would have ended with had it done nothing for the
+    -- same time; comparing with that, not with mood_before, is what is fair.
+    CREATE TABLE measurements (
+        id INTEGER PRIMARY KEY,
+        started_at TEXT NOT NULL,
+        at TEXT NOT NULL,
+        activity TEXT NOT NULL,
+        skill TEXT,
+        mood_before REAL NOT NULL,
+        mood_after REAL NOT NULL,
+        mood_if_idle REAL NOT NULL,
+        needs_before TEXT NOT NULL,
+        needs_after TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX measurements_by_activity ON measurements (activity, at);
+
+    -- What the resident has come to believe about its activities, formed in nightly
+    -- reflection and kept only while the measurements bear it out.
+    CREATE TABLE beliefs (
+        id INTEGER PRIMARY KEY,
+        text TEXT NOT NULL,
+        activity TEXT NOT NULL,
+        effect TEXT NOT NULL CHECK (effect IN ('lifts', 'lowers')),
+        formed_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        dropped_at TEXT
+    ) STRICT;
+
+    -- Lines the resident has written about itself in nightly reflection, beside the
+    -- owner's lines in its identity file. A line is borne out on a night when the
+    -- resident quotes something from that day that shows it: `evidence` is the
+    -- latest quote, `borne_out_at` when that was, and `nights` how many nights in
+    -- all. Lines it lets go of, or that go too long without being borne out, get a
+    -- `dropped_at` and are never deleted.
+    CREATE TABLE character_lines (
+        id INTEGER PRIMARY KEY,
+        text TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        formed_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        borne_out_at TEXT NOT NULL,
+        nights INTEGER NOT NULL DEFAULT 1,
+        dropped_at TEXT
+    ) STRICT;
+
+    -- What each night's reflection made of its day: `day` is the reflection day
+    -- (YYYY-MM-DD, days beginning at 4 am), `summary` the day in the resident's own
+    -- words (empty if it gave none), and `notes` the notes it left itself for the
+    -- next day, as a JSON list.
+    CREATE TABLE nights (
+        day TEXT PRIMARY KEY,
+        at TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        notes TEXT NOT NULL
+    ) STRICT;
     """,
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)
+
+# Every table the migrations create, to check a database really has them.
+TABLES = frozenset(
+    name for script in MIGRATIONS for name in re.findall(r"CREATE TABLE (\w+)", script)
+)
 
 
 class StorageError(Exception):
@@ -96,12 +177,28 @@ def connect(path: Path) -> sqlite3.Connection:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 5000")
         _migrate(conn)
+        _check_tables(conn, path)
     except BaseException:
         conn.close()
         raise
     conn.row_factory = sqlite3.Row
     conn.autocommit = False
     return conn
+
+
+def _check_tables(conn: sqlite3.Connection, path: Path) -> None:
+    """Refuse a database that says it is up to date but is missing tables."""
+    present = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    missing = sorted(TABLES - present)
+    if missing:
+        raise StorageError(
+            f"The database at {path} is missing tables this version of hearth needs "
+            f"({', '.join(missing)}). It may be from an earlier version of hearth. "
+            "A fresh database fixes this, but starting fresh loses what is in it."
+        )
 
 
 def schema_version(conn: sqlite3.Connection) -> int:

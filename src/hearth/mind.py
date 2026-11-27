@@ -10,17 +10,22 @@ import logging
 import random
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Protocol
+from typing import Protocol
 
 import anthropic
 
 from hearth import prompts
 from hearth.budget import Budget, Usage
+from hearth.character import Character
 from hearth.clock import part_of_day, to_local
+from hearth.diary import Diary, excerpt
+from hearth.growth import Growth
 from hearth.identity import Identity
 from hearth.memory import Memory
 from hearth.moves import Activity, Go, Move
 from hearth.needs import FEELINGS, STRENGTHS, Needs
+from hearth.nights import Nights
+from hearth.words import join
 from hearth.world import MAX_MOVES_PER_CHOICE, World
 
 log = logging.getLogger(__name__)
@@ -95,7 +100,7 @@ class ScriptedMind:
         else:
             because = f"I feel {strength} {FEELINGS[need]}, so I'll {what}."
         return Decision(
-            consider=f"I could {_join_or(ideas)}.",
+            consider=f"I could {join(ideas, last=' or ')}.",
             moves=tuple(move.label for move in plan),
             because=because,
         )
@@ -122,18 +127,15 @@ class ScriptedMind:
         return value * self.rng.uniform(*JITTER)
 
 
-def _join_or(items: list[str]) -> str:
-    if len(items) <= 1:
-        return "".join(items)
-    return ", ".join(items[:-1]) + " or " + items[-1]
-
-
 # Claude mind: routine moves use the small model, at low effort to keep its thinking
 # short. The answer is a few dozen words, so MAX_TOKENS mostly leaves room to think.
 ROUTINE_MODEL = "claude-haiku-5-5"
 EFFORT = "low"
 MAX_TOKENS = 2048
 RECENT_FEED = 8
+# How many of its own recent diary entries lend a line each, so its thoughts sound
+# like it.
+VOICE_LINES = 2
 
 TIRED = "I'm too tired to think much"
 FOGGY = "My thoughts are foggy just now"
@@ -150,12 +152,20 @@ class ClaudeMind:
         memory: Memory,
         budget: Budget,
         autopilot: Mind | None = None,
+        growth: Growth | None = None,
+        diary: Diary | None = None,
+        character: Character | None = None,
+        nights: Nights | None = None,
     ) -> None:
         self.client = client
-        self.system = prompts.system_prompt(identity)
+        self.identity = identity
         self.memory = memory
         self.budget = budget
         self.autopilot = autopilot if autopilot is not None else ScriptedMind()
+        self.growth = growth
+        self.diary = diary
+        self.character = character
+        self.nights = nights
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
@@ -163,12 +173,18 @@ class ClaudeMind:
 
         labels = [move.label for move in world.offered_moves()]
         now = world.clock.now()
+        beliefs = [b.text for b in self.growth.beliefs()] if self.growth else []
+        own_lines = self.character.own_texts() if self.character else []
+        night = self.nights.latest() if self.nights else None
+        system = prompts.system_prompt(self.identity, beliefs, own_lines, night, now)
         situation = prompts.situation_prompt(
             world.observe(),
             needs.describe(),
             self.memory.recall(world.state.location, now),
             self.memory.recent_feed(RECENT_FEED),
             now,
+            practice=self.growth.practice() if self.growth else None,
+            voice=self._voice(),
         )
         try:
             response = self.client.messages.create(
@@ -177,7 +193,7 @@ class ClaudeMind:
                 system=[
                     {
                         "type": "text",
-                        "text": self.system,
+                        "text": system,
                         "cache_control": {"type": "ephemeral", "ttl": "1h"},
                     }
                 ],
@@ -207,7 +223,7 @@ class ClaudeMind:
             log.warning("Could not reach the API: %s", error)
             return self._carry_on(world, needs, FOGGY)
 
-        self.budget.record(ROUTINE_MODEL, _usage(response.usage))
+        self.budget.record(ROUTINE_MODEL, Usage.from_api(response.usage))
         if response.stop_reason != "end_turn":
             log.warning("The answer stopped early (%s).", response.stop_reason)
             return self._carry_on(world, needs, FOGGY)
@@ -221,6 +237,12 @@ class ClaudeMind:
         return Decision(
             consider=answer.consider, moves=answer.moves, because=answer.because
         )
+
+    def _voice(self) -> list[str]:
+        """A line from each of its latest diary entries."""
+        if self.diary is None:
+            return []
+        return [excerpt(entry.text) for entry in self.diary.recent(VOICE_LINES)]
 
     def _carry_on(self, world: World, needs: Needs, why: str) -> Decision:
         """Autopilot: carry on with the last activity if it is on offer, otherwise
@@ -237,12 +259,3 @@ class ClaudeMind:
         return Decision(
             consider=f"{why}.", moves=fallback.moves, because=fallback.because
         )
-
-
-def _usage(usage: Any) -> Usage:
-    return Usage(
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
-        cache_read_tokens=usage.cache_read_input_tokens or 0,
-        cache_write_tokens=usage.cache_creation_input_tokens or 0,
-    )

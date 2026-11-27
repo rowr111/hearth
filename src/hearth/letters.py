@@ -32,6 +32,7 @@ class Letter:
     in_reply_to: int | None
     read_at: datetime | None
     answered_at: datetime | None
+    about_wish: int | None = None
 
 
 def clean_letter_text(text: str) -> str:
@@ -49,16 +50,19 @@ class Letters:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
 
-    def leave(self, person: str, at: datetime, text: str) -> Letter:
-        """Leave a letter for the resident from `person`."""
+    def leave(
+        self, person: str, at: datetime, text: str, about_wish: int | None = None
+    ) -> Letter:
+        """Leave a letter for the resident from `person`, answering a pin on the
+        noticeboard if `about_wish` names one."""
         cleaned = clean_letter_text(text)
         with self.conn:
             cursor = self.conn.execute(
                 """
-                INSERT INTO letters (at, person, direction, text)
-                VALUES (?, ?, 'to resident', ?)
+                INSERT INTO letters (at, person, direction, text, about_wish)
+                VALUES (?, ?, 'to resident', ?, ?)
                 """,
-                (db_time(at), person, cleaned),
+                (db_time(at), person, cleaned, about_wish),
             )
         return self._get(cursor.lastrowid)
 
@@ -117,8 +121,8 @@ class Letters:
 
     def _select(self, where: str, params: tuple = ()) -> list[Letter]:
         rows = self.conn.execute(
-            "SELECT id, at, person, direction, text, in_reply_to, read_at, answered_at "
-            f"FROM letters WHERE {where}",
+            "SELECT id, at, person, direction, text, in_reply_to, read_at, answered_at, "
+            f"about_wish FROM letters WHERE {where}",
             params,
         ).fetchall()
         return [
@@ -131,6 +135,7 @@ class Letters:
                 in_reply_to=row[5],
                 read_at=parse_db_time(row[6]) if row[6] else None,
                 answered_at=parse_db_time(row[7]) if row[7] else None,
+                about_wish=row[8],
             )
             for row in rows
         ]

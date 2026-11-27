@@ -3,10 +3,18 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from hearth import storage
+from hearth.fixation import MEMORY_CEILING
 from hearth.memory import (
     FINISHED_STRENGTH,
     FIRST_TIME_STRENGTH,
+    FLOOR,
     HALF_LIFE,
+    KEEP_AFTER_RECALLS,
+    KEEP_STRENGTH,
+    KEPT_FLOOR,
+    KEPT_HALF_LIFE,
+    LOOKBACK,
+    MAX_KEPT_CHARS,
     RECALL_BOOST,
     RECALL_COOLDOWN,
     RECALL_LIMIT,
@@ -216,3 +224,153 @@ def test_memories_about_a_person_are_recalled_wherever_they_were_made(memory):
     assert [recollection.text for recollection in recalled] == [
         "the Keeper wrote about the rain"
     ]
+
+
+# --- Floors and kept memories -----------------------------------------------------
+
+
+def ids(memory):
+    return [row["id"] for row in memory.conn.execute("SELECT id FROM memories")]
+
+
+def test_no_memory_fades_below_its_floor():
+    assert strength_now(0.8, START, START + 50 * HALF_LIFE) == FLOOR
+    kept_later = START + KEPT_HALF_LIFE
+    assert strength_now(0.8, START, kept_later, kept=True) == pytest.approx(0.4)
+    assert strength_now(0.8, START, START + 50 * KEPT_HALF_LIFE, kept=True) == (
+        KEPT_FLOOR
+    )
+
+
+def test_rereading_an_old_day_brings_its_memories_back(memory):
+    old_day = local(2026, 10, 20, 15)
+    memory.remember(old_day, "garden", "saw a heron", 0.6)
+    now = local(2026, 11, 27, 15)
+    assert memory.recall("garden", now) == []
+    memory.strengthen_day(old_day.date(), now)
+    [recollection] = memory.recall("garden", now)
+    assert recollection.text == "saw a heron"
+
+
+def test_a_kept_memory_comes_back_by_place_long_after(memory):
+    memory.remember(START, "garden", "saw a heron", 0.6)
+    [memory_id] = ids(memory)
+    assert memory.keep(memory_id, START + timedelta(hours=8))
+    much_later = START + 2 * LOOKBACK
+    [recollection] = memory.recall("garden", much_later)
+    assert recollection.text == "saw a heron"
+
+
+def test_keeping_puts_a_memory_in_new_words_and_happens_once(memory):
+    memory.remember(START, "garden", "saw a heron", 0.4)
+    memory.remember(START, "garden", "watched the rain", 0.4)
+    heron, rain = ids(memory)
+    later = START + timedelta(hours=8)
+    assert memory.keep(heron, later, "  A heron stood in the stream, still as a post. ")
+    assert not memory.keep(heron, later, "again")
+    assert not memory.keep(999, later)
+    assert memory.keep(rain, later, "x" * (MAX_KEPT_CHARS + 1))
+    rows = memories(memory)
+    assert [row["text"] for row in rows] == [
+        "A heron stood in the stream, still as a post.",
+        "watched the rain",
+    ]
+    assert all(row["strength"] == KEEP_STRENGTH for row in rows)
+
+
+def test_memories_recalled_often_are_kept(memory):
+    memory.remember(START, "garden", "saw a heron", 0.6)
+    memory.remember(START, "garden", "watched the rain", 0.6)
+    memory.conn.execute(
+        "UPDATE memories SET recalls = ? WHERE text = 'saw a heron'",
+        (KEEP_AFTER_RECALLS,),
+    )
+    memory.conn.commit()
+    assert memory.keep_well_recalled(START) == 1
+    assert memory.keep_well_recalled(START) == 0
+    kept = [m.text for m in memory.memories_between(START, START + HALF_LIFE, START)]
+    assert kept == ["saw a heron", "watched the rain"]
+    [heron, rain] = memory.memories_between(START, START + HALF_LIFE, START)
+    assert (heron.kept, rain.kept) == (True, False)
+
+
+def test_memories_between_covers_only_that_span_oldest_first(memory):
+    for hours in (5, 1, 30):
+        memory.remember(START + timedelta(hours=hours), "home", f"at {hours}", 0.5)
+    found = memory.memories_between(START, START + timedelta(days=1), START)
+    assert [m.text for m in found] == ["at 1", "at 5"]
+
+
+def test_equally_strong_memories_are_recalled_newest_first(memory):
+    for day in range(RECALL_LIMIT + 2):
+        memory.remember(START + timedelta(days=day), "garden", f"day {day}", 0.5)
+    for memory_id in ids(memory):
+        memory.keep(memory_id, START + timedelta(days=10))
+    much_later = START + 50 * KEPT_HALF_LIFE  # every one is down at its floor
+    recalled = memory.recall("garden", much_later)
+    assert [r.text for r in recalled] == ["day 2", "day 3", "day 4"]
+
+
+# --- The fixation ceiling ---------------------------------------------------------
+
+# Five memories with one word in common, and no pair of words.
+CLOCKS = [
+    "wound the clock",
+    "dusted the clock",
+    "fixed the clock",
+    "painted the clock",
+    "polished the clock",
+]
+
+
+def test_only_so_many_vivid_kept_memories_may_be_about_one_thing(memory):
+    for text in CLOCKS:
+        memory.remember(START, "workshop", text, 0.5)
+    *first, last = ids(memory)
+    assert all(memory.keep(memory_id, START) for memory_id in first)
+    assert not memory.keep(last, START)
+    assert memory.memories_between(START, START + HALF_LIFE, START)[-1].kept is False
+
+
+def test_kept_memories_faded_to_their_floor_no_longer_count(memory):
+    for text in CLOCKS:
+        memory.remember(START, "workshop", text, 0.5)
+    *first, last = ids(memory)
+    for memory_id in first:
+        memory.keep(memory_id, START)
+    much_later = START + 3 * KEPT_HALF_LIFE  # the first four are down at their floor
+    assert memory.keep(last, much_later)
+
+
+def test_new_words_for_a_memory_are_what_the_ceiling_checks(memory):
+    for text in CLOCKS[: MEMORY_CEILING.words]:
+        memory.remember(START, "workshop", text, 0.5)
+    memory.remember(START, "garden", "watched the rain", 0.5)
+    *clocks, rain = ids(memory)
+    for memory_id in clocks:
+        memory.keep(memory_id, START)
+    assert not memory.keep(rain, START, "The rain sounded like the clock ticking.")
+    assert memory.keep(rain, START, "The rain sounded like applause.")
+
+
+def test_names_never_count_towards_the_ceiling(memory):
+    things = ["rain", "moths", "bread", "stars", "snow", "tea"]
+    for thing in things:
+        memory.remember(START, "home", f"the Keeper wrote about {thing}", 0.7)
+    unnamed = sum(memory.keep(memory_id, START) for memory_id in ids(memory))
+    assert unnamed == MEMORY_CEILING.words  # "keeper" counts as an ordinary word
+
+
+def test_with_names_given_the_keeper_is_left_out_of_the_count(memory):
+    kind = Memory(memory.conn, names=["Juniper", "the Keeper"])
+    for thing in ["rain", "moths", "bread", "stars", "snow", "tea"]:
+        kind.remember(START, "home", f"the Keeper wrote about {thing}", 0.7)
+    assert all(kind.keep(memory_id, START) for memory_id in ids(kind))
+
+
+def test_memories_recalled_often_are_kept_only_within_the_ceiling(memory):
+    for text in CLOCKS:
+        memory.remember(START, "workshop", text, 0.5)
+    memory.conn.execute("UPDATE memories SET recalls = ?", (KEEP_AFTER_RECALLS,))
+    memory.conn.commit()
+    assert memory.keep_well_recalled(START) == MEMORY_CEILING.words

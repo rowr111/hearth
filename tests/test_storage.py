@@ -131,3 +131,20 @@ def test_state_saved_inside_a_failed_transaction_is_not_kept(tmp_path):
         assert storage.load_state_value(conn, "thing") is None
     finally:
         conn.close()
+
+
+def test_a_database_missing_tables_is_refused_with_a_plain_message(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    raw = sqlite3.connect(path)
+    raw.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    raw.execute(f"PRAGMA user_version = {storage.SCHEMA_VERSION}")
+    raw.commit()
+    raw.close()
+    with pytest.raises(StorageError, match="missing tables") as refused:
+        storage.connect(path)
+    assert "measurements" in str(refused.value)
+
+
+def test_every_table_is_known():
+    assert {"meta", "state", "feed", "memories", "letters", "wishes"} <= storage.TABLES
+    assert {"measurements", "beliefs"} <= storage.TABLES
