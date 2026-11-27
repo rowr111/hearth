@@ -250,3 +250,15 @@ def test_an_older_night_says_when_it_was():
     text = prompts.system_prompt(IDENTITY, night=monday, now=MORNING)
     assert "On Monday you looked back on your day:\nQuiet." in text
     assert "Notes you left yourself" not in text
+
+
+def test_what_it_holds_and_has_kept_are_in_the_situation():
+    text = situation(
+        holding="a rusty key, found on the path by the stream",
+        kept=["a blue feather", "a brass gear"],
+    )
+    assert "In your paws: a rusty key, found on the path by the stream." in text
+    assert "Things you have found and kept: a blue feather and a brass gear." in text
+    plain = situation()
+    assert "In your paws" not in plain
+    assert "found and kept" not in plain

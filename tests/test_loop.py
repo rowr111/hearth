@@ -10,6 +10,7 @@ from hearth.character import Character, ProposedLine
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
+from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import Identity
 from hearth.letters import KEEPER, Letters
@@ -801,3 +802,102 @@ def test_a_long_activity_is_not_blamed_for_needs_that_rise_anyway(conn):
         s for s in loop.growth.stats() if s.activity == "tinker at the workbench"
     ]
     assert tinker.lifted == 1
+
+
+# --- Finds ------------------------------------------------------------------------
+
+
+class Lucky(random.Random):
+    """Always comes across something when there is a chance to."""
+
+    def random(self):
+        return 0.0
+
+
+BUTTON = Find("a brass button", "home", "object", "a brass button in the floorboards")
+
+
+def finds_loop(conn, clock, mind):
+    finds = Finds(conn, [BUTTON])
+    return Loop(conn, TOWN, clock, mind, rng=Lucky(1), finds=finds), finds
+
+
+def test_exploring_can_come_across_something_which_it_then_holds(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, finds = finds_loop(conn, clock, Prefer("tidy the den"))
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    assert "found a brass button in the floorboards" in feed(conn, "noticed")
+    assert finds.held().name == "a brass button"
+    assert "holding a find" in loop.world.conditions
+
+
+def test_choosing_to_keep_what_it_found(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, finds = finds_loop(conn, clock, Prefer("keep what you found", "tidy the den"))
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()  # finds the button, then chooses to keep it
+    assert loop.world.state.underway.move.label == "keep what you found"
+    clock.advance(timedelta(minutes=2))
+    loop.step()
+    assert [found.name for found in finds.kept()] == ["a brass button"]
+    assert "kept a brass button, found at home" in feed(conn, "noticed")
+    assert "has finds" in loop.world.conditions
+
+
+def test_choosing_to_put_back_what_it_found(conn):
+    clock = ManualClock(AFTERNOON)
+    mind = Prefer("put back what you found", "tidy the den")
+    loop, finds = finds_loop(conn, clock, mind)
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    clock.advance(timedelta(minutes=2))
+    loop.step()
+    assert finds.held() is None
+    assert finds.kept() == []
+    assert "put a brass button back where it was found" in feed(conn, "noticed")
+
+
+def test_what_is_still_held_at_bedtime_is_kept(conn):
+    night = local(2026, 11, 27, 23)
+    clock = ManualClock(night)
+    loop, finds = finds_loop(conn, clock, Prefer("sleep"))
+    finds.come_across("home", night - timedelta(hours=1), random.Random(1))
+    loop.step()
+    assert [found.name for found in finds.kept()] == ["a brass button"]
+    assert "carried a brass button home and kept it" in feed(conn, "noticed")
+
+
+def test_what_is_still_held_from_an_earlier_day_is_kept_at_4_am(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, finds = finds_loop(conn, clock, Prefer("curl up by the lamp"))
+    finds.come_across("home", AFTERNOON - timedelta(days=1), random.Random(1))
+    loop.step()
+    assert [found.name for found in finds.kept()] == ["a brass button"]
+
+
+def test_looking_over_its_finds_turns_one_over(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, finds = finds_loop(conn, clock, Prefer("look over your finds"))
+    finds.come_across("home", AFTERNOON - timedelta(hours=2), random.Random(1))
+    finds.keep_held(AFTERNOON - timedelta(hours=2))
+    loop.step()
+    assert loop.world.state.underway.move.label == "look over your finds"
+    clock.advance(timedelta(minutes=15))
+    loop.step()
+    noticed = feed(conn, "noticed")
+    assert "turned a brass button over in its paws, found at home" in noticed
+    [kept] = finds.kept()
+    assert kept.looked_at is not None
+
+
+def test_an_activity_that_may_find_things_survives_a_restart(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, _ = finds_loop(conn, clock, Prefer("tidy the den"))
+    loop.step()
+    loop.save()
+    world, _ = load_state(conn, TOWN)
+    assert world.underway.move.may_find == 0.25

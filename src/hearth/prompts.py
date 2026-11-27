@@ -16,7 +16,7 @@ from hearth.clock import to_local
 from hearth.identity import Identity
 from hearth.memory import FeedEntry, Recollection, when_text
 from hearth.nights import Night
-from hearth.words import times
+from hearth.words import join, times
 from hearth.world import MAX_MOVES_PER_CHOICE, Observation
 
 
@@ -97,9 +97,13 @@ def situation_prompt(
     now: datetime,
     practice: Mapping[str, int] | None = None,
     voice: Sequence[str] = (),
+    holding: str | None = None,
+    kept: Sequence[str] = (),
 ) -> str:
     """The changing part: what is true right now. `voice` holds a few lines from the
-    resident's own diary, so its thoughts sound like it."""
+    resident's own diary, so its thoughts sound like it. `holding` is what it has
+    just found and is holding, said in full ("a rusty key, found on the path by the
+    stream"), and `kept` the names of the things it has found and kept."""
     parts = []
     if voice:
         parts.append("Lines from your own diary, to remind you how you sound:")
@@ -108,6 +112,10 @@ def situation_prompt(
     parts += [observation.time, observation.place]
     parts += [line for line in (observation.surroundings, observation.paths) if line]
     parts += [observation.doing, feelings]
+    if holding:
+        parts.append(f"In your paws: {holding}.")
+    if kept:
+        parts.append(f"Things you have found and kept: {join(kept)}.")
     if practice:
         crafts = ", ".join(f"{skill} {times(goes)}" for skill, goes in practice.items())
         parts.append(f"Your practice so far: {crafts}.")

@@ -274,6 +274,11 @@ HEARTH_WORDS = frozenset(
         "question",
         "note",
         "ease",
+        "found",
+        "saw",
+        "carried",
+        "turned",
+        "paw",
     ]
 )
 

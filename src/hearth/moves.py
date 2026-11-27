@@ -11,8 +11,11 @@ NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished.
 WRITINGS = ("diary", "letter", "pin")
-READINGS = ("diary", "mail")
+READINGS = ("diary", "mail", "finds")
 REMOVALS = ("pin",)
+
+# What an activity can do with something the resident has just found and is holding.
+WITH_FIND = ("keep", "leave")
 
 # The crafts an activity can be practice at.
 SKILLS = ("tinkering", "writing", "drawing", "music")
@@ -25,6 +28,8 @@ CONDITIONS = {
     "letter to answer": "there is no letter to answer",
     "room on the board": "the noticeboard is full",
     "something pinned": "nothing is pinned on the noticeboard",
+    "holding a find": "you are not holding anything you found",
+    "has finds": "you have not kept anything you found yet",
 }
 
 
@@ -36,7 +41,9 @@ class Activity:
     away, such as the diary or a pin on the noticeboard, if anything. `only_when`
     names a condition it needs, such as there being older diary entries; it is only
     on offer while that is true. `skill` names the craft it is practice at, if any,
-    and `sleep` marks sleeping, when the day's reflection happens.
+    and `sleep` marks sleeping, when the day's reflection happens. `may_find` is the
+    chance, from 0 to 1, that finishing it comes across something (see finds), and
+    `with_find` what it does with something just found ("keep" or "leave").
     """
 
     label: str
@@ -50,6 +57,8 @@ class Activity:
     removes: str | None = None
     skill: str | None = None
     sleep: bool = False
+    may_find: float = 0.0
+    with_find: str | None = None
 
     def possible_in(self, part_of_day: str) -> bool:
         return not self.when or part_of_day in self.when

@@ -149,6 +149,23 @@ MIGRATIONS: tuple[str, ...] = (
         summary TEXT NOT NULL,
         notes TEXT NOT NULL
     ) STRICT;
+
+    -- Things the resident has come across (see content/finds.toml): `name` names the
+    -- find in that file, and `place` is the internal key of where it was found, never
+    -- shown. An object is 'held' until the resident keeps it ('kept') or puts it back
+    -- ('left'), at `decided_at`; a sight is only 'seen'. `looked_at` is when it last
+    -- looked over something it kept.
+    CREATE TABLE finds (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        place TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('object', 'sight')),
+        at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('held', 'kept', 'left', 'seen')),
+        decided_at TEXT,
+        looked_at TEXT
+    ) STRICT;
+    CREATE INDEX finds_by_name ON finds (name, at);
     """,
 )
 

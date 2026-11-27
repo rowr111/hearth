@@ -1,6 +1,7 @@
 """The Claude mind, with a fake client: these tests never call the real API."""
 
 import json
+import random
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ from hearth.character import Character, ProposedLine
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.diary import Diary
+from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import Identity
 from hearth.memory import Memory
@@ -242,3 +244,25 @@ def test_what_its_last_night_made_of_its_day_reaches_the_stable_prompt(conn):
     system = call["system"][0]["text"]
     assert "Last night you looked back on your day:\nI found the old clock." in system
     assert "- Try the clock spring." in system
+
+
+def test_what_it_holds_and_has_kept_reach_the_prompt(conn):
+    finds = Finds(
+        conn,
+        [
+            Find("a blue feather", "garden", "object", "a blue feather"),
+            Find("a rusty key", "stream", "object", "a rusty key in the mud"),
+        ],
+    )
+    rng = random.Random(1)
+    first = finds.come_across("garden", AFTERNOON - timedelta(days=1), rng)
+    finds.keep_held(AFTERNOON - timedelta(days=1))
+    finds.come_across("stream", AFTERNOON - timedelta(minutes=5), rng)
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.finds = finds
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    content = call["messages"][0]["content"]
+    assert "In your paws: a rusty key, found on the path by the stream." in content
+    assert f"Things you have found and kept: {first.name}." in content

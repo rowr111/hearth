@@ -21,6 +21,7 @@ from hearth.moves import (
     READINGS,
     REMOVALS,
     SKILLS,
+    WITH_FIND,
     WRITINGS,
     Activity,
     Go,
@@ -54,8 +55,17 @@ class Place:
 
 @dataclass(frozen=True, slots=True)
 class Town:
+    """The places, where the resident starts, and the activities that are possible
+    anywhere (`anywhere`), such as keeping something it has just found."""
+
     places: Mapping[str, Place]
     start: str
+    anywhere: tuple[Activity, ...] = ()
+
+    def activities_in(self, place: Place) -> tuple[Activity, ...]:
+        """Everything that can be done in a place: its own activities, then those
+        possible anywhere."""
+        return place.activities + self.anywhere
 
 
 def load_town(path: Path) -> Town:
@@ -94,8 +104,16 @@ def parse_town(data: Mapping[str, Any]) -> Town:
                     "number of minutes in each direction."
                 )
 
+    raw_anywhere = data.get("anywhere", [])
+    if not isinstance(raw_anywhere, list):
+        raise WorldError("'anywhere' must be a list of [[anywhere]] activities.")
+    anywhere = tuple(
+        _parse_activity(raw, f"anywhere activity {number}")
+        for number, raw in enumerate(raw_anywhere, start=1)
+    )
+
     for place in places.values():
-        labels = [activity.label for activity in place.activities]
+        labels = [activity.label for activity in place.activities + anywhere]
         labels += [places[neighbour].go_label for neighbour in place.exits]
         duplicates = sorted({label for label in labels if labels.count(label) > 1})
         if duplicates:
@@ -103,7 +121,7 @@ def parse_town(data: Mapping[str, Any]) -> Town:
                 f"In {place.key}, these moves share a label: {duplicates}."
             )
 
-    return Town(places=places, start=start)
+    return Town(places=places, start=start, anywhere=anywhere)
 
 
 def _parse_place(key: str, raw: Any) -> Place:
@@ -180,6 +198,16 @@ def _parse_activity(raw: Any, where: str) -> Activity:
     sleep = raw.get("sleep", False)
     if not isinstance(sleep, bool):
         raise WorldError(f"In {where}, 'sleep' must be true or false.")
+    may_find = raw.get("may_find", 0.0)
+    if (
+        isinstance(may_find, bool)
+        or not isinstance(may_find, int | float)
+        or not 0 <= may_find <= 1
+    ):
+        raise WorldError(f"In {where}, 'may_find' must be a chance from 0 to 1.")
+    with_find = raw.get("with_find")
+    if with_find is not None and with_find not in WITH_FIND:
+        raise WorldError(f"In {where}, 'with_find' must be one of {WITH_FIND}.")
     return Activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
@@ -192,6 +220,8 @@ def _parse_activity(raw: Any, where: str) -> Activity:
         removes=removes,
         skill=skill,
         sleep=sleep,
+        may_find=float(may_find),
+        with_find=with_find,
     )
 
 
@@ -388,7 +418,7 @@ class World:
         conditions = self.conditions
         moves += [
             activity
-            for activity in place.activities
+            for activity in self.town.activities_in(place)
             if activity.possible_in(part)
             and (activity.only_when is None or activity.only_when in conditions)
         ]
@@ -429,7 +459,7 @@ class World:
         here = self.place
         if label == here.go_label:
             return f"you are already {here.where}"
-        for activity in here.activities:
+        for activity in self.town.activities_in(here):
             if activity.label == label:
                 if not self.condition_met(activity):
                     return CONDITIONS[activity.only_when]

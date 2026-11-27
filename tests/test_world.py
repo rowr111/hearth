@@ -376,3 +376,72 @@ def test_unknown_crafts_and_odd_sleep_values_are_mistakes(field, value):
     )
     with pytest.raises(WorldError, match=f"'{field}'"):
         parse_town(data)
+
+
+# --- Activities possible anywhere, and finds --------------------------------------
+
+KEEP = {
+    "label": "keep what you found",
+    "doing": "keeping what you found",
+    "minutes": 2,
+    "with_find": "keep",
+    "only_when": "holding a find",
+}
+
+
+def anywhere_world(*anywhere):
+    data = copy.deepcopy(SMALL)
+    data["anywhere"] = list(anywhere)
+    clock = ManualClock(AFTERNOON)
+    return World(parse_town(data), clock), clock
+
+
+def test_activities_possible_anywhere_are_offered_in_every_place():
+    world, clock = anywhere_world(KEEP)
+    world.conditions = frozenset({"holding a find"})
+    assert "keep what you found" in [m.label for m in world.offered_moves()]
+    world.choose(["go to the shed"])
+    clock.advance(timedelta(minutes=4))
+    world.update()
+    assert "keep what you found" in [m.label for m in world.offered_moves()]
+    [keep] = world.town.anywhere
+    assert keep.with_find == "keep"
+
+
+def test_activities_possible_anywhere_still_need_their_condition():
+    world, _ = anywhere_world(KEEP)
+    world.conditions = frozenset()
+    assert "keep what you found" not in [m.label for m in world.offered_moves()]
+    world.choose(["keep what you found"])
+    [outcome] = world.state.outcomes
+    assert outcome.reason == "you are not holding anything you found"
+
+
+def test_an_activity_possible_anywhere_cannot_share_a_place_s_label():
+    clash = dict(KEEP, label="fix the chair")
+    with pytest.raises(WorldError, match="share a label"):
+        anywhere_world(clash)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "problem"),
+    [
+        ("may_find", 1.5, "'may_find'"),
+        ("may_find", True, "'may_find'"),
+        ("with_find", "eat", "'with_find'"),
+    ],
+)
+def test_mistakes_in_finding_fields_are_reported(field, value, problem):
+    def change(data):
+        data["places"]["place_one"]["activities"][0][field] = value
+
+    with pytest.raises(WorldError, match=problem):
+        parse_town(_broken(change))
+
+
+def test_the_real_town_lets_it_find_things_and_decide_what_to_keep():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    assert {a.with_find for a in town.anywhere} == {"keep", "leave"}
+    exploring = [a for p in town.places.values() for a in p.activities if a.may_find]
+    assert exploring
+    assert all(0 < a.may_find <= 1 for a in exploring)

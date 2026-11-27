@@ -23,19 +23,46 @@
 #                "letter" for a reply to a letter it has read, "pin" for a wish
 #                or question on the noticeboard)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
-#                "mail" for letters waiting in the mailbox)
+#                "mail" for letters waiting in the mailbox, "finds" to look over
+#                something it found and kept)
 #     removes    optional: what finishing it takes away ("pin" takes one thing
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
-#                "letter to answer", "room on the board", "something pinned");
-#                it is only on offer while that is true
+#                "letter to answer", "room on the board", "something pinned",
+#                "holding a find", "has finds"); it is only on offer while that is
+#                true
 #     skill      optional: the craft it is practice at (tinkering, writing,
 #                drawing, music)
 #     sleep      optional: true for sleeping, when the day's reflection happens
+#     may_find   optional: the chance, from 0 to 1, that finishing it comes across
+#                something listed for this place in content/finds.toml
+#     with_find  optional: what it does with something it has just found and is
+#                holding ("keep" or "leave")
+#
+# Activities under [[anywhere]] can be done in every place, such as keeping
+# something just found. They have the same fields as a place's activities.
 #
 # The resident's name never appears here: it lives in its identity file.
 
 start = "home"
+
+# --- Anywhere ---------------------------------------------------------------------
+
+[[anywhere]]
+label = "keep what you found"
+doing = "keeping what you found"
+minutes = 2
+satisfies = { curiosity = 0.1 }
+with_find = "keep"
+only_when = "holding a find"
+
+[[anywhere]]
+label = "put back what you found"
+doing = "putting back what you found"
+minutes = 2
+satisfies = { quiet = 0.1 }
+with_find = "leave"
+only_when = "holding a find"
 
 # --- Home -------------------------------------------------------------------------
 
@@ -73,12 +100,14 @@ label = "curl up by the lamp"
 doing = "curling up by the lamp"
 minutes = 30
 satisfies = { quiet = 0.4, rest = 0.1 }
+may_find = 0.25
 
 [[places.home.activities]]
 label = "tidy the den"
 doing = "tidying the den"
 minutes = 20
 satisfies = { quiet = 0.2 }
+may_find = 0.25
 
 [[places.home.activities]]
 label = "write in the diary"
@@ -95,6 +124,14 @@ minutes = 20
 satisfies = { quiet = 0.3, curiosity = 0.1 }
 reads = "diary"
 only_when = "older diary"
+
+[[places.home.activities]]
+label = "look over your finds"
+doing = "looking over your finds"
+minutes = 15
+satisfies = { curiosity = 0.2, quiet = 0.2 }
+reads = "finds"
+only_when = "has finds"
 
 [[places.home.activities]]
 label = "check the mailbox"
@@ -140,6 +177,7 @@ label = "look over the half-mended things"
 doing = "looking over the half-mended things"
 minutes = 15
 satisfies = { curiosity = 0.3 }
+may_find = 0.25
 
 # --- Garden -----------------------------------------------------------------------
 
@@ -177,12 +215,14 @@ label = "sit on the bench and watch"
 doing = "sitting on the bench, watching"
 minutes = 20
 satisfies = { quiet = 0.3, curiosity = 0.1 }
+may_find = 0.25
 
 [[places.garden.activities]]
 label = "look around the garden"
 doing = "looking around the garden"
 minutes = 15
 satisfies = { curiosity = 0.3, novelty = 0.2 }
+may_find = 0.25
 
 [[places.garden.activities]]
 label = "water the herbs"
@@ -197,6 +237,7 @@ doing = "watching the stars"
 minutes = 30
 when = ["night"]
 satisfies = { curiosity = 0.3, quiet = 0.3, novelty = 0.1 }
+may_find = 0.25
 
 # --- The path by the stream -------------------------------------------------------
 
@@ -212,6 +253,7 @@ label = "walk along the stream"
 doing = "walking along the stream"
 minutes = 30
 satisfies = { novelty = 0.3, curiosity = 0.2 }
+may_find = 0.25
 
 [[places.stream.activities]]
 label = "skip stones"

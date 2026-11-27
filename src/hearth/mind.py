@@ -19,6 +19,7 @@ from hearth.budget import Budget, Usage
 from hearth.character import Character
 from hearth.clock import part_of_day, to_local
 from hearth.diary import Diary, excerpt
+from hearth.finds import Finds
 from hearth.growth import Growth
 from hearth.identity import Identity
 from hearth.memory import Memory
@@ -136,6 +137,8 @@ RECENT_FEED = 8
 # How many of its own recent diary entries lend a line each, so its thoughts sound
 # like it.
 VOICE_LINES = 2
+# How many of the things it has kept are named: the latest ones.
+KEPT_SHOWN = 12
 
 TIRED = "I'm too tired to think much"
 FOGGY = "My thoughts are foggy just now"
@@ -156,6 +159,7 @@ class ClaudeMind:
         diary: Diary | None = None,
         character: Character | None = None,
         nights: Nights | None = None,
+        finds: Finds | None = None,
     ) -> None:
         self.client = client
         self.identity = identity
@@ -166,6 +170,7 @@ class ClaudeMind:
         self.diary = diary
         self.character = character
         self.nights = nights
+        self.finds = finds
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
@@ -185,6 +190,8 @@ class ClaudeMind:
             now,
             practice=self.growth.practice() if self.growth else None,
             voice=self._voice(),
+            holding=self._holding(world),
+            kept=self._kept(),
         )
         try:
             response = self.client.messages.create(
@@ -243,6 +250,19 @@ class ClaudeMind:
         if self.diary is None:
             return []
         return [excerpt(entry.text) for entry in self.diary.recent(VOICE_LINES)]
+
+    def _holding(self, world: World) -> str | None:
+        """What it is holding, if anything, and where it found it."""
+        held = self.finds.held() if self.finds else None
+        if held is None:
+            return None
+        place = world.town.places.get(held.place)
+        return f"{held.name}, found {place.where}" if place else held.name
+
+    def _kept(self) -> list[str]:
+        """The names of the latest things it has found and kept."""
+        kept = self.finds.kept() if self.finds else []
+        return [found.name for found in kept[-KEPT_SHOWN:]]
 
     def _carry_on(self, world: World, needs: Needs, why: str) -> Decision:
         """Autopilot: carry on with the last activity if it is on offer, otherwise

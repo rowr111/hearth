@@ -19,6 +19,7 @@ from hearth.board import BOARD_SIZE, Board, BoardError, Pin
 from hearth.character import Character
 from hearth.clock import Clock, to_local
 from hearth.diary import Diary, excerpt
+from hearth.finds import Finds, Found
 from hearth.growth import Growth, Snapshot
 from hearth.identity import DEFAULT_KEEPER
 from hearth.letters import KEEPER, LetterError, Letters
@@ -52,6 +53,12 @@ REREAD_MEMORY_STRENGTH = 0.5
 
 # How strong the memory of reading a letter starts: letters matter.
 LETTER_MEMORY_STRENGTH = 0.7
+
+# How strong the memory of finding something starts, of seeing something, and of
+# looking over something it kept.
+FIND_MEMORY_STRENGTH = 0.7
+SIGHT_MEMORY_STRENGTH = 0.6
+LOOK_OVER_MEMORY_STRENGTH = 0.5
 
 # How strong the memory of pinning something, or taking it down, starts.
 PIN_MEMORY_STRENGTH = 0.5
@@ -87,6 +94,7 @@ class Loop:
         character: Character | None = None,
         nights: Nights | None = None,
         resident_name: str = "",
+        finds: Finds | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count towards the
         fixation ceiling on what it keeps."""
@@ -104,6 +112,7 @@ class Loop:
         self.reflector = reflector
         self.character = character
         self.nights = nights
+        self.finds = finds
         self.memory = Memory(conn, names=[n for n in (resident_name, keeper) if n])
         world_state, needs = load_state(conn, town)
         self.world = World(
@@ -127,6 +136,7 @@ class Loop:
         # (such as the note page) have written since.
         self.conn.commit()
         changed = self._catch_up()
+        changed |= self._keep_what_is_still_held(self.clock.now())
         if self.world.idle:
             self._decide()
             changed = True
@@ -205,6 +215,7 @@ class Loop:
                             dict(self.needs.levels),
                         )
                         if event.move.sleep:
+                            self._keep_held(event.at, at_bedtime=True)
                             self._reflect_if_due(event.at, falling_asleep=True)
                 case "finished":
                     if isinstance(event.move, Activity):
@@ -222,6 +233,14 @@ class Loop:
                             self._pin(event.at, place)
                         if event.move.removes == "pin":
                             self._take_down(event.at, place)
+                        if event.move.may_find:
+                            self._look_for_finds(event.at, place, event.move)
+                        if event.move.with_find == "keep":
+                            self._keep_held(event.at)
+                        if event.move.with_find == "leave":
+                            self._put_back(event.at)
+                        if event.move.reads == "finds":
+                            self._look_over_finds(event.at, place)
                     current = None
                 case "arrived":
                     current = None
@@ -375,7 +394,81 @@ class Loop:
                 conditions.add("room on the board")
             if pinned:
                 conditions.add("something pinned")
+        if self.finds is not None:
+            if self.finds.held() is not None:
+                conditions.add("holding a find")
+            if self.finds.kept():
+                conditions.add("has finds")
         return frozenset(conditions)
+
+    # --- Finds ----------------------------------------------------------------------
+
+    def _look_for_finds(self, at: datetime, place: str, activity: Activity) -> None:
+        """Maybe come across something, after an activity that explores."""
+        if self.finds is None or self.rng.random() >= activity.may_find:
+            return
+        find = self.finds.come_across(place, at, self.rng)
+        if find is None:
+            return
+        if find.kind == "object":
+            text, strength = f"found {find.text}", FIND_MEMORY_STRENGTH
+        else:
+            text, strength = f"saw {find.text}", SIGHT_MEMORY_STRENGTH
+        self.memory.add_feed(at, "noticed", text)
+        self.memory.remember(at, place, text, strength)
+
+    def _keep_held(self, at: datetime, at_bedtime: bool = False) -> None:
+        """Keep what it is holding, if anything: on choosing to, or because it is
+        still in its paws at bedtime."""
+        if self.finds is None:
+            return
+        kept = self.finds.keep_held(at)
+        if kept is None:
+            return
+        if at_bedtime:
+            text = f"carried {kept.name} home and kept it"
+        else:
+            text = f"kept {kept.name}, found {self._where(kept)}"
+        self.memory.add_feed(at, "noticed", text)
+        # The memory leaves out where: its place is already its cue for recall.
+        self.memory.remember(at, kept.place, f"kept {kept.name}", FIND_MEMORY_STRENGTH)
+
+    def _keep_what_is_still_held(self, now: datetime) -> bool:
+        """Keep anything still held from an earlier day (days begin at 4 am), for a
+        night it did not sleep. Returns True if it kept something."""
+        if self.finds is None:
+            return False
+        held = self.finds.held()
+        if held is None or reflection_day(held.at) >= reflection_day(now):
+            return False
+        self._keep_held(now, at_bedtime=True)
+        return True
+
+    def _put_back(self, at: datetime) -> None:
+        if self.finds is None:
+            return
+        left = self.finds.leave_held(at)
+        if left is None:
+            return
+        text = f"put {left.name} back where it was found"
+        self.memory.add_feed(at, "noticed", text)
+        self.memory.remember(at, left.place, text, SIGHT_MEMORY_STRENGTH)
+
+    def _look_over_finds(self, at: datetime, place: str) -> None:
+        """Turn over the kept find it has looked at longest ago."""
+        if self.finds is None:
+            return
+        found = self.finds.next_to_look_over()
+        if found is None:
+            return
+        self.finds.looked_over(found, at)
+        text = f"turned {found.name} over in its paws"
+        self.memory.add_feed(at, "noticed", f"{text}, found {self._where(found)}")
+        self.memory.remember(at, place, text, LOOK_OVER_MEMORY_STRENGTH)
+
+    def _where(self, found: Found) -> str:
+        place = self.world.town.places.get(found.place)
+        return place.where if place is not None else "somewhere"
 
     def _write_letter(self, at: datetime, place: str) -> None:
         """Write back to one person whose letters have been read but not answered."""
@@ -703,6 +796,8 @@ def _move_to_json(move: Move) -> dict[str, Any]:
         "removes": move.removes,
         "skill": move.skill,
         "sleep": move.sleep,
+        "may_find": move.may_find,
+        "with_find": move.with_find,
     }
 
 
@@ -721,4 +816,6 @@ def _move_from_json(data: dict[str, Any]) -> Move:
         data.get("removes"),
         data.get("skill"),
         bool(data.get("sleep", False)),
+        may_find=float(data.get("may_find", 0.0)),
+        with_find=data.get("with_find"),
     )

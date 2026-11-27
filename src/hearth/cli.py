@@ -16,6 +16,7 @@ from hearth.character import Character
 from hearth.clock import SystemClock
 from hearth.config import PROJECT_ROOT, ConfigError, load_config
 from hearth.diary import Diary
+from hearth.finds import Finds, FindsError, load_finds
 from hearth.growth import Growth
 from hearth.identity import IdentityError, load_resident
 from hearth.letters import Letters
@@ -31,6 +32,7 @@ from hearth.world import WorldError, load_town
 from hearth.writer import ClaudeWriter, ScriptedWriter, Writer
 
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
+FINDS_FILE = PROJECT_ROOT / "content" / "finds.toml"
 
 DEFAULT_PORT = 8765
 
@@ -46,7 +48,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.handler(args)
-    except (ConfigError, IdentityError, StorageError, WorldError) as error:
+    except (ConfigError, FindsError, IdentityError, StorageError, WorldError) as error:
         print(f"hearth: {error}", file=sys.stderr)
         return 1
 
@@ -89,6 +91,7 @@ def _run(args: argparse.Namespace) -> int:
     setup_logging(config.paths.logs)
     resident = load_resident(config.paths.identity)
     town = load_town(TOWN_FILE)
+    finds_list = load_finds(FINDS_FILE, town)
     conn = storage.connect(config.paths.database)
     try:
         log.info(
@@ -107,6 +110,7 @@ def _run(args: argparse.Namespace) -> int:
         growth = Growth(conn)
         character = Character(conn, resident)
         nights = Nights(conn)
+        finds = Finds(conn, finds_list)
         mind: Mind = ScriptedMind()
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
@@ -122,6 +126,7 @@ def _run(args: argparse.Namespace) -> int:
                 diary=Diary(config.paths.diary),
                 character=character,
                 nights=nights,
+                finds=finds,
             )
             writing_client = client.with_options(timeout=WRITING_TIMEOUT)
             writer = ClaudeWriter(writing_client, resident, budget, character=character)
@@ -148,6 +153,7 @@ def _run(args: argparse.Namespace) -> int:
             reflector=reflector,
             character=character,
             nights=nights,
+            finds=finds,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "
