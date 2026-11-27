@@ -23,6 +23,7 @@ from hearth.board import MAX_PIN_CHARS, PIN_KINDS, Pin, PinKind
 from hearth.budget import RATES, Budget, Usage
 from hearth.character import Character
 from hearth.clock import to_local
+from hearth.crafts import PracticeNote
 from hearth.diary import Entry
 from hearth.identity import Identity
 from hearth.letters import Letter
@@ -39,6 +40,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 8000
 FEED_LINES = 60
 PIN_MAX_TOKENS = 1024
+NOTE_MAX_TOKENS = 1024
 PIN_SCHEMA = {
     "type": "object",
     "properties": {
@@ -58,7 +60,7 @@ class DiaryContext:
     so a summary of the day can leave it out. `earlier_nights` are its latest looks
     back, oldest first: the days before in brief, and the notes it left itself.
     `threads` are what it is in the middle of, and `interests` what it is into, each
-    described.
+    described. `practice_notes` are the notes it wrote itself after practicing today.
     """
 
     now: datetime
@@ -70,6 +72,21 @@ class DiaryContext:
     earlier_nights: Sequence[Night] = ()
     threads: Sequence[str] = ()
     interests: Sequence[str] = ()
+    practice_notes: Sequence[PracticeNote] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeContext:
+    """What the resident has to go on for a note after a go at a craft: the craft,
+    how the go reads ("tinkering at the workbench"), its latest notes on that craft,
+    and its open projects in it, each described."""
+
+    now: datetime
+    craft: str
+    doing: str
+    feelings: str
+    earlier_notes: Sequence[PracticeNote] = ()
+    projects: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +137,10 @@ class Writer(Protocol):
         """A wish or question for the noticeboard, or None if nothing comes to mind."""
         ...
 
+    def write_practice_note(self, context: PracticeContext) -> str | None:
+        """A short note to itself on a go at a craft, or None if none gets written."""
+        ...
+
 
 class ScriptedWriter:
     """A plain summary of the day from the feed. Free, for testing."""
@@ -148,6 +169,11 @@ class ScriptedWriter:
     def write_pin(self, context: PinContext) -> PinText | None:
         pinned = {pin.text for pin in context.pinned}
         return next((pin for pin in SCRIPTED_PINS if pin.text not in pinned), None)
+
+    def write_practice_note(self, context: PracticeContext) -> str | None:
+        if not context.earlier_notes:
+            return f"My first go at {context.craft}. I have a lot to learn."
+        return f"Another go at {context.craft}. It is coming along."
 
 
 SCRIPTED_PINS = (
@@ -217,6 +243,39 @@ class ClaudeWriter:
             return None
         text = "".join(block.text for block in response.content if block.type == "text")
         return parse_pin(text)
+
+    def write_practice_note(self, context: PracticeContext) -> str | None:
+        """A sentence or two is plenty for the small model, so these never use the big
+        one."""
+        if not self.budget.allows(ROUTINE_MODEL):
+            log.info("Too tired to note how the practice went.")
+            return None
+        try:
+            response = self.client.messages.create(
+                model=ROUTINE_MODEL,
+                max_tokens=NOTE_MAX_TOKENS,
+                system=practice_system_prompt(self.identity, self._own_lines()),
+                messages=[{"role": "user", "content": practice_prompt(context)}],
+                output_config={"effort": "low"},
+            )
+        except anthropic.APIStatusError as error:
+            log.warning(
+                "Could not note the practice: the API answered %s: %s",
+                error.status_code,
+                error.message,
+            )
+            return None
+        except anthropic.APIConnectionError as error:
+            log.warning(
+                "Could not note the practice: could not reach the API: %s", error
+            )
+            return None
+        self.budget.record(ROUTINE_MODEL, Usage.from_api(response.usage))
+        if response.stop_reason != "end_turn":
+            log.warning("The practice note stopped early (%s).", response.stop_reason)
+            return None
+        text = "".join(block.text for block in response.content if block.type == "text")
+        return text.strip() or None
 
     def _write(self, system: str, prompt: str) -> str | None:
         if self.budget.allows(WRITING_MODEL):
@@ -299,10 +358,50 @@ def diary_prompt(context: DiaryContext) -> str:
         parts += [f"- {thread}" for thread in context.threads]
     if context.interests:
         parts += ["", f"What you are into: {join(context.interests)}."]
+    if context.practice_notes:
+        parts += ["", "What you noted after practicing today:"]
+        parts += [
+            f"- {to_local(note.at):%H:%M} {note.craft}: {note.text}"
+            for note in context.practice_notes
+        ]
     if context.earlier_entries:
         parts += ["", "Some of your earlier entries, so you keep your own voice:"]
         for entry in context.earlier_entries:
             parts += [f"--- {to_local(entry.at):%A %d %B, %H:%M} ---", entry.text]
+    return "\n".join(parts)
+
+
+def practice_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+    return (
+        f"{introduction(identity, own_lines)}\n\n"
+        "You have just finished a go at one of your crafts. Write yourself a short note "
+        "about how it went: one or two sentences in the first person, about something "
+        "you tried, found hard, got right, or want to try next time. Keep it true to "
+        "your earlier notes and to what you are working on, and to what you could "
+        "really have done in that time with what you have. Plain text, no heading."
+    )
+
+
+def practice_prompt(context: PracticeContext) -> str:
+    practicing = (
+        "" if context.craft in context.doing else f", practicing {context.craft}"
+    )
+    parts = [
+        f"It is {to_local(context.now):%A %d %B, %H:%M}.",
+        f"You have just finished {context.doing}{practicing}.",
+        "",
+        context.feelings,
+    ]
+    if context.projects:
+        parts += ["", f"What you are working on in {context.craft}:"]
+        parts += [f"- {project}" for project in context.projects]
+    if context.earlier_notes:
+        parts += ["", f"Your last notes on {context.craft}:"]
+        parts += [
+            f"- {to_local(note.at):%d %b} {note.text}" for note in context.earlier_notes
+        ]
+    else:
+        parts += ["", f"This is the first note you have made on {context.craft}."]
     return "\n".join(parts)
 
 

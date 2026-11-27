@@ -11,7 +11,8 @@ import pytest
 from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import MAX_OWN_LINES, OwnLine, ProposedLine
-from hearth.clock import ManualClock
+from hearth.clock import ManualClock, to_local
+from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
 from hearth.diary import Entry
 from hearth.growth import MAX_BELIEFS, ActivityStats, Belief
 from hearth.identity import CharacterLine, Identity
@@ -259,6 +260,7 @@ def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
         "threads",
         "interests",
         "let_go_interests",
+        "new_craft",
         "notes",
     ]
     assert "Believe only" not in call["system"]
@@ -408,6 +410,7 @@ def test_the_answer_shape_limits_activities_and_effects():
         "threads",
         "interests",
         "let_go_interests",
+        "new_craft",
         "notes",
     ]
     item = schema["properties"]["beliefs"]["items"]
@@ -753,3 +756,99 @@ def test_interests_are_read_by_number_and_new_ones_by_name():
         ProposedInterest("herbs", "the herbs"),
     )
     assert reflection.let_go_interests == (43,)
+
+
+# --- Crafts -------------------------------------------------------------------------
+
+PLACES = {"home": "home", "workshop": "the workshop", "garden": "the garden"}
+WHITTLING = Craft(
+    7, "whittling", "workshop", "why", "a quote", NIGHT - timedelta(days=3), "yes"
+)
+
+
+def test_the_reflection_system_prompt_explains_asking_for_a_craft():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"you may ask {IDENTITY.keeper} if you can" in text
+    assert f"up to {MAX_OWN_CRAFTS} crafts of your own" in text
+    assert "most nights you will not ask" in text
+
+
+def test_the_reflection_prompt_names_its_crafts_and_any_ask_waiting():
+    asking = Craft(8, "weaving", "home", "why", "a quote", NIGHT)
+    context = ReflectionContext(
+        CONTEXT.day, [], STATS, [], {}, own_crafts=[WHITTLING], asking=asking
+    )
+    text = reflection_prompt(context)
+    since = f"{to_local(WHITTLING.asked_at):%d %b}"
+    assert f"Crafts of your own: whittling (since {since})." in text
+    assert "You have asked if you can learn weaving; no answer yet" in text
+    assert "Crafts of your own" not in reflection_prompt(CONTEXT)
+
+
+def test_the_reflection_prompt_says_when_there_is_no_room_for_another_craft():
+    full = [WHITTLING] * MAX_OWN_CRAFTS
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, own_crafts=full)
+    assert "as many crafts of your own as you can" in reflection_prompt(context)
+
+
+def test_the_answer_shape_offers_the_places_by_name():
+    schema = reflection_schema([], places=PLACES)
+    craft = schema["properties"]["new_craft"]
+    assert craft["properties"]["place"]["enum"] == [
+        "home",
+        "the workshop",
+        "the garden",
+        "nowhere",
+    ]
+    assert craft["required"] == ["name", "place", "reason", "evidence"]
+    assert craft["additionalProperties"] is False
+
+
+@pytest.mark.parametrize(
+    ("asked", "expected"),
+    [
+        (
+            {
+                "name": " whittling ",
+                "place": "the workshop",
+                "reason": " I want to shape wood. ",
+                "evidence": " a smooth piece ",
+            },
+            ProposedCraft(
+                "whittling", "workshop", "I want to shape wood.", "a smooth piece"
+            ),
+        ),
+        ({"name": "", "place": "nowhere", "reason": "", "evidence": ""}, None),
+        (
+            {"name": "whittling", "place": "nowhere", "reason": "x", "evidence": "x"},
+            None,
+        ),
+        (
+            {"name": "whittling", "place": "workshop", "reason": "x", "evidence": "x"},
+            None,
+        ),
+        (
+            {"name": "whittling", "place": "the moon", "reason": "x", "evidence": "x"},
+            None,
+        ),
+        ({"name": 3, "place": "the workshop", "reason": "x", "evidence": "x"}, None),
+        ({"name": "whittling", "place": "the workshop", "evidence": "x"}, None),
+        ("whittling", None),
+    ],
+)
+def test_a_craft_asked_for_is_read_with_its_place_by_key(asked, expected):
+    answer = json.dumps({"new_craft": asked})
+    assert parse_reflection(answer, [], [], places=PLACES).new_craft == expected
+
+
+def test_claude_is_offered_the_town_s_places(conn):
+    client = FakeClient(reply(None))
+    reflector, _ = make(conn, client)
+    early = ReflectionContext(
+        CONTEXT.day, [], [STATS[2]], [], {}, memories=MEMORIES, places=PLACES
+    )
+    reflector.reflect(early)
+    [call] = client.beta.messages.calls
+    schema = call["output_config"]["format"]["schema"]
+    place = schema["properties"]["new_craft"]["properties"]["place"]
+    assert "the workshop" in place["enum"]

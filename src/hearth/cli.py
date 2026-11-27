@@ -15,6 +15,7 @@ from hearth.budget import Budget
 from hearth.character import Character
 from hearth.clock import SystemClock
 from hearth.config import PROJECT_ROOT, ConfigError, load_config
+from hearth.crafts import Crafts
 from hearth.diary import Diary
 from hearth.finds import Finds, FindsError, load_finds
 from hearth.growth import Growth
@@ -165,6 +166,7 @@ def _run(args: argparse.Namespace) -> int:
             finds=finds,
             threads=threads,
             interests=interests,
+            crafts=Crafts(conn, town),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

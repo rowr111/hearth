@@ -9,7 +9,8 @@ the others now and then.
   thinking and holding; the feed.
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
   own; how its lines and beliefs have changed; what it has decided; what it is into;
-  its practice; what today has cost.
+  its practice, with its latest note on each craft and any ask to learn a new one;
+  what today has cost.
 - Its days: last night's look back, the days before in brief, today's diary, what it
   found and kept, the threads it closed, and the noticeboard.
 - Memories: what it keeps for good, and what it remembers most just now.
@@ -30,6 +31,7 @@ from hearth.budget import Budget
 from hearth.character import UNSUPPORTED_FOR, Character, OwnLine, how_it_ended
 from hearth.clock import Clock, to_local
 from hearth.config import PROJECT_ROOT
+from hearth.crafts import Crafts
 from hearth.diary import Diary
 from hearth.finds import Finds
 from hearth.growth import Growth
@@ -342,14 +344,45 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             [_interest(interests, i, day) for i in active], "Nothing in particular yet."
         ),
         former=used_to,
-        practice=_list(
-            [
-                f'<li>{esc(craft)} <span class="status">{goes} goes</span></li>'
-                for craft, goes in growth.practice().items()
-            ],
-            "No practice yet.",
-        ),
+        practice=_list(_practice(conn, context, growth), "No practice yet."),
+        asking=_asking(conn, context),
         spending=esc(_spending(context, conn)),
+    )
+
+
+def _practice(
+    conn: sqlite3.Connection, context: PageContext, growth: Growth
+) -> list[str]:
+    """Each craft it has practiced, and each of its own not yet tried: how many goes,
+    since when it is its own, and its latest note on it."""
+    crafts = Crafts(conn, context.town)
+    own = {craft.name: craft for craft in crafts.own()}
+    goes = dict(growth.practice())
+    items = []
+    for craft in [*goes, *(name for name in own if name not in goes)]:
+        count = goes.get(craft, 0)
+        status = (
+            f"{count} {'go' if count == 1 else 'goes'}" if count else "not tried yet"
+        )
+        if craft in own:
+            since = own[craft].answered_at or own[craft].asked_at
+            status += f", its own since {to_local(since):%d %b}"
+        latest = crafts.notes(craft, 1)
+        note = f'<p class="entry">{esc(latest[0].text)}</p>' if latest else ""
+        items.append(
+            f'<li>{esc(craft)} <span class="status">{esc(status)}</span>{note}</li>'
+        )
+    return items
+
+
+def _asking(conn: sqlite3.Connection, context: PageContext) -> str:
+    """Its ask to learn a craft, if one is waiting for an answer."""
+    waiting = Crafts(conn, context.town).waiting()
+    if waiting is None:
+        return ""
+    return (
+        f'<p class="status">Asking you if it can learn {esc(waiting.name)}: '
+        '<a href="/note">answer on the note page</a>.</p>'
     )
 
 

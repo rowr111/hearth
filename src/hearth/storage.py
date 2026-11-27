@@ -208,6 +208,32 @@ MIGRATIONS: tuple[str, ...] = (
         evidence TEXT NOT NULL,
         PRIMARY KEY (interest, day)
     ) STRICT;
+
+    -- Crafts the resident asked to learn, in nightly reflection, and the owner's
+    -- answers. `place` is the internal key of where it practices one, never shown.
+    -- `answer` is NULL while the ask waits, then 'yes' or 'no' (at `answered_at`);
+    -- `told_at` is when the resident heard the answer.
+    CREATE TABLE crafts (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        place TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        asked_at TEXT NOT NULL,
+        answer TEXT CHECK (answer IN ('yes', 'no')),
+        answered_at TEXT,
+        told_at TEXT
+    ) STRICT;
+
+    -- The short note the resident writes itself after a go at a craft that leaves
+    -- no written work of its own.
+    CREATE TABLE practice_notes (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        craft TEXT NOT NULL,
+        text TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX practice_notes_by_craft ON practice_notes (craft, at);
     """,
 )
 

@@ -37,6 +37,7 @@ from hearth.character import (
     ProposedLine,
 )
 from hearth.clock import to_local
+from hearth.crafts import MAX_OWN_CRAFTS, Craft, ProposedCraft
 from hearth.diary import Entry, excerpt
 from hearth.growth import (
     EFFECTS,
@@ -125,6 +126,9 @@ def memorable(
 class ReflectionContext:
     """What the resident looks back on. `people` names the people it knows by their
     internal keys, for promises to them; `crafts` are the crafts a project can be in.
+    `own_crafts` are the crafts the owner said yes to, `asking` an ask still waiting
+    for an answer, and `places` names the town's places by their internal keys, for
+    where a new craft would be practiced.
     """
 
     day: date
@@ -139,6 +143,9 @@ class ReflectionContext:
     people: Mapping[str, str] = field(default_factory=dict)
     crafts: Sequence[str] = ()
     interests: Sequence[Interest] = ()
+    own_crafts: Sequence[Craft] = ()
+    asking: Craft | None = None
+    places: Mapping[str, str] = field(default_factory=dict)
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -163,7 +170,7 @@ class Reflection:
     the day in its own words, if it gave one, and `notes` what it leaves itself for
     tomorrow. `threads` are the threads it opened, moved on or closed. `interests`
     are the interests the day fed, and `let_go_interests` the internal ids of those
-    it let go of."""
+    it let go of. `new_craft` is a craft it asks to learn, if any."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -174,6 +181,7 @@ class Reflection:
     threads: tuple[ProposedThread, ...] = ()
     interests: tuple[ProposedInterest, ...] = ()
     let_go_interests: tuple[int, ...] = ()
+    new_craft: ProposedCraft | None = None
 
 
 class Reflector(Protocol):
@@ -258,7 +266,7 @@ class ClaudeReflector:
                 "format": {
                     "type": "json_schema",
                     "schema": reflection_schema(
-                        activities, context.people, context.crafts
+                        activities, context.people, context.crafts, context.places
                     ),
                 },
             },
@@ -300,6 +308,7 @@ class ClaudeReflector:
             people=context.people,
             crafts=context.crafts,
             interests=context.interests,
+            places=context.places,
         )
 
 
@@ -356,6 +365,12 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         f"becomes a hobby; one nothing feeds for {FADING_AFTER.days} days starts to "
         "fade, and in time is gone. You can let go of one by its number, even one you "
         "were given to start with.\n\n"
+        "If today truly made you want to learn something new, a craft you cannot yet "
+        f"do, you may ask {identity.keeper} if you can: give it a short plain name, "
+        "say why in a sentence, give evidence like your lines, and choose where in "
+        f"town you would practice it. You can have up to {MAX_OWN_CRAFTS} crafts of "
+        "your own and ask for one at a time; most nights you will not ask. To ask for "
+        "nothing, leave the name empty.\n\n"
         "Then sum up your day in two to four sentences of your own, the way you would "
         f"put it to yourself, and leave yourself up to {MAX_NOTES} short notes for "
         "tomorrow: something to try, to remember or to follow up. Tonight's notes "
@@ -446,6 +461,21 @@ def reflection_prompt(context: ReflectionContext) -> str:
     else:
         parts.append("Nothing in particular has caught your interest yet.")
     parts.append("")
+    if context.own_crafts:
+        crafts = ", ".join(
+            f"{craft.name} (since {to_local(craft.answered_at or craft.asked_at):%d %b})"
+            for craft in context.own_crafts
+        )
+        parts.append(f"Crafts of your own: {crafts}.")
+    if context.asking is not None:
+        parts.append(
+            f"You have asked if you can learn {context.asking.name}; no answer yet, "
+            "so you cannot ask for another."
+        )
+    elif len(context.own_crafts) >= MAX_OWN_CRAFTS:
+        parts.append("You have as many crafts of your own as you can.")
+    if context.own_crafts or context.asking is not None:
+        parts.append("")
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
         parts.append("The notes you left yourself before tonight:")
@@ -509,11 +539,13 @@ def reflection_schema(
     activities: Sequence[str],
     people: Mapping[str, str] | None = None,
     crafts: Sequence[str] = (),
+    places: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
-    moments to keep, by number, its own lines given and let go of, its threads, and
-    last its notes for tomorrow. The numbers are checked when the answer is read."""
+    moments to keep, by number, its own lines given and let go of, its threads, its
+    interests, a craft it asks to learn (at one of `places`, by name), and last its
+    notes for tomorrow. The numbers are checked when the answer is read."""
     properties: dict[str, Any] = {"summary": {"type": "string"}}
     if activities:
         properties["beliefs"] = {
@@ -585,6 +617,18 @@ def reflection_schema(
         },
     }
     properties["let_go_interests"] = {"type": "array", "items": {"type": "integer"}}
+    names = (places or {}).values()
+    properties["new_craft"] = {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string"},
+            "place": {"type": "string", "enum": [*dict.fromkeys(names), "nowhere"]},
+            "reason": {"type": "string"},
+            "evidence": {"type": "string"},
+        },
+        "required": ["name", "place", "reason", "evidence"],
+        "additionalProperties": False,
+    }
     properties["notes"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
@@ -603,10 +647,12 @@ def parse_reflection(
     people: Mapping[str, str] | None = None,
     crafts: Sequence[str] = (),
     interests: Sequence[Interest] = (),
+    places: Mapping[str, str] | None = None,
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
     activities, moments that were on offer, lines, threads and interests numbered as
-    they were shown, and a summary and notes of a sensible length. Returns None if
+    they were shown, a craft asked for at a known place, and a summary and notes of
+    a sensible length. Returns None if
     the answer cannot be used at all."""
     try:
         data = json.loads(text)
@@ -629,7 +675,31 @@ def parse_reflection(
         threads=_threads(data.get("threads"), threads, people or {}, crafts),
         interests=_interests(data.get("interests"), interests),
         let_go_interests=_by_number(data.get("let_go_interests"), interests),
+        new_craft=_new_craft(data.get("new_craft"), places or {}),
     )
+
+
+def _new_craft(item: object, places: Mapping[str, str]) -> ProposedCraft | None:
+    """The craft asked for, if any, with its place given by its internal key. The
+    ask itself is checked when it is taken in (see crafts)."""
+    if not isinstance(item, dict):
+        return None
+    name, place, reason, evidence = (
+        item.get("name"),
+        item.get("place"),
+        item.get("reason"),
+        item.get("evidence"),
+    )
+    keys = {place_name: key for key, place_name in places.items()}
+    if not (
+        isinstance(name, str)
+        and name.strip()
+        and place in keys
+        and isinstance(reason, str)
+        and isinstance(evidence, str)
+    ):
+        return None
+    return ProposedCraft(name.strip(), keys[place], reason.strip(), evidence.strip())
 
 
 def _interests(

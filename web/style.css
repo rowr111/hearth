@@ -188,6 +188,15 @@ button:hover {
   white-space: pre-wrap;
 }
 
+.answer {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.practice .entry {
+  margin: 0.15rem 0 0;
+}
+
 .notes .reply {
   padding-left: 0.75rem;
   border-left: 3px solid var(--accent);

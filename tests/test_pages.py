@@ -10,6 +10,7 @@ from hearth.budget import Budget, Usage
 from hearth.character import UNSUPPORTED_FOR, Character, ProposedLine
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
+from hearth.crafts import Crafts, ProposedCraft
 from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import CharacterLine, Identity
@@ -211,6 +212,42 @@ def test_practice_and_today_s_spending(world):
     text = page(context, "/self")
     assert 'tinkering <span class="status">2 goes</span>' in text
     assert "$0.10 of $3.00 so far today, over 1 call." in text
+
+
+def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):
+    conn, context = world
+    crafts = Crafts(conn, TOWN)
+    day = [*DAY, "I found a smooth piece of driftwood."]
+    for name in ("whittling", "weaving"):
+        craft = crafts.ask(
+            ProposedCraft(name, "workshop", "why", "a smooth piece of"), day, NOW
+        )
+        if name == "whittling":
+            crafts.answer(craft.id, True, NOW)
+    growth = Growth(conn)
+    whittle = Activity("practice", "practicing", 30, frozenset(), {}, skill="whittling")
+    growth.record(NOW, whittle, Snapshot("practice", NOW, 0.4, {}), 0.6, {}, 0.4)
+    crafts.add_note(NOW, "whittling", "The knife <slipped> & I nicked the bark.")
+    crafts.add_note(NOW, "tinkering", "The spring held.")
+    text = page(context, "/self")
+    assert (
+        'whittling <span class="status">1 go, its own since 27 Nov</span>'
+        '<p class="entry">The knife &lt;slipped&gt; &amp; I nicked the bark.</p>'
+    ) in text
+    assert "Asking you if it can learn weaving" in text
+    assert '<a href="/note">answer on the note page</a>' in text
+
+
+def test_a_craft_of_its_own_not_yet_tried_is_shown_too(world):
+    conn, context = world
+    crafts = Crafts(conn, TOWN)
+    craft = crafts.ask(
+        ProposedCraft("whittling", "workshop", "why", "a pale moth circling"), DAY, NOW
+    )
+    crafts.answer(craft.id, True, NOW)
+    text = page(context, "/self")
+    assert 'whittling <span class="status">not tried yet, its own since' in text
+    assert "Asking you" not in text
 
 
 # --- Its days ---------------------------------------------------------------------

@@ -5,6 +5,7 @@ import pytest
 
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
+from hearth.moves import Activity
 from hearth.world import World, WorldError, WorldState, load_town, parse_town
 
 
@@ -445,3 +446,41 @@ def test_the_real_town_lets_it_find_things_and_decide_what_to_keep():
     exploring = [a for p in town.places.values() for a in p.activities if a.may_find]
     assert exploring
     assert all(0 < a.may_find <= 1 for a in exploring)
+
+
+# --- Activities added since the town was loaded -----------------------------------
+
+WHITTLE = Activity(
+    label="practice whittling",
+    doing="practicing whittling",
+    minutes=30,
+    when=frozenset(),
+    satisfies={"expression": 0.3},
+    skill="whittling",
+)
+
+
+def extras_world():
+    extras = {"place_two": (WHITTLE,)}
+    clock = ManualClock(AFTERNOON)
+    world = World(
+        parse_town(SMALL), clock, extras_source=lambda key: extras.get(key, ())
+    )
+    return world, clock
+
+
+def test_an_added_activity_is_on_offer_at_its_place_only():
+    world, clock = extras_world()
+    assert "practice whittling" not in offered(world)
+    world.choose(["go to the shed"])
+    clock.advance(timedelta(minutes=4))
+    world.update()
+    assert "practice whittling" in offered(world)
+    [event] = world.choose(["practice whittling"])
+    assert (event.kind, event.move) == ("started", WHITTLE)
+
+
+def test_an_added_activity_chosen_elsewhere_is_refused_with_a_reason():
+    world, _ = extras_world()
+    world.choose(["practice whittling"])
+    assert world.state.outcomes[0].reason == "you can only do that in the shed"

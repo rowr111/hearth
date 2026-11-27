@@ -9,6 +9,7 @@ from hearth.board import Board
 from hearth.character import Character, ProposedLine
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
+from hearth.crafts import Crafts, ProposedCraft
 from hearth.diary import Diary
 from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
@@ -569,6 +570,7 @@ class FakeReflector:
         self.threads = []
         self.interests = []
         self.let_go_interests = False
+        self.new_craft = None
         self.contexts = []
 
     def reflect(self, context):
@@ -589,6 +591,7 @@ class FakeReflector:
             let_go_interests=(
                 tuple(i.id for i in context.interests) if self.let_go_interests else ()
             ),
+            new_craft=self.new_craft,
         )
 
 
@@ -1089,3 +1092,162 @@ def test_rereading_prefers_an_entry_about_what_it_is_into(conn, tmp_path):
     clock.advance(timedelta(minutes=20))
     loop.step()
     assert any("I oiled the old clocks" in text for text in feed(conn, "noticed"))
+
+
+# --- Crafts -------------------------------------------------------------------------
+
+
+class PracticeWriter(FakeWriter):
+    def __init__(self, note="The spring held this time."):
+        super().__init__()
+        self.note = note
+        self.practice = []
+
+    def write_practice_note(self, context):
+        self.practice.append(context)
+        return self.note
+
+
+WHITTLING = ProposedCraft(
+    "whittling", "workshop", "I want to shape the driftwood I find.", "a smooth piece"
+)
+
+
+def crafts_loop(conn, clock, mind, reflector=None, writer=None, **more):
+    crafts = Crafts(conn, TOWN)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        mind,
+        growth=Growth(conn),
+        reflector=reflector if reflector is not None else FakeReflector(),
+        writer=writer,
+        crafts=crafts,
+        keeper="the Keeper",
+        **more,
+    )
+    return loop, crafts
+
+
+def asked(conn, clock, mind=None, writer=None):
+    """A loop whose first night's reflection asks to learn whittling."""
+    Memory(conn).remember(
+        AFTERNOON - timedelta(days=1),
+        "stream",
+        "found a smooth piece of driftwood",
+        0.6,
+    )
+    reflector = FakeReflector()
+    reflector.new_craft = WHITTLING
+    loop, crafts = crafts_loop(
+        conn, clock, mind or Prefer("tidy the den"), reflector, writer
+    )
+    loop.step()
+    return loop, crafts, reflector
+
+
+def test_reflection_can_ask_the_keeper_to_learn_a_craft(conn):
+    clock = ManualClock(AFTERNOON)
+    _, crafts, reflector = asked(conn, clock)
+    [context] = reflector.contexts
+    assert context.places["workshop"] == "the workshop"
+    assert (context.own_crafts, context.asking) == ([], None)
+    waiting = crafts.waiting()
+    assert waiting.name == "whittling"
+    assert "asked the Keeper if it could learn whittling" in feed(conn, "did")
+    [person] = conn.execute(
+        "SELECT person FROM memories WHERE text LIKE 'asked the Keeper%'"
+    ).fetchone()
+    assert person == KEEPER
+
+
+def test_an_ask_its_day_does_not_bear_out_is_not_made(conn):
+    clock = ManualClock(AFTERNOON)
+    reflector = FakeReflector()
+    reflector.new_craft = WHITTLING
+    loop, crafts = crafts_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()
+    assert crafts.waiting() is None
+    assert not [text for text in feed(conn, "did") if text.startswith("asked ")]
+
+
+def test_a_yes_is_heard_and_the_craft_is_practiced_with_a_note_after(conn):
+    clock = ManualClock(AFTERNOON)
+    writer = PracticeWriter()
+    mind = Prefer("practice whittling", "go to the workshop")
+    loop, crafts, _ = asked(conn, clock, mind, writer)
+    crafts.answer(crafts.waiting().id, True, clock.now())
+    live(loop, clock, hours=1)
+
+    noticed = feed(conn, "noticed")
+    assert (
+        noticed.count("the Keeper said yes: it can learn whittling in the workshop")
+        == 1
+    )
+    assert crafts.untold() == []
+    assert "finished practicing whittling" in feed(conn, "did")
+    assert "made a note on how the whittling went" in feed(conn, "did")
+    [first, *_] = writer.practice
+    assert (first.craft, first.doing, first.earlier_notes) == (
+        "whittling",
+        "practicing whittling",
+        [],
+    )
+    assert crafts.notes("whittling", 1)[0].text == "The spring held this time."
+    assert Growth(conn).practice()["whittling"] >= 1
+
+
+def test_a_no_is_heard_and_nothing_is_added(conn):
+    clock = ManualClock(AFTERNOON)
+    mind = Prefer("go to the workshop", "sort the jars of parts")
+    loop, crafts, _ = asked(conn, clock, mind)
+    crafts.answer(crafts.waiting().id, False, clock.now())
+    live(loop, clock, hours=1)
+    assert "the Keeper said no to learning whittling, for now" in feed(conn, "noticed")
+    assert loop.world.state.location == "workshop"
+    assert "practice whittling" not in [m.label for m in loop.world.offered_moves()]
+
+
+def test_its_own_crafts_are_among_the_crafts_a_project_can_be_in(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, crafts, reflector = asked(conn, clock)
+    crafts.answer(crafts.waiting().id, True, clock.now())
+    clock.advance(timedelta(days=1))
+    loop.step()
+    context = reflector.contexts[-1]
+    assert context.crafts == ["tinkering", "whittling", "writing"]
+    assert [craft.name for craft in context.own_crafts] == ["whittling"]
+
+
+def test_tinkering_leaves_a_note_too(conn):
+    clock = ManualClock(AFTERNOON)
+    writer = PracticeWriter()
+    mind = Prefer("tinker at the workbench", "go to the workshop")
+    loop, crafts = crafts_loop(conn, clock, mind, writer=writer)
+    live(loop, clock, hours=1)
+    assert [context.craft for context in writer.practice] == ["tinkering"]
+    assert crafts.notes("tinkering", 5)[0].text == "The spring held this time."
+
+
+def test_the_diary_is_written_with_today_s_practice_notes(conn, tmp_path):
+    """Writing in the diary is practice at writing, but its entry is its written
+    work, so it leaves no note of its own."""
+    clock = ManualClock(AFTERNOON)
+    crafts = Crafts(conn, TOWN)
+    crafts.add_note(AFTERNOON - timedelta(days=1), "tinkering", "yesterday's go")
+    crafts.add_note(AFTERNOON - timedelta(hours=1), "tinkering", "today's go")
+    writer = PracticeWriter()
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("write in the diary"),
+        writer=writer,
+        diary=Diary(tmp_path / "diary"),
+        crafts=crafts,
+    )
+    live(loop, clock, hours=1)
+    [context, *_] = writer.contexts
+    assert [note.text for note in context.practice_notes] == ["today's go"]
+    assert writer.practice == []

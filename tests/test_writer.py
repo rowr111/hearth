@@ -12,6 +12,7 @@ from hearth.board import Pin
 from hearth.budget import Budget, Usage
 from hearth.character import Character, ProposedLine
 from hearth.clock import ManualClock
+from hearth.crafts import PracticeNote
 from hearth.diary import Entry
 from hearth.identity import CharacterLine, Identity
 from hearth.letters import Letter
@@ -28,6 +29,7 @@ from hearth.writer import (
     LetterContext,
     PinContext,
     PinText,
+    PracticeContext,
     ScriptedWriter,
     diary_prompt,
     diary_system_prompt,
@@ -36,6 +38,7 @@ from hearth.writer import (
     parse_pin,
     pin_prompt,
     pin_system_prompt,
+    practice_prompt,
 )
 
 EVENING = datetime(2026, 11, 27, 21).astimezone()
@@ -476,3 +479,84 @@ def test_the_diary_letter_and_pin_prompts_hold_what_it_is_into():
     )
     for text in (diary_prompt(diary), letter_prompt(letter), pin_prompt(pin)):
         assert "What you are into: old clocks (a hobby) and moths." in text
+
+
+# --- Practice notes -----------------------------------------------------------------
+
+
+def practice_context(craft="tinkering", doing="tinkering at the workbench", notes=()):
+    return PracticeContext(
+        now=EVENING,
+        craft=craft,
+        doing=doing,
+        feelings="You feel content.",
+        earlier_notes=notes,
+        projects=["mending the pocket watch"],
+    )
+
+
+NOTES = (
+    PracticeNote(EVENING - timedelta(days=1), "tinkering", "The spring kept slipping."),
+)
+
+
+def test_the_scripted_writer_notes_a_first_go_and_later_ones():
+    writer = ScriptedWriter()
+    assert writer.write_practice_note(practice_context()) == (
+        "My first go at tinkering. I have a lot to learn."
+    )
+    assert writer.write_practice_note(practice_context(notes=NOTES)) == (
+        "Another go at tinkering. It is coming along."
+    )
+
+
+def test_haiku_writes_practice_notes_in_plain_text(conn):
+    client = FakeClient(reply("  The spring held this time.  ", model=ROUTINE_MODEL))
+    writer, budget = make(conn, client)
+    assert (
+        writer.write_practice_note(practice_context()) == "The spring held this time."
+    )
+    [call] = client.messages.calls
+    assert call["model"] == ROUTINE_MODEL
+    assert "format" not in call["output_config"]
+    assert "short note" in call["system"]
+    assert budget.calls_today() == 1
+
+
+def test_no_practice_note_when_the_allowance_is_spent(conn):
+    client = FakeClient()
+    writer, _ = make(conn, client, allowance=0.0)
+    assert writer.write_practice_note(practice_context()) is None
+    assert client.messages.calls == []
+
+
+def test_the_practice_prompt_holds_its_last_notes_and_what_it_is_working_on():
+    text = practice_prompt(practice_context(notes=NOTES))
+    assert "You have just finished tinkering at the workbench." in text
+    assert "What you are working on in tinkering:\n- mending the pocket watch" in text
+    assert "Your last notes on tinkering:\n- " in text
+    assert "The spring kept slipping." in text
+    first = practice_prompt(practice_context())
+    assert "This is the first note you have made on tinkering." in first
+
+
+def test_the_practice_prompt_names_the_craft_only_when_the_go_does_not():
+    own = practice_prompt(practice_context("whittling", "practicing whittling"))
+    assert "You have just finished practicing whittling." in own
+    other = practice_prompt(practice_context("tinkering", "sorting the jars of parts"))
+    assert "finished sorting the jars of parts, practicing tinkering." in other
+
+
+def test_the_diary_prompt_holds_the_notes_it_made_after_practicing():
+    context = DiaryContext(
+        now=EVENING,
+        today=[],
+        feelings="You feel at ease.",
+        recollections=[],
+        earlier_entries=[],
+        practice_notes=NOTES,
+    )
+    text = diary_prompt(context)
+    assert "What you noted after practicing today:\n- " in text
+    assert "tinkering: The spring kept slipping." in text
+    assert "noted after practicing" not in diary_prompt(CONTEXT)

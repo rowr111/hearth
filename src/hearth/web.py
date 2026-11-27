@@ -1,13 +1,14 @@
 """The local pages, served only to this machine, and the note form.
 
 The pages themselves are made in pages, and read the database read-only, so watching
-never affects the resident. The one thing that writes is the note form, which leaves a
-letter in the mailbox. Only fixed paths are served (the pages, the note page and the
+never affects the resident. The only things that write are the note page's two forms:
+one leaves a letter in the mailbox, and one answers the resident's ask to learn a
+craft. Only fixed paths are served (the pages, the note page and the
 stylesheet), and no file is ever opened from a name in a request. Every value is
 escaped. No page needs JavaScript.
 
-The note form is protected even though only this machine can reach it, because any
-website open in a browser here could otherwise send it requests. Each form carries a
+The forms are protected even though only this machine can reach them, because any
+website open in a browser here could otherwise send them requests. Each form carries a
 secret token, a request must come from this page's own address, and every request's
 Host must name this machine, which also stops a site that points its own name at it.
 """
@@ -23,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 from hearth import storage
 from hearth.board import Board, Pin
 from hearth.clock import to_local
+from hearth.crafts import Craft, Crafts
 from hearth.letters import KEEPER, MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.pages import (
     PAGES,
@@ -43,6 +45,9 @@ MAX_BODY_BYTES = MAX_LETTER_CHARS * 4 * 3 + 4 * 1024
 # How much of an oversized request to read and discard so the sender sees the refusal.
 MAX_DISCARD_BYTES = 1024 * 1024
 
+# The answers the owner can give an ask to learn a craft.
+ANSWERS = {"yes": True, "no": False}
+
 # Pages load nothing but their own stylesheet: no scripts, no outside requests. Forms
 # may only post back here, and no other site may show these pages inside its own.
 # The referrer policy is "same-origin", not "no-referrer": under "no-referrer" a
@@ -59,9 +64,12 @@ SECURITY_HEADERS = {
 log = logging.getLogger(__name__)
 
 
-def render_note_page(context: PageContext, sent: bool = False) -> str:
+def render_note_page(
+    context: PageContext, sent: bool = False, answered: bool = False
+) -> str:
     conn = connect_read_only(context.database)
     try:
+        asking = Crafts(conn, context.town).waiting()
         notes = Letters(conn).recent(KEEPER, NOTES_SHOWN)
         board = Board(conn)
         pinned = board.pinned()
@@ -80,11 +88,57 @@ def render_note_page(context: PageContext, sent: bool = False) -> str:
         token=esc(context.token),
         max=MAX_LETTER_CHARS,
         sent='<p class="sent">Your note is in the mailbox.</p>' if sent else "",
+        ask=_ask(context, asking, answered),
         about=_about_choice(pinned),
         notes=items or "<li>No notes yet.</li>",
     )
     # The note page never reloads itself, so nothing interrupts typing.
     return in_layout(context, "/note", content, refresh=None)
+
+
+def _ask(context: PageContext, craft: Craft | None, answered: bool) -> str:
+    """The resident's ask to learn a craft, if one is waiting, with a form to answer
+    it; and word that an answer was given, if one just was."""
+    name = esc(context.resident.name)
+    parts = []
+    if answered:
+        parts.append(
+            f'<p class="sent">Your answer is given. {name} will hear it in a moment.</p>'
+        )
+    if craft is not None:
+        place = context.town.places.get(craft.place)
+        where = f", practicing it {place.where}" if place is not None else ""
+        parts += [
+            f"<h2>{name} is asking</h2>",
+            f"<p>{name} would like to learn {esc(craft.name)}{esc(where)}.</p>",
+            f'<p class="entry">{esc(craft.reason)}</p>',
+            f'<p class="evidence">From its day: "{esc(craft.evidence)}"</p>',
+            '<form method="post" action="/craft" class="answer">',
+            f'<input type="hidden" name="token" value="{esc(context.token)}">',
+            f'<input type="hidden" name="craft" value="{craft.id}">',
+            '<button type="submit" name="answer" value="yes">Yes</button>',
+            '<button type="submit" name="answer" value="no">Not now</button>',
+            "</form>",
+        ]
+    if not parts:
+        return ""
+    inner = "\n".join(parts)
+    return f'<section class="ask">\n{inner}\n</section>'
+
+
+def answer_craft(context: PageContext, craft: str, answer: str) -> Craft | None:
+    """Give the Keeper's answer to the resident's ask to learn a craft. Returns the
+    ask, answered, or None if the answer is not one on offer or that ask is no longer
+    waiting."""
+    if answer not in ANSWERS or not craft.isdecimal():
+        return None
+    conn = storage.connect(context.database)
+    try:
+        return Crafts(conn, context.town).answer(
+            int(craft), ANSWERS[answer], context.clock.now()
+        )
+    finally:
+        conn.close()
 
 
 def _about_choice(pinned: list[Pin]) -> str:
@@ -169,7 +223,11 @@ class _Handler(BaseHTTPRequestHandler):
                 if url.path in PAGES:
                     page = render_page(context, url.path)
                 else:
-                    page = render_note_page(context, sent=url.query == "sent=1")
+                    page = render_note_page(
+                        context,
+                        sent=url.query == "sent=1",
+                        answered=url.query == "answered=1",
+                    )
             except sqlite3.Error:
                 log.exception("Could not read the database for the page.")
                 self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
@@ -197,12 +255,13 @@ class _Handler(BaseHTTPRequestHandler):
 
         if not self._host_ok():
             return
-        if urlsplit(self.path).path != "/note":
+        path = urlsplit(self.path).path
+        if path not in ("/note", "/craft"):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):
             self.send_error(
-                HTTPStatus.FORBIDDEN, "Notes can only be left from the hearth page"
+                HTTPStatus.FORBIDDEN, "This can only be sent from the hearth page"
             )
             return
         content_type = self.headers.get("Content-Type", "")
@@ -222,6 +281,19 @@ class _Handler(BaseHTTPRequestHandler):
                 "This form has expired. Reload the note page and try again",
             )
             return
+        if path == "/craft":
+            answered = answer_craft(
+                self.server.context,
+                fields.get("craft", [""])[0],
+                fields.get("answer", [""])[0],
+            )
+            if answered is None:
+                self.send_error(
+                    HTTPStatus.CONFLICT, "That ask is no longer waiting for an answer"
+                )
+                return
+            self._see_other("/note?answered=1")
+            return
         try:
             leave_note(
                 self.server.context,
@@ -231,8 +303,13 @@ class _Handler(BaseHTTPRequestHandler):
         except LetterError as error:
             self.send_error(HTTPStatus.BAD_REQUEST, str(error).rstrip("."))
             return
+        self._see_other("/note?sent=1")
+
+    def _see_other(self, location: str) -> None:
+        """Send the browser back to a page after a form, so reloading it does not
+        send the form again."""
         self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header("Location", "/note?sent=1")
+        self.send_header("Location", location)
         self.send_header("Content-Length", "0")
         for header, value in SECURITY_HEADERS.items():
             self.send_header(header, value)

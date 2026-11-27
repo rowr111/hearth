@@ -314,6 +314,7 @@ class World:
         state: WorldState | None = None,
         speed: float = 1.0,
         conditions_source: Callable[[], frozenset[str]] | None = None,
+        extras_source: Callable[[str], Sequence[Activity]] | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
@@ -323,6 +324,9 @@ class World:
         # a letter read a moment ago counts at once. Without one, a fixed set is used.
         self._conditions_source = conditions_source
         self._fixed_conditions: frozenset[str] = frozenset()
+        # Where to find activities added to a place since the town was loaded (crafts
+        # the owner has said yes to), by the place's key, asked each time they matter.
+        self._extras_source = extras_source
 
     @property
     def conditions(self) -> frozenset[str]:
@@ -338,6 +342,11 @@ class World:
     @property
     def place(self) -> Place:
         return self.town.places[self.state.location]
+
+    def activities_in(self, place: Place) -> tuple[Activity, ...]:
+        """Everything that can be done in a place: the town's, then any added since."""
+        extras = self._extras_source(place.key) if self._extras_source else ()
+        return self.town.activities_in(place) + tuple(extras)
 
     @property
     def idle(self) -> bool:
@@ -416,7 +425,7 @@ class World:
         conditions = self.conditions
         moves += [
             activity
-            for activity in self.town.activities_in(place)
+            for activity in self.activities_in(place)
             if activity.possible_in(part)
             and (activity.only_when is None or activity.only_when in conditions)
         ]
@@ -457,7 +466,7 @@ class World:
         here = self.place
         if label == here.go_label:
             return f"you are already {here.where}"
-        for activity in self.town.activities_in(here):
+        for activity in self.activities_in(here):
             if activity.label == label:
                 if not self.condition_met(activity):
                     return CONDITIONS[activity.only_when]
@@ -465,7 +474,7 @@ class World:
         for place in self.town.places.values():
             if label == place.go_label:
                 return f"no path leads from here to {place.name}"
-            if any(activity.label == label for activity in place.activities):
+            if any(activity.label == label for activity in self.activities_in(place)):
                 return f"you can only do that {place.where}"
         return "that is not something you can do right now"
 

@@ -10,6 +10,7 @@ from hearth import storage
 from hearth.board import Board
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
+from hearth.crafts import Crafts, ProposedCraft
 from hearth.diary import Diary
 from hearth.identity import Identity
 from hearth.letters import KEEPER, MAX_LETTER_CHARS, Letters
@@ -173,7 +174,9 @@ def test_no_diary_yet(setup):
 # --- Leaving a note ---------------------------------------------------------------
 
 
-def post_note(server, fields, origin="own", content_type=None, host=None, body=None):
+def post_note(
+    server, fields, origin="own", content_type=None, host=None, body=None, path="/note"
+):
     headers = {"Content-Type": content_type or "application/x-www-form-urlencoded"}
     if origin == "own":
         headers["Origin"] = f"http://{HOST}:{server.server_port}"
@@ -185,7 +188,7 @@ def post_note(server, fields, origin="own", content_type=None, host=None, body=N
     try:
         connection.request(
             "POST",
-            "/note",
+            path,
             body=body if body is not None else urlencode(fields),
             headers=headers,
         )
@@ -380,3 +383,99 @@ def test_every_page_is_served_with_safe_headers(server, path):
         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
     )
     assert f'<a href="{path}" aria-current="page">'.encode() in body
+
+
+# --- Answering an ask to learn a craft ----------------------------------------------
+
+
+def ask(setup):
+    """An ask to learn whittling, waiting for an answer."""
+    conn, _, context = setup
+    craft = Crafts(conn, TOWN).ask(
+        ProposedCraft(
+            "whittling",
+            "workshop",
+            "I want to shape <driftwood> & sticks.",
+            "a smooth piece of",
+        ),
+        ["I found a smooth piece of driftwood."],
+        context.clock.now(),
+    )
+    assert craft is not None
+    return craft
+
+
+def answer(server, setup, craft, value="yes", **more):
+    _, _, context = setup
+    fields = {"token": context.token, "craft": craft.id, "answer": value}
+    return post_note(server, fields, path="/craft", **more)
+
+
+def still_waiting(setup):
+    conn, _, _ = setup
+    conn.commit()  # see what the server wrote through its own connection
+    return Crafts(conn, TOWN).waiting()
+
+
+def test_the_note_page_shows_an_ask_waiting_with_a_form_to_answer_it(server, setup):
+    _, _, context = setup
+    assert b"is asking" not in get(server, "/note")[2]
+    craft = ask(setup)
+    _, _, body = get(server, "/note")
+    assert b"<h2>Juniper is asking</h2>" in body
+    assert (
+        b"Juniper would like to learn whittling, practicing it in the workshop." in body
+    )
+    assert b"I want to shape &lt;driftwood&gt; &amp; sticks." in body
+    assert b'From its day: "a smooth piece of"' in body
+    assert b'<form method="post" action="/craft" class="answer">' in body
+    assert f'name="craft" value="{craft.id}"'.encode() in body
+    assert body.count(f'name="token" value="{context.token}"'.encode()) == 2
+    assert b'<button type="submit" name="answer" value="yes">Yes</button>' in body
+    assert b'<button type="submit" name="answer" value="no">Not now</button>' in body
+
+
+@pytest.mark.parametrize("value", ["yes", "no"])
+def test_an_answer_is_given_and_the_page_says_so(server, setup, value):
+    conn, _, _ = setup
+    craft = ask(setup)
+    status, headers, _ = answer(server, setup, craft, value)
+    assert status == 303
+    assert headers["Location"] == "/note?answered=1"
+    assert still_waiting(setup) is None
+    [heard] = Crafts(conn, TOWN).untold()
+    assert heard.answer == value
+    _, _, page = get(server, "/note?answered=1")
+    assert b"Your answer is given. Juniper will hear it in a moment." in page
+    assert b"is asking" not in page
+
+
+@pytest.mark.parametrize("value", ["maybe", "", "YES"])
+def test_an_answer_not_on_offer_is_refused(server, setup, value):
+    craft = ask(setup)
+    status, _, _ = answer(server, setup, craft, value)
+    assert status == 409
+    assert still_waiting(setup) == craft
+
+
+def test_an_answer_to_an_ask_no_longer_waiting_is_refused(server, setup):
+    _, _, context = setup
+    craft = ask(setup)
+    assert answer(server, setup, craft)[0] == 303
+    assert answer(server, setup, craft, "no")[0] == 409
+    fields = {"token": context.token, "craft": "x", "answer": "yes"}
+    assert post_note(server, fields, path="/craft")[0] == 409
+
+
+def test_an_answer_without_the_right_token_is_refused(server, setup):
+    craft = ask(setup)
+    fields = {"token": "wrong", "craft": craft.id, "answer": "yes"}
+    assert post_note(server, fields, path="/craft")[0] == 403
+    assert still_waiting(setup) == craft
+
+
+@pytest.mark.parametrize("origin", [None, "https://example.com", "null"])
+def test_an_answer_from_anywhere_but_this_page_is_refused(server, setup, origin):
+    craft = ask(setup)
+    assert answer(server, setup, craft, origin=origin)[0] == 403
+    assert still_waiting(setup) == craft
