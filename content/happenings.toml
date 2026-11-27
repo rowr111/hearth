@@ -90,7 +90,7 @@ asleep = false
 [[happenings]]
 text = "a robin sang on the mossy wall"
 chance = 0.04
-changes = { quiet = -0.1 }
+changes = { quiet = -0.1, company = -0.05 }
 where = ["garden"]
 when = ["early morning", "morning", "afternoon"]
 asleep = false

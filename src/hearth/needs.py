@@ -4,12 +4,14 @@ Each need is a level from 0 (satisfied) to 1 (desperate). Needs rise steadily wi
 time; an activity eases the needs it satisfies, gradually over its length, and a need
 that is being eased does not rise meanwhile. An activity can also cost some needs, as
 a long walk tires, and things the resident cannot control, such as rain while it is
-outdoors, make some needs rise faster. Repetition raises the novelty need, and doing
-something new eases it: Juniper fears boredom.
+outdoors, make some needs rise faster. Loneliness, left to itself, grows ever more
+slowly and levels off: being alone for a while is not so bad. Repetition raises the
+novelty need, and doing something new eases it: Juniper fears boredom.
 
 The mind never sees the numbers, only plain feelings ("quite curious, a little tired").
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -28,6 +30,10 @@ RISE_PER_HOUR: Mapping[str, float] = {
     "quiet": 0.03,
     "novelty": 0.02,
 }
+
+# Left to itself, a need here rises ever more slowly as it builds, and levels off at
+# this level instead of growing without end.
+SETTLES_AT: Mapping[str, float] = {"company": 0.6}
 
 # While asleep, needs other than the ones sleep eases rise this much more slowly, so a
 # night's sleep leaves the resident better off, not hungrier for everything else.
@@ -95,8 +101,8 @@ class Needs:
             if need in eases:
                 change = -eases[need] * (hours * 60 / activity.minutes)
             else:
-                rise = RISE_PER_HOUR[need] * hours
-                change = rise * SLEEP_RISE_FACTOR if asleep else rise
+                rate = RISE_PER_HOUR[need] * (SLEEP_RISE_FACTOR if asleep else 1.0)
+                change = _rise(self.levels[need], rate, hours, SETTLES_AT.get(need))
             if need in costs:
                 change += costs[need] * (hours * 60 / activity.minutes)
             if extra:
@@ -147,6 +153,18 @@ def _first_at_or_above(
     value: float, scale: tuple[tuple[float, str], ...]
 ) -> str | None:
     return next((word for threshold, word in scale if value >= threshold), None)
+
+
+def _rise(level: float, rate: float, hours: float, settles_at: float | None) -> float:
+    """How much a need rises in `hours` on its own, at `rate` an hour: steadily, or,
+    with `settles_at`, ever more slowly towards that level (worked out exactly, so a
+    long stretch comes out the same as many short ones), and not at all from above it."""
+    if settles_at is None:
+        return rate * hours
+    if level >= settles_at:
+        return 0.0
+    settled = settles_at - (settles_at - level) * math.exp(-rate * hours / settles_at)
+    return settled - level
 
 
 def _clamp(value: float) -> float:

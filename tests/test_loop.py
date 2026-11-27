@@ -1535,3 +1535,47 @@ def test_when_the_lamp_goes_out_it_hears_once_and_cannot_curl_up_by_it(conn):
     ).fetchone()
     assert "lamp lit" not in loop.world.conditions
     assert "The lamp has gone out, and the den is dark." in loop.world.observe().notices
+
+
+def test_it_can_reread_your_old_notes_and_think_of_you(conn):
+    letters = Letters(conn)
+    note = letters.leave(KEEPER, AFTERNOON - timedelta(days=3), "The moths are back.")
+    letters.mark_read([note], AFTERNOON - timedelta(days=3))
+    Memory(conn).remember(
+        AFTERNOON - timedelta(days=2),
+        "home",
+        "the Keeper wrote about moths",
+        0.6,
+        person=KEEPER,
+    )
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("reread your old notes", "tidy the den"),
+        letters=letters,
+        keeper="the Keeper",
+    )
+    loop.needs.levels["company"] = 0.5
+    live(loop, clock, hours=0.2)
+    assert 'reread a note from the Keeper: "The moths are back."' in feed(
+        conn, "noticed"
+    )
+    assert loop.needs.levels["company"] < 0.5
+    [recall_days] = conn.execute(
+        "SELECT recall_days FROM memories WHERE text = 'the Keeper wrote about moths'"
+    ).fetchone()
+    assert recall_days == 1
+
+
+def test_with_no_notes_yet_there_is_nothing_to_reread(conn):
+    loop = Loop(
+        conn,
+        TOWN,
+        ManualClock(AFTERNOON),
+        Prefer("tidy the den"),
+        letters=Letters(conn),
+    )
+    assert "has notes" not in loop._conditions()
+    assert "reread your old notes" not in [m.label for m in loop.world.offered_moves()]

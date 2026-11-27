@@ -106,3 +106,18 @@ def test_a_note_can_answer_something_on_the_noticeboard(letters):
     note = letters.leave(KEEPER, MORNING, "I will dig one!", about_wish=pin_id)
     assert note.about_wish == pin_id
     assert letters.leave(KEEPER, MORNING, "just hello").about_wish is None
+
+
+def test_only_notes_it_has_read_from_that_person_can_be_reread(letters):
+    first = letters.leave(KEEPER, MORNING, "The moths are back.")
+    second = letters.leave(KEEPER, MORNING + timedelta(hours=1), "Sleep well.")
+    letters.leave("friend", MORNING, "Hello from a friend.")
+    unread = letters.leave(KEEPER, MORNING + timedelta(hours=2), "Not yet read.")
+    letters.mark_read([first, second], MORNING + timedelta(hours=3))
+    letters.reply([first, second], MORNING + timedelta(hours=4), "Thank you!")
+    assert [note.text for note in letters.read_from(KEEPER)] == [
+        "The moths are back.",
+        "Sleep well.",
+    ]
+    assert unread not in letters.read_from(KEEPER)
+    assert letters.read_from("friend") == []

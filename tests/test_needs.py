@@ -8,6 +8,7 @@ from hearth.needs import (
     NEW_RELIEF,
     REPEAT_RISE,
     RISE_PER_HOUR,
+    SETTLES_AT,
     SLEEP_RISE_FACTOR,
     Needs,
 )
@@ -153,9 +154,41 @@ def test_the_strongest_need_comes_first():
 
 def test_company_rises_slowly():
     needs = needs_at(company=0.2)
-    needs.advance(later(hours=10), activity=None)
-    assert needs.levels["company"] == pytest.approx(0.2 + 10 * RISE_PER_HOUR["company"])
+    needs.advance(later(minutes=1), activity=None)
+    first_minute = needs.levels["company"] - 0.2
+    assert first_minute == pytest.approx(
+        RISE_PER_HOUR["company"] / 60 * (1 - 0.2 / SETTLES_AT["company"]), rel=0.01
+    )
     assert 0 < RISE_PER_HOUR["company"] < RISE_PER_HOUR["rest"]
+
+
+def test_loneliness_left_to_itself_levels_off():
+    needs = needs_at(company=0.2)
+    needs.advance(later(days=30), activity=None)
+    assert needs.levels["company"] == pytest.approx(SETTLES_AT["company"], abs=0.001)
+    assert needs.levels["company"] < SETTLES_AT["company"]
+
+
+def test_a_long_stretch_comes_out_the_same_as_many_short_ones():
+    once, often = needs_at(company=0.1), needs_at(company=0.1)
+    once.advance(later(hours=30), activity=None)
+    for hour in range(1, 31):
+        often.advance(later(hours=hour), activity=None)
+    assert once.levels["company"] == pytest.approx(often.levels["company"])
+
+
+def test_loneliness_above_where_it_levels_off_does_not_rise_on_its_own():
+    needs = needs_at(company=0.8)
+    needs.advance(later(hours=5), activity=None)
+    assert needs.levels["company"] == 0.8
+
+
+def test_other_needs_still_rise_steadily():
+    needs = needs_at(curiosity=0.2)
+    needs.advance(later(hours=4), activity=None)
+    assert needs.levels["curiosity"] == pytest.approx(
+        0.2 + 4 * RISE_PER_HOUR["curiosity"]
+    )
 
 
 def test_other_needs_rise_slowly_while_asleep():

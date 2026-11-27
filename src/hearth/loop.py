@@ -318,6 +318,8 @@ class Loop:
                             self._reread_diary(event.at, place)
                         if event.move.reads == "mail":
                             self._read_mail(event.at, place)
+                        if event.move.reads == "notes":
+                            self._reread_notes(event.at, place)
                         if event.move.writes == "letter":
                             self._write_letter(event.at, place)
                         if event.move.writes == "pin":
@@ -599,6 +601,8 @@ class Loop:
             conditions.add("mail waiting")
         if self.letters is not None and self.letters.unanswered():
             conditions.add("letter to answer")
+        if self.letters is not None and self.letters.read_from(KEEPER):
+            conditions.add("has notes")
         if self.board is not None:
             pinned = len(self.board.pinned())
             if pinned < BOARD_SIZE:
@@ -869,6 +873,24 @@ class Loop:
             )
         self.letters.mark_read(waiting, at)
         log.info("Read %d letters.", len(waiting))
+
+    def _reread_notes(self, at: datetime, place: str) -> None:
+        """Reread one of the notes it has had, at random, and think of who wrote it."""
+        if self.letters is None:
+            return
+        notes = self.letters.read_from(KEEPER)
+        if not notes:
+            return
+        note = self.rng.choice(notes)
+        text = (
+            f'reread a note from {self._name_of(note.person)}: "{excerpt(note.text)}"'
+        )
+        self.memory.add_feed(at, "noticed", text)
+        self.memory.remember(
+            at, place, text, REREAD_MEMORY_STRENGTH, person=note.person
+        )
+        # What it remembers of them comes back, which counts as being reminded.
+        self.memory.recall_about(note.person, at, cue=note.text)
 
     def _pin_answered_by(self, about_wish: int | None) -> Pin | None:
         if about_wish is None or self.board is None:

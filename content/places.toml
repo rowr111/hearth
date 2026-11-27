@@ -28,14 +28,14 @@
 #                or question on the noticeboard)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox, "finds" to look over
-#                something it found and kept)
+#                something it found and kept, "notes" to reread a note it has had)
 #     removes    optional: what finishing it takes away ("pin" takes one thing
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
-#                "holding a find", "has finds", "clear sky", "dry"); it is only on
-#                offer while that is true (with no weather known, the sky counts
-#                as clear and dry)
+#                "holding a find", "has finds", "has notes", "clear sky", "dry",
+#                or a chore's condition); it is only on offer while that is true
+#                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
 #                drawing, music)
 #     sleep      optional: true for sleeping, when the day's reflection happens
@@ -198,6 +198,14 @@ minutes = 5
 satisfies = { company = 0.4 }
 reads = "mail"
 only_when = "mail waiting"
+
+[[places.home.activities]]
+label = "reread your old notes"
+doing = "rereading your old notes"
+minutes = 10
+satisfies = { company = 0.2, quiet = 0.1 }
+reads = "notes"
+only_when = "has notes"
 
 [[places.home.activities]]
 label = "write a reply"

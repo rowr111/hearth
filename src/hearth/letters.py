@@ -86,6 +86,15 @@ class Letters:
             "ORDER BY at, id"
         )
 
+    def read_from(self, person: str) -> list[Letter]:
+        """The letters from a person that the resident has read, oldest first, so it
+        can reread them."""
+        return self._select(
+            "direction = 'to resident' AND person = ? AND read_at IS NOT NULL "
+            "ORDER BY at, id",
+            (person,),
+        )
+
     def reply(self, answering: list[Letter], at: datetime, text: str) -> Letter:
         """The resident's reply to one person's letters, marking them all answered."""
         if not answering:
