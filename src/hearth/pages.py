@@ -613,12 +613,16 @@ def _memories(context: PageContext, conn: sqlite3.Connection, now: datetime) -> 
 
 def _memory(memory: StoredMemory, now: datetime) -> str:
     """A memory at the last time it happened, with how often it has and how it
-    felt, if strongly."""
+    felt, if strongly, and the few words it is half remembered as, if it is."""
     notes = [times(memory.times)] if memory.times > 1 else []
     felt = feeling(memory.mood)
     if felt is not None:
         notes.append(felt)
     extra = f' <span class="status">{esc(", ".join(notes))}</span>' if notes else ""
+    if memory.gist:
+        extra += (
+            f' <span class="status">(half remembered as: {esc(memory.gist)})</span>'
+        )
     return (
         f'<li><span class="strength">{memory.strength:.2f}</span> '
         f"{esc(when_text(memory.at, now))}: {esc(memory.text)}{extra}</li>"

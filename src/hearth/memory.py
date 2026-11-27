@@ -17,11 +17,17 @@ people are what it is asked about, and what somebody is waiting on.
 
 A memory is short-term until it is kept: in nightly reflection the resident keeps the
 few moments of its day that mattered, and a memory that something reminded it of
-(shared words, or a person) on different days is kept too. Kept memories fade far more slowly. No memory fades below
-a floor, so rereading a day can still bring an old one back. When too many vivid kept
-memories are already about the same thing (see fixation), a new one must be stronger
-than the weakest of them to be kept, and takes its place: that one goes back to
-fading.
+(shared words, or a person) on different days is kept too. A big moment, such as the
+first note from the owner, is kept the moment it happens. Kept memories fade far more
+slowly. No memory fades below a floor, so rereading a day can still bring an old one
+back. When too many vivid kept memories are already about the same thing (see
+fixation), a new one must be stronger than the weakest of them to be kept, and takes
+its place: that one goes back to fading.
+
+A kept memory faded to its floor is half remembered: reflection puts it in a few
+words, with the detail worn off, and that is how it comes back ("as far as you can
+remember: ..."). The first memory of a person or a place is protected: kept, it has
+a higher floor, so it never fades that far and keeps its detail.
 
 Fading is worked out when needed, from the time since a memory was last strengthened,
 so nothing has to rewrite the database as time passes. Nothing is ever deleted: a
@@ -56,6 +62,17 @@ KEPT_HALF_LIFE = timedelta(weeks=3)
 # does. A kept memory's floor is above it, so the right place always can.
 FLOOR = 0.1
 KEPT_FLOOR = 0.25
+# A kept memory that was the first of a person or a place fades no lower than this,
+# above KEPT_FLOOR, so it is never half remembered.
+FIRST_FLOOR = 0.4
+
+# A big moment is kept the moment it happens, this strong.
+BIG_STRENGTH = 0.9
+
+# Each night at most HALF_REMEMBERED_A_NIGHT faded memories are put in a few words,
+# at most MAX_GIST_CHARS long.
+HALF_REMEMBERED_A_NIGHT = 3
+MAX_GIST_CHARS = 120
 
 # How strong a new memory starts.
 FIRST_TIME_STRENGTH = 0.8
@@ -114,7 +131,7 @@ MAX_KEPT_CHARS = 160
 
 _COLUMNS = (
     "id, at, last_at, times, place, person, text, strength, mood, touched_at, "
-    "recalled_at, recall_days, reminded_at, kept_at"
+    "recalled_at, recall_days, reminded_at, kept_at, gist, first_of"
 )
 
 
@@ -128,15 +145,19 @@ class FeedEntry:
 @dataclass(frozen=True, slots=True)
 class Recollection:
     """A memory brought back: `at` is when it last happened, `times` how often it
-    has, and `mood` how the resident felt then, if known."""
+    has, and `mood` how the resident felt then, if known. `gist` is how it is half
+    remembered, if it is: faded, and put in a few words."""
 
     at: datetime
     text: str
     strength: float
     times: int = 1
     mood: float | None = None
+    gist: str | None = None
 
     def describe(self, now: datetime) -> str:
+        if self.gist:
+            return f"{when_text(self.at, now)}, as far as you can remember: {self.gist}"
         return f"{when_text(self.at, now)}: {self.text}{detail(self.times, self.mood)}"
 
 
@@ -144,7 +165,8 @@ class Recollection:
 class StoredMemory:
     """A memory as it is stored. `id` is internal and never shown. `at` is when it
     last happened, `times` how often it has, and `mood` how the resident felt then,
-    if known."""
+    if known. `gist` is the few words it is half remembered as, once faded, if
+    reflection has put it so."""
 
     id: int
     at: datetime
@@ -153,15 +175,23 @@ class StoredMemory:
     kept: bool
     times: int = 1
     mood: float | None = None
+    gist: str | None = None
 
 
 def strength_now(
-    strength: float, touched_at: datetime, now: datetime, kept: bool = False
+    strength: float,
+    touched_at: datetime,
+    now: datetime,
+    kept: bool = False,
+    first: bool = False,
 ) -> float:
     """How strong a memory is now, having faded since it was last touched, but never
-    below its floor."""
+    below its floor: higher for a kept memory, and higher still for a kept one that
+    was the `first` of a person or a place."""
     elapsed = max(timedelta(0), now - touched_at)
     half_life, floor = (KEPT_HALF_LIFE, KEPT_FLOOR) if kept else (HALF_LIFE, FLOOR)
+    if kept and first:
+        floor = FIRST_FLOOR
     return max(floor, strength * 0.5 ** (elapsed / half_life))
 
 
@@ -244,10 +274,48 @@ class Memory:
         text: str,
         strength: float,
         person: str | None = None,
+        big: bool = False,
     ) -> None:
-        """Make a memory. `person` is the internal key of who it is about, if anyone."""
+        """Make a memory. `person` is the internal key of who it is about, if anyone.
+        A `big` moment is kept at once, BIG_STRENGTH strong, as it competes at the
+        fixation ceiling."""
+        if big:
+            strength = max(strength, BIG_STRENGTH)
         with self.conn:
-            self._add_memory(at, place, text, strength, person)
+            memory_id = self._add_memory(at, place, text, strength, person)
+        if big:
+            self.keep(memory_id, at)
+
+    def faded(
+        self, now: datetime, limit: int = HALF_REMEMBERED_A_NIGHT
+    ) -> list[StoredMemory]:
+        """Kept memories faded to their floor and not yet put in a few words, the
+        oldest first: those to half remember next."""
+        rows = self.conn.execute(
+            f"""
+            SELECT {_COLUMNS} FROM memories
+            WHERE kept_at IS NOT NULL AND gist IS NULL AND first_of IS NULL
+            ORDER BY at, id
+            """
+        ).fetchall()
+        faded = [row for row in rows if _current(row, now) <= KEPT_FLOOR]
+        return [_stored(row, now) for row in faded[:limit]]
+
+    def half_remember(self, memory_id: int, gist: str) -> bool:
+        """Keep the few words a faded memory is half remembered as. Returns False if
+        they are empty or too long, or the memory is not one waiting for them."""
+        words = " ".join(gist.split())
+        if not 0 < len(words) <= MAX_GIST_CHARS:
+            return False
+        with self.conn:
+            changed = self.conn.execute(
+                """
+                UPDATE memories SET gist = ?
+                WHERE id = ? AND kept_at IS NOT NULL AND gist IS NULL
+                """,
+                (words, memory_id),
+            ).rowcount
+        return changed == 1
 
     def strengthen_day(self, day: date, now: datetime) -> int:
         """Strengthen every memory from one of the town's days (days begin at
@@ -260,7 +328,7 @@ class Memory:
         end = start + timedelta(days=1)
         rows = self.conn.execute(
             """
-            SELECT id, strength, touched_at, kept_at FROM memories
+            SELECT id, strength, touched_at, kept_at, first_of FROM memories
             WHERE (at >= ? AND at < ?) OR (last_at >= ? AND last_at < ?)
             """,
             (db_time(start), db_time(end), db_time(start), db_time(end)),
@@ -414,7 +482,7 @@ class Memory:
         They must come back to mind on new days to be kept again."""
         for memory_id in memory_ids:
             row = self.conn.execute(
-                "SELECT strength, touched_at, kept_at FROM memories WHERE id = ?",
+                "SELECT strength, touched_at, kept_at, first_of FROM memories WHERE id = ?",
                 (memory_id,),
             ).fetchone()
             self.conn.execute(
@@ -492,6 +560,8 @@ class Memory:
                         row["id"],
                     ),
                 )
+                # A kept memory faded to its floor comes back half remembered.
+                faded = row["kept_at"] is not None and current <= KEPT_FLOOR
                 recollections.append(
                     Recollection(
                         parse_db_time(row["last_at"]),
@@ -499,6 +569,7 @@ class Memory:
                         strengthened,
                         row["times"],
                         row["mood"],
+                        row["gist"] if faded else None,
                     )
                 )
         return sorted(recollections, key=lambda recollection: recollection.at)
@@ -558,9 +629,10 @@ class Memory:
         text: str,
         strength: float,
         person: str | None = None,
-    ) -> None:
+    ) -> int:
         """Make a memory, or strengthen the one it already has of the same thing at
-        the same place, about the same person."""
+        the same place, about the same person. A new memory notes whether it is the
+        first of its person, or else of its place. Returns its id."""
         mood = self._mood() if self._mood is not None else None
         if person is not None:
             strength = max(strength, PERSON_STRENGTH)
@@ -576,11 +648,12 @@ class Memory:
             (place, text, person),
         ).fetchone()
         if row is None:
-            self.conn.execute(
+            [(memory_id,)] = self.conn.execute(
                 """
                 INSERT INTO memories
-                    (at, last_at, place, person, text, strength, mood, touched_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (at, last_at, place, person, text, strength, mood, touched_at,
+                     first_of)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """,
                 (
                     db_time(at),
@@ -591,9 +664,10 @@ class Memory:
                     strength,
                     mood,
                     db_time(at),
+                    self._first_of(place, person),
                 ),
-            )
-            return
+            ).fetchall()
+            return memory_id
         current = _current(row, at)
         lifted = current + max(0.0, REPEAT_CEILING - current) * REPEAT_SHARE
         self.conn.execute(
@@ -610,6 +684,23 @@ class Memory:
                 row["id"],
             ),
         )
+        return row["id"]
+
+    def _first_of(self, place: str, person: str | None) -> str | None:
+        """Whether a new memory would be the first of its person ("person"), or
+        else of its place ("place")."""
+        if (
+            person is not None
+            and not self.conn.execute(
+                "SELECT 1 FROM memories WHERE person = ? LIMIT 1", (person,)
+            ).fetchone()
+        ):
+            return "person"
+        if not self.conn.execute(
+            "SELECT 1 FROM memories WHERE place = ? LIMIT 1", (place,)
+        ).fetchone():
+            return "place"
+        return None
 
 
 def _ready(row: sqlite3.Row, now: datetime) -> bool:
@@ -630,6 +721,7 @@ def _stored(row: sqlite3.Row, now: datetime) -> StoredMemory:
         kept=row["kept_at"] is not None,
         times=row["times"],
         mood=row["mood"],
+        gist=row["gist"],
     )
 
 
@@ -640,6 +732,7 @@ def _current(row: sqlite3.Row, now: datetime) -> float:
         parse_db_time(row["touched_at"]),
         now,
         kept=row["kept_at"] is not None,
+        first=row["first_of"] is not None,
     )
 
 

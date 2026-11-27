@@ -32,6 +32,7 @@ from hearth.reflection import (
     ROUTINE_MODEL,
     WRITING_MODEL,
     ClaudeReflector,
+    HalfRemembered,
     Keep,
     ReflectionContext,
     ScriptedReflector,
@@ -1015,3 +1016,56 @@ def test_tips_are_read_new_by_number_0_and_others_by_their_number():
 def test_the_reflection_system_prompt_explains_tips():
     text = reflection_system_prompt(IDENTITY)
     assert f"up to {MAX_PER_CRAFT}, of what you have worked out" in text
+
+
+# --- Half remembering -----------------------------------------------------------------
+
+FADED = [
+    StoredMemory(
+        31, NIGHT - timedelta(days=40), "saw a heron standing in the reeds", 0.25, True
+    ),
+    StoredMemory(
+        32, NIGHT - timedelta(days=30), "the Keeper wrote about the rain", 0.25, True
+    ),
+]
+
+
+def test_the_reflection_prompt_shows_faded_memories_to_half_remember():
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, faded=FADED)
+    text = reflection_prompt(context)
+    day = day_number(FADED[0].at)
+    assert f"Memories that have faded with time:\n1. day {day}: saw a heron" in text
+    assert (
+        "say in a few words how you half remember it now"
+        in reflection_system_prompt(IDENTITY)
+    )
+
+
+def test_the_answer_shape_asks_for_half_remembered_words_only_when_any_faded():
+    schema = reflection_schema([], faded=True)
+    assert schema["properties"]["half_remembered"]["items"]["required"] == [
+        "memory",
+        "words",
+    ]
+    assert "half_remembered" not in reflection_schema([])["properties"]
+
+
+def test_half_remembered_words_are_read_by_number_each_once():
+    answer = json.dumps(
+        {
+            "half_remembered": [
+                {"memory": 2, "words": " rain, and a note "},
+                {"memory": 2, "words": "again"},
+                {"memory": 1, "words": "  "},
+                {"memory": 7, "words": "x"},
+            ]
+        }
+    )
+    reflection = parse_reflection(answer, [], [], faded=FADED)
+    assert reflection.half_remembered == (HalfRemembered(32, "rain, and a note"),)
+
+
+def test_the_scripted_reflection_half_remembers_the_start_of_each():
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, faded=FADED)
+    reflection = ScriptedReflector().reflect(context)
+    assert [h.memory_id for h in reflection.half_remembered] == [31, 32]

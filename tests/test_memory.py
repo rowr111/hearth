@@ -5,8 +5,10 @@ import pytest
 from hearth import storage
 from hearth.fixation import MEMORY_CEILING
 from hearth.memory import (
+    BIG_STRENGTH,
     FEELING_BOOST,
     FINISHED_STRENGTH,
+    FIRST_FLOOR,
     FIRST_TIME_STRENGTH,
     FLOOR,
     HALF_LIFE,
@@ -15,6 +17,7 @@ from hearth.memory import (
     KEPT_FLOOR,
     KEPT_HALF_LIFE,
     LOOKBACK,
+    MAX_GIST_CHARS,
     MAX_KEPT_CHARS,
     PERSON_STRENGTH,
     RECALL_BOOST,
@@ -327,7 +330,9 @@ def test_equally_strong_memories_are_recalled_newest_first(memory):
         memory.keep(memory_id, START + timedelta(days=10))
     much_later = START + 50 * KEPT_HALF_LIFE  # every one is down at its floor
     recalled = memory.recall("garden", much_later)
-    assert [r.text for r in recalled] == ["day 2", "day 3", "day 4"]
+    # Day 0 was the garden's first memory, whose floor is higher; of the rest, all
+    # equally faded, the newest come back.
+    assert [r.text for r in recalled] == ["day 0", "day 3", "day 4"]
 
 
 # --- The fixation ceiling ---------------------------------------------------------
@@ -656,3 +661,87 @@ def test_names_are_not_words_to_recall_by(memory):
     kind = Memory(memory.conn, names=["Juniper", "the Keeper"])
     remember_all(kind, [*RAINY, "the Keeper wrote back"], START - timedelta(days=2))
     assert kind.recall("workshop", START, "Juniper wrote to the Keeper") == []
+
+
+# --- How memories age ---------------------------------------------------------------
+
+
+def first_of(memory):
+    return [
+        (row["text"], row["first_of"])
+        for row in memory.conn.execute(
+            "SELECT text, first_of FROM memories ORDER BY id"
+        )
+    ]
+
+
+def test_the_first_memory_of_a_person_or_a_place_is_marked(memory):
+    memory.remember(START, "garden", "saw a hedgehog", 0.5)
+    memory.remember(START, "garden", "watered the herbs", 0.5)
+    memory.remember(START, "home", "the Keeper wrote", 0.5, person="keeper")
+    memory.remember(START, "home", "the Keeper wrote again", 0.5, person="keeper")
+    memory.remember(START, "home", "tidied the den", 0.5)
+    assert first_of(memory) == [
+        ("saw a hedgehog", "place"),
+        ("watered the herbs", None),
+        ("the Keeper wrote", "person"),
+        ("the Keeper wrote again", None),
+        ("tidied the den", None),
+    ]
+
+
+def test_a_kept_first_fades_no_lower_than_its_higher_floor(memory):
+    memory.remember(START, "garden", "saw a hedgehog", 0.6)  # the garden's first
+    memory.remember(START, "garden", "saw a heron", 0.6)
+    first, other = ids(memory)
+    memory.keep(first, START)
+    memory.keep(other, START)
+    much_later = START + 50 * KEPT_HALF_LIFE
+    strengths = {m.text: m.strength for m in memory.strongest(much_later, 5, kept=True)}
+    assert strengths == {"saw a hedgehog": FIRST_FLOOR, "saw a heron": KEPT_FLOOR}
+
+
+def test_a_big_moment_is_kept_at_once_and_strongly(memory):
+    memory.remember(START, "home", "a note came", 0.5)
+    memory.remember(START, "home", "finished the pocket watch", 0.5, big=True)
+    rows = memories(memory)
+    assert rows[0]["kept_at"] is None
+    assert rows[1]["kept_at"] is not None
+    assert rows[1]["strength"] >= BIG_STRENGTH
+
+
+def test_faded_kept_memories_wait_to_be_half_remembered(memory):
+    memory.remember(START, "garden", "saw a hedgehog", 0.6)  # first: never fades so
+    memory.remember(START, "garden", "saw a heron by the wall", 0.6)
+    memory.remember(START, "garden", "watched the rain", 0.6)
+    for memory_id in ids(memory):
+        memory.keep(memory_id, START)
+    soon = START + timedelta(days=2)
+    assert memory.faded(soon) == []
+    much_later = START + 50 * KEPT_HALF_LIFE
+    assert [m.text for m in memory.faded(much_later)] == [
+        "saw a heron by the wall",
+        "watched the rain",
+    ]
+    heron = memory.faded(much_later)[0]
+    assert not memory.half_remember(heron.id, "x" * (MAX_GIST_CHARS + 1))
+    assert memory.half_remember(heron.id, "  a heron, once, by the wall  ")
+    assert not memory.half_remember(heron.id, "again")
+    assert [m.text for m in memory.faded(much_later)] == ["watched the rain"]
+
+
+def test_a_faded_memory_comes_back_half_remembered(memory):
+    memory.remember(local(2026, 10, 1, 12), "stream", "skipped a stone six times", 0.6)
+    memory.remember(local(2026, 10, 1, 13), "stream", "saw a heron by the reeds", 0.6)
+    first, heron = ids(memory)
+    memory.keep(first, local(2026, 10, 1, 20))
+    memory.keep(heron, local(2026, 10, 1, 20))
+    memory.half_remember(heron, "a heron, once, by the water")
+    now = local(2026, 11, 27, 12)
+    recalled = {r.text: r for r in memory.recall("stream", now)}
+    assert recalled["saw a heron by the reeds"].describe(now) == (
+        "57 days ago, as far as you can remember: a heron, once, by the water"
+    )
+    assert recalled["skipped a stone six times"].describe(now) == (
+        "57 days ago: skipped a stone six times"
+    )

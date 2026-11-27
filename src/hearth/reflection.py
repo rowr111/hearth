@@ -136,7 +136,8 @@ class ReflectionContext:
     in words ("getting the hang of it"), and `set_aside` the crafts of its own it has
     set aside, which it can take up again. `know_how` holds the tips it has for each
     craft it practiced today, and `practice_notes` what it noted after practicing
-    today, which evidence may quote too.
+    today, which evidence may quote too. `faded` are old kept memories faded to their
+    floor, to put in a few words as it now half remembers them.
     """
 
     day: date
@@ -157,6 +158,7 @@ class ReflectionContext:
     set_aside: Sequence[Craft] = ()
     know_how: Mapping[str, Sequence[Tip]] = field(default_factory=dict)
     practice_notes: Sequence[PracticeNote] = ()
+    faded: Sequence[StoredMemory] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -185,7 +187,8 @@ class Reflection:
     are the interests the day fed, and `let_go_interests` the internal ids of those
     it let go of. `new_craft` is a craft it asks to learn, if any, and `take_up` the
     name of a set-aside craft it takes up again, if any. `know_how` are the tips it
-    adds, rewords or drops."""
+    adds, rewords or drops, and `half_remembered` the few words faded memories are
+    now half remembered as."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -199,6 +202,16 @@ class Reflection:
     new_craft: ProposedCraft | None = None
     take_up: str | None = None
     know_how: tuple[ProposedTip, ...] = ()
+    half_remembered: tuple[HalfRemembered, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class HalfRemembered:
+    """The few words a faded memory is now half remembered as. `memory_id` is
+    internal: it chose the memory by its number in the prompt."""
+
+    memory_id: int
+    words: str
 
 
 class Reflector(Protocol):
@@ -249,6 +262,11 @@ class ScriptedReflector:
             beliefs=proposed,
             keep=tuple(Keep(memory.id) for memory in strongest[:MAX_KEPT]),
             summary=summary,
+            # Half remembered, for free: the start of what it was.
+            half_remembered=tuple(
+                HalfRemembered(memory.id, excerpt(memory.text, max_words=6))
+                for memory in context.faded
+            ),
         )
 
 
@@ -289,6 +307,7 @@ class ClaudeReflector:
                         context.places,
                         [craft.name for craft in context.set_aside],
                         list(context.know_how),
+                        faded=bool(context.faded),
                     ),
                 },
             },
@@ -333,6 +352,7 @@ class ClaudeReflector:
             places=context.places,
             set_aside=[craft.name for craft in context.set_aside],
             know_how=context.know_how,
+            faded=context.faded,
         )
 
 
@@ -403,6 +423,9 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "number, or drop one that turned out wrong. A new or reworded tip needs "
         "evidence like your lines, often from what you noted after practicing. Most "
         "nights add one at most, or none.\n\n"
+        "Some old memories have faded with time. For each one shown, say in a few "
+        "words how you half remember it now: one short sentence in your own words, "
+        "with the detail worn off, as an old memory is.\n\n"
         "Then sum up your day in two to four sentences of your own, the way you would "
         f"put it to yourself, and leave yourself up to {MAX_NOTES} short notes for "
         "tomorrow: something to try, to remember or to follow up. Tonight's notes "
@@ -536,6 +559,13 @@ def reflection_prompt(context: ReflectionContext) -> str:
             if not tips:
                 parts.append("  nothing yet")
         parts.append("")
+    if context.faded:
+        parts.append("Memories that have faded with time:")
+        parts += [
+            f"{number}. day {day_number(memory.at)}: {memory.text}"
+            for number, memory in enumerate(context.faded, start=1)
+        ]
+        parts.append("")
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
         parts.append("The notes you left yourself before tonight:")
@@ -602,6 +632,7 @@ def reflection_schema(
     places: Mapping[str, str] | None = None,
     set_aside: Sequence[str] = (),
     know_crafts: Sequence[str] = (),
+    faded: bool = False,
 ) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
@@ -709,6 +740,19 @@ def reflection_schema(
                 "additionalProperties": False,
             },
         }
+    if faded:
+        properties["half_remembered"] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "memory": {"type": "integer"},
+                    "words": {"type": "string"},
+                },
+                "required": ["memory", "words"],
+                "additionalProperties": False,
+            },
+        }
     properties["notes"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
@@ -730,6 +774,7 @@ def parse_reflection(
     places: Mapping[str, str] | None = None,
     set_aside: Sequence[str] = (),
     know_how: Mapping[str, Sequence[Tip]] | None = None,
+    faded: Sequence[StoredMemory] = (),
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
     activities, moments that were on offer, lines, threads and interests numbered as
@@ -760,7 +805,31 @@ def parse_reflection(
         new_craft=_new_craft(data.get("new_craft"), places or {}),
         take_up=data.get("take_up") if data.get("take_up") in set_aside else None,
         know_how=_tips(data.get("know_how"), know_how or {}),
+        half_remembered=_half_remembered(data.get("half_remembered"), faded),
     )
+
+
+def _half_remembered(
+    items: object, faded: Sequence[StoredMemory]
+) -> tuple[HalfRemembered, ...]:
+    """The few words given for faded memories, by number, each once; their length
+    is checked when they are kept (see memory)."""
+    if not isinstance(items, list):
+        return ()
+    found: dict[int, HalfRemembered] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        number, words = item.get("memory"), item.get("words")
+        if (
+            _is_number(number)
+            and 1 <= number <= len(faded)
+            and isinstance(words, str)
+            and words.strip()
+        ):
+            memory_id = faded[number - 1].id
+            found.setdefault(memory_id, HalfRemembered(memory_id, words.strip()))
+    return tuple(found.values())
 
 
 def _tips(

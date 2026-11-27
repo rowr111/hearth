@@ -33,6 +33,15 @@ MOST_RUST = 0.5
 # While working back up to where it was, each go counts this many.
 CATCH_UP = 2
 
+# How reaching each level for the first time reads, for the feed and memory.
+CLIMBED = {
+    "learning": "began to learn {craft}",
+    "getting the hang of it": "got the hang of {craft}",
+    "practiced": "became practiced at {craft}",
+    "skilled": "became skilled at {craft}",
+    "expert": "became an expert at {craft}",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class Standing:
@@ -59,6 +68,17 @@ class Standing:
     def describe(self, now: datetime) -> str:
         """Its level in words, and whether it is rusty: "practiced, but rusty"."""
         return f"{self.level}, but rusty" if self.rusty(now) else self.level
+
+
+def climbed(before: Standing | None, after: Standing) -> str | None:
+    """How reaching a new level reads, if a go just reached one for the first time:
+    not when it is only working back up after going rusty."""
+    if before is None or before.peak or after.level == before.level:
+        return None
+    levels = [word for _, word in reversed(LEVELS)]
+    if levels.index(after.level) < levels.index(before.level):
+        return None
+    return CLIMBED[after.level].format(craft=after.craft)
 
 
 def rust(away: timedelta) -> float:

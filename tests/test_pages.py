@@ -462,3 +462,22 @@ def test_each_craft_shows_what_it_has_worked_out(world):
         '<ul class="tips"><li>Oil a &lt;spring&gt; first. <span class="status">(hazy)'
         "</span></li><li>Work by the lamp.</li></ul>"
     ) in text
+
+
+def test_a_faded_memory_shows_how_it_is_half_remembered(world):
+    conn, context = world
+    memory = Memory(conn)
+    long_ago = NOW - timedelta(days=200)
+    memory.remember(long_ago, "stream", "skipped a stone", 0.6)  # the stream's first
+    memory.remember(long_ago, "stream", "saw a heron <standing> in the reeds", 0.6)
+    for (memory_id,) in conn.execute(
+        "SELECT id FROM memories WHERE place = 'stream'"
+    ).fetchall():
+        memory.keep(memory_id, long_ago)
+    [heron] = memory.faded(NOW)
+    memory.half_remember(heron.id, "a heron, once, by the water")
+    text = page(context, "/memories")
+    assert (
+        "saw a heron &lt;standing&gt; in the reeds "
+        '<span class="status">(half remembered as: a heron, once, by the water)</span>'
+    ) in text

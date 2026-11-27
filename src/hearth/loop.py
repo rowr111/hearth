@@ -35,7 +35,7 @@ from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
 from hearth.nights import Nights
-from hearth.practice import RUST_AFTER, Practice
+from hearth.practice import RUST_AFTER, Practice, climbed
 from hearth.reflection import (
     Reflection,
     ReflectionContext,
@@ -444,6 +444,7 @@ class Loop:
                 else {}
             ),
             practice_notes=self.crafts.notes_between(start, end) if self.crafts else (),
+            faded=self.memory.faded(at),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
@@ -477,6 +478,8 @@ class Loop:
         self._ask_for_craft(reflection, context, at)
         self._take_up(reflection, at)
         self._revise_know_how(reflection, context, at)
+        for half in reflection.half_remembered:
+            self.memory.half_remember(half.memory_id, half.words)
         self._remember_night(day, reflection, at)
         log.info(
             "Reflected on day %d: %d beliefs held, %d new; %d memories kept; %d lines "
@@ -551,6 +554,7 @@ class Loop:
                 text,
                 THREAD_MEMORY_STRENGTH,
                 person=thread.person,
+                big=thread.kind == "project",  # a finished project is a big moment
             )
         for thread in changes.given_up:
             self.memory.add_feed(at, "noticed", f'gave up on: "{thread.text}"')
@@ -805,6 +809,7 @@ class Loop:
         still in its paws at bedtime."""
         if self.finds is None:
             return
+        first = not self.finds.kept()  # the first find it ever keeps is a big moment
         kept = self.finds.keep_held(at)
         if kept is None:
             return
@@ -814,7 +819,9 @@ class Loop:
             text = f"kept {kept.name}, found {self._where(kept)}"
         self.memory.add_feed(at, "noticed", text)
         # The memory leaves out where: its place is already its cue for recall.
-        self.memory.remember(at, kept.place, f"kept {kept.name}", FIND_MEMORY_STRENGTH)
+        self.memory.remember(
+            at, kept.place, f"kept {kept.name}", FIND_MEMORY_STRENGTH, big=first
+        )
 
     def _keep_what_is_still_held(self, now: datetime) -> bool:
         """Keep anything still held from an earlier day (days begin at 4 am), for a
@@ -913,7 +920,13 @@ class Loop:
         if self.letters is None:
             return
         waiting = self.letters.unread()
+        # The very first note from someone is a big moment.
+        heard_from: set[str] = set()
         for letter in waiting:
+            first = letter.person not in heard_from and not self.letters.read_from(
+                letter.person
+            )
+            heard_from.add(letter.person)
             sender = self._name_of(letter.person)
             pin = self._pin_answered_by(letter.about_wish)
             if pin is not None:
@@ -927,7 +940,12 @@ class Loop:
                 remembered = f'{sender} wrote: "{excerpt(letter.text)}"'
             self.memory.add_feed(at, "noticed", read)
             self.memory.remember(
-                at, place, remembered, LETTER_MEMORY_STRENGTH, person=letter.person
+                at,
+                place,
+                remembered,
+                LETTER_MEMORY_STRENGTH,
+                person=letter.person,
+                big=first,
             )
         self.letters.mark_read(waiting, at)
         log.info("Read %d letters.", len(waiting))
@@ -1100,6 +1118,7 @@ class Loop:
                 text,
                 ANSWER_MEMORY_STRENGTH,
                 person=KEEPER,
+                big=craft.answer == "yes",  # being told yes to a craft is a big moment
             )
             self.crafts.told(craft, now)
         return bool(heard)
@@ -1119,6 +1138,13 @@ class Loop:
         before = self.practice.standing(activity.skill) if self.practice else None
         after = self.practice.go(activity.skill, at) if self.practice else None
         away = before.away(at) if before is not None else None
+        # Reaching a new level at a craft is a big moment.
+        new_level = climbed(before, after) if after is not None else None
+        if new_level is not None:
+            self.memory.add_feed(at, "noticed", new_level)
+            self.memory.remember(
+                at, self.world.state.location, new_level, TIP_STRENGTH, big=True
+            )
         if self.know_how is not None:
             # A rusty return makes a few tips hazy; each go after it brings one back.
             if away is not None and away >= RUST_AFTER:

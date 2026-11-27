@@ -587,6 +587,7 @@ class FakeReflector:
         self.let_go_all = False
         self.take_up = None
         self.know_how = []
+        self.half_remembered = []
         self.summary = None
         self.notes = ()
         self.threads = []
@@ -616,6 +617,7 @@ class FakeReflector:
             new_craft=self.new_craft,
             take_up=self.take_up,
             know_how=tuple(self.know_how),
+            half_remembered=tuple(self.half_remembered),
         )
 
 
@@ -1836,3 +1838,80 @@ def test_a_rusty_return_makes_tips_hazy_and_the_next_go_brings_one_back(conn):
     ]
     live(loop, clock, hours=0.9)
     assert [tip.hazy for tip in know_how.tips("tinkering")] == [False, True]
+
+
+# --- Big moments and half remembering --------------------------------------------------
+
+
+def kept_texts(conn):
+    return [
+        row["text"]
+        for row in conn.execute("SELECT text FROM memories WHERE kept_at IS NOT NULL")
+    ]
+
+
+def test_the_first_note_from_the_keeper_is_kept_at_once(conn):
+    letters = Letters(conn)
+    letters.leave(KEEPER, AFTERNOON, "Hello, little one.")
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("check the mailbox"),
+        letters=letters,
+        keeper="the Keeper",
+    )
+    live(loop, clock, hours=0.2)
+    assert 'the Keeper wrote: "Hello, little one."' in kept_texts(conn)
+    letters.leave(KEEPER, clock.now(), "And again.")
+    live(loop, clock, hours=0.2)
+    assert 'the Keeper wrote: "And again."' not in kept_texts(conn)
+
+
+def test_finishing_a_project_is_kept_at_once(conn):
+    clock = ManualClock(AFTERNOON)
+    yesterday = AFTERNOON - timedelta(days=1)
+    Memory(conn).remember(
+        yesterday, "workshop", "fitted the last gear of the watch", 0.6
+    )
+    reflector = FakeReflector()
+    loop, threads = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
+    threads.revise(
+        [ProposedThread("mending the pocket watch", "the last gear")],
+        ["fitted the last gear of the watch"],
+        yesterday - timedelta(days=1),
+    )
+    [project] = threads.open_threads()
+    reflector.threads = [
+        ProposedThread(project.text, "the last gear of the watch", "done", project.id)
+    ]
+    loop.step()
+    assert 'finished: "mending the pocket watch"' in kept_texts(conn)
+
+
+def test_reaching_a_new_level_is_noticed_and_kept(conn):
+    clock = ManualClock(AFTERNOON)
+    practice = Practice(conn)
+    for go in range(2):
+        practice.go("tinkering", AFTERNOON - timedelta(hours=go + 1))
+    mind = Prefer("tinker at the workbench", "go to the workshop")
+    loop = Loop(conn, TOWN, clock, mind, practice=practice)
+    live(loop, clock, hours=1)
+    assert "began to learn tinkering" in feed(conn, "noticed")
+    assert "began to learn tinkering" in kept_texts(conn)
+
+
+def test_faded_memories_are_half_remembered_at_night(conn):
+    clock = ManualClock(AFTERNOON)
+    memory = Memory(conn)
+    long_ago = AFTERNOON - timedelta(days=200)
+    memory.remember(long_ago, "garden", "a robin sang", 0.6)  # the garden's first
+    memory.remember(long_ago, "garden", "saw a heron standing in the reeds", 0.6)
+    for (memory_id,) in conn.execute("SELECT id FROM memories").fetchall():
+        memory.keep(memory_id, long_ago)
+    reflector = FakeReflector()
+    loop = growth_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()
+    [context] = reflector.contexts
+    assert [m.text for m in context.faded] == ["saw a heron standing in the reeds"]

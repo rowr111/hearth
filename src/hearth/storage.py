@@ -57,6 +57,9 @@ MIGRATIONS: tuple[str, ...] = (
     -- that does not count: it happens every day.
     -- `kept_at` is when a memory became long-term (kept in nightly reflection, or
     -- recalled on different days); it is NULL while the memory is short-term.
+    -- `gist` is the few words a kept memory faded to its floor is half remembered as,
+    -- once reflection has put it so. `first_of` is 'person' or 'place' for the first
+    -- memory of its person, or else of its place, which kept has a higher floor.
     CREATE TABLE memories (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -71,7 +74,9 @@ MIGRATIONS: tuple[str, ...] = (
         recalled_at TEXT,
         recall_days INTEGER NOT NULL DEFAULT 0,
         reminded_at TEXT,
-        kept_at TEXT
+        kept_at TEXT,
+        gist TEXT,
+        first_of TEXT CHECK (first_of IN ('person', 'place'))
     ) STRICT;
     CREATE INDEX memories_by_time ON memories (at);
     CREATE INDEX memories_by_last_time ON memories (last_at);

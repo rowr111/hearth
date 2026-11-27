@@ -11,6 +11,7 @@ from hearth.practice import (
     RUST_AFTER,
     Practice,
     Standing,
+    climbed,
     rust,
 )
 
@@ -106,3 +107,22 @@ def test_a_craft_away_long_enough_reads_as_rusty_before_it_comes_back(practice):
     assert practice.described(later) == {
         "tinkering": "getting the hang of it, but rusty"
     }
+
+
+def test_reaching_a_level_for_the_first_time_is_told(practice):
+    before = goes(practice, 2)
+    after = practice.go("tinkering", before.last_go + timedelta(hours=1))
+    assert climbed(before, after) == "began to learn tinkering"
+    again = practice.go("tinkering", after.last_go + timedelta(hours=1))
+    assert climbed(after, again) is None  # still learning
+    assert climbed(None, practice.standing("tinkering")) is None
+
+
+def test_working_back_up_after_rust_is_not_a_new_level(practice):
+    last = goes(practice, 12)  # getting the hang of it
+    back = practice.go("tinkering", last.last_go + MOST_RUST_AFTER)  # rusty, learning
+    standing = back
+    while standing.peak:
+        before = standing
+        standing = practice.go("tinkering", standing.last_go + timedelta(hours=1))
+        assert climbed(before, standing) is None
