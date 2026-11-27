@@ -7,11 +7,13 @@ is changed slightly when written, so entries always read back as they were meant
 
 import random
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from pathlib import Path
 
 from hearth.clock import to_local
+from hearth.fixation import content_words
 
 HEADING = re.compile(r"^--- (\d{2}):(\d{2}) ---$")
 
@@ -73,13 +75,26 @@ class Diary:
     def has_entries_before(self, day: date) -> bool:
         return any(earlier < day for earlier in self.days())
 
-    def pick_to_reread(self, today: date, rng: random.Random) -> Entry | None:
+    def pick_to_reread(
+        self, today: date, rng: random.Random, interests: Sequence[str] = ()
+    ) -> Entry | None:
         """An older entry to reread: one from this day last year if there is one,
+        otherwise one about something it is into (`interests`, by name) if any is,
         otherwise one from a random earlier day."""
         earlier = [day for day in self.days() if day < today]
         if not earlier:
             return None
         year_ago = _a_year_before(today)
+        if year_ago not in earlier and interests:
+            topics = [content_words(name) for name in interests]
+            about = [
+                entry
+                for day in earlier
+                for entry in self.entries_on(day)
+                if any(topic and topic <= content_words(entry.text) for topic in topics)
+            ]
+            if about:
+                return rng.choice(about)
         day = year_ago if year_ago in earlier else rng.choice(earlier)
         entries = self.entries_on(day)
         return rng.choice(entries) if entries else None

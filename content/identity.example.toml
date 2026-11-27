@@ -9,6 +9,10 @@ species = "hedgehog"
 # Optional: what the resident calls the owner (default "the Keeper").
 keeper = "the Keeper"
 
+# Optional: a few things the resident is into from the start, in a word or two each.
+# It finds interests of its own too, and can let these fade like any other.
+interests = ["bottle caps", "the moon"]
+
 # Character lines written by the owner. A locked line is an anchor: the resident can
 # grow around it but never changes or drops it. Unlocked lines are a starting point.
 

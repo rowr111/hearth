@@ -22,11 +22,14 @@ from hearth.diary import Diary, excerpt
 from hearth.finds import Finds
 from hearth.growth import Growth
 from hearth.identity import Identity
+from hearth.interests import Interests
+from hearth.interests import describe as interest_text
 from hearth.letters import KEEPER
 from hearth.memory import Memory
 from hearth.moves import Activity, Go, Move
 from hearth.needs import FEELINGS, STRENGTHS, Needs
 from hearth.nights import Nights
+from hearth.reflection import reflection_day
 from hearth.threads import Threads, describe
 from hearth.words import join
 from hearth.world import MAX_MOVES_PER_CHOICE, World
@@ -163,6 +166,7 @@ class ClaudeMind:
         nights: Nights | None = None,
         finds: Finds | None = None,
         threads: Threads | None = None,
+        interests: Interests | None = None,
     ) -> None:
         self.client = client
         self.identity = identity
@@ -175,6 +179,7 @@ class ClaudeMind:
         self.nights = nights
         self.finds = finds
         self.threads = threads
+        self.interests = interests
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
@@ -191,8 +196,13 @@ class ClaudeMind:
             if self.threads
             else []
         )
+        interests = (
+            [interest_text(i) for i in self.interests.active(reflection_day(now))]
+            if self.interests
+            else []
+        )
         system = prompts.system_prompt(
-            self.identity, beliefs, own_lines, night, now, threads
+            self.identity, beliefs, own_lines, night, now, threads, interests
         )
         situation = prompts.situation_prompt(
             world.observe(),

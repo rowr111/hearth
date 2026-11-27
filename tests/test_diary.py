@@ -115,3 +115,17 @@ def test_nothing_to_reread_without_earlier_days(tmp_path):
 )
 def test_an_excerpt_is_the_first_sentence(text, expected):
     assert excerpt(text) == expected
+
+
+def test_otherwise_rereading_prefers_an_entry_about_something_it_is_into(tmp_path):
+    diary = Diary(tmp_path)
+    diary.write(local(2026, 11, 20, 20), "Rain all day.")
+    diary.write(local(2026, 11, 21, 20), "I oiled the old clocks in the workshop.")
+    diary.write(local(2026, 11, 22, 20), "A quiet evening.")
+    for seed in range(5):
+        entry = diary.pick_to_reread(
+            date(2026, 11, 27), random.Random(seed), interests=["old clocks", "kites"]
+        )
+        assert entry.text == "I oiled the old clocks in the workshop."
+    entry = diary.pick_to_reread(date(2026, 11, 27), random.Random(1), ["kites"])
+    assert entry is not None  # nothing about kites: any earlier day will do

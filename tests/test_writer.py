@@ -439,3 +439,34 @@ def test_a_letter_prompt_holds_only_the_promises_to_that_person():
         "What you have promised the Keeper:\n- tell the Keeper about the watch" in text
     )
     assert "promised" not in letter_prompt(LETTER_CONTEXT)
+
+
+def test_the_diary_letter_and_pin_prompts_hold_what_it_is_into():
+    into = ["old clocks (a hobby)", "moths"]
+    diary = DiaryContext(
+        now=EVENING,
+        today=[],
+        feelings="You feel at ease.",
+        recollections=[],
+        earlier_entries=[],
+        interests=into,
+    )
+    letter = LetterContext(
+        now=LETTER_CONTEXT.now,
+        sender=LETTER_CONTEXT.sender,
+        letters=LETTER_CONTEXT.letters,
+        recollections=[],
+        feelings="You feel at ease.",
+        today=[],
+        interests=into,
+    )
+    pin = PinContext(
+        now=EVENING,
+        keeper="the Keeper",
+        pinned=[],
+        feelings="You feel at ease.",
+        today=[],
+        interests=into,
+    )
+    for text in (diary_prompt(diary), letter_prompt(letter), pin_prompt(pin)):
+        assert "What you are into: old clocks (a hobby) and moths." in text

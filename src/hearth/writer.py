@@ -57,7 +57,8 @@ class DiaryContext:
     `writing` is how the writing itself reads in the feed ("writing in the diary"),
     so a summary of the day can leave it out. `earlier_nights` are its latest looks
     back, oldest first: the days before in brief, and the notes it left itself.
-    `threads` are what it is in the middle of, each described.
+    `threads` are what it is in the middle of, and `interests` what it is into, each
+    described.
     """
 
     now: datetime
@@ -68,13 +69,14 @@ class DiaryContext:
     writing: str = ""
     earlier_nights: Sequence[Night] = ()
     threads: Sequence[str] = ()
+    interests: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class LetterContext:
     """What the resident has to go on when it writes back to someone. `promises` are
     its open promises to that person, and only to them, since every conversation is
-    private."""
+    private. `interests` are what it is into, each described."""
 
     now: datetime
     sender: str
@@ -83,17 +85,20 @@ class LetterContext:
     feelings: str
     today: Sequence[FeedEntry]
     promises: Sequence[str] = ()
+    interests: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class PinContext:
-    """What the resident has to go on when it pins something on the noticeboard."""
+    """What the resident has to go on when it pins something on the noticeboard.
+    `interests` are what it is into, each described."""
 
     now: datetime
     keeper: str
     pinned: Sequence[Pin]
     feelings: str
     today: Sequence[FeedEntry]
+    interests: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,6 +297,8 @@ def diary_prompt(context: DiaryContext) -> str:
     if context.threads:
         parts += ["", "What you are in the middle of:"]
         parts += [f"- {thread}" for thread in context.threads]
+    if context.interests:
+        parts += ["", f"What you are into: {join(context.interests)}."]
     if context.earlier_entries:
         parts += ["", "Some of your earlier entries, so you keep your own voice:"]
         for entry in context.earlier_entries:
@@ -323,6 +330,8 @@ def letter_prompt(context: LetterContext) -> str:
     if context.promises:
         parts += ["", f"What you have promised {context.sender}:"]
         parts += [f"- {promise}" for promise in context.promises]
+    if context.interests:
+        parts += ["", f"What you are into: {join(context.interests)}."]
     today = [entry for entry in context.today if not entry.text.startswith("started ")]
     if today:
         parts += ["", "Today so far:"]
@@ -352,6 +361,8 @@ def pin_prompt(context: PinContext) -> str:
         parts += [f"- ({pin.kind}) {pin.text}" for pin in context.pinned]
     else:
         parts.append("The noticeboard is empty.")
+    if context.interests:
+        parts += ["", f"What you are into: {join(context.interests)}."]
     today = [entry for entry in context.today if not entry.text.startswith("started ")]
     if today:
         parts += ["", "Today so far:"]

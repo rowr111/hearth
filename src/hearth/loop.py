@@ -22,6 +22,8 @@ from hearth.diary import Diary, excerpt
 from hearth.finds import Finds, Found
 from hearth.growth import Growth, Snapshot
 from hearth.identity import DEFAULT_KEEPER
+from hearth.interests import Interests
+from hearth.interests import describe as describe_interest
 from hearth.letters import KEEPER, LetterError, Letters
 from hearth.memory import Memory, when_text
 from hearth.mind import Decision, Mind
@@ -111,6 +113,7 @@ class Loop:
         resident_name: str = "",
         finds: Finds | None = None,
         threads: Threads | None = None,
+        interests: Interests | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count towards the
         fixation ceiling on what it keeps."""
@@ -130,6 +133,7 @@ class Loop:
         self.nights = nights
         self.finds = finds
         self.threads = threads
+        self.interests = interests
         self.memory = Memory(conn, names=[n for n in (resident_name, keeper) if n])
         world_state, needs = load_state(conn, town)
         self.world = World(
@@ -294,7 +298,8 @@ class Loop:
     def _reflect(self, day: date, at: datetime) -> None:
         """Look back on a day: update what the resident believes, keep the moments
         that mattered, revise the lines it holds about itself, open, move on and close
-        its threads, and keep its summary of the day and its notes for tomorrow."""
+        its threads, feed its interests, and keep its summary of the day and its notes
+        for tomorrow."""
         if self.reflector is None or self.growth is None:
             return
         entries = []
@@ -320,6 +325,7 @@ class Loop:
             threads=self.threads.open_threads() if self.threads else (),
             people=self._people(),
             crafts=self._crafts(),
+            interests=self.interests.active(day) if self.interests else (),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
@@ -327,6 +333,7 @@ class Loop:
         if reflection is None:
             self._let_lines_fade(at)
             self._let_threads_drift(at)
+            self._let_interests_fade(day, at)
             log.info(
                 "Reflected on %s; beliefs left as they were; %d memories kept.",
                 day,
@@ -347,17 +354,54 @@ class Loop:
         self._let_lines_fade(at)
         self._revise_threads(reflection, context, at)
         self._let_threads_drift(at)
+        self._revise_interests(reflection, context, at)
+        self._let_interests_fade(day, at)
         self._remember_night(day, reflection, at)
         log.info(
             "Reflected on %s: %d beliefs held, %d new; %d memories kept; %d lines of "
-            "its own; %d threads open.",
+            "its own; %d threads open; %d interests.",
             day,
             len(self.growth.beliefs()),
             len(new),
             kept,
             len(self.character.own_lines()) if self.character else 0,
             len(self.threads.open_threads()) if self.threads else 0,
+            len(self.interests.active(day)) if self.interests else 0,
         )
+
+    def _revise_interests(
+        self, reflection: Reflection, context: ReflectionContext, at: datetime
+    ) -> None:
+        """Take in the interests a night's reflection said the day fed, or let go."""
+        if self.interests is None:
+            return
+        changes = self.interests.revise(
+            reflection.interests,
+            reflection.let_go_interests,
+            context.day_texts(),
+            context.day,
+            at,
+        )
+        for interest in changes.new:
+            self.memory.add_feed(
+                at, "noticed", f'became curious about "{interest.name}"'
+            )
+        for interest in changes.hobbies:
+            self.memory.add_feed(at, "noticed", f'"{interest.name}" became a hobby')
+        for interest in changes.let_go:
+            self.memory.add_feed(at, "noticed", f'lost interest in "{interest.name}"')
+
+    def _let_interests_fade(self, day: date, at: datetime) -> None:
+        """Let go of the interests nothing has fed for too long."""
+        if self.interests is None:
+            return
+        for interest in self.interests.fade(day, at):
+            self.memory.add_feed(at, "noticed", f'lost interest in "{interest.name}"')
+
+    def _described_interests(self, at: datetime) -> list[str]:
+        if self.interests is None:
+            return []
+        return [describe_interest(i) for i in self.interests.active(reflection_day(at))]
 
     def _revise_threads(
         self, reflection: Reflection, context: ReflectionContext, at: datetime
@@ -576,6 +620,7 @@ class Loop:
                 if self.threads
                 else ()
             ),
+            interests=self._described_interests(at),
         )
         text = self.writer.write_letter(context)
         reply = None
@@ -644,6 +689,7 @@ class Loop:
                 for entry in self.memory.recent_feed(FEED_FOR_WRITING)
                 if to_local(entry.at).date() == day
             ],
+            interests=self._described_interests(at),
         )
         written = self.writer.write_pin(context)
         pin = None
@@ -677,7 +723,12 @@ class Loop:
         """Reread an older entry: note what it said, and bring back that day."""
         if self.diary is None:
             return
-        entry = self.diary.pick_to_reread(to_local(at).date(), self.rng)
+        into = (
+            [i.name for i in self.interests.active(reflection_day(at))]
+            if self.interests
+            else []
+        )
+        entry = self.diary.pick_to_reread(to_local(at).date(), self.rng, into)
         if entry is None:
             self.memory.add_feed(at, "noticed", "found nothing older in the diary")
             return
@@ -713,6 +764,7 @@ class Loop:
             writing=writing,
             earlier_nights=self.nights.recent(EARLIER_NIGHTS) if self.nights else (),
             threads=self._described_threads(),
+            interests=self._described_interests(at),
         )
         text = self.writer.write_diary(context)
         if text is None:

@@ -19,6 +19,7 @@ from hearth.diary import Diary
 from hearth.finds import Finds, FindsError, load_finds
 from hearth.growth import Growth
 from hearth.identity import IdentityError, load_resident
+from hearth.interests import Interests
 from hearth.letters import Letters
 from hearth.logs import setup_logging
 from hearth.loop import Loop
@@ -113,6 +114,9 @@ def _run(args: argparse.Namespace) -> int:
         nights = Nights(conn)
         finds = Finds(conn, finds_list)
         threads = Threads(conn, names=(resident.name, resident.keeper))
+        interests = Interests(conn, names=(resident.name, resident.keeper))
+        for name in interests.seed(resident.interests, clock.now()):
+            log.info('Starting out interested in "%s".', name)
         mind: Mind = ScriptedMind()
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
@@ -130,6 +134,7 @@ def _run(args: argparse.Namespace) -> int:
                 nights=nights,
                 finds=finds,
                 threads=threads,
+                interests=interests,
             )
             writing_client = client.with_options(timeout=WRITING_TIMEOUT)
             writer = ClaudeWriter(writing_client, resident, budget, character=character)
@@ -158,6 +163,7 @@ def _run(args: argparse.Namespace) -> int:
             nights=nights,
             finds=finds,
             threads=threads,
+            interests=interests,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

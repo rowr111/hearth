@@ -15,6 +15,7 @@ from hearth.clock import ManualClock
 from hearth.diary import Entry
 from hearth.growth import MAX_BELIEFS, ActivityStats, Belief
 from hearth.identity import CharacterLine, Identity
+from hearth.interests import MAX_INTERESTS, Interest, ProposedInterest
 from hearth.memory import StoredMemory
 from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
 from hearth.reflection import (
@@ -256,6 +257,8 @@ def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
         "character",
         "let_go",
         "threads",
+        "interests",
+        "let_go_interests",
         "notes",
     ]
     assert "Believe only" not in call["system"]
@@ -403,6 +406,8 @@ def test_the_answer_shape_limits_activities_and_effects():
         "character",
         "let_go",
         "threads",
+        "interests",
+        "let_go_interests",
         "notes",
     ]
     item = schema["properties"]["beliefs"]["items"]
@@ -682,3 +687,69 @@ def test_threads_are_read_by_number_and_new_ones_by_kind():
         ProposedThread("a kite", "e", "open", kind="project"),
         ProposedThread("the watch ticks", "e", "done", 31),
     )
+
+
+# --- Interests --------------------------------------------------------------------
+
+INTERESTS = [
+    Interest(
+        41,
+        "old clocks",
+        False,
+        NIGHT - timedelta(days=9),
+        CONTEXT.day - timedelta(days=1),
+        6,
+        "hobby",
+    ),
+    Interest(
+        42,
+        "moths",
+        False,
+        NIGHT - timedelta(days=4),
+        CONTEXT.day - timedelta(days=2),
+        2,
+        "curious",
+    ),
+    Interest(43, "the moon", True, NIGHT - timedelta(days=12), None, 0, "fading"),
+    Interest(44, "bottle caps", True, NIGHT - timedelta(days=1), None, 0, "curious"),
+]
+
+
+def test_the_reflection_prompt_numbers_what_it_is_into_and_where_each_stands():
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, interests=INTERESTS)
+    text = reflection_prompt(context)
+    assert "What you are into:" in text
+    assert "1. old clocks (a hobby: fed on 6 of the last 14 nights)" in text
+    assert "2. moths (curious: fed on 2 of the last 14 nights)" in text
+    assert "3. the moon (fading: nothing has fed it for 12 nights)" in text
+    assert "4. bottle caps (given to you to start with, not fed yet)" in text
+    assert "Nothing in particular has caught your interest yet." in reflection_prompt(
+        CONTEXT
+    )
+
+
+def test_the_reflection_system_prompt_explains_interests():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"up to {MAX_INTERESTS} interests" in text
+    assert "even one you were given to start with" in text
+
+
+def test_interests_are_read_by_number_and_new_ones_by_name():
+    answer = json.dumps(
+        {
+            "interests": [
+                {"interest": 2, "name": "moths", "evidence": " a pale moth "},
+                {"interest": 0, "name": " herbs ", "evidence": "the herbs"},
+                {"interest": 0, "name": "  ", "evidence": "x"},
+                {"interest": 9, "name": "x", "evidence": "x"},
+                {"interest": True, "name": "x", "evidence": "x"},
+            ],
+            "let_go_interests": [3, 3, 0, 8],
+        }
+    )
+    reflection = parse_reflection(answer, [], [], interests=INTERESTS)
+    assert reflection.interests == (
+        ProposedInterest("moths", "a pale moth", 42),
+        ProposedInterest("herbs", "the herbs"),
+    )
+    assert reflection.let_go_interests == (43,)

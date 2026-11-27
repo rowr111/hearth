@@ -9,8 +9,9 @@ It also chooses the few moments of its day it wants to remember for a long time,
 the day's memories; those become long-term memories (see memory). And it may write, keep
 or let go of lines of its own about who it is, each borne out by a quote from its day
 (see character). It opens, moves on and closes the threads it is in the middle of:
-projects, questions and promises (see threads). Last, it sums up its day in its own
-words and leaves itself a few notes for the next day (see nights).
+projects, questions and promises (see threads), and says which of its interests the
+day fed (see interests). Last, it sums up its day in its own words and leaves itself
+a few notes for the next day (see nights).
 
 The scripted reflection forms beliefs straight from the measurements, at no cost. The
 Claude reflection uses the big model while the day's allowance allows it, the small
@@ -47,6 +48,14 @@ from hearth.growth import (
     effect_borne_out,
 )
 from hearth.identity import Identity
+from hearth.interests import (
+    FADING_AFTER,
+    HOBBY_NIGHTS,
+    HOBBY_WITHIN,
+    MAX_INTERESTS,
+    Interest,
+    ProposedInterest,
+)
 from hearth.memory import StoredMemory
 from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
 from hearth.prompts import introduction
@@ -129,6 +138,7 @@ class ReflectionContext:
     threads: Sequence[Thread] = ()
     people: Mapping[str, str] = field(default_factory=dict)
     crafts: Sequence[str] = ()
+    interests: Sequence[Interest] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -151,7 +161,9 @@ class Reflection:
     """What came of a night's reflection. `beliefs` is None to leave them as they
     are. `let_go` holds the internal ids of its own lines it let go of. `summary` is
     the day in its own words, if it gave one, and `notes` what it leaves itself for
-    tomorrow. `threads` are the threads it opened, moved on or closed."""
+    tomorrow. `threads` are the threads it opened, moved on or closed. `interests`
+    are the interests the day fed, and `let_go_interests` the internal ids of those
+    it let go of."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -160,6 +172,8 @@ class Reflection:
     summary: str | None = None
     notes: tuple[str, ...] = ()
     threads: tuple[ProposedThread, ...] = ()
+    interests: tuple[ProposedInterest, ...] = ()
+    let_go_interests: tuple[int, ...] = ()
 
 
 class Reflector(Protocol):
@@ -285,6 +299,7 @@ class ClaudeReflector:
             threads=context.threads,
             people=context.people,
             crafts=context.crafts,
+            interests=context.interests,
         )
 
 
@@ -334,6 +349,13 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "finishing a thread each need evidence, like your lines; giving up needs "
         f"none. A thread you leave untouched for {DRIFTS_AFTER.days} days drifts "
         "away.\n\n"
+        f"Notice what you are into: up to {MAX_INTERESTS} interests, each a thing or a "
+        "topic in a word or two (moths, old clocks, the stars). Give each interest "
+        "today fed by its number, with evidence like your lines; give a new one the "
+        f"number 0. One fed on {HOBBY_NIGHTS} nights within {HOBBY_WITHIN.days} days "
+        f"becomes a hobby; one nothing feeds for {FADING_AFTER.days} days starts to "
+        "fade, and in time is gone. You can let go of one by its number, even one you "
+        "were given to start with.\n\n"
         "Then sum up your day in two to four sentences of your own, the way you would "
         f"put it to yourself, and leave yourself up to {MAX_NOTES} short notes for "
         "tomorrow: something to try, to remember or to follow up. Tonight's notes "
@@ -415,6 +437,15 @@ def reflection_prompt(context: ReflectionContext) -> str:
     else:
         parts.append("You are not in the middle of anything yet.")
     parts.append("")
+    if context.interests:
+        parts.append("What you are into:")
+        parts += [
+            f"{number}. {_interest_now(interest, context.day)}"
+            for number, interest in enumerate(context.interests, start=1)
+        ]
+    else:
+        parts.append("Nothing in particular has caught your interest yet.")
+    parts.append("")
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
         parts.append("The notes you left yourself before tonight:")
@@ -426,6 +457,19 @@ def reflection_prompt(context: ReflectionContext) -> str:
 
 def _nights_ago(nights: int) -> str:
     return "last night" if nights <= 1 else f"{nights} nights ago"
+
+
+def _interest_now(interest: Interest, day: date) -> str:
+    """Where an interest stands, as reflection is shown it."""
+    if interest.stage == "fading":
+        quiet = (day - (interest.last_fed or to_local(interest.formed_at).date())).days
+        return f"{interest.name} (fading: nothing has fed it for {quiet} nights)"
+    fed = f"fed on {interest.recent_nights} of the last {HOBBY_WITHIN.days} nights"
+    if interest.stage == "hobby":
+        return f"{interest.name} (a hobby: {fed})"
+    if interest.last_fed is None:
+        return f"{interest.name} (given to you to start with, not fed yet)"
+    return f"{interest.name} (curious: {fed})"
 
 
 def _typical_change(stats: Sequence[ActivityStats]) -> float:
@@ -527,6 +571,20 @@ def reflection_schema(
             "additionalProperties": False,
         },
     }
+    properties["interests"] = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "interest": {"type": "integer"},
+                "name": {"type": "string"},
+                "evidence": {"type": "string"},
+            },
+            "required": ["interest", "name", "evidence"],
+            "additionalProperties": False,
+        },
+    }
+    properties["let_go_interests"] = {"type": "array", "items": {"type": "integer"}}
     properties["notes"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
@@ -544,11 +602,12 @@ def parse_reflection(
     threads: Sequence[Thread] = (),
     people: Mapping[str, str] | None = None,
     crafts: Sequence[str] = (),
+    interests: Sequence[Interest] = (),
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
-    activities, moments that were on offer, lines and threads numbered as they were
-    shown, and a summary and notes of a sensible length. Returns None if the answer
-    cannot be used at all."""
+    activities, moments that were on offer, lines, threads and interests numbered as
+    they were shown, and a summary and notes of a sensible length. Returns None if
+    the answer cannot be used at all."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
@@ -568,7 +627,51 @@ def parse_reflection(
         character=_lines(data.get("character"), own_lines),
         let_go=_let_go(data.get("let_go"), own_lines),
         threads=_threads(data.get("threads"), threads, people or {}, crafts),
+        interests=_interests(data.get("interests"), interests),
+        let_go_interests=_by_number(data.get("let_go_interests"), interests),
     )
+
+
+def _interests(
+    items: object, interests: Sequence[Interest]
+) -> tuple[ProposedInterest, ...]:
+    """The interests the day fed: held ones by number, and new ones (number 0)."""
+    if not isinstance(items, list):
+        return ()
+    proposed = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        number, name, evidence = (
+            item.get("interest"),
+            item.get("name"),
+            item.get("evidence"),
+        )
+        if not (
+            _is_number(number)
+            and 0 <= number <= len(interests)
+            and isinstance(name, str)
+            and isinstance(evidence, str)
+        ):
+            continue
+        interest_id = interests[number - 1].id if number else None
+        if interest_id is not None or name.strip():
+            proposed.append(
+                ProposedInterest(name.strip(), evidence.strip(), interest_id)
+            )
+    return tuple(proposed)
+
+
+def _by_number(items: object, held: Sequence[Interest]) -> tuple[int, ...]:
+    """The internal ids of the held interests named by number, each once."""
+    if not isinstance(items, list):
+        return ()
+    ids = [
+        held[number - 1].id
+        for number in items
+        if _is_number(number) and 1 <= number <= len(held)
+    ]
+    return tuple(dict.fromkeys(ids))
 
 
 def _threads(

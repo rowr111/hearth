@@ -13,6 +13,7 @@ from hearth.diary import Diary
 from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import Identity
+from hearth.interests import Interests, ProposedInterest
 from hearth.letters import KEEPER, Letters
 from hearth.loop import Loop, load_state
 from hearth.memory import Memory
@@ -566,6 +567,8 @@ class FakeReflector:
         self.summary = None
         self.notes = ()
         self.threads = []
+        self.interests = []
+        self.let_go_interests = False
         self.contexts = []
 
     def reflect(self, context):
@@ -582,6 +585,10 @@ class FakeReflector:
             summary=self.summary,
             notes=tuple(self.notes),
             threads=tuple(self.threads),
+            interests=tuple(self.interests),
+            let_go_interests=(
+                tuple(i.id for i in context.interests) if self.let_go_interests else ()
+            ),
         )
 
 
@@ -1019,3 +1026,66 @@ def test_a_letter_is_written_with_the_promises_to_that_person(conn):
     loop.step()
     [context] = writer.letter_contexts
     assert context.promises == ["tell the Keeper about the watch"]
+
+
+# --- Interests --------------------------------------------------------------------
+
+
+def interests_loop(conn, clock, mind, reflector, **more):
+    interests = Interests(conn, names=["Juniper", "the Keeper"])
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        mind,
+        growth=Growth(conn),
+        reflector=reflector,
+        interests=interests,
+        **more,
+    )
+    return loop, interests
+
+
+def test_reflection_feeds_interests_and_the_feed_says_what_changed(conn):
+    clock = ManualClock(AFTERNOON)
+    Memory(conn).remember(
+        AFTERNOON - timedelta(days=1), "home", "watched a moth circle the lamp", 0.6
+    )
+    reflector = FakeReflector()
+    reflector.interests = [ProposedInterest("moths", "a moth circle the lamp")]
+    loop, interests = interests_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()
+    assert 'became curious about "moths"' in feed(conn, "noticed")
+    [moths] = interests.active(local(2026, 11, 27, 14).date())
+    assert moths.name == "moths"
+
+    reflector.interests, reflector.let_go_interests = [], True
+    clock.advance(timedelta(days=1))
+    loop.step()
+    assert [i.name for i in reflector.contexts[-1].interests] == ["moths"]
+    assert 'lost interest in "moths"' in feed(conn, "noticed")
+    assert interests.active(local(2026, 11, 28, 14).date()) == []
+
+
+def test_interests_nothing_feeds_fade_away_at_night(conn):
+    clock = ManualClock(AFTERNOON)
+    reflector = FakeReflector()
+    loop, interests = interests_loop(conn, clock, Prefer("tidy the den"), reflector)
+    interests.seed(["the moon"], AFTERNOON - timedelta(days=40))
+    loop.step()
+    assert 'lost interest in "the moon"' in feed(conn, "noticed")
+
+
+def test_rereading_prefers_an_entry_about_what_it_is_into(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(local(2026, 11, 20, 20), "Rain all day.")
+    diary.write(local(2026, 11, 21, 20), "I oiled the old clocks in the workshop.")
+    clock = ManualClock(AFTERNOON)
+    loop, interests = interests_loop(
+        conn, clock, Prefer("read the old diary"), None, diary=diary
+    )
+    interests.seed(["old clocks"], AFTERNOON - timedelta(days=1))
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    assert any("I oiled the old clocks" in text for text in feed(conn, "noticed"))

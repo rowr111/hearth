@@ -18,6 +18,7 @@ from hearth.diary import Diary
 from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import Identity
+from hearth.interests import Interests
 from hearth.memory import Memory
 from hearth.mind import EFFORT, FOGGY, ROUTINE_MODEL, TIRED, ClaudeMind
 from hearth.moves import NEEDS, Activity
@@ -288,3 +289,14 @@ def test_open_threads_reach_the_stable_prompt(conn):
     assert (
         "- write to the Keeper (a promise to the Keeper)" in call["system"][0]["text"]
     )
+
+
+def test_what_it_is_into_reaches_the_stable_prompt(conn):
+    interests = Interests(conn)
+    interests.seed(["old clocks"], AFTERNOON - timedelta(days=1))
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.interests = interests
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert "What you are into: old clocks." in call["system"][0]["text"]

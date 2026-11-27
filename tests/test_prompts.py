@@ -273,3 +273,9 @@ def test_what_it_is_in_the_middle_of_is_in_the_stable_prompt():
         "project)" in text
     )
     assert "in the middle of" not in prompts.system_prompt(IDENTITY)
+
+
+def test_what_it_is_into_is_in_the_stable_prompt():
+    text = prompts.system_prompt(IDENTITY, interests=["old clocks (a hobby)", "moths"])
+    assert "What you are into: old clocks (a hobby) and moths." in text
+    assert "What you are into" not in prompts.system_prompt(IDENTITY)

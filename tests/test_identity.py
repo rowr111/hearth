@@ -98,3 +98,24 @@ def test_an_empty_keeper_name_is_refused(tmp_path):
     write(tmp_path, "juniper.toml", 'name = "J"\nspecies = "r"\nkeeper = ""\n')
     with pytest.raises(IdentityError, match="'keeper'"):
         load_resident(tmp_path)
+
+
+def test_interests_to_start_with_are_optional(tmp_path):
+    write(
+        tmp_path, "juniper.toml", 'interests = ["old clocks", " the moon "]\n' + VALID
+    )
+    assert load_resident(tmp_path).interests == ("old clocks", "the moon")
+    write(tmp_path, "juniper.toml", VALID)
+    assert load_resident(tmp_path).interests == ()
+
+
+@pytest.mark.parametrize("value", ['"old clocks"', '["old clocks", ""]', "[3]"])
+def test_interests_must_be_a_list_of_words(tmp_path, value):
+    write(tmp_path, "juniper.toml", f"interests = {value}\n" + VALID)
+    with pytest.raises(IdentityError, match="'interests'"):
+        load_resident(tmp_path)
+
+
+def test_the_committed_example_gives_interests_to_start_with():
+    identity = load_identity(PROJECT_ROOT / "content" / "identity.example.toml")
+    assert identity.interests

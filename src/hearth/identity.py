@@ -30,6 +30,7 @@ class Identity:
     species: str
     lines: tuple[CharacterLine, ...]
     keeper: str = DEFAULT_KEEPER
+    interests: tuple[str, ...] = ()
 
 
 def load_resident(identity_dir: Path) -> Identity:
@@ -75,7 +76,21 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
     keeper = (
         _required_text(data, "keeper", source) if "keeper" in data else DEFAULT_KEEPER
     )
-    return Identity(name=name, species=species, lines=lines, keeper=keeper)
+    interests = data.get("interests", [])
+    if not isinstance(interests, list) or not all(
+        isinstance(interest, str) and interest.strip() for interest in interests
+    ):
+        raise IdentityError(
+            f"In {source}, 'interests' must be a list of words, such as "
+            '["old clocks", "the moon"].'
+        )
+    return Identity(
+        name=name,
+        species=species,
+        lines=lines,
+        keeper=keeper,
+        interests=tuple(interest.strip() for interest in interests),
+    )
 
 
 def _parse_line(raw: object, where: str) -> CharacterLine:
