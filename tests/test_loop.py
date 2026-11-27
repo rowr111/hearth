@@ -20,7 +20,7 @@ from hearth.interests import Interests, ProposedInterest
 from hearth.letters import KEEPER, Letters
 from hearth.loop import ENOUGH_IN_A_ROW, STALE_EASE, WOKEN_REST, Loop, load_state
 from hearth.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
-from hearth.mind import Decision, ScriptedMind
+from hearth.mind import FELT, Decision, ScriptedMind
 from hearth.moves import NEEDS
 from hearth.needs import Needs
 from hearth.nights import Nights
@@ -178,7 +178,22 @@ def test_the_scripted_mind_eases_the_strongest_need_here():
 def test_the_scripted_mind_does_not_overstate_weak_needs():
     world = World(TOWN, ManualClock(AFTERNOON))
     decision = ScriptedMind(random.Random(1)).decide(world, needs_with(AFTERNOON))
-    assert decision.because.startswith("Nothing is pressing, so I'll ")
+    assert decision.consider == "Nothing in particular calls to me."
+    assert decision.because.endswith(" and see what turns up.")
+
+
+def test_needs_it_barely_feels_do_not_pull_the_scripted_mind():
+    world = World(TOWN, ManualClock(AFTERNOON))
+    barely_tired = needs_with(AFTERNOON, rest=FELT - 0.05)
+    picks = {
+        ScriptedMind(random.Random(seed)).decide(world, barely_tired).moves[0]
+        for seed in range(30)
+    }
+    assert len(picks) > 3  # nothing calls, so it picks all sorts, not just naps
+    tired = needs_with(AFTERNOON, rest=0.7)
+    decision = ScriptedMind(random.Random(1)).decide(world, tired)
+    assert decision.moves == ("take a nap",)
+    assert decision.because == "I feel quite tired, so I'll take a nap."
 
 
 def test_the_scripted_mind_walks_next_door_for_what_it_needs():

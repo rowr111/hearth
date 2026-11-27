@@ -61,6 +61,10 @@ WALK_FACTOR = 0.8
 REPEAT_LOOKBACK = 3
 REPEAT_FACTOR = 0.3
 JITTER = (0.75, 1.25)
+# A need weaker than "a little" (in needs' words) is not felt, so it pulls no choice:
+# with nothing felt, the scripted mind picks something at random, as an idle creature
+# might, instead of easing a need it barely has.
+FELT = min(threshold for threshold, _ in STRENGTHS)
 
 
 class ScriptedMind:
@@ -92,18 +96,16 @@ class ScriptedMind:
 
         ranked = sorted(options, key=lambda option: option[0], reverse=True)
         ideas = list(dict.fromkeys(option[2].label for option in ranked))[:3]
+        # The felt need the choice eases most is the reason for it.
         need = max(
-            target.satisfies, key=lambda n: needs.levels[n] * target.satisfies[n]
+            (n for n in target.satisfies if needs.levels[n] >= FELT),
+            key=lambda n: needs.levels[n] * target.satisfies[n],
         )
         what = " and ".join(move.label for move in plan)
         strength = next(
-            (word for threshold, word in STRENGTHS if needs.levels[need] >= threshold),
-            None,
+            word for threshold, word in STRENGTHS if needs.levels[need] >= threshold
         )
-        if strength is None:
-            because = f"Nothing is pressing, so I'll {what}."
-        else:
-            because = f"I feel {strength} {FEELINGS[need]}, so I'll {what}."
+        because = f"I feel {strength} {FEELINGS[need]}, so I'll {what}."
         return Decision(
             consider=f"I could {join(ideas, last=' or ')}.",
             moves=tuple(move.label for move in plan),
@@ -123,9 +125,12 @@ class ScriptedMind:
         ]
 
     def _appeal(self, activity: Activity, needs: Needs) -> float:
-        """How much an activity would help, weighted by how strong each need is."""
+        """How much an activity would help, weighted by how strong each need it eases
+        is, counting only the needs it feels (FELT and up)."""
         value = sum(
-            needs.levels[need] * amount for need, amount in activity.satisfies.items()
+            needs.levels[need] * amount
+            for need, amount in activity.satisfies.items()
+            if needs.levels[need] >= FELT
         )
         if activity.label in needs.recent[-REPEAT_LOOKBACK:]:
             value *= REPEAT_FACTOR
