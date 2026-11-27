@@ -560,3 +560,102 @@ def test_the_weather_is_told_when_it_is_known():
     assert weather.describe() in told.observe().render()
     untold, _ = home_at(14)
     assert untold.observe().weather == ""
+
+
+# --- Chores -----------------------------------------------------------------------
+
+OIL = {
+    "lasts": 48,
+    "warns": 12,
+    "low": "The oil is low.",
+    "out": "the lamp went out",
+    "gone": "The lamp is out.",
+    "condition": "lamp lit",
+    "refused": "the lamp is out",
+}
+
+
+def chore_town(**chore):
+    def change(data):
+        data["chores"] = {"lamp": OIL | chore}
+        data["places"]["place_one"]["activities"] += [
+            {
+                "label": "fill the lamp",
+                "doing": "filling the lamp",
+                "minutes": 5,
+                "tends": "lamp",
+            },
+            {
+                "label": "read by the lamp",
+                "doing": "reading by the lamp",
+                "minutes": 20,
+                "only_when": "lamp lit",
+            },
+        ]
+
+    return parse_town(_broken(change))
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"lasts": "two days"}, "'lasts' must be a number of hours"),
+        ({"warns": 0}, "'warns' must be more than 0"),
+        ({"warns": 48}, "less than 'lasts'"),
+        ({"low": ""}, "'low' must be some text"),
+        ({"condition": "mail waiting"}, "is taken"),
+        ({"hides_time": "yes"}, "'hides_time'"),
+    ],
+)
+def test_mistakes_in_chores_are_reported(change, problem):
+    with pytest.raises(WorldError, match=problem):
+        chore_town(**change)
+
+
+def test_an_activity_can_only_tend_a_chore_that_exists():
+    def change(data):
+        data["places"]["place_one"]["activities"][0]["tends"] = "lamp"
+
+    with pytest.raises(WorldError, match="'tends' must be one of"):
+        parse_town(_broken(change))
+
+
+def chore_world(states, hour=14):
+    town = chore_town()
+    clock = ManualClock(local(2026, 11, 27, hour))
+    return World(town, clock, chores_source=lambda: states)
+
+
+def test_a_chore_s_condition_holds_until_it_runs_out():
+    going = chore_world({"lamp": "going"})
+    assert "read by the lamp" in offered(going)
+    assert "lamp lit" in going.conditions
+    out = chore_world({"lamp": "out"})
+    assert "read by the lamp" not in offered(out)
+    out.choose(["read by the lamp"])
+    assert out.state.outcomes[0].reason == "the lamp is out"
+
+
+def test_without_chore_states_every_chore_counts_as_going():
+    world = World(chore_town(), ManualClock(AFTERNOON))
+    assert "read by the lamp" in offered(world)
+    assert world.observe().notices == ()
+
+
+def test_the_resident_is_told_when_a_chore_is_low_or_out():
+    assert chore_world({"lamp": "low"}).observe().notices == ("The oil is low.",)
+    assert chore_world({"lamp": "out"}).observe().notices == ("The lamp is out.",)
+    rendered = chore_world({"lamp": "low"}).observe().render()
+    assert rendered.index("Around you:") < rendered.index("The oil is low.")
+
+
+def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    clock = ManualClock(local(2026, 11, 27, 14, 20))
+    going = World(town, clock, chores_source=lambda: {"clock": "going"})
+    assert going.observe().time == "It is Friday afternoon, 2:20 pm."
+    stopped = World(town, clock, chores_source=lambda: {"clock": "out"})
+    assert stopped.observe().time == (
+        "It is Friday afternoon, but you are not sure of the time."
+    )
+    assert "The clock on the shelf has stopped." in stopped.observe().notices

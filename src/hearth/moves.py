@@ -47,7 +47,8 @@ class Activity:
     chance, from 0 to 1, that finishing it comes across something (see finds), and
     `with_find` what it does with something just found ("keep" or "leave").
     `costs` says how much one go raises some needs, as a long walk tires, and
-    `until_dawn` that it ends at dawn if that comes first, as sleep does.
+    `until_dawn` that it ends at dawn if that comes first, as sleep does. `tends`
+    names the chore one go keeps going, such as the lamp, if any.
     """
 
     label: str
@@ -65,6 +66,7 @@ class Activity:
     with_find: str | None = None
     costs: Mapping[str, float] = field(default_factory=dict)
     until_dawn: bool = False
+    tends: str | None = None
 
     def possible_in(self, part_of_day: str) -> bool:
         return not self.when or part_of_day in self.when

@@ -29,6 +29,7 @@ from string import Template
 from hearth.board import Board
 from hearth.budget import Budget
 from hearth.character import UNSUPPORTED_FOR, Character, OwnLine, how_it_ended
+from hearth.chores import Chores
 from hearth.clock import Clock, reflection_day, to_local
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts
@@ -225,6 +226,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             world_state,
             context.speed,
             weather_source=lambda: weather,
+            chores_source=lambda: Chores(conn, context.town, context.speed).states(now),
         )
         observation = world.observe().render()
         feelings = needs.describe()

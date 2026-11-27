@@ -13,12 +13,14 @@ from hearth import storage
 from hearth.board import Board
 from hearth.budget import Budget
 from hearth.character import Character
+from hearth.chores import Chores
 from hearth.clock import SystemClock
 from hearth.config import PROJECT_ROOT, ConfigError, load_config
 from hearth.crafts import Crafts
 from hearth.diary import Diary
 from hearth.finds import Finds, FindsError, load_finds
 from hearth.growth import Growth
+from hearth.happenings import HappeningsError, load_happenings
 from hearth.identity import IdentityError, load_resident
 from hearth.interests import Interests
 from hearth.letters import Letters
@@ -38,6 +40,7 @@ from hearth.writer import ClaudeWriter, ScriptedWriter, Writer
 
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
 FINDS_FILE = PROJECT_ROOT / "content" / "finds.toml"
+HAPPENINGS_FILE = PROJECT_ROOT / "content" / "happenings.toml"
 
 DEFAULT_PORT = 8765
 
@@ -53,7 +56,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.handler(args)
-    except (ConfigError, FindsError, IdentityError, StorageError, WorldError) as error:
+    except (
+        ConfigError,
+        FindsError,
+        HappeningsError,
+        IdentityError,
+        StorageError,
+        WorldError,
+    ) as error:
         print(f"hearth: {error}", file=sys.stderr)
         return 1
 
@@ -97,6 +107,7 @@ def _run(args: argparse.Namespace) -> int:
     resident = load_resident(config.paths.identity)
     town = load_town(TOWN_FILE)
     finds_list = load_finds(FINDS_FILE, town)
+    happenings = load_happenings(HAPPENINGS_FILE, town)
     conn = storage.connect(config.paths.database)
     try:
         log.info(
@@ -180,6 +191,8 @@ def _run(args: argparse.Namespace) -> int:
             interests=interests,
             crafts=Crafts(conn, town),
             weather=weather,
+            happenings=happenings,
+            chores=Chores(conn, town, args.speed),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

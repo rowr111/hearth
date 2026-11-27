@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -290,3 +291,12 @@ def test_the_weather_comes_right_after_where_it_is():
     told = text.index(rain.describe())
     assert place < told < text.index("You feel")
     assert "Outside it is" not in situation()
+
+
+def test_what_the_chores_tell_it_comes_after_where_it_is():
+    observation = replace(
+        World(TOWN, ManualClock(MORNING)).observe(), notices=("The lamp is low.",)
+    )
+    text = situation(observation=observation)
+    assert text.index("You are in the meadow.") < text.index("The lamp is low.")
+    assert text.index("The lamp is low.") < text.index("From here you can")

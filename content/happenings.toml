@@ -1,0 +1,146 @@
+# Small things that happen in the town, which the resident cannot control. Every
+# hour, at most one of those that could happen right then does, each by its own
+# chance. They push its needs around, so its days never settle into one pattern.
+#
+# Each happening has:
+#   text      how it reads in the feed ("a robin sang on the mossy wall")
+#   chance    the chance, from 0 to 1, that it happens in a given hour
+#   changes   how much it moves each need, from -1 to 1: above 0 makes a need
+#             stronger, below 0 eases it (rest, curiosity, company, expression,
+#             quiet, novelty)
+#   where     optional: the places it can happen in; anywhere if left out
+#   when      optional: the parts of the day it can happen in (early morning,
+#             morning, afternoon, evening, night); any time if left out
+#   asleep    optional: true if it only happens while the resident sleeps, false if
+#             only while it is awake; either if left out
+#   memory    optional: how strong a memory it makes, from 0 to 1; none if left out
+#
+# The resident's name never appears here: it lives in its identity file.
+
+# --- At home ----------------------------------------------------------------------
+
+[[happenings]]
+text = "an owl hooted outside the round door and woke it"
+chance = 0.02
+changes = { rest = 0.1 }
+where = ["home"]
+when = ["night"]
+asleep = true
+memory = 0.5
+
+[[happenings]]
+text = "woke from a strange dream and lay awake for a while"
+chance = 0.02
+changes = { rest = 0.1, quiet = 0.05 }
+where = ["home"]
+when = ["night"]
+asleep = true
+
+[[happenings]]
+text = "a cold draft crept in under the round door"
+chance = 0.04
+changes = { rest = 0.05, quiet = 0.05 }
+where = ["home"]
+when = ["early morning", "morning"]
+asleep = false
+
+[[happenings]]
+text = "the den creaked and settled in the dark"
+chance = 0.04
+changes = { quiet = 0.05 }
+where = ["home"]
+when = ["evening", "night"]
+asleep = false
+
+[[happenings]]
+text = "watched a spider spin a web in a corner of the den"
+chance = 0.03
+changes = { curiosity = -0.1 }
+where = ["home"]
+asleep = false
+memory = 0.4
+
+# --- In the workshop --------------------------------------------------------------
+
+[[happenings]]
+text = "a jar of screws tipped over and scattered across the floor"
+chance = 0.05
+changes = { quiet = 0.15 }
+where = ["workshop"]
+asleep = false
+memory = 0.4
+
+[[happenings]]
+text = "a spring shot off the workbench and vanished"
+chance = 0.04
+changes = { quiet = 0.1, expression = 0.05 }
+where = ["workshop"]
+asleep = false
+
+[[happenings]]
+text = "a sunbeam lit up the dust above the workbench"
+chance = 0.03
+changes = { quiet = -0.1 }
+where = ["workshop"]
+when = ["morning", "afternoon"]
+asleep = false
+
+# --- In the garden ----------------------------------------------------------------
+
+[[happenings]]
+text = "a robin sang on the mossy wall"
+chance = 0.04
+changes = { quiet = -0.1 }
+where = ["garden"]
+when = ["early morning", "morning", "afternoon"]
+asleep = false
+memory = 0.4
+
+[[happenings]]
+text = "a bee bumbled past, heavy with pollen"
+chance = 0.03
+changes = { curiosity = -0.05 }
+where = ["garden"]
+when = ["morning", "afternoon"]
+asleep = false
+
+[[happenings]]
+text = "a hedgehog snuffled through the herbs"
+chance = 0.03
+changes = { company = -0.1, curiosity = -0.1 }
+where = ["garden"]
+when = ["evening", "night"]
+asleep = false
+memory = 0.5
+
+# --- By the stream ----------------------------------------------------------------
+
+[[happenings]]
+text = "a fish leapt out of the stream"
+chance = 0.04
+changes = { curiosity = -0.1, novelty = -0.1 }
+where = ["stream"]
+asleep = false
+memory = 0.4
+
+[[happenings]]
+text = "slipped on a stepping stone and got a wet paw"
+chance = 0.04
+changes = { quiet = 0.1, rest = 0.05 }
+where = ["stream"]
+asleep = false
+memory = 0.4
+
+# --- Anywhere ---------------------------------------------------------------------
+
+[[happenings]]
+text = "had a sneezing fit"
+chance = 0.01
+changes = { quiet = 0.05 }
+asleep = false
+
+[[happenings]]
+text = "bumped a paw on something hard"
+chance = 0.02
+changes = { quiet = 0.1 }
+asleep = false

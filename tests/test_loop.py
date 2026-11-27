@@ -7,12 +7,14 @@ import pytest
 from hearth import storage
 from hearth.board import Board
 from hearth.character import Character, ProposedLine
+from hearth.chores import Chores
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts, ProposedCraft
 from hearth.diary import Diary
 from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
+from hearth.happenings import Happening
 from hearth.identity import Identity
 from hearth.interests import Interests, ProposedInterest
 from hearth.letters import KEEPER, Letters
@@ -1478,3 +1480,58 @@ def test_a_wild_night_wakes_it_once(conn, tmp_path):
     assert calm_woken == []
     assert stormy_woken == ["woke in the night to thunder"]
     assert stormy_rest == pytest.approx(calm_rest + WOKEN_REST)
+
+
+# --- Happenings and chores ----------------------------------------------------------
+
+
+def test_something_small_can_happen_but_at_most_once_an_hour(conn):
+    clock = ManualClock(AFTERNOON)
+    robin = Happening("a robin sang", 1.0, {"company": 0.3}, memory=0.4)
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), happenings=[robin])
+    company = loop.needs.levels["company"]
+    loop.step()
+    assert loop.needs.levels["company"] == pytest.approx(company + 0.3, abs=0.01)
+    live(loop, clock, hours=0.75)
+    assert feed(conn, "noticed").count("a robin sang") == 1
+    live(loop, clock, hours=0.5)  # into the next hour
+    assert feed(conn, "noticed").count("a robin sang") == 2
+    [strength] = conn.execute(
+        "SELECT strength FROM memories WHERE text = 'a robin sang'"
+    ).fetchone()
+    assert strength >= 0.4
+
+
+def test_what_only_happens_in_its_sleep_does_not_happen_awake(conn):
+    clock = ManualClock(AFTERNOON)
+    owl = Happening("an owl hooted", 1.0, {"rest": 0.1}, asleep=True)
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), happenings=[owl])
+    live(loop, clock, hours=3)
+    assert "an owl hooted" not in feed(conn, "noticed")
+
+
+def test_filling_the_lamp_keeps_it_going(conn):
+    clock = ManualClock(AFTERNOON)
+    chores = Chores(conn, TOWN)
+    chores.tend("lamp", AFTERNOON - timedelta(hours=40))  # low already
+    loop = Loop(
+        conn, TOWN, clock, Prefer("fill the lamp", "tidy the den"), chores=chores
+    )
+    assert chores.states(clock.now())["lamp"] == "low"
+    live(loop, clock, hours=0.2)
+    assert "finished filling the lamp" in feed(conn, "did")
+    assert chores.states(clock.now())["lamp"] == "going"
+
+
+def test_when_the_lamp_goes_out_it_hears_once_and_cannot_curl_up_by_it(conn):
+    clock = ManualClock(AFTERNOON)
+    chores = Chores(conn, TOWN)
+    chores.tend("lamp", AFTERNOON - timedelta(hours=49))
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), chores=chores)
+    live(loop, clock, hours=1)
+    assert feed(conn, "noticed").count("the lamp sputtered and went out") == 1
+    assert conn.execute(
+        "SELECT 1 FROM memories WHERE text = 'the lamp sputtered and went out'"
+    ).fetchone()
+    assert "lamp lit" not in loop.world.conditions
+    assert "The lamp has gone out, and the den is dark." in loop.world.observe().notices

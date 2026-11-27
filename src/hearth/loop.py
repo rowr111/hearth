@@ -17,11 +17,13 @@ from typing import Any
 
 from hearth.board import BOARD_SIZE, Board, BoardError, Pin
 from hearth.character import Character
+from hearth.chores import Chores
 from hearth.clock import Clock, reflection_day, to_local
 from hearth.crafts import Craft, Crafts, PracticeNote
 from hearth.diary import Diary, excerpt
 from hearth.finds import Finds, Found
 from hearth.growth import Growth, Snapshot
+from hearth.happenings import Happening, pick
 from hearth.identity import DEFAULT_KEEPER
 from hearth.interests import Interests
 from hearth.interests import describe as describe_interest
@@ -109,6 +111,9 @@ THREAD_MEMORY_STRENGTH = 0.7
 WOKEN_REST = 0.15
 WOKEN_MEMORY_STRENGTH = 0.6
 WET_MEMORY_STRENGTH = 0.5
+
+# How strong the memory of a chore running out starts, such as the lamp going out.
+CHORE_MEMORY_STRENGTH = 0.5
 # A promise is remembered from when it is made, as strongly as a memory about
 # someone, even a promise to itself: something is waiting on it.
 PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
@@ -146,10 +151,13 @@ class Loop:
         interests: Interests | None = None,
         crafts: Crafts | None = None,
         weather: WeatherSource | None = None,
+        happenings: Sequence[Happening] = (),
+        chores: Chores | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
-        from, if anywhere."""
+        from, if anywhere. `happenings` are the small things that can happen to it,
+        and `chores` how the town's chores stand."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -172,6 +180,12 @@ class Loop:
         self.weather: Weather | None = weather.known if weather is not None else None
         # When the sleep it was last woken from began, so a wild night wakes it once.
         self._woken_from: datetime | None = None
+        self.happenings = tuple(happenings)
+        # The local hour the last happening was rolled for: at most one an hour.
+        self._happened_hour: datetime | None = None
+        self.chores = chores
+        if chores is not None:
+            chores.start(clock.now())
         self.memory = Memory(
             conn,
             names=[n for n in (resident_name, keeper) if n],
@@ -186,6 +200,7 @@ class Loop:
             conditions_source=self._conditions,
             extras_source=self._own_activities,
             weather_source=lambda: self.weather,
+            chores_source=self._chore_states,
         )
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
@@ -209,6 +224,8 @@ class Loop:
         changed |= self._keep_what_is_still_held(self.clock.now())
         changed |= self._hear_answers(self.clock.now())
         changed |= self._wake_in_a_wild_night(self.clock.now())
+        changed |= self._happen(self.clock.now())
+        changed |= self._note_chores_run_out(self.clock.now())
         if self.world.idle:
             self._decide()
             changed = True
@@ -317,6 +334,8 @@ class Loop:
                             self._look_over_finds(event.at, place)
                         if event.move.skill and event.move.writes is None:
                             self._note_practice(event.at, event.move)
+                        if event.move.tends and self.chores is not None:
+                            self.chores.tend(event.move.tends, event.at)
                     current = None
                 case "arrived":
                     current = None
@@ -597,6 +616,48 @@ class Loop:
         if self.weather is None or not self.weather.wet:
             conditions.add("dry")
         return frozenset(conditions)
+
+    # --- Happenings and chores -----------------------------------------------------
+
+    def _happen(self, now: datetime) -> bool:
+        """Once an hour, maybe something small happens that it cannot control.
+        Returns True if something did."""
+        if not self.happenings:
+            return False
+        hour = to_local(now).replace(minute=0, second=0, microsecond=0)
+        if self._happened_hour is not None and hour <= self._happened_hour:
+            return False
+        self._happened_hour = hour
+        underway = self.world.state.underway
+        move = underway.move if underway is not None else None
+        asleep = isinstance(move, Activity) and move.sleep
+        place = self.world.state.location
+        happening = pick(self.happenings, place, to_local(now), asleep, self.rng)
+        if happening is None:
+            return False
+        self.needs.advance(now, _easing(move), self.speed, self._weather_rises(place))
+        self.needs.nudge(happening.changes)
+        self.memory.add_feed(now, "noticed", happening.text)
+        if happening.memory is not None:
+            self.memory.remember(now, place, happening.text, happening.memory)
+        log.info("Happened: %s.", happening.text)
+        return True
+
+    def _chore_states(self) -> dict[str, str]:
+        return self.chores.states(self.clock.now()) if self.chores else {}
+
+    def _note_chores_run_out(self, now: datetime) -> bool:
+        """Put each chore that has just run out in the feed, once, and remember it.
+        Returns True if any had."""
+        if self.chores is None:
+            return False
+        out = self.chores.newly_out(now)
+        for chore in out:
+            self.memory.add_feed(now, "noticed", chore.out)
+            self.memory.remember(
+                now, self.world.state.location, chore.out, CHORE_MEMORY_STRENGTH
+            )
+        return bool(out)
 
     # --- Weather --------------------------------------------------------------------
 
@@ -1166,6 +1227,7 @@ def _move_to_json(move: Move) -> dict[str, Any]:
         "with_find": move.with_find,
         "costs": dict(move.costs),
         "until_dawn": move.until_dawn,
+        "tends": move.tends,
     }
 
 
@@ -1188,4 +1250,5 @@ def _move_from_json(data: dict[str, Any]) -> Move:
         with_find=data.get("with_find"),
         costs=dict(data.get("costs", {})),
         until_dawn=bool(data.get("until_dawn", False)),
+        tends=data.get("tends"),
     )

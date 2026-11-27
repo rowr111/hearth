@@ -40,6 +40,7 @@
 #                drawing, music)
 #     sleep      optional: true for sleeping, when the day's reflection happens
 #     until_dawn optional: true to end at dawn if that comes first, as sleep does
+#     tends      optional: the chore one go keeps going (see Chores below)
 #     may_find   optional: the chance, from 0 to 1, that finishing it comes across
 #                something listed for this place in content/finds.toml
 #     with_find  optional: what it does with something it has just found and is
@@ -47,6 +48,19 @@
 #
 # Activities under [[anywhere]] can be done in every place, such as keeping
 # something just found. They have the same fields as a place's activities.
+#
+# Chores, under [chores.<name>], run down with time unless an activity tends them,
+# such as the lamp's oil. Each has:
+#   lasts       how many hours one go keeps it going
+#   warns       how many hours before it runs out the resident is told it is low
+#   low         what the resident is told while it is low
+#   out         how running out reads in the feed
+#   gone        what the resident is told once it has run out
+#   condition   a name that is true while it is still going, which an activity can
+#               need (only_when)
+#   refused     why an activity that needs it is not on offer once it has run out
+#   hides_time  optional: true if, once it has run out, the resident knows only the
+#               day and the part of it, not the time
 #
 # The resident's name never appears here: it lives in its identity file.
 
@@ -70,6 +84,27 @@ satisfies = { quiet = 0.1 }
 with_find = "leave"
 only_when = "holding a find"
 
+# --- Chores -----------------------------------------------------------------------
+
+[chores.lamp]
+lasts = 48
+warns = 12
+low = "The lamp's oil is getting low."
+out = "the lamp sputtered and went out"
+gone = "The lamp has gone out, and the den is dark."
+condition = "lamp lit"
+refused = "the lamp has gone out"
+
+[chores.clock]
+lasts = 72
+warns = 12
+low = "The clock on the shelf is ticking slowly; it needs winding soon."
+out = "the clock on the shelf stopped"
+gone = "The clock on the shelf has stopped."
+condition = "clock going"
+refused = "the clock has stopped"
+hides_time = true
+
 # --- Home -------------------------------------------------------------------------
 
 [places.home]
@@ -81,6 +116,7 @@ description = "A snug den under the roots of an old oak, with a round wooden doo
 things = [
     "a heap of blankets",
     "a lamp with a green shade",
+    "a clock on the shelf",
     "a basket of odds and ends",
     "a mailbox by the round door",
 ]
@@ -107,7 +143,22 @@ label = "curl up by the lamp"
 doing = "curling up by the lamp"
 minutes = 30
 satisfies = { quiet = 0.4, rest = 0.1 }
+only_when = "lamp lit"
 may_find = 0.25
+
+[[places.home.activities]]
+label = "fill the lamp"
+doing = "filling the lamp"
+minutes = 5
+satisfies = { quiet = 0.1 }
+tends = "lamp"
+
+[[places.home.activities]]
+label = "wind the clock"
+doing = "winding the clock"
+minutes = 5
+satisfies = { quiet = 0.05 }
+tends = "clock"
 
 [[places.home.activities]]
 label = "tidy the den"

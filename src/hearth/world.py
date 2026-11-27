@@ -58,6 +58,31 @@ class Place:
 
 
 @dataclass(frozen=True, slots=True)
+class Chore:
+    """Something that runs down with time unless tended, such as the lamp's oil.
+    One go at an activity that tends it keeps it going for `lasts`; `warns` before it
+    runs out the resident is told `low`, and once it has run out the feed says
+    `out` and the resident is told `gone`. `condition` is true while it is still
+    going (an activity can need it); `refused` is why such an activity is not on
+    offer once it has run out. While a chore that `hides_time` has run out, the
+    resident knows only the day and the part of it."""
+
+    key: str
+    lasts: timedelta
+    warns: timedelta
+    low: str
+    out: str
+    gone: str
+    condition: str
+    refused: str
+    hides_time: bool = False
+
+
+# How a chore stands: still going, low (told so), or run out.
+CHORE_STATES = ("going", "low", "out")
+
+
+@dataclass(frozen=True, slots=True)
 class Town:
     """The places, where the resident starts, and the activities that are possible
     anywhere (`anywhere`), such as keeping something it has just found."""
@@ -65,6 +90,13 @@ class Town:
     places: Mapping[str, Place]
     start: str
     anywhere: tuple[Activity, ...] = ()
+    chores: Mapping[str, Chore] = field(default_factory=dict)
+
+    def refusal(self, condition: str) -> str:
+        """Why an activity needing `condition` is not on offer while it is false."""
+        if condition in CONDITIONS:
+            return CONDITIONS[condition]
+        return next(c.refused for c in self.chores.values() if c.condition == condition)
 
     def activities_in(self, place: Place) -> tuple[Activity, ...]:
         """Everything that can be done in a place: its own activities, then those
@@ -82,10 +114,15 @@ def load_town(path: Path) -> Town:
 
 
 def parse_town(data: Mapping[str, Any]) -> Town:
+    chores = _parse_chores(data.get("chores", {}))
+    conditions = frozenset(CONDITIONS) | {chore.condition for chore in chores.values()}
     raw_places = data.get("places")
     if not isinstance(raw_places, Mapping) or not raw_places:
         raise WorldError("The town needs at least one place under [places].")
-    places = {key: _parse_place(key, raw) for key, raw in raw_places.items()}
+    places = {
+        key: _parse_place(key, raw, conditions, frozenset(chores))
+        for key, raw in raw_places.items()
+    }
 
     start = data.get("start")
     if start not in places:
@@ -112,7 +149,9 @@ def parse_town(data: Mapping[str, Any]) -> Town:
     if not isinstance(raw_anywhere, list):
         raise WorldError("'anywhere' must be a list of [[anywhere]] activities.")
     anywhere = tuple(
-        _parse_activity(raw, f"anywhere activity {number}")
+        _parse_activity(
+            raw, f"anywhere activity {number}", conditions, frozenset(chores)
+        )
         for number, raw in enumerate(raw_anywhere, start=1)
     )
 
@@ -125,10 +164,50 @@ def parse_town(data: Mapping[str, Any]) -> Town:
                 f"In {place.key}, these moves share a label: {duplicates}."
             )
 
-    return Town(places=places, start=start, anywhere=anywhere)
+    return Town(places=places, start=start, anywhere=anywhere, chores=chores)
 
 
-def _parse_place(key: str, raw: Any) -> Place:
+def _parse_chores(raw: Any) -> dict[str, Chore]:
+    if not isinstance(raw, Mapping):
+        raise WorldError("'chores' must be a table of [chores.<name>] tables.")
+    chores = {}
+    for key, item in raw.items():
+        where = f"chore {key!r}"
+        if not isinstance(item, Mapping):
+            raise WorldError(f"Chore {key!r} must be a table.")
+        hours = {name: item.get(name) for name in ("lasts", "warns")}
+        for name, value in hours.items():
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise WorldError(f"In {where}, '{name}' must be a number of hours.")
+        if not 0 < hours["warns"] < hours["lasts"]:
+            raise WorldError(
+                f"In {where}, 'warns' must be more than 0 hours and less than 'lasts'."
+            )
+        hides_time = item.get("hides_time", False)
+        if not isinstance(hides_time, bool):
+            raise WorldError(f"In {where}, 'hides_time' must be true or false.")
+        condition = _text(item, "condition", where)
+        if condition in CONDITIONS or condition in (
+            c.condition for c in chores.values()
+        ):
+            raise WorldError(f"In {where}, the condition {condition!r} is taken.")
+        chores[key] = Chore(
+            key=key,
+            lasts=timedelta(hours=hours["lasts"]),
+            warns=timedelta(hours=hours["warns"]),
+            low=_text(item, "low", where),
+            out=_text(item, "out", where),
+            gone=_text(item, "gone", where),
+            condition=condition,
+            refused=_text(item, "refused", where),
+            hides_time=hides_time,
+        )
+    return chores
+
+
+def _parse_place(
+    key: str, raw: Any, conditions: frozenset[str], chores: frozenset[str]
+) -> Place:
     if not isinstance(raw, Mapping):
         raise WorldError(f"Place {key!r} must be a table.")
     where = f"place {key!r}"
@@ -159,14 +238,20 @@ def _parse_place(key: str, raw: Any) -> Place:
         things=tuple(things),
         exits={neighbor: float(minutes) for neighbor, minutes in exits.items()},
         activities=tuple(
-            _parse_activity(item, f"{where}, activity {number}")
+            _parse_activity(item, f"{where}, activity {number}", conditions, chores)
             for number, item in enumerate(activities, start=1)
         ),
         outdoors=outdoors,
     )
 
 
-def _parse_activity(raw: Any, where: str) -> Activity:
+def _parse_activity(
+    raw: Any,
+    where: str,
+    conditions: frozenset[str] = frozenset(CONDITIONS),
+    chores: frozenset[str] = frozenset(),
+) -> Activity:
+    """`conditions` are those it may need, and `chores` the chores it may tend."""
     if not isinstance(raw, Mapping):
         raise WorldError(f"In {where}: an activity must be a table.")
     when = raw.get("when", [])
@@ -191,9 +276,9 @@ def _parse_activity(raw: Any, where: str) -> Activity:
     if reads is not None and reads not in READINGS:
         raise WorldError(f"In {where}, 'reads' must be one of {READINGS}.")
     only_when = raw.get("only_when")
-    if only_when is not None and only_when not in CONDITIONS:
+    if only_when is not None and only_when not in conditions:
         raise WorldError(
-            f"In {where}, 'only_when' must be one of {sorted(CONDITIONS)}."
+            f"In {where}, 'only_when' must be one of {sorted(conditions)}."
         )
     removes = raw.get("removes")
     if removes is not None and removes not in REMOVALS:
@@ -229,6 +314,9 @@ def _parse_activity(raw: Any, where: str) -> Activity:
     until_dawn = raw.get("until_dawn", False)
     if not isinstance(until_dawn, bool):
         raise WorldError(f"In {where}, 'until_dawn' must be true or false.")
+    tends = raw.get("tends")
+    if tends is not None and tends not in chores:
+        raise WorldError(f"In {where}, 'tends' must be one of {sorted(chores)}.")
     return Activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
@@ -245,6 +333,7 @@ def _parse_activity(raw: Any, where: str) -> Activity:
         with_find=with_find,
         costs={need: float(amount) for need, amount in costs.items()},
         until_dawn=until_dawn,
+        tends=tends,
     )
 
 
@@ -306,7 +395,8 @@ class WorldState:
 @dataclass(frozen=True, slots=True)
 class Observation:
     """What is true right now, in plain words, for the mind and for the page.
-    `weather` is empty when it is not known."""
+    `weather` is empty when it is not known, and `notices` are what its chores
+    tell it ("The lamp's oil is getting low.")."""
 
     time: str
     place: str
@@ -316,12 +406,13 @@ class Observation:
     outcomes: tuple[str, ...]
     moves: tuple[str, ...]
     weather: str = ""
+    notices: tuple[str, ...] = ()
 
     def render(self) -> str:
         lines = [self.time, self.place]
-        lines += [
-            line for line in (self.weather, self.surroundings, self.paths) if line
-        ]
+        lines += [line for line in (self.weather, self.surroundings) if line]
+        lines += self.notices
+        lines += [self.paths] if self.paths else []
         lines.append(self.doing)
         if self.outcomes:
             lines.append("What came of your last choices:")
@@ -345,6 +436,7 @@ class World:
         conditions_source: Callable[[], frozenset[str]] | None = None,
         extras_source: Callable[[str], Sequence[Activity]] | None = None,
         weather_source: Callable[[], Weather | None] | None = None,
+        chores_source: Callable[[], Mapping[str, str]] | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
@@ -360,6 +452,15 @@ class World:
         # Where to find the weather now, if anywhere: it is told to the mind, and its
         # sunrise is when sleep ends.
         self._weather_source = weather_source
+        # Where to find how each chore stands, by its key ("going", "low", "out").
+        # Without one, every chore counts as going.
+        self._chores_source = chores_source
+
+    @property
+    def chore_states(self) -> Mapping[str, str]:
+        """How each of the town's chores stands right now."""
+        known = self._chores_source() if self._chores_source else {}
+        return {key: known.get(key, "going") for key in self.town.chores}
 
     @property
     def weather(self) -> Weather | None:
@@ -368,10 +469,18 @@ class World:
 
     @property
     def conditions(self) -> frozenset[str]:
-        """Which conditions are true right now."""
+        """Which conditions are true right now, those of the chores still going
+        among them."""
         if self._conditions_source is not None:
-            return self._conditions_source()
-        return self._fixed_conditions
+            conditions = self._conditions_source()
+        else:
+            conditions = self._fixed_conditions
+        going = {
+            self.town.chores[key].condition
+            for key, state in self.chore_states.items()
+            if state != "out"
+        }
+        return conditions | going
 
     @conditions.setter
     def conditions(self, value: frozenset[str]) -> None:
@@ -437,7 +546,7 @@ class World:
             for key, minutes in place.exits.items()
         ]
         return Observation(
-            time=f"It is {local:%A} {part_of_day(local)}, {_clock_text(local)}.",
+            time=self._time_text(local),
             place=f"You are {place.where}. {place.description}",
             surroundings=f"Around you: {join(place.things)}." if place.things else "",
             paths=f"From here you can {join(paths, last=' or ')}." if paths else "",
@@ -445,7 +554,31 @@ class World:
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
             moves=tuple(move.label for move in self.offered_moves()),
             weather=weather.describe() if (weather := self.weather) else "",
+            notices=tuple(self._notices()),
         )
+
+    def _time_text(self, local: datetime) -> str:
+        """The day, the part of it and the time, or no time while a chore that
+        keeps time has run out."""
+        day = f"It is {local:%A} {part_of_day(local)}"
+        states = self.chore_states
+        if any(
+            chore.hides_time and states[key] == "out"
+            for key, chore in self.town.chores.items()
+        ):
+            return f"{day}, but you are not sure of the time."
+        return f"{day}, {_clock_text(local)}."
+
+    def _notices(self) -> list[str]:
+        """What the chores running low or run out tell the resident."""
+        notices = []
+        for key, state in self.chore_states.items():
+            chore = self.town.chores[key]
+            if state == "low":
+                notices.append(chore.low)
+            elif state == "out":
+                notices.append(chore.gone)
+        return notices
 
     def _moves_at(self, moment: datetime) -> list[Move]:
         place = self.place
@@ -510,7 +643,7 @@ class World:
         for activity in self.activities_in(here):
             if activity.label == label:
                 if not self.condition_met(activity):
-                    return CONDITIONS[activity.only_when]
+                    return self.town.refusal(activity.only_when)
                 return f"you can only {label} {_when_text(activity.when)}"
         for place in self.town.places.values():
             if label == place.go_label:

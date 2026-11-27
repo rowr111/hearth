@@ -222,6 +222,15 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (interest, day)
     ) STRICT;
 
+    -- Chores that run down with time unless tended (see the town's chores), by their
+    -- key: when each was last tended, and when it running out was noted, if it has
+    -- run out since.
+    CREATE TABLE chores (
+        chore TEXT PRIMARY KEY,
+        tended_at TEXT NOT NULL,
+        out_noted_at TEXT
+    ) STRICT;
+
     -- Crafts the resident asked to learn, in nightly reflection, and the owner's
     -- answers. `place` is the internal key of where it practices one, never shown.
     -- `answer` is NULL while the ask waits, then 'yes' or 'no' (at `answered_at`);

@@ -8,6 +8,7 @@ import pytest
 from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import UNSUPPORTED_FOR, Character, ProposedLine
+from hearth.chores import Chores
 from hearth.clock import ManualClock, reflection_day
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts, ProposedCraft
@@ -358,3 +359,14 @@ def test_weather_heard_too_long_ago_is_not_shown(world):
     text = page(context, "/")
     assert "Outside it is" not in text
     assert "Open-Meteo" not in text
+
+
+def test_the_now_page_shows_what_the_chores_tell_it(world):
+    conn, context = world
+    chores = Chores(conn, TOWN)
+    chores.tend("lamp", NOW - timedelta(hours=40))
+    chores.tend("clock", NOW - timedelta(hours=73))
+    text = page(context, "/")
+    assert "The lamp&#x27;s oil is getting low." in text
+    assert "The clock on the shelf has stopped." in text
+    assert "but you are not sure of the time." in text
