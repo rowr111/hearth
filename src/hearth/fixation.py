@@ -432,8 +432,8 @@ class Ceiling:
     pairs: int
 
 
-# Kept memories (Pino's numbers), and the resident's own lines (and later its
-# interests), of which there are only a few.
+# Kept memories, and the resident's own lines (and later its interests), of which
+# there are only a few.
 MEMORY_CEILING = Ceiling(words=4, pairs=2)
 LINE_CEILING = Ceiling(words=2, pairs=1)
 # Open threads may share an idea, as a project and a promise about the same pocket
