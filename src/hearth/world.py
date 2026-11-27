@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from hearth.clock import Clock, day_number, part_of_day, to_local
+from hearth.clock import Clock, clock_text, day_number, part_of_day, to_local
 from hearth.moves import (
     CONDITIONS,
     NEEDS,
@@ -567,7 +567,7 @@ class World:
             for key, chore in self.town.chores.items()
         ):
             return f"{day}, but you are not sure of the time."
-        return f"{day}, {_clock_text(local)}."
+        return f"{day}, {clock_text(local)}."
 
     def _notices(self) -> list[str]:
         """What the chores running low or run out tell the resident."""
@@ -666,8 +666,3 @@ def _when_text(parts: frozenset[str]) -> str:
 def _minutes_text(minutes: float) -> str:
     whole = max(1, math.ceil(minutes - 1e-9))
     return "1 minute" if whole == 1 else f"{whole} minutes"
-
-
-def _clock_text(local: datetime) -> str:
-    hour = local.hour % 12 or 12
-    return f"{hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"
