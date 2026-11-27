@@ -48,7 +48,7 @@ from hearth.growth import Growth
 from hearth.identity import CharacterLine, Identity
 from hearth.interests import HOBBY_WITHIN, Interest, Interests
 from hearth.letters import KEEPER
-from hearth.loop import load_state
+from hearth.loop import had_enough, load_state, stale_on
 from hearth.memory import Memory, StoredMemory, feeling, when_text
 from hearth.needs import Needs
 from hearth.nights import Nights
@@ -233,6 +233,10 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             world_state,
             weather_source=lambda: weather,
             chores_source=lambda: Chores(conn, context.town).states(now),
+            stale_source=lambda: stale_on(
+                reflection_day(now), Growth(conn), context.town
+            ),
+            enough_source=lambda: had_enough(needs.recent),
         )
         observation = world.observe().render()
         feelings = needs.describe()

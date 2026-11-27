@@ -436,6 +436,8 @@ class World:
         extras_source: Callable[[str], Sequence[Activity]] | None = None,
         weather_source: Callable[[], Weather | None] | None = None,
         chores_source: Callable[[], Mapping[str, str]] | None = None,
+        stale_source: Callable[[], frozenset[str]] | None = None,
+        enough_source: Callable[[], frozenset[str]] | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
@@ -452,6 +454,20 @@ class World:
         # Where to find how each chore stands, by its key ("going", "low", "out").
         # Without one, every chore counts as going.
         self._chores_source = chores_source
+        # Where to find which activities feel stale today (told to the resident), and
+        # which it has had enough of for now (not on offer), by label.
+        self._stale_source = stale_source
+        self._enough_source = enough_source
+
+    @property
+    def stale(self) -> frozenset[str]:
+        """The labels of the activities that feel stale today."""
+        return self._stale_source() if self._stale_source else frozenset()
+
+    @property
+    def enough(self) -> frozenset[str]:
+        """The labels of the activities it has had enough of for now."""
+        return self._enough_source() if self._enough_source else frozenset()
 
     @property
     def chore_states(self) -> Mapping[str, str]:
@@ -571,7 +587,8 @@ class World:
         return f"{day}, {clock_text(local)}."
 
     def _notices(self) -> list[str]:
-        """What the chores running low or run out tell the resident."""
+        """What the chores running low or run out tell the resident, and which
+        activities feel stale after yesterday."""
         notices = []
         for key, state in self.chore_states.items():
             chore = self.town.chores[key]
@@ -579,7 +596,19 @@ class World:
                 notices.append(chore.low)
             elif state == "out":
                 notices.append(chore.gone)
+        for doing in self._doings(self.stale):
+            notices.append(f"After so much {doing} yesterday, it feels stale today.")
         return notices
+
+    def _doings(self, labels: frozenset[str]) -> list[str]:
+        """How the activities with these labels read while under way, each once, in
+        the order the town lists them."""
+        doings = {}
+        for place in self.town.places.values():
+            for activity in self.activities_in(place):
+                if activity.label in labels:
+                    doings.setdefault(activity.label, activity.doing)
+        return list(doings.values())
 
     def _moves_at(self, moment: datetime) -> list[Move]:
         place = self.place
@@ -596,11 +625,13 @@ class World:
                 )
             )
         conditions = self.conditions
+        enough = self.enough
         moves += [
             activity
             for activity in self.activities_in(place)
             if activity.possible_in(part)
             and (activity.only_when is None or activity.only_when in conditions)
+            and activity.label not in enough
         ]
         return moves
 
@@ -643,6 +674,8 @@ class World:
             return f"you are already {here.where}"
         for activity in self.activities_in(here):
             if activity.label == label:
+                if label in self.enough:
+                    return f"you have had enough of {activity.doing} for now"
                 if not self.condition_met(activity):
                     return self.town.refusal(activity.only_when)
                 return f"you can only {label} {_when_text(activity.when)}"

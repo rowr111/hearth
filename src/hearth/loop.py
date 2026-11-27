@@ -12,6 +12,7 @@ import random
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -114,6 +115,14 @@ WET_MEMORY_STRENGTH = 0.5
 
 # How strong the memory of a chore running out starts, such as the lamp going out.
 CHORE_MEMORY_STRENGTH = 0.5
+
+# The repetition guard. An activity, other than sleep, it spent more than STALE_AFTER
+# on in a day feels stale all the next day, easing needs STALE_EASE as much. And it
+# has had enough of an activity for now once its last ENOUGH_IN_A_ROW finished
+# activities were all that one: a backstop, until it does something else.
+STALE_AFTER = timedelta(hours=3)
+STALE_EASE = 0.5
+ENOUGH_IN_A_ROW = 3
 # A promise is remembered from when it is made, as strongly as a memory about
 # someone, even a promise to itself: something is waiting on it.
 PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
@@ -184,6 +193,8 @@ class Loop:
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
+        # The activities that feel stale, worked out once a day: (day, labels).
+        self._stale_on: tuple[date, frozenset[str]] | None = None
         self.memory = Memory(
             conn,
             names=[n for n in (resident_name, keeper) if n],
@@ -198,6 +209,8 @@ class Loop:
             extras_source=self._own_activities,
             weather_source=lambda: self.weather,
             chores_source=self._chore_states,
+            stale_source=self._stale,
+            enough_source=lambda: had_enough(self.needs.recent),
         )
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
@@ -288,7 +301,9 @@ class Loop:
         the resident was, so needs and memories follow what was true at each moment.
         """
         for event in events:
-            self.needs.advance(event.at, _easing(current), self._weather_rises(place))
+            self.needs.advance(
+                event.at, self._feels(_easing(current)), self._weather_rises(place)
+            )
             self.memory.record(event, place)
             log.info("%s", event.text)
             match event.kind:
@@ -341,7 +356,7 @@ class Loop:
                         place = event.move.destination
                         self._get_wet(event.at, place)
         self.needs.advance(
-            self.clock.now(), _easing(current), self._weather_rises(place)
+            self.clock.now(), self._feels(_easing(current)), self._weather_rises(place)
         )
 
     def _measure(self, at: datetime, activity: Activity) -> None:
@@ -620,6 +635,26 @@ class Loop:
             conditions.add("dry")
         return frozenset(conditions)
 
+    # --- The repetition guard -------------------------------------------------------
+
+    def _stale(self) -> frozenset[str]:
+        """The labels of the activities that feel stale today, after yesterday."""
+        if self.growth is None:
+            return frozenset()
+        today = reflection_day(self.clock.now())
+        if self._stale_on is None or self._stale_on[0] != today:
+            self._stale_on = (today, stale_on(today, self.growth, self.world.town))
+        return self._stale_on[1]
+
+    def _feels(self, activity: Activity | None) -> Activity | None:
+        """The activity as it eases needs today: half as much if it feels stale."""
+        if activity is None or activity.label not in self._stale():
+            return activity
+        eases = {
+            need: amount * STALE_EASE for need, amount in activity.satisfies.items()
+        }
+        return replace(activity, satisfies=eases)
+
     # --- Happenings and chores -----------------------------------------------------
 
     def _happen(self, now: datetime) -> bool:
@@ -638,7 +673,7 @@ class Loop:
         happening = pick(self.happenings, place, to_local(now), asleep, self.rng)
         if happening is None:
             return False
-        self.needs.advance(now, _easing(move), self._weather_rises(place))
+        self.needs.advance(now, self._feels(_easing(move)), self._weather_rises(place))
         self.needs.nudge(happening.changes)
         self.memory.add_feed(now, "noticed", happening.text)
         if happening.memory is not None:
@@ -717,7 +752,7 @@ class Loop:
             return False
         self._woken_from = underway.started_at
         text = WOKEN["storm" if self.weather.kind == "storm" else "wind"]
-        self.needs.advance(now, _easing(underway.move))
+        self.needs.advance(now, self._feels(_easing(underway.move)))
         self.needs.nudge({"rest": WOKEN_REST})
         self.memory.add_feed(now, "noticed", text)
         self.memory.remember(
@@ -1094,6 +1129,32 @@ class Loop:
 
     def _save_due(self) -> bool:
         return self._saved_at is None or self.clock.now() - self._saved_at >= SAVE_EVERY
+
+
+def stale_on(day: date, growth: Growth, town: Town) -> frozenset[str]:
+    """The labels of the activities that feel stale on `day`: those, other than
+    sleep, it spent more than STALE_AFTER on the day before."""
+    start, end = reflection_span(day - timedelta(days=1))
+    sleeping = {
+        activity.label
+        for place in town.places.values()
+        for activity in town.activities_in(place)
+        if activity.sleep
+    }
+    return frozenset(
+        label
+        for label, spent in growth.time_spent(start, end).items()
+        if spent > STALE_AFTER and label not in sleeping
+    )
+
+
+def had_enough(recent: Sequence[str]) -> frozenset[str]:
+    """The label of the activity it has had enough of for now, if any: the one its
+    last ENOUGH_IN_A_ROW finished activities all were."""
+    last = list(recent[-ENOUGH_IN_A_ROW:])
+    if len(last) == ENOUGH_IN_A_ROW and len(set(last)) == 1:
+        return frozenset(last[:1])
+    return frozenset()
 
 
 def _easing(move: Move | None) -> Activity | None:

@@ -13,7 +13,7 @@ import json
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from hearth.moves import Activity
@@ -130,6 +130,19 @@ class Growth:
             """
         ).fetchall()
         return [ActivityStats(row[0], row[1], row[2], row[3], row[4]) for row in rows]
+
+    def time_spent(self, start: datetime, end: datetime) -> dict[str, timedelta]:
+        """How long each activity took, in all, of those finished from `start` up to
+        `end`, by label."""
+        rows = self.conn.execute(
+            "SELECT activity, started_at, at FROM measurements WHERE at >= ? AND at < ?",
+            (db_time(start), db_time(end)),
+        ).fetchall()
+        spent: dict[str, timedelta] = {}
+        for row in rows:
+            took = parse_db_time(row["at"]) - parse_db_time(row["started_at"])
+            spent[row["activity"]] = spent.get(row["activity"], timedelta(0)) + took
+        return spent
 
     def practice(self) -> dict[str, int]:
         """How many goes the resident has had at each craft."""

@@ -18,7 +18,7 @@ from hearth.happenings import Happening
 from hearth.identity import Identity
 from hearth.interests import Interests, ProposedInterest
 from hearth.letters import KEEPER, Letters
-from hearth.loop import WOKEN_REST, Loop, load_state
+from hearth.loop import ENOUGH_IN_A_ROW, STALE_EASE, WOKEN_REST, Loop, load_state
 from hearth.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.mind import Decision, ScriptedMind
 from hearth.moves import NEEDS
@@ -1586,3 +1586,86 @@ def test_a_new_town_does_not_look_back_on_a_day_before_it_began(conn):
     real.advance(timedelta(hours=6))  # into day 2
     live(loop, real, hours=0.1)
     assert [day_of(context.day) for context in reflector.contexts] == [1]
+
+
+# --- The repetition guard -----------------------------------------------------------
+
+
+def test_after_three_goes_in_a_row_it_has_had_enough_until_it_does_something_else(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = make_loop(conn, clock)
+    loop.needs.recent = ["sort the jars of parts"] * 3
+    assert loop.world.enough == {"sort the jars of parts"}
+    loop.needs.recent.append("tidy the den")
+    assert loop.world.enough == frozenset()
+
+
+def test_the_backstop_refuses_a_fourth_go_in_a_row(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den", "curl up by the lamp"))
+    live(loop, clock, hours=2)
+    did = [t for t in feed(conn, "did") if t.startswith("finished ")]
+    runs = [did[i : i + ENOUGH_IN_A_ROW + 1] for i in range(len(did))]
+    assert not any(
+        len(run) == ENOUGH_IN_A_ROW + 1 and len(set(run)) == 1 for run in runs
+    )
+    assert (
+        "finished tidying the den" in did and "finished curling up by the lamp" in did
+    )
+
+
+def tinkered_yesterday(conn, hours):
+    growth = Growth(conn)
+    tinker = next(
+        a
+        for a in TOWN.places["workshop"].activities
+        if a.label == "tinker at the workbench"
+    )
+    start = AFTERNOON - timedelta(days=1)
+    goes = int(hours * 60 // tinker.minutes)
+    for go in range(goes):
+        began = start + timedelta(minutes=go * tinker.minutes)
+        before = Snapshot(tinker.label, began, 0.5, {})
+        growth.record(
+            began + timedelta(minutes=tinker.minutes), tinker, before, 0.5, {}, 0.5
+        )
+    return growth
+
+
+def test_too_much_of_one_thing_yesterday_feels_stale_today(conn):
+    growth = tinkered_yesterday(conn, hours=4)
+    loop = Loop(
+        conn, TOWN, ManualClock(AFTERNOON), Prefer("tidy the den"), growth=growth
+    )
+    assert (
+        "After so much tinkering at the workbench yesterday, it feels stale today."
+        in (loop.world.observe().notices)
+    )
+
+
+def test_a_little_of_it_yesterday_is_fine(conn):
+    growth = tinkered_yesterday(conn, hours=2)
+    loop = Loop(
+        conn, TOWN, ManualClock(AFTERNOON), Prefer("tidy the den"), growth=growth
+    )
+    assert loop.world.stale == frozenset()
+
+
+def test_a_stale_activity_eases_needs_half_as_much(tmp_path):
+    def expression_after_tinkering(path, stale):
+        connection = storage.connect(path)
+        growth = tinkered_yesterday(connection, hours=4 if stale else 0)
+        clock = ManualClock(AFTERNOON)
+        loop = Loop(
+            connection, TOWN, clock, Prefer("tinker at the workbench"), growth=growth
+        )
+        loop.world.state.location = "workshop"
+        loop.needs.levels["expression"] = 0.9
+        live(loop, clock, hours=0.75)
+        level = loop.needs.levels["expression"]
+        connection.close()
+        return level
+
+    fresh = expression_after_tinkering(tmp_path / "fresh.sqlite3", stale=False)
+    stale = expression_after_tinkering(tmp_path / "stale.sqlite3", stale=True)
+    assert 0.9 - stale == pytest.approx((0.9 - fresh) * STALE_EASE, abs=0.02)

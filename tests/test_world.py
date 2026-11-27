@@ -660,3 +660,30 @@ def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
         f"It is afternoon on day {day}, but you are not sure of the time."
     )
     assert "The clock on the shelf has stopped." in stopped.observe().notices
+
+
+# --- The repetition guard -----------------------------------------------------------
+
+
+def test_what_feels_stale_is_told():
+    world = World(
+        parse_town(SMALL),
+        ManualClock(AFTERNOON),
+        stale_source=lambda: frozenset({"lie in the grass"}),
+    )
+    assert world.observe().notices == (
+        "After so much lying in the grass yesterday, it feels stale today.",
+    )
+
+
+def test_what_it_has_had_enough_of_is_not_on_offer_and_refused_with_a_reason():
+    world = World(
+        parse_town(SMALL),
+        ManualClock(AFTERNOON),
+        enough_source=lambda: frozenset({"lie in the grass"}),
+    )
+    assert "lie in the grass" not in offered(world)
+    world.choose(["lie in the grass"])
+    assert world.state.outcomes[0].reason == (
+        "you have had enough of lying in the grass for now"
+    )

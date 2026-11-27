@@ -128,3 +128,21 @@ def test_beliefs_stay_few_and_short(growth):
     beliefs = growth.beliefs()
     assert len(beliefs) == MAX_BELIEFS
     assert all(len(b.text) < 500 for b in beliefs)
+
+
+def took(growth, activity, start, minutes):
+    """Record one go that took `minutes`, from `start`."""
+    before = Snapshot(activity.label, start, 0.5, {})
+    growth.record(start + timedelta(minutes=minutes), activity, before, 0.5, {}, 0.5)
+
+
+def test_time_spent_adds_up_each_activity_s_goes_in_a_span(growth):
+    took(growth, TINKER, START, 45)
+    took(growth, TINKER, START + timedelta(hours=1), 45)
+    took(growth, SWEEP, START + timedelta(hours=2), 20)
+    took(growth, TINKER, START + timedelta(days=1), 45)  # outside the span
+    spent = growth.time_spent(START, START + timedelta(hours=12))
+    assert spent == {
+        TINKER.label: timedelta(minutes=90),
+        SWEEP.label: timedelta(minutes=20),
+    }

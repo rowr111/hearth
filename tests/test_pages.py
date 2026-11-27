@@ -398,3 +398,21 @@ def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(tmp_pa
     assert "Day one, and the lamp is lit." in text
     updated = f"Updated {to_local(real.now()):%H:%M:%S}."
     assert updated in text
+
+
+def test_the_now_page_tells_what_feels_stale_today(world):
+    conn, context = world
+    growth = Growth(conn)
+    tinker = Activity(
+        "tinker at the workbench", "tinkering at the workbench", 45, frozenset(), {}
+    )
+    start = NOW - timedelta(days=1, hours=4)
+    for go in range(5):
+        began = start + timedelta(minutes=45 * go)
+        before = Snapshot(tinker.label, began, 0.5, {})
+        growth.record(began + timedelta(minutes=45), tinker, before, 0.5, {}, 0.5)
+    text = page(context, "/")
+    assert (
+        "After so much tinkering at the workbench yesterday, it feels stale today."
+        in text
+    )
