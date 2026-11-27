@@ -221,3 +221,30 @@ def test_a_line_cannot_be_reworded_into_a_copy_of_another(character):
     copy = ProposedLine("Rain makes me so sleepy.", "hummed the whole time", hum.id)
     character.revise([copy], [], DAY, NIGHT + timedelta(days=1))
     assert [line.text for line in character.own_lines()] == [hum.text, rain.text]
+
+
+# --- Other languages --------------------------------------------------------------
+
+NEKO = "\N{CJK UNIFIED IDEOGRAPH-732B}"  # cat
+GA = "\N{HIRAGANA LETTER GA}"
+NIWA = "\N{CJK UNIFIED IDEOGRAPH-5EAD}"  # garden
+NI = "\N{HIRAGANA LETTER NI}"
+IRU = "\N{HIRAGANA LETTER I}\N{HIRAGANA LETTER RU}"
+MARU = "\N{IDEOGRAPHIC FULL STOP}"
+JAPANESE_DAY = [f"{NIWA}{NI}{NEKO}{GA}{IRU}{MARU}"]  # there is a cat in the garden
+
+
+def test_a_quote_in_japanese_counts_its_characters():
+    assert borne_out_by(f"{NIWA}{NI}{NEKO}{GA}{IRU}", JAPANESE_DAY)
+    assert borne_out_by(f"{NIWA}{NI}{NEKO}{GA}{IRU}{MARU}", JAPANESE_DAY)
+    assert not borne_out_by(f"{NEKO}{GA}{IRU}", JAPANESE_DAY)  # too short
+
+
+def test_german_and_accented_letters_match_however_they_are_written():
+    sharp_s = "\N{LATIN SMALL LETTER SHARP S}"
+    assert borne_out_by("DIE STRASSE WAR NASS", [f"Die Stra{sharp_s}e war nass."])
+    composed = "caf\N{LATIN SMALL LETTER E WITH ACUTE}"
+    decomposed = "cafe\N{COMBINING ACUTE ACCENT}"
+    assert borne_out_by(
+        f"the {decomposed} by the stream", [f"the {composed} by the stream"]
+    )

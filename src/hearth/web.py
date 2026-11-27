@@ -46,7 +46,11 @@ REFRESH_SECONDS = 2
 FEED_LIMIT = 40
 MEMORY_LIMIT = 10
 NOTES_SHOWN = 10
-MAX_BODY_BYTES = 16 * 1024
+# Room for the longest note however it is written: a character can take up to 4
+# bytes in UTF-8, and a browser sends each byte of a form as 3 ("%E3"), so a note of
+# Japanese takes far more bytes than one of English. Plus room for the rest of the
+# form.
+MAX_BODY_BYTES = MAX_LETTER_CHARS * 4 * 3 + 4 * 1024
 # How much of an oversized request to read and discard so the sender sees the refusal.
 MAX_DISCARD_BYTES = 1024 * 1024
 

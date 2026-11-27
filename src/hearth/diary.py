@@ -103,12 +103,30 @@ class Diary:
         return self.folder / f"{day:%Y}" / f"{day:%Y-%m-%d}.txt"
 
 
+# A first sentence ends at a full stop, exclamation or question mark followed by a
+# space or the end, or at the Japanese ones, which need no space after them.
+_FIRST_SENTENCE = re.compile(
+    r"\s*(.+?(?:[.!?](?=\s|$)"
+    r"|[\N{IDEOGRAPHIC FULL STOP}\N{FULLWIDTH EXCLAMATION MARK}"
+    r"\N{FULLWIDTH QUESTION MARK}]))",
+    re.DOTALL,
+)
+
+# An excerpt is cut to this many characters too, for writing without spaces, such as
+# Japanese, which a count of words cannot shorten.
+MAX_EXCERPT_CHARS = 240
+
+
 def excerpt(text: str, max_words: int = 30) -> str:
     """The first sentence of an entry, cut to `max_words` words if it runs long."""
-    first = re.match(r"\s*(.+?[.!?])(\s|$)", text, re.DOTALL)
+    first = _FIRST_SENTENCE.match(text)
     sentence = " ".join((first.group(1) if first else text).split())
     words = sentence.split()
-    return sentence if len(words) <= max_words else " ".join(words[:max_words]) + "..."
+    if len(words) > max_words:
+        sentence = " ".join(words[:max_words]) + "..."
+    if len(sentence) > MAX_EXCERPT_CHARS:
+        sentence = sentence[:MAX_EXCERPT_CHARS].rstrip() + "..."
+    return sentence
 
 
 def _a_year_before(day: date) -> date:

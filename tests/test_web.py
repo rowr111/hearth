@@ -228,7 +228,9 @@ def test_a_good_note_lands_in_the_mailbox(server, setup):
     assert b"in the mailbox" in page
 
 
-@pytest.mark.parametrize("token", ["", "wrong", "café"])
+@pytest.mark.parametrize(
+    "token", ["", "wrong", "caf\N{LATIN SMALL LETTER E WITH ACUTE}"]
+)
 def test_a_note_without_the_right_token_is_refused(server, setup, token):
     status, _, _ = post_note(server, {"token": token, "note": "hi"})
     assert status == 403
@@ -266,6 +268,15 @@ def test_an_empty_or_overlong_note_is_refused(server, setup, note):
     status, _, _ = post_note(server, {"token": context.token, "note": note})
     assert status == 400
     assert waiting(setup) == []
+
+
+def test_a_full_length_note_in_japanese_gets_through(server, setup):
+    # Each of these characters takes 3 bytes, and 9 once the form encodes them.
+    _, _, context = setup
+    note = "\N{CJK UNIFIED IDEOGRAPH-732B}" * MAX_LETTER_CHARS
+    status, _, _ = post_note(server, {"token": context.token, "note": note})
+    assert status == 303
+    assert waiting(setup) == [note]
 
 
 def test_a_huge_request_is_refused_without_reading_it(server, setup):

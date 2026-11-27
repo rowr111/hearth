@@ -14,6 +14,7 @@ about one thing.
 
 import logging
 import sqlite3
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -28,19 +29,28 @@ log = logging.getLogger(__name__)
 MAX_OWN_LINES = 3
 MAX_LINE_CHARS = 160
 
-# Evidence is a quote from the day of at least MIN_EVIDENCE_WORDS words.
+# Evidence is a quote from the day of at least MIN_EVIDENCE_WORDS words, or, for
+# writing without spaces between words such as Japanese, of at least
+# MIN_EVIDENCE_CHARS such characters.
 MIN_EVIDENCE_WORDS = 3
+MIN_EVIDENCE_CHARS = 6
 MAX_EVIDENCE_CHARS = 300
 
 # A line of its own that nothing bears out for this long fades away.
 UNSUPPORTED_FOR = timedelta(days=30)
 
 # Quotes are compared ignoring case, spacing, the punctuation around them, and curly
-# quotation marks.
+# quotation marks. Letters are also compared in one standard form (NFKC), so a letter
+# typed one way matches the same letter typed another, and full-width Latin letters
+# and signs match ordinary ones.
 _QUOTE_MARKS = str.maketrans(
     {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'}
 )
-_QUOTE_TRIM = " \"'.,;:!?-"
+_QUOTE_TRIM = (
+    " \"'.,;:!?-"
+    "\N{IDEOGRAPHIC FULL STOP}\N{IDEOGRAPHIC COMMA}"
+    "\N{LEFT CORNER BRACKET}\N{RIGHT CORNER BRACKET}"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,14 +221,22 @@ class Character:
 
 def borne_out_by(evidence: str, texts: Sequence[str]) -> bool:
     """Whether `evidence` is a quote of at least MIN_EVIDENCE_WORDS words from one of
-    the texts."""
+    the texts (or MIN_EVIDENCE_CHARS characters of writing without spaces)."""
     if len(evidence) > MAX_EVIDENCE_CHARS:
         return False
     quote = _normalized(evidence).strip(_QUOTE_TRIM)
-    if len(quote.split()) < MIN_EVIDENCE_WORDS:
+    if not _long_enough(quote):
         return False
     return any(quote in _normalized(text) for text in texts)
 
 
+def _long_enough(quote: str) -> bool:
+    if len(quote.split()) >= MIN_EVIDENCE_WORDS:
+        return True
+    unspaced = sum(1 for c in quote if unicodedata.east_asian_width(c) in ("W", "F"))
+    return unspaced >= MIN_EVIDENCE_CHARS
+
+
 def _normalized(text: str) -> str:
-    return " ".join(text.translate(_QUOTE_MARKS).lower().split())
+    text = unicodedata.normalize("NFKC", text).translate(_QUOTE_MARKS)
+    return " ".join(text.casefold().split())

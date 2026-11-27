@@ -70,3 +70,34 @@ def test_lines_have_a_tighter_ceiling():
 
 def test_nothing_held_means_nothing_is_over():
     assert over_ceiling("anything at all", [], MEMORY_CEILING) is None
+
+
+# --- Other languages --------------------------------------------------------------
+
+U_UMLAUT = "\N{LATIN SMALL LETTER U WITH DIAERESIS}"
+NEKO = "\N{CJK UNIFIED IDEOGRAPH-732B}"  # cat
+NIWA = "\N{CJK UNIFIED IDEOGRAPH-5EAD}"  # garden
+GA = "\N{HIRAGANA LETTER GA}"
+NI = "\N{HIRAGANA LETTER NI}"
+IRU = "\N{HIRAGANA LETTER I}\N{HIRAGANA LETTER RU}"
+COFFEE = (
+    "\N{KATAKANA LETTER KO}\N{KATAKANA-HIRAGANA PROLONGED SOUND MARK}"
+    "\N{KATAKANA LETTER HI}\N{KATAKANA-HIRAGANA PROLONGED SOUND MARK}"
+)
+
+
+def test_german_small_words_are_left_out_and_umlauts_spelled_out():
+    text = f"Die Uhren in der Werkstatt, {U_UMLAUT}ber die Br{U_UMLAUT}cke"
+    assert content_words(text) == {"uhren", "werkstatt", "bruecke"}
+    assert content_words("die Bruecke") == content_words(f"die Br{U_UMLAUT}cke")
+
+
+def test_japanese_keeps_kanji_and_katakana_and_leaves_out_hiragana():
+    assert content_words(f"{NIWA}{NI}{NEKO}{GA}{IRU}") == {NIWA, NEKO}
+    assert content_words(f"{COFFEE}{GA}{IRU}") == {COFFEE}
+
+
+def test_the_ceiling_works_in_japanese_too():
+    held = [f"{NEKO}{GA}{IRU}"] * 4
+    assert over_ceiling(f"{NIWA}{NI}{NEKO}", held[:3], MEMORY_CEILING) is None
+    assert over_ceiling(f"{NIWA}{NI}{NEKO}", held, MEMORY_CEILING) == NEKO

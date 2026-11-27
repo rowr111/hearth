@@ -10,13 +10,19 @@ word ceiling alone lets through.
 Content words are what an item is about: small words, and the words hearth itself
 puts around a memory ("finished ...", "came to believe: ..."), never count, and
 neither do names, such as the resident's own and the Keeper's.
+
+Words are read in German and Japanese as well as English. Japanese has no spaces
+between words, so its runs of kanji and of katakana count as its words, and its
+hiragana, which mostly carries the grammar, is left out: a rough rule, but one that
+needs no word splitter.
 """
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
-from itertools import combinations
+from itertools import combinations, groupby
 
 # Small words that say nothing about what something is about.
 SMALL_WORDS = frozenset(
@@ -284,6 +290,138 @@ HEARTH_WORDS = frozenset(
     ]
 )
 
+# Small German words, with umlauts spelled out ("fuer", "ueber"), as words are read.
+GERMAN_SMALL_WORDS = frozenset(
+    [
+        "aber",
+        "alle",
+        "alles",
+        "als",
+        "am",
+        "an",
+        "auch",
+        "auf",
+        "aus",
+        "bei",
+        "bin",
+        "bist",
+        "da",
+        "dann",
+        "das",
+        "dass",
+        "dein",
+        "deine",
+        "dem",
+        "den",
+        "der",
+        "des",
+        "dich",
+        "die",
+        "dir",
+        "doch",
+        "dort",
+        "du",
+        "durch",
+        "ein",
+        "eine",
+        "einem",
+        "einen",
+        "einer",
+        "eines",
+        "er",
+        "es",
+        "etwas",
+        "euch",
+        "fuer",
+        "ganz",
+        "gestern",
+        "habe",
+        "haben",
+        "hast",
+        "hat",
+        "hatte",
+        "hatten",
+        "heute",
+        "hier",
+        "ich",
+        "ihm",
+        "ihn",
+        "ihnen",
+        "ihr",
+        "ihre",
+        "im",
+        "immer",
+        "in",
+        "ist",
+        "ja",
+        "jetzt",
+        "kann",
+        "kein",
+        "keine",
+        "keinen",
+        "koennen",
+        "mal",
+        "mehr",
+        "mein",
+        "meine",
+        "meinem",
+        "meinen",
+        "mich",
+        "mir",
+        "mit",
+        "morgen",
+        "muss",
+        "nach",
+        "nein",
+        "nicht",
+        "nichts",
+        "nie",
+        "noch",
+        "nur",
+        "ob",
+        "oder",
+        "ohne",
+        "schon",
+        "sehr",
+        "sein",
+        "seine",
+        "sich",
+        "sie",
+        "sind",
+        "so",
+        "soll",
+        "ueber",
+        "um",
+        "und",
+        "uns",
+        "unser",
+        "unsere",
+        "unter",
+        "viel",
+        "vom",
+        "von",
+        "vor",
+        "war",
+        "waren",
+        "warum",
+        "was",
+        "weil",
+        "wenn",
+        "wer",
+        "werden",
+        "wie",
+        "wieder",
+        "will",
+        "wir",
+        "wird",
+        "wo",
+        "wurde",
+        "zu",
+        "zum",
+        "zur",
+    ]
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Ceiling:
@@ -302,27 +440,74 @@ LINE_CEILING = Ceiling(words=2, pairs=1)
 # applies, so one is not opened twice in other words.
 THREAD_CEILING = Ceiling(words=3, pairs=2)
 
-_WORD = re.compile(r"[a-z]+(?:'[a-z]+)*")
+# A word is a run of letters, in any alphabet, with apostrophes inside it.
+_WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")
 _APOSTROPHES = str.maketrans({"\u2018": "'", "\u2019": "'"})
+# German umlauts are read as their usual spellings without them, so "Bruecke" and
+# "Brucke" with an umlaut are the same word (and the word lists stay plain ASCII).
+_UMLAUTS = str.maketrans(
+    {
+        "\N{LATIN SMALL LETTER A WITH DIAERESIS}": "ae",
+        "\N{LATIN SMALL LETTER O WITH DIAERESIS}": "oe",
+        "\N{LATIN SMALL LETTER U WITH DIAERESIS}": "ue",
+    }
+)
+
+# Japanese, by code point: kanji and katakana carry what a text is about, hiragana
+# mostly its grammar.
+_HIRAGANA = (0x3040, 0x309F)
+_KATAKANA = (0x30A0, 0x30FF)
+_KANJI = ((0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF))
 
 
 def content_words(text: str, names: Collection[str] = ()) -> frozenset[str]:
-    """What a text is about: its words, lower-cased and singular, without small
-    words, hearth's own wording, or the words of `names`."""
+    """What a text is about: its words, folded to one case and spelling and made
+    singular, without small words, hearth's own wording, or the words of `names`."""
     return _content(text, _name_words(names))
 
 
 def _content(text: str, exempt: frozenset[str]) -> frozenset[str]:
-    skipped = SMALL_WORDS | HEARTH_WORDS | exempt
+    skipped = SMALL_WORDS | GERMAN_SMALL_WORDS | HEARTH_WORDS | exempt
     words = set()
-    for word in _WORD.findall(text.translate(_APOSTROPHES).lower()):
+    for word in _words(text):
+        if _script(word[0]) != "other":
+            if word not in exempt:
+                words.add(word)  # Japanese: kept as it is
+            continue
         word = word.removesuffix("'s")
-        if "'" in word or word in SMALL_WORDS:
+        if "'" in word or word in SMALL_WORDS or word in GERMAN_SMALL_WORDS:
             continue  # contractions ("don't", "I'm") are all small words
         word = _singular(word)
         if len(word) > 2 and word not in skipped:
             words.add(word)
     return frozenset(words)
+
+
+def _words(text: str) -> Iterator[str]:
+    """A text's words, folded: in one standard form (NFKC), case-folded, with
+    umlauts spelled out. Japanese, written without spaces, gives its runs of kanji
+    and of katakana as words, and leaves out its hiragana."""
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    folded = folded.translate(_APOSTROPHES).translate(_UMLAUTS)
+    for word in _WORD.findall(folded):
+        if all(_script(c) == "other" for c in word):
+            yield word
+            continue
+        for script, run in groupby(word, key=_script):
+            if script != "hiragana":
+                yield "".join(run)
+
+
+def _script(character: str) -> str:
+    """Which kind of Japanese writing a character is, or "other"."""
+    point = ord(character)
+    if _HIRAGANA[0] <= point <= _HIRAGANA[1]:
+        return "hiragana"
+    if _KATAKANA[0] <= point <= _KATAKANA[1]:
+        return "katakana"
+    if any(low <= point <= high for low, high in _KANJI):
+        return "kanji"
+    return "other"
 
 
 def over_ceiling(
@@ -350,7 +535,7 @@ def over_ceiling(
 def _name_words(names: Collection[str]) -> frozenset[str]:
     words = set()
     for name in names:
-        for word in _WORD.findall(name.translate(_APOSTROPHES).lower()):
+        for word in _words(name):
             if word not in SMALL_WORDS:
                 words.add(_singular(word.removesuffix("'s")))
     return frozenset(words)

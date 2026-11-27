@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 import pytest
 
-from hearth.diary import Diary, excerpt
+from hearth.diary import MAX_EXCERPT_CHARS, Diary, excerpt
 
 
 def local(year, month, day, hour, minute=0):
@@ -65,11 +65,22 @@ def test_an_empty_diary_has_no_entries(tmp_path):
     assert diary.recent(3) == []
 
 
+E_ACUTE = "\N{LATIN SMALL LETTER E WITH ACUTE}"
+A_GRAVE = "\N{LATIN SMALL LETTER A WITH GRAVE}"
+NEKO = "\N{CJK UNIFIED IDEOGRAPH-732B}"  # cat
+GA = "\N{HIRAGANA LETTER GA}"
+IRU = "\N{HIRAGANA LETTER I}\N{HIRAGANA LETTER RU}"
+MARU = "\N{IDEOGRAPHIC FULL STOP}"
+
+
 def test_letters_with_accents_survive(tmp_path):
     diary = Diary(tmp_path)
-    diary.write(local(2026, 11, 27, 9), "A café by the stream, déjà vu.")
+    text = (
+        f"A caf{E_ACUTE} by the stream, d{E_ACUTE}j{A_GRAVE} vu. {NEKO}{GA}{IRU}{MARU}"
+    )
+    diary.write(local(2026, 11, 27, 9), text)
     [entry] = diary.entries_on(date(2026, 11, 27))
-    assert entry.text == "A café by the stream, déjà vu."
+    assert entry.text == text
 
 
 def test_which_days_have_entries(tmp_path):
@@ -115,6 +126,18 @@ def test_nothing_to_reread_without_earlier_days(tmp_path):
 )
 def test_an_excerpt_is_the_first_sentence(text, expected):
     assert excerpt(text) == expected
+
+
+def test_a_japanese_excerpt_ends_at_its_own_full_stop():
+    first = f"{NEKO}{GA}{IRU}{MARU}"
+    assert excerpt(f"{first}{NEKO}{GA}{IRU}{MARU}") == first
+    question = f"{NEKO}{GA}{IRU}\N{FULLWIDTH QUESTION MARK}"
+    assert excerpt(f"{question}{NEKO}") == question
+
+
+def test_writing_without_spaces_is_cut_by_characters():
+    long = NEKO * (MAX_EXCERPT_CHARS + 50)
+    assert excerpt(long) == NEKO * MAX_EXCERPT_CHARS + "..."
 
 
 def test_otherwise_rereading_prefers_an_entry_about_something_it_is_into(tmp_path):

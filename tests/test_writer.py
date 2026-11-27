@@ -285,6 +285,12 @@ def test_the_letter_system_prompt_keeps_letters_as_only_letters():
         assert word not in text.lower()
 
 
+def test_juniper_writes_back_in_the_language_it_was_written_to():
+    assert "in the language their letter is written in" in letter_system_prompt(
+        IDENTITY
+    )
+
+
 # --- Pins -------------------------------------------------------------------------
 
 
