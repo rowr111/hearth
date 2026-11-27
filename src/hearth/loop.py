@@ -28,6 +28,7 @@ from hearth.happenings import Happening, pick
 from hearth.identity import DEFAULT_KEEPER
 from hearth.interests import Interests
 from hearth.interests import describe as describe_interest
+from hearth.knowhow import KnowHow
 from hearth.letters import KEEPER, LetterError, Letters
 from hearth.memory import PERSON_STRENGTH, Memory, when_text
 from hearth.mind import Decision, Mind
@@ -133,6 +134,8 @@ PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
 ASK_MEMORY_STRENGTH = 0.6
 # How strong the memory of setting a craft aside, or taking it up again, starts.
 SET_ASIDE_STRENGTH = 0.5
+# How strong the memory of working something out about a craft starts.
+TIP_STRENGTH = 0.5
 ANSWER_MEMORY_STRENGTH = 0.7
 EARLIER_PRACTICE_NOTES = 3
 
@@ -165,12 +168,13 @@ class Loop:
         happenings: Sequence[Happening] = (),
         chores: Chores | None = None,
         practice: Practice | None = None,
+        know_how: KnowHow | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
         from, if anywhere. `happenings` are the small things that can happen to it,
-        `chores` how the town's chores stand, and `practice` how it stands at its
-        crafts."""
+        `chores` how the town's chores stand, `practice` how it stands at its
+        crafts, and `know_how` what it has worked out about them."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -196,6 +200,7 @@ class Loop:
         # The local hour the last happening was rolled for: at most one an hour.
         self._happened_hour: datetime | None = None
         self.practice = practice
+        self.know_how = know_how
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -430,6 +435,15 @@ class Loop:
             asking=self.crafts.waiting() if self.crafts else None,
             places={key: place.name for key, place in self.world.town.places.items()},
             set_aside=self.crafts.set_aside() if self.crafts else (),
+            know_how=(
+                {
+                    craft: self.know_how.tips(craft)
+                    for craft in self._practiced(start, end)
+                }
+                if self.know_how
+                else {}
+            ),
+            practice_notes=self.crafts.notes_between(start, end) if self.crafts else (),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
@@ -462,6 +476,7 @@ class Loop:
         self._let_interests_fade(day, at)
         self._ask_for_craft(reflection, context, at)
         self._take_up(reflection, at)
+        self._revise_know_how(reflection, context, at)
         self._remember_night(day, reflection, at)
         log.info(
             "Reflected on day %d: %d beliefs held, %d new; %d memories kept; %d lines "
@@ -1040,6 +1055,7 @@ class Loop:
             threads=self._described_threads(),
             interests=self._described_interests(at),
             practice_notes=self._practice_notes_today(at),
+            know_how=self._know_how_today(at),
         )
         text = self.writer.write_diary(context)
         if text is None:
@@ -1102,15 +1118,47 @@ class Loop:
             return
         before = self.practice.standing(activity.skill) if self.practice else None
         after = self.practice.go(activity.skill, at) if self.practice else None
+        away = before.away(at) if before is not None else None
+        if self.know_how is not None:
+            # A rusty return makes a few tips hazy; each go after it brings one back.
+            if away is not None and away >= RUST_AFTER:
+                self.know_how.go_hazy(activity.skill)
+            else:
+                self.know_how.clear_one(activity.skill)
         if activity.writes is not None:
             return
-        away = before.away(at) if before is not None else None
         self._note_practice(
             at,
             activity,
             standing=after.describe(at) if after is not None else "",
             away_days=away.days if away is not None and away >= RUST_AFTER else None,
         )
+
+    def _practiced(self, start: datetime, end: datetime) -> list[str]:
+        """The crafts it had a go at from `start` up to `end`, the most practiced
+        first."""
+        if self.practice is None:
+            return []
+        return [
+            craft
+            for craft, standing in self.practice.standings().items()
+            if start <= standing.last_go < end
+        ]
+
+    def _revise_know_how(
+        self, reflection: Reflection, context: ReflectionContext, at: datetime
+    ) -> None:
+        """Take in the tips a night's reflection added, reworded or dropped."""
+        if self.know_how is None:
+            return
+        changes = self.know_how.revise(reflection.know_how, context.day_texts(), at)
+        for tip in changes.added:
+            text = f'worked out something about {tip.craft}: "{tip.text}"'
+            self.memory.add_feed(at, "noticed", text)
+            self.memory.remember(at, self.world.state.location, text, TIP_STRENGTH)
+        for tip in changes.dropped:
+            text = f'let go of a tip about {tip.craft}: "{tip.text}"'
+            self.memory.add_feed(at, "noticed", text)
 
     def _set_aside_idle_crafts(self, at: datetime) -> None:
         """Set aside the crafts of its own it has not practiced for a while."""
@@ -1168,11 +1216,22 @@ class Loop:
             ),
             standing=standing,
             away_days=away_days,
+            know_how=self.know_how.described(craft) if self.know_how else (),
         )
         text = self.writer.write_practice_note(context)
         note = self.crafts.add_note(at, craft, text) if text is not None else None
         if note is not None:
             self.memory.add_feed(at, "did", f"made a note on how the {craft} went")
+
+    def _know_how_today(self, at: datetime) -> dict[str, list[str]]:
+        """The tips it has for each craft it practiced today, in words."""
+        if self.know_how is None:
+            return {}
+        start, _ = reflection_span(reflection_day(at))
+        return {
+            craft: self.know_how.described(craft)
+            for craft in self._practiced(start, at + timedelta(seconds=1))
+        }
 
     def _practice_notes_today(self, at: datetime) -> list[PracticeNote]:
         """The notes on its crafts since today began (days begin at 4 am)."""

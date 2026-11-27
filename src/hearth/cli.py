@@ -23,6 +23,7 @@ from hearth.growth import Growth
 from hearth.happenings import HappeningsError, load_happenings
 from hearth.identity import IdentityError, load_resident
 from hearth.interests import Interests
+from hearth.knowhow import KnowHow
 from hearth.letters import Letters
 from hearth.logs import setup_logging
 from hearth.loop import Loop
@@ -207,6 +208,7 @@ def _run(args: argparse.Namespace) -> int:
             happenings=happenings,
             chores=Chores(conn, town),
             practice=practice,
+            know_how=KnowHow(conn, names=(resident.name, resident.keeper)),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

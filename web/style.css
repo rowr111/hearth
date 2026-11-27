@@ -197,6 +197,12 @@ button:hover {
   margin: 0.15rem 0 0;
 }
 
+.practice .tips {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.9em;
+}
+
 .notes .reply {
   padding-left: 0.75rem;
   border-left: 3px solid var(--accent);

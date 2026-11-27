@@ -12,11 +12,18 @@ from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import MAX_OWN_LINES, OwnLine, ProposedLine
 from hearth.clock import ManualClock, day_number, day_of, reflection_day
-from hearth.crafts import MAX_OWN_CRAFTS, SET_ASIDE_AFTER, Craft, ProposedCraft
+from hearth.crafts import (
+    MAX_OWN_CRAFTS,
+    SET_ASIDE_AFTER,
+    Craft,
+    PracticeNote,
+    ProposedCraft,
+)
 from hearth.diary import Entry
 from hearth.growth import MAX_BELIEFS, ActivityStats, Belief
 from hearth.identity import CharacterLine, Identity
 from hearth.interests import MAX_INTERESTS, Interest, ProposedInterest
+from hearth.knowhow import MAX_PER_CRAFT, ProposedTip, Tip
 from hearth.memory import StoredMemory
 from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
 from hearth.reflection import (
@@ -897,3 +904,114 @@ def test_set_aside_crafts_can_be_taken_up_by_name():
 def test_the_reflection_system_prompt_explains_setting_crafts_aside():
     text = reflection_system_prompt(IDENTITY)
     assert f"for {SET_ASIDE_AFTER.days} days is set aside" in text
+
+
+# --- Know-how ---------------------------------------------------------------------
+
+OILED = Tip(
+    5, "tinkering", "Oil a spring before fitting it.", "until I oiled it", NIGHT
+)
+NOTE = PracticeNote(
+    NIGHT - timedelta(hours=2), "tinkering", "The spring slipped until I oiled it."
+)
+
+
+def test_the_reflection_prompt_lists_each_practiced_craft_s_tips_and_notes():
+    hazy = Tip(6, "tinkering", "File slowly.", "x", NIGHT, hazy=True)
+    context = ReflectionContext(
+        CONTEXT.day,
+        [],
+        STATS,
+        [],
+        {},
+        know_how={"tinkering": [OILED, hazy], "whittling": []},
+        practice_notes=[NOTE],
+    )
+    text = reflection_prompt(context)
+    assert (
+        "What you noted after practicing today:\n- tinkering: The spring slipped"
+        in text
+    )
+    assert (
+        "What you have worked out about the crafts you practiced today:\n"
+        "tinkering:\n  1. Oil a spring before fitting it.\n  2. File slowly. (hazy)\n"
+        "whittling:\n  nothing yet"
+    ) in text
+    assert "The spring slipped until I oiled it." in context.day_texts()
+
+
+def test_the_answer_shape_has_tips_only_for_crafts_practiced_today():
+    schema = reflection_schema([], know_crafts=["tinkering"])
+    item = schema["properties"]["know_how"]["items"]
+    assert item["properties"]["craft"]["enum"] == ["tinkering"]
+    assert item["required"] == ["craft", "tip", "text", "evidence", "drop"]
+    assert "know_how" not in reflection_schema([])["properties"]
+
+
+def test_tips_are_read_new_by_number_0_and_others_by_their_number():
+    answer = json.dumps(
+        {
+            "know_how": [
+                {
+                    "craft": "tinkering",
+                    "tip": 0,
+                    "text": " Count gears. ",
+                    "evidence": " e ",
+                    "drop": False,
+                },
+                {
+                    "craft": "tinkering",
+                    "tip": 1,
+                    "text": "Oil it, then fit it.",
+                    "evidence": "e",
+                    "drop": False,
+                },
+                {
+                    "craft": "tinkering",
+                    "tip": 1,
+                    "text": "",
+                    "evidence": "",
+                    "drop": True,
+                },
+                {
+                    "craft": "tinkering",
+                    "tip": 0,
+                    "text": "x",
+                    "evidence": "e",
+                    "drop": True,
+                },
+                {
+                    "craft": "tinkering",
+                    "tip": 0,
+                    "text": "  ",
+                    "evidence": "e",
+                    "drop": False,
+                },
+                {
+                    "craft": "tinkering",
+                    "tip": 9,
+                    "text": "x",
+                    "evidence": "e",
+                    "drop": False,
+                },
+                {
+                    "craft": "juggling",
+                    "tip": 0,
+                    "text": "x",
+                    "evidence": "e",
+                    "drop": False,
+                },
+            ]
+        }
+    )
+    tips = parse_reflection(answer, [], [], know_how={"tinkering": [OILED]}).know_how
+    assert tips == (
+        ProposedTip("tinkering", "Count gears.", "e"),
+        ProposedTip("tinkering", "Oil it, then fit it.", "e", OILED.id),
+        ProposedTip("tinkering", "", "", OILED.id, drop=True),
+    )
+
+
+def test_the_reflection_system_prompt_explains_tips():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"up to {MAX_PER_CRAFT}, of what you have worked out" in text

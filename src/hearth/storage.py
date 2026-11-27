@@ -249,6 +249,21 @@ MIGRATIONS: tuple[str, ...] = (
         archived_at TEXT
     ) STRICT;
 
+    -- What the resident has worked out about each craft (see knowhow): short tips,
+    -- each with the evidence from its day. `hazy` is 1 while a tip is hazy after a
+    -- rusty return; `dropped_at` is when it let a tip go.
+    CREATE TABLE know_how (
+        id INTEGER PRIMARY KEY,
+        craft TEXT NOT NULL,
+        text TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        formed_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        hazy INTEGER NOT NULL DEFAULT 0 CHECK (hazy IN (0, 1)),
+        dropped_at TEXT
+    ) STRICT;
+    CREATE INDEX know_how_by_craft ON know_how (craft, dropped_at);
+
     -- How the resident stands at each craft it has had a go at (see practice):
     -- `credit` is its credited goes, which set its level, `goes` how many it really
     -- had, and `peak` the credit it is working back up to after going rusty (0 when

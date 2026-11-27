@@ -25,6 +25,7 @@ from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import CharacterLine, Identity
 from hearth.interests import Interests, ProposedInterest
+from hearth.knowhow import KnowHow, ProposedTip
 from hearth.loop import Loop
 from hearth.memory import Memory
 from hearth.mind import ScriptedMind
@@ -441,3 +442,23 @@ def test_crafts_show_their_level_rust_and_when_one_was_set_aside(world):
         f'whittling <span class="status">not tried yet, set aside since day {aside}</span>'
         in text
     )
+
+
+def test_each_craft_shows_what_it_has_worked_out(world):
+    conn, context = world
+    Practice(conn).go("tinkering", NOW - timedelta(hours=2))
+    know_how = KnowHow(conn)
+    know_how.revise(
+        [
+            ProposedTip("tinkering", "Oil a <spring> first.", "a pale moth circling"),
+            ProposedTip("tinkering", "Work by the lamp.", "I hummed the whole time"),
+        ],
+        DAY,
+        NOW,
+    )
+    know_how.go_hazy("tinkering", count=1)
+    text = page(context, "/self")
+    assert (
+        '<ul class="tips"><li>Oil a &lt;spring&gt; first. <span class="status">(hazy)'
+        "</span></li><li>Work by the lamp.</li></ul>"
+    ) in text

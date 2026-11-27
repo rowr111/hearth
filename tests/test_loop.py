@@ -17,6 +17,7 @@ from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.happenings import Happening
 from hearth.identity import Identity
 from hearth.interests import Interests, ProposedInterest
+from hearth.knowhow import KnowHow, ProposedTip
 from hearth.letters import KEEPER, Letters
 from hearth.loop import ENOUGH_IN_A_ROW, STALE_EASE, WOKEN_REST, Loop, load_state
 from hearth.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
@@ -585,6 +586,7 @@ class FakeReflector:
         self.lines = list(lines)
         self.let_go_all = False
         self.take_up = None
+        self.know_how = []
         self.summary = None
         self.notes = ()
         self.threads = []
@@ -613,6 +615,7 @@ class FakeReflector:
             ),
             new_craft=self.new_craft,
             take_up=self.take_up,
+            know_how=tuple(self.know_how),
         )
 
 
@@ -1765,3 +1768,71 @@ def test_reflection_can_take_a_set_aside_craft_up_again(conn):
     loop.step()
     assert "took up whittling again" in feed(conn, "did")
     assert [c.name for c in crafts.own()] == ["whittling"]
+
+
+# --- Know-how ---------------------------------------------------------------------
+
+
+def test_reflection_is_shown_the_tips_of_crafts_practiced_today_and_adds_one(conn):
+    clock = ManualClock(AFTERNOON)
+    yesterday = AFTERNOON - timedelta(days=1)
+    practice, know_how = Practice(conn), KnowHow(conn)
+    practice.go("tinkering", yesterday)
+    crafts = Crafts(conn, TOWN)
+    crafts.add_note(yesterday, "tinkering", "The spring slipped until I oiled it.")
+    reflector = FakeReflector()
+    reflector.know_how = [
+        ProposedTip("tinkering", "Oil a spring before fitting it.", "until I oiled it")
+    ]
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        growth=Growth(conn),
+        reflector=reflector,
+        crafts=crafts,
+        practice=practice,
+        know_how=know_how,
+    )
+    loop.step()
+    [context] = reflector.contexts
+    assert list(context.know_how) == ["tinkering"]
+    assert [n.text for n in context.practice_notes] == [
+        "The spring slipped until I oiled it."
+    ]
+    assert (
+        'worked out something about tinkering: "Oil a spring before fitting it."'
+        in (feed(conn, "noticed"))
+    )
+    assert know_how.described("tinkering") == ["Oil a spring before fitting it."]
+
+
+def test_a_rusty_return_makes_tips_hazy_and_the_next_go_brings_one_back(conn):
+    clock = ManualClock(AFTERNOON)
+    practice, know_how = Practice(conn), KnowHow(conn)
+    long_ago = AFTERNOON - RUST_AFTER - timedelta(days=1)
+    practice.go("tinkering", long_ago)
+    know_how.revise(
+        [
+            ProposedTip(
+                "tinkering", "Oil a spring before fitting it.", "until I oiled it"
+            ),
+            ProposedTip("tinkering", "File an edge slowly.", "Filing the edge slowly"),
+        ],
+        ["until I oiled it first", "Filing the edge slowly gave"],
+        long_ago,
+    )
+    writer = PracticeWriter()
+    mind = Prefer("tinker at the workbench", "go to the workshop")
+    loop, _ = crafts_loop(
+        conn, clock, mind, writer=writer, practice=practice, know_how=know_how
+    )
+    live(loop, clock, hours=0.9)
+    [first, *_] = writer.practice
+    assert first.know_how == [
+        "Oil a spring before fitting it. (hazy)",
+        "File an edge slowly. (hazy)",
+    ]
+    live(loop, clock, hours=0.9)
+    assert [tip.hazy for tip in know_how.tips("tinkering")] == [False, True]

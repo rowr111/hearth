@@ -12,8 +12,8 @@ resident remembers about the person who wrote them.
 import json
 import logging
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -60,7 +60,8 @@ class DiaryContext:
     so a summary of the day can leave it out. `earlier_nights` are its latest looks
     back, oldest first: the days before in brief, and the notes it left itself.
     `threads` are what it is in the middle of, and `interests` what it is into, each
-    described. `practice_notes` are the notes it wrote itself after practicing today.
+    described. `practice_notes` are the notes it wrote itself after practicing today,
+    and `know_how` the tips it has for each craft it practiced today, in words.
     """
 
     now: datetime
@@ -73,6 +74,7 @@ class DiaryContext:
     threads: Sequence[str] = ()
     interests: Sequence[str] = ()
     practice_notes: Sequence[PracticeNote] = ()
+    know_how: Mapping[str, Sequence[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +83,8 @@ class PracticeContext:
     how the go reads ("tinkering at the workbench"), its latest notes on that craft,
     and its open projects in it, each described. `standing` is how it stands at the
     craft now, in words ("getting the hang of it"), and `away_days` how many days it
-    had been since its last go, if long enough to have gone rusty."""
+    had been since its last go, if long enough to have gone rusty. `know_how` holds
+    what it has worked out about the craft, hazy tips marked."""
 
     now: datetime
     craft: str
@@ -91,6 +94,7 @@ class PracticeContext:
     projects: Sequence[str] = ()
     standing: str = ""
     away_days: int | None = None
+    know_how: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,6 +372,11 @@ def diary_prompt(context: DiaryContext) -> str:
             f"- {to_local(note.at):%H:%M} {note.craft}: {note.text}"
             for note in context.practice_notes
         ]
+    tips = {craft: listed for craft, listed in context.know_how.items() if listed}
+    if tips:
+        parts += ["", "What you have worked out about the crafts you practiced today:"]
+        for craft, listed in tips.items():
+            parts += [f"{craft}:", *(f"- {tip}" for tip in listed)]
     if context.earlier_entries:
         parts += ["", "Some of your earlier entries, so you keep your own voice:"]
         for entry in context.earlier_entries:
@@ -405,6 +414,9 @@ def practice_prompt(context: PracticeContext) -> str:
     if context.projects:
         parts += ["", f"What you are working on in {context.craft}:"]
         parts += [f"- {project}" for project in context.projects]
+    if context.know_how:
+        parts += ["", f"What you have worked out about {context.craft}:"]
+        parts += [f"- {tip}" for tip in context.know_how]
     if context.earlier_notes:
         parts += ["", f"Your last notes on {context.craft}:"]
         parts += [

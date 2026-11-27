@@ -43,7 +43,13 @@ from hearth.clock import (
     reflection_day,
     to_local,
 )
-from hearth.crafts import MAX_OWN_CRAFTS, SET_ASIDE_AFTER, Craft, ProposedCraft
+from hearth.crafts import (
+    MAX_OWN_CRAFTS,
+    SET_ASIDE_AFTER,
+    Craft,
+    PracticeNote,
+    ProposedCraft,
+)
 from hearth.diary import Entry, excerpt
 from hearth.growth import (
     EFFECTS,
@@ -63,6 +69,7 @@ from hearth.interests import (
     Interest,
     ProposedInterest,
 )
+from hearth.knowhow import MAX_PER_CRAFT, ProposedTip, Tip
 from hearth.memory import StoredMemory, detail
 from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
 from hearth.prompts import introduction
@@ -127,7 +134,9 @@ class ReflectionContext:
     for an answer, and `places` names the town's places by their internal keys, for
     where a new craft would be practiced. `practice` is how it stands at each craft,
     in words ("getting the hang of it"), and `set_aside` the crafts of its own it has
-    set aside, which it can take up again.
+    set aside, which it can take up again. `know_how` holds the tips it has for each
+    craft it practiced today, and `practice_notes` what it noted after practicing
+    today, which evidence may quote too.
     """
 
     day: date
@@ -146,12 +155,16 @@ class ReflectionContext:
     asking: Craft | None = None
     places: Mapping[str, str] = field(default_factory=dict)
     set_aside: Sequence[Craft] = ()
+    know_how: Mapping[str, Sequence[Tip]] = field(default_factory=dict)
+    practice_notes: Sequence[PracticeNote] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
-        return [entry.text for entry in self.diary_entries] + [
-            memory.text for memory in self.memories
-        ]
+        return (
+            [entry.text for entry in self.diary_entries]
+            + [memory.text for memory in self.memories]
+            + [note.text for note in self.practice_notes]
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +184,8 @@ class Reflection:
     tomorrow. `threads` are the threads it opened, moved on or closed. `interests`
     are the interests the day fed, and `let_go_interests` the internal ids of those
     it let go of. `new_craft` is a craft it asks to learn, if any, and `take_up` the
-    name of a set-aside craft it takes up again, if any."""
+    name of a set-aside craft it takes up again, if any. `know_how` are the tips it
+    adds, rewords or drops."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -184,6 +198,7 @@ class Reflection:
     let_go_interests: tuple[int, ...] = ()
     new_craft: ProposedCraft | None = None
     take_up: str | None = None
+    know_how: tuple[ProposedTip, ...] = ()
 
 
 class Reflector(Protocol):
@@ -273,6 +288,7 @@ class ClaudeReflector:
                         context.crafts,
                         context.places,
                         [craft.name for craft in context.set_aside],
+                        list(context.know_how),
                     ),
                 },
             },
@@ -316,6 +332,7 @@ class ClaudeReflector:
             interests=context.interests,
             places=context.places,
             set_aside=[craft.name for craft in context.set_aside],
+            know_how=context.know_how,
         )
 
 
@@ -380,6 +397,12 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "nothing, leave the name empty. A craft of your own you have not practiced "
         f"for {SET_ASIDE_AFTER.days} days is set aside, and you can take it up again "
         "by name when you have room for it, without asking.\n\n"
+        "For each craft you practiced today you keep a short list, up to "
+        f"{MAX_PER_CRAFT}, of what you have worked out about doing it well: plain tips "
+        "of a sentence each. You can add a new one (number 0), reword one by its "
+        "number, or drop one that turned out wrong. A new or reworded tip needs "
+        "evidence like your lines, often from what you noted after practicing. Most "
+        "nights add one at most, or none.\n\n"
         "Then sum up your day in two to four sentences of your own, the way you would "
         f"put it to yourself, and leave yourself up to {MAX_NOTES} short notes for "
         "tomorrow: something to try, to remember or to follow up. Tonight's notes "
@@ -498,6 +521,21 @@ def reflection_prompt(context: ReflectionContext) -> str:
         )
     if context.own_crafts or context.asking is not None or context.set_aside:
         parts.append("")
+    if context.practice_notes:
+        parts.append("What you noted after practicing today:")
+        parts += [f"- {note.craft}: {note.text}" for note in context.practice_notes]
+        parts.append("")
+    if context.know_how:
+        parts.append("What you have worked out about the crafts you practiced today:")
+        for craft, tips in context.know_how.items():
+            parts.append(f"{craft}:")
+            parts += [
+                f"  {number}. {tip.describe()}"
+                for number, tip in enumerate(tips, start=1)
+            ]
+            if not tips:
+                parts.append("  nothing yet")
+        parts.append("")
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
         parts.append("The notes you left yourself before tonight:")
@@ -563,6 +601,7 @@ def reflection_schema(
     crafts: Sequence[str] = (),
     places: Mapping[str, str] | None = None,
     set_aside: Sequence[str] = (),
+    know_crafts: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
@@ -654,6 +693,22 @@ def reflection_schema(
     }
     if set_aside:
         properties["take_up"] = {"type": "string", "enum": [*set_aside, ""]}
+    if know_crafts:
+        properties["know_how"] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "craft": {"type": "string", "enum": list(know_crafts)},
+                    "tip": {"type": "integer"},
+                    "text": {"type": "string"},
+                    "evidence": {"type": "string"},
+                    "drop": {"type": "boolean"},
+                },
+                "required": ["craft", "tip", "text", "evidence", "drop"],
+                "additionalProperties": False,
+            },
+        }
     properties["notes"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
@@ -674,6 +729,7 @@ def parse_reflection(
     interests: Sequence[Interest] = (),
     places: Mapping[str, str] | None = None,
     set_aside: Sequence[str] = (),
+    know_how: Mapping[str, Sequence[Tip]] | None = None,
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
     activities, moments that were on offer, lines, threads and interests numbered as
@@ -703,7 +759,40 @@ def parse_reflection(
         let_go_interests=_by_number(data.get("let_go_interests"), interests),
         new_craft=_new_craft(data.get("new_craft"), places or {}),
         take_up=data.get("take_up") if data.get("take_up") in set_aside else None,
+        know_how=_tips(data.get("know_how"), know_how or {}),
     )
+
+
+def _tips(
+    items: object, know_how: Mapping[str, Sequence[Tip]]
+) -> tuple[ProposedTip, ...]:
+    """The tips given for crafts practiced today: new ones (number 0), and ones
+    the craft has, by number, reworded or dropped. They are checked when they are
+    taken in (see knowhow)."""
+    if not isinstance(items, list):
+        return ()
+    proposed = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        craft, number = item.get("craft"), item.get("tip")
+        text, evidence, drop = item.get("text"), item.get("evidence"), item.get("drop")
+        if (
+            craft not in know_how
+            or not _is_number(number)
+            or not 0 <= number <= len(know_how[craft])
+            or not isinstance(text, str)
+            or not isinstance(evidence, str)
+            or not isinstance(drop, bool)
+        ):
+            continue
+        tip_id = know_how[craft][number - 1].id if number else None
+        if tip_id is None and (drop or not text.strip()):
+            continue
+        proposed.append(
+            ProposedTip(craft, text.strip(), evidence.strip(), tip_id, drop)
+        )
+    return tuple(proposed)
 
 
 def _new_craft(item: object, places: Mapping[str, str]) -> ProposedCraft | None:

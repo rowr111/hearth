@@ -47,6 +47,7 @@ from hearth.finds import Finds
 from hearth.growth import Growth
 from hearth.identity import CharacterLine, Identity
 from hearth.interests import HOBBY_WITHIN, Interest, Interests
+from hearth.knowhow import KnowHow, Tip
 from hearth.letters import KEEPER
 from hearth.loop import had_enough, load_state, stale_on
 from hearth.memory import Memory, StoredMemory, feeling, when_text
@@ -394,12 +395,13 @@ def _practice(
     conn: sqlite3.Connection, context: PageContext, now: datetime
 ) -> list[str]:
     """Each craft it has practiced, and each of its own not yet tried: how many goes,
-    its level and whether it is rusty, since when it is its own or set aside, and its
-    latest note on it."""
+    its level and whether it is rusty, since when it is its own or set aside, its
+    latest note on it, and what it has worked out about it."""
     crafts = Crafts(conn, context.town)
     own = {craft.name: craft for craft in crafts.own()}
     aside = {craft.name: craft for craft in crafts.set_aside()}
     standings = Practice(conn).standings()
+    know_how = KnowHow(conn)
     items = []
     for craft in dict.fromkeys([*standings, *own, *aside]):
         standing = standings.get(craft)
@@ -416,9 +418,22 @@ def _practice(
         latest = crafts.notes(craft, 1)
         note = f'<p class="entry">{esc(latest[0].text)}</p>' if latest else ""
         items.append(
-            f'<li>{esc(craft)} <span class="status">{esc(status)}</span>{note}</li>'
+            f'<li>{esc(craft)} <span class="status">{esc(status)}</span>{note}'
+            f"{_tips(know_how.tips(craft))}</li>"
         )
     return items
+
+
+def _tips(tips: list[Tip]) -> str:
+    """What it has worked out about a craft, hazy tips marked."""
+    if not tips:
+        return ""
+    items = "".join(
+        f"<li>{esc(tip.text)}"
+        f"{' <span class="status">(hazy)</span>' if tip.hazy else ''}</li>"
+        for tip in tips
+    )
+    return f'<ul class="tips">{items}</ul>'
 
 
 def _asking(conn: sqlite3.Connection, context: PageContext) -> str:

@@ -580,3 +580,32 @@ def test_the_practice_prompt_says_how_it_stands_and_whether_it_was_rusty():
     assert "It had been 9 days since your last go, so you were rusty." in text
     plain = practice_prompt(practice_context())
     assert "At tinkering" not in plain and "since your last go" not in plain
+
+
+def test_the_practice_and_diary_prompts_hold_what_it_has_worked_out():
+    note_context = PracticeContext(
+        now=EVENING,
+        craft="tinkering",
+        doing="tinkering at the workbench",
+        feelings="You feel content.",
+        know_how=["Oil a spring before fitting it.", "File slowly. (hazy)"],
+    )
+    text = practice_prompt(note_context)
+    assert (
+        "What you have worked out about tinkering:\n- Oil a spring before fitting it."
+        "\n- File slowly. (hazy)"
+    ) in text
+    diary_context = DiaryContext(
+        now=EVENING,
+        today=[],
+        feelings="You feel at ease.",
+        recollections=[],
+        earlier_entries=[],
+        know_how={"tinkering": ["Oil a spring before fitting it."], "writing": []},
+    )
+    diary = diary_prompt(diary_context)
+    assert (
+        "What you have worked out about the crafts you practiced today:\n"
+        "tinkering:\n- Oil a spring before fitting it."
+    ) in diary
+    assert "writing:" not in diary
