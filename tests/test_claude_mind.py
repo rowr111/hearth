@@ -23,6 +23,7 @@ from hearth.mind import EFFORT, FOGGY, ROUTINE_MODEL, TIRED, ClaudeMind
 from hearth.moves import NEEDS, Activity
 from hearth.needs import Needs
 from hearth.nights import Nights
+from hearth.threads import ProposedThread, Threads
 from hearth.world import World, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -266,3 +267,24 @@ def test_what_it_holds_and_has_kept_reach_the_prompt(conn):
     content = call["messages"][0]["content"]
     assert "In your paws: a rusty key, found on the path by the stream." in content
     assert f"Things you have found and kept: {first.name}." in content
+
+
+def test_open_threads_reach_the_stable_prompt(conn):
+    threads = Threads(conn)
+    threads.revise(
+        [
+            ProposedThread(
+                "write to the Keeper", "wrote a note", kind="promise", person="keeper"
+            )
+        ],
+        ["I wrote a note."],
+        AFTERNOON - timedelta(days=1),
+    )
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.threads = threads
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert (
+        "- write to the Keeper (a promise to the Keeper)" in call["system"][0]["text"]
+    )

@@ -8,8 +8,9 @@ kept (see growth), so a belief can be worded freely but never made up.
 It also chooses the few moments of its day it wants to remember for a long time, from
 the day's memories; those become long-term memories (see memory). And it may write, keep
 or let go of lines of its own about who it is, each borne out by a quote from its day
-(see character). Last, it sums up its day in its own words and leaves itself a few
-notes for the next day (see nights).
+(see character). It opens, moves on and closes the threads it is in the middle of:
+projects, questions and promises (see threads). Last, it sums up its day in its own
+words and leaves itself a few notes for the next day (see nights).
 
 The scripted reflection forms beliefs straight from the measurements, at no cost. The
 Claude reflection uses the big model while the day's allowance allows it, the small
@@ -20,7 +21,7 @@ import json
 import logging
 import statistics
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Protocol, TypeIs
 
@@ -49,6 +50,15 @@ from hearth.identity import Identity
 from hearth.memory import StoredMemory
 from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
 from hearth.prompts import introduction
+from hearth.threads import (
+    DRIFTS_AFTER,
+    MAX_OPEN,
+    OUTCOMES,
+    ProposedThread,
+    Thread,
+    describe,
+)
+from hearth.threads import Kind as ThreadKind
 from hearth.words import times
 
 log = logging.getLogger(__name__)
@@ -104,6 +114,10 @@ def memorable(
 
 @dataclass(frozen=True, slots=True)
 class ReflectionContext:
+    """What the resident looks back on. `people` names the people it knows by their
+    internal keys, for promises to them; `crafts` are the crafts a project can be in.
+    """
+
     day: date
     diary_entries: Sequence[Entry]
     stats: Sequence[ActivityStats]
@@ -112,6 +126,9 @@ class ReflectionContext:
     memories: Sequence[StoredMemory] = ()
     own_lines: Sequence[OwnLine] = ()
     earlier_nights: Sequence[Night] = ()
+    threads: Sequence[Thread] = ()
+    people: Mapping[str, str] = field(default_factory=dict)
+    crafts: Sequence[str] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -134,7 +151,7 @@ class Reflection:
     """What came of a night's reflection. `beliefs` is None to leave them as they
     are. `let_go` holds the internal ids of its own lines it let go of. `summary` is
     the day in its own words, if it gave one, and `notes` what it leaves itself for
-    tomorrow."""
+    tomorrow. `threads` are the threads it opened, moved on or closed."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -142,6 +159,7 @@ class Reflection:
     let_go: tuple[int, ...] = ()
     summary: str | None = None
     notes: tuple[str, ...] = ()
+    threads: tuple[ProposedThread, ...] = ()
 
 
 class Reflector(Protocol):
@@ -225,7 +243,9 @@ class ClaudeReflector:
                 "effort": "medium",
                 "format": {
                     "type": "json_schema",
-                    "schema": reflection_schema(activities),
+                    "schema": reflection_schema(
+                        activities, context.people, context.crafts
+                    ),
                 },
             },
         }
@@ -257,7 +277,15 @@ class ClaudeReflector:
             log.warning("The reflection stopped early (%s).", response.stop_reason)
             return None
         text = "".join(block.text for block in response.content if block.type == "text")
-        return parse_reflection(text, activities, context.memories, context.own_lines)
+        return parse_reflection(
+            text,
+            activities,
+            context.memories,
+            context.own_lines,
+            threads=context.threads,
+            people=context.people,
+            crafts=context.crafts,
+        )
 
 
 def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
@@ -298,10 +326,19 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "and a line about much the same thing as lines you already hold is not taken. "
         "Write only what today really shows; if it shows nothing new, give no lines."
         "\n\n"
+        f"Keep track of what you are in the middle of, up to {MAX_OPEN} threads at a "
+        "time: a project you are making or mending, a question you wonder about, or a "
+        "promise you have made, to someone or to yourself. Give a new thread the "
+        "number 0. To move one on, give it by its number, in new words if you like; "
+        "to close one, give it as done or as given up. Opening, moving on and "
+        "finishing a thread each need evidence, like your lines; giving up needs "
+        f"none. A thread you leave untouched for {DRIFTS_AFTER.days} days drifts "
+        "away.\n\n"
         "Then sum up your day in two to four sentences of your own, the way you would "
         f"put it to yourself, and leave yourself up to {MAX_NOTES} short notes for "
         "tomorrow: something to try, to remember or to follow up. Tonight's notes "
-        "replace last night's, so carry over any you still want, or leave none."
+        "replace last night's, so carry over any you still want, or leave none. "
+        "Notes are only for tomorrow: anything meant to last belongs in a thread."
     )
 
 
@@ -365,6 +402,19 @@ def reflection_prompt(context: ReflectionContext) -> str:
     else:
         parts.append("You have no lines of your own about who you are yet.")
     parts.append("")
+    if context.threads:
+        parts.append("What you are in the middle of:")
+        for number, thread in enumerate(context.threads, start=1):
+            opened = (context.day - reflection_day(thread.opened_at)).days
+            moved = (context.day - reflection_day(thread.moved_at)).days
+            parts.append(
+                f"{number}. {describe(thread, context.people)}: opened "
+                f"{_nights_ago(opened)}, moved on {times(thread.nights)}, the last "
+                f"time {_nights_ago(moved)}"
+            )
+    else:
+        parts.append("You are not in the middle of anything yet.")
+    parts.append("")
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
         parts.append("The notes you left yourself before tonight:")
@@ -403,11 +453,23 @@ def _compared(change: float, typical: float) -> str:
     return "a lift like most"
 
 
-def reflection_schema(activities: Sequence[str]) -> dict[str, Any]:
+def thread_kinds(people: Mapping[str, str]) -> list[str]:
+    """The kinds of thread, as a reflection names them: a promise is named by whom
+    it is to, from the people it knows (`people`, by internal key)."""
+    return ["project", "question", "promise to yourself"] + [
+        f"promise to {name}" for name in people.values()
+    ]
+
+
+def reflection_schema(
+    activities: Sequence[str],
+    people: Mapping[str, str] | None = None,
+    crafts: Sequence[str] = (),
+) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
-    moments to keep, by number, its own lines given and let go of, and last its notes
-    for tomorrow. The numbers are checked when the answer is read."""
+    moments to keep, by number, its own lines given and let go of, its threads, and
+    last its notes for tomorrow. The numbers are checked when the answer is read."""
     properties: dict[str, Any] = {"summary": {"type": "string"}}
     if activities:
         properties["beliefs"] = {
@@ -449,6 +511,22 @@ def reflection_schema(activities: Sequence[str]) -> dict[str, Any]:
         },
     }
     properties["let_go"] = {"type": "array", "items": {"type": "integer"}}
+    properties["threads"] = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "thread": {"type": "integer"},
+                "kind": {"type": "string", "enum": thread_kinds(people or {})},
+                "craft": {"type": "string", "enum": ["none", *crafts]},
+                "text": {"type": "string"},
+                "evidence": {"type": "string"},
+                "outcome": {"type": "string", "enum": list(OUTCOMES)},
+            },
+            "required": ["thread", "kind", "craft", "text", "evidence", "outcome"],
+            "additionalProperties": False,
+        },
+    }
     properties["notes"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
@@ -463,11 +541,14 @@ def parse_reflection(
     activities: Sequence[str],
     memories: Sequence[StoredMemory],
     own_lines: Sequence[OwnLine] = (),
+    threads: Sequence[Thread] = (),
+    people: Mapping[str, str] | None = None,
+    crafts: Sequence[str] = (),
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
-    activities, moments that were on offer, lines numbered as they were shown, and a
-    summary and notes of a sensible length. Returns None if the answer cannot be used
-    at all."""
+    activities, moments that were on offer, lines and threads numbered as they were
+    shown, and a summary and notes of a sensible length. Returns None if the answer
+    cannot be used at all."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
@@ -486,7 +567,64 @@ def parse_reflection(
         notes=_notes(data.get("notes")),
         character=_lines(data.get("character"), own_lines),
         let_go=_let_go(data.get("let_go"), own_lines),
+        threads=_threads(data.get("threads"), threads, people or {}, crafts),
     )
+
+
+def _threads(
+    items: object,
+    threads: Sequence[Thread],
+    people: Mapping[str, str],
+    crafts: Sequence[str],
+) -> tuple[ProposedThread, ...]:
+    """The threads given: new ones (number 0) of a known kind, and open ones by
+    number."""
+    if not isinstance(items, list):
+        return ()
+    by_kind: dict[str, tuple[ThreadKind, str | None]] = {
+        "project": ("project", None),
+        "question": ("question", None),
+        "promise to yourself": ("promise", None),
+    }
+    for person, name in people.items():
+        by_kind[f"promise to {name}"] = ("promise", person)
+    proposed = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        number, words, evidence = (
+            item.get("thread"),
+            item.get("text"),
+            item.get("evidence"),
+        )
+        outcome, kind, craft = item.get("outcome"), item.get("kind"), item.get("craft")
+        if not (
+            _is_number(number)
+            and 0 <= number <= len(threads)
+            and outcome in OUTCOMES
+            and isinstance(words, str)
+            and isinstance(evidence, str)
+        ):
+            continue
+        if number:
+            proposed.append(
+                ProposedThread(
+                    words.strip(), evidence.strip(), outcome, threads[number - 1].id
+                )
+            )
+        elif kind in by_kind and words.strip():
+            thread_kind, person = by_kind[kind]
+            proposed.append(
+                ProposedThread(
+                    words.strip(),
+                    evidence.strip(),
+                    outcome,
+                    kind=thread_kind,
+                    person=person,
+                    craft=craft if craft in crafts else None,
+                )
+            )
+    return tuple(proposed)
 
 
 def _summary(value: object) -> str | None:

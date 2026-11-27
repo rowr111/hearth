@@ -279,6 +279,8 @@ HEARTH_WORDS = frozenset(
         "carried",
         "turned",
         "paw",
+        "answer",
+        "promise",
     ]
 )
 
@@ -295,6 +297,10 @@ class Ceiling:
 # interests), of which there are only a few.
 MEMORY_CEILING = Ceiling(words=4, pairs=2)
 LINE_CEILING = Ceiling(words=2, pairs=1)
+# Open threads may share an idea, as a project and a promise about the same pocket
+# watch do, but at most two of them; between threads of the same kind LINE_CEILING
+# applies, so one is not opened twice in other words.
+THREAD_CEILING = Ceiling(words=3, pairs=2)
 
 _WORD = re.compile(r"[a-z]+(?:'[a-z]+)*")
 _APOSTROPHES = str.maketrans({"\u2018": "'", "\u2019": "'"})

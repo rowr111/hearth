@@ -22,10 +22,12 @@ from hearth.diary import Diary, excerpt
 from hearth.finds import Finds
 from hearth.growth import Growth
 from hearth.identity import Identity
+from hearth.letters import KEEPER
 from hearth.memory import Memory
 from hearth.moves import Activity, Go, Move
 from hearth.needs import FEELINGS, STRENGTHS, Needs
 from hearth.nights import Nights
+from hearth.threads import Threads, describe
 from hearth.words import join
 from hearth.world import MAX_MOVES_PER_CHOICE, World
 
@@ -160,6 +162,7 @@ class ClaudeMind:
         character: Character | None = None,
         nights: Nights | None = None,
         finds: Finds | None = None,
+        threads: Threads | None = None,
     ) -> None:
         self.client = client
         self.identity = identity
@@ -171,6 +174,7 @@ class ClaudeMind:
         self.character = character
         self.nights = nights
         self.finds = finds
+        self.threads = threads
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
@@ -181,7 +185,15 @@ class ClaudeMind:
         beliefs = [b.text for b in self.growth.beliefs()] if self.growth else []
         own_lines = self.character.own_texts() if self.character else []
         night = self.nights.latest() if self.nights else None
-        system = prompts.system_prompt(self.identity, beliefs, own_lines, night, now)
+        people = {KEEPER: self.identity.keeper}
+        threads = (
+            [describe(t, people) for t in self.threads.open_threads()]
+            if self.threads
+            else []
+        )
+        system = prompts.system_prompt(
+            self.identity, beliefs, own_lines, night, now, threads
+        )
         situation = prompts.situation_prompt(
             world.observe(),
             needs.describe(),

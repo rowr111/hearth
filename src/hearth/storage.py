@@ -166,6 +166,27 @@ MIGRATIONS: tuple[str, ...] = (
         looked_at TEXT
     ) STRICT;
     CREATE INDEX finds_by_name ON finds (name, at);
+
+    -- What the resident is in the middle of: projects, questions and promises, opened
+    -- in nightly reflection. `person` is the internal key of whom a promise is to
+    -- (NULL for a promise to itself, and for the other kinds), never shown; `craft`
+    -- is the craft a project belongs to, if any. A thread is moved on on a night when
+    -- it quotes something from that day that shows it: `evidence` is the latest
+    -- quote, `moved_at` when that was, and `nights` how many nights in all.
+    -- `closed_at` and `outcome` say how it ended; nothing is deleted.
+    CREATE TABLE threads (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('project', 'question', 'promise')),
+        person TEXT,
+        craft TEXT,
+        text TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        opened_at TEXT NOT NULL,
+        moved_at TEXT NOT NULL,
+        nights INTEGER NOT NULL DEFAULT 1,
+        closed_at TEXT,
+        outcome TEXT CHECK (outcome IN ('done', 'given up', 'drifted'))
+    ) STRICT;
     """,
 )
 

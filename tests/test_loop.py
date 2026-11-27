@@ -21,6 +21,7 @@ from hearth.moves import NEEDS
 from hearth.needs import Needs
 from hearth.nights import Nights
 from hearth.reflection import Keep, Reflection
+from hearth.threads import ProposedThread, Threads
 from hearth.world import World, load_town
 from hearth.writer import PinText
 
@@ -564,6 +565,7 @@ class FakeReflector:
         self.let_go_all = False
         self.summary = None
         self.notes = ()
+        self.threads = []
         self.contexts = []
 
     def reflect(self, context):
@@ -579,6 +581,7 @@ class FakeReflector:
             let_go=let_go,
             summary=self.summary,
             notes=tuple(self.notes),
+            threads=tuple(self.threads),
         )
 
 
@@ -901,3 +904,118 @@ def test_an_activity_that_may_find_things_survives_a_restart(conn):
     loop.save()
     world, _ = load_state(conn, TOWN)
     assert world.underway.move.may_find == 0.25
+
+
+# --- Threads ----------------------------------------------------------------------
+
+
+def threads_loop(conn, clock, mind, reflector, **more):
+    threads = Threads(conn, names=["Juniper", "the Keeper"])
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        mind,
+        growth=Growth(conn),
+        reflector=reflector,
+        threads=threads,
+        keeper="the Keeper",
+        **more,
+    )
+    return loop, threads
+
+
+def test_reflection_opens_threads_and_the_feed_says_so(conn):
+    clock = ManualClock(AFTERNOON)
+    yesterday = AFTERNOON - timedelta(days=1)
+    Memory(conn).remember(yesterday, "workshop", "took the pocket watch apart", 0.6)
+    reflector = FakeReflector()
+    reflector.threads = [
+        ProposedThread("mending the pocket watch", "the pocket watch apart"),
+        ProposedThread(
+            "tell the Keeper about the watch",
+            "took the pocket watch",
+            kind="promise",
+            person="keeper",
+        ),
+    ]
+    loop, threads = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()
+
+    [context] = reflector.contexts
+    assert context.people == {"keeper": "the Keeper"}
+    assert context.crafts == ["tinkering", "writing"]
+    noticed = feed(conn, "noticed")
+    assert 'took on a project: "mending the pocket watch"' in noticed
+    assert 'made a promise: "tell the Keeper about the watch"' in noticed
+    assert len(threads.open_threads()) == 2
+
+
+def test_a_kept_promise_is_remembered_about_whom_it_was_to(conn):
+    clock = ManualClock(AFTERNOON)
+    yesterday = AFTERNOON - timedelta(days=1)
+    memory = Memory(conn)
+    memory.remember(
+        yesterday - timedelta(days=1), "home", "read a note about stars", 0.6
+    )
+    memory.remember(yesterday, "home", "wrote back about the stars", 0.6)
+    reflector = FakeReflector()
+    loop, threads = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
+    threads.revise(
+        [
+            ProposedThread(
+                "write back about the stars",
+                "a note about stars",
+                kind="promise",
+                person="keeper",
+            )
+        ],
+        ["read a note about stars"],
+        yesterday - timedelta(days=1),
+    )
+    [promise] = threads.open_threads()
+    reflector.threads = [
+        ProposedThread(promise.text, "wrote back about the stars", "done", promise.id)
+    ]
+    loop.step()
+    assert 'kept a promise: "write back about the stars"' in feed(conn, "noticed")
+    [person] = conn.execute(
+        "SELECT person FROM memories WHERE text LIKE 'kept a promise%'"
+    ).fetchone()
+    assert person == "keeper"
+    assert threads.open_threads() == []
+
+
+def test_a_letter_is_written_with_the_promises_to_that_person(conn):
+    letters = Letters(conn)
+    letters.leave(KEEPER, AFTERNOON, "How is the workshop?")
+    writer = LetterWriter()
+    clock = ManualClock(AFTERNOON)
+    loop, threads = threads_loop(
+        conn,
+        clock,
+        Prefer("write a reply", "check the mailbox"),
+        None,
+        writer=writer,
+        letters=letters,
+    )
+    threads.revise(
+        [
+            ProposedThread(
+                "tell the Keeper about the watch",
+                "How is the workshop",
+                kind="promise",
+                person="keeper",
+            ),
+            ProposedThread("oil the hinges", "How is the workshop", kind="promise"),
+        ],
+        ["How is the workshop?"],
+        AFTERNOON - timedelta(hours=1),
+    )
+    loop.step()
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [context] = writer.letter_contexts
+    assert context.promises == ["tell the Keeper about the watch"]

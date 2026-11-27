@@ -27,6 +27,7 @@ from hearth.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.nights import Nights
 from hearth.reflection import ClaudeReflector, Reflector, ScriptedReflector
 from hearth.storage import StorageError
+from hearth.threads import Threads
 from hearth.web import HOST, load_page_context, start_page_server
 from hearth.world import WorldError, load_town
 from hearth.writer import ClaudeWriter, ScriptedWriter, Writer
@@ -111,6 +112,7 @@ def _run(args: argparse.Namespace) -> int:
         character = Character(conn, resident)
         nights = Nights(conn)
         finds = Finds(conn, finds_list)
+        threads = Threads(conn, names=(resident.name, resident.keeper))
         mind: Mind = ScriptedMind()
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
@@ -127,6 +129,7 @@ def _run(args: argparse.Namespace) -> int:
                 character=character,
                 nights=nights,
                 finds=finds,
+                threads=threads,
             )
             writing_client = client.with_options(timeout=WRITING_TIMEOUT)
             writer = ClaudeWriter(writing_client, resident, budget, character=character)
@@ -154,6 +157,7 @@ def _run(args: argparse.Namespace) -> int:
             character=character,
             nights=nights,
             finds=finds,
+            threads=threads,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

@@ -262,3 +262,14 @@ def test_what_it_holds_and_has_kept_are_in_the_situation():
     plain = situation()
     assert "In your paws" not in plain
     assert "found and kept" not in plain
+
+
+def test_what_it_is_in_the_middle_of_is_in_the_stable_prompt():
+    text = prompts.system_prompt(
+        IDENTITY, threads=["mending the pocket watch (a tinkering project)"]
+    )
+    assert (
+        "What you are in the middle of:\n- mending the pocket watch (a tinkering "
+        "project)" in text
+    )
+    assert "in the middle of" not in prompts.system_prompt(IDENTITY)

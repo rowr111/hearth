@@ -405,3 +405,37 @@ def test_the_diary_prompt_holds_the_last_few_days_and_the_notes_it_left():
     assert "The last few days, in brief:\n- Thursday: I found the old clock." in text
     assert "Notes you left yourself:\n- Try the clock spring." in text
     assert "brief" not in diary_prompt(CONTEXT)
+
+
+def test_the_diary_prompt_holds_what_it_is_in_the_middle_of():
+    context = DiaryContext(
+        now=EVENING,
+        today=[],
+        feelings="You feel at ease.",
+        recollections=[],
+        earlier_entries=[],
+        threads=["mending the pocket watch (a tinkering project)"],
+    )
+    text = diary_prompt(context)
+    assert (
+        "What you are in the middle of:\n- mending the pocket watch (a tinkering "
+        "project)" in text
+    )
+    assert "in the middle of" not in diary_prompt(CONTEXT)
+
+
+def test_a_letter_prompt_holds_only_the_promises_to_that_person():
+    context = LetterContext(
+        now=LETTER_CONTEXT.now,
+        sender=LETTER_CONTEXT.sender,
+        letters=LETTER_CONTEXT.letters,
+        recollections=[],
+        feelings="You feel at ease.",
+        today=[],
+        promises=["tell the Keeper about the watch"],
+    )
+    text = letter_prompt(context)
+    assert (
+        "What you have promised the Keeper:\n- tell the Keeper about the watch" in text
+    )
+    assert "promised" not in letter_prompt(LETTER_CONTEXT)

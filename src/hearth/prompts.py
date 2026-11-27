@@ -45,16 +45,20 @@ def system_prompt(
     own_lines: Sequence[str] = (),
     night: Night | None = None,
     now: datetime | None = None,
+    threads: Sequence[str] = (),
 ) -> str:
     """The stable part of every prompt. The same identity and beliefs always give the
     same text, so it can be cached; beliefs change only overnight, and so do the
-    lines it has written about itself (`own_lines`) and what its latest night made
-    of its day (`night`, told relative to `now`)."""
+    lines it has written about itself (`own_lines`), what its latest night made of
+    its day (`night`, told relative to `now`), and the threads it is in the middle
+    of (`threads`, each described)."""
     learned = "\n".join(f"- {belief}" for belief in beliefs)
     learned = f"\n\nWhat you have learned about yourself:\n{learned}" if learned else ""
+    middle = "\n".join(f"- {thread}" for thread in threads)
+    middle = f"\n\nWhat you are in the middle of:\n{middle}" if middle else ""
     looked_back = _looked_back(night, now) if night and now else ""
     return (
-        f"{introduction(identity, own_lines)}{learned}{looked_back}\n\n"
+        f"{introduction(identity, own_lines)}{learned}{middle}{looked_back}\n\n"
         "Your days are your own. Each time you finish what you were doing, you are "
         "told what is true right now: the time, where you are, how you feel, what you "
         "remember, what happened lately, and the moves you could make. Choose one to "

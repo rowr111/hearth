@@ -37,6 +37,7 @@ from hearth.reflection import (
     reflection_span,
 )
 from hearth.storage import db_time, load_state_value, parse_db_time, save_state
+from hearth.threads import Threads, describe
 from hearth.world import Event, Outcome, Town, Underway, World, WorldState
 from hearth.writer import DiaryContext, LetterContext, PinContext, Writer
 
@@ -72,6 +73,20 @@ CHARACTER_MEMORY_STRENGTH = 0.6
 # How many earlier days, in brief, the diary and nightly reflection are shown.
 EARLIER_NIGHTS = 3
 
+# How the feed puts opening a thread, and finishing one, by its kind; and how strong
+# the memory of finishing one starts.
+OPENING = {
+    "project": "took on a project",
+    "question": "began to wonder",
+    "promise": "made a promise",
+}
+CLOSING = {
+    "project": "finished",
+    "question": "found an answer",
+    "promise": "kept a promise",
+}
+THREAD_MEMORY_STRENGTH = 0.7
+
 log = logging.getLogger(__name__)
 
 
@@ -95,6 +110,7 @@ class Loop:
         nights: Nights | None = None,
         resident_name: str = "",
         finds: Finds | None = None,
+        threads: Threads | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count towards the
         fixation ceiling on what it keeps."""
@@ -113,6 +129,7 @@ class Loop:
         self.character = character
         self.nights = nights
         self.finds = finds
+        self.threads = threads
         self.memory = Memory(conn, names=[n for n in (resident_name, keeper) if n])
         world_state, needs = load_state(conn, town)
         self.world = World(
@@ -276,8 +293,8 @@ class Loop:
 
     def _reflect(self, day: date, at: datetime) -> None:
         """Look back on a day: update what the resident believes, keep the moments
-        that mattered, revise the lines it holds about itself, and keep its summary of
-        the day and its notes for tomorrow."""
+        that mattered, revise the lines it holds about itself, open, move on and close
+        its threads, and keep its summary of the day and its notes for tomorrow."""
         if self.reflector is None or self.growth is None:
             return
         entries = []
@@ -300,12 +317,16 @@ class Loop:
             earlier_nights=(
                 self.nights.recent(EARLIER_NIGHTS, before=day) if self.nights else ()
             ),
+            threads=self.threads.open_threads() if self.threads else (),
+            people=self._people(),
+            crafts=self._crafts(),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
         kept = self.memory.keep_well_recalled(at)
         if reflection is None:
             self._let_lines_fade(at)
+            self._let_threads_drift(at)
             log.info(
                 "Reflected on %s; beliefs left as they were; %d memories kept.",
                 day,
@@ -324,15 +345,73 @@ class Loop:
             self.memory.remember(at, place, text, BELIEF_MEMORY_STRENGTH)
         self._revise_character(reflection, context, at)
         self._let_lines_fade(at)
+        self._revise_threads(reflection, context, at)
+        self._let_threads_drift(at)
         self._remember_night(day, reflection, at)
         log.info(
             "Reflected on %s: %d beliefs held, %d new; %d memories kept; %d lines of "
-            "its own.",
+            "its own; %d threads open.",
             day,
             len(self.growth.beliefs()),
             len(new),
             kept,
             len(self.character.own_lines()) if self.character else 0,
+            len(self.threads.open_threads()) if self.threads else 0,
+        )
+
+    def _revise_threads(
+        self, reflection: Reflection, context: ReflectionContext, at: datetime
+    ) -> None:
+        """Take in the threads a night's reflection opened, moved on or closed."""
+        if self.threads is None:
+            return
+        changes = self.threads.revise(reflection.threads, context.day_texts(), at)
+        for thread in changes.opened:
+            opening = OPENING[thread.kind]
+            self.memory.add_feed(at, "noticed", f'{opening}: "{thread.text}"')
+        for thread in changes.done:
+            text = f'{CLOSING[thread.kind]}: "{thread.text}"'
+            self.memory.add_feed(at, "noticed", text)
+            self.memory.remember(
+                at,
+                self.world.state.location,
+                text,
+                THREAD_MEMORY_STRENGTH,
+                person=thread.person,
+            )
+        for thread in changes.given_up:
+            self.memory.add_feed(at, "noticed", f'gave up on: "{thread.text}"')
+
+    def _let_threads_drift(self, at: datetime) -> None:
+        """Let drift closed the threads left untouched for too long."""
+        if self.threads is None:
+            return
+        for thread in self.threads.drift(at):
+            log.info(
+                'A thread drifted away, last moved on %s: "%s"',
+                to_local(thread.moved_at).date(),
+                thread.text,
+            )
+
+    def _described_threads(self) -> list[str]:
+        if self.threads is None:
+            return []
+        return [describe(t, self._people()) for t in self.threads.open_threads()]
+
+    def _people(self) -> dict[str, str]:
+        """The people the resident knows, by internal key."""
+        return {KEEPER: self.keeper}
+
+    def _crafts(self) -> list[str]:
+        """The crafts it can practise somewhere in town."""
+        town = self.world.town
+        return sorted(
+            {
+                activity.skill
+                for place in town.places.values()
+                for activity in town.activities_in(place)
+                if activity.skill
+            }
         )
 
     def _revise_character(
@@ -492,6 +571,11 @@ class Loop:
                 for entry in self.memory.recent_feed(FEED_FOR_WRITING)
                 if to_local(entry.at).date() == day
             ],
+            promises=(
+                [t.text for t in self.threads.promises_to(person)]
+                if self.threads
+                else ()
+            ),
         )
         text = self.writer.write_letter(context)
         reply = None
@@ -628,6 +712,7 @@ class Loop:
             earlier_entries=self.diary.recent(VOICE_ENTRIES),
             writing=writing,
             earlier_nights=self.nights.recent(EARLIER_NIGHTS) if self.nights else (),
+            threads=self._described_threads(),
         )
         text = self.writer.write_diary(context)
         if text is None:

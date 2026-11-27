@@ -34,6 +34,7 @@ from hearth.reflection import (
     reflection_span,
     reflection_system_prompt,
 )
+from hearth.threads import MAX_OPEN, ProposedThread, Thread
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
 IDENTITY = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
@@ -254,6 +255,7 @@ def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
         "keep",
         "character",
         "let_go",
+        "threads",
         "notes",
     ]
     assert "Believe only" not in call["system"]
@@ -400,6 +402,7 @@ def test_the_answer_shape_limits_activities_and_effects():
         "keep",
         "character",
         "let_go",
+        "threads",
         "notes",
     ]
     item = schema["properties"]["beliefs"]["items"]
@@ -546,3 +549,136 @@ def test_the_scripted_reflection_sums_up_the_day_with_a_line_of_its_diary():
     )
     quiet = ReflectionContext(CONTEXT.day, [], STATS, [], {})
     assert ScriptedReflector().reflect(quiet).summary is None
+
+
+# --- Threads ----------------------------------------------------------------------
+
+THREADS = [
+    Thread(
+        31,
+        "project",
+        None,
+        "tinkering",
+        "mending the pocket watch",
+        "laid every piece out",
+        NIGHT - timedelta(days=3),
+        NIGHT - timedelta(days=1),
+        3,
+    ),
+    Thread(
+        32,
+        "promise",
+        "keeper",
+        None,
+        "write to the Keeper about the watch",
+        "the Keeper",
+        NIGHT - timedelta(days=2),
+        NIGHT - timedelta(days=2),
+        1,
+    ),
+]
+PEOPLE = {"keeper": "the Keeper"}
+
+
+def test_the_reflection_prompt_numbers_what_it_is_in_the_middle_of():
+    context = ReflectionContext(
+        CONTEXT.day, [], STATS, [], {}, threads=THREADS, people=PEOPLE
+    )
+    text = reflection_prompt(context)
+    assert (
+        "1. mending the pocket watch (a tinkering project): opened 3 nights ago, "
+        "moved on 3 times, the last time last night" in text
+    )
+    assert "2. write to the Keeper about the watch (a promise to the Keeper)" in text
+    assert "You are not in the middle of anything yet." in reflection_prompt(CONTEXT)
+
+
+def test_the_reflection_system_prompt_explains_threads_and_notes():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"up to {MAX_OPEN} threads at a time" in text
+    assert "anything meant to last belongs in a thread" in text
+
+
+def test_the_answer_shape_names_promises_by_whom_they_are_to():
+    schema = reflection_schema([], PEOPLE, ["tinkering", "writing"])
+    item = schema["properties"]["threads"]["items"]["properties"]
+    assert item["kind"]["enum"] == [
+        "project",
+        "question",
+        "promise to yourself",
+        "promise to the Keeper",
+    ]
+    assert item["craft"]["enum"] == ["none", "tinkering", "writing"]
+    assert item["outcome"]["enum"] == ["open", "done", "given up"]
+
+
+def test_threads_are_read_by_number_and_new_ones_by_kind():
+    answer = json.dumps(
+        {
+            "threads": [
+                {
+                    "thread": 0,
+                    "kind": "promise to the Keeper",
+                    "craft": "tinkering",
+                    "text": " tell the Keeper about the key ",
+                    "evidence": "the Keeper",
+                    "outcome": "open",
+                },
+                {
+                    "thread": 0,
+                    "kind": "project",
+                    "craft": "juggling",
+                    "text": "a kite",
+                    "evidence": "e",
+                    "outcome": "open",
+                },
+                {
+                    "thread": 1,
+                    "kind": "question",
+                    "craft": "none",
+                    "text": "the watch ticks",
+                    "evidence": "e",
+                    "outcome": "done",
+                },
+                {
+                    "thread": 9,
+                    "kind": "project",
+                    "craft": "none",
+                    "text": "x",
+                    "evidence": "e",
+                    "outcome": "open",
+                },
+                {
+                    "thread": 2,
+                    "kind": "project",
+                    "craft": "none",
+                    "text": "",
+                    "evidence": "",
+                    "outcome": "lost",
+                },
+                {
+                    "thread": 0,
+                    "kind": "dream",
+                    "craft": "none",
+                    "text": "x",
+                    "evidence": "e",
+                    "outcome": "open",
+                },
+            ]
+        }
+    )
+    reflection = parse_reflection(
+        answer, [], [], threads=THREADS, people=PEOPLE, crafts=["tinkering"]
+    )
+    assert reflection.threads == (
+        ProposedThread(
+            "tell the Keeper about the key",
+            "the Keeper",
+            "open",
+            kind="promise",
+            person="keeper",
+            craft="tinkering",
+        ),
+        ProposedThread("a kite", "e", "open", kind="project"),
+        ProposedThread("the watch ticks", "e", "done", 31),
+    )
