@@ -353,7 +353,7 @@ def test_new_words_for_a_memory_are_what_the_ceiling_checks(memory):
     assert memory.keep(rain, START, "The rain sounded like applause.")
 
 
-def test_names_never_count_towards_the_ceiling(memory):
+def test_names_never_count_toward_the_ceiling(memory):
     things = ["rain", "moths", "bread", "stars", "snow", "tea"]
     for thing in things:
         memory.remember(START, "home", f"the Keeper wrote about {thing}", 0.7)

@@ -206,7 +206,7 @@ def test_one_word_may_run_through_at_most_two_lines(character):
     ]
 
 
-def test_names_never_count_towards_the_ceiling(character):
+def test_names_never_count_toward_the_ceiling(character):
     lines = [
         new("Juniper likes the Keeper's handwriting."),
         new("Juniper writes to the Keeper often."),

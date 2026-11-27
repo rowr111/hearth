@@ -9,7 +9,7 @@
 #                (default "walking to <name>")
 #   description  a sentence or two about the place
 #   things       what can be seen there
-#   exits        neighbouring places and how many minutes the walk takes; every path
+#   exits        neighboring places and how many minutes the walk takes; every path
 #                is listed from both ends
 #   activities   what can be done there:
 #     label      the move as it is offered ("tinker at the workbench")

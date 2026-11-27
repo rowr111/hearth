@@ -138,10 +138,6 @@ a {
   margin: 0 0 1rem;
 }
 
-main.single {
-  grid-template-columns: 1fr;
-}
-
 form {
   display: grid;
   gap: 0.5rem;

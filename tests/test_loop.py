@@ -348,7 +348,7 @@ def test_with_no_mail_the_mailbox_is_not_on_offer(conn):
 
 
 class Prefer:
-    """A mind that picks the first of its favourite moves that is on offer."""
+    """A mind that picks the first of its favorite moves that is on offer."""
 
     def __init__(self, *labels):
         self.labels = labels
@@ -443,7 +443,7 @@ class PinWriter(LetterWriter):
         return self.pin
 
 
-def board_loop(conn, writer, *favourites):
+def board_loop(conn, writer, *favorites):
     clock = ManualClock(AFTERNOON)
     board = Board(conn)
     letters = Letters(conn)
@@ -451,7 +451,7 @@ def board_loop(conn, writer, *favourites):
         conn,
         TOWN,
         clock,
-        Prefer(*favourites),
+        Prefer(*favorites),
         writer=writer,
         letters=letters,
         keeper="the Keeper",

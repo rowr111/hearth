@@ -116,7 +116,7 @@ class Growth:
 
     def stats(self) -> list[ActivityStats]:
         """How each activity has tended to leave the resident compared with doing
-        nothing, most practised first."""
+        nothing, most practiced first."""
         rows = self.conn.execute(
             """
             SELECT activity,

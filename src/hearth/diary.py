@@ -103,7 +103,7 @@ class Diary:
         return self.folder / f"{day:%Y}" / f"{day:%Y-%m-%d}.txt"
 
 
-# A first sentence ends at a full stop, exclamation or question mark followed by a
+# A first sentence ends at a period, exclamation point or question mark followed by a
 # space or the end, or at the Japanese ones, which need no space after them.
 _FIRST_SENTENCE = re.compile(
     r"\s*(.+?(?:[.!?](?=\s|$)"

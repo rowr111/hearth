@@ -120,7 +120,7 @@ def test_nothing_to_reread_without_earlier_days(tmp_path):
     [
         ("I mended the lamp. Then I slept.", "I mended the lamp."),
         ("Is it spring?\nMaybe.", "Is it spring?"),
-        ("No full stop at all", "No full stop at all"),
+        ("No period at all", "No period at all"),
         (" ".join(["word"] * 40) + ".", " ".join(["word"] * 30) + "..."),
     ],
 )

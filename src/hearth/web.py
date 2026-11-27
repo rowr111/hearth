@@ -24,7 +24,14 @@ from hearth import storage
 from hearth.board import Board, Pin
 from hearth.clock import to_local
 from hearth.letters import KEEPER, MAX_LETTER_CHARS, Letter, LetterError, Letters
-from hearth.pages import PAGES, PageContext, connect_read_only, esc, render_page
+from hearth.pages import (
+    PAGES,
+    PageContext,
+    connect_read_only,
+    esc,
+    in_layout,
+    render_page,
+)
 
 HOST = "127.0.0.1"
 NOTES_SHOWN = 10
@@ -67,7 +74,7 @@ def render_note_page(context: PageContext, sent: bool = False) -> str:
         conn.close()
     name = context.resident.name
     items = "\n".join(_note_item(letter, name, about) for letter in reversed(notes))
-    return context.templates["note"].substitute(
+    content = context.templates["note"].substitute(
         name=esc(context.resident.name),
         keeper=esc(context.resident.keeper),
         token=esc(context.token),
@@ -76,6 +83,8 @@ def render_note_page(context: PageContext, sent: bool = False) -> str:
         about=_about_choice(pinned),
         notes=items or "<li>No notes yet.</li>",
     )
+    # The note page never reloads itself, so nothing interrupts typing.
+    return in_layout(context, "/note", content, refresh=None)
 
 
 def _about_choice(pinned: list[Pin]) -> str:

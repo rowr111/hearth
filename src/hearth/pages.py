@@ -67,7 +67,7 @@ GAUGES = {
     "quiet": "Calm",
     "novelty": "Freshness",
 }
-# Browsers colour a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
+# Browsers color a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
 GAUGE_LOW = 0.3
 GAUGE_HIGH = 0.7
 
@@ -147,15 +147,29 @@ def render_page(context: PageContext, path: str = "/") -> str:
         content = _CONTENT[page.template](context, conn, now)
     finally:
         conn.close()
+    return in_layout(context, page.path, content, page.refresh)
+
+
+def in_layout(
+    context: PageContext, path: str, content: str, refresh: int | None
+) -> str:
+    """A page's content in the shared frame, with the menu showing which page it is.
+    `refresh` is how often it reloads itself, in seconds, or None for never (the note
+    page, so nothing interrupts typing)."""
     name = context.resident.name
+    reload_tag, reload_note = "", ""
+    if refresh is not None:
+        reload_tag = f'<meta http-equiv="refresh" content="{refresh}">'
+        reload_note = f" This page reloads every {refresh} seconds."
     return context.templates["layout"].substitute(
         name=esc(name),
         species=esc(context.resident.species),
         title=esc(name),
-        refresh=page.refresh,
-        menu=_menu(name, page),
+        reload_tag=reload_tag,
+        reload_note=reload_note,
+        menu=_menu(name, path),
         content=content,
-        updated=esc(f"{to_local(now):%H:%M:%S}"),
+        updated=esc(f"{to_local(context.clock.now()):%H:%M:%S}"),
     )
 
 
@@ -169,21 +183,20 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def _menu(name: str, current: Page) -> str:
+def _menu(name: str, current: str) -> str:
     links = [
         ("/", "Now"),
         ("/self", f"Who {name} is"),
         ("/days", f"{name}'s days"),
         ("/memories", "Memories"),
+        ("/note", "Leave a note"),
     ]
-    items = [
+    return "\n".join(
         f'<a href="{path}" aria-current="page">{esc(label)}</a>'
-        if path == current.path
+        if path == current
         else f'<a href="{path}">{esc(label)}</a>'
         for path, label in links
-    ]
-    items.append('<a href="/note" target="_blank" rel="noopener">Leave a note</a>')
-    return "\n".join(items)
+    )
 
 
 def _list(items: list[str], empty: str) -> str:

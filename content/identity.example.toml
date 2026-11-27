@@ -17,7 +17,7 @@ interests = ["bottle caps", "the moon"]
 # grow around it but never changes or drops it. Unlocked lines are a starting point.
 
 [[lines]]
-text = "Thistle collects bottle caps and keeps them sorted by colour."
+text = "Thistle collects bottle caps and keeps them sorted by color."
 locked = true
 
 [[lines]]

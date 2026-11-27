@@ -88,19 +88,19 @@ def parse_town(data: Mapping[str, Any]) -> Town:
         raise WorldError(f"'start' must name one of the places, not {start!r}.")
 
     for place in places.values():
-        for neighbour, minutes in place.exits.items():
-            if neighbour not in places:
+        for neighbor, minutes in place.exits.items():
+            if neighbor not in places:
                 raise WorldError(
-                    f"A path from {place.key} leads to unknown place {neighbour!r}."
+                    f"A path from {place.key} leads to unknown place {neighbor!r}."
                 )
-            if place.key not in places[neighbour].exits:
+            if place.key not in places[neighbor].exits:
                 raise WorldError(
-                    f"The path from {place.key} to {neighbour} has no way back: "
-                    f"list {place.key} in the exits of {neighbour} too."
+                    f"The path from {place.key} to {neighbor} has no way back: "
+                    f"list {place.key} in the exits of {neighbor} too."
                 )
-            if places[neighbour].exits[place.key] != minutes:
+            if places[neighbor].exits[place.key] != minutes:
                 raise WorldError(
-                    f"The path between {place.key} and {neighbour} takes a different "
+                    f"The path between {place.key} and {neighbor} takes a different "
                     "number of minutes in each direction."
                 )
 
@@ -114,7 +114,7 @@ def parse_town(data: Mapping[str, Any]) -> Town:
 
     for place in places.values():
         labels = [activity.label for activity in place.activities + anywhere]
-        labels += [places[neighbour].go_label for neighbour in place.exits]
+        labels += [places[neighbor].go_label for neighbor in place.exits]
         duplicates = sorted({label for label in labels if labels.count(label) > 1})
         if duplicates:
             raise WorldError(
@@ -131,11 +131,9 @@ def _parse_place(key: str, raw: Any) -> Place:
     name = _text(raw, "name", where)
     exits = raw.get("exits", {})
     if not isinstance(exits, Mapping):
-        raise WorldError(
-            f"In {where}, 'exits' must map neighbouring places to minutes."
-        )
-    for neighbour, minutes in exits.items():
-        _minutes(minutes, f"{where}, the path to {neighbour}")
+        raise WorldError(f"In {where}, 'exits' must map neighboring places to minutes.")
+    for neighbor, minutes in exits.items():
+        _minutes(minutes, f"{where}, the path to {neighbor}")
     things = raw.get("things", [])
     if not isinstance(things, list) or not all(
         isinstance(t, str) and t for t in things
@@ -152,7 +150,7 @@ def _parse_place(key: str, raw: Any) -> Place:
         going=_text(raw, "going", where) if "going" in raw else f"walking to {name}",
         description=_text(raw, "description", where),
         things=tuple(things),
-        exits={neighbour: float(minutes) for neighbour, minutes in exits.items()},
+        exits={neighbor: float(minutes) for neighbor, minutes in exits.items()},
         activities=tuple(
             _parse_activity(item, f"{where}, activity {number}")
             for number, item in enumerate(activities, start=1)

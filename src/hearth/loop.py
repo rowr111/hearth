@@ -115,7 +115,7 @@ class Loop:
         threads: Threads | None = None,
         interests: Interests | None = None,
     ) -> None:
-        """`resident_name` and `keeper` are names, which never count towards the
+        """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps."""
         self.conn = conn
         self.clock = clock
@@ -447,7 +447,7 @@ class Loop:
         return {KEEPER: self.keeper}
 
     def _crafts(self) -> list[str]:
-        """The crafts it can practise somewhere in town."""
+        """The crafts it can practice somewhere in town."""
         town = self.world.town
         return sorted(
             {

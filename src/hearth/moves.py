@@ -66,7 +66,7 @@ class Activity:
 
 @dataclass(frozen=True, slots=True)
 class Go:
-    """Walking to a neighbouring place."""
+    """Walking to a neighboring place."""
 
     label: str
     doing: str

@@ -62,7 +62,7 @@ def test_every_page_has_the_menu_with_its_own_page_marked(world):
         text = page(context, path)
         assert f'<a href="{path}" aria-current="page">' in text
         assert '<a href="/self">' in text or path == "/self"
-        assert '<a href="/note" target="_blank" rel="noopener">Leave a note</a>' in text
+        assert '<a href="/note">Leave a note</a>' in text
     assert "Who Juniper is" in page(context, "/")
     assert "Juniper&#x27;s days" in page(context, "/")
 

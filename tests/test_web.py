@@ -202,9 +202,17 @@ def waiting(setup):
     return [letter.text for letter in Letters(conn).unread()]
 
 
-def test_the_main_page_links_to_the_note_page_in_a_new_tab(setup):
+def test_the_note_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
-    assert '<a href="/note" target="_blank" rel="noopener">' in render_page(context)
+    assert '<a href="/note">Leave a note</a>' in render_page(context)
+
+
+def test_the_note_page_shows_the_menu_and_never_reloads_itself(server):
+    _, _, body = get(server, "/note")
+    assert b'<a href="/note" aria-current="page">Leave a note</a>' in body
+    assert b'<a href="/">Now</a>' in body
+    assert b'http-equiv="refresh"' not in body
+    assert b"reloads every" not in body
 
 
 def test_the_note_page_has_a_form_carrying_the_token(server, setup):

@@ -1,18 +1,6 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>hearth: a note for $name</title>
-<link rel="stylesheet" href="/style.css">
-</head>
-<body>
-<header>
-  <h1>A note for $name</h1>
-  <p class="subtitle">$name will find it in the mailbox by the round door, the next time it looks.</p>
-</header>
-<main class="single">
   <section class="write">
+    <h2>A note for $name</h2>
+    <p class="status">$name will find it in the mailbox by the round door, the next time it looks.</p>
     $sent
     <form method="post" action="/note">
       <input type="hidden" name="token" value="$token">
@@ -28,6 +16,3 @@
 $notes
     </ul>
   </section>
-</main>
-</body>
-</html>

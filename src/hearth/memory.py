@@ -114,7 +114,7 @@ def strength_now(
 
 class Memory:
     def __init__(self, conn: sqlite3.Connection, names: Collection[str] = ()) -> None:
-        """`names` (the resident's own, the Keeper's) never count towards the
+        """`names` (the resident's own, the Keeper's) never count toward the
         fixation ceiling."""
         self.conn = conn
         self.names = names

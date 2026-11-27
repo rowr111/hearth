@@ -93,7 +93,7 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX letters_by_person ON letters (person, at);
 
     -- What each finished activity did to the resident: its mood and needs before and
-    -- after. `skill` is the craft it practised, if any; needs are JSON.
+    -- after. `skill` is the craft it practiced, if any; needs are JSON.
     -- `mood_if_idle` is the mood it would have ended with had it done nothing for the
     -- same time; comparing with that, not with mood_before, is what is fair.
     CREATE TABLE measurements (
