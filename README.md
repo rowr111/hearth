@@ -1,0 +1,79 @@
+# hearth
+
+A warm place where a small creature lives.
+
+hearth is a small private town where an AI creature lives on its own. It decides what to do from moment to moment, keeps a diary, remembers what happened, works out what makes it feel better, and slowly changes who it is. You watch it on a few local web pages, and you can leave it notes, which it reads and answers.
+
+## What you need
+
+- [uv](https://docs.astral.sh/uv/), which installs the right Python (3.15) for you.
+- An [Anthropic API key](https://console.anthropic.com/), unless you only want to run it free, with simple rules (see below). Make a key just for hearth, so you can see and limit what it spends.
+
+## Setup
+
+1. Get the code and install it:
+
+   ```shell
+   git clone <this repository>
+   cd hearth
+   uv sync
+   ```
+
+2. Copy `.env.example` to `.env` and fill it in:
+   - `ANTHROPIC_API_KEY`: your key for hearth.
+   - `HEARTH_DAILY_ALLOWANCE_USD`: the most it may spend on the API in a day (3.00 if left empty).
+   - `HEARTH_LATITUDE` and `HEARTH_LONGITUDE`: optional, your rough location, for real weather (see Weather below).
+   - `HEARTH_DATA_DIR`: where its data lives (`data` in the project folder if left empty).
+
+   `.env` is git-ignored. Never commit it.
+
+3. Give your creature an identity. Make a folder `data/identity/`, copy `content/identity.example.toml` into it, name the file after your creature, and make it your own: its name, its species, what it calls you, and the lines that describe its character. A line you lock is an anchor it grows around but never changes. Keep just one file there.
+
+## Running it
+
+```shell
+uv run --env-file .env hearth run
+```
+
+Then open <http://127.0.0.1:8765/> in a browser on the same machine. Stop it with Ctrl+C. It saves as it goes, and when it starts again it catches up on the time it was stopped.
+
+To run it free, with simple rules instead of Claude:
+
+```shell
+uv run --env-file .env hearth run --mind scripted
+```
+
+`--port` picks another port, and `--speed` (for development) runs activities and needs faster. `uv run hearth run --help` lists the options.
+
+## The pages
+
+The pages are served only to your own machine, and need no login.
+
+- **Now**: the weather, how well its needs are met, what it is doing, what it is thinking and holding, and the feed of everything that happens.
+- **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the day has cost.
+- **Its days**: last night's look back, the days before, today's diary, what it found, and its noticeboard.
+- **Memories**: what it keeps for good, and what it remembers most just now.
+- **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft.
+
+## What it costs
+
+With Claude, hearth uses Claude Haiku for its moment-to-moment choices and Claude Opus for its diary, its letters and its nightly look back. It never spends more than the daily allowance: past three quarters of it, it uses only Haiku, and once it is all spent it carries on with simple rules until the next day. The Who it is page shows what the day has cost so far.
+
+## Weather
+
+If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for the weather once an hour, sending only your location, rounded to about 10 km. Your creature is told the weather, gets wet in the rain, can be woken by a storm, and wakes with the sunrise. Without a location there is no weather, and the sky always counts as clear. Weather data by Open-Meteo, under CC BY 4.0.
+
+## Where things live
+
+Everything your creature lives through is in the data folder (`data/` by default): its database, its diary, its identity and the logs. The data folder is git-ignored. Never commit it, or `.env`.
+
+The town itself is in `content/`: `places.toml` holds the places, what can be done in each and how they connect, and `finds.toml` the things it can come across. Both explain their fields at the top, and you can change them.
+
+## Development
+
+```shell
+uv run pytest
+uv run prek install
+```
+
+The tests never call the Claude API or the weather service. prek runs the format and lint hooks (ruff) before each commit.
