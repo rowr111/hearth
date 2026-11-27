@@ -5,7 +5,7 @@ Labels are what the mind sees and picks from, so they never contain internal ids
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
@@ -30,6 +30,8 @@ CONDITIONS = {
     "something pinned": "nothing is pinned on the noticeboard",
     "holding a find": "you are not holding anything you found",
     "has finds": "you have not kept anything you found yet",
+    "clear sky": "the sky is not clear",
+    "dry": "it is wet out",
 }
 
 
@@ -44,6 +46,8 @@ class Activity:
     and `sleep` marks sleeping, when the day's reflection happens. `may_find` is the
     chance, from 0 to 1, that finishing it comes across something (see finds), and
     `with_find` what it does with something just found ("keep" or "leave").
+    `costs` says how much one go raises some needs, as a long walk tires, and
+    `until_dawn` that it ends at dawn if that comes first, as sleep does.
     """
 
     label: str
@@ -59,6 +63,8 @@ class Activity:
     sleep: bool = False
     may_find: float = 0.0
     with_find: str | None = None
+    costs: Mapping[str, float] = field(default_factory=dict)
+    until_dawn: bool = False
 
     def possible_in(self, part_of_day: str) -> bool:
         return not self.when or part_of_day in self.when

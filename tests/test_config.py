@@ -56,3 +56,29 @@ def test_create_makes_the_folder_tree(tmp_path):
 
 def test_database_lives_at_the_top_of_the_data_folder(tmp_path):
     assert DataPaths(tmp_path).database == tmp_path / "hearth.sqlite3"
+
+
+def test_no_location_means_no_weather():
+    assert load_config({}).location is None
+    assert load_config({"HEARTH_LATITUDE": "", "HEARTH_LONGITUDE": ""}).location is None
+
+
+def test_the_location_is_kept_only_roughly():
+    config = load_config({"HEARTH_LATITUDE": "51.5074", "HEARTH_LONGITUDE": "-0.1278"})
+    assert config.location == (51.5, -0.1)
+
+
+@pytest.mark.parametrize(
+    ("latitude", "longitude", "problem"),
+    [
+        ("51.5", "", "both"),
+        ("", "-0.1", "both"),
+        ("north", "-0.1", "HEARTH_LATITUDE must be a number"),
+        ("91", "0", "HEARTH_LATITUDE must be from -90 to 90"),
+        ("0", "-181", "HEARTH_LONGITUDE must be from -180 to 180"),
+        ("nan", "0", "HEARTH_LATITUDE"),
+    ],
+)
+def test_a_bad_location_is_refused(latitude, longitude, problem):
+    with pytest.raises(ConfigError, match=problem):
+        load_config({"HEARTH_LATITUDE": latitude, "HEARTH_LONGITUDE": longitude})

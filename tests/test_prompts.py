@@ -8,6 +8,7 @@ from hearth.clock import ManualClock
 from hearth.identity import CharacterLine, Identity
 from hearth.memory import FeedEntry, Recollection
 from hearth.nights import Night
+from hearth.weather import Weather
 from hearth.world import World, parse_town
 
 MORNING = datetime(2026, 11, 27, 9).astimezone()
@@ -279,3 +280,13 @@ def test_what_it_is_into_is_in_the_stable_prompt():
     text = prompts.system_prompt(IDENTITY, interests=["old clocks (a hobby)", "moths"])
     assert "What you are into: old clocks (a hobby) and moths." in text
     assert "What you are into" not in prompts.system_prompt(IDENTITY)
+
+
+def test_the_weather_comes_right_after_where_it_is():
+    rain = Weather(MORNING, "rain", 6.0, 10.0, 15.0, True)
+    world = World(TOWN, ManualClock(MORNING), weather_source=lambda: rain)
+    text = situation(observation=world.observe())
+    place = text.index("You are in the meadow.")
+    told = text.index(rain.describe())
+    assert place < told < text.index("You feel")
+    assert "Outside it is" not in situation()

@@ -16,14 +16,16 @@ from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import Identity
 from hearth.interests import Interests, ProposedInterest
 from hearth.letters import KEEPER, Letters
-from hearth.loop import Loop, load_state
+from hearth.loop import WOKEN_REST, Loop, load_state
 from hearth.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.mind import Decision, ScriptedMind
 from hearth.moves import NEEDS
 from hearth.needs import Needs
 from hearth.nights import Nights
 from hearth.reflection import Keep, Reflection
+from hearth.storage import load_state_value
 from hearth.threads import ProposedThread, Threads
+from hearth.weather import WET_RISES, Weather
 from hearth.world import World, load_town
 from hearth.writer import PinText
 
@@ -1361,3 +1363,118 @@ def test_what_it_did_today_does_not_bring_back_the_first_time_it_did_it(conn, tm
     loop.step()
     [context] = writer.contexts
     assert context.recollections == []
+
+
+# --- The weather ------------------------------------------------------------------
+
+
+class Skies:
+    """A stand-in for the weather source, with the weather set by hand: what it is
+    made with counts as heard before, and what is set is heard on the next look."""
+
+    def __init__(self, kind=None, wind=10.0):
+        self.set(kind, wind)
+        self.known = self._next
+
+    def set(self, kind, wind=10.0):
+        self._next = (
+            None
+            if kind is None
+            else Weather(AFTERNOON, kind, 8.0, wind, wind, True, ())
+        )
+
+    def current(self, now):
+        self.known = self._next
+        return self.known
+
+
+def weather_loop(conn, clock, mind, skies, **more):
+    return Loop(conn, TOWN, clock, mind, weather=skies, keeper="the Keeper", **more)
+
+
+def offered_in_the_garden(tmp_path, kind, hour):
+    connection = storage.connect(tmp_path / f"{kind}-{hour}.sqlite3")
+    clock = ManualClock(local(2026, 11, 27, hour))
+    loop = weather_loop(connection, clock, Prefer("tidy the den"), Skies(kind))
+    loop.world.state.location = "garden"
+    labels = [move.label for move in loop.world.offered_moves()]
+    connection.close()
+    return labels
+
+
+def test_stargazing_needs_a_clear_sky_and_watering_needs_dry_weather(tmp_path):
+    assert "watch the stars" not in offered_in_the_garden(tmp_path, "overcast", 22)
+    assert "watch the stars" in offered_in_the_garden(tmp_path, "partly cloudy", 22)
+    assert "water the herbs" in offered_in_the_garden(tmp_path, "overcast", 14)
+    assert "water the herbs" not in offered_in_the_garden(tmp_path, "drizzle", 14)
+
+
+def test_with_no_weather_the_sky_counts_as_clear_and_dry(conn):
+    loop = weather_loop(conn, ManualClock(AFTERNOON), Prefer("tidy the den"), Skies())
+    assert {"clear sky", "dry"} <= loop._conditions()
+
+
+def test_rain_wears_on_it_outdoors_but_not_indoors(tmp_path):
+    def rest_after_an_hour(kind, place):
+        connection = storage.connect(tmp_path / f"{kind}-{place}.sqlite3")
+        clock = ManualClock(AFTERNOON)
+        mind = Prefer("look around the garden", "tidy the den")
+        loop = weather_loop(connection, clock, mind, Skies(kind))
+        loop.world.state.location = place
+        live(loop, clock, hours=1)
+        level = loop.needs.levels["rest"]
+        connection.close()
+        return level
+
+    dry = rest_after_an_hour("overcast", "garden")
+    wet = rest_after_an_hour("rain", "garden")
+    assert wet == pytest.approx(dry + WET_RISES["rest"], abs=0.01)
+    assert rest_after_an_hour("rain", "home") == pytest.approx(
+        rest_after_an_hour("overcast", "home")
+    )
+
+
+def test_arriving_outdoors_in_the_rain_gets_it_wet_and_it_remembers(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = weather_loop(conn, clock, Prefer("go to the garden"), Skies("rain"))
+    live(loop, clock, hours=0.1)
+    assert "got wet in the rain in the garden" in feed(conn, "noticed")
+    [text] = conn.execute(
+        "SELECT text FROM memories WHERE text LIKE 'got wet%'"
+    ).fetchone()
+    assert text == "got wet in the rain in the garden"
+
+
+def test_the_feed_says_when_the_weather_turns_and_what_was_heard_is_saved(conn):
+    clock = ManualClock(AFTERNOON)
+    skies = Skies()
+    loop = weather_loop(conn, clock, Prefer("tidy the den"), skies)
+    skies.set("overcast")
+    loop.step()
+    assert load_state_value(conn, "weather")["kind"] == "overcast"
+    skies.set("rain")
+    live(loop, clock, hours=0.1)
+    assert feed(conn, "noticed").count("it began to rain") == 1
+    assert load_state_value(conn, "weather")["kind"] == "rain"
+
+
+def test_a_wild_night_wakes_it_once(conn, tmp_path):
+    def rest_after_a_night(kind, path):
+        # Late to bed and tired, so a short night cannot make up for being woken.
+        connection = storage.connect(path)
+        clock = ManualClock(local(2026, 11, 28, 1))
+        mind = Prefer("sleep", "tidy the den")  # and stay in after dawn
+        loop = weather_loop(connection, clock, mind, Skies(kind, wind=20.0))
+        # Not so tired that being woken would be lost at the top of the scale.
+        loop.needs.levels["rest"] = 0.84
+        live(loop, clock, hours=7, tick=timedelta(minutes=5))
+        woken = [t for t in feed(connection, "noticed") if t.startswith("woke")]
+        rest = loop.needs.levels["rest"]
+        connection.close()
+        return woken, rest
+
+    calm_woken, calm_rest = rest_after_a_night("clear", tmp_path / "calm.sqlite3")
+    stormy_woken, stormy_rest = rest_after_a_night("storm", tmp_path / "storm.sqlite3")
+    assert calm_woken == []
+    assert stormy_woken == ["woke in the night to thunder"]
+    assert stormy_rest == pytest.approx(calm_rest + WOKEN_REST)

@@ -21,7 +21,9 @@ from hearth.mind import ScriptedMind
 from hearth.moves import NEEDS, Activity
 from hearth.nights import Nights
 from hearth.pages import GAUGES, load_page_context, render_page
+from hearth.storage import save_state
 from hearth.threads import ProposedThread, Threads
+from hearth.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.world import load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -330,3 +332,24 @@ def test_everything_juniper_wrote_is_escaped_on_every_page(world):
     for path in ("/", "/self", "/days", "/memories"):
         assert "<script>" not in page(context, path)
     assert "&lt;script&gt;" in page(context, "/self")
+
+
+def test_the_now_page_tells_the_weather_and_credits_where_it_is_from(world):
+    conn, context = world
+    assert "Open-Meteo" not in page(context, "/")
+    rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0, True)
+    with conn:
+        save_state(conn, "weather", weather_to_json(rain), NOW)
+    text = page(context, "/")
+    assert rain.describe() in text
+    assert '<a href="https://open-meteo.com/">Open-Meteo</a>' in text
+
+
+def test_weather_heard_too_long_ago_is_not_shown(world):
+    conn, context = world
+    old = Weather(NOW - KEEP_FOR - timedelta(minutes=1), "rain", 6.0, 10.0, 15.0, True)
+    with conn:
+        save_state(conn, "weather", weather_to_json(old), NOW)
+    text = page(context, "/")
+    assert "Outside it is" not in text
+    assert "Open-Meteo" not in text

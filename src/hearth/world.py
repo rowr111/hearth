@@ -27,6 +27,7 @@ from hearth.moves import (
     Go,
     Move,
 )
+from hearth.weather import Weather, next_dawn
 from hearth.words import join
 
 PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
@@ -42,6 +43,8 @@ class WorldError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Place:
+    """`outdoors` places are out in the weather."""
+
     key: str
     name: str
     where: str
@@ -51,6 +54,7 @@ class Place:
     things: tuple[str, ...]
     exits: Mapping[str, float]
     activities: tuple[Activity, ...]
+    outdoors: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +146,9 @@ def _parse_place(key: str, raw: Any) -> Place:
     activities = raw.get("activities", [])
     if not isinstance(activities, list):
         raise WorldError(f"In {where}, 'activities' must be a list of [[activities]].")
+    outdoors = raw.get("outdoors", False)
+    if not isinstance(outdoors, bool):
+        raise WorldError(f"In {where}, 'outdoors' must be true or false.")
     return Place(
         key=key,
         name=name,
@@ -155,6 +162,7 @@ def _parse_place(key: str, raw: Any) -> Place:
             _parse_activity(item, f"{where}, activity {number}")
             for number, item in enumerate(activities, start=1)
         ),
+        outdoors=outdoors,
     )
 
 
@@ -206,6 +214,21 @@ def _parse_activity(raw: Any, where: str) -> Activity:
     with_find = raw.get("with_find")
     if with_find is not None and with_find not in WITH_FIND:
         raise WorldError(f"In {where}, 'with_find' must be one of {WITH_FIND}.")
+    costs = raw.get("costs", {})
+    if not isinstance(costs, Mapping):
+        raise WorldError(f"In {where}, 'costs' must map needs to amounts.")
+    for need, amount in costs.items():
+        if need not in NEEDS:
+            raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
+        if need in satisfies:
+            raise WorldError(f"In {where}, it cannot both ease and cost {need}.")
+        if not isinstance(amount, int | float) or not 0 <= amount <= 1:
+            raise WorldError(
+                f"In {where}, how much it costs {need} must be from 0 to 1."
+            )
+    until_dawn = raw.get("until_dawn", False)
+    if not isinstance(until_dawn, bool):
+        raise WorldError(f"In {where}, 'until_dawn' must be true or false.")
     return Activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
@@ -220,6 +243,8 @@ def _parse_activity(raw: Any, where: str) -> Activity:
         sleep=sleep,
         may_find=float(may_find),
         with_find=with_find,
+        costs={need: float(amount) for need, amount in costs.items()},
+        until_dawn=until_dawn,
     )
 
 
@@ -280,7 +305,8 @@ class WorldState:
 
 @dataclass(frozen=True, slots=True)
 class Observation:
-    """What is true right now, in plain words, for the mind and for the page."""
+    """What is true right now, in plain words, for the mind and for the page.
+    `weather` is empty when it is not known."""
 
     time: str
     place: str
@@ -289,10 +315,13 @@ class Observation:
     doing: str
     outcomes: tuple[str, ...]
     moves: tuple[str, ...]
+    weather: str = ""
 
     def render(self) -> str:
         lines = [self.time, self.place]
-        lines += [line for line in (self.surroundings, self.paths) if line]
+        lines += [
+            line for line in (self.weather, self.surroundings, self.paths) if line
+        ]
         lines.append(self.doing)
         if self.outcomes:
             lines.append("What came of your last choices:")
@@ -315,6 +344,7 @@ class World:
         speed: float = 1.0,
         conditions_source: Callable[[], frozenset[str]] | None = None,
         extras_source: Callable[[str], Sequence[Activity]] | None = None,
+        weather_source: Callable[[], Weather | None] | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
@@ -327,6 +357,14 @@ class World:
         # Where to find activities added to a place since the town was loaded (crafts
         # the owner has said yes to), by the place's key, asked each time they matter.
         self._extras_source = extras_source
+        # Where to find the weather now, if anywhere: it is told to the mind, and its
+        # sunrise is when sleep ends.
+        self._weather_source = weather_source
+
+    @property
+    def weather(self) -> Weather | None:
+        """The weather now, if it is known."""
+        return self._weather_source() if self._weather_source else None
 
     @property
     def conditions(self) -> frozenset[str]:
@@ -406,6 +444,7 @@ class World:
             doing=doing,
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
             moves=tuple(move.label for move in self.offered_moves()),
+            weather=weather.describe() if (weather := self.weather) else "",
         )
 
     def _moves_at(self, moment: datetime) -> list[Move]:
@@ -446,6 +485,8 @@ class World:
                 events.append(Event(at, "refused", f"could not {label}: {reason}"))
                 continue
             ends_at = at + timedelta(minutes=move.minutes / self.speed)
+            if isinstance(move, Activity) and move.until_dawn:
+                ends_at = min(ends_at, next_dawn(at, self.weather))
             self.state.underway = Underway(move, started_at=at, ends_at=ends_at)
             self.state.outcomes.append(Outcome(label, started=True))
             events.append(Event(at, "started", f"started {move.doing}", move))

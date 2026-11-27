@@ -11,6 +11,8 @@
 #   things       what can be seen there
 #   exits        neighboring places and how many minutes the walk takes; every path
 #                is listed from both ends
+#   outdoors     optional: true for a place out in the weather, where rain, snow
+#                and storms wear on the resident
 #   activities   what can be done there:
 #     label      the move as it is offered ("tinker at the workbench")
 #     doing      how it reads while under way ("tinkering at the workbench")
@@ -19,6 +21,8 @@
 #                morning, afternoon, evening, night); any time if left out
 #     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
 #                company, expression, quiet, novelty)
+#     costs      optional: how much one go raises some needs, from 0 to 1, as a long
+#                walk tires; never a need it also eases
 #     writes     optional: what finishing it writes ("diary" for a diary entry,
 #                "letter" for a reply to a letter it has read, "pin" for a wish
 #                or question on the noticeboard)
@@ -29,11 +33,13 @@
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
-#                "holding a find", "has finds"); it is only on offer while that is
-#                true
+#                "holding a find", "has finds", "clear sky", "dry"); it is only on
+#                offer while that is true (with no weather known, the sky counts
+#                as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
 #                drawing, music)
 #     sleep      optional: true for sleeping, when the day's reflection happens
+#     until_dawn optional: true to end at dawn if that comes first, as sleep does
 #     may_find   optional: the chance, from 0 to 1, that finishing it comes across
 #                something listed for this place in content/finds.toml
 #     with_find  optional: what it does with something it has just found and is
@@ -87,6 +93,7 @@ minutes = 480
 when = ["night"]
 satisfies = { rest = 1.0 }
 sleep = true
+until_dawn = true
 
 [[places.home.activities]]
 label = "take a nap"
@@ -164,6 +171,7 @@ label = "tinker at the workbench"
 doing = "tinkering at the workbench"
 minutes = 45
 satisfies = { expression = 0.4, curiosity = 0.2 }
+costs = { rest = 0.05 }
 skill = "tinkering"
 
 [[places.workshop.activities]]
@@ -192,6 +200,7 @@ things = [
     "a noticeboard on the stone wall",
 ]
 exits = { home = 2, workshop = 2, stream = 5 }
+outdoors = true
 
 [[places.garden.activities]]
 label = "pin something on the noticeboard"
@@ -230,6 +239,7 @@ doing = "watering the herbs"
 minutes = 10
 when = ["early morning", "morning", "afternoon", "evening"]
 satisfies = { quiet = 0.2 }
+only_when = "dry"
 
 [[places.garden.activities]]
 label = "watch the stars"
@@ -237,6 +247,8 @@ doing = "watching the stars"
 minutes = 30
 when = ["night"]
 satisfies = { curiosity = 0.3, quiet = 0.3, novelty = 0.1 }
+costs = { rest = 0.15 }
+only_when = "clear sky"
 may_find = 0.25
 
 # --- The path by the stream -------------------------------------------------------
@@ -247,12 +259,14 @@ where = "on the path by the stream"
 description = "A narrow path beside a quick, clear stream, with stepping stones and reeds."
 things = ["the stream", "stepping stones", "tall reeds"]
 exits = { garden = 5 }
+outdoors = true
 
 [[places.stream.activities]]
 label = "walk along the stream"
 doing = "walking along the stream"
 minutes = 30
 satisfies = { novelty = 0.3, curiosity = 0.2 }
+costs = { rest = 0.1 }
 may_find = 0.25
 
 [[places.stream.activities]]
@@ -261,6 +275,7 @@ doing = "skipping stones"
 minutes = 15
 when = ["early morning", "morning", "afternoon", "evening"]
 satisfies = { novelty = 0.2, expression = 0.1 }
+costs = { rest = 0.05 }
 
 [[places.stream.activities]]
 label = "sit on a stepping stone and listen"

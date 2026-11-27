@@ -40,6 +40,15 @@ from hearth.reflection import (
 )
 from hearth.storage import db_time, load_state_value, parse_db_time, save_state
 from hearth.threads import Threads, describe
+from hearth.weather import (
+    TURNS,
+    WETTED,
+    WOKEN,
+    Weather,
+    WeatherSource,
+    outdoor_rises,
+    weather_to_json,
+)
 from hearth.world import Event, Outcome, Town, Underway, World, WorldState
 from hearth.writer import (
     DiaryContext,
@@ -94,6 +103,12 @@ CLOSING = {
     "promise": "kept a promise",
 }
 THREAD_MEMORY_STRENGTH = 0.7
+
+# A wild night (a storm, or a strong wind) wakes it once: this much less rested, and
+# a memory this strong. Getting wet outdoors makes a memory this strong.
+WOKEN_REST = 0.15
+WOKEN_MEMORY_STRENGTH = 0.6
+WET_MEMORY_STRENGTH = 0.5
 # A promise is remembered from when it is made, as strongly as a memory about
 # someone, even a promise to itself: something is waiting on it.
 PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
@@ -130,9 +145,11 @@ class Loop:
         threads: Threads | None = None,
         interests: Interests | None = None,
         crafts: Crafts | None = None,
+        weather: WeatherSource | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
-        fixation ceiling on what it keeps."""
+        fixation ceiling on what it keeps. `weather` is where the real weather comes
+        from, if anywhere."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -151,6 +168,10 @@ class Loop:
         self.threads = threads
         self.interests = interests
         self.crafts = crafts
+        self.weather_source = weather
+        self.weather: Weather | None = weather.known if weather is not None else None
+        # When the sleep it was last woken from began, so a wild night wakes it once.
+        self._woken_from: datetime | None = None
         self.memory = Memory(
             conn,
             names=[n for n in (resident_name, keeper) if n],
@@ -164,6 +185,7 @@ class Loop:
             speed,
             conditions_source=self._conditions,
             extras_source=self._own_activities,
+            weather_source=lambda: self.weather,
         )
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
@@ -182,9 +204,11 @@ class Loop:
         # End the read left open since the last write, so this tick sees what others
         # (such as the note page) have written since.
         self.conn.commit()
-        changed = self._catch_up()
+        changed = self._check_weather(self.clock.now())
+        changed |= self._catch_up()
         changed |= self._keep_what_is_still_held(self.clock.now())
         changed |= self._hear_answers(self.clock.now())
+        changed |= self._wake_in_a_wild_night(self.clock.now())
         if self.world.idle:
             self._decide()
             changed = True
@@ -249,7 +273,9 @@ class Loop:
         the resident was, so needs and memories follow what was true at each moment.
         """
         for event in events:
-            self.needs.advance(event.at, _easing(current), self.speed)
+            self.needs.advance(
+                event.at, _easing(current), self.speed, self._weather_rises(place)
+            )
             self.memory.record(event, place)
             log.info("%s", event.text)
             match event.kind:
@@ -296,7 +322,10 @@ class Loop:
                     current = None
                     if isinstance(event.move, Go):
                         place = event.move.destination
-        self.needs.advance(self.clock.now(), _easing(current), self.speed)
+                        self._get_wet(event.at, place)
+        self.needs.advance(
+            self.clock.now(), _easing(current), self.speed, self._weather_rises(place)
+        )
 
     def _measure(self, at: datetime, activity: Activity) -> None:
         """Record what a finished activity did to mood and needs, against what doing
@@ -562,7 +591,75 @@ class Loop:
                 conditions.add("holding a find")
             if self.finds.kept():
                 conditions.add("has finds")
+        # With no weather known, the sky counts as clear and dry.
+        if self.weather is None or self.weather.clear:
+            conditions.add("clear sky")
+        if self.weather is None or not self.weather.wet:
+            conditions.add("dry")
         return frozenset(conditions)
+
+    # --- Weather --------------------------------------------------------------------
+
+    def _check_weather(self, now: datetime) -> bool:
+        """Hear the weather when it is due, and note in the feed when it turns.
+        Returns True if anything changed."""
+        if self.weather_source is None:
+            return False
+        before, heard = self.weather, self.weather_source.known
+        self.weather = self.weather_source.current(now)
+        known = self.weather_source.known
+        if known is not None and known is not heard:
+            with self.conn:
+                save_state(self.conn, "weather", weather_to_json(known), now)
+        turned = (
+            before is not None
+            and self.weather is not None
+            and self.weather.kind != before.kind
+        )
+        if turned:
+            self.memory.add_feed(now, "noticed", TURNS[self.weather.kind])
+        return turned or known is not heard
+
+    def _weather_rises(self, place: str) -> dict[str, float]:
+        """How much faster needs rise, per hour, at a place in this weather."""
+        at = self.world.town.places.get(place)
+        if at is None or not at.outdoors:
+            return {}
+        return dict(outdoor_rises(self.weather))
+
+    def _get_wet(self, at: datetime, place: str) -> None:
+        """Arriving outdoors in rain, snow or a storm wets it, and it remembers."""
+        outside = self.world.town.places.get(place)
+        if outside is None or not outside.outdoors:
+            return
+        if self.weather is None or not self.weather.wet:
+            return
+        text = f"{WETTED[self.weather.kind]} {outside.where}"
+        self.memory.add_feed(at, "noticed", text)
+        self.memory.remember(at, place, text, WET_MEMORY_STRENGTH)
+
+    def _wake_in_a_wild_night(self, now: datetime) -> bool:
+        """A storm or a strong wind wakes it once a sleep, leaving it less rested.
+        Returns True if it woke."""
+        underway = self.world.state.underway
+        asleep = (
+            underway is not None
+            and isinstance(underway.move, Activity)
+            and underway.move.sleep
+        )
+        if not asleep or self.weather is None or not self.weather.wild:
+            return False
+        if self._woken_from == underway.started_at:
+            return False
+        self._woken_from = underway.started_at
+        text = WOKEN["storm" if self.weather.kind == "storm" else "wind"]
+        self.needs.advance(now, _easing(underway.move), self.speed)
+        self.needs.nudge({"rest": WOKEN_REST})
+        self.memory.add_feed(now, "noticed", text)
+        self.memory.remember(
+            now, self.world.state.location, text, WOKEN_MEMORY_STRENGTH
+        )
+        return True
 
     # --- Finds ----------------------------------------------------------------------
 
@@ -1067,6 +1164,8 @@ def _move_to_json(move: Move) -> dict[str, Any]:
         "sleep": move.sleep,
         "may_find": move.may_find,
         "with_find": move.with_find,
+        "costs": dict(move.costs),
+        "until_dawn": move.until_dawn,
     }
 
 
@@ -1087,4 +1186,6 @@ def _move_from_json(data: dict[str, Any]) -> Move:
         bool(data.get("sleep", False)),
         may_find=float(data.get("may_find", 0.0)),
         with_find=data.get("with_find"),
+        costs=dict(data.get("costs", {})),
+        until_dawn=bool(data.get("until_dawn", False)),
     )

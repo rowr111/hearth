@@ -13,6 +13,10 @@ from pathlib import Path
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DAILY_ALLOWANCE_USD = 3.00
 
+# The owner's location, for the weather, is kept to this many decimal places (about
+# 10 km), so the weather service only learns the rough area.
+LOCATION_DECIMALS = 1
+
 # src/hearth/config.py -> the project folder, two levels above the package.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -92,15 +96,24 @@ class DataPaths:
 
 @dataclass(frozen=True, slots=True)
 class Config:
+    """`location` is the rough latitude and longitude for the weather, or None to
+    have no weather."""
+
     paths: DataPaths
     daily_allowance_usd: float
+    location: tuple[float, float] | None = None
 
 
 def load_config(environ: Mapping[str, str] = os.environ) -> Config:
     """Read hearth's settings. Empty or missing settings use their defaults."""
     data_dir = _resolve_data_dir(environ.get("HEARTH_DATA_DIR") or DEFAULT_DATA_DIR)
     allowance = _parse_allowance(environ.get("HEARTH_DAILY_ALLOWANCE_USD"))
-    return Config(paths=DataPaths(data_dir), daily_allowance_usd=allowance)
+    location = _parse_location(
+        environ.get("HEARTH_LATITUDE"), environ.get("HEARTH_LONGITUDE")
+    )
+    return Config(
+        paths=DataPaths(data_dir), daily_allowance_usd=allowance, location=location
+    )
 
 
 def _resolve_data_dir(value: str) -> Path:
@@ -129,3 +142,34 @@ def _parse_allowance(value: str | None) -> float:
             f"HEARTH_DAILY_ALLOWANCE_USD must be zero or more, not {value!r}."
         )
     return allowance
+
+
+def _parse_location(
+    latitude: str | None, longitude: str | None
+) -> tuple[float, float] | None:
+    """Both or neither: a latitude from -90 to 90 and a longitude from -180 to 180,
+    in decimal degrees, rounded to LOCATION_DECIMALS places."""
+    if not latitude and not longitude:
+        return None
+    if not latitude or not longitude:
+        raise ConfigError(
+            "Set both HEARTH_LATITUDE and HEARTH_LONGITUDE for the weather, or neither."
+        )
+    return (
+        _degrees(latitude, "HEARTH_LATITUDE", 90),
+        _degrees(longitude, "HEARTH_LONGITUDE", 180),
+    )
+
+
+def _degrees(value: str, name: str, limit: float) -> float:
+    try:
+        degrees = float(value)
+    except ValueError:
+        raise ConfigError(
+            f"{name} must be a number of degrees, such as 51.5, not {value!r}."
+        ) from None
+    if not math.isfinite(degrees) or not -limit <= degrees <= limit:
+        raise ConfigError(
+            f"{name} must be from -{limit:g} to {limit:g}, not {value!r}."
+        )
+    return round(degrees, LOCATION_DECIMALS)

@@ -42,8 +42,9 @@ from hearth.loop import load_state
 from hearth.memory import Memory, StoredMemory, feeling, when_text
 from hearth.needs import Needs
 from hearth.nights import Nights
-from hearth.storage import parse_db_time
+from hearth.storage import load_state_value, parse_db_time
 from hearth.threads import Threads, describe
+from hearth.weather import KEEP_FOR, Weather, weather_from_json
 from hearth.words import times
 from hearth.world import Town, World
 
@@ -214,10 +215,17 @@ def _day(at: datetime) -> str:
 def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     name = context.resident.name
     world_state, needs = load_state(conn, context.town)
+    weather = _weather(conn, now)
     if world_state is None or needs is None:
         observation, feelings, gauges = f"{name} is just waking up.", "", ""
     else:
-        world = World(context.town, context.clock, world_state, context.speed)
+        world = World(
+            context.town,
+            context.clock,
+            world_state,
+            context.speed,
+            weather_source=lambda: weather,
+        )
         observation = world.observe().render()
         feelings = needs.describe()
         gauges = _gauges(needs)
@@ -231,11 +239,26 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         name=esc(name),
         gauges=gauges or f"<p>{esc(name)} is just waking up.</p>",
         observation=esc(observation),
+        # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
+        credit=(
+            '<p class="status">Weather from '
+            '<a href="https://open-meteo.com/">Open-Meteo</a>.</p>'
+            if weather is not None
+            else ""
+        ),
         feelings=esc(feelings),
         thought=_thought(conn),
         holding=holding,
         feed=_list(_feed(conn), "Nothing yet."),
     )
+
+
+def _weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
+    """The weather the resident last heard, if it still counts."""
+    weather = weather_from_json(load_state_value(conn, "weather"))
+    if weather is None or now - weather.at > KEEP_FOR:
+        return None
+    return weather
 
 
 def _gauges(needs: Needs) -> str:

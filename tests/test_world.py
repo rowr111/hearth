@@ -6,6 +6,7 @@ import pytest
 from hearth.clock import ManualClock
 from hearth.config import PROJECT_ROOT
 from hearth.moves import Activity
+from hearth.weather import Weather
 from hearth.world import World, WorldError, WorldState, load_town, parse_town
 
 
@@ -484,3 +485,78 @@ def test_an_added_activity_chosen_elsewhere_is_refused_with_a_reason():
     world, _ = extras_world()
     world.choose(["practice whittling"])
     assert world.state.outcomes[0].reason == "you can only do that in the shed"
+
+
+# --- Costs, the outdoors, dawn and the weather --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda a: a.update(costs={"hunger": 0.1}), "'hunger' is not a need"),
+        (lambda a: a.update(costs={"rest": 0.1}), "both ease and cost rest"),
+        (lambda a: a.update(costs={"quiet": 2}), "costs quiet must be from 0 to 1"),
+        (lambda a: a.update(costs=["rest"]), "'costs' must map"),
+        (lambda a: a.update(until_dawn="yes"), "'until_dawn' must be true or false"),
+    ],
+)
+def test_mistakes_in_costs_and_dawn_are_reported(change, problem):
+    with pytest.raises(WorldError, match=problem):
+        parse_town(_broken(lambda d: change(d["places"]["place_one"]["activities"][0])))
+
+
+def test_a_place_may_be_outdoors():
+    data = _broken(lambda d: d["places"]["place_one"].update(outdoors=True))
+    town = parse_town(data)
+    assert town.places["place_one"].outdoors
+    assert not town.places["place_two"].outdoors
+    with pytest.raises(WorldError, match="'outdoors' must be true or false"):
+        parse_town(_broken(lambda d: d["places"]["place_one"].update(outdoors=1)))
+
+
+def test_the_real_town_has_the_garden_and_stream_outdoors_and_sleep_ends_at_dawn():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    assert {key for key, place in town.places.items() if place.outdoors} == {
+        "garden",
+        "stream",
+    }
+    [sleep] = [a for a in town.places["home"].activities if a.sleep]
+    assert sleep.until_dawn
+    [stars] = [
+        a for a in town.places["garden"].activities if a.label == "watch the stars"
+    ]
+    assert (stars.only_when, stars.costs) == ("clear sky", {"rest": 0.15})
+
+
+def home_at(hour, weather=None):
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    clock = ManualClock(
+        local(2026, 11, 27, hour) if hour >= 12 else local(2026, 11, 28, hour)
+    )
+    return World(town, clock, weather_source=lambda: weather), clock
+
+
+def test_sleep_ends_at_dawn_when_it_comes_first():
+    early, _ = home_at(21)
+    early.choose(["sleep"])
+    assert early.state.underway.ends_at == local(2026, 11, 28, 5)  # a full 8 hours
+    late, _ = home_at(1)
+    late.choose(["sleep"])
+    assert late.state.underway.ends_at == local(2026, 11, 28, 7, 30)
+
+
+def test_sleep_ends_at_the_sunrise_the_weather_knows():
+    sunrise = local(2026, 11, 28, 7, 52)
+    weather = Weather(AFTERNOON, "clear", 3.0, 5.0, 8.0, False, (sunrise,))
+    world, _ = home_at(2, weather)
+    world.choose(["sleep"])
+    assert world.state.underway.ends_at == sunrise
+
+
+def test_the_weather_is_told_when_it_is_known():
+    weather = Weather(AFTERNOON, "rain", 6.0, 10.0, 15.0, True)
+    told, _ = home_at(14, weather)
+    assert told.observe().weather == weather.describe()
+    assert weather.describe() in told.observe().render()
+    untold, _ = home_at(14)
+    assert untold.observe().weather == ""

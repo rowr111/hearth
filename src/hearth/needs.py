@@ -2,8 +2,10 @@
 
 Each need is a level from 0 (satisfied) to 1 (desperate). Needs rise steadily with
 time; an activity eases the needs it satisfies, gradually over its length, and a need
-that is being eased does not rise meanwhile. Repetition raises the novelty need, and
-doing something new eases it: Juniper fears boredom.
+that is being eased does not rise meanwhile. An activity can also cost some needs, as
+a long walk tires, and things the resident cannot control, such as rain while it is
+outdoors, make some needs rise faster. Repetition raises the novelty need, and doing
+something new eases it: Juniper fears boredom.
 
 The mind never sees the numbers, only plain feelings ("quite curious, a little tired").
 """
@@ -71,9 +73,14 @@ class Needs:
         return cls(levels=dict(STARTING_LEVELS), updated_at=at)
 
     def advance(
-        self, until: datetime, activity: Activity | None, speed: float = 1.0
+        self,
+        until: datetime,
+        activity: Activity | None,
+        speed: float = 1.0,
+        extra: Mapping[str, float] | None = None,
     ) -> None:
         """Move the needs along to `until`, with `activity` under way the whole time.
+        `extra` is how much faster some needs rise, per hour, meanwhile.
 
         The caller splits time at each start and finish, so one call never spans a
         change of activity. Time never runs backwards: an earlier `until` does nothing.
@@ -82,6 +89,7 @@ class Needs:
             return
         hours = (until - self.updated_at).total_seconds() / 3600 * speed
         eases = activity.satisfies if activity is not None else {}
+        costs = activity.costs if activity is not None else {}
         asleep = activity is not None and activity.sleep
         for need in NEEDS:
             if need in eases:
@@ -89,8 +97,18 @@ class Needs:
             else:
                 rise = RISE_PER_HOUR[need] * hours
                 change = rise * SLEEP_RISE_FACTOR if asleep else rise
+            if need in costs:
+                change += costs[need] * (hours * 60 / activity.minutes)
+            if extra:
+                change += extra.get(need, 0.0) * hours
             self.levels[need] = _clamp(self.levels[need] + change)
         self.updated_at = until
+
+    def nudge(self, changes: Mapping[str, float]) -> None:
+        """Raise (or, given less than 0, ease) some needs at once, as being woken in
+        the night does."""
+        for need, change in changes.items():
+            self.levels[need] = _clamp(self.levels[need] + change)
 
     def finished(self, activity: Activity) -> None:
         """Note that an activity was finished, for boredom."""

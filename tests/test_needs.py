@@ -178,3 +178,38 @@ def test_a_night_s_sleep_leaves_the_resident_better_off():
     before = needs.mood
     needs.advance(later(hours=8), activity=sleep)
     assert needs.mood > before
+
+
+# --- Costs, the weather and sudden changes --------------------------------------------
+
+WALK = Activity(
+    label="walk along the stream",
+    doing="walking along the stream",
+    minutes=30,
+    when=frozenset(),
+    satisfies={"novelty": 0.3},
+    costs={"rest": 0.1},
+)
+
+
+def test_an_activity_s_costs_raise_needs_over_its_length():
+    needs = needs_at()
+    needs.advance(later(minutes=15), WALK)
+    halfway = 0.5 + RISE_PER_HOUR["rest"] * 0.25 + 0.1 / 2
+    assert needs.levels["rest"] == pytest.approx(halfway)
+    assert needs.levels["novelty"] == pytest.approx(0.5 - 0.3 / 2)
+
+
+def test_bad_weather_makes_some_needs_rise_faster():
+    calm, wet = needs_at(), needs_at()
+    calm.advance(later(hours=1), None)
+    wet.advance(later(hours=1), None, extra={"quiet": 0.08})
+    assert wet.levels["quiet"] == pytest.approx(calm.levels["quiet"] + 0.08)
+    assert wet.levels["rest"] == calm.levels["rest"]
+
+
+def test_a_nudge_changes_needs_at_once_within_their_range():
+    needs = needs_at(rest=0.9, quiet=0.05)
+    needs.nudge({"rest": 0.15, "quiet": -0.1})
+    assert (needs.levels["rest"], needs.levels["quiet"]) == (1.0, 0.0)
+    assert needs.updated_at == START

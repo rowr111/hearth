@@ -117,7 +117,11 @@ def situation_prompt(
         parts += [f'- "{line}"' for line in voice]
         parts.append("")
     parts += [observation.time, observation.place]
-    parts += [line for line in (observation.surroundings, observation.paths) if line]
+    parts += [
+        line
+        for line in (observation.weather, observation.surroundings, observation.paths)
+        if line
+    ]
     parts += [observation.doing, feelings]
     if holding:
         parts.append(f"In your paws: {holding}.")

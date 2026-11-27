@@ -29,8 +29,9 @@ from hearth.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.nights import Nights
 from hearth.pages import load_page_context
 from hearth.reflection import ClaudeReflector, Reflector, ScriptedReflector
-from hearth.storage import StorageError
+from hearth.storage import StorageError, load_state_value
 from hearth.threads import Threads
+from hearth.weather import WeatherSource, open_meteo, weather_from_json
 from hearth.web import HOST, start_page_server
 from hearth.world import WorldError, load_town
 from hearth.writer import ClaudeWriter, ScriptedWriter, Writer
@@ -147,6 +148,17 @@ def _run(args: argparse.Namespace) -> int:
                 budget.spent_today(),
                 budget.calls_today(),
             )
+        weather = None
+        if config.location is not None:
+            weather = WeatherSource(
+                open_meteo(*config.location),
+                known=weather_from_json(load_state_value(conn, "weather")),
+            )
+            log.info("Weather: from Open-Meteo, once an hour.")
+        else:
+            log.info(
+                "Weather: none (HEARTH_LATITUDE and HEARTH_LONGITUDE are not set)."
+            )
         loop = Loop(
             conn,
             town,
@@ -167,6 +179,7 @@ def _run(args: argparse.Namespace) -> int:
             threads=threads,
             interests=interests,
             crafts=Crafts(conn, town),
+            weather=weather,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "
