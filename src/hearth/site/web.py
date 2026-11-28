@@ -4,8 +4,8 @@ The pages themselves are made in pages, and read the database read-only, so watc
 never affects the resident. The only things that write are the note page's two forms:
 one leaves a letter in the mailbox, and one answers the resident's ask to learn a
 craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
-the Town page's script, art, map and state), and no file is ever opened from a name
-in a request.
+the Town page's script, art, map and state; the Town page is the home page), and no
+file is ever opened from a name in a request.
 Every value is escaped. No page needs JavaScript but the Town page, whose own script
 draws the town; only that page may run a script, and only its own.
 
@@ -280,9 +280,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(page.encode("utf-8"), "text/html; charset=utf-8")
         elif url.path == "/style.css":
             self._send(context.stylesheet, "text/css; charset=utf-8")
-        elif url.path == "/town":
+        elif url.path == "/":
             page = render_town_page(context)
             self._send(page.encode("utf-8"), "text/html; charset=utf-8", TOWN_POLICY)
+        elif url.path == "/town":
+            # Where the Town page was before it became the home page.
+            self._moved_to("/")
         elif url.path == "/town.js":
             self._send(context.script, "text/javascript; charset=utf-8")
         elif url.path == "/town/art.json":
@@ -379,6 +382,13 @@ class _Handler(BaseHTTPRequestHandler):
         opened), so the sender can try again; nothing was saved."""
         log.exception("Could not %s.", what)
         self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
+
+    def _moved_to(self, location: str) -> None:
+        """Send the browser on to where a page lives now."""
+        self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _see_other(self, location: str) -> None:
         """Send the browser back to a page after a form, so reloading it does not

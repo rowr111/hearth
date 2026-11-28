@@ -1,8 +1,8 @@
 """What is true for the resident right now, worked out from what is in the database:
 the conditions moves need, what it notices at a place besides its chores, what it
 could look up, which activities feel stale today, and which it has had enough of for
-now. The loop's world goes by these, and the Now page's does too, so what the page
-says it is told is what it is told.
+now. The loop's world goes by these, and the Details page's does too, so what the
+page says it is told is what it is told.
 """
 
 from collections.abc import Sequence
@@ -63,9 +63,9 @@ def conditions_now(
     something_to_look_up: bool = False,
 ) -> frozenset[str]:
     """Which conditions are true right now, from what is in the database, for the
-    loop's world and the Now page's alike. `older_diary` is whether the diary has an
-    entry from an earlier day, and `something_to_look_up` whether it could look
-    something up now (see to_look_up)."""
+    loop's world and the Details page's alike. `older_diary` is whether the diary
+    has an entry from an earlier day, and `something_to_look_up` whether it could
+    look something up now (see to_look_up)."""
     conditions = set()
     if older_diary:
         conditions.add("older diary")

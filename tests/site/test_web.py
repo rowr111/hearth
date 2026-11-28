@@ -100,7 +100,7 @@ def test_the_pages_before_anything_happens(tmp_path):
         pages = {path: render_page(context, path) for path in PAGES}
     finally:
         conn.close()
-    assert "Juniper is just waking up." in pages["/"]
+    assert "Juniper is just waking up." in pages["/details"]
     assert "Nothing yet: Juniper is still who you wrote." in pages["/self"]
     assert "Juniper has not looked back on a day yet." in pages["/days"]
     assert "No thoughts yet today." in pages["/days"]
@@ -124,7 +124,7 @@ def test_the_server_listens_only_on_this_machine(server):
 
 
 def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
-    status, headers, body = get(server, "/")
+    status, headers, body = get(server, "/details")
     assert status == 200
     assert headers["Content-Type"] == "text/html; charset=utf-8"
     assert headers["Content-Security-Policy"] == (
@@ -140,7 +140,7 @@ def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
 
 
 def test_only_the_town_page_may_run_a_script_and_only_its_own(server):
-    status, headers, body = get(server, "/town")
+    status, headers, body = get(server, "/")
     assert status == 200
     assert headers["Content-Security-Policy"] == (
         "default-src 'none'; style-src 'self'; script-src 'self'; "
@@ -152,6 +152,13 @@ def test_only_the_town_page_may_run_a_script_and_only_its_own(server):
     for path in (*PAGES, "/note"):
         _, headers, _ = get(server, path)
         assert "script-src" not in headers["Content-Security-Policy"]
+
+
+def test_the_town_page_s_old_address_sends_the_browser_home(server):
+    status, headers, body = get(server, "/town")
+    assert status == 301
+    assert headers["Location"] == "/"
+    assert body == b""
 
 
 def test_the_town_s_script_and_art_are_served(server):
@@ -296,7 +303,7 @@ def test_the_note_page_is_a_tab_of_the_menu(setup):
 def test_the_note_page_shows_the_menu_and_never_reloads_itself(server):
     _, _, body = get(server, "/note")
     assert b'<a href="/note" aria-current="page">Leave a note</a>' in body
-    assert b'<a href="/">Now</a>' in body
+    assert b'<a href="/">Town</a>' in body
     assert b'http-equiv="refresh"' not in body
     assert b"reloads every" not in body
 
@@ -457,7 +464,7 @@ def test_a_note_cannot_answer_something_not_pinned(server, setup, about):
     assert waiting(setup) == []
 
 
-@pytest.mark.parametrize("path", ["/", "/self", "/days", "/memories"])
+@pytest.mark.parametrize("path", ["/details", "/self", "/days", "/memories"])
 def test_every_page_is_served_with_safe_headers(server, path):
     status, headers, body = get(server, path)
     assert status == 200

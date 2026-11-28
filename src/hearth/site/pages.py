@@ -124,7 +124,7 @@ class Page:
 PAGES = {
     page.path: page
     for page in (
-        Page("/", "now", 2),
+        Page("/details", "now", 2),
         Page("/self", "self", 30),
         Page("/days", "days", 30),
         Page("/memories", "memories", 30),
@@ -185,7 +185,7 @@ def load_page_context(
 
 
 def render_page(
-    context: PageContext, path: str = "/", open_thoughts: bool = False
+    context: PageContext, path: str = "/details", open_thoughts: bool = False
 ) -> str:
     """The page served at `path`, one of PAGES. `open_thoughts` opens the whole day's
     thoughts on the Its days page: the address says so, so they stay open as the page
@@ -204,10 +204,10 @@ def render_page(
 
 
 def render_town_page(context: PageContext) -> str:
-    """The Town page: a canvas its script draws the town on. It never reloads
-    itself, so the drawing is never interrupted."""
+    """The Town page, the home page: a canvas its script draws the town on. It never
+    reloads itself, so the drawing is never interrupted."""
     content = context.templates["town"].substitute(name=esc(context.resident.name))
-    return in_layout(context, "/town", content, refresh=None)
+    return in_layout(context, "/", content, refresh=None)
 
 
 def in_layout(
@@ -247,11 +247,11 @@ def esc(text: str) -> str:
 
 def _menu(name: str, current: str) -> str:
     links = [
-        ("/", "Now"),
-        ("/town", "Town"),
+        ("/", "Town"),
         ("/self", f"Who {name} is"),
         ("/days", f"{name}'s days"),
         ("/memories", "Memories"),
+        ("/details", "Details"),
         ("/note", "Leave a note"),
     ]
     return "\n".join(
@@ -348,7 +348,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
 
 def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     """The weather the resident last heard, if it still counts at `now` (real
-    time): what the Now page shows and the Town page draws."""
+    time): what the Details page shows and the Town page draws."""
     return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
 
 

@@ -50,10 +50,11 @@ uv run --env-file .env hearth run --mind scripted
 
 The pages are served only to your own machine, and need no login.
 
-- **Now**: the weather, how well its needs are met, what it is doing, what it is thinking and holding, and the feed of everything that happens.
+- **Town**, the home page: its town, drawn in pixels, with it moving about live, by day and night and in the real weather.
 - **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the day has cost.
 - **Its days**: last night's look back, the days before, today's diary, what it found, and its noticeboard.
 - **Memories**: what it keeps for good, and what it remembers most just now.
+- **Details**: the weather, how well its needs are met, what it is told, what it is thinking and holding, and the feed of everything that happens.
 - **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft.
 
 ## What it costs

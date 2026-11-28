@@ -83,20 +83,20 @@ def page(context, path):
 
 def test_every_page_has_the_menu_with_its_own_page_marked(world):
     _, context = world
-    for path in ("/", "/self", "/days", "/memories"):
+    for path in ("/details", "/self", "/days", "/memories"):
         text = page(context, path)
         assert f'<a href="{path}" aria-current="page">' in text
         assert '<a href="/self">' in text or path == "/self"
         assert '<a href="/note">Leave a note</a>' in text
-    assert "Who Juniper is" in page(context, "/")
-    assert "Juniper&#x27;s days" in page(context, "/")
-    assert '<a href="/town">Town</a>' in page(context, "/")
+    assert "Who Juniper is" in page(context, "/details")
+    assert "Juniper&#x27;s days" in page(context, "/details")
+    assert '<a href="/">Town</a>' in page(context, "/details")
 
 
 def test_the_town_page_is_a_canvas_its_script_draws_and_never_reloads(world):
     _, context = world
     text = render_town_page(context)
-    assert '<a href="/town" aria-current="page">Town</a>' in text
+    assert '<a href="/" aria-current="page">Town</a>' in text
     assert '<canvas id="town"' in text
     assert "<h2>Juniper's town</h2>" in text
     assert "http-equiv" not in text
@@ -108,12 +108,12 @@ def test_what_it_notices_where_it_is_shows_on_the_page_too(world):
     state, _ = load_state(conn, TOWN)
     flag = "The mailbox flag is up: there is mail waiting."
     assert state.location == "home"
-    assert flag in page(context, "/")
+    assert flag in page(context, "/details")
 
 
 def test_the_page_about_now_reloads_often_and_the_others_now_and_then(world):
     _, context = world
-    assert '<meta http-equiv="refresh" content="2">' in page(context, "/")
+    assert '<meta http-equiv="refresh" content="2">' in page(context, "/details")
     assert '<meta http-equiv="refresh" content="30">' in page(context, "/self")
 
 
@@ -123,7 +123,7 @@ def test_the_page_about_now_reloads_often_and_the_others_now_and_then(world):
 def test_each_need_is_a_gauge_of_how_well_it_is_met(world):
     _, context = world
     assert set(GAUGES) == set(NEEDS)
-    text = page(context, "/")
+    text = page(context, "/details")
     for label in [*GAUGES.values(), "Mood"]:
         assert f'<label class="gauge">{label} <meter' in text
     assert 'optimum="1"' in text
@@ -134,7 +134,7 @@ def test_what_it_is_holding_is_shown(world):
     Finds(conn, [Find("a rusty key", "stream", "object", "a rusty key")]).come_across(
         "stream", NOW, random.Random(1)
     )
-    text = page(context, "/")
+    text = page(context, "/details")
     assert "In its paws: a rusty key, found on the path by the stream." in text
 
 
@@ -149,7 +149,7 @@ def test_between_choices_the_now_page_offers_what_the_loop_would(world):
     crafts.answer(craft.id, True, NOW)
     with conn:  # at home, between one choice and the next
         save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
-    text = page(context, "/")
+    text = page(context, "/details")
     assert "- check the mailbox" in text  # only while mail is waiting
     assert "- practice whittling" in text  # a craft of its own
 
@@ -164,7 +164,7 @@ def test_its_latest_thoughts_run_newest_first(world):
     conn, context = world
     for minute in range(1, THOUGHTS_SHOWN + 2):
         think(conn, NOW + timedelta(minutes=minute), f"Thought number {minute}.")
-    text = page(context, "/")
+    text = page(context, "/details")
     shown = [n for n in range(1, THOUGHTS_SHOWN + 2) if f"number {n}." in text]
     assert shown == list(range(2, THOUGHTS_SHOWN + 2))  # the oldest has gone
     assert text.index("Thought number 11.") < text.index("Thought number 10.")
@@ -177,14 +177,14 @@ def test_a_thought_shows_when_where_and_what_it_chose_and_why(world):
         '<li><time>15:01</time> <span class="status">in the workshop</span> That '
         'loose spring again.<p class="chose">Chose to tinker at the workbench. I like '
         "taking things apart.</p></li>"
-    ) in page(context, "/")
+    ) in page(context, "/details")
 
 
 def test_thoughts_not_claude_s_are_quieter_and_say_which_mind_made_them(world):
     conn, context = world
     moves = ("go to the garden", "water the herbs")
     think(conn, NOW + timedelta(minutes=1), "Foggy.", made_by="autopilot", moves=moves)
-    text = page(context, "/")
+    text = page(context, "/details")
     assert (
         '<li class="aside"><time>15:01</time> <span class="kind">autopilot</span> '
         '<span class="status">in the workshop</span> Foggy.'
@@ -451,18 +451,18 @@ def test_everything_juniper_wrote_is_escaped_on_every_page(world):
         [ProposedThread(f"find {risky}", "by the lamp today")], day, NOW
     )
     Nights(conn).record(NOW.date() - timedelta(days=1), NOW, risky, (risky,))
-    for path in ("/", "/self", "/days", "/memories"):
+    for path in ("/details", "/self", "/days", "/memories"):
         assert "<script>" not in page(context, path)
     assert "&lt;script&gt;" in page(context, "/self")
 
 
 def test_the_now_page_tells_the_weather_and_credits_where_it_is_from(world):
     conn, context = world
-    assert "Open-Meteo" not in page(context, "/")
+    assert "Open-Meteo" not in page(context, "/details")
     rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0)
     with conn:
         save_state(conn, "weather", weather_to_json(rain), NOW)
-    text = page(context, "/")
+    text = page(context, "/details")
     assert rain.describe() in text
     assert (
         '<p class="weather">Rain, 6 degrees <span class="status">(weather from '
@@ -477,7 +477,7 @@ def test_weather_heard_too_long_ago_is_not_shown(world):
     old = Weather(NOW - KEEP_FOR - timedelta(minutes=1), "rain", 6.0, 10.0, 15.0)
     with conn:
         save_state(conn, "weather", weather_to_json(old), NOW)
-    text = page(context, "/")
+    text = page(context, "/details")
     assert "Outside it is" not in text
     assert "Open-Meteo" not in text
 
@@ -487,7 +487,7 @@ def test_the_now_page_shows_what_the_chores_tell_it(world):
     chores = Chores(conn, TOWN)
     chores.tend("lamp", NOW - timedelta(hours=40))
     chores.tend("clock", NOW - timedelta(hours=73))
-    text = page(context, "/")
+    text = page(context, "/details")
     assert "The lamp&#x27;s oil is getting low." in text
     assert "The clock on the shelf has stopped." in text
     assert "but you are not sure of the time." in text
@@ -523,7 +523,7 @@ def test_the_now_page_tells_what_feels_stale_today(world):
         began = start + timedelta(minutes=45 * go)
         before = Snapshot(tinker.label, began, 0.5, {})
         growth.record(began + timedelta(minutes=45), tinker, before, 0.5, {}, 0.5)
-    text = page(context, "/")
+    text = page(context, "/details")
     assert (
         "After so much tinkering at the workbench yesterday, it feels stale today."
         in text
