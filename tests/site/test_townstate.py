@@ -1,3 +1,4 @@
+import random
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,11 +10,14 @@ from hearth.mail.letters import KEEPER, Letters
 from hearth.resident.identity import Identity
 from hearth.site.pages import load_page_context, page_version
 from hearth.site.townstate import town_state
+from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.thinking.mind import Decision
+from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
+from hearth.town.finds import Find, Finds
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
-from hearth.town.world import load_town
+from hearth.town.world import WorldState, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity("Juniper", "raccoon", ())
@@ -58,7 +62,11 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
         "doing": "Juniper is just waking up.",
         "asleep": False,
         "walk": None,
+        "inside": "home",  # it wakes in the den
+        "activity": None,
         "mail": False,
+        "chores": {"lamp": "going", "clock": "going"},
+        "finds": 0,
         "thought": None,
         "version": context.version,
         "hour": 14.0,
@@ -109,6 +117,40 @@ def test_a_walk_s_real_times_follow_the_town_clock(database):
     minutes = TOWN.places["home"].exits["garden"]
     assert state["walk"]["start"] == ms(real_start)
     assert state["walk"]["end"] == ms(real_start + timedelta(minutes=minutes / 4))
+
+
+def test_in_the_den_it_is_inside_at_what_it_is_doing(database):
+    state = stepped(database, "tidy the den", ManualClock(AFTERNOON))
+    assert (state["inside"], state["activity"]) == ("home", "tidy the den")
+
+
+def test_walking_out_of_the_den_it_is_outside(database):
+    state = stepped(database, "go to the garden", ManualClock(AFTERNOON))
+    assert (state["inside"], state["activity"]) == (None, None)
+    assert state["walk"]["from"] == "home"
+
+
+def test_in_the_garden_it_is_outside(database):
+    path, conn = database
+    with conn:
+        save_state(
+            conn, "world", world_to_json(WorldState(location="garden")), AFTERNOON
+        )
+    state = town_state(load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON)))
+    assert (state["inside"], state["activity"]) == (None, None)
+
+
+def test_how_the_chores_stand_and_how_many_finds_are_kept(database):
+    path, conn = database
+    chores = Chores(conn, TOWN)
+    chores.tend("lamp", AFTERNOON - timedelta(hours=40))  # low: 8 of 48 hours left
+    chores.tend("clock", AFTERNOON - timedelta(hours=80))  # out: it lasts 72
+    finds = Finds(conn, [Find("a rusty key", "stream", "object", "a rusty key")])
+    finds.come_across("stream", AFTERNOON - timedelta(hours=1), random.Random(1))
+    finds.keep_held(AFTERNOON)
+    state = town_state(load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON)))
+    assert state["chores"] == {"lamp": "low", "clock": "out"}
+    assert state["finds"] == 1
 
 
 def test_asleep_it_is_said_to_be_asleep(database):

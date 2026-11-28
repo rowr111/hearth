@@ -2,7 +2,9 @@
 is doing, in plain words, whether it is asleep, whether mail is waiting, the town's
 hour, the weather, when it last chose what to do next (for the thought bubble), and
 the version of the page's files, so a page left open across a change to them loads
-itself again.
+itself again. While it is in an indoor place it is told which, and what it is doing
+there, so the page can show the room with it at that activity's spot; and how the
+chores stand and how many finds it has kept, which the room shows.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
@@ -19,8 +21,11 @@ from hearth.mail.letters import Letters
 from hearth.remembering.thoughts import Thoughts
 from hearth.site.pages import PageContext, connect_read_only, known_weather
 from hearth.state import load_state
+from hearth.town.chores import Chores
 from hearth.town.clock import Clock, real_clock, real_time, to_local
+from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go
+from hearth.town.world import Town
 
 
 def town_state(context: PageContext) -> dict[str, Any]:
@@ -32,17 +37,28 @@ def town_state(context: PageContext) -> dict[str, Any]:
     the weather is not known. `version` is the page's own (see page_version): an
     open page that was given another one loads itself again. `thought` is when it
     last chose what to do next, in real time, or None before it ever has: the page
-    shows a thought bubble over it for a moment when that is new."""
+    shows a thought bubble over it for a moment when that is new.
+
+    `inside` is the key of the indoor place it is in, or None while it is outdoors
+    or walking (a walk always shows on the town), and `activity` the label of what
+    it is doing, or None when nothing is under way or it is walking. `chores` says
+    how each chore stands ("going", "low" or "out", see chores), and `finds` how
+    many things it has kept."""
+    now = context.clock.now()
     conn = connect_read_only(context.database)
     try:
         world_state, _ = load_state(conn, context.town)
         mail = bool(Letters(conn).unread())
         weather = known_weather(conn, real_clock(context.clock).now())
         latest = Thoughts(conn).latest(1)
+        chores = Chores(conn, context.town).states(now)
+        finds = len(Finds(conn, ()).kept())
     finally:
         conn.close()
-    local = to_local(context.clock.now())
+    local = to_local(now)
     around = {
+        "chores": chores,
+        "finds": finds,
         "thought": _real_ms(context.clock, latest[0].at) if latest else None,
         "version": context.version,
         "hour": local.hour + local.minute / 60 + local.second / 3600,
@@ -59,6 +75,8 @@ def town_state(context: PageContext) -> dict[str, Any]:
             "doing": f"{name} is just waking up.",
             "asleep": False,
             "walk": None,
+            "inside": _indoors(context.town, context.town.start),
+            "activity": None,
             "mail": mail,
             **around,
         }
@@ -78,9 +96,17 @@ def town_state(context: PageContext) -> dict[str, Any]:
         "doing": f"{name} is {move.doing}." if move else f"{name} is {place.where}.",
         "asleep": isinstance(move, Activity) and move.sleep,
         "walk": walk,
+        "inside": None if walk else _indoors(context.town, world_state.location),
+        "activity": move.label if isinstance(move, Activity) else None,
         "mail": mail,
         **around,
     }
+
+
+def _indoors(town: Town, key: str) -> str | None:
+    """The place's key if it is indoors, else None."""
+    place = town.places.get(key)
+    return key if place is not None and not place.outdoors else None
 
 
 def _real_ms(clock: Clock, moment: datetime) -> int:
