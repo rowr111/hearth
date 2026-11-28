@@ -13,7 +13,9 @@
 # places.toml): while the resident is inside it, awake, in the evening or at night,
 # it is drawn as its "<name> lit" picture, if the art has one, glowing at the
 # window; with `lit_by` (a chore in places.toml), only while that chore is going,
-# as the den's window is lit by its lamp.
+# as the den's window is lit by its lamp. An object with a `card` ("mail", "board",
+# "finds" or "diary") shows that card when it is clicked on the Town page: what is
+# in the mailbox, on the noticeboard, on the den's shelf, or in today's diary.
 #
 # [spots] are where the resident stands at each place in town (see places.toml), by
 # the place's key: each on a walkable tile. Every path between two places in
@@ -65,10 +67,12 @@ place = "workshop"
 [[objects]]
 name = "mailbox"
 at = [5, 3]
+card = "mail"
 
 [[objects]]
 name = "noticeboard"
 at = [6, 5]
+card = "board"
 
 [[objects]]
 name = "bench"

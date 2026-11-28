@@ -4,8 +4,8 @@ The pages themselves are made in pages, and read the database read-only, so watc
 never affects the resident. The only things that write are the note page's two forms:
 one leaves a letter in the mailbox, and one answers the resident's ask to learn a
 craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
-the Town page's scripts, art, map, state and panels; the Town page is the home
-page), and no file is ever opened from a name in a request.
+the Town page's scripts, art, map, state, panels and cards; the Town page is the
+home page), and no file is ever opened from a name in a request.
 Every value is escaped. No page needs JavaScript but the Town page, whose own scripts
 draw the town, keep its panels up to date and make its sounds; only that page may
 run a script, and only its own.
@@ -46,7 +46,7 @@ from hearth.site.pages import (
     render_town_page,
     where_words,
 )
-from hearth.site.panels import town_panels
+from hearth.site.panels import town_cards, town_panels
 from hearth.site.townstate import town_state
 from hearth.town.clock import Clock, real_time, to_local
 
@@ -91,8 +91,14 @@ log = logging.getLogger(__name__)
 
 
 def render_note_page(
-    context: PageContext, sent: bool = False, answered: bool = False
+    context: PageContext,
+    sent: bool = False,
+    answered: bool = False,
+    chosen_pin: str = "",
 ) -> str:
+    """The note page. `chosen_pin` is the id of the pin a note is to answer, chosen
+    already in its form (as the Town page's noticeboard card links to it), if it is
+    still pinned."""
     conn = connect_read_only(context.database)
     try:
         asking = Crafts(conn, context.town).waiting()
@@ -117,7 +123,7 @@ def render_note_page(
         max=MAX_LETTER_CHARS,
         sent='<p class="sent">Your note is in the mailbox.</p>' if sent else "",
         ask=_ask(context, asking, answered),
-        about=_about_choice(pinned),
+        about=_about_choice(pinned, chosen_pin),
         notes=items or "<li>No notes yet.</li>",
     )
     # The note page never reloads itself, so nothing interrupts typing.
@@ -168,12 +174,14 @@ def answer_craft(context: PageContext, craft: str, answer: str) -> Craft | None:
         conn.close()
 
 
-def _about_choice(pinned: list[Pin]) -> str:
-    """A choice of which pin on the noticeboard a note answers, if anything is pinned."""
+def _about_choice(pinned: list[Pin], chosen: str = "") -> str:
+    """A choice of which pin on the noticeboard a note answers, if anything is
+    pinned, with the pin whose id is `chosen` already chosen."""
     if not pinned:
         return ""
     options = "\n".join(
-        f'<option value="{pin.id}">({esc(pin.kind)}) {esc(pin.text)}</option>'
+        f'<option value="{pin.id}"{" selected" if str(pin.id) == chosen else ""}>'
+        f"({esc(pin.kind)}) {esc(pin.text)}</option>"
         for pin in pinned
     )
     return (
@@ -278,6 +286,7 @@ class _Handler(BaseHTTPRequestHandler):
                     context,
                     sent=url.query == "sent=1",
                     answered=url.query == "answered=1",
+                    chosen_pin=parse_qs(url.query).get("about", [""])[0],
                 ),
                 "text/html; charset=utf-8",
                 "the page",
@@ -315,6 +324,12 @@ class _Handler(BaseHTTPRequestHandler):
                 lambda: json.dumps(town_panels(context)),
                 "application/json",
                 "the town's panels",
+            )
+        elif url.path == "/town/cards.json":
+            self._send_fresh(
+                lambda: json.dumps(town_cards(context)),
+                "application/json",
+                "the town's cards",
             )
         else:
             self.send_error(HTTPStatus.NOT_FOUND)

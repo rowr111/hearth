@@ -10,7 +10,9 @@
 # outdoors), and every indoor place has one:
 #   rows        the room, one character per 32x32 tile; every row the same length
 #   objects     the furniture drawn over the tiles (see art/objects.txt), each
-#               placed by its top-left tile, [x, y], counting from 0 at the top left
+#               placed by its top-left tile, [x, y], counting from 0 at the top left;
+#               one may name a `card` to show when it is clicked, as the town's do
+#               (see map.toml)
 #   in_bed      optional: the place's activities that happen in its bed (the object
 #               named "bed"), which shows as "bed asleep" while one is under way,
 #               with z's over it; these need no spot
@@ -51,6 +53,7 @@ at = [1, 1]
 [[rooms.home.objects]]
 name = "desk"
 at = [5, 1]
+card = "diary"
 
 [[rooms.home.objects]]
 name = "lamp"
@@ -63,6 +66,7 @@ at = [10, 0]
 [[rooms.home.objects]]
 name = "shelf"
 at = [12, 1]
+card = "finds"
 
 [rooms.home.spots]
 door = [7, 8]

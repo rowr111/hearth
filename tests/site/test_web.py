@@ -227,6 +227,14 @@ def test_the_town_s_panels_are_served_fresh_each_time(server):
     assert panels["right"].startswith('<section class="right-now">\n<h2>Right now</h2>')
 
 
+def test_the_town_s_cards_are_served_fresh_each_time(server):
+    status, headers, body = get(server, "/town/cards.json")
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    assert headers["Cache-Control"] == "no-store"
+    assert set(json.loads(body)) == {"mail", "board", "finds", "diary"}
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -467,6 +475,18 @@ def test_the_note_form_offers_what_is_pinned(server, setup):
     )
 
 
+def test_the_note_page_comes_with_a_pin_chosen_from_the_noticeboard_card(server, setup):
+    conn, _, context = setup
+    board = Board(conn)
+    board.pin(context.clock.now(), "question", "Why is the moon round?")
+    chosen = board.pin(context.clock.now(), "wish", "a new spring")
+    _, _, page = get(server, f"/note?about={chosen.id}")
+    assert f'<option value="{chosen.id}" selected>(wish) a new spring'.encode() in page
+    assert page.count(b" selected>") == 1
+    _, _, page = get(server, "/note?about=nonsense")
+    assert b" selected>" not in page
+
+
 def test_a_note_can_answer_a_pin(server, setup):
     conn, _, context = setup
     pin = Board(conn).pin(context.clock.now(), "wish", "I wish for a pond.")
@@ -566,7 +586,15 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/details", "/note", "/town/state.json", "/town/panels.json"]
+    "path",
+    [
+        "/",
+        "/details",
+        "/note",
+        "/town/state.json",
+        "/town/panels.json",
+        "/town/cards.json",
+    ],
 )
 def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):
     _, _, context = setup

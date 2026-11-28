@@ -13,6 +13,10 @@ affects the resident.
   a running stream in a box of its own that scrolls;
 - under: what it is doing, in words, and while something is under way, when it
   began, how long is left, and a bar for how far along it is.
+
+Its cards are made here too, the same way: what a clickable thing on the town shows
+when clicked (the mailbox, the noticeboard, the den's shelf and desk; see
+town_cards).
 """
 
 import sqlite3
@@ -20,7 +24,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from hearth.mail.board import Board
-from hearth.mail.letters import Letters
+from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.fixation import content_words
 from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thoughts
@@ -29,6 +33,7 @@ from hearth.resident.threads import Threads
 from hearth.site.pages import (
     PageContext,
     connect_read_only,
+    diary_today,
     esc,
     holding_line,
     known_weather,
@@ -36,13 +41,22 @@ from hearth.site.pages import (
     thought_item,
     thought_stream,
     weather_line,
+    where_words,
 )
 from hearth.state import load_state
-from hearth.town.clock import clock_text, day_number, part_of_day, real_clock, to_local
+from hearth.town.clock import (
+    clock_text,
+    day_number,
+    part_of_day,
+    real_clock,
+    to_local,
+    when_text,
+)
+from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go
 from hearth.town.weather import Weather
 from hearth.town.world import WorldState
-from hearth.words import minutes_text
+from hearth.words import count_of, minutes_text, one_line, shorten
 
 # How many of the latest lines in the feed to look through for the newest thing it
 # noticed.
@@ -182,3 +196,93 @@ def _titled(title: str, items: Sequence[str]) -> str:
         return ""
     listed = "\n".join(f"<li>{esc(item)}</li>" for item in items)
     return f"<h3>{esc(title)}</h3>\n<ul>\n{listed}\n</ul>"
+
+
+# --- Cards ------------------------------------------------------------------------
+
+# How many of the latest letters between them the mailbox's card shows, and how
+# much of each.
+LETTERS_SHOWN = 4
+LETTER_WORDS = 20
+LETTER_CHARS = 140
+
+
+def town_cards(context: PageContext) -> dict[str, str]:
+    """What the Town page's clickable things show (see CARDS in townmap), as HTML,
+    by card: `mail` (how much is waiting in the mailbox, and the latest letters
+    between the owner and the resident), `board` (what is pinned, each with a link
+    to answer it), `finds` (what it has kept) and `diary` (today's diary)."""
+    now = context.clock.now()
+    conn = connect_read_only(context.database)
+    try:
+        return {
+            "mail": _mail_card(context, conn, now),
+            "board": _board_card(conn),
+            "finds": _finds_card(context, conn, now),
+            "diary": _diary_card(context, now),
+        }
+    finally:
+        conn.close()
+
+
+def _mail_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    name = context.resident.name
+    letters = Letters(conn)
+    waiting = letters.unread()
+    parts = ["<h3>The mailbox</h3>"]
+    if waiting:
+        many = count_of(len(waiting), "letter", "letters")
+        parts.append(f"<p>{esc(f'{many} waiting for {name}.')}</p>")
+    else:
+        parts.append("<p>Nothing waiting.</p>")
+    lines = []
+    for letter in reversed(letters.recent(KEEPER, LETTERS_SHOWN)):
+        who = "from you" if letter.direction == "to resident" else f"from {name}"
+        said = shorten(one_line(letter.text), LETTER_WORDS, LETTER_CHARS)
+        lines.append(
+            f'<li><span class="status">{esc(who)}, {esc(when_text(letter.at, now))}'
+            f"</span> {esc(said)}</li>"
+        )
+    if lines:
+        parts.append("<ul>\n" + "\n".join(lines) + "\n</ul>")
+    parts.append('<p><a href="/note">Leave a note</a></p>')
+    return "\n".join(parts)
+
+
+def _board_card(conn: sqlite3.Connection) -> str:
+    pinned = Board(conn).pinned()
+    if not pinned:
+        return "<h3>The noticeboard</h3>\n<p>Nothing pinned.</p>"
+    lines = []
+    for pin in pinned:
+        if pin.answered_at:
+            after = ' <span class="status">answered</span>'
+        else:
+            after = f' <a href="/note?about={pin.id}">Answer this</a>'
+        lines.append(
+            f'<li><span class="kind kind-{esc(pin.kind)}">{esc(pin.kind)}</span> '
+            f"{esc(pin.text)}{after}</li>"
+        )
+    return "<h3>The noticeboard</h3>\n<ul>\n" + "\n".join(lines) + "\n</ul>"
+
+
+def _finds_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    kept = Finds(conn, ()).kept()
+    if not kept:
+        return "<h3>On the shelf</h3>\n<p>Nothing kept yet.</p>"
+    lines = [
+        f"<li>{esc(found.name + where_words(context.town, found.place, ', found '))}"
+        f' <span class="status">{esc(when_text(found.at, now))}</span></li>'
+        for found in reversed(kept)
+    ]
+    return "<h3>On the shelf</h3>\n<ul>\n" + "\n".join(lines) + "\n</ul>"
+
+
+def _diary_card(context: PageContext, now: datetime) -> str:
+    name = context.resident.name
+    today = diary_today(context, now) or "<p>Nothing written today yet.</p>"
+    days = esc(f"{name}'s days")
+    return (
+        f'<h3>Today\'s diary</h3>\n<div class="diary">\n{today}\n</div>\n'
+        f'<p><a href="/days">{days}</a></p>'
+    )

@@ -36,6 +36,8 @@ MIDDLE = "middle"
 # The object a room's in_bed activities happen in, and its picture while they do.
 BED = "bed"
 BED_IN_USE = "bed asleep"
+# The cards an object can show when it is clicked on the Town page (see panels).
+CARDS = ("mail", "board", "finds", "diary")
 
 type Tile = tuple[int, int]
 
@@ -47,22 +49,26 @@ class MapError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Placed:
     """An object standing on the map, by its top-left tile. A building may say which
-    `place` it is, and `lit_by` which chore lights its window (see map.toml)."""
+    `place` it is, and `lit_by` which chore lights its window, and an object which
+    `card` it shows when clicked (see map.toml)."""
 
     name: str
     x: int
     y: int
     place: str | None = None
     lit_by: str | None = None
+    card: str | None = None
 
     def as_data(self) -> dict[str, object]:
         """The object as the Town page gets it: where it stands, and which place it
-        is and what lights it, if it says."""
+        is, what lights it and which card it shows, if it says."""
         data: dict[str, object] = {"name": self.name, "x": self.x, "y": self.y}
         if self.place is not None:
             data["place"] = self.place
         if self.lit_by is not None:
             data["lit_by"] = self.lit_by
+        if self.card is not None:
+            data["card"] = self.card
         return data
 
 
@@ -347,7 +353,10 @@ def _objects(
             raise MapError(f"The object {name!r} is the place {place!r}, not a place.")
         if lit_by is not None and lit_by not in town.chores:
             raise MapError(f"The object {name!r} is lit by {lit_by!r}, not a chore.")
-        placed.append(Placed(name, x, y, place, lit_by))
+        card = entry.get("card")
+        if card is not None and card not in CARDS:
+            raise MapError(f"The object {name!r} shows {card!r}; cards are {CARDS}.")
+        placed.append(Placed(name, x, y, place, lit_by, card))
     return tuple(placed)
 
 

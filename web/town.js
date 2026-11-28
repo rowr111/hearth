@@ -36,6 +36,11 @@
 // in, as its z's do while it sleeps. Going in or out, it tells the page, so the door
 // can creak (see sounds.js).
 //
+// Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
+// see map.toml): the pointer becomes a hand over them, and a click shows a card
+// beside one with what is in it, asked of hearth fresh. A click elsewhere, Escape,
+// or a change of view closes it.
+//
 // The scale is counted in the screen's own pixels, so on a screen that scales the
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
 // only when something it shows has changed (the resident's frame or spot, the
@@ -59,6 +64,8 @@ const frame = canvas.parentElement;
 const UNDER_ROOM = 96;
 // The button on the frame that, while the resident is inside, shows the other view.
 const toggle = document.getElementById("view-toggle");
+// The card a clickable thing on the town shows when clicked (see town_cards).
+const card = document.getElementById("town-card");
 
 // How often to ask hearth how the resident is, and how long each frame shows.
 const ASK_EVERY_MS = 1000;
@@ -522,6 +529,90 @@ let fadeUntil = 0;
 // resident was inside then: the flip lasts until it next goes in or out.
 let flipped = false;
 let flippedFor = null;
+// The view last drawn, its scale and the screen's ratio, so a click can be found on
+// it (see clickableAt).
+let drawnView = null;
+let drawnScale = 1;
+let drawnRatio = 1;
+
+// The clickable thing (an object with a card) under a point on the canvas, in the
+// page's pixels, in the view last drawn, or null.
+function clickableAt(offsetX, offsetY) {
+  if (!town || !drawnView) {
+    return null;
+  }
+  const tile = (town.size * drawnScale) / drawnRatio;
+  const x = Math.floor(offsetX / tile);
+  const y = Math.floor(offsetY / tile);
+  const found = drawnView.objects.find((placed) => {
+    const image = town.objects[placed.name];
+    if (!placed.card || !image) {
+      return false;
+    }
+    const wide = image.width / town.size;
+    const high = image.height / town.size;
+    return x >= placed.x && x < placed.x + wide && y >= placed.y && y < placed.y + high;
+  });
+  return found || null;
+}
+
+function hideCard() {
+  if (card) {
+    card.hidden = true;
+  }
+}
+
+// Ask hearth for the cards, fresh, and show the one a clicked thing shows, beside it
+// (to its right, or to its left where there is no room).
+async function showCard(placed) {
+  try {
+    const response = await fetch("/town/cards.json");
+    if (!response.ok) {
+      return;
+    }
+    const html = (await response.json())[placed.card];
+    if (typeof html !== "string") {
+      return;
+    }
+    card.innerHTML = html;
+  } catch (error) {
+    return; // hearth may be restarting: nothing to show
+  }
+  card.hidden = false;
+  const tile = (town.size * drawnScale) / drawnRatio;
+  const wide = town.objects[placed.name].width / town.size;
+  let left = canvas.offsetLeft + (placed.x + wide) * tile + 4;
+  if (left + card.offsetWidth > frame.clientWidth) {
+    left = Math.max(0, canvas.offsetLeft + placed.x * tile - card.offsetWidth - 4);
+  }
+  card.style.left = `${left}px`;
+  card.style.top = `${canvas.offsetTop + placed.y * tile}px`;
+}
+
+if (card) {
+  canvas.addEventListener("mousemove", (event) => {
+    canvas.style.cursor = clickableAt(event.offsetX, event.offsetY) ? "pointer" : "";
+  });
+  canvas.addEventListener("click", (event) => {
+    const placed = clickableAt(event.offsetX, event.offsetY);
+    if (placed) {
+      showCard(placed);
+    } else {
+      hideCard();
+    }
+  });
+  // A click anywhere else, or Escape, closes the card.
+  document.addEventListener("click", (event) => {
+    if (!card.hidden && event.target !== canvas && !card.contains(event.target)) {
+      hideCard();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      hideCard();
+    }
+  });
+}
 
 if (toggle) {
   toggle.addEventListener("click", () => {
@@ -633,7 +724,9 @@ function drawFrame(time) {
   const view = room || town.map;
   const viewName = room ? state.inside : "town";
   if (shownView !== null && viewName !== shownView) {
-    // The view changes: keep the last frame of the old one to fade out over the new.
+    // The view changes: a card shown on the old one closes, and the last frame of
+    // the old one is kept to fade out over the new.
+    hideCard();
     fadeFrom = document.createElement("canvas");
     fadeFrom.width = canvas.width;
     fadeFrom.height = canvas.height;
@@ -643,6 +736,9 @@ function drawFrame(time) {
   shownView = viewName;
   const ratio = window.devicePixelRatio || 1;
   const scale = scaleToFit(view.width * size, view.height * size, ratio);
+  drawnView = view;
+  drawnScale = scale;
+  drawnRatio = ratio;
   const shown = shownAs(state, room, view);
   const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(shown)}`;
   if (key !== groundKey) {

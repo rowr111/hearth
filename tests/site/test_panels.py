@@ -8,12 +8,13 @@ from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
+from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import Identity
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.site.pages import GAUGES, load_page_context
-from hearth.site.panels import town_panels
+from hearth.site.panels import town_cards, town_panels
 from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.thinking.mind import Decision
@@ -250,3 +251,93 @@ def test_everything_juniper_wrote_is_escaped_in_the_panels(database):
         assert "<script>" not in html
     # Both thoughts, the project, the pin and what it noticed.
     assert shown["right"].count("&lt;script&gt;") == 5
+
+
+# --- Cards ------------------------------------------------------------------------
+
+
+def cards(database, diary=None):
+    path, _ = database
+    clock = ManualClock(NOW)
+    return town_cards(load_page_context(path, TOWN, RESIDENT, clock, diary=diary))
+
+
+def test_the_noticeboard_card_links_to_answer_each_unanswered_pin(database):
+    _, conn = database
+    board = Board(conn)
+    asked = board.pin(NOW - timedelta(hours=2), "question", "Who hums at night?")
+    wished = board.pin(NOW - timedelta(hours=1), "wish", "a new spring")
+    board.answered(wished.id, NOW)
+    card = cards(database)["board"]
+    assert card.startswith("<h3>The noticeboard</h3>")
+    assert (
+        f'Who hums at night? <a href="/note?about={asked.id}">Answer this</a>' in card
+    )
+    assert 'a new spring <span class="status">answered</span>' in card
+    assert card.count("Answer this") == 1
+
+
+def test_the_mailbox_card_says_what_is_waiting_and_the_latest_letters(database):
+    _, conn = database
+    letters = Letters(conn)
+    first = letters.leave(KEEPER, NOW - timedelta(days=1), "Hello, Juniper!")
+    letters.mark_read([first], NOW - timedelta(hours=20))
+    letters.reply([first], NOW - timedelta(hours=19), "Dear Keeper, the moss is soft.")
+    letters.leave(KEEPER, NOW, "How is the moss?")
+    card = cards(database)["mail"]
+    assert "<p>1 letter waiting for Juniper.</p>" in card
+    newest, oldest = card.index("How is the moss?"), card.index("Hello, Juniper!")
+    assert newest < card.index("the moss is soft") < oldest
+    assert "from you, earlier today" in card
+    assert "from Juniper, yesterday" in card
+    assert '<a href="/note">Leave a note</a>' in card
+
+
+def test_the_shelf_card_shows_what_it_kept_newest_first(database):
+    _, conn = database
+    finds = Finds(
+        conn,
+        [
+            Find("a rusty key", "stream", "object", "a rusty key"),
+            Find("a blue bead", "garden", "object", "a blue bead"),
+        ],
+    )
+    for days, place in [(3, "stream"), (1, "garden")]:
+        at = NOW - timedelta(days=days)
+        finds.come_across(place, at, random.Random(1))
+        finds.keep_held(at)
+    card = cards(database)["finds"]
+    key = card.index("a rusty key, found on the path by the stream")
+    bead = card.index("a blue bead, found in the garden")
+    assert bead < key
+    assert '<span class="status">3 days ago</span>' in card
+
+
+def test_the_desk_card_shows_today_s_diary(database, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(NOW - timedelta(hours=1), "The moss was soft today.")
+    card = cards(database, diary)["diary"]
+    assert card.startswith("<h3>Today's diary</h3>")
+    assert "The moss was soft today." in card
+    assert '<a href="/days">Juniper&#x27;s days</a>' in card
+
+
+def test_each_card_says_when_there_is_nothing_in_it(database):
+    shown = cards(database, None)
+    assert "<p>Nothing waiting.</p>" in shown["mail"]
+    assert "<p>Nothing pinned.</p>" in shown["board"]
+    assert "<p>Nothing kept yet.</p>" in shown["finds"]
+    assert "<p>Nothing written today yet.</p>" in shown["diary"]
+
+
+def test_everything_juniper_or_you_wrote_is_escaped_in_the_cards(database, tmp_path):
+    _, conn = database
+    Board(conn).pin(NOW, "question", f"who left {RISKY}?")
+    Letters(conn).leave(KEEPER, NOW, f"Here is {RISKY}.")
+    diary = Diary(tmp_path / "diary")
+    diary.write(NOW - timedelta(hours=1), f"I found {RISKY} by the lamp.")
+    shown = cards(database, diary)
+    for html in shown.values():
+        assert "<script>" not in html
+    for name in ("board", "mail", "diary"):
+        assert "&lt;script&gt;" in shown[name]

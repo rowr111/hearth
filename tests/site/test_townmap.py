@@ -89,6 +89,23 @@ def test_the_real_buildings_say_which_places_they_are():
     assert objects["bench"].place is None
 
 
+def test_the_real_clickable_things_name_their_cards():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town_map = load_map(load_art(), town)
+    outside = {o.name: o.card for o in town_map.objects if o.card}
+    inside = {o.name: o.card for o in town_map.rooms["home"].objects if o.card}
+    assert outside == {"mailbox": "mail", "noticeboard": "board"}
+    assert inside == {"desk": "diary", "shelf": "finds"}
+
+
+def test_a_card_is_read_and_sent_and_an_unknown_one_refused():
+    shows = broken(lambda d: d["objects"][0].update({"card": "board"}))
+    data = json.loads(parse_map(shows, ART, TOWN).to_json())
+    assert data["objects"] == [{"name": "hut", "x": 0, "y": 0, "card": "board"}]
+    with pytest.raises(MapError, match="shows 'menu'; cards are"):
+        parse_map(broken(lambda d: d["objects"][0].update({"card": "menu"})), ART, TOWN)
+
+
 def test_a_building_says_which_place_it_is_and_the_page_is_told():
     built = broken(lambda d: d["objects"][0].update({"place": "den"}))
     [hut] = parse_map(built, ART, TOWN).objects

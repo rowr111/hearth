@@ -772,7 +772,7 @@ def _days(
     return context.templates["days"].substitute(
         last_night=last_night,
         week=_list(week, "Nothing yet."),
-        diary=_diary(context, now) or "<p>Nothing written today yet.</p>",
+        diary=diary_today(context, now) or "<p>Nothing written today yet.</p>",
         thoughts=_day_thoughts(context, conn, now, open_thoughts),
         finds=_list(finds, "Nothing kept yet."),
         closed=_list(closed, "Nothing closed yet."),
@@ -780,7 +780,8 @@ def _days(
     )
 
 
-def _diary(context: PageContext, now: datetime) -> str:
+def diary_today(context: PageContext, now: datetime) -> str:
+    """Today's diary entries, newest first, each with its time, or nothing."""
     if context.diary is None:
         return ""
     entries = context.diary.entries_on(reflection_day(now))
