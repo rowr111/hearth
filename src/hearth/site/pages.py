@@ -212,7 +212,8 @@ def in_layout(
 ) -> str:
     """A page's content in the shared frame, with the menu showing which page it is.
     `refresh` is how often it reloads itself, in seconds, or None for never (the note
-    page, so nothing interrupts typing)."""
+    page, so nothing interrupts typing, and the Town page, which keeps itself up to
+    date with its script)."""
     name = context.resident.name
     reload_tag, reload_note = "", ""
     if refresh is not None:

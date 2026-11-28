@@ -3,8 +3,9 @@
 Plain code measures what each finished activity did to the resident's mood and needs.
 Its effect is the mood it ended with compared with the mood it would have ended with
 had it done nothing for the same time, so a long activity is not blamed for needs that
-would have risen anyway. Practice counts come straight from those measurements.
-Beliefs are formed in nightly
+would have risen anyway. A count of goes at each craft can be had from those
+measurements (practice), but how the resident stands at its crafts, its level and any
+rust, is kept in hearth.resident.practice. Beliefs are formed in nightly
 reflection, but a belief is only kept while the measurements bear it out, and its
 evidence is counted here from what really happened, never taken from the model.
 """

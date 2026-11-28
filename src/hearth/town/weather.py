@@ -40,7 +40,8 @@ REFRESH_EVERY = timedelta(hours=1)
 RETRY_AFTER = timedelta(minutes=10)
 KEEP_FOR = timedelta(hours=3)
 
-# When the town's day begins (town time): sleep ends then if not before.
+# The town's dawn (town time): sleep ends then if not before. (The town's day itself
+# begins at 4 am, for reflection and the diary; see clock.)
 DEFAULT_DAWN = time(7, 30)
 
 # The WMO weather codes Open-Meteo gives, as plain kinds of weather.
