@@ -290,6 +290,26 @@ class Memory:
         if big:
             self.keep(memory_id, at)
 
+    def note(
+        self,
+        at: datetime,
+        kind: FeedKind,
+        text: str,
+        place: str,
+        strength: float,
+        person: str | None = None,
+        big: bool = False,
+    ) -> None:
+        """Put something in the feed and make a memory of it, in the same words, both
+        or neither. `person` and `big` are as for remember."""
+        if big:
+            strength = max(strength, BIG_STRENGTH)
+        with self.conn:
+            self._insert_feed(at, kind, text)
+            memory_id = self._add_memory(at, place, text, strength, person)
+        if big:
+            self.keep(memory_id, at)
+
     def faded(
         self, now: datetime, limit: int = HALF_REMEMBERED_A_NIGHT
     ) -> list[StoredMemory]:

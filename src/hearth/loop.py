@@ -564,8 +564,7 @@ class Loop:
             return
         how = "much better" if effect > 0 else "worse"
         text = f"felt {how} after {activity.doing}"
-        self.memory.add_feed(at, "noticed", text)
-        self.memory.remember(at, place, text, LOOKED_BACK_STRENGTH)
+        self.memory.note(at, "noticed", text, place, LOOKED_BACK_STRENGTH)
 
     def _reflect_if_due(self, now: datetime, falling_asleep: bool = False) -> bool:
         """Reflect once a day: on falling asleep, or at 4 am at the latest.
@@ -680,8 +679,7 @@ class Loop:
         place = self.world.state.location
         for belief in new:
             text = f'came to believe: "{belief.text}"'
-            self.memory.add_feed(at, "noticed", text)
-            self.memory.remember(at, place, text, BELIEF_MEMORY_STRENGTH)
+            self.memory.note(at, "noticed", text, place, BELIEF_MEMORY_STRENGTH)
         self._revise_character(reflection, context, at)
         self._let_lines_fade(at)
         self._revise_threads(reflection, context, at)
@@ -796,11 +794,11 @@ class Loop:
                 )
         for thread in changes.done:
             text = f'{CLOSING[thread.kind]}: "{thread.text}"'
-            self.memory.add_feed(at, "noticed", text)
-            self.memory.remember(
+            self.memory.note(
                 at,
-                self.world.state.location,
+                "noticed",
                 text,
+                self.world.state.location,
                 THREAD_MEMORY_STRENGTH,
                 person=thread.person,
                 big=thread.kind == "project",  # a finished project is a big moment
@@ -862,8 +860,7 @@ class Loop:
         place = self.world.state.location
         for line in revision.added:
             text = f'learned about itself: "{line.text}"'
-            self.memory.add_feed(at, "noticed", text)
-            self.memory.remember(at, place, text, CHARACTER_MEMORY_STRENGTH)
+            self.memory.note(at, "noticed", text, place, CHARACTER_MEMORY_STRENGTH)
         for line in revision.let_go:
             text = f'changed its mind about itself: "{line.text}"'
             self.memory.add_feed(at, "noticed", text)
@@ -966,9 +963,12 @@ class Loop:
             return False
         out = self.chores.newly_out(now)
         for chore in out:
-            self.memory.add_feed(now, "noticed", chore.out)
-            self.memory.remember(
-                now, self.world.state.location, chore.out, CHORE_MEMORY_STRENGTH
+            self.memory.note(
+                now,
+                "noticed",
+                chore.out,
+                self.world.state.location,
+                CHORE_MEMORY_STRENGTH,
             )
         return bool(out)
 
@@ -1011,8 +1011,7 @@ class Loop:
         if self.weather is None or not self.weather.wet:
             return
         text = f"{WETTED[self.weather.kind]} {outside.where}"
-        self.memory.add_feed(at, "noticed", text)
-        self.memory.remember(at, place, text, WET_MEMORY_STRENGTH)
+        self.memory.note(at, "noticed", text, place, WET_MEMORY_STRENGTH)
 
     def _wake_in_a_wild_night(self, now: datetime) -> bool:
         """A storm or a strong wind wakes it once a sleep, leaving it less rested.
@@ -1031,9 +1030,8 @@ class Loop:
         text = WOKEN["storm" if self.weather.kind == "storm" else "wind"]
         self.needs.advance(now, self._feels(_easing(underway.move)))
         self.needs.nudge({"rest": WOKEN_REST})
-        self.memory.add_feed(now, "noticed", text)
-        self.memory.remember(
-            now, self.world.state.location, text, WOKEN_MEMORY_STRENGTH
+        self.memory.note(
+            now, "noticed", text, self.world.state.location, WOKEN_MEMORY_STRENGTH
         )
         return True
 
@@ -1050,8 +1048,7 @@ class Loop:
             text, strength = f"found {find.text}", FIND_MEMORY_STRENGTH
         else:
             text, strength = f"saw {find.text}", SIGHT_MEMORY_STRENGTH
-        self.memory.add_feed(at, "noticed", text)
-        self.memory.remember(at, place, text, strength)
+        self.memory.note(at, "noticed", text, place, strength)
 
     def _keep_held(self, at: datetime, at_bedtime: bool = False) -> None:
         """Keep what it is holding, if anything: on choosing to, or because it is
@@ -1093,8 +1090,7 @@ class Loop:
         if left is None:
             return
         text = f"put {left.name} back where it was found"
-        self.memory.add_feed(at, "noticed", text)
-        self.memory.remember(at, left.place, text, SIGHT_MEMORY_STRENGTH)
+        self.memory.note(at, "noticed", text, left.place, SIGHT_MEMORY_STRENGTH)
 
     def _look_over_finds(self, at: datetime, place: str) -> None:
         """Turn over the kept find it has looked at longest ago."""
@@ -1238,9 +1234,8 @@ class Loop:
             f"reread a note from {name_of(note.person, self.keeper)}: "
             f'"{excerpt(note.text)}"'
         )
-        self.memory.add_feed(at, "noticed", text)
-        self.memory.remember(
-            at, place, text, REREAD_MEMORY_STRENGTH, person=note.person
+        self.memory.note(
+            at, "noticed", text, place, REREAD_MEMORY_STRENGTH, person=note.person
         )
         # What it remembers of them comes back, which counts as being reminded.
         self.memory.recall_about(note.person, at, cue=note.text)
@@ -1295,8 +1290,7 @@ class Loop:
             )
             return
         text = f'pinned a {pin.kind} on the noticeboard: "{pin.text}"'
-        self.memory.add_feed(at, "did", text)
-        self.memory.remember(at, place, text, PIN_MEMORY_STRENGTH)
+        self.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
 
     def _take_down(self, at: datetime, place: str) -> None:
         """Take one thing down from the noticeboard."""
@@ -1307,8 +1301,7 @@ class Loop:
             return
         answered = ", answered" if pin.answered_at else ""
         text = f'took "{excerpt(pin.text)}" down from the noticeboard{answered}'
-        self.memory.add_feed(at, "did", text)
-        self.memory.remember(at, place, text, PIN_MEMORY_STRENGTH)
+        self.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
 
     def _reread_diary(self, at: datetime, place: str) -> None:
         """Reread an older entry: note what it said, and bring back that day."""
@@ -1327,8 +1320,7 @@ class Loop:
             f"reread the diary entry written {when_text(entry.at, at)}: "
             f'"{excerpt(entry.text)}"'
         )
-        self.memory.add_feed(at, "noticed", text)
-        self.memory.remember(at, place, text, REREAD_MEMORY_STRENGTH)
+        self.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
         brought_back = self.memory.strengthen_day(reflection_day(entry.at), at)
         log.info(
             "Reread an old entry; %d memories from that day came back.", brought_back
@@ -1391,9 +1383,13 @@ class Loop:
             log.info("An ask to learn %r was not taken.", reflection.new_craft.name)
             return
         text = f"asked {self.keeper} if it could learn {craft.name}"
-        self.memory.add_feed(at, "did", text)
-        self.memory.remember(
-            at, self.world.state.location, text, ASK_MEMORY_STRENGTH, person=KEEPER
+        self.memory.note(
+            at,
+            "did",
+            text,
+            self.world.state.location,
+            ASK_MEMORY_STRENGTH,
+            person=KEEPER,
         )
 
     def _hear_answers(self, now: datetime) -> bool:
@@ -1403,11 +1399,11 @@ class Loop:
         heard = self.crafts.untold()
         for craft in heard:
             text = self._answer_text(craft)
-            self.memory.add_feed(now, "noticed", text)
-            self.memory.remember(
+            self.memory.note(
                 now,
-                self.world.state.location,
+                "noticed",
                 text,
+                self.world.state.location,
                 ANSWER_MEMORY_STRENGTH,
                 person=KEEPER,
                 big=craft.answer == "yes",  # being told yes to a craft is a big moment
@@ -1433,8 +1429,7 @@ class Loop:
         # Reaching a new level at a craft is a big moment.
         new_level = climbed(before, after) if after is not None else None
         if new_level is not None:
-            self.memory.add_feed(at, "noticed", new_level)
-            self.memory.remember(at, place, new_level, TIP_STRENGTH, big=True)
+            self.memory.note(at, "noticed", new_level, place, TIP_STRENGTH, big=True)
         if self.know_how is not None:
             # A rusty return makes a few tips hazy; each go after it brings one back.
             if away is not None and away >= RUST_AFTER:
@@ -1470,8 +1465,9 @@ class Loop:
         changes = self.know_how.revise(reflection.know_how, context.day_texts(), at)
         for tip in changes.added:
             text = f'worked out something about {tip.craft}: "{tip.text}"'
-            self.memory.add_feed(at, "noticed", text)
-            self.memory.remember(at, self.world.state.location, text, TIP_STRENGTH)
+            self.memory.note(
+                at, "noticed", text, self.world.state.location, TIP_STRENGTH
+            )
         for tip in changes.dropped:
             text = f'let go of a tip about {tip.craft}: "{tip.text}"'
             self.memory.add_feed(at, "noticed", text)
@@ -1489,8 +1485,9 @@ class Loop:
             for _, new in changes.replaced
         ]
         for text in said:
-            self.memory.add_feed(at, "noticed", text)
-            self.memory.remember(at, self.world.state.location, text, SETTLED_STRENGTH)
+            self.memory.note(
+                at, "noticed", text, self.world.state.location, SETTLED_STRENGTH
+            )
 
     def _written_between(self, start: datetime, end: datetime) -> list[Written]:
         """What it wrote from `start` until `end` besides its diary: its replies and
@@ -1593,8 +1590,9 @@ class Loop:
             for _, new in changes.changed
         ]
         for text in told:
-            self.memory.add_feed(at, "noticed", text)
-            self.memory.remember(at, self.world.state.location, text, VIEW_STRENGTH)
+            self.memory.note(
+                at, "noticed", text, self.world.state.location, VIEW_STRENGTH
+            )
 
     def _hold_and_fade_views(self, day: date, at: datetime) -> None:
         """Its views of what was on its mind today hold up, and those left unthought
@@ -1617,9 +1615,8 @@ class Loop:
 
         for craft in self.crafts.set_aside_idle(at, last_go):
             text = f"set {craft.name} aside for now"
-            self.memory.add_feed(at, "noticed", text)
-            self.memory.remember(
-                at, self.world.state.location, text, SET_ASIDE_STRENGTH
+            self.memory.note(
+                at, "noticed", text, self.world.state.location, SET_ASIDE_STRENGTH
             )
 
     def _take_up(self, reflection: Reflection, at: datetime) -> None:
@@ -1631,8 +1628,7 @@ class Loop:
             log.info("Could not take up %r again: no room.", reflection.take_up)
             return
         text = f"took up {craft.name} again"
-        self.memory.add_feed(at, "did", text)
-        self.memory.remember(at, self.world.state.location, text, SET_ASIDE_STRENGTH)
+        self.memory.note(at, "did", text, self.world.state.location, SET_ASIDE_STRENGTH)
 
     def _note_practice(
         self,

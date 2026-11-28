@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -298,6 +299,25 @@ def test_keeping_puts_a_memory_in_new_words_and_happens_once(memory):
         "watched the rain",
     ]
     assert all(row["strength"] == KEEP_STRENGTH for row in rows)
+
+
+def test_a_note_goes_in_the_feed_and_is_remembered_in_the_same_words(memory):
+    memory.note(START, "noticed", "saw a heron", "stream", 0.6)
+    memory.note(START, "did", "kept a blue feather", "garden", 0.6, big=True)
+    assert [(e.kind, e.text) for e in memory.recent_feed()] == [
+        ("noticed", "saw a heron"),
+        ("did", "kept a blue feather"),
+    ]
+    heron, feather = memories(memory)
+    assert (heron["text"], heron["strength"]) == ("saw a heron", pytest.approx(0.6))
+    assert (heron["kept_at"], feather["kept_at"] is not None) == (None, True)
+
+
+def test_a_note_is_put_in_the_feed_and_remembered_or_neither(memory):
+    with pytest.raises(sqlite3.IntegrityError):  # a strength no memory can have
+        memory.note(START, "noticed", "saw a heron", "stream", -1.0)
+    assert memory.recent_feed() == []
+    assert memories(memory) == []
 
 
 def test_memories_recalled_on_different_days_are_kept(memory):
