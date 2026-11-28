@@ -20,6 +20,7 @@ import json
 import logging
 import sqlite3
 import threading
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -262,23 +263,24 @@ class _Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         context = self.server.context
-        if url.path in PAGES or url.path == "/note":
-            try:
-                if url.path in PAGES:
-                    page = render_page(
-                        context, url.path, open_thoughts=url.query == "thoughts=1"
-                    )
-                else:
-                    page = render_note_page(
-                        context,
-                        sent=url.query == "sent=1",
-                        answered=url.query == "answered=1",
-                    )
-            except sqlite3.Error:
-                log.exception("Could not read the database for the page.")
-                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
-                return
-            self._send(page.encode("utf-8"), "text/html; charset=utf-8")
+        if url.path in PAGES:
+            self._send_fresh(
+                lambda: render_page(
+                    context, url.path, open_thoughts=url.query == "thoughts=1"
+                ),
+                "text/html; charset=utf-8",
+                "the page",
+            )
+        elif url.path == "/note":
+            self._send_fresh(
+                lambda: render_note_page(
+                    context,
+                    sent=url.query == "sent=1",
+                    answered=url.query == "answered=1",
+                ),
+                "text/html; charset=utf-8",
+                "the page",
+            )
         elif url.path == "/style.css":
             self._send(context.stylesheet, "text/css; charset=utf-8")
         elif url.path == "/":
@@ -294,21 +296,17 @@ class _Handler(BaseHTTPRequestHandler):
         elif url.path == "/town/map.json":
             self._send(context.town_map, "application/json")
         elif url.path == "/town/state.json":
-            try:
-                state = town_state(context)
-            except sqlite3.Error:
-                log.exception("Could not read the database for the town's state.")
-                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
-                return
-            self._send(json.dumps(state).encode("utf-8"), "application/json")
+            self._send_fresh(
+                lambda: json.dumps(town_state(context)),
+                "application/json",
+                "the town's state",
+            )
         elif url.path == "/town/panels.json":
-            try:
-                panels = town_panels(context)
-            except sqlite3.Error:
-                log.exception("Could not read the database for the town's panels.")
-                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
-                return
-            self._send(json.dumps(panels).encode("utf-8"), "application/json")
+            self._send_fresh(
+                lambda: json.dumps(town_panels(context)),
+                "application/json",
+                "the town's panels",
+            )
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -387,10 +385,23 @@ class _Handler(BaseHTTPRequestHandler):
         self._see_other("/note?sent=1")
 
     def _unavailable(self, what: str) -> None:
-        """Answer that saving failed for now (the database was locked or could not be
-        opened), so the sender can try again; nothing was saved."""
+        """Answer that saving, or reading, failed for now (the database was locked or
+        could not be opened), so the sender can try again; nothing was saved."""
         log.exception("Could not %s.", what)
         self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
+
+    def _send_fresh(
+        self, make: Callable[[], str], content_type: str, what: str
+    ) -> None:
+        """Send what `make` makes from the database just now, or, if the database
+        cannot be read for the moment, say to try again (see _unavailable). `what`
+        says what it was, for the log ("the page")."""
+        try:
+            body = make()
+        except sqlite3.Error:
+            self._unavailable(f"read the database for {what}")
+            return
+        self._send(body.encode("utf-8"), content_type)
 
     def _moved_to(self, location: str) -> None:
         """Send the browser on to where a page lives now."""

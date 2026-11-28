@@ -550,6 +550,22 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
     assert still_waiting(setup) is not None
 
 
+@pytest.mark.parametrize(
+    "path", ["/details", "/note", "/town/state.json", "/town/panels.json"]
+)
+def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):
+    _, _, context = setup
+    unreadable = replace(context, database=tmp_path / "not-there.sqlite3")
+    page_server = start_page_server(unreadable, port=0)
+    try:
+        status, _, body = get(page_server, path)
+    finally:
+        page_server.shutdown()
+        page_server.server_close()
+    assert status == 503
+    assert b"Try again in a moment" in body
+
+
 def still_waiting(setup):
     conn, _, _ = setup
     conn.commit()  # see what the server wrote through its own connection
