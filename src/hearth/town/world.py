@@ -396,7 +396,8 @@ class WorldState:
 class Observation:
     """What is true right now, in plain words, for the mind and for the page.
     `weather` is empty when it is not known, and `notices` are what its chores
-    tell it ("The lamp's oil is getting low.")."""
+    tell it ("The lamp's oil is getting low."), and anything else it notices where it
+    is (what is pinned on the noticeboard)."""
 
     time: str
     place: str
@@ -438,6 +439,7 @@ class World:
         chores_source: Callable[[], Mapping[str, str]] | None = None,
         stale_source: Callable[[], frozenset[str]] | None = None,
         enough_source: Callable[[], frozenset[str]] | None = None,
+        notices_source: Callable[[str], Sequence[str]] | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
@@ -458,6 +460,9 @@ class World:
         # which it has had enough of for now (not on offer), by label.
         self._stale_source = stale_source
         self._enough_source = enough_source
+        # Where to find what else it notices at a place, by the place's key, asked
+        # each time it looks around (what is pinned on the noticeboard).
+        self._notices_source = notices_source
 
     @property
     def stale(self) -> frozenset[str]:
@@ -587,8 +592,9 @@ class World:
         return f"{day}, {clock_text(local)}."
 
     def _notices(self) -> list[str]:
-        """What the chores running low or run out tell the resident, and which
-        activities feel stale after yesterday."""
+        """What the chores running low or run out tell the resident, which
+        activities feel stale after yesterday, and what else it notices where it
+        is."""
         notices = []
         for key, state in self.chore_states.items():
             chore = self.town.chores[key]
@@ -598,6 +604,8 @@ class World:
                 notices.append(chore.gone)
         for doing in self._doings(self.stale):
             notices.append(f"After so much {doing} yesterday, it feels stale today.")
+        if self._notices_source is not None:
+            notices += self._notices_source(self.state.location)
         return notices
 
     def _doings(self, labels: frozenset[str]) -> list[str]:

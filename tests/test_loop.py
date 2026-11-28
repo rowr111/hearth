@@ -525,6 +525,30 @@ def board_loop(conn, writer, *favorites):
     return loop, clock, board, letters
 
 
+def test_at_the_noticeboard_it_sees_what_is_pinned_and_whether_it_was_answered(conn):
+    loop, _, board, _ = board_loop(conn, PinWriter(), "tidy the den")
+    question = board.pin(
+        AFTERNOON - timedelta(days=1), "question", "Why is moss green?"
+    )
+    board.pin(AFTERNOON - timedelta(hours=1), "wish", "I wish for a pond.")
+    board.answered(question.id, AFTERNOON - timedelta(hours=2))
+    loop.world.state.location = "garden"
+    [notice] = loop.world.observe().notices
+    assert notice == (
+        'On the noticeboard: your question "Why is moss green?" (pinned yesterday, '
+        'answered); your wish "I wish for a pond." (pinned earlier today, no answer '
+        "yet)."
+    )
+    loop.world.state.location = "home"
+    assert not [n for n in loop.world.observe().notices if "noticeboard" in n]
+
+
+def test_an_empty_noticeboard_says_so(conn):
+    loop, _, _, _ = board_loop(conn, PinWriter(), "tidy the den")
+    loop.world.state.location = "garden"
+    assert "The noticeboard is empty." in loop.world.observe().notices
+
+
 def test_a_pin_brings_up_where_it_is_but_nothing_tied_to_a_person(conn):
     writer = PinWriter()
     loop, clock, _, letters = board_loop(

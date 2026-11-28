@@ -649,6 +649,25 @@ def test_the_resident_is_told_when_a_chore_is_low_or_out():
     assert rendered.index("Around you:") < rendered.index("The oil is low.")
 
 
+def test_what_else_it_notices_is_asked_for_where_it_is():
+    asked = []
+
+    def notices(place):
+        asked.append(place)
+        return ["A note is tied to the gate."] if place == "place_one" else []
+
+    world = World(parse_town(SMALL), ManualClock(AFTERNOON), notices_source=notices)
+    assert world.observe().notices == ("A note is tied to the gate.",)
+    assert asked == ["place_one"]
+    elsewhere = World(
+        parse_town(SMALL),
+        ManualClock(AFTERNOON),
+        WorldState(location="place_two"),
+        notices_source=notices,
+    )
+    assert elsewhere.observe().notices == ()
+
+
 def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
     town = load_town(PROJECT_ROOT / "content" / "places.toml")
     clock = ManualClock(local(2026, 11, 27, 14, 20))

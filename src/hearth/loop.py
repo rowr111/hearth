@@ -287,6 +287,7 @@ class Loop:
             chores_source=self._chore_states,
             stale_source=self._stale,
             enough_source=lambda: had_enough(self.needs.recent),
+            notices_source=self._place_notices,
         )
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
@@ -867,6 +868,26 @@ class Loop:
 
     def _chore_states(self) -> dict[str, str]:
         return self.chores.states(self.clock.now()) if self.chores else {}
+
+    def _place_notices(self, place: str) -> list[str]:
+        """What it notices at a place besides its chores: where the noticeboard is
+        (where it can pin things), what is pinned on it, so it can see without doing
+        anything."""
+        if self.board is None or not any(
+            activity.writes == "pin"
+            for activity in self.world.activities_in(self.world.town.places[place])
+        ):
+            return []
+        pinned = self.board.pinned()
+        if not pinned:
+            return ["The noticeboard is empty."]
+        now = self.clock.now()
+        items = [
+            f'your {pin.kind} "{pin.text}" (pinned {when_text(pin.at, now)}, '
+            f"{'answered' if pin.answered_at else 'no answer yet'})"
+            for pin in pinned
+        ]
+        return [f"On the noticeboard: {'; '.join(items)}."]
 
     def _note_chores_run_out(self, now: datetime) -> bool:
         """Put each chore that has just run out in the feed, once, and remember it.
