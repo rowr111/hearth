@@ -171,6 +171,10 @@ def test_the_town_s_script_and_art_are_served(server):
     assert status == 200
     assert headers["Content-Type"] == "text/javascript; charset=utf-8"
     assert body == (PROJECT_ROOT / "web" / "panels.js").read_bytes()
+    status, headers, body = get(server, "/sounds.js")
+    assert status == 200
+    assert headers["Content-Type"] == "text/javascript; charset=utf-8"
+    assert body == (PROJECT_ROOT / "web" / "sounds.js").read_bytes()
     status, headers, body = get(server, "/town/art.json")
     assert status == 200
     assert headers["Content-Type"] == "application/json"

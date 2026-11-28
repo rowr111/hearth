@@ -7,8 +7,8 @@ craft. Only fixed paths are served (the pages, the note page, the stylesheet, an
 the Town page's scripts, art, map, state and panels; the Town page is the home
 page), and no file is ever opened from a name in a request.
 Every value is escaped. No page needs JavaScript but the Town page, whose own scripts
-draw the town and keep its panels up to date; only that page may run a script, and
-only its own.
+draw the town, keep its panels up to date and make its sounds; only that page may
+run a script, and only its own.
 
 The forms are protected even though only this machine can reach them, because any
 website open in a browser here could otherwise send them requests. Each form carries a
@@ -298,6 +298,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(context.script, "text/javascript; charset=utf-8")
         elif url.path == "/panels.js":
             self._send(context.panels_script, "text/javascript; charset=utf-8")
+        elif url.path == "/sounds.js":
+            self._send(context.sounds_script, "text/javascript; charset=utf-8")
         elif url.path == "/town/art.json":
             self._send(context.art, "application/json")
         elif url.path == "/town/map.json":

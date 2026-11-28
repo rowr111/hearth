@@ -11,10 +11,13 @@
 #   rows        the room, one character per 32x32 tile; every row the same length
 #   objects     the furniture drawn over the tiles (see art/objects.txt), each
 #               placed by its top-left tile, [x, y], counting from 0 at the top left
+#   in_bed      optional: the place's activities that happen in its bed (the object
+#               named "bed"), which shows as "bed asleep" while one is under way,
+#               with z's over it; these need no spot
 #   spots       where the resident stands: "door" where it comes in, one for each of
-#               the place's activities in places.toml, by its label, and "middle"
-#               for anything else (what can be done anywhere, a craft of its own);
-#               each on a tile that can be walked on
+#               the place's activities in places.toml (but those in the bed), by its
+#               label, and "middle" for anything else (what can be done anywhere, a
+#               craft of its own); each on a tile that can be walked on
 
 [legend]
 "=" = { tile = "plank wall" }
@@ -39,6 +42,7 @@ rows = """
 =..............=
 =======d========
 """
+in_bed = ["sleep", "take a nap"]
 
 [[rooms.home.objects]]
 name = "bed"
@@ -63,8 +67,6 @@ at = [12, 1]
 [rooms.home.spots]
 door = [7, 8]
 middle = [7, 5]
-"sleep" = [3, 2]
-"take a nap" = [6, 5]
 "curl up by the lamp" = [8, 2]
 "fill the lamp" = [9, 1]
 "wind the clock" = [10, 1]

@@ -99,6 +99,7 @@ def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
     assert {"plank wall", "window", "door", "rug", "floor"} <= set(art.tiles)
     sizes = {
         "bed": (2, 2),
+        "bed asleep": (2, 2),
         "desk": (2, 1),
         "lamp": (1, 1),
         "lamp lit": (1, 1),

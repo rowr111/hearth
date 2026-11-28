@@ -11,14 +11,15 @@ resident. It is handed to the Town page as JSON.
 The rooms inside the indoor places are read from content/rooms.toml and checked the
 same way, with the same code: every indoor place has a room and only they do, and
 in each room the resident has a spot for every activity of the place, one by the
-door, and one in the middle for anything else, each on a walkable tile. They go to
-the Town page with the town's map.
+door, and one in the middle for anything else, each on a walkable tile, but for the
+activities done in the room's bed (sleeping, napping), which happen in the bed
+instead. They go to the Town page with the town's map.
 """
 
 import json
 import tomllib
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -32,6 +33,9 @@ ROOMS_FILE = PROJECT_ROOT / "content" / "rooms.toml"
 # resident comes in, and where it stands for anything without a spot of its own.
 DOOR = "door"
 MIDDLE = "middle"
+# The object a room's in_bed activities happen in, and its picture while they do.
+BED = "bed"
+BED_IN_USE = "bed asleep"
 
 type Tile = tuple[int, int]
 
@@ -56,7 +60,8 @@ class TownMap:
     are where the resident stands at each place, by the place's key, and `routes`
     the walk along each path between two places, by "from>to". `rooms` are the
     indoor places' rooms, by the place's key, each a map of its own whose spots are
-    by activity (see parse_rooms)."""
+    by activity (see parse_rooms), and `in_bed` a room's activities done in its
+    bed."""
 
     rows: tuple[str, ...]
     legend: Mapping[str, str]
@@ -65,6 +70,7 @@ class TownMap:
     spots: Mapping[str, Tile]
     routes: Mapping[str, tuple[Tile, ...]] = field(default_factory=dict)
     rooms: Mapping[str, TownMap] = field(default_factory=dict)
+    in_bed: tuple[str, ...] = ()
 
     @property
     def width(self) -> int:
@@ -118,6 +124,7 @@ class TownMap:
                 key: [list(tile) for tile in walk] for key, walk in self.routes.items()
             },
             "rooms": {key: room.as_data() for key, room in self.rooms.items()},
+            "in_bed": list(self.in_bed),
         }
 
 
@@ -169,7 +176,8 @@ def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
 def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, TownMap]:
     """Each indoor place's room, by the place's key, from the rooms' parsed TOML:
     one [legend] for them all, then each room's rows, objects and spots, read and
-    checked as the town map's are. Its spots are by activity (see _room_spots)."""
+    checked as the town map's are, and the activities done in its bed, if any (see
+    _in_bed), which need no spot. Its spots are by activity (see _room_spots)."""
     legend, walkable = _legend(data.get("legend"), art)
     raw = data.get("rooms")
     if not isinstance(raw, dict):
@@ -193,11 +201,31 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
             objects = _objects(room.get("objects"), art, bare)
             furnished = TownMap(rows, legend, walkable, objects, {})
             labels = {activity.label for activity in town.places[key].activities}
-            spots = _room_spots(room.get("spots"), labels, furnished)
+            in_bed = _in_bed(room.get("in_bed"), labels, objects, art)
+            spots = _room_spots(room.get("spots"), labels - set(in_bed), furnished)
         except MapError as error:
             raise MapError(f"In the room for {key!r}: {error}") from None
-        rooms[key] = TownMap(rows, legend, walkable, objects, spots)
+        rooms[key] = TownMap(rows, legend, walkable, objects, spots, in_bed=in_bed)
     return rooms
+
+
+def _in_bed(
+    value: object, labels: set[str], objects: Sequence[Placed], art: Art
+) -> tuple[str, ...]:
+    """The activities done in a room's bed: each one of the place's (`labels`), with
+    a bed in the room to do them in, and its picture in use in the art."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise MapError("in_bed is a list of the place's activities.")
+    unknown = sorted(set(value) - labels)
+    if unknown:
+        raise MapError(f"in_bed names activities the place does not have: {unknown}.")
+    if value and not any(placed.name == BED for placed in objects):
+        raise MapError(f"in_bed needs a {BED!r} in the room to do them in.")
+    if value and BED_IN_USE not in art.objects:
+        raise MapError(f"in_bed needs {BED_IN_USE!r} drawn in the art.")
+    return tuple(value)
 
 
 def _room_spots(value: object, labels: set[str], room: TownMap) -> dict[str, Tile]:

@@ -125,6 +125,28 @@ def test_the_town_page_is_first_served_with_its_panels_in_place(world):
     assert text.index('<canvas id="town"') < text.index('id="panel-right"')
     assert '<script src="/town.js"></script>' in text
     assert '<script type="module" src="/panels.js"></script>' in text
+    assert '<script type="module" src="/sounds.js"></script>' in text
+
+
+def test_the_town_page_has_its_speaker_in_the_header_s_corner_off_at_first(world):
+    _, context = world
+    text = render_town_page(context, town_panels(context))
+    speaker = (
+        '<div class="corner"><button type="button" class="sound-toggle" '
+        'id="sound-toggle" aria-label="Sound" aria-pressed="false" '
+        'title="Sound off">&#x1F507;</button></div>'
+    )
+    assert speaker in text
+    assert text.index(speaker) < text.index("</header>") < text.index("<main>")
+    assert text.isascii()  # the emoji is written as its code point
+
+
+def test_the_other_pages_have_nothing_in_the_corner(world):
+    _, context = world
+    for path in ("/details", "/self", "/days", "/memories"):
+        text = page(context, path)
+        assert '<div class="corner"></div>' in text
+        assert "sound-toggle" not in text
 
 
 def test_what_it_notices_where_it_is_shows_on_the_page_too(world):

@@ -185,8 +185,9 @@ def test_the_real_rooms_fit_the_real_town_and_art():
     assert set(rooms) == indoor == {"home", "workshop"}
     for key, room in rooms.items():
         labels = {activity.label for activity in town.places[key].activities}
-        assert set(room.spots) == labels | {DOOR, MIDDLE}
+        assert set(room.spots) == (labels - set(room.in_bed)) | {DOOR, MIDDLE}
         assert (room.width, room.height) == (16, 10)
+    assert rooms["home"].in_bed == ("sleep", "take a nap")
 
 
 def test_a_room_is_read_with_its_furniture_and_a_spot_for_each_activity():
@@ -245,3 +246,60 @@ def test_missing_rooms_are_a_clear_error(tmp_path):
             load_town(PROJECT_ROOT / "content" / "places.toml"),
             rooms_path=tmp_path / "rooms.toml",
         )
+
+
+# --- In bed -----------------------------------------------------------------------
+
+BED_ART = Art(
+    palette=ART.palette,
+    tiles=ART.tiles,
+    objects={
+        **ART.objects,
+        "bed": Sprite(1, 1, GRID),
+        "bed asleep": Sprite(1, 1, GRID),
+    },
+)
+
+
+def with_bed(change=lambda d: None):
+    """The rooms with the den's nap done in a bed, changed by `change`."""
+
+    def bedded(d):
+        den = d["rooms"]["den"]
+        den["in_bed"] = ["nap"]
+        den["objects"].append({"name": "bed", "at": [3, 0]})
+        den["spots"].pop("nap")
+        change(d)
+
+    return broken_rooms(bedded)
+
+
+def test_what_is_done_in_the_bed_needs_no_spot():
+    room = parse_rooms(with_bed(), BED_ART, ROOM_TOWN)["den"]
+    assert room.in_bed == ("nap",)
+    assert "nap" not in room.spots
+    assert room.as_data()["in_bed"] == ["nap"]
+
+
+@pytest.mark.parametrize(
+    ("change", "art", "problem"),
+    [
+        (lambda d: d["rooms"]["den"].update({"in_bed": ["fly"]}), BED_ART, "'fly'"),
+        (lambda d: d["rooms"]["den"].update({"in_bed": "nap"}), BED_ART, "a list"),
+        (lambda d: d["rooms"]["den"]["objects"].pop(), BED_ART, "needs a 'bed'"),
+        (lambda d: None, ART, "'bed' is not drawn"),
+    ],
+)
+def test_a_broken_bed_is_refused(change, art, problem):
+    with pytest.raises(MapError, match=problem):
+        parse_rooms(with_bed(change), art, ROOM_TOWN)
+
+
+def test_a_bed_needs_its_picture_in_use():
+    no_sleeper = Art(
+        palette=ART.palette,
+        tiles=ART.tiles,
+        objects={**ART.objects, "bed": Sprite(1, 1, GRID)},
+    )
+    with pytest.raises(MapError, match="'bed asleep' drawn in the art"):
+        parse_rooms(with_bed(), no_sleeper, ROOM_TOWN)

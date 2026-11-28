@@ -24,14 +24,16 @@
 // While the resident is in an indoor place, the view fades from the town to that
 // place's room (see rooms.toml), and back when it leaves: the resident stands at the
 // spot of what it is doing, by the door when nothing is under way, in the middle for
-// anything without a spot of its own, or lies asleep with z's above it. The room
+// anything without a spot of its own, or, sleeping or napping, lies in the bed with
+// z's above it (the room's in_bed; elsewhere, z's above its spot). The room
 // shows what is true: the lamp lit while it has oil, glowing warm at night, and the
 // shelf with finds on it once something is kept. Its windows show the sky's light,
 // the weather and a storm's lightning, kept to their glass, and the hour's light
 // reaches inside more softly. While it is inside, a button on the frame shows the
 // town instead (and back), until it next goes in or out; the town then does not show
 // it standing outside, since it is indoors, but a face bobbing over the place it is
-// in, as its z's do while it sleeps.
+// in, as its z's do while it sleeps. Going in or out, it tells the page, so the door
+// can creak (see sounds.js).
 //
 // The scale is counted in the screen's own pixels, so on a screen that scales the
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
@@ -186,10 +188,14 @@ function background(town, view, scale, shown) {
 }
 
 // Which other picture stands in for an object while something is true: the mailbox
-// with its flag up while mail is waiting, the lamp lit while it has oil, and the
-// shelf with finds on it once something is kept.
-function shownAs(state) {
+// with its flag up while mail is waiting, the lamp lit while it has oil, the shelf
+// with finds on it once something is kept, and the bed with it asleep in it while it
+// sleeps or naps there (see inBed).
+function shownAs(state, room) {
   const shown = {};
+  if (inBed(room)) {
+    shown.bed = "bed asleep";
+  }
   if (state.mail) {
     shown.mailbox = "mailbox with mail";
   }
@@ -463,6 +469,12 @@ if (toggle) {
   });
 }
 
+// Whether what the resident is doing happens in the room's bed (its in_bed: sleeping,
+// napping), so it lies in the bed instead of standing at a spot.
+function inBed(room) {
+  return Boolean(room && room.in_bed && room.in_bed.includes(state.activity));
+}
+
 // Where in a room the resident stands: at the spot of what it is doing, by the door
 // when nothing is under way (as when it has just come in), and in the middle for
 // anything without a spot of its own.
@@ -478,6 +490,18 @@ function spotIn(room) {
 // map does not know (the page loads again when the map changes, see ask).
 function figureAt(room, time) {
   const size = town.size;
+  const bed = inBed(room) && room.objects.find((placed) => placed.name === "bed");
+  if (bed) {
+    // In the bed (drawn with it asleep in it, see shownAs), its z's float above it.
+    const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
+    return {
+      image: town.sleeping,
+      frame: `asleep ${bob}`,
+      x: (bed.x + 1) * size,
+      y: (bed.y - 1) * size - bob,
+      facing: 1,
+    };
+  }
   if (room) {
     const [x, y] = spotIn(room);
     if (state.asleep) {
@@ -556,7 +580,7 @@ function drawFrame(time) {
   shownView = viewName;
   const ratio = window.devicePixelRatio || 1;
   const scale = scaleToFit(view.width * size, view.height * size, ratio);
-  const shown = shownAs(state);
+  const shown = shownAs(state, room);
   const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(shown)}`;
   if (key !== groundKey) {
     ground = background(town, view, scale, shown);
@@ -580,7 +604,9 @@ function drawFrame(time) {
           y: (spot[1] - 2) * size - (Math.floor(time / SLEEP_BOB_MS) % 2),
         }
       : null;
-  const bubble = Boolean(figure && town.thinking && !state.asleep && time < bubbleUntil);
+  const bubble = Boolean(
+    figure && town.thinking && !state.asleep && !inBed(room) && time < bubbleUntil,
+  );
   const weather = state.weather;
   const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;
   const moving = weather && weather.kind !== "clear";
@@ -652,7 +678,13 @@ async function ask() {
         window.location.reload();
         return;
       }
+      const before = state;
       state = withAsked(told);
+      // Going in or out, not what was so when the page first looked, opens the door
+      // (see sounds.js).
+      if (before !== null && before.inside !== state.inside) {
+        document.dispatchEvent(new CustomEvent("resident-door"));
+      }
       // A choice just made, not one from before the page or the tab was looked at,
       // shows the thought bubble.
       const thought = told.thought;

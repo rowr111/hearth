@@ -412,6 +412,43 @@ h3 {
   border-color: #2f2a35; /* ink */
 }
 
+/* The header's top right corner: on the Town page, the speaker that turns its
+   sounds on and off, an emoji in a small square box like the frame's button (and,
+   in time, the language picker beside it on every page). While the sound is on but
+   the browser is not yet letting the page play it, the speaker is dimmed. */
+
+header {
+  position: relative;
+}
+
+.corner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sound-toggle {
+  padding: 0.15rem 0.35rem;
+  font-size: 1.1rem;
+  line-height: 1;
+  background: #efe6d2; /* warm white */
+  border: 2px solid #2f2a35; /* ink */
+  border-radius: 0;
+}
+
+.sound-toggle:hover,
+.sound-toggle:focus-visible {
+  background: #d9c9a8; /* cream */
+  border-color: #2f2a35; /* ink */
+}
+
+.sound-toggle.waiting {
+  opacity: 0.5;
+}
+
 /* The Town page, the home page: the day and the weather along the top; the town in
    its frame, with how it is (its needs and mood) in a row above it and what it is
    doing under it, both as wide as the town; what it is up to right now, and its

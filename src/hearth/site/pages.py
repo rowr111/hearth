@@ -112,6 +112,13 @@ GAUGES = {
 GAUGE_LOW = 0.3
 GAUGE_HIGH = 0.7
 
+# The Town page's speaker, off at first: the muted speaker emoji, written as its code
+# point so the page's source stays plain ASCII (sounds.js turns it on and off).
+SPEAKER = (
+    '<button type="button" class="sound-toggle" id="sound-toggle" '
+    'aria-label="Sound" aria-pressed="false" title="Sound off">&#x1F507;</button>'
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Page:
@@ -138,7 +145,8 @@ PAGES = {
 class PageContext:
     """Everything the pages need. `allowance` is the day's spending allowance, if
     known, to show beside what has been spent. `script` is the Town page's script,
-    `panels_script` the one that keeps its panels up to date, `art` the town's art
+    `panels_script` the one that keeps its panels up to date, `sounds_script` the one
+    that makes its sounds, `art` the town's art
     as JSON (see art), `town_map` its map as JSON (see townmap), and `version` a
     fingerprint of them all, with the stylesheet and the Town page's templates (see
     page_version)."""
@@ -154,6 +162,7 @@ class PageContext:
     allowance: float | None = None
     script: bytes = b""
     panels_script: bytes = b""
+    sounds_script: bytes = b""
     art: bytes = b"{}"
     town_map: bytes = b"{}"
     version: str = ""
@@ -178,6 +187,7 @@ def load_page_context(
     stylesheet = (WEB_DIR / "style.css").read_bytes()
     script = (WEB_DIR / "town.js").read_bytes()
     panels_script = (WEB_DIR / "panels.js").read_bytes()
+    sounds_script = (WEB_DIR / "sounds.js").read_bytes()
     art = load_art()
     art_json = art.to_json()
     town_map = load_map(art, town).to_json()
@@ -193,12 +203,14 @@ def load_page_context(
         allowance=allowance,
         script=script,
         panels_script=panels_script,
+        sounds_script=sounds_script,
         art=art_json,
         town_map=town_map,
         version=page_version(
             stylesheet,
             script,
             panels_script,
+            sounds_script,
             templates["layout"].template.encode("utf-8"),
             templates["town"].template.encode("utf-8"),
             art_json,
@@ -241,7 +253,8 @@ def render_town_page(context: PageContext, panels: Mapping[str, str]) -> str:
     """The Town page, the home page: a canvas its script draws the town on, framed,
     with its `panels` around it (see panels), as they are when the page is first
     served; its other script keeps them up to date. It never reloads itself, so the
-    drawing is never interrupted."""
+    drawing is never interrupted. Its speaker, in the header's corner, turns its
+    sounds on and off (see sounds.js)."""
     content = context.templates["town"].substitute(
         name=esc(context.resident.name),
         top=panels["top"],
@@ -249,16 +262,21 @@ def render_town_page(context: PageContext, panels: Mapping[str, str]) -> str:
         right=panels["right"],
         under=panels["under"],
     )
-    return in_layout(context, "/", content, refresh=None)
+    return in_layout(context, "/", content, refresh=None, corner=SPEAKER)
 
 
 def in_layout(
-    context: PageContext, path: str, content: str, refresh: int | None
+    context: PageContext,
+    path: str,
+    content: str,
+    refresh: int | None,
+    corner: str = "",
 ) -> str:
     """A page's content in the shared frame, with the menu showing which page it is.
     `refresh` is how often it reloads itself, in seconds, or None for never (the note
     page, so nothing interrupts typing, and the Town page, which keeps itself up to
-    date with its script)."""
+    date with its script). `corner` is what goes at the header's top right (the
+    Town page's speaker), as HTML."""
     name = context.resident.name
     reload_tag, reload_note = "", ""
     if refresh is not None:
@@ -271,6 +289,7 @@ def in_layout(
         reload_tag=reload_tag,
         reload_note=reload_note,
         menu=_menu(name, path),
+        corner=corner,
         content=content,
         # When the page was made, in real time, not the town's.
         updated=esc(f"{to_local(real_clock(context.clock).now()):%H:%M:%S}"),
