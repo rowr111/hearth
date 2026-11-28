@@ -38,6 +38,13 @@ RATES: dict[str, Rates] = {
     "claude-opus-5-5": Rates(
         input=4.00, output=20.00, cache_read=0.20, cache_write=8.00
     ),
+    # Anthropic's default fallbacks when the big model refuses (see calls).
+    "claude-opus-5": Rates(
+        input=5.00, output=25.00, cache_read=0.50, cache_write=10.00
+    ),
+    "claude-opus-4-8": Rates(
+        input=5.00, output=25.00, cache_read=0.50, cache_write=10.00
+    ),
 }
 
 # How much of the day's allowance each model may use before it is no longer allowed.
@@ -142,11 +149,12 @@ class Budget:
             "spent_usd": self._spent,
             "calls": self._calls,
         }
-        # A call's cost is the first thing saved after waiting on the model, and the
-        # read left open from before the call may now be stale: someone else (the
-        # note page) may have written meanwhile, and SQLite refuses to turn a stale
-        # read into a write ("database is locked"). Ending that read first lets this
-        # write start fresh and wait its turn like any other.
+        # A call's cost, when the call went through, is the first thing saved after
+        # waiting on the model, and the read left open from before the call may now
+        # be stale: someone else (the note page) may have written meanwhile, and
+        # SQLite refuses to turn a stale read into a write ("database is locked").
+        # Ending that read first lets this write start fresh and wait its turn like
+        # any other. (When the call did not go through, the loop ends the read.)
         self.conn.commit()
         with self.conn:
             save_state(self.conn, "budget", value, self.clock.now())

@@ -51,10 +51,16 @@ HAPPENINGS_FILE = PROJECT_ROOT / "content" / "happenings.toml"
 
 DEFAULT_PORT = 8765
 
-# Seconds to wait for one API call, so the world is never stuck waiting for long.
+# Seconds to wait for one try at an API call. Choosing a move is tried again once at
+# most (the SDK would try twice more), so the world waits at most about two minutes
+# for a choice, and then carries on by itself.
 API_TIMEOUT = 60.0
-# Writing takes the big model longer than choosing a move does.
+API_RETRIES = 1
+# Writing takes the big model longer than choosing a move does. It is tried only once:
+# a missed diary entry, letter, pin or note waits for another time, and a night's look
+# back that could not be done is tried again later (see loop).
 WRITING_TIMEOUT = 180.0
+WRITING_RETRIES = 0
 
 log = logging.getLogger("hearth")
 
@@ -162,7 +168,7 @@ def _run(args: argparse.Namespace) -> int:
         reflector: Reflector = ScriptedReflector()
         if args.mind == "claude":
             budget = Budget(conn, real, config.daily_allowance_usd)
-            client = anthropic.Anthropic(timeout=API_TIMEOUT)
+            client = anthropic.Anthropic(timeout=API_TIMEOUT, max_retries=API_RETRIES)
             mind = ClaudeMind(
                 client,
                 resident,
@@ -189,7 +195,9 @@ def _run(args: argparse.Namespace) -> int:
                     views=views,
                 ),
             )
-            writing_client = client.with_options(timeout=WRITING_TIMEOUT)
+            writing_client = client.with_options(
+                timeout=WRITING_TIMEOUT, max_retries=WRITING_RETRIES
+            )
             writer = ClaudeWriter(writing_client, resident, budget, character=character)
             reflector = ClaudeReflector(writing_client, resident, budget)
             log.info(

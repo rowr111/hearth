@@ -39,11 +39,9 @@ from hearth.resident.settled import SETTLED_A_NIGHT, ProposedStatement, Statemen
 from hearth.resident.threads import MAX_OPEN, ProposedThread, Thread
 from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
 from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.calls import FALLBACK_BETA, ROUTINE_MODEL, WRITING_MODEL
 from hearth.thinking.reflection import (
-    FALLBACK_BETA,
     MAX_KEPT,
-    ROUTINE_MODEL,
-    WRITING_MODEL,
     ClaudeReflector,
     HalfRemembered,
     Keep,

@@ -90,6 +90,12 @@ def test_the_cost_of_an_opus_call(usage, expected):
     assert cost(OPUS, usage) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("model", ["claude-opus-5", "claude-opus-4-8"])
+def test_the_models_a_refused_call_falls_back_to_are_priced(model):
+    million_each = Usage(input_tokens=1_000_000, output_tokens=1_000_000)
+    assert cost(model, million_each) == pytest.approx(5.00 + 25.00)
+
+
 def test_opus_may_only_use_the_first_three_quarters_of_the_allowance(conn):
     budget = Budget(conn, ManualClock(MORNING), allowance_usd=1.0)
     assert budget.allows(OPUS)

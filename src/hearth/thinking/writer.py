@@ -27,16 +27,14 @@ from hearth.remembering.nights import Night
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
-from hearth.thinking.budget import RATES, Budget, Usage
+from hearth.thinking.budget import Budget
+from hearth.thinking.calls import ROUTINE_MODEL, Unreachable, ask, writing_model
 from hearth.thinking.prompts import introduction
 from hearth.town.clock import day_number, day_of, to_local, town_moment
 from hearth.words import join
 
 log = logging.getLogger(__name__)
 
-WRITING_MODEL = "claude-opus-5-5"
-ROUTINE_MODEL = "claude-haiku-5-5"
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 8000
 FEED_LINES = 60
 PIN_MAX_TOKENS = 1024
@@ -230,35 +228,20 @@ class ClaudeWriter:
         if not self.budget.allows(ROUTINE_MODEL):
             log.info("Too tired to think of anything to pin.")
             return None
-        try:
-            response = self.client.messages.create(
-                model=ROUTINE_MODEL,
-                max_tokens=PIN_MAX_TOKENS,
-                system=pin_system_prompt(
-                    self.identity, context.keeper, self._own_lines()
-                ),
-                messages=[{"role": "user", "content": pin_prompt(context)}],
-                output_config={
-                    "effort": "low",
-                    "format": {"type": "json_schema", "schema": PIN_SCHEMA},
-                },
-            )
-        except anthropic.APIStatusError as error:
-            log.warning(
-                "Could not pin: the API answered %s: %s",
-                error.status_code,
-                error.message,
-            )
-            return None
-        except anthropic.APIConnectionError as error:
-            log.warning("Could not pin: could not reach the API: %s", error)
-            return None
-        self.budget.record(ROUTINE_MODEL, Usage.from_api(response.usage))
-        if response.stop_reason != "end_turn":
-            log.warning("The pin stopped early (%s).", response.stop_reason)
-            return None
-        text = "".join(block.text for block in response.content if block.type == "text")
-        return parse_pin(text)
+        request = {
+            "model": ROUTINE_MODEL,
+            "max_tokens": PIN_MAX_TOKENS,
+            "system": pin_system_prompt(
+                self.identity, context.keeper, self._own_lines()
+            ),
+            "messages": [{"role": "user", "content": pin_prompt(context)}],
+            "output_config": {
+                "effort": "low",
+                "format": {"type": "json_schema", "schema": PIN_SCHEMA},
+            },
+        }
+        text = self._ask(request, "pin")
+        return parse_pin(text) if text is not None else None
 
     def write_practice_note(self, context: PracticeContext) -> str | None:
         """A sentence or two is plenty for the small model, so these never use the big
@@ -266,79 +249,38 @@ class ClaudeWriter:
         if not self.budget.allows(ROUTINE_MODEL):
             log.info("Too tired to note how the practice went.")
             return None
-        try:
-            response = self.client.messages.create(
-                model=ROUTINE_MODEL,
-                max_tokens=NOTE_MAX_TOKENS,
-                system=practice_system_prompt(self.identity, self._own_lines()),
-                messages=[{"role": "user", "content": practice_prompt(context)}],
-                output_config={"effort": "low"},
-            )
-        except anthropic.APIStatusError as error:
-            log.warning(
-                "Could not note the practice: the API answered %s: %s",
-                error.status_code,
-                error.message,
-            )
-            return None
-        except anthropic.APIConnectionError as error:
-            log.warning(
-                "Could not note the practice: could not reach the API: %s", error
-            )
-            return None
-        self.budget.record(ROUTINE_MODEL, Usage.from_api(response.usage))
-        if response.stop_reason != "end_turn":
-            log.warning("The practice note stopped early (%s).", response.stop_reason)
-            return None
-        text = "".join(block.text for block in response.content if block.type == "text")
-        return text.strip() or None
+        request = {
+            "model": ROUTINE_MODEL,
+            "max_tokens": NOTE_MAX_TOKENS,
+            "system": practice_system_prompt(self.identity, self._own_lines()),
+            "messages": [{"role": "user", "content": practice_prompt(context)}],
+            "output_config": {"effort": "low"},
+        }
+        text = self._ask(request, "note the practice")
+        return (text or "").strip() or None
 
     def _write(self, system: str, prompt: str) -> str | None:
-        if self.budget.allows(WRITING_MODEL):
-            model = WRITING_MODEL
-        elif self.budget.allows(ROUTINE_MODEL):
-            model = ROUTINE_MODEL
-        else:
+        model = writing_model(self.budget)
+        if model is None:
             log.info("Too tired to write: the day's allowance is spent.")
             return None
-
-        request: dict[str, Any] = {
+        request = {
             "model": model,
             "max_tokens": MAX_TOKENS,
             "system": system,
             "messages": [{"role": "user", "content": prompt}],
             "output_config": {"effort": "medium"},
         }
-        try:
-            if model == WRITING_MODEL:
-                # Anthropic's own fallback: a refused request is re-run on another
-                # model within the same call, instead of simply stopping.
-                response = self.client.beta.messages.create(
-                    **request, betas=[FALLBACK_BETA], fallbacks="default"
-                )
-            else:
-                response = self.client.messages.create(**request)
-        except anthropic.APIStatusError as error:
-            log.warning(
-                "Could not write: the API answered %s: %s",
-                error.status_code,
-                error.message,
-            )
-            return None
-        except anthropic.APIConnectionError as error:
-            log.warning("Could not write: could not reach the API: %s", error)
-            return None
+        text = self._ask(request, "write")
+        return (text or "").strip() or None
 
-        served = getattr(response, "model", model)
-        if served not in RATES:
-            log.info("Written by %s; priced at %s rates.", served, model)
-            served = model
-        self.budget.record(served, Usage.from_api(response.usage))
-        if response.stop_reason != "end_turn":
-            log.warning("The writing stopped early (%s).", response.stop_reason)
+    def _ask(self, request: dict[str, Any], doing: str) -> str | None:
+        """The answer's text, or None if there is none: the model could not be
+        reached, or the answer stopped early (see calls)."""
+        try:
+            return ask(self.client, self.budget, request, doing)
+        except Unreachable:
             return None
-        text = "".join(block.text for block in response.content if block.type == "text")
-        return text.strip() or None
 
 
 def diary_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:

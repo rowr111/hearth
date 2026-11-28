@@ -86,7 +86,8 @@ from hearth.resident.threads import (
 from hearth.resident.threads import Kind as ThreadKind
 from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
 from hearth.resident.views import Kind as SubjectKind
-from hearth.thinking.budget import RATES, Budget, Usage
+from hearth.thinking.budget import Budget
+from hearth.thinking.calls import Unreachable, ask, writing_model
 from hearth.thinking.prompts import introduction
 from hearth.town.clock import (
     day_number,
@@ -98,9 +99,6 @@ from hearth.words import times
 
 log = logging.getLogger(__name__)
 
-WRITING_MODEL = "claude-opus-5-5"
-ROUTINE_MODEL = "claude-haiku-5-5"
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 8000
 
 # Each night the resident keeps at most MAX_KEPT of the day's moments, chosen from at
@@ -339,11 +337,8 @@ class ClaudeReflector:
         if not (activities or context.memories or context.diary_entries):
             log.info("Nothing to reflect on yet.")
             return None
-        if self.budget.allows(WRITING_MODEL):
-            model = WRITING_MODEL
-        elif self.budget.allows(ROUTINE_MODEL):
-            model = ROUTINE_MODEL
-        else:
+        model = writing_model(self.budget)
+        if model is None:
             log.info("Too tired to reflect tonight: the day's allowance is spent.")
             return None
 
@@ -371,33 +366,11 @@ class ClaudeReflector:
             },
         }
         try:
-            if model == WRITING_MODEL:
-                # Anthropic's own fallback: a refused request is re-run on another
-                # model within the same call, with the same answer shape.
-                response = self.client.beta.messages.create(
-                    **request, betas=[FALLBACK_BETA], fallbacks="default"
-                )
-            else:
-                response = self.client.messages.create(**request)
-        except anthropic.APIStatusError as error:
-            log.warning(
-                "Could not reflect: the API answered %s: %s",
-                error.status_code,
-                error.message,
-            )
+            text = ask(self.client, self.budget, request, "reflect")
+        except Unreachable as error:
             raise ReflectionUnavailable from error
-        except anthropic.APIConnectionError as error:
-            log.warning("Could not reflect: could not reach the API: %s", error)
-            raise ReflectionUnavailable from error
-
-        served = getattr(response, "model", model)
-        self.budget.record(
-            served if served in RATES else model, Usage.from_api(response.usage)
-        )
-        if response.stop_reason != "end_turn":
-            log.warning("The reflection stopped early (%s).", response.stop_reason)
+        if text is None:
             return None
-        text = "".join(block.text for block in response.content if block.type == "text")
         return parse_reflection(
             text,
             activities,

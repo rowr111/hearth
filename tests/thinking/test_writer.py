@@ -19,10 +19,8 @@ from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.resident.needs import Needs
 from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.calls import FALLBACK_BETA, ROUTINE_MODEL, WRITING_MODEL
 from hearth.thinking.writer import (
-    FALLBACK_BETA,
-    ROUTINE_MODEL,
-    WRITING_MODEL,
     ClaudeWriter,
     DiaryContext,
     LetterContext,

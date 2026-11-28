@@ -30,7 +30,8 @@ from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
 from hearth.resident.practice import Practice
 from hearth.resident.threads import Threads, describe
 from hearth.thinking import prompts
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Budget
+from hearth.thinking.calls import ROUTINE_MODEL, Unreachable, ask
 from hearth.town.clock import reflection_day
 from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go, Move
@@ -149,7 +150,6 @@ class ScriptedMind:
 
 # Claude mind: routine moves use the small model, at low effort to keep its thinking
 # short. The answer is a few dozen words, so MAX_TOKENS mostly leaves room to think.
-ROUTINE_MODEL = "claude-haiku-5-5"
 EFFORT = "low"
 MAX_TOKENS = 2048
 RECENT_FEED = 8
@@ -247,50 +247,31 @@ class ClaudeMind:
             kept=self._kept(),
             known=self._known(world, cue, practice or {}),
         )
-        try:
-            response = self.client.messages.create(
-                model=ROUTINE_MODEL,
-                max_tokens=MAX_TOKENS,
-                system=[
-                    {
-                        "type": "text",
-                        "text": system,
-                        "cache_control": {"type": "ephemeral", "ttl": "1h"},
-                    }
-                ],
-                messages=[{"role": "user", "content": situation}],
-                output_config={
-                    "effort": EFFORT,
-                    "format": {
-                        "type": "json_schema",
-                        "schema": prompts.answer_schema(labels),
-                    },
+        request = {
+            "model": ROUTINE_MODEL,
+            "max_tokens": MAX_TOKENS,
+            "system": [
+                {
+                    "type": "text",
+                    "text": system,
+                    "cache_control": {"type": "ephemeral", "ttl": "1h"},
+                }
+            ],
+            "messages": [{"role": "user", "content": situation}],
+            "output_config": {
+                "effort": EFFORT,
+                "format": {
+                    "type": "json_schema",
+                    "schema": prompts.answer_schema(labels),
                 },
-            )
-        except (
-            anthropic.AuthenticationError,
-            anthropic.PermissionDeniedError,
-        ) as error:
-            log.error(
-                "The API key was not accepted (%s): %s",
-                error.status_code,
-                error.message,
-            )
+            },
+        }
+        try:
+            text = ask(self.client, self.budget, request, "choose")
+        except Unreachable:
             return self._carry_on(world, needs, FOGGY)
-        except anthropic.APIStatusError as error:
-            log.warning("The API answered %s: %s", error.status_code, error.message)
+        if text is None:
             return self._carry_on(world, needs, FOGGY)
-        except anthropic.APIConnectionError as error:
-            log.warning("Could not reach the API: %s", error)
-            return self._carry_on(world, needs, FOGGY)
-
-        self.budget.record(ROUTINE_MODEL, Usage.from_api(response.usage))
-        if response.stop_reason != "end_turn":
-            log.warning("The answer stopped early (%s).", response.stop_reason)
-            return self._carry_on(world, needs, FOGGY)
-        text = next(
-            (block.text for block in response.content if block.type == "text"), ""
-        )
         answer = prompts.parse_answer(text, labels)
         if answer is None:
             log.warning("The answer could not be used.")
