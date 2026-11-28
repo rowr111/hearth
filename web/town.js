@@ -6,7 +6,11 @@
 // It draws the town map: each tile in its place, then the bigger things (the den,
 // the shed, the bench) over them, then the resident, idling at its place's spot,
 // walking the route between places, or asleep with z's above it; for a moment after
-// it chooses what to do next, a thought bubble shows over it. Every second it
+// it chooses what to do next, a thought bubble shows over it. Doing an outdoor
+// activity with a spot of its own (on the bench, at the water's edge), it is there
+// instead, once it has arrived; and doing an activity with a pose (sitting, watering,
+// reading), indoors or out, it shows that pose's frames instead of standing (see
+// map.toml). Every second it
 // asks hearth how the resident is; a walk's start and end come in real time, so it
 // moves smoothly between askings. Pixels are drawn at the largest whole-number scale
 // that fits the town's place on the page, inside its frame, and lets all of it, from
@@ -639,6 +643,17 @@ function spotIn(room) {
   return room.spots[state.activity] || room.spots.middle;
 }
 
+// How it looks doing what it is doing: its activity's pose (the map's poses), as
+// that pose's frames, or standing, as `name` and `frames`.
+function lookOf() {
+  const pose = state.activity !== null && town.map.poses[state.activity];
+  const posed = pose && town.poses[pose];
+  if (posed && posed.length) {
+    return { name: pose, frames: posed };
+  }
+  return { name: "idle", frames: town.idle };
+}
+
 // Where the resident is to be drawn, in the town's pixels, facing which way, and
 // as which picture (`frame` names it), in the town or in `room`; null at a place the
 // map does not know (the page loads again when the map changes, see ask).
@@ -668,8 +683,15 @@ function figureAt(room, time) {
         facing: 1,
       };
     }
-    const n = Math.floor(time / IDLE_FRAME_MS) % town.idle.length;
-    return { image: town.idle[n], frame: `idle ${n}`, x: x * size, y: y * size, facing };
+    const look = lookOf();
+    const n = Math.floor(time / IDLE_FRAME_MS) % look.frames.length;
+    return {
+      image: look.frames[n],
+      frame: `${look.name} ${n}`,
+      x: x * size,
+      y: y * size,
+      facing,
+    };
   }
   const spot = town.map.spots[state.place];
   if (!spot) {
@@ -687,14 +709,26 @@ function figureAt(room, time) {
   }
   const at = whereNow(town.map, state, Date.now(), facing);
   facing = at.facing;
-  const shown = at.walking ? town.walk : town.idle;
-  const every = at.walking ? WALK_FRAME_MS : IDLE_FRAME_MS;
-  const n = Math.floor(time / every) % shown.length;
+  if (at.walking) {
+    const n = Math.floor(time / WALK_FRAME_MS) % town.walk.length;
+    return {
+      image: town.walk[n],
+      frame: `walk ${n}`,
+      x: Math.round(at.x * size),
+      y: Math.round(at.y * size),
+      facing,
+    };
+  }
+  // Arrived, it does what it is doing at that activity's own spot, if it has one.
+  const own = state.activity !== null && town.map.activity_spots[state.activity];
+  const [x, y] = own || [at.x, at.y];
+  const look = lookOf();
+  const n = Math.floor(time / IDLE_FRAME_MS) % look.frames.length;
   return {
-    image: shown[n],
-    frame: `${at.walking ? "walk" : "idle"} ${n}`,
-    x: Math.round(at.x * size),
-    y: Math.round(at.y * size),
+    image: look.frames[n],
+    frame: `${look.name} ${n}`,
+    x: Math.round(x * size),
+    y: Math.round(y * size),
     facing,
   };
 }
@@ -897,6 +931,11 @@ async function main() {
     tiles[name] = picture(rows, art.palette, size, size);
   }
   const sprites = pictures(art.sprites, art.palette, size);
+  // Each pose's frames, as "resident <pose> 1", "resident <pose> 2", ...
+  const poses = {};
+  for (const pose of Object.values(map.poses)) {
+    poses[pose] = frames(sprites, `resident ${pose} `);
+  }
   town = {
     map,
     size,
@@ -904,6 +943,7 @@ async function main() {
     objects: pictures(art.objects, art.palette, size),
     idle: frames(sprites, "resident idle"),
     walk: frames(sprites, "resident walk"),
+    poses,
     sleeping: sprites.sleeping,
     thinking: sprites.thinking,
     inside: sprites.inside,

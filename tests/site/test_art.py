@@ -125,6 +125,8 @@ def test_the_resident_s_frames_and_the_mailbox_with_mail_are_drawn():
     names = set(art.sprites)
     assert {"resident idle 1", "resident idle 2", "sleeping", "thinking"} <= names
     assert "inside" in names
+    for pose in ("sit", "water", "tinker", "write", "read", "throw"):
+        assert {f"resident {pose} 1", f"resident {pose} 2"} <= names
     assert len([name for name in names if name.startswith("resident walk")]) >= 2
     assert all((s.width, s.height) == (1, 1) for s in art.sprites.values())
     assert "mailbox with mail" in art.objects

@@ -20,6 +20,15 @@
 # [spots] are where the resident stands at each place in town (see places.toml), by
 # the place's key: each on a walkable tile. Every path between two places in
 # places.toml must have a walkable route between their spots.
+#
+# [activity_spots] are where it is while doing an outdoor activity, by the
+# activity's label, once it has arrived (on the bench, at the water's edge): any
+# tile on the map, walkable or not, since it does not walk there. Anything without
+# one is done at the place's spot. (Indoors, rooms.toml has the spots.)
+#
+# [poses] say how it looks while doing an activity, indoors or out, by the
+# activity's label: a pose whose frames ("resident <pose> 1", "resident <pose> 2",
+# ...) are in art/sprites.txt. Anything without one, it does standing.
 
 [legend]
 "." = { tile = "grass" }
@@ -91,3 +100,35 @@ home = [3, 4]
 workshop = [12, 4]
 garden = [8, 6]
 stream = [3, 8]
+
+[activity_spots]
+"sit on the bench and watch" = [6, 7]
+"watch the stars" = [10, 8]
+"pin something on the noticeboard" = [6, 4]
+"take something down from the noticeboard" = [6, 4]
+"skip stones" = [5, 8]
+"sit on a stepping stone and listen" = [3, 9]
+
+[poses]
+"sit on the bench and watch" = "sit"
+"sit on a stepping stone and listen" = "sit"
+"curl up by the lamp" = "sit"
+"watch the stars" = "sit"
+"water the herbs" = "water"
+"tinker at the workbench" = "tinker"
+"sort the jars of parts" = "tinker"
+"look over the half-mended things" = "tinker"
+"fill the lamp" = "tinker"
+"wind the clock" = "tinker"
+"tidy the den" = "tinker"
+"write in the diary" = "write"
+"write a reply" = "write"
+"pin something on the noticeboard" = "write"
+"read the old diary" = "read"
+"reread your old notes" = "read"
+"check the mailbox" = "read"
+"look over your finds" = "read"
+"look something up at the old terminal" = "read"
+"take something down from the noticeboard" = "read"
+"skip stones" = "throw"
+"walk along the stream" = "walk"

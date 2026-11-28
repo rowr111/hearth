@@ -14,6 +14,9 @@ in each room the resident has a spot for every activity of the place, one by the
 door, and one in the middle for anything else, each on a walkable tile, but for the
 activities done in the room's bed (sleeping, napping), which happen in the bed
 instead. They go to the Town page with the town's map.
+
+The map may also give an outdoor activity a spot of its own, anywhere on the map,
+and any activity, indoors or out, a pose, whose frames must be in the art.
 """
 
 import json
@@ -80,7 +83,9 @@ class TownMap:
     the walk along each path between two places, by "from>to". `rooms` are the
     indoor places' rooms, by the place's key, each a map of its own whose spots are
     by activity (see parse_rooms), and `in_bed` a room's activities done in its
-    bed."""
+    bed. `activity_spots` are where it is while doing an outdoor activity, and
+    `poses` how it looks doing an activity, indoors or out, each by the activity's
+    label (see map.toml)."""
 
     rows: tuple[str, ...]
     legend: Mapping[str, str]
@@ -90,6 +95,8 @@ class TownMap:
     routes: Mapping[str, tuple[Tile, ...]] = field(default_factory=dict)
     rooms: Mapping[str, TownMap] = field(default_factory=dict)
     in_bed: tuple[str, ...] = ()
+    activity_spots: Mapping[str, Tile] = field(default_factory=dict)
+    poses: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def width(self) -> int:
@@ -144,6 +151,10 @@ class TownMap:
             },
             "rooms": {key: room.as_data() for key, room in self.rooms.items()},
             "in_bed": list(self.in_bed),
+            "activity_spots": {
+                label: list(spot) for label, spot in self.activity_spots.items()
+            },
+            "poses": dict(self.poses),
         }
 
 
@@ -189,7 +200,16 @@ def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
                     "though the town joins them by a path."
                 )
             routes[f"{key}>{other}"] = tuple(walk)
-    return TownMap(rows, legend, walkable, objects, spots, routes)
+    return TownMap(
+        rows,
+        legend,
+        walkable,
+        objects,
+        spots,
+        routes,
+        activity_spots=_activity_spots(data.get("activity_spots"), town, town_map),
+        poses=_poses(data.get("poses"), town, art),
+    )
 
 
 def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, TownMap]:
@@ -378,3 +398,57 @@ def _spots(value: object, town: Town, town_map: TownMap) -> dict[str, Tile]:
             raise MapError(f"The spot for {key!r} at {list(spot)} cannot be walked on.")
         spots[key] = spot
     return spots
+
+
+def _activity_spots(value: object, town: Town, town_map: TownMap) -> dict[str, Tile]:
+    """Where it is while doing an outdoor activity that has a spot of its own: any
+    tile on the map, walkable or not, since it does not walk there."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise MapError("The map's [activity_spots] are tiles, by activity.")
+    outdoor = {
+        activity.label
+        for place in town.places.values()
+        if place.outdoors
+        for activity in place.activities
+    }
+    unknown = sorted(set(value) - outdoor)
+    if unknown:
+        raise MapError(
+            "Activity spots are for the outdoor places' activities (indoors, the "
+            f"rooms have the spots), not {unknown}."
+        )
+    spots = {}
+    for label, tile in value.items():
+        x, y = _tile(tile, f"The spot for {label!r}")
+        if not (0 <= x < town_map.width and 0 <= y < town_map.height):
+            raise MapError(f"The spot for {label!r} at [{x}, {y}] is off the map.")
+        spots[label] = (x, y)
+    return spots
+
+
+def _poses(value: object, town: Town, art: Art) -> dict[str, str]:
+    """How it looks doing an activity that has a pose: a pose whose first frame,
+    "resident <pose> 1", is in the art."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or not all(
+        isinstance(pose, str) for pose in value.values()
+    ):
+        raise MapError("The map's [poses] name a pose, by activity.")
+    labels = {
+        activity.label
+        for place in town.places.values()
+        for activity in town.activities_in(place)
+    }
+    unknown = sorted(set(value) - labels)
+    if unknown:
+        raise MapError(f"The map's [poses] name activities the town lacks: {unknown}.")
+    for label, pose in value.items():
+        if f"resident {pose} 1" not in art.sprites:
+            raise MapError(
+                f"The pose {pose!r} for {label!r} has no frames in the art "
+                f'("resident {pose} 1", ...).'
+            )
+    return dict(value)

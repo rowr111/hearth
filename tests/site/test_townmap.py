@@ -198,6 +198,7 @@ ROOM_TOWN = parse_town(
                 "description": "Wet.",
                 "exits": {"den": 3},
                 "outdoors": True,
+                "activities": [{"label": "paddle", "doing": "paddling", "minutes": 20}],
             },
         },
     }
@@ -345,3 +346,70 @@ def test_a_bed_needs_its_picture_in_use():
     )
     with pytest.raises(MapError, match="'bed asleep' drawn in the art"):
         parse_rooms(with_bed(), no_sleeper, ROOM_TOWN)
+
+
+# --- Activity spots and poses -----------------------------------------------------
+
+POSE_ART = replace(
+    ART,
+    sprites={
+        "resident sit 1": Sprite(1, 1, GRID),
+        "resident sit 2": Sprite(1, 1, GRID),
+    },
+)
+
+
+def posed(change=lambda d: None):
+    """The map with the pond's paddle done at a spot of its own, sitting, as the den's
+    nap is, changed by `change`."""
+
+    def with_poses(d):
+        d["activity_spots"] = {"paddle": [5, 2]}
+        d["poses"] = {"paddle": "sit", "nap": "sit"}
+        change(d)
+
+    return broken(with_poses)
+
+
+def test_the_real_activities_have_their_spots_and_poses():
+    art = load_art()
+    town_map = load_map(art, load_town(PROJECT_ROOT / "content" / "places.toml"))
+    bench = next(placed for placed in town_map.objects if placed.name == "bench")
+    assert town_map.activity_spots["sit on the bench and watch"] == (bench.x, bench.y)
+    assert town_map.poses["sit on the bench and watch"] == "sit"
+    assert town_map.poses["water the herbs"] == "water"
+    for pose in town_map.poses.values():
+        assert {f"resident {pose} 1", f"resident {pose} 2"} <= set(art.sprites)
+
+
+def test_an_activity_is_given_a_spot_of_its_own_off_the_paths_and_a_pose():
+    town_map = parse_map(posed(), POSE_ART, ROOM_TOWN)
+    assert town_map.activity_spots == {"paddle": (5, 2)}
+    assert not town_map.can_walk((5, 2))
+    assert town_map.poses == {"paddle": "sit", "nap": "sit"}
+    data = json.loads(town_map.to_json())
+    assert data["activity_spots"] == {"paddle": [5, 2]}
+    assert data["poses"] == {"paddle": "sit", "nap": "sit"}
+
+
+def test_without_them_nothing_has_a_spot_of_its_own_or_a_pose():
+    town_map = parse_map(MAP, ART, TOWN)
+    assert (town_map.activity_spots, town_map.poses) == ({}, {})
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda d: d["activity_spots"].update({"fly": [1, 1]}), r"not \['fly'\]"),
+        (lambda d: d["activity_spots"].update({"nap": [1, 1]}), r"not \['nap'\]"),
+        (lambda d: d["activity_spots"].update({"paddle": [6, 2]}), "off the map"),
+        (lambda d: d["activity_spots"].update({"paddle": "here"}), r"\[x, y\]"),
+        (lambda d: d.update({"activity_spots": [5, 2]}), "are tiles, by activity"),
+        (lambda d: d["poses"].update({"fly": "sit"}), r"lacks: \['fly'\]"),
+        (lambda d: d["poses"].update({"paddle": "dance"}), "'dance' for 'paddle'"),
+        (lambda d: d["poses"].update({"paddle": 3}), "name a pose"),
+    ],
+)
+def test_a_broken_activity_spot_or_pose_is_refused(change, problem):
+    with pytest.raises(MapError, match=problem):
+        parse_map(posed(change), POSE_ART, ROOM_TOWN)
