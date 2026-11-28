@@ -31,6 +31,7 @@ from hearth.resident.threads import Threads
 from hearth.resident.views import Views
 from hearth.site.art import ArtError
 from hearth.site.pages import load_page_context
+from hearth.site.townmap import MapError
 from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
@@ -68,6 +69,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         FindsError,
         HappeningsError,
         IdentityError,
+        MapError,
         StorageError,
         WorldError,
     ) as error:

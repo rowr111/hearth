@@ -1,28 +1,33 @@
-"""The town's art: a fixed palette, and tiles drawn as grids of the palette's
-characters.
+"""The town's art: a fixed palette, and tiles and objects drawn as grids of the
+palette's characters.
 
 Every color the town shows is one of the palette's, so art from anywhere else is
 recolored into it first. A tile is TILE pixels square, one character per pixel: a
-palette character, or CLEAR for a clear pixel. The art is read and checked here, so a
-mistake in a grid is caught when hearth starts rather than in the browser, and it is
-handed to the Town page as JSON.
+palette character, or CLEAR for a clear pixel. An object (a den, a bench) is drawn the
+same way over the tiles, a whole number of tiles wide and high. The art is read and
+checked here, so a mistake in a grid is caught when hearth starts rather than in the
+browser, and it is handed to the Town page as JSON.
 """
 
 import json
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from hearth.config import PROJECT_ROOT
 
 ART_DIR = PROJECT_ROOT / "art"
 TILE = 32
 CLEAR = "."
+# An object is at most this many tiles wide or high.
+MAX_OBJECT_TILES = 8
 
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _HEADING = re.compile(r"== *(.+?) *==")
+_SIZED = re.compile(r"(.+?) +(\d+)x(\d+)")
 
 
 class ArtError(ValueError):
@@ -30,12 +35,23 @@ class ArtError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class Sprite:
+    """An object's picture: `width` by `height` whole tiles, as its rows of
+    characters."""
+
+    width: int
+    height: int
+    rows: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Art:
-    """The palette, as each character's color, and the tiles by name, each as its
-    rows of characters."""
+    """The palette, as each character's color; the tiles by name, each as its rows
+    of characters; and the objects by name."""
 
     palette: Mapping[str, str]
     tiles: Mapping[str, tuple[str, ...]]
+    objects: Mapping[str, Sprite] = field(default_factory=dict)
 
     def to_json(self) -> bytes:
         """The art as the Town page gets it."""
@@ -44,21 +60,32 @@ class Art:
                 "tile": TILE,
                 "palette": dict(self.palette),
                 "tiles": {name: list(rows) for name, rows in self.tiles.items()},
+                "objects": {
+                    name: {
+                        "width": sprite.width,
+                        "height": sprite.height,
+                        "rows": list(sprite.rows),
+                    }
+                    for name, sprite in self.objects.items()
+                },
             }
         ).encode("utf-8")
 
 
 def load_art(directory: Path = ART_DIR) -> Art:
-    """The art in `directory`: its palette.toml and tiles.txt."""
+    """The art in `directory`: its palette.toml, tiles.txt and objects.txt."""
     try:
         with (directory / "palette.toml").open("rb") as file:
             palette = parse_palette(tomllib.load(file))
         tiles = parse_tiles(
             (directory / "tiles.txt").read_text(encoding="utf-8"), palette
         )
+        objects = parse_objects(
+            (directory / "objects.txt").read_text(encoding="utf-8"), palette
+        )
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ArtError(f"Could not read the art in {directory}: {error}") from None
-    return Art(palette, tiles)
+    return Art(palette, tiles, objects)
 
 
 def parse_palette(data: Mapping[str, object]) -> dict[str, str]:
@@ -84,29 +111,68 @@ def parse_tiles(text: str, palette: Mapping[str, str]) -> dict[str, tuple[str, .
     """The tiles in a tiles file: each a "== name ==" line, then TILE rows of TILE
     characters, each in the palette or CLEAR. Comments ("#") and blank lines are
     skipped."""
-    tiles: dict[str, list[str]] = {}
-    current: list[str] | None = None
+    grids = _grids(text, palette, "tile")
+    return {name: sprite.rows for name, sprite in grids.items()}
+
+
+def parse_objects(text: str, palette: Mapping[str, str]) -> dict[str, Sprite]:
+    """The objects in an objects file, drawn as tiles are, each after a
+    "== name WxH ==" line giving its size in whole tiles."""
+    return _grids(text, palette, "object")
+
+
+def _grids(
+    text: str, palette: Mapping[str, str], kind: Literal["tile", "object"]
+) -> dict[str, Sprite]:
+    """The named grids in a file of tiles, each one tile, or of objects, each
+    sized in its heading."""
+    grids: dict[str, Sprite] = {}
+    rows: dict[str, list[str]] = {}
+    name: str | None = None
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip() or line.startswith("#"):
             continue
         heading = _HEADING.fullmatch(line.strip())
         if heading:
-            name = heading.group(1)
-            if name in tiles:
-                raise ArtError(f"Line {number}: the tile {name!r} is drawn twice.")
-            current = tiles[name] = []
+            name, width, height = heading.group(1), 1, 1
+            if kind == "object":
+                size = _SIZED.fullmatch(name)
+                if size is None:
+                    raise ArtError(
+                        f"Line {number}: an object's name needs its size in tiles, "
+                        "like 'den 3x3'."
+                    )
+                name, width, height = size[1], int(size[2]), int(size[3])
+                if not (
+                    1 <= width <= MAX_OBJECT_TILES and 1 <= height <= MAX_OBJECT_TILES
+                ):
+                    raise ArtError(
+                        f"Line {number}: an object is 1 to {MAX_OBJECT_TILES} tiles "
+                        "wide and high."
+                    )
+            if name in grids:
+                raise ArtError(f"Line {number}: the {kind} {name!r} is drawn twice.")
+            grids[name] = Sprite(width, height, ())
+            rows[name] = []
             continue
-        if current is None:
-            raise ArtError(f"Line {number}: a row before any tile's name.")
-        if len(line) != TILE:
-            raise ArtError(f"Line {number}: a row is {TILE} pixels, not {len(line)}.")
+        if name is None:
+            raise ArtError(f"Line {number}: a row before any {kind}'s name.")
+        pixels = grids[name].width * TILE
+        if len(line) != pixels:
+            raise ArtError(f"Line {number}: a row is {pixels} pixels, not {len(line)}.")
         strange = sorted(
             {char for char in line if char != CLEAR and char not in palette}
         )
         if strange:
             raise ArtError(f"Line {number}: {''.join(strange)!r} not in the palette.")
-        current.append(line)
-    for name, rows in tiles.items():
-        if len(rows) != TILE:
-            raise ArtError(f"The tile {name!r} has {len(rows)} rows, not {TILE}.")
-    return {name: tuple(rows) for name, rows in tiles.items()}
+        rows[name].append(line)
+    for name, sprite in grids.items():
+        high = sprite.height * TILE
+        if len(rows[name]) != high:
+            raise ArtError(
+                f"The {kind} {name!r} has {len(rows[name])} rows, not {high}."
+            )
+    return {
+        name: Sprite(sprite.width, sprite.height, tuple(rows[name]))
+        for name, sprite in grids.items()
+    }

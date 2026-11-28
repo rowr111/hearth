@@ -7,6 +7,7 @@ from hearth.site.art import (
     TILE,
     ArtError,
     load_art,
+    parse_objects,
     parse_palette,
     parse_tiles,
 )
@@ -78,6 +79,40 @@ def test_tiles_are_read_by_name_skipping_comments_and_blank_lines():
 def test_a_broken_tile_is_refused(text, problem):
     with pytest.raises(ArtError, match=problem):
         parse_tiles(text, PALETTE)
+
+
+def obj(heading, width=TILE, rows=TILE):
+    return f"== {heading} ==\n" + "\n".join(["g" * width] * rows) + "\n"
+
+
+def test_objects_are_read_with_their_size_in_tiles():
+    objects = parse_objects(obj("bench 2x1", 2 * TILE), PALETTE)
+    bench = objects["bench"]
+    assert (bench.width, bench.height, len(bench.rows)) == (2, 1, TILE)
+    assert len(bench.rows[0]) == 2 * TILE
+
+
+def test_the_real_objects_load_and_go_to_the_page():
+    art = load_art()
+    assert {"den", "shed", "tree", "bench", "noticeboard", "mailbox"} <= set(
+        art.objects
+    )
+    den = json.loads(art.to_json())["objects"]["den"]
+    assert (den["width"], den["height"], len(den["rows"])) == (3, 3, 3 * TILE)
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        (obj("bench"), "needs its size in tiles"),
+        (obj("bench 9x1", 9 * TILE), "1 to 8 tiles"),
+        (obj("bench 2x1", TILE), "a row is 64 pixels"),
+        (obj("bench 1x2", TILE, TILE), "32 rows, not 64"),
+    ],
+)
+def test_a_broken_object_is_refused(text, problem):
+    with pytest.raises(ArtError, match=problem):
+        parse_objects(text, PALETTE)
 
 
 def test_missing_art_is_a_clear_error(tmp_path):

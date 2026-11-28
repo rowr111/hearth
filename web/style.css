@@ -356,11 +356,18 @@ h3 {
 }
 
 /* The town: drawn at whole-number scales by town.js, so the browser never smooths
-   or stretches its pixels. */
+   or stretches its pixels. It spans the whole page, and the canvas may be wider than
+   the page's column, centered on it, so a larger scale can fit the window. */
+
+.town {
+  grid-column: 1 / -1;
+}
 
 .town canvas {
   display: block;
-  margin: 0 auto;
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
   image-rendering: crisp-edges;
   image-rendering: pixelated;
 }

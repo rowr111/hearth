@@ -1,0 +1,82 @@
+# The town seen from above, as the Town page draws it.
+#
+# [legend] says which tile each character of the map is (see art/tiles.txt), and
+# whether it can be walked on: the resident keeps to the walkable tiles, so its
+# walks follow the paths.
+#
+# [map] rows are the town, one character per 32x32 tile; every row is the same
+# length.
+#
+# [[objects]] are the bigger things drawn over the tiles (see art/objects.txt), each
+# placed by its top-left tile, [x, y], counting from 0 at the top left. Nothing may
+# hide a walkable tile.
+#
+# [spots] are where the resident stands at each place in town (see places.toml), by
+# the place's key: each on a walkable tile. Every path between two places in
+# places.toml must have a walkable route between their spots.
+
+[legend]
+"." = { tile = "grass" }
+"*" = { tile = "flowers" }
+":" = { tile = "path", walk = true }
+"#" = { tile = "wall" }
+"h" = { tile = "herbs" }
+'"' = { tile = "reeds" }
+"~" = { tile = "water" }
+"o" = { tile = "stones", walk = true }
+
+[map]
+rows = """
+................
+........*.......
+.*.....*........
+..............*.
+...::::::::::...
+.....###:##.....
+.....#hh:h#.....
+.....#..:*#..*..
+...::::::".."...
+~~ooo~~~~~~~~~~~
+"""
+
+[[objects]]
+name = "tree"
+at = [0, 0]
+
+[[objects]]
+name = "tree"
+at = [14, 0]
+
+[[objects]]
+name = "den"
+at = [2, 1]
+
+[[objects]]
+name = "shed"
+at = [11, 1]
+
+[[objects]]
+name = "mailbox"
+at = [5, 3]
+
+[[objects]]
+name = "noticeboard"
+at = [6, 5]
+
+[[objects]]
+name = "bench"
+at = [6, 7]
+
+[[objects]]
+name = "tree"
+at = [0, 5]
+
+[[objects]]
+name = "tree"
+at = [13, 5]
+
+[spots]
+home = [3, 4]
+workshop = [12, 4]
+garden = [8, 6]
+stream = [3, 8]

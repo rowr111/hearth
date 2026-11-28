@@ -8,7 +8,7 @@ seconds and the rest now and then.
 
 - Now: how well each of its needs is met, as gauges; what it is told; what it is
   thinking and holding; the feed.
-- Town: the town, drawn in pixels from its art (see art).
+- Town: the town, drawn in pixels from its art and map (see art and townmap).
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
   own; how its lines and beliefs have changed; what it has decided; what it has said
   about itself; what it thinks, and used to think; what it is into; its practice,
@@ -53,6 +53,7 @@ from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads, describe
 from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
+from hearth.site.townmap import load_map
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.budget import Budget
 from hearth.town.chores import Chores
@@ -123,7 +124,8 @@ PAGES = {
 class PageContext:
     """Everything the pages need. `allowance` is the day's spending allowance, if
     known, to show beside what has been spent. `script` is the Town page's script,
-    and `art` the town's art as JSON (see art)."""
+    `art` the town's art as JSON (see art), and `town_map` its map as JSON (see
+    townmap)."""
 
     database: Path
     town: Town
@@ -136,6 +138,7 @@ class PageContext:
     allowance: float | None = None
     script: bytes = b""
     art: bytes = b"{}"
+    town_map: bytes = b"{}"
 
 
 def load_page_context(
@@ -146,9 +149,10 @@ def load_page_context(
     diary: Diary | None = None,
     allowance: float | None = None,
 ) -> PageContext:
-    """Everything the pages need, the town's art among them, checked as it loads.
-    The note form's secret token is new each run."""
+    """Everything the pages need, the town's art and map among them, checked as they
+    load. The note form's secret token is new each run."""
     names = ["layout", "note", "town", *(page.template for page in PAGES.values())]
+    art = load_art()
     return PageContext(
         database=database,
         town=town,
@@ -163,7 +167,8 @@ def load_page_context(
         diary=diary,
         allowance=allowance,
         script=(WEB_DIR / "town.js").read_bytes(),
-        art=load_art().to_json(),
+        art=art.to_json(),
+        town_map=load_map(art, town).to_json(),
     )
 
 

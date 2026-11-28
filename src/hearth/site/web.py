@@ -4,7 +4,8 @@ The pages themselves are made in pages, and read the database read-only, so watc
 never affects the resident. The only things that write are the note page's two forms:
 one leaves a letter in the mailbox, and one answers the resident's ask to learn a
 craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
-the Town page's script and art), and no file is ever opened from a name in a request.
+the Town page's script, art and map), and no file is ever opened from a name in a
+request.
 Every value is escaped. No page needs JavaScript but the Town page, whose own script
 draws the town; only that page may run a script, and only its own.
 
@@ -70,7 +71,7 @@ SECURITY_HEADERS = {
 }
 
 # The Town page may also run its own script, and that script may ask hearth itself
-# for the town's art; nothing else, and nothing from anywhere else.
+# for the town's art and map; nothing else, and nothing from anywhere else.
 TOWN_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'"
@@ -263,6 +264,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(context.script, "text/javascript; charset=utf-8")
         elif url.path == "/town/art.json":
             self._send(context.art, "application/json")
+        elif url.path == "/town/map.json":
+            self._send(context.town_map, "application/json")
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 

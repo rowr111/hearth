@@ -163,6 +163,13 @@ def test_the_town_s_script_and_art_are_served(server):
     assert art["tile"] == 32
     assert "grass" in art["tiles"]
     assert all(len(row) == 32 for rows in art["tiles"].values() for row in rows)
+    assert "den" in art["objects"]
+    status, headers, body = get(server, "/town/map.json")
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    town_map = json.loads(body)
+    assert set(town_map["spots"]) == set(TOWN.places)
+    assert len(town_map["rows"]) == town_map["height"]
 
 
 @pytest.mark.parametrize(
