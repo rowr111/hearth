@@ -104,9 +104,10 @@ def test_it_asks_haiku_with_the_offered_moves_and_a_cached_system_prompt(conn):
     assert call["model"] == ROUTINE_MODEL
     assert call["output_config"]["effort"] == EFFORT
     schema = call["output_config"]["format"]["schema"]
-    assert schema["properties"]["moves"]["items"]["enum"] == [
-        move.label for move in world.offered_moves()
-    ]
+    allowed = schema["properties"]["moves"]["items"]["enum"]
+    here = [move.label for move in world.offered_moves()]
+    assert allowed[: len(here)] == here
+    assert "tinker at the workbench" in allowed  # after walking to the workshop
     [system] = call["system"]
     assert system["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
     assert system["text"].startswith("You are Juniper, a raccoon")
@@ -123,6 +124,33 @@ def test_a_good_answer_becomes_the_decision_and_is_paid_for(conn):
     assert decision.because == "I want to."
     assert decision.made_by == "claude"
     assert budget.spent_today() > 0
+    assert budget.calls_today() == 1
+
+
+def test_a_walk_and_what_it_will_do_on_arriving_are_kept(conn):
+    reply = good_reply("go to the workshop", "tinker at the workbench")
+    mind, world, needs, _ = make(conn, FakeClient(reply))
+    decision = mind.decide(world, needs)
+    assert decision.moves == ("go to the workshop", "tinker at the workbench")
+
+
+def test_a_plan_is_cut_at_the_first_move_it_could_not_follow(conn):
+    # Naps are at home: after walking to the workshop, one is not possible.
+    reply = good_reply("go to the workshop", "take a nap", "tinker at the workbench")
+    mind, world, needs, _ = make(conn, FakeClient(reply))
+    decision = mind.decide(world, needs)
+    assert decision.moves == ("go to the workshop",)
+    assert decision.made_by == "claude"
+
+
+def test_a_plan_none_of_which_can_be_followed_means_autopilot(conn):
+    # The workbench is in the workshop, and the walk there was left out.
+    mind, world, needs, budget = make(
+        conn, FakeClient(good_reply("tinker at the workbench"))
+    )
+    decision = mind.decide(world, needs)
+    assert decision.consider == f"{FOGGY}."
+    assert decision.made_by == "autopilot"
     assert budget.calls_today() == 1
 
 

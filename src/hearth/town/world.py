@@ -408,6 +408,28 @@ class Observation:
     moves: tuple[str, ...]
     weather: str = ""
     notices: tuple[str, ...] = ()
+    # For each walk on offer, by its label, what will be on offer on arriving that is
+    # not on offer here, so a plan can walk somewhere and then do something there.
+    onward: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        """Every move a plan may name: those on offer here, then those that can
+        follow a walk, each once."""
+        after = [label for _, then in self.onward for label in then]
+        return tuple(dict.fromkeys([*self.moves, *after]))
+
+    def move_lines(self) -> list[str]:
+        """The moves on offer as a list, with what can follow each walk under it."""
+        after = dict(self.onward)
+        lines = []
+        for move in self.moves:
+            if after.get(move):
+                lines.append(f"- {move}, and then there:")
+                lines += [f"  - {label}" for label in after[move]]
+            else:
+                lines.append(f"- {move}")
+        return lines
 
     def render(self) -> str:
         lines = [self.time, self.place]
@@ -420,7 +442,7 @@ class Observation:
             lines += [f"- {outcome}" for outcome in self.outcomes]
         if self.moves:
             lines.append("You could:")
-            lines += [f"- {move}" for move in self.moves]
+            lines += self.move_lines()
         return "\n".join(lines)
 
 
@@ -463,6 +485,9 @@ class World:
         # Where to find what else it notices at a place, by the place's key, asked
         # each time it looks around (what is pinned on the noticeboard).
         self._notices_source = notices_source
+        # When the last move finished, while the next planned one has yet to start,
+        # so it starts then, however late it is caught up.
+        self._free_since: datetime | None = None
 
     @property
     def stale(self) -> frozenset[str]:
@@ -532,22 +557,45 @@ class World:
             raise ValueError(f"Choose between 1 and {MAX_MOVES_PER_CHOICE} moves.")
         self.state.outcomes = []
         self.state.plan = list(labels)
+        self._free_since = None
         return self._start_next(self.clock.now())
 
+    def possible_plan(self, labels: Sequence[str]) -> tuple[str, ...]:
+        """A plan up to its first move that will not be possible: each move judged
+        from wherever the ones before it leave the resident, and at the time it would
+        start; whether conditions hold is judged by now. The moves after one that
+        will not be possible are dropped too, since they were planned around it."""
+        place, at, kept = self.place, self.clock.now(), []
+        for label in labels:
+            move = next(
+                (m for m in self._moves_from(place, at) if m.label == label), None
+            )
+            if move is None:
+                break
+            kept.append(label)
+            at = _ends_at(move, at)
+            if isinstance(move, Go):
+                place = self.town.places[move.destination]
+        return tuple(kept)
+
     def update(self) -> list[Event]:
-        """Move time along: finish what is due, then start the next planned move.
+        """Move time along by one step: finish what is due, or else start the next
+        planned move. One step at a time, so whoever applies what a finished move
+        did (the loop: mail read, a pin written) does so before the next move is
+        checked: call it until nothing happens.
 
         After a long pause (the program was stopped, or the machine slept) this
         catches up, finishing and starting moves at the times they would have.
         """
         now = self.clock.now()
-        events: list[Event] = []
-        while (underway := self.state.underway) is not None and now >= underway.ends_at:
-            events += self._finish(underway)
-            events += self._start_next(underway.ends_at)
-        if self.state.underway is None and self.state.plan:
-            events += self._start_next(now)
-        return events
+        underway = self.state.underway
+        if underway is not None and now >= underway.ends_at:
+            self._free_since = underway.ends_at
+            return self._finish(underway)
+        if underway is None and self.state.plan:
+            at, self._free_since = self._free_since or now, None
+            return self._start_next(at)
+        return []
 
     def observe(self) -> Observation:
         now = self.clock.now()
@@ -563,6 +611,22 @@ class World:
             f"{self.town.places[key].go_label} ({_minutes_text(minutes)})"
             for key, minutes in place.exits.items()
         ]
+        offered = self.offered_moves()
+        here = {move.label for move in offered}
+        onward = tuple(
+            (
+                move.label,
+                tuple(
+                    activity.label
+                    for activity in self.activities_on_offer(
+                        self.town.places[move.destination], _ends_at(move, now)
+                    )
+                    if activity.label not in here
+                ),
+            )
+            for move in offered
+            if isinstance(move, Go)
+        )
         return Observation(
             time=self._time_text(local),
             place=f"You are {place.where}. {place.description}",
@@ -570,13 +634,14 @@ class World:
             paths=f"From here you can {join(paths, last=' or ')}." if paths else "",
             doing=doing,
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
-            moves=tuple(move.label for move in self.offered_moves()),
+            moves=tuple(move.label for move in offered),
             weather=(
                 weather.describe(daylight=part_of_day(local) != "night")
                 if (weather := self.weather)
                 else ""
             ),
             notices=tuple(self._notices()),
+            onward=onward,
         )
 
     def _time_text(self, local: datetime) -> str:
@@ -619,8 +684,11 @@ class World:
         return list(doings.values())
 
     def _moves_at(self, moment: datetime) -> list[Move]:
-        place = self.place
-        part = part_of_day(to_local(moment))
+        return self._moves_from(self.place, moment)
+
+    def _moves_from(self, place: Place, moment: datetime) -> list[Move]:
+        """The moves on offer at a place at a moment: its walks, then what can be
+        done there."""
         moves: list[Move] = []
         for key, minutes in place.exits.items():
             destination = self.town.places[key]
@@ -632,16 +700,22 @@ class World:
                     destination=key,
                 )
             )
+        return moves + self.activities_on_offer(place, moment)
+
+    def activities_on_offer(self, place: Place, moment: datetime) -> list[Activity]:
+        """What can be done at a place at a moment: its activities for that part of
+        the day (its own crafts among them) whose conditions hold now, and that the
+        resident has not had enough of."""
+        part = part_of_day(to_local(moment))
         conditions = self.conditions
         enough = self.enough
-        moves += [
+        return [
             activity
             for activity in self.activities_in(place)
             if activity.possible_in(part)
             and (activity.only_when is None or activity.only_when in conditions)
             and activity.label not in enough
         ]
-        return moves
 
     def condition_met(self, activity: Activity) -> bool:
         """Whether the condition an activity needs, if any, is true right now."""
@@ -657,9 +731,7 @@ class World:
                 self.state.outcomes.append(Outcome(label, started=False, reason=reason))
                 events.append(Event(at, "refused", f"could not {label}: {reason}"))
                 continue
-            ends_at = at + timedelta(minutes=move.minutes)
-            if isinstance(move, Activity) and move.until_dawn:
-                ends_at = min(ends_at, next_dawn(at))
+            ends_at = _ends_at(move, at)
             self.state.underway = Underway(move, started_at=at, ends_at=ends_at)
             self.state.outcomes.append(Outcome(label, started=True))
             events.append(Event(at, "started", f"started {move.doing}", move))
@@ -693,6 +765,15 @@ class World:
             if any(activity.label == label for activity in self.activities_in(place)):
                 return f"you can only do that {place.where}"
         return "that is not something you can do right now"
+
+
+def _ends_at(move: Move, at: datetime) -> datetime:
+    """When a move started at `at` ends: after its minutes, or at dawn for one that
+    lasts until dawn, if that comes first."""
+    ends_at = at + timedelta(minutes=move.minutes)
+    if isinstance(move, Activity) and move.until_dawn:
+        ends_at = min(ends_at, next_dawn(at))
+    return ends_at
 
 
 def _when_text(parts: frozenset[str]) -> str:

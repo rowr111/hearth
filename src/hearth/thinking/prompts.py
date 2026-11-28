@@ -73,7 +73,8 @@ def system_prompt(
         "remember, what happened lately, and the moves you could make. Choose one to "
         f"{MAX_MOVES_PER_CHOICE} of those moves, in the order you want to do them. "
         "They happen one after another, each from wherever the one before left you: "
-        "after walking somewhere, only what is possible there can follow. A move that "
+        "after walking somewhere, only what is possible there can follow, as listed "
+        "under each walk. A move that "
         "turns out not to be possible is refused with a reason, which you will see "
         "next time along with how your other choices went.\n\n"
         "Notes and letters are for you to read and, if you like, answer as yourself. "
@@ -154,7 +155,7 @@ def situation_prompt(
         parts.append("What came of your last choices:")
         parts += [f"- {outcome}" for outcome in observation.outcomes]
     parts.append("You could:")
-    parts += [f"- {move}" for move in observation.moves]
+    parts += observation.move_lines()
     return "\n".join(parts)
 
 

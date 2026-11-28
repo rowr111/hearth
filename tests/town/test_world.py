@@ -158,11 +158,90 @@ def test_walking_takes_you_to_the_next_place():
     assert offered(world) == ["go to the meadow", "fix the chair"]
 
 
-def test_a_plan_carries_on_after_each_move():
+def labels(activities):
+    return [activity.label for activity in activities]
+
+
+def test_what_is_on_offer_at_another_place_at_another_time():
+    world, _ = make_world()
+    meadow, shed = world.town.places["place_one"], world.town.places["place_two"]
+    assert labels(world.activities_on_offer(shed, AFTERNOON)) == ["fix the chair"]
+    assert "count stars" not in labels(world.activities_on_offer(meadow, AFTERNOON))
+    assert "count stars" in labels(world.activities_on_offer(meadow, NIGHT))
+    enough_world = World(
+        world.town, world.clock, enough_source=lambda: frozenset({"fix the chair"})
+    )
+    assert enough_world.activities_on_offer(shed, AFTERNOON) == []
+
+
+def test_each_walk_lists_what_can_be_done_on_arriving():
+    world, _ = make_world()
+    observation = world.observe()
+    assert observation.moves == ("go to the shed", "lie in the grass")
+    assert observation.onward == (("go to the shed", ("fix the chair",)),)
+    assert observation.labels == ("go to the shed", "lie in the grass", "fix the chair")
+    assert (
+        "You could:\n- go to the shed, and then there:\n  - fix the chair\n"
+        "- lie in the grass"
+    ) in observation.render()
+
+
+def test_what_can_follow_a_walk_is_judged_at_the_time_of_arriving():
+    world, clock = make_world(local(2026, 11, 27, 20, 50))  # night begins at 21:00
+    world.choose(["go to the shed"])
+    clock.advance(timedelta(minutes=4))
+    world.update()  # in the shed at 20:54, four minutes from the meadow
+    assert dict(world.observe().onward) == {"go to the meadow": ("lie in the grass",)}
+    clock.advance(timedelta(minutes=3))  # it would arrive at 21:01, in the night
+    assert dict(world.observe().onward) == {
+        "go to the meadow": ("lie in the grass", "count stars")
+    }
+
+
+def test_a_plan_is_kept_up_to_its_first_move_that_will_not_be_possible():
+    world, _ = make_world()
+    possible = world.possible_plan
+    assert possible(["go to the shed", "fix the chair"]) == (
+        "go to the shed",
+        "fix the chair",
+    )
+    # Lying in the grass is in the meadow, not the shed, and what came after it was
+    # planned around it.
+    assert possible(["go to the shed", "lie in the grass", "fix the chair"]) == (
+        "go to the shed",
+    )
+    assert possible(["fix the chair"]) == ()  # the walk first
+    assert possible(["go to the shed", "go to the meadow", "lie in the grass"]) == (
+        "go to the shed",
+        "go to the meadow",
+        "lie in the grass",
+    )
+
+
+def test_a_plan_s_moves_are_judged_at_the_time_each_would_start():
+    world, _ = make_world(local(2026, 11, 27, 20, 0))
+    # An hour of fixing the chair in the shed brings the night, and the stars.
+    plan = ["go to the shed", "fix the chair", "go to the meadow"]
+    assert world.possible_plan([*plan, "count stars"]) == (*plan, "count stars")
+    assert world.possible_plan(["count stars"]) == ()
+
+
+def catch_up(world):
+    """Every step the world takes to catch up, as the loop takes them."""
+    events = []
+    while step := world.update():
+        events += step
+    return events
+
+
+def test_a_plan_carries_on_after_each_move_one_step_at_a_time():
     world, clock = make_world()
     world.choose(["go to the shed", "fix the chair"])
     clock.advance(timedelta(minutes=4))
-    assert [event.kind for event in world.update()] == ["arrived", "started"]
+    assert [event.kind for event in world.update()] == ["arrived"]
+    [started] = world.update()  # the next move waits for the finish to be applied
+    assert (started.kind, started.at) == ("started", AFTERNOON + timedelta(minutes=4))
+    assert world.update() == []
     clock.advance(timedelta(minutes=60))
     assert [event.kind for event in world.update()] == ["finished"]
     assert world.idle
@@ -172,9 +251,10 @@ def test_catching_up_after_a_long_pause():
     world, clock = make_world()
     world.choose(["go to the shed", "fix the chair"])
     clock.advance(timedelta(hours=3))
-    events = world.update()
+    events = catch_up(world)
     assert [event.kind for event in events] == ["arrived", "started", "finished"]
     assert events[0].at == AFTERNOON + timedelta(minutes=4)
+    assert events[1].at == AFTERNOON + timedelta(minutes=4)
     assert events[2].at == AFTERNOON + timedelta(minutes=64)
     assert world.idle
 

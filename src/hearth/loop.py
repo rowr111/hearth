@@ -362,11 +362,19 @@ class Loop:
         self._saved_at = now
 
     def _catch_up(self) -> bool:
+        """Catch the world up one step at a time, applying what each step did (mail
+        read, a pin written) before the world takes the next, so the next planned
+        move is checked against it; then bring the needs up to now. Returns True if
+        anything happened."""
         underway = self.world.state.underway
+        current = underway.move if underway else None
         place = self.world.state.location
-        events = self.world.update()
-        self._apply(events, underway.move if underway else None, place)
-        return bool(events)
+        happened = False
+        while events := self.world.update():
+            current, place = self._apply(events, current, place)
+            happened = True
+        self._advance_to_now(current, place)
+        return happened
 
     def _decide(self) -> None:
         decision = self.mind.decide(self.world, self.needs)
@@ -395,7 +403,8 @@ class Loop:
         )
         if decision.remember is not None:
             self._remember_this(at, place, decision.remember)
-        self._apply(self.world.choose(decision.moves), None, place)
+        current, place = self._apply(self.world.choose(decision.moves), None, place)
+        self._advance_to_now(current, place)
 
     def _end_read(self) -> None:
         """End the read left open, so the writes that follow see what others (such as
@@ -416,11 +425,14 @@ class Loop:
         self.memory.add_feed(at, "noticed", f'wanted to remember: "{words}"')
         self.memory.remember(at, place, words, REMEMBER_STRENGTH)
 
-    def _apply(self, events: Sequence[Event], current: Move | None, place: str) -> None:
+    def _apply(
+        self, events: Sequence[Event], current: Move | None, place: str
+    ) -> tuple[Move | None, str]:
         """Move the needs along through the events in order, recording each one.
 
         `current` is what was under way before the first event, and `place` is where
         the resident was, so needs and memories follow what was true at each moment.
+        Returns what is under way and where the resident is after the last event.
         """
         for event in events:
             self.needs.advance(
@@ -477,6 +489,10 @@ class Loop:
                     if isinstance(event.move, Go):
                         place = event.move.destination
                         self._get_wet(event.at, place)
+        return current, place
+
+    def _advance_to_now(self, current: Move | None, place: str) -> None:
+        """Move the needs along to now, with `current` under way at `place`."""
         self.needs.advance(
             self.clock.now(), self._feels(_easing(current)), self._weather_rises(place)
         )

@@ -118,6 +118,43 @@ def test_the_situation_has_everything_in_order():
     assert positions == sorted(positions)
 
 
+SHED_WITH_A_CHAIR = parse_town(
+    {
+        "start": "place_one",
+        "places": {
+            "place_one": {
+                "name": "the meadow",
+                "where": "in the meadow",
+                "description": "Long grass.",
+                "exits": {"place_two": 4},
+            },
+            "place_two": {
+                "name": "the shed",
+                "where": "in the shed",
+                "description": "Dusty.",
+                "exits": {"place_one": 4},
+                "activities": [
+                    {
+                        "label": "fix the chair",
+                        "doing": "fixing the chair",
+                        "minutes": 60,
+                    }
+                ],
+            },
+        },
+    }
+)
+
+
+def test_what_can_follow_a_walk_is_listed_under_it():
+    world = World(SHED_WITH_A_CHAIR, ManualClock(MORNING))
+    text = situation(observation=world.observe())
+    assert text.endswith(
+        "You could:\n- go to the shed, and then there:\n  - fix the chair"
+    )
+    assert "as listed under each walk" in prompts.system_prompt(IDENTITY)
+
+
 def test_the_situation_never_contains_internal_ids():
     text = situation()
     assert "place_one" not in text

@@ -17,7 +17,7 @@ from hearth.loop import (
     Loop,
     load_state,
 )
-from hearth.mail.board import Board
+from hearth.mail.board import BOARD_SIZE, Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
@@ -218,6 +218,35 @@ def test_the_scripted_mind_walks_next_door_for_what_it_needs():
         world, needs_with(AFTERNOON, expression=0.9)
     )
     assert decision.moves == ("go to the workshop", "tinker at the workbench")
+
+
+WHITTLE = Activity(
+    "practice whittling", "whittling", 30, frozenset(), {"expression": 0.9}
+)
+
+
+def test_the_scripted_mind_walks_off_to_practice_a_craft_of_its_own():
+    world = World(
+        TOWN,
+        ManualClock(AFTERNOON),
+        extras_source=lambda key: (WHITTLE,) if key == "workshop" else (),
+    )
+    decision = ScriptedMind(random.Random(1)).decide(
+        world, needs_with(AFTERNOON, expression=0.9)
+    )
+    assert decision.moves == ("go to the workshop", "practice whittling")
+
+
+def test_the_scripted_mind_does_not_walk_off_to_what_it_has_had_enough_of():
+    world = World(
+        TOWN,
+        ManualClock(AFTERNOON),
+        enough_source=lambda: frozenset({"tinker at the workbench"}),
+    )
+    decision = ScriptedMind(random.Random(1)).decide(
+        world, needs_with(AFTERNOON, expression=0.9)
+    )
+    assert "tinker at the workbench" not in decision.moves
 
 
 def test_the_scripted_mind_avoids_what_it_just_did():
@@ -774,6 +803,51 @@ def test_juniper_pins_a_wish_in_the_garden(conn):
     assert 'pinned a wish on the noticeboard: "I wish the garden had a pond."' in feed(
         conn, "did"
     )
+
+
+class Plans:
+    """A mind that always plans the same moves."""
+
+    def __init__(self, *labels):
+        self.labels = labels
+
+    def decide(self, world, needs):
+        return Decision(consider="", moves=self.labels, because="")
+
+
+def test_a_second_pin_on_a_board_the_first_filled_is_refused_before_writing(conn):
+    board = Board(conn)
+    for n in range(BOARD_SIZE - 1):
+        board.pin(AFTERNOON, "question", f"Question number {n}?")
+    writer = PinWriter()
+    pin = "pin something on the noticeboard"
+    loop = Loop(
+        conn,
+        TOWN,
+        clock := ManualClock(AFTERNOON),
+        Plans("go to the garden", pin, pin),
+        writer=writer,
+        board=board,
+    )
+    loop.step()  # walks to the garden
+    clock.advance(timedelta(minutes=2))
+    loop.step()  # arrives, starts pinning
+    clock.advance(timedelta(minutes=5))
+    loop.step()  # the first pin fills the board, so the second is not started
+    assert len(writer.pin_contexts) == 1
+    assert len(board.pinned()) == BOARD_SIZE
+    assert any(text.startswith(f"could not {pin}:") for text in feed(conn))
+
+
+def test_a_planned_fourth_go_in_a_row_is_refused_as_had_enough(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Plans("tidy the den", "tidy the den"))
+    loop.needs.recent = ["tidy the den", "tidy the den"]
+    loop.step()  # the third go in a row
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    refused = "could not tidy the den: you have had enough of tidying the den for now"
+    assert refused in feed(conn)
 
 
 def test_an_answer_to_a_wish_is_read_as_its_answer(conn):

@@ -31,7 +31,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.threads import Threads, describe
 from hearth.thinking import prompts
 from hearth.thinking.budget import Budget, Usage
-from hearth.town.clock import part_of_day, reflection_day, to_local
+from hearth.town.clock import reflection_day
 from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.world import MAX_MOVES_PER_CHOICE, World
@@ -128,12 +128,10 @@ class ScriptedMind:
         self, world: World, go: Go, needs: Needs
     ) -> list[tuple[float, tuple[Move, ...], Activity]]:
         arrival = world.clock.now() + timedelta(minutes=go.minutes)
-        part = part_of_day(to_local(arrival))
         destination = world.town.places[go.destination]
         return [
             (self._appeal(activity, needs) * WALK_FACTOR, (go, activity), activity)
-            for activity in destination.activities
-            if activity.possible_in(part) and world.condition_met(activity)
+            for activity in world.activities_on_offer(destination, arrival)
         ]
 
     def _appeal(self, activity: Activity, needs: Needs) -> float:
@@ -205,7 +203,10 @@ class ClaudeMind:
         if self.budget.exhausted():
             return self._carry_on(world, needs, TIRED)
 
-        labels = [move.label for move in world.offered_moves()]
+        # Everything a plan may name: what is on offer here, and what can follow
+        # each walk, as listed under it.
+        observation = world.observe()
+        labels = list(observation.labels)
         now = world.clock.now()
         beliefs = [b.text for b in self.growth.beliefs()] if self.growth else []
         own_lines = self.character.own_texts() if self.character else []
@@ -224,7 +225,6 @@ class ClaudeMind:
         system = prompts.system_prompt(
             self.identity, beliefs, own_lines, night, now, threads, interests
         )
-        observation = world.observe()
         recent = self.memory.recent_feed(RECENT_FEED)
         holding = self._holding(world)
         # What is in front of it brings back earlier days that shared it: what it
@@ -295,6 +295,20 @@ class ClaudeMind:
         if answer is None:
             log.warning("The answer could not be used.")
             return self._carry_on(world, needs, FOGGY)
+        # A guard after the model, in code: only as much of the plan as can be
+        # followed from here, in order, is kept.
+        moves = world.possible_plan(answer.moves)
+        if not moves:
+            log.warning(
+                "None of the plan can be followed: %s.", "; ".join(answer.moves)
+            )
+            return self._carry_on(world, needs, FOGGY)
+        if moves != answer.moves:
+            log.info(
+                "Only part of the plan can be followed: %s, not %s.",
+                "; ".join(moves),
+                "; ".join(answer.moves),
+            )
         # A moment to remember must name something in front of it, not one made
         # up: it shares a word with where it is, what it holds, or what just happened.
         remember = answer.remember
@@ -310,7 +324,7 @@ class ClaudeMind:
             remember = None
         return Decision(
             consider=answer.consider,
-            moves=answer.moves,
+            moves=moves,
             because=answer.because,
             remember=remember,
             made_by="claude",
