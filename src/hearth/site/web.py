@@ -3,9 +3,10 @@
 The pages themselves are made in pages, and read the database read-only, so watching
 never affects the resident. The only things that write are the note page's two forms:
 one leaves a letter in the mailbox, and one answers the resident's ask to learn a
-craft. Only fixed paths are served (the pages, the note page and the
-stylesheet), and no file is ever opened from a name in a request. Every value is
-escaped. No page needs JavaScript.
+craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
+the Town page's script and art), and no file is ever opened from a name in a request.
+Every value is escaped. No page needs JavaScript but the Town page, whose own script
+draws the town; only that page may run a script, and only its own.
 
 The forms are protected even though only this machine can reach them, because any
 website open in a browser here could otherwise send them requests. Each form carries a
@@ -38,6 +39,7 @@ from hearth.site.pages import (
     esc,
     in_layout,
     render_page,
+    render_town_page,
 )
 from hearth.town.clock import Clock, real_time, to_local
 
@@ -66,6 +68,13 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
+
+# The Town page may also run its own script, and that script may ask hearth itself
+# for the town's art; nothing else, and nothing from anywhere else.
+TOWN_POLICY = (
+    "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+    "form-action 'self'; frame-ancestors 'none'"
+)
 
 log = logging.getLogger(__name__)
 
@@ -247,6 +256,13 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(page.encode("utf-8"), "text/html; charset=utf-8")
         elif url.path == "/style.css":
             self._send(context.stylesheet, "text/css; charset=utf-8")
+        elif url.path == "/town":
+            page = render_town_page(context)
+            self._send(page.encode("utf-8"), "text/html; charset=utf-8", TOWN_POLICY)
+        elif url.path == "/town.js":
+            self._send(context.script, "text/javascript; charset=utf-8")
+        elif url.path == "/town/art.json":
+            self._send(context.art, "application/json")
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -348,11 +364,16 @@ class _Handler(BaseHTTPRequestHandler):
         port = self.server.server_port
         return {f"{scheme}{HOST}:{port}", f"{scheme}localhost:{port}"}
 
-    def _send(self, body: bytes, content_type: str) -> None:
+    def _send(self, body: bytes, content_type: str, policy: str | None = None) -> None:
+        """Send `body`, under the usual security headers, with `policy` in place of
+        the usual content security policy if given."""
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        for header, value in SECURITY_HEADERS.items():
+        headers = dict(SECURITY_HEADERS)
+        if policy is not None:
+            headers["Content-Security-Policy"] = policy
+        for header, value in headers.items():
             self.send_header(header, value)
         self.end_headers()
         self.wfile.write(body)

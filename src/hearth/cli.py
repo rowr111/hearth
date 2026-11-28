@@ -29,6 +29,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads
 from hearth.resident.views import Views
+from hearth.site.art import ArtError
 from hearth.site.pages import load_page_context
 from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
@@ -62,6 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return args.handler(args)
     except (
+        ArtError,
         ConfigError,
         FindsError,
         HappeningsError,

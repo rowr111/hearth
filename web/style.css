@@ -354,3 +354,13 @@ h3 {
   margin: 0.25rem 0 0;
   white-space: pre-wrap;
 }
+
+/* The town: drawn at whole-number scales by town.js, so the browser never smooths
+   or stretches its pixels. */
+
+.town canvas {
+  display: block;
+  margin: 0 auto;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}

@@ -2,11 +2,13 @@
 
 Every page reads the database read-only, so watching never affects the resident:
 showing a memory here does not count as recalling it. Every value is escaped. No page
-needs JavaScript: each reloads itself, the page about right now every few seconds and
-the others now and then.
+needs JavaScript but the Town page, which draws the town with a small script of its
+own (town.js); the others each reload themselves, the page about right now every few
+seconds and the rest now and then.
 
 - Now: how well each of its needs is met, as gauges; what it is told; what it is
   thinking and holding; the feed.
+- Town: the town, drawn in pixels from its art (see art).
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
   own; how its lines and beliefs have changed; what it has decided; what it has said
   about itself; what it thinks, and used to think; what it is into; its practice,
@@ -50,6 +52,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads, describe
 from hearth.resident.views import FormerView, View, Views
+from hearth.site.art import load_art
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.budget import Budget
 from hearth.town.chores import Chores
@@ -119,7 +122,8 @@ PAGES = {
 @dataclass(frozen=True, slots=True)
 class PageContext:
     """Everything the pages need. `allowance` is the day's spending allowance, if
-    known, to show beside what has been spent."""
+    known, to show beside what has been spent. `script` is the Town page's script,
+    and `art` the town's art as JSON (see art)."""
 
     database: Path
     town: Town
@@ -130,6 +134,8 @@ class PageContext:
     token: str
     diary: Diary | None = None
     allowance: float | None = None
+    script: bytes = b""
+    art: bytes = b"{}"
 
 
 def load_page_context(
@@ -140,8 +146,9 @@ def load_page_context(
     diary: Diary | None = None,
     allowance: float | None = None,
 ) -> PageContext:
-    """Everything the pages need. The note form's secret token is new each run."""
-    names = ["layout", "note", *(page.template for page in PAGES.values())]
+    """Everything the pages need, the town's art among them, checked as it loads.
+    The note form's secret token is new each run."""
+    names = ["layout", "note", "town", *(page.template for page in PAGES.values())]
     return PageContext(
         database=database,
         town=town,
@@ -155,6 +162,8 @@ def load_page_context(
         token=secrets.token_urlsafe(32),
         diary=diary,
         allowance=allowance,
+        script=(WEB_DIR / "town.js").read_bytes(),
+        art=load_art().to_json(),
     )
 
 
@@ -168,6 +177,13 @@ def render_page(context: PageContext, path: str = "/") -> str:
     finally:
         conn.close()
     return in_layout(context, page.path, content, page.refresh)
+
+
+def render_town_page(context: PageContext) -> str:
+    """The Town page: a canvas its script draws the town on. It never reloads
+    itself, so the drawing is never interrupted."""
+    content = context.templates["town"].substitute(name=esc(context.resident.name))
+    return in_layout(context, "/town", content, refresh=None)
 
 
 def in_layout(
@@ -207,6 +223,7 @@ def esc(text: str) -> str:
 def _menu(name: str, current: str) -> str:
     links = [
         ("/", "Now"),
+        ("/town", "Town"),
         ("/self", f"Who {name} is"),
         ("/days", f"{name}'s days"),
         ("/memories", "Memories"),

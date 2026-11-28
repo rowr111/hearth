@@ -21,7 +21,12 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.resident.views import ProposedView, Views
-from hearth.site.pages import GAUGES, load_page_context, render_page
+from hearth.site.pages import (
+    GAUGES,
+    load_page_context,
+    render_page,
+    render_town_page,
+)
 from hearth.storage import save_state
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.mind import ScriptedMind
@@ -81,6 +86,16 @@ def test_every_page_has_the_menu_with_its_own_page_marked(world):
         assert '<a href="/note">Leave a note</a>' in text
     assert "Who Juniper is" in page(context, "/")
     assert "Juniper&#x27;s days" in page(context, "/")
+    assert '<a href="/town">Town</a>' in page(context, "/")
+
+
+def test_the_town_page_is_a_canvas_its_script_draws_and_never_reloads(world):
+    _, context = world
+    text = render_town_page(context)
+    assert '<a href="/town" aria-current="page">Town</a>' in text
+    assert '<canvas id="town"' in text
+    assert "<h2>Juniper's town</h2>" in text
+    assert "http-equiv" not in text
 
 
 def test_the_page_about_now_reloads_often_and_the_others_now_and_then(world):

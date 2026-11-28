@@ -1,4 +1,5 @@
 import http.client
+import json
 import random
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -133,6 +134,35 @@ def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
     assert status == 200
     assert headers["Content-Type"] == "text/css; charset=utf-8"
     assert body == (PROJECT_ROOT / "web" / "style.css").read_bytes()
+
+
+def test_only_the_town_page_may_run_a_script_and_only_its_own(server):
+    status, headers, body = get(server, "/town")
+    assert status == 200
+    assert headers["Content-Security-Policy"] == (
+        "default-src 'none'; style-src 'self'; script-src 'self'; "
+        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
+    )
+    assert b'<canvas id="town"' in body
+    assert b'<script src="/town.js"></script>' in body
+    assert b'http-equiv="refresh"' not in body
+    for path in (*PAGES, "/note"):
+        _, headers, _ = get(server, path)
+        assert "script-src" not in headers["Content-Security-Policy"]
+
+
+def test_the_town_s_script_and_art_are_served(server):
+    status, headers, body = get(server, "/town.js")
+    assert status == 200
+    assert headers["Content-Type"] == "text/javascript; charset=utf-8"
+    assert body == (PROJECT_ROOT / "web" / "town.js").read_bytes()
+    status, headers, body = get(server, "/town/art.json")
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    art = json.loads(body)
+    assert art["tile"] == 32
+    assert "grass" in art["tiles"]
+    assert all(len(row) == 32 for rows in art["tiles"].values() for row in rows)
 
 
 @pytest.mark.parametrize(
