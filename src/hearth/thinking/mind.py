@@ -277,7 +277,8 @@ class ClaudeMind:
             log.warning("The answer could not be used.")
             return self._carry_on(world, needs, FOGGY)
         # A guard after the model, in code: only as much of the plan as can be
-        # followed from here, in order, is kept.
+        # followed from here, in order, is kept, with the walk put in front of a
+        # move it named from under a walk without the walk.
         moves = world.possible_plan(answer.moves)
         if not moves:
             log.warning(
@@ -286,7 +287,7 @@ class ClaudeMind:
             return self._carry_on(world, needs, FOGGY)
         if moves != answer.moves:
             log.info(
-                "Only part of the plan can be followed: %s, not %s.",
+                "The plan as it can be followed: %s (it chose %s).",
                 "; ".join(moves),
                 "; ".join(answer.moves),
             )

@@ -143,11 +143,23 @@ def test_a_plan_is_cut_at_the_first_move_it_could_not_follow(conn):
     assert decision.made_by == "claude"
 
 
-def test_a_plan_none_of_which_can_be_followed_means_autopilot(conn):
+def test_a_move_named_without_its_walk_gets_the_walk_put_in_front(conn):
     # The workbench is in the workshop, and the walk there was left out.
+    mind, world, needs, _ = make(
+        conn, FakeClient(good_reply("tinker at the workbench"))
+    )
+    decision = mind.decide(world, needs)
+    assert decision.moves == ("go to the workshop", "tinker at the workbench")
+    assert decision.made_by == "claude"
+
+
+def test_a_plan_none_of_which_can_be_followed_means_autopilot(conn, monkeypatch):
     mind, world, needs, budget = make(
         conn, FakeClient(good_reply("tinker at the workbench"))
     )
+    # Whatever it chose, nothing of it can be followed (as when what holds changed
+    # between being told and choosing).
+    monkeypatch.setattr(world, "possible_plan", lambda labels: ())
     decision = mind.decide(world, needs)
     assert decision.consider == f"{FOGGY}."
     assert decision.made_by == "autopilot"

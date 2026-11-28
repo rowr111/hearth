@@ -210,7 +210,7 @@ def test_a_plan_is_kept_up_to_its_first_move_that_will_not_be_possible():
     assert possible(["go to the shed", "lie in the grass", "fix the chair"]) == (
         "go to the shed",
     )
-    assert possible(["fix the chair"]) == ()  # the walk first
+    assert possible(["fix the chair"]) == ("go to the shed", "fix the chair")
     assert possible(["go to the shed", "go to the meadow", "lie in the grass"]) == (
         "go to the shed",
         "go to the meadow",
@@ -218,11 +218,48 @@ def test_a_plan_is_kept_up_to_its_first_move_that_will_not_be_possible():
     )
 
 
+def test_an_activity_named_without_its_walk_gets_the_walk_put_in_front():
+    world, _ = make_world()
+    possible = world.possible_plan
+    # As the observation lists it: "go to the shed, and then there: fix the chair".
+    # The walk named after it cannot be taken from the shed, so it ends the plan.
+    assert possible(["fix the chair", "go to the shed"]) == (
+        "go to the shed",
+        "fix the chair",
+    )
+    # Only until the plan walks anywhere: after a walk, an activity in the wrong
+    # place still ends the plan.
+    assert possible(["go to the shed", "lie in the grass"]) == ("go to the shed",)
+    # Kept to three moves, a walk put in front or not.
+    assert possible(["fix the chair", "go to the meadow", "lie in the grass"]) == (
+        "go to the shed",
+        "fix the chair",
+        "go to the meadow",
+    )
+
+
+def test_the_shortest_walk_is_put_in_front_when_more_than_one_place_offers_it():
+    town = copy.deepcopy(SMALL)
+    town["places"]["place_one"]["exits"] = {"place_two": 4, "place_three": 2}
+    town["places"]["place_three"] = {
+        "name": "the barn",
+        "where": "in the barn",
+        "description": "Hay.",
+        "exits": {"place_one": 2},
+        "activities": [
+            {"label": "fix the chair", "doing": "fixing the chair", "minutes": 60}
+        ],
+    }
+    world = World(parse_town(town), ManualClock(AFTERNOON))
+    assert world.possible_plan(["fix the chair"]) == ("go to the barn", "fix the chair")
+
+
 def test_a_plan_s_moves_are_judged_at_the_time_each_would_start():
-    world, _ = make_world(local(2026, 11, 27, 20, 0))
-    # An hour of fixing the chair in the shed brings the night, and the stars.
-    plan = ["go to the shed", "fix the chair", "go to the meadow"]
-    assert world.possible_plan([*plan, "count stars"]) == (*plan, "count stars")
+    world, _ = make_world(local(2026, 11, 27, 20, 50))
+    # Half an hour lying in the grass brings the night, and the stars (a plan is at
+    # most three moves, so the hour of fixing the chair in the shed no longer fits).
+    plan = ["lie in the grass", "count stars"]
+    assert world.possible_plan(plan) == tuple(plan)
     assert world.possible_plan(["count stars"]) == ()
 
 

@@ -574,21 +574,59 @@ class World:
         """A plan up to its first move that will not be possible: each move judged
         from wherever the ones before it leave the resident, and at the time it would
         start; whether conditions hold is judged by now. The moves after one that
-        will not be possible are dropped too, since they were planned around it."""
+        will not be possible are dropped too, since they were planned around it.
+
+        Until the plan walks anywhere, an activity that is not on offer where the
+        resident is, but is one walk away, gets that walk put in front of it (the
+        shortest, if more than one place offers it), as the observation lists it
+        under the walk. The plan is kept to MAX_MOVES_PER_CHOICE moves even so."""
         place, at, kept = self.place, self.clock.now(), []
         look = self._look()
+        walked = False
         for label in labels:
-            move = next(
-                (m for m in self._moves_from(place, at, look) if m.label == label),
-                None,
-            )
+            move = self._move_from(place, at, look, label)
+            if move is None and not walked:
+                walk = self._walk_offering(label, place, at, look)
+                if walk is not None:
+                    kept.append(walk.label)
+                    at = _ends_at(walk, at)
+                    place = self.town.places[walk.destination]
+                    walked = True
+                    move = self._move_from(place, at, look, label)
             if move is None:
                 break
             kept.append(label)
             at = _ends_at(move, at)
             if isinstance(move, Go):
                 place = self.town.places[move.destination]
-        return tuple(kept)
+                walked = True
+        return tuple(kept[:MAX_MOVES_PER_CHOICE])
+
+    def _move_from(
+        self, place: Place, at: datetime, look: _Look, label: str
+    ) -> Move | None:
+        """The move on offer at a place at a moment with this label, if any."""
+        return next(
+            (m for m in self._moves_from(place, at, look) if m.label == label), None
+        )
+
+    def _walk_offering(
+        self, label: str, place: Place, at: datetime, look: _Look
+    ) -> Go | None:
+        """The shortest walk from a place after which an activity with this label
+        will be on offer on arriving, if any."""
+        walks = [
+            move
+            for move in self._moves_from(place, at, look)
+            if isinstance(move, Go)
+            and any(
+                activity.label == label
+                for activity in self.activities_on_offer(
+                    self.town.places[move.destination], _ends_at(move, at), look
+                )
+            )
+        ]
+        return min(walks, key=lambda walk: walk.minutes, default=None)
 
     def update(self) -> list[Event]:
         """Move time along by one step: finish what is due, or else start the next
