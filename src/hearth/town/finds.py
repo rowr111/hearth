@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.clock import part_of_day, reflection_day, reflection_span, to_local
 from hearth.town.world import PARTS_OF_DAY, Town
 
@@ -250,12 +250,8 @@ class Finds:
                 kind=row["kind"],
                 at=parse_db_time(row["at"]),
                 status=row["status"],
-                decided_at=_time_or_none(row["decided_at"]),
-                looked_at=_time_or_none(row["looked_at"]),
+                decided_at=parse_db_time_or_none(row["decided_at"]),
+                looked_at=parse_db_time_or_none(row["looked_at"]),
             )
             for row in rows
         ]
-
-
-def _time_or_none(value: str | None) -> datetime | None:
-    return parse_db_time(value) if value is not None else None

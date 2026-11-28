@@ -105,6 +105,12 @@ def test_times_are_stored_in_one_sortable_format():
         storage.db_time(datetime(2026, 11, 27, 9))
 
 
+def test_a_time_that_may_be_missing_is_read_as_none_when_it_is():
+    assert storage.parse_db_time_or_none(None) is None
+    text = "2026-11-27T17:30:15+00:00"
+    assert storage.parse_db_time_or_none(text) == storage.parse_db_time(text)
+
+
 def test_state_values_are_saved_and_replaced(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
     moment = datetime(2026, 11, 27, 9, tzinfo=UTC)

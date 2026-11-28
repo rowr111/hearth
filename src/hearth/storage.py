@@ -443,6 +443,11 @@ def parse_db_time(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
+def parse_db_time_or_none(text: str | None) -> datetime | None:
+    """A stored time that may be missing (NULL, such as a letter not yet read)."""
+    return parse_db_time(text) if text else None
+
+
 def save_state(conn: sqlite3.Connection, name: str, value: Any, at: datetime) -> None:
     """Save one named piece of the resident's state as JSON, replacing what was there.
 

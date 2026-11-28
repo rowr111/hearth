@@ -25,7 +25,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from hearth.resident.character import borne_out_by
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
 
@@ -308,10 +308,10 @@ class Crafts:
                 evidence=row["evidence"],
                 asked_at=parse_db_time(row["asked_at"]),
                 answer=row["answer"],
-                answered_at=_time_or_none(row["answered_at"]),
-                told_at=_time_or_none(row["told_at"]),
-                set_aside_at=_time_or_none(row["archived_at"]),
-                taken_up_at=_time_or_none(row["taken_up_at"]),
+                answered_at=parse_db_time_or_none(row["answered_at"]),
+                told_at=parse_db_time_or_none(row["told_at"]),
+                set_aside_at=parse_db_time_or_none(row["archived_at"]),
+                taken_up_at=parse_db_time_or_none(row["taken_up_at"]),
             )
             for row in rows
         ]
@@ -327,7 +327,3 @@ def _plain_name(name: str) -> bool:
 
 def _note(row: sqlite3.Row) -> PracticeNote:
     return PracticeNote(parse_db_time(row["at"]), row["craft"], row["text"])
-
-
-def _time_or_none(value: str | None) -> datetime | None:
-    return parse_db_time(value) if value is not None else None

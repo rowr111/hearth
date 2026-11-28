@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
 KEEPER = "keeper"
 MAX_LETTER_CHARS = 2000
@@ -171,8 +171,8 @@ class Letters:
                 direction=row[3],
                 text=row[4],
                 in_reply_to=row[5],
-                read_at=parse_db_time(row[6]) if row[6] else None,
-                answered_at=parse_db_time(row[7]) if row[7] else None,
+                read_at=parse_db_time_or_none(row[6]),
+                answered_at=parse_db_time_or_none(row[7]),
                 about_wish=row[8],
             )
             for row in rows

@@ -21,7 +21,7 @@ from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, THREAD_CEILING, over_ceiling
 from hearth.resident.character import borne_out_by
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
 type Kind = Literal["project", "question", "promise"]
 KINDS: tuple[Kind, ...] = ("project", "question", "promise")
@@ -131,9 +131,7 @@ class Threads:
                 opened_at=parse_db_time(row["opened_at"]),
                 moved_at=parse_db_time(row["moved_at"]),
                 nights=row["nights"],
-                closed_at=(
-                    parse_db_time(row["closed_at"]) if row["closed_at"] else None
-                ),
+                closed_at=parse_db_time_or_none(row["closed_at"]),
                 outcome=row["outcome"],
             )
             for row in rows

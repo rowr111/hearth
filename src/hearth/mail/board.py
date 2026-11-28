@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Literal
 
 from hearth.mail.letters import LetterError, clean_letter_text
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
 BOARD_SIZE = 5
 MAX_PIN_CHARS = 200
@@ -108,8 +108,8 @@ class Board:
                 at=parse_db_time(row[1]),
                 kind=row[2],
                 text=row[3],
-                answered_at=parse_db_time(row[4]) if row[4] else None,
-                taken_down_at=parse_db_time(row[5]) if row[5] else None,
+                answered_at=parse_db_time_or_none(row[4]),
+                taken_down_at=parse_db_time_or_none(row[5]),
             )
             for row in rows
         ]

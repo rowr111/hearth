@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from itertools import islice
 from typing import Literal
 
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.moves import Activity
 
 type Effect = Literal["lifts", "lowers"]
@@ -235,7 +235,7 @@ class Growth:
                 effect=row[3],
                 evidence=_evidence(stats.get(row[2]), row[3]),
                 formed_at=parse_db_time(row[4]),
-                dropped_at=parse_db_time(row[5]) if row[5] else None,
+                dropped_at=parse_db_time_or_none(row[5]),
             )
             for row in rows
         ]

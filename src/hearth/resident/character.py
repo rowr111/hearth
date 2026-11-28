@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.identity import Identity
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
 log = logging.getLogger(__name__)
 
@@ -125,9 +125,7 @@ class Character:
                 formed_at=parse_db_time(row["formed_at"]),
                 borne_out_at=parse_db_time(row["borne_out_at"]),
                 nights=row["nights"],
-                dropped_at=(
-                    parse_db_time(row["dropped_at"]) if row["dropped_at"] else None
-                ),
+                dropped_at=parse_db_time_or_none(row["dropped_at"]),
             )
             for row in rows
         ]
