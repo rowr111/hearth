@@ -20,6 +20,12 @@ const shownPanels = {};
 let nextAsking = null;
 let askingPanels = false;
 
+// How far down each box that scrolls in a panel has been scrolled, in order, so a
+// panel swapped in keeps the place its reader was at.
+function keptScroll(place) {
+  return [...place.querySelectorAll(".scroll")].map((box) => box.scrollTop);
+}
+
 async function refreshPanels() {
   nextAsking = null;
   askingPanels = true;
@@ -31,8 +37,15 @@ async function refreshPanels() {
         const place = document.getElementById(id);
         const html = panels[name];
         if (place && typeof html === "string" && shownPanels[name] !== html) {
+          const scrolled = keptScroll(place);
           place.innerHTML = html;
           shownPanels[name] = html;
+          scrolled.forEach((top, n) => {
+            const box = place.querySelectorAll(".scroll")[n];
+            if (box) {
+              box.scrollTop = top;
+            }
+          });
         }
       }
     }

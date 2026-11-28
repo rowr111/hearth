@@ -6,11 +6,11 @@ escaped the same way, and read from the database read-only, so watching never
 affects the resident.
 
 - top: the town's day and time, and the weather;
-- left: how well its needs are met, and its mood, as gauges, and the thoughts before
-  its latest, as a running stream;
-- right, right now: its latest thought, what it is working on and wondering about,
+- left: how well its needs are met, and its mood, as gauges;
+- right: right now, its latest thought, what it is working on and wondering about,
   what it is holding, mail waiting and what is pinned on the noticeboard, the newest
-  thing it noticed, and a link to its days;
+  thing it noticed, and a link to its days; and under that, its earlier thoughts, as
+  a running stream in a box of its own that scrolls;
 - under: what it is doing, in words.
 """
 
@@ -59,7 +59,7 @@ def town_panels(context: PageContext) -> dict[str, str]:
             return {"top": top, "left": waking, "right": waking, "under": waking}
         return {
             "top": top,
-            "left": _left(context, conn, needs),
+            "left": _left(context, needs),
             "right": _right(context, conn),
             "under": _under(context, world_state),
         }
@@ -75,18 +75,27 @@ def _top(now: datetime, weather: Weather | None) -> str:
     return f'<p class="when">{esc(when)}</p>{weather_line(weather, part != "night")}'
 
 
-def _left(context: PageContext, conn: sqlite3.Connection, needs: Needs) -> str:
-    """How it is, and the thoughts before its latest (which the right panel shows)."""
+def _left(context: PageContext, needs: Needs) -> str:
+    """How it is: how well its needs are met, and its mood."""
     label = esc(f"How well each of {context.resident.name}'s needs is met")
     return (
         f'<section class="gauges" aria-label="{label}">\n'
-        f"{need_gauges(needs)}\n</section>\n"
-        '<section class="thought">\n<h2>Before that</h2>\n'
-        f"{thought_stream(context, conn, after_latest=True)}\n</section>"
+        f"{need_gauges(needs)}\n</section>"
     )
 
 
 def _right(context: PageContext, conn: sqlite3.Connection) -> str:
+    """Right now, and under it the thoughts before its latest (the latest is the
+    first thing right now shows), in a box that scrolls."""
+    return (
+        f'<section class="right-now">\n{_right_now(context, conn)}\n</section>\n'
+        '<section class="earlier">\n<h2>Earlier thoughts</h2>\n'
+        f'<div class="scroll">\n{thought_stream(context, conn, after_latest=True)}\n'
+        "</div>\n</section>"
+    )
+
+
+def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
     """Right now: its latest thought, its open projects and questions, what it is
     holding, the mailbox and the noticeboard, the newest thing it noticed, and a
     link to its days."""

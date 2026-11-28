@@ -99,18 +99,26 @@ def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
 # --- The left ---------------------------------------------------------------------
 
 
-def test_the_left_has_the_gauges_and_the_thoughts_before_the_latest(database):
+def test_the_left_has_the_gauges(database):
+    left = panels(database)["left"]
+    assert left.startswith('<section class="gauges"')
+    for label in [*GAUGES.values(), "Mood"]:
+        assert f'<label class="gauge">{label} <meter' in left
+
+
+def test_the_earlier_thoughts_are_under_right_now_in_a_box_that_scrolls(database):
     path, conn = database
     panels(database)
     for minute, words in [(1, "The first thought."), (2, "The newest thought.")]:
         think(conn, minute, words)
     shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
-    for label in [*GAUGES.values(), "Mood"]:
-        assert f'<label class="gauge">{label} <meter' in shown["left"]
-    assert "The first thought." in shown["left"]
-    assert "The newest thought." not in shown["left"]
-    assert "The newest thought." in shown["right"]
-    assert "The first thought." not in shown["right"]
+    right = shown["right"]
+    assert "thought." not in shown["left"]
+    assert right.count("The newest thought.") == 1  # right now, and only there
+    newest = right.index("The newest thought.")
+    earlier = right.index('<section class="earlier">\n<h2>Earlier thoughts</h2>')
+    assert newest < earlier < right.index('<div class="scroll">')
+    assert right.index('<div class="scroll">') < right.index("The first thought.")
 
 
 # --- The right --------------------------------------------------------------------
@@ -126,7 +134,7 @@ def test_the_right_shows_what_it_is_up_to_and_what_is_waiting(database):
     Letters(conn).leave(KEEPER, NOW, "Hello, Juniper!")
     Board(conn).pin(NOW, "wish", "a new spring for the clock")
     right = panels(database)["right"]
-    assert right.startswith("<h2>Right now</h2>")
+    assert right.startswith('<section class="right-now">\n<h2>Right now</h2>')
     assert "<h3>Working on</h3>\n<ul>\n<li>mend the pocket watch</li>" in right
     question = "why does the pocket watch tick so loud?"
     assert f"<h3>Wondering</h3>\n<ul>\n<li>{question}</li>" in right
@@ -185,5 +193,5 @@ def test_everything_juniper_wrote_is_escaped_in_the_panels(database):
     shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     for html in shown.values():
         assert "<script>" not in html
-    assert "&lt;script&gt;" in shown["left"]
-    assert shown["right"].count("&lt;script&gt;") == 4
+    # Both thoughts, the project, the pin and what it noticed.
+    assert shown["right"].count("&lt;script&gt;") == 5

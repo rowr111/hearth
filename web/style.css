@@ -454,10 +454,16 @@ body:has(.town-page) {
 
 .town-page .right {
   grid-area: right;
-  padding: 0.75rem 1rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+/* Its earlier thoughts, under right now: a box of a set height that scrolls, newest
+   at the top, so the column never grows without end. */
+
+.earlier .scroll {
+  max-height: 24rem;
+  overflow-y: auto;
 }
 
 .town .under {
