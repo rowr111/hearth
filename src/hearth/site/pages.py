@@ -214,7 +214,7 @@ def render_town_page(context: PageContext, panels: Mapping[str, str]) -> str:
     content = context.templates["town"].substitute(
         name=esc(context.resident.name),
         top=panels["top"],
-        left=panels["left"],
+        needs=panels["needs"],
         right=panels["right"],
         under=panels["under"],
     )

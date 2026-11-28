@@ -213,7 +213,7 @@ def test_the_town_s_panels_are_served_fresh_each_time(server):
     assert headers["Cache-Control"] == "no-store"
     assert headers["Content-Security-Policy"].startswith("default-src 'none'")
     panels = json.loads(body)
-    assert set(panels) == {"top", "left", "right", "under"}
+    assert set(panels) == {"top", "needs", "right", "under"}
     assert panels["right"].startswith('<section class="right-now">\n<h2>Right now</h2>')
 
 

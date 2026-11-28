@@ -239,8 +239,7 @@ select {
   font-size: 0.9em;
 }
 
-/* Details: how well each need is met, along the top (on the Town page, at the top
-   of its left column) */
+/* Details and the Town page: how well each need is met, along the top */
 
 section.gauges {
   grid-column: 1 / -1;
@@ -385,11 +384,11 @@ h3 {
     4px 0 0 0 #2f2a35;
 }
 
-/* The Town page, the home page: the day and the weather along the top; the town in
-   its frame in the middle, with what it is doing under it; how it is and its
-   earlier thoughts on the left; what it is up to right now on the right. It takes
-   the whole window, and on a narrow one the columns drop below the town. Its colors
-   are the town's palette. */
+/* The Town page, the home page: the day and the weather along the top, how it is
+   (its needs and mood) in a row under them; the town in its frame, with what it is
+   doing under it; what it is up to right now, and its earlier thoughts, in a column
+   on the right. It takes the whole window, and on a narrow one the column drops
+   below the town. Its colors are the town's palette. */
 
 body:has(.town-page) {
   max-width: none;
@@ -415,10 +414,11 @@ body:has(.town-page) {
 .town-page {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr) minmax(14rem, 20rem);
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
   grid-template-areas:
-    "when when when"
-    "left town right";
+    "when when"
+    "needs needs"
+    "town right";
   gap: 1rem;
   align-items: start;
 }
@@ -439,10 +439,8 @@ body:has(.town-page) {
   font-weight: 600;
 }
 
-.town-page .left {
-  grid-area: left;
-  display: grid;
-  gap: 1rem;
+.town-page .needs {
+  grid-area: needs;
 }
 
 .town-page .town {
@@ -474,13 +472,45 @@ body:has(.town-page) {
   margin: 0.75rem 0 0;
 }
 
+/* How far along what it is doing is: a bar in the pixel style, square and edged in
+   ink, moss filling cream. */
+
+.town .under .along {
+  margin: 0.1rem 0 0.4rem;
+  color: var(--soft);
+  font-size: 0.9em;
+}
+
+.town .under progress {
+  display: block;
+  width: min(20rem, 100%);
+  height: 12px;
+  margin: 0 auto;
+  appearance: none;
+  background: #d9c9a8; /* cream */
+  border: 2px solid #2f2a35; /* ink */
+  border-radius: 0;
+}
+
+.town .under progress::-webkit-progress-bar {
+  background: #d9c9a8; /* cream */
+}
+
+.town .under progress::-webkit-progress-value {
+  background: #607a46; /* moss */
+}
+
+.town .under progress::-moz-progress-bar {
+  background: #607a46; /* moss */
+}
+
 @media (max-width: 64rem) {
   .town-page {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "when"
+      "needs"
       "town"
-      "left"
       "right";
   }
 }

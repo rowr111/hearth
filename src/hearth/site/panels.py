@@ -6,12 +6,13 @@ escaped the same way, and read from the database read-only, so watching never
 affects the resident.
 
 - top: the town's day and time, and the weather;
-- left: how well its needs are met, and its mood, as gauges;
+- needs: how well its needs are met, and its mood, as gauges, in a row under the top;
 - right: right now, its latest thought, what it is working on and wondering about,
   what it is holding, mail waiting and what is pinned on the noticeboard, the newest
   thing it noticed, and a link to its days; and under that, its earlier thoughts, as
   a running stream in a box of its own that scrolls;
-- under: what it is doing, in words.
+- under: what it is doing, in words, and while something is under way, when it
+  began, how long is left, and a bar for how far along it is.
 """
 
 import sqlite3
@@ -37,9 +38,10 @@ from hearth.site.pages import (
 )
 from hearth.state import load_state
 from hearth.town.clock import clock_text, day_number, part_of_day, real_clock, to_local
-from hearth.town.moves import Go
+from hearth.town.moves import Activity, Go
 from hearth.town.weather import Weather
 from hearth.town.world import WorldState
+from hearth.words import minutes_text
 
 # How many of the latest lines in the feed to look through for the newest thing it
 # noticed.
@@ -47,7 +49,7 @@ NOTICED_FROM = 40
 
 
 def town_panels(context: PageContext) -> dict[str, str]:
-    """The Town page's four panels, as HTML: `top`, `left`, `right` and `under`.
+    """The Town page's four panels, as HTML: `top`, `needs`, `right` and `under`.
     Before the resident has a saved state, all but the top say it is waking up."""
     now = context.clock.now()
     conn = connect_read_only(context.database)
@@ -56,12 +58,12 @@ def town_panels(context: PageContext) -> dict[str, str]:
         top = _top(now, known_weather(conn, real_clock(context.clock).now()))
         if world_state is None or needs is None:
             waking = f"<p>{esc(context.resident.name)} is just waking up.</p>"
-            return {"top": top, "left": waking, "right": waking, "under": waking}
+            return {"top": top, "needs": waking, "right": waking, "under": waking}
         return {
             "top": top,
-            "left": _left(context, needs),
+            "needs": _needs(context, needs),
             "right": _right(context, conn),
-            "under": _under(context, world_state),
+            "under": _under(context, world_state, now),
         }
     finally:
         conn.close()
@@ -75,7 +77,7 @@ def _top(now: datetime, weather: Weather | None) -> str:
     return f'<p class="when">{esc(when)}</p>{weather_line(weather, part != "night")}'
 
 
-def _left(context: PageContext, needs: Needs) -> str:
+def _needs(context: PageContext, needs: Needs) -> str:
     """How it is: how well its needs are met, and its mood."""
     label = esc(f"How well each of {context.resident.name}'s needs is met")
     return (
@@ -139,19 +141,35 @@ def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
     return "\n".join(part for part in parts if part)
 
 
-def _under(context: PageContext, world_state: WorldState) -> str:
-    """What it is doing, and where, in words."""
+def _under(context: PageContext, world_state: WorldState, now: datetime) -> str:
+    """What it is doing, and where, in words; and while something is under way,
+    when it began, how long is left (or until when, for what lasts until dawn), and
+    a bar for how far along it is."""
     name = context.resident.name
     place = context.town.places.get(world_state.location)
     where = place.where if place is not None else "somewhere"
     underway = world_state.underway
     if underway is None:
-        text = f"{name} is {where}."
-    elif isinstance(underway.move, Go):
-        text = f"{name} is {underway.move.doing}."
+        return f'<p class="doing">{esc(f"{name} is {where}.")}</p>'
+    move = underway.move
+    if isinstance(move, Go):
+        text = f"{name} is {move.doing}."
     else:
-        text = f"{name} is {underway.move.doing}, {where}."
-    return f'<p class="doing">{esc(text)}</p>'
+        text = f"{name} is {move.doing}, {where}."
+    if isinstance(move, Activity) and move.until_dawn:
+        left = f"until {clock_text(to_local(underway.ends_at))}"
+    else:
+        left = f"{minutes_text((underway.ends_at - now).total_seconds() / 60)} to go"
+    since = f"Since {clock_text(to_local(underway.started_at))}, {left}"
+    span = (underway.ends_at - underway.started_at).total_seconds()
+    gone = (now - underway.started_at).total_seconds()
+    along = min(1.0, max(0.0, gone / span)) if span > 0 else 1.0
+    return (
+        f'<p class="doing">{esc(text)}</p>\n'
+        f'<p class="along">{esc(since)}</p>\n'
+        f'<progress max="1" value="{along:.2f}" aria-label="How far along">'
+        f"{round(along * 100)}%</progress>"
+    )
 
 
 def _titled(title: str, items: Sequence[str]) -> str:

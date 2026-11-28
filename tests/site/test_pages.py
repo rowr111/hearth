@@ -109,7 +109,7 @@ def test_the_town_page_is_first_served_with_its_panels_in_place(world):
     for name, html in panels.items():
         assert f'id="panel-{name}">{html}</' in text
     assert '<aside class="right" id="panel-right"><section class="right-now">' in text
-    assert text.index('id="panel-left"') < text.index('<canvas id="town"')
+    assert text.index('id="panel-needs"') < text.index('<canvas id="town"')
     assert text.index('<canvas id="town"') < text.index('id="panel-right"')
     assert '<script src="/town.js"></script>' in text
     assert '<script type="module" src="/panels.js"></script>' in text

@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.words import count_of, join, one_line, shorten, times
+from hearth.words import count_of, join, minutes_text, one_line, shorten, times
 
 
 @pytest.mark.parametrize(
@@ -48,3 +48,18 @@ def test_a_count_is_said_with_its_word():
     assert count_of(1, "go", "goes") == "1 go"
     assert count_of(3, "go", "goes") == "3 goes"
     assert count_of(0, "call", "calls") == "0 calls"
+
+
+@pytest.mark.parametrize(
+    ("minutes", "words"),
+    [
+        (20, "20 minutes"),
+        (19.2, "20 minutes"),  # rounded up
+        (1, "1 minute"),
+        (0.2, "1 minute"),  # at least one
+        (0, "1 minute"),
+        (3.0000000001, "3 minutes"),  # a hair over is not a minute more
+    ],
+)
+def test_minutes_are_said_rounded_up_and_at_least_one(minutes, words):
+    assert minutes_text(minutes) == words

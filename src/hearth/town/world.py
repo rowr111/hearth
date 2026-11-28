@@ -6,7 +6,6 @@ up in the next observation. Internal ids, such as place keys, never appear in an
 the world writes, so they cannot leak into a prompt.
 """
 
-import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -35,7 +34,7 @@ from hearth.town.moves import (
     Move,
 )
 from hearth.town.weather import Weather
-from hearth.words import join
+from hearth.words import join, minutes_text
 
 MAX_MOVES_PER_CHOICE = 3
 
@@ -656,9 +655,9 @@ class World:
             doing = "You are not doing anything in particular."
         else:
             left = (underway.ends_at - now).total_seconds() / 60
-            doing = f"You are {underway.move.doing}, with {_minutes_text(left)} to go."
+            doing = f"You are {underway.move.doing}, with {minutes_text(left)} to go."
         paths = [
-            f"{self.town.places[key].go_label} ({_minutes_text(minutes)})"
+            f"{self.town.places[key].go_label} ({minutes_text(minutes)})"
             for key, minutes in place.exits.items()
         ]
         look = self._look()
@@ -835,8 +834,3 @@ def _when_text(parts: frozenset[str]) -> str:
         if part in parts
     ]
     return join(names, last=" or ")
-
-
-def _minutes_text(minutes: float) -> str:
-    whole = max(1, math.ceil(minutes - 1e-9))
-    return "1 minute" if whole == 1 else f"{whole} minutes"

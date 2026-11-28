@@ -1,5 +1,5 @@
-// The Town page's panels: what sits around the town (how it is, its thoughts, what
-// it is up to right now, and what it is doing). This has to be JavaScript: the page
+// The Town page's panels: what sits around the town (how it is, what it is up to
+// right now, its thoughts, and what it is doing). This has to be JavaScript: the page
 // never reloads, or the town drawn beside the panels would flicker, so they are asked
 // for and swapped in instead. hearth makes them, escaped as every page is; this only
 // puts each one in its place, and stops asking while the tab is hidden. It is loaded
@@ -9,7 +9,7 @@ const ASK_PANELS_EVERY_MS = 2000;
 // Where each panel goes, by the name hearth gives it.
 const PANEL_PLACES = {
   top: "panel-top",
-  left: "panel-left",
+  needs: "panel-needs",
   right: "panel-right",
   under: "panel-under",
 };

@@ -14,12 +14,13 @@ from hearth.resident.identity import Identity
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.site.pages import GAUGES, load_page_context
 from hearth.site.panels import town_panels
+from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.thinking.mind import Decision
 from hearth.town.clock import ManualClock, clock_text, day_number, to_local
 from hearth.town.finds import Find, Finds
 from hearth.town.weather import Weather, weather_to_json
-from hearth.town.world import load_town
+from hearth.town.world import WorldState, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity("Juniper", "raccoon", ())
@@ -45,11 +46,13 @@ def database(tmp_path):
     conn.close()
 
 
-def panels(database, label="tidy the den"):
-    """The panels after one step of a loop whose mind chooses `label`."""
+def panels(database, label="tidy the den", at=NOW, later=timedelta()):
+    """The panels `later` after one step, at `at`, of a loop whose mind chooses
+    `label`."""
     path, conn = database
-    clock = ManualClock(NOW)
+    clock = ManualClock(at)
     Loop(conn, TOWN, clock, Choose(label)).step()
+    clock.advance(later)
     return town_panels(load_page_context(path, TOWN, RESIDENT, clock))
 
 
@@ -74,7 +77,7 @@ def test_before_anything_the_panels_say_it_is_waking_up(database):
     path, _ = database
     shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     waking = "<p>Juniper is just waking up.</p>"
-    assert (shown["left"], shown["right"], shown["under"]) == (waking,) * 3
+    assert (shown["needs"], shown["right"], shown["under"]) == (waking,) * 3
     assert f"Day {day_number(NOW)}" in shown["top"]
 
 
@@ -96,14 +99,14 @@ def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
     assert '<a href="https://open-meteo.com/">Open-Meteo</a>' in top
 
 
-# --- The left ---------------------------------------------------------------------
+# --- The needs --------------------------------------------------------------------
 
 
-def test_the_left_has_the_gauges(database):
-    left = panels(database)["left"]
-    assert left.startswith('<section class="gauges"')
+def test_the_needs_are_the_gauges(database):
+    needs = panels(database)["needs"]
+    assert needs.startswith('<section class="gauges"')
     for label in [*GAUGES.values(), "Mood"]:
-        assert f'<label class="gauge">{label} <meter' in left
+        assert f'<label class="gauge">{label} <meter' in needs
 
 
 def test_the_earlier_thoughts_are_under_right_now_in_a_box_that_scrolls(database):
@@ -113,7 +116,7 @@ def test_the_earlier_thoughts_are_under_right_now_in_a_box_that_scrolls(database
         think(conn, minute, words)
     shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     right = shown["right"]
-    assert "thought." not in shown["left"]
+    assert "thought." not in shown["needs"]
     assert right.count("The newest thought.") == 1  # right now, and only there
     newest = right.index("The newest thought.")
     earlier = right.index('<section class="earlier">\n<h2>Earlier thoughts</h2>')
@@ -176,7 +179,39 @@ def test_the_right_leaves_out_what_there_is_none_of(database):
     ],
 )
 def test_under_the_town_it_says_what_it_is_doing_and_where(database, label, doing):
-    assert panels(database, label)["under"] == f'<p class="doing">{doing}</p>'
+    assert panels(database, label)["under"].startswith(f'<p class="doing">{doing}</p>')
+
+
+def test_under_the_town_it_says_since_when_how_long_is_left_and_how_far_along(
+    database,
+):
+    under = panels(database, "tidy the den", later=timedelta(minutes=5))["under"]
+    assert '<p class="along">Since 3:00 pm, 15 minutes to go</p>' in under
+    assert '<progress max="1" value="0.25" aria-label="How far along">25%' in under
+
+
+def test_a_walk_has_its_bar_too(database):
+    under = panels(database, "go to the garden")["under"]
+    assert '<p class="along">Since 3:00 pm, 2 minutes to go</p>' in under
+    assert '<progress max="1" value="0.00"' in under
+
+
+def test_what_lasts_until_dawn_says_until_when(database):
+    night = datetime(2026, 11, 27, 23).astimezone()
+    under = panels(database, "sleep", at=night, later=timedelta(hours=2))["under"]
+    assert under.startswith('<p class="doing">Juniper is sleeping, at home.</p>')
+    assert '<p class="along">Since 11:00 pm, until 7:00 am</p>' in under
+    assert '<progress max="1" value="0.25"' in under
+
+
+def test_with_nothing_under_way_there_is_no_bar(database):
+    _, conn = database
+    panels(database)
+    with conn:
+        save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
+    path, _ = database
+    shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
+    assert shown["under"] == '<p class="doing">Juniper is at home.</p>'
 
 
 # --- Escaping ---------------------------------------------------------------------

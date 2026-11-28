@@ -1,6 +1,7 @@
 """Small helpers for putting things into words, shared by everything that describes the
 world to the resident or writes as it."""
 
+import math
 from collections.abc import Iterable
 
 
@@ -20,6 +21,13 @@ def times(count: int) -> str:
 def count_of(count: int, one: str, many: str) -> str:
     """A count of something, in words: "1 go", "3 goes"."""
     return f"{count} {one if count == 1 else many}"
+
+
+def minutes_text(minutes: float) -> str:
+    """A number of minutes in words, rounded up, and at least one: "1 minute", "20
+    minutes"."""
+    whole = max(1, math.ceil(minutes - 1e-9))
+    return count_of(whole, "minute", "minutes")
 
 
 def one_line(text: str) -> str:
