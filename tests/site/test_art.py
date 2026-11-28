@@ -97,7 +97,7 @@ def test_objects_are_read_with_their_size_in_tiles():
 def test_the_resident_s_frames_and_the_mailbox_with_mail_are_drawn():
     art = load_art()
     names = set(art.sprites)
-    assert {"resident idle 1", "resident idle 2", "sleeping"} <= names
+    assert {"resident idle 1", "resident idle 2", "sleeping", "thinking"} <= names
     assert len([name for name in names if name.startswith("resident walk")]) >= 2
     assert all((s.width, s.height) == (1, 1) for s in art.sprites.values())
     assert "mailbox with mail" in art.objects

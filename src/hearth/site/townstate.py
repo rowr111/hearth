@@ -1,7 +1,8 @@
 """What the Town page is told every second or so: where the resident is and what it
 is doing, in plain words, whether it is asleep, whether mail is waiting, the town's
-hour, the weather, and the version of the page's files, so a page left open across
-a change to them loads itself again.
+hour, the weather, when it last chose what to do next (for the thought bubble), and
+the version of the page's files, so a page left open across a change to them loads
+itself again.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
@@ -15,6 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from hearth.mail.letters import Letters
+from hearth.remembering.thoughts import Thoughts
 from hearth.site.pages import PageContext, connect_read_only, known_weather
 from hearth.state import load_state
 from hearth.town.clock import Clock, real_clock, real_time, to_local
@@ -28,16 +30,20 @@ def town_state(context: PageContext) -> dict[str, Any]:
     says whether mail is waiting. `hour` is the town's local hour, with its
     fraction, and `weather` the kind of weather and how windy it is, or None while
     the weather is not known. `version` is the page's own (see page_version): an
-    open page that was given another one loads itself again."""
+    open page that was given another one loads itself again. `thought` is when it
+    last chose what to do next, in real time, or None before it ever has: the page
+    shows a thought bubble over it for a moment when that is new."""
     conn = connect_read_only(context.database)
     try:
         world_state, _ = load_state(conn, context.town)
         mail = bool(Letters(conn).unread())
         weather = known_weather(conn, real_clock(context.clock).now())
+        latest = Thoughts(conn).latest(1)
     finally:
         conn.close()
     local = to_local(context.clock.now())
     around = {
+        "thought": _real_ms(context.clock, latest[0].at) if latest else None,
         "version": context.version,
         "hour": local.hour + local.minute / 60 + local.second / 3600,
         "weather": (

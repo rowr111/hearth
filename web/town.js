@@ -5,7 +5,8 @@
 //
 // It draws the town map: each tile in its place, then the bigger things (the den,
 // the shed, the bench) over them, then the resident, idling at its place's spot,
-// walking the route between places, or asleep with z's above it. Every second it
+// walking the route between places, or asleep with z's above it; for a moment after
+// it chooses what to do next, a thought bubble shows over it. Every second it
 // asks hearth how the resident is; a walk's start and end come in real time, so it
 // moves smoothly between askings. Pixels are drawn at the largest whole-number scale
 // that fits the town's place on the page, inside its frame, and lets all of it, from
@@ -51,6 +52,10 @@ const SLEEP_BOB_MS = 600;
 const WEATHER_STEP_MS = 100;
 // After a failed first load (hearth restarting), how long to wait to try again.
 const RETRY_MS = 2000;
+// How long the thought bubble shows after a choice, and how far right of the
+// resident it sits, in the town's pixels (it sits a tile above it).
+const BUBBLE_MS = 3000;
+const BUBBLE_SHIFT = 8;
 
 // The light through the town's day: at each hour, a color laid over the town and
 // how strongly (0 for none), blended smoothly between one hour and the next.
@@ -343,6 +348,10 @@ let drawnKey = "";
 let version = null;
 let nextAsk = null;
 let asking = false;
+// When the latest choice hearth told of was made (real time), and until when the
+// thought bubble shows (on the frames' clock).
+let lastThought = null;
+let bubbleUntil = 0;
 
 // Where the resident is to be drawn, in the town's pixels, facing which way, and
 // as which picture (`frame` names it); null at a place the map does not know (the
@@ -397,12 +406,14 @@ function drawFrame(time) {
     canvas.style.height = `${ground.height / ratio}px`;
   }
   const figure = figureAt(time);
+  const bubble = Boolean(figure && town.thinking && !state.asleep && time < bubbleUntil);
   const weather = state.weather;
   const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;
   const moving = weather && weather.kind !== "clear";
   const shows = [
     groundKey,
     figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
+    bubble ? "thinking" : "",
     state.hour.toFixed(2),
     moving ? weatherTime : "",
   ].join("|");
@@ -423,6 +434,10 @@ function drawFrame(time) {
     }
     pen.drawImage(figure.image, 0, 0, step, step);
     pen.restore();
+    if (bubble) {
+      const x = (figure.x + BUBBLE_SHIFT) * scale;
+      pen.drawImage(town.thinking, x, (figure.y - size) * scale, step, step);
+    }
   }
   drawWeather(weather, weatherTime, canvas.width, canvas.height, scale);
   drawLight(state.hour, canvas.width, canvas.height);
@@ -444,6 +459,13 @@ async function ask() {
         return;
       }
       state = withAsked(told);
+      // A choice just made, not one from before the page or the tab was looked at,
+      // shows the thought bubble.
+      const thought = told.thought;
+      if (thought !== null && thought !== lastThought && Date.now() - thought < BUBBLE_MS) {
+        bubbleUntil = performance.now() + BUBBLE_MS;
+      }
+      lastThought = thought;
     }
   } catch (error) {
     // hearth may be restarting: keep showing the last state, and ask again.
@@ -497,6 +519,7 @@ async function main() {
     idle: frames(sprites, "resident idle"),
     walk: frames(sprites, "resident walk"),
     sleeping: sprites.sleeping,
+    thinking: sprites.thinking,
   };
   ask();
   requestAnimationFrame(drawFrame);

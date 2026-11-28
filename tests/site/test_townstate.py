@@ -59,6 +59,7 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
         "asleep": False,
         "walk": None,
         "mail": False,
+        "thought": None,
         "version": context.version,
         "hour": 14.0,
         "weather": None,
@@ -114,6 +115,13 @@ def test_asleep_it_is_said_to_be_asleep(database):
     state = stepped(database, "sleep", ManualClock(NIGHT))
     assert state["asleep"] is True
     assert state["doing"] == "Juniper is sleeping."
+
+
+def test_it_says_when_it_last_chose_what_to_do_next_in_real_time(database):
+    real = ManualClock(datetime(2026, 11, 27, 5, tzinfo=UTC))
+    clock = TownClock.carry_on(real, 4)
+    state = stepped(database, "tidy the den", clock)
+    assert state["thought"] == ms(real.now())
 
 
 def test_it_says_when_mail_is_waiting(database):
