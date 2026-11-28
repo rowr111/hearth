@@ -392,12 +392,32 @@ h3 {
 
 body:has(.town-page) {
   max-width: none;
+  padding-top: 0.75rem;
   --paper: #d9c9a8; /* cream */
   --card: #efe6d2; /* warm white */
   --ink: #2f2a35; /* ink */
   --soft: #7a5a3e; /* bark */
   --accent: #7e3f4a; /* berry */
   --line: #c2a878; /* sand */
+}
+
+/* On the Town page the header is one slim line, the name beside the menu, so the
+   town has the window's height to itself. */
+
+body:has(.town-page) header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+body:has(.town-page) .subtitle {
+  display: none;
+}
+
+body:has(.town-page) .menu {
+  margin: 0;
 }
 
 @media (prefers-color-scheme: dark) {

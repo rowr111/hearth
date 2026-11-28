@@ -8,8 +8,9 @@
 // walking the route between places, or asleep with z's above it. Every second it
 // asks hearth how the resident is; a walk's start and end come in real time, so it
 // moves smoothly between askings. Pixels are drawn at the largest whole-number scale
-// that fits the town's place on the page, inside its frame, and the window's height,
-// with smoothing off, so they stay crisp squares. What the resident is doing is said
+// that fits the town's place on the page, inside its frame, and lets all of it, from
+// the top of the page to the bar under the town, fit in the window, with smoothing
+// off, so they stay crisp squares. What the resident is doing is said
 // in words under the town, by the page's panels (see panels.js).
 //
 // Over it all go the weather (rain, snow, fog, clouds, a patchy grey sky when it is
@@ -26,6 +27,11 @@ const pen = canvas.getContext("2d");
 // itself takes around the town, across and down, in the page's pixels.
 const area = canvas.closest(".town") || canvas.parentElement;
 const FRAME_ROOM = 24;
+// The frame, and the room kept under it for the line saying what the resident is
+// doing and the bar for how far along it is, at their tallest, so the town keeps its
+// size as the bar comes and goes.
+const frame = canvas.parentElement;
+const UNDER_ROOM = 96;
 
 // How often to ask hearth how the resident is, and how long each frame shows.
 const ASK_EVERY_MS = 1000;
@@ -101,10 +107,12 @@ function frames(sprites, prefix) {
 }
 
 // The largest whole-number scale at which the town, in its frame, fits its place on
-// the page and the window's height, at least 1.
+// the page, and fits in the window with everything above it on the page (the
+// header, the day and the weather, its needs) and the room kept under it; at least 1.
 function scaleToFit(width, height) {
   const room = area.clientWidth - FRAME_ROOM;
-  const tall = window.innerHeight - FRAME_ROOM;
+  const above = frame.getBoundingClientRect().top + window.scrollY;
+  const tall = window.innerHeight - above - UNDER_ROOM - FRAME_ROOM;
   return Math.max(1, Math.floor(Math.min(room / width, tall / height)));
 }
 
