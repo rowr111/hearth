@@ -58,7 +58,7 @@ The pages are served only to your own machine, and need no login.
 
 ## What it costs
 
-With Claude, hearth uses Claude Haiku for its moment-to-moment choices and Claude Opus for its diary, its letters and its nightly look back. It never spends more than the daily allowance: past three quarters of it, it uses only Haiku, and once it is all spent it carries on with simple rules until the next day. The Who it is page shows what the day has cost so far.
+With Claude, hearth uses Claude Haiku for its moment-to-moment choices and Claude Opus for its diary, its letters and its nightly look back. A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with Haiku: each web search costs about a cent on top of the tokens. It never spends more than the daily allowance: past three quarters of it, it uses only Haiku, and once it is all spent it carries on with simple rules until the next day. The Who it is page shows what the day has cost so far.
 
 ## Weather
 

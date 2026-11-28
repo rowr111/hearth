@@ -16,6 +16,7 @@ from hearth.thinking.calls import (
     WRITING_MODEL,
     Unreachable,
     ask,
+    call,
     writing_model,
 )
 from hearth.town.clock import ManualClock
@@ -117,6 +118,29 @@ def test_a_model_whose_rates_are_not_known_is_priced_as_the_one_asked_for(budget
     assert budget.spent_today() == pytest.approx(
         cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=200))
     )
+
+
+def test_web_searches_are_paid_for_once_however_many_attempts_list_them(budget):
+    declined = tokens(WRITING_MODEL, output_tokens=50)
+    rescued = tokens("claude-opus-4-8", kind="fallback_message", output_tokens=300)
+    searched = SimpleNamespace(web_search_requests=2)
+    declined.server_tool_use = rescued.server_tool_use = searched
+    answer = reply(model="claude-opus-4-8", iterations=[declined, rescued])
+    answer.usage.server_tool_use = searched
+    ask(FakeClient(answer), budget, request(WRITING_MODEL), "write")
+    assert budget.spent_today() == pytest.approx(
+        cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
+        + cost(
+            "claude-opus-4-8",
+            Usage(input_tokens=1000, output_tokens=300, web_searches=2),
+        )
+    )
+
+
+def test_a_whole_response_comes_back_however_it_stopped_and_is_paid_for(budget):
+    paused = reply(stop_reason="pause_turn")
+    assert call(FakeClient(paused), budget, request(), "look something up") is paused
+    assert budget.calls_today() == 1
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])

@@ -1,8 +1,8 @@
 """What is true for the resident right now, worked out from what is in the database:
-the conditions moves need, what it notices at a place besides its chores, which
-activities feel stale today, and which it has had enough of for now. The loop's world
-goes by these, and the Now page's does too, so what the page says it is told is what
-it is told.
+the conditions moves need, what it notices at a place besides its chores, what it
+could look up, which activities feel stale today, and which it has had enough of for
+now. The loop's world goes by these, and the Now page's does too, so what the page
+says it is told is what it is told.
 """
 
 from collections.abc import Sequence
@@ -10,7 +10,10 @@ from datetime import date, datetime, timedelta
 
 from hearth.mail.board import BOARD_SIZE, Board
 from hearth.mail.letters import KEEPER, Letters
+from hearth.remembering.lookups import Lookups, Topic
 from hearth.resident.growth import Growth
+from hearth.resident.interests import Interests
+from hearth.resident.threads import Threads
 from hearth.town.clock import reflection_span, when_text
 from hearth.town.finds import Finds
 from hearth.town.weather import Weather
@@ -57,13 +60,17 @@ def conditions_now(
     board: Board | None,
     finds: Finds | None,
     weather: Weather | None,
+    something_to_look_up: bool = False,
 ) -> frozenset[str]:
     """Which conditions are true right now, from what is in the database, for the
     loop's world and the Now page's alike. `older_diary` is whether the diary has an
-    entry from an earlier day."""
+    entry from an earlier day, and `something_to_look_up` whether it could look
+    something up now (see to_look_up)."""
     conditions = set()
     if older_diary:
         conditions.add("older diary")
+    if something_to_look_up:
+        conditions.add("something to look up")
     if letters is not None and letters.unread():
         conditions.add("mail waiting")
     if letters is not None and letters.unanswered():
@@ -89,17 +96,34 @@ def conditions_now(
     return frozenset(conditions)
 
 
+def to_look_up(
+    lookups: Lookups | None,
+    letters: Letters | None,
+    threads: Threads | None,
+    interests: Interests | None,
+    now: datetime,
+) -> Topic | None:
+    """What it could look up at the old terminal now: something waiting to be
+    looked up, if it may sit there now (see lookups)."""
+    if lookups is None or not lookups.due(now):
+        return None
+    return lookups.next_topic(now, letters, threads, interests)
+
+
 def place_notices(
     town: Town,
     place: str,
     letters: Letters | None,
     board: Board | None,
     now: datetime,
+    to_look_up: str | None = None,
 ) -> list[str]:
     """What it notices at a place besides its chores, so it can see without doing
     anything: where the mailbox is (where it reads its mail), that mail is waiting,
-    if it is; and where the noticeboard is (where it can pin things), what is
-    pinned on it, each with when and whether it has been answered."""
+    if it is; where the noticeboard is (where it can pin things), what is pinned on
+    it, each with when and whether it has been answered; and where the old terminal
+    is, what it could look up there, if anything (`to_look_up`, see
+    what_to_look_up)."""
     activities = town.activities_in(town.places[place])
     notices = []
     if (
@@ -119,4 +143,8 @@ def place_notices(
                 for pin in pinned
             ]
             notices.append(f"On the noticeboard: {'; '.join(items)}.")
+    if to_look_up is not None and any(
+        activity.reads == "web" for activity in activities
+    ):
+        notices.append(f"At the old terminal you could {to_look_up}.")
     return notices

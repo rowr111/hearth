@@ -25,6 +25,13 @@ from hearth.remembering.knowledge import (
     pin_key,
     place_key,
 )
+from hearth.remembering.lookups import (
+    Lookups,
+    Topic,
+    sites,
+    what_to_look_up,
+    what_was_looked_up,
+)
 from hearth.remembering.memory import PERSON_STRENGTH, Memory, Recollection
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
@@ -55,7 +62,13 @@ from hearth.resident.views import (
     interest_key,
     on_its_mind,
 )
-from hearth.situation import conditions_now, had_enough, place_notices, stale_on
+from hearth.situation import (
+    conditions_now,
+    had_enough,
+    place_notices,
+    stale_on,
+    to_look_up,
+)
 from hearth.state import (
     load_state,
     needs_to_json,
@@ -64,6 +77,7 @@ from hearth.state import (
     world_to_json,
 )
 from hearth.storage import db_time, load_state_value, save_state
+from hearth.thinking.looking import Looker, LookupContext
 from hearth.thinking.mind import Decision, Mind
 from hearth.thinking.reflection import (
     OnMind,
@@ -107,6 +121,7 @@ from hearth.town.weather import (
     weather_to_json,
 )
 from hearth.town.world import Event, Town, World
+from hearth.words import join
 
 TICK_SECONDS = 1.0
 # How often the state is saved even when nothing has changed, in real time, however
@@ -132,6 +147,9 @@ LOOK_OVER_MEMORY_STRENGTH = 0.5
 
 # How strong the memory of pinning something, or taking it down, starts.
 PIN_MEMORY_STRENGTH = 0.5
+
+# How strong the memory of what it found out at the old terminal starts.
+LOOKUP_MEMORY_STRENGTH = 0.6
 
 # How strong the memory of coming to a new belief starts.
 BELIEF_MEMORY_STRENGTH = 0.6
@@ -243,6 +261,8 @@ class Loop:
         know_how: KnowHow | None = None,
         settled: Settled | None = None,
         views: Views | None = None,
+        looker: Looker | None = None,
+        lookups: Lookups | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -250,7 +270,10 @@ class Loop:
         `chores` how the town's chores stand, `practice` how it stands at its
         crafts, `know_how` what it has worked out about them, `settled` what it has
         settled about itself, and `views` what it thinks of the places, crafts and
-        interests in its life."""
+        interests in its life. `looker` looks things up on the web at the old
+        terminal, and `lookups` keeps what it looked up there: without `lookups`
+        there is nothing to look up, and without a looker the terminal never
+        wakes."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -285,6 +308,8 @@ class Loop:
         self.know_how = know_how
         self.settled = settled
         self.views = views
+        self.looker = looker
+        self.lookups = lookups
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -503,6 +528,8 @@ class Loop:
                             self._read_mail(event.at, place)
                         if event.move.reads == "notes":
                             self._reread_notes(event.at, place)
+                        if event.move.reads == "web":
+                            self._look_up(event.at, place)
                         if event.move.writes == "letter":
                             self._write_letter(event.at, place)
                         if event.move.writes == "pin":
@@ -903,7 +930,18 @@ class Loop:
         if not self._older_diary and self.diary is not None:
             self._older_diary = self.diary.has_entries_before(today)
         return conditions_now(
-            self._older_diary, self.letters, self.board, self.finds, self.weather
+            self._older_diary,
+            self.letters,
+            self.board,
+            self.finds,
+            self.weather,
+            something_to_look_up=self._to_look_up() is not None,
+        )
+
+    def _to_look_up(self) -> Topic | None:
+        """What it could look up at the old terminal now (see to_look_up)."""
+        return to_look_up(
+            self.lookups, self.letters, self.threads, self.interests, self.clock.now()
         )
 
     # --- The repetition guard -------------------------------------------------------
@@ -972,8 +1010,14 @@ class Loop:
 
     def _place_notices(self, place: str) -> list[str]:
         """What it notices at a place besides its chores (see place_notices)."""
+        topic = self._to_look_up()
         return place_notices(
-            self.world.town, place, self.letters, self.board, self.clock.now()
+            self.world.town,
+            place,
+            self.letters,
+            self.board,
+            self.clock.now(),
+            what_to_look_up(topic, self.keeper) if topic is not None else None,
         )
 
     def _note_chores_run_out(self, now: datetime) -> bool:
@@ -1259,6 +1303,58 @@ class Loop:
         )
         # What it remembers of them comes back, which counts as being reminded.
         self.memory.recall_about(note.person, at, cue=note.text)
+
+    def _look_up(self, at: datetime, place: str) -> None:
+        """Look one thing up at the old terminal. What it found goes in the feed,
+        with the sites it read it on, and becomes a memory, linked to the question
+        it was about, if it was one, and about the owner, for a link they left. When
+        it thinks better of it, as not suiting an all-ages town, only that goes in
+        the feed, without the topic, and nothing is remembered. The sitting is kept
+        either way, so it counts toward the day's (see lookups)."""
+        if self.lookups is None:
+            return
+        topic = self.lookups.next_topic(at, self.letters, self.threads, self.interests)
+        if topic is None:
+            return
+        context = LookupContext(topic, self.lookups.found_before(topic), self.keeper)
+        found = self.looker.look_up(context) if self.looker is not None else None
+        self._end_read()
+        if found is None:
+            self.lookups.record(at, topic, "hummed")
+            self.memory.add_feed(
+                at,
+                "did",
+                "sat at the old terminal, but it only hummed and showed nothing",
+            )
+            return
+        if found.declined:
+            self.lookups.record(
+                at, topic, "declined", searches=found.searches, pages=found.pages
+            )
+            self.memory.add_feed(
+                at, "did", "sat down at the old terminal, then thought better of it"
+            )
+            return
+        self.lookups.record(
+            at, topic, "found", found.text, found.sources, found.searches, found.pages
+        )
+        done = what_was_looked_up(topic, self.keeper)
+        on = sites(found.sources)
+        self.memory.add_feed(
+            at,
+            "noticed",
+            f'{done}: "{found.text}"' + (f" ({join(on)})" if on else ""),
+        )
+        memory_id = self.memory.remember(
+            at,
+            place,
+            f'{done} at the old terminal: "{found.text}"',
+            LOOKUP_MEMORY_STRENGTH,
+            person=KEEPER if topic.kind == "link" else None,
+        )
+        if topic.thread_id is not None and self.threads is not None:
+            self.threads.link(topic.thread_id, [memory_id])
+        log.info("%s.", done.capitalize())
 
     def _pin_answered_by(self, about_wish: int | None) -> Pin | None:
         if about_wish is None or self.board is None:

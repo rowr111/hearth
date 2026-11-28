@@ -1,7 +1,7 @@
 """The daily spending allowance, tracked from API usage.
 
 Each call's cost is worked out from the tokens it used, at the model's published rates,
-and added to today's total (by local date). The total is saved with the resident's
+and any web searches it made, and added to today's total (by local date). The total is saved with the resident's
 state, so it survives a restart. Once it reaches the allowance, the mind stops calling
 the API until the next day. The big model may only use the first part of the day's
 allowance, so the rest is always there for routine moves.
@@ -47,6 +47,9 @@ RATES: dict[str, Rates] = {
     ),
 }
 
+# What each web search costs on top of the tokens, in US dollars ($10 per 1,000).
+SEARCH_PRICE = 0.01
+
 # How much of the day's allowance each model may use before it is no longer allowed.
 # A model not listed may use all of it.
 SHARE_OF_ALLOWANCE: dict[str, float] = {
@@ -60,15 +63,18 @@ class Usage:
     output_tokens: int
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    web_searches: int = 0
 
     @classmethod
     def from_api(cls, usage: Any) -> Usage:
-        """The token counts from an API response's `usage`."""
+        """The token counts, and web searches, from an API response's `usage`."""
+        server_tools = getattr(usage, "server_tool_use", None)
         return cls(
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             cache_read_tokens=getattr(usage, "cache_read_input_tokens", None) or 0,
             cache_write_tokens=getattr(usage, "cache_creation_input_tokens", None) or 0,
+            web_searches=getattr(server_tools, "web_search_requests", None) or 0,
         )
 
 
@@ -78,12 +84,13 @@ def cost(model: str, usage: Usage) -> float:
         rates = RATES[model]
     except KeyError:
         raise ValueError(f"No rates are known for model {model!r}.") from None
-    return (
+    tokens = (
         usage.input_tokens * rates.input
         + usage.output_tokens * rates.output
         + usage.cache_read_tokens * rates.cache_read
         + usage.cache_write_tokens * rates.cache_write
     ) / 1_000_000
+    return tokens + usage.web_searches * SEARCH_PRICE
 
 
 class Budget:
@@ -127,12 +134,13 @@ class Budget:
         self._save()
         log.info(
             "API call to %s: %d tokens in (%d from cache, %d written to cache), "
-            "%d out, $%.5f. Today: $%.4f of $%.2f over %d calls.",
+            "%d out, %d web searches, $%.5f. Today: $%.4f of $%.2f over %d calls.",
             model,
             usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens,
             usage.cache_read_tokens,
             usage.cache_write_tokens,
             usage.output_tokens,
+            usage.web_searches,
             spent,
             self._spent,
             self.allowance_usd,

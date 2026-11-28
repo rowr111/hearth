@@ -279,16 +279,17 @@ class Memory:
         strength: float,
         person: str | None = None,
         big: bool = False,
-    ) -> None:
-        """Make a memory. `person` is the internal key of who it is about, if anyone.
-        A `big` moment is kept at once, BIG_STRENGTH strong, as it competes at the
-        fixation ceiling."""
+    ) -> int:
+        """Make a memory, and return its id. `person` is the internal key of who it
+        is about, if anyone. A `big` moment is kept at once, BIG_STRENGTH strong, as
+        it competes at the fixation ceiling."""
         if big:
             strength = max(strength, BIG_STRENGTH)
         with self.conn:
             memory_id = self._add_memory(at, place, text, strength, person)
         if big:
             self.keep(memory_id, at)
+        return memory_id
 
     def note(
         self,

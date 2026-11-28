@@ -373,6 +373,27 @@ MIGRATIONS: tuple[str, ...] = (
         made_by TEXT NOT NULL CHECK (made_by IN ('claude', 'autopilot', 'scripted'))
     ) STRICT;
     CREATE INDEX thoughts_by_time ON thoughts (at);
+
+    -- Every time it sat at the old terminal (see lookups): what about (`kind`, and
+    -- `topic` as it read then; `key` is the internal id of the question or
+    -- interest, or the link itself, never shown), how it went (`outcome`: it found
+    -- something, thought better of it, or the terminal only hummed), what it found,
+    -- if it did, where it read it (`sources`, a JSON list of {title, url}), and how
+    -- many searches and pages it took.
+    CREATE TABLE lookups (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('link', 'question', 'interest')),
+        key TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('found', 'declined', 'hummed')),
+        text TEXT CHECK ((text IS NOT NULL) = (outcome = 'found')),
+        sources TEXT NOT NULL,
+        searches INTEGER NOT NULL CHECK (searches >= 0),
+        pages INTEGER NOT NULL CHECK (pages >= 0)
+    ) STRICT;
+    CREATE INDEX lookups_by_time ON lookups (at);
+    CREATE INDEX lookups_by_key ON lookups (kind, key, at);
     """,
 )
 

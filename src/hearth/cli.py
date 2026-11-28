@@ -18,6 +18,7 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
+from hearth.remembering.lookups import Lookups
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
 from hearth.resident.character import Character
@@ -36,6 +37,7 @@ from hearth.site.townmap import MapError
 from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
+from hearth.thinking.looking import ClaudeLooker, Looker, ScriptedLooker
 from hearth.thinking.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.thinking.reflection import ClaudeReflector, Reflector, ScriptedReflector
 from hearth.thinking.writer import ClaudeWriter, ScriptedWriter, Writer
@@ -167,6 +169,7 @@ def _run(args: argparse.Namespace) -> int:
         mind: Mind = ScriptedMind()
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
+        looker: Looker = ScriptedLooker()
         if args.mind == "claude":
             budget = Budget(conn, real, config.daily_allowance_usd)
             client = anthropic.Anthropic(timeout=API_TIMEOUT, max_retries=API_RETRIES)
@@ -201,6 +204,9 @@ def _run(args: argparse.Namespace) -> int:
             )
             writer = ClaudeWriter(writing_client, resident, budget, character=character)
             reflector = ClaudeReflector(writing_client, resident, budget)
+            # Searching and reading pages takes a while, so a look-up waits as long
+            # as writing does.
+            looker = ClaudeLooker(writing_client, resident, budget, character=character)
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
                 config.daily_allowance_usd,
@@ -249,6 +255,8 @@ def _run(args: argparse.Namespace) -> int:
             know_how=KnowHow(conn, names=(resident.name, resident.keeper)),
             settled=settled,
             views=views,
+            looker=looker,
+            lookups=Lookups(conn),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

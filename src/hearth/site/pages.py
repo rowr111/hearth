@@ -33,6 +33,7 @@ from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary, Entry
+from hearth.remembering.lookups import Lookups, what_to_look_up
 from hearth.remembering.memory import Memory, StoredMemory, feeling
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
@@ -54,7 +55,13 @@ from hearth.resident.threads import Threads, describe
 from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
 from hearth.site.townmap import load_map
-from hearth.situation import conditions_now, had_enough, place_notices, stale_on
+from hearth.situation import (
+    conditions_now,
+    had_enough,
+    place_notices,
+    stale_on,
+    to_look_up,
+)
 from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.budget import Budget
@@ -286,12 +293,20 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         older_diary = context.diary is not None and context.diary.has_entries_before(
             today
         )
+        topic = to_look_up(
+            Lookups(conn), Letters(conn), Threads(conn), Interests(conn), now
+        )
         world = World(
             context.town,
             context.clock,
             world_state,
             conditions_source=lambda: conditions_now(
-                older_diary, Letters(conn), Board(conn), Finds(conn, ()), weather
+                older_diary,
+                Letters(conn),
+                Board(conn),
+                Finds(conn, ()),
+                weather,
+                something_to_look_up=topic is not None,
             ),
             extras_source=Crafts(conn, context.town).activities_at,
             weather_source=lambda: weather,
@@ -299,7 +314,16 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             stale_source=lambda: stale_on(today, Growth(conn), context.town),
             enough_source=lambda: had_enough(needs.recent),
             notices_source=lambda place: place_notices(
-                context.town, place, Letters(conn), Board(conn), now
+                context.town,
+                place,
+                Letters(conn),
+                Board(conn),
+                now,
+                (
+                    what_to_look_up(topic, context.resident.keeper)
+                    if topic is not None
+                    else None
+                ),
             ),
         )
         observation = world.observe().render()

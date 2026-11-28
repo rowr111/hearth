@@ -11,7 +11,7 @@ NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished.
 WRITINGS = ("diary", "letter", "pin")
-READINGS = ("diary", "mail", "finds", "notes")
+READINGS = ("diary", "mail", "finds", "notes", "web")
 REMOVALS = ("pin",)
 
 # What an activity can do with something the resident has just found and is holding.
@@ -31,6 +31,7 @@ CONDITIONS = {
     "holding a find": "you are not holding anything you found",
     "has finds": "you have not kept anything you found yet",
     "has notes": "there are no notes to reread yet",
+    "something to look up": "there is nothing you are wondering about to look up",
     "clear sky": "the sky is not clear",
     "dry": "it is wet out",
 }

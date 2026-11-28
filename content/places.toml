@@ -31,13 +31,15 @@
 #                or question on the noticeboard)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox, "finds" to look over
-#                something it found and kept, "notes" to reread a note it has had)
+#                something it found and kept, "notes" to reread a note it has had,
+#                "web" to look one thing up on the web, read-only)
 #     removes    optional: what finishing it takes away ("pin" takes one thing
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
-#                "holding a find", "has finds", "has notes", "clear sky", "dry",
-#                or a chore's condition); it is only on offer while that is true
+#                "holding a find", "has finds", "has notes", "something to look
+#                up", "clear sky", "dry", or a chore's condition); it is only on
+#                offer while that is true
 #                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
 #                drawing, music)
@@ -225,7 +227,12 @@ skill = "writing"
 name = "the workshop"
 where = "in the workshop"
 description = "A crooked shed full of shelves. The workbench stands under the window."
-things = ["the workbench", "jars of screws and springs", "a shelf of half-mended things"]
+things = [
+  "the workbench",
+  "jars of screws and springs",
+  "a shelf of half-mended things",
+  "the old terminal, a salvaged screen in the corner",
+]
 exits = { home = 3, garden = 2 }
 
 [[places.workshop.activities]]
@@ -248,6 +255,14 @@ doing = "looking over the half-mended things"
 minutes = 15
 satisfies = { curiosity = 0.3 }
 may_find = 0.25
+
+[[places.workshop.activities]]
+label = "look something up at the old terminal"
+doing = "looking something up at the old terminal"
+minutes = 30
+satisfies = { curiosity = 0.4 }
+reads = "web"
+only_when = "something to look up"
 
 # --- Garden -----------------------------------------------------------------------
 
