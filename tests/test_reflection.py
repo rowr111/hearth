@@ -35,6 +35,7 @@ from hearth.reflection import (
     ClaudeReflector,
     HalfRemembered,
     Keep,
+    OnMind,
     ReflectionContext,
     ScriptedReflector,
     Written,
@@ -47,6 +48,7 @@ from hearth.reflection import (
 )
 from hearth.settled import SETTLED_A_NIGHT, ProposedStatement, Statement
 from hearth.threads import MAX_OPEN, ProposedThread, Thread
+from hearth.views import VIEWS_A_NIGHT, ProposedView
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
 IDENTITY = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
@@ -1133,4 +1135,78 @@ def test_what_it_settles_is_read_when_given_in_full():
     reflection = parse_reflection(answer, [], [])
     assert reflection.settled == (
         ProposedStatement("favorite color", "Blue.", "is blue"),
+    )
+
+
+# --- Views ---------------------------------------------------------------------------
+
+
+STREAM = OnMind(
+    "place:stream",
+    "place",
+    "the path by the stream",
+    [(CONTEXT.day, "The stream was loud today."), (date(2026, 11, 25), "I sat by it.")],
+    activities=("skip stones", "walk along the stream"),
+)
+TINKERING = OnMind(
+    "craft:tinkering",
+    "craft",
+    "tinkering",
+    [(CONTEXT.day, "The spring slipped.")],
+    view='you think so: "Tinkering calms me."',
+)
+
+
+def test_the_prompt_shows_what_is_on_its_mind_with_what_it_said_first():
+    text = reflection_prompt(replace(CONTEXT, on_mind=[STREAM, TINKERING]))
+    day = day_of(CONTEXT.day)
+    assert (
+        "Places, crafts and interests on your mind lately:\n"
+        "1. the path by the stream\n"
+        "   What you said:\n"
+        f'   - day {day}: "The stream was loud today."\n'
+        f'   - day {day_of(date(2026, 11, 25))}: "I sat by it."\n'
+        "   What you do there: skip stones, a much bigger lift than most\n"
+        "   What you think of it: nothing yet\n"
+        "2. tinkering\n"
+        "   What you said:\n"
+        f'   - day {day}: "The spring slipped."\n'
+        "   At it, you are learning.\n"
+        '   What you think of it: you think so: "Tinkering calms me."'
+    ) in text
+    assert "on your mind lately" not in reflection_prompt(CONTEXT)
+
+
+def test_the_system_prompt_asks_for_views_from_what_it_said():
+    text = reflection_system_prompt(IDENTITY)
+    assert "from what you said, not from the measurements alone" in text
+    assert "never about a person or about yourself" in text
+    assert f"At most {VIEWS_A_NIGHT} a night" in text
+
+
+def test_the_answer_shape_asks_for_views_only_when_something_is_on_its_mind():
+    schema = reflection_schema([], on_mind=True)
+    assert schema["properties"]["views"]["items"]["required"] == [
+        "subject",
+        "text",
+        "evidence",
+        "why",
+    ]
+    assert "views" not in reflection_schema([])["properties"]
+
+
+def test_views_are_read_by_number_each_subject_once():
+    answer = json.dumps(
+        {
+            "views": [
+                {"subject": 2, "text": " Calm. ", "evidence": "slipped", "why": " "},
+                {"subject": 2, "text": "Again.", "evidence": "x", "why": ""},
+                {"subject": 1, "text": "  ", "evidence": "x", "why": ""},
+                {"subject": 9, "text": "Loud.", "evidence": "x", "why": ""},
+            ]
+        }
+    )
+    reflection = parse_reflection(answer, [], [], on_mind=[STREAM, TINKERING])
+    assert reflection.views == (
+        ProposedView("craft:tinkering", "Calm.", "slipped", ""),
     )

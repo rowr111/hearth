@@ -8,7 +8,7 @@ from hearth import storage
 from hearth.board import Board
 from hearth.character import Character, ProposedLine
 from hearth.chores import Chores
-from hearth.clock import ManualClock, TownClock, day_of
+from hearth.clock import ManualClock, TownClock, day_of, reflection_day
 from hearth.config import PROJECT_ROOT
 from hearth.crafts import Crafts, ProposedCraft
 from hearth.diary import Diary
@@ -38,6 +38,7 @@ from hearth.reflection import Keep, Reflection
 from hearth.settled import ProposedStatement, Settled
 from hearth.storage import load_state_value
 from hearth.threads import ProposedThread, Threads
+from hearth.views import ProposedView, Views
 from hearth.weather import WET_RISES, Weather
 from hearth.world import World, load_town
 from hearth.writer import PinText
@@ -657,6 +658,7 @@ class FakeReflector:
         self.let_go_interests = False
         self.new_craft = None
         self.settled = []
+        self.views = []
         self.contexts = []
 
     def reflect(self, context):
@@ -682,6 +684,7 @@ class FakeReflector:
             know_how=tuple(self.know_how),
             half_remembered=tuple(self.half_remembered),
             settled=tuple(self.settled),
+            views=tuple(self.views),
         )
 
 
@@ -1943,6 +1946,74 @@ def test_saying_something_new_about_the_same_thing_is_noticed(conn):
         'changed what it says about favorite color: "My favorite color is blue."'
         in feed(conn, "noticed")
     )
+
+
+# --- Views --------------------------------------------------------------------------
+
+
+def viewing_loop(conn, tmp_path, reflector, views):
+    """A loop whose reflection, on its first step, looks back on yesterday, when its
+    diary was about the stream."""
+    yesterday = AFTERNOON - timedelta(days=1)
+    diary = Diary(tmp_path / "diary")
+    diary.write(yesterday, "The stream was loud and cold today. I liked it.")
+    return Loop(
+        conn,
+        TOWN,
+        ManualClock(AFTERNOON),
+        Prefer("tidy the den"),
+        diary=diary,
+        growth=Growth(conn),
+        reflector=reflector,
+        views=views,
+    )
+
+
+def test_a_place_on_its_mind_two_days_in_a_week_is_shown_and_can_get_a_view(
+    conn, tmp_path
+):
+    views = Views(conn)
+    yesterday = reflection_day(AFTERNOON - timedelta(days=1))
+    views.note_on_mind(yesterday - timedelta(days=3), {"place:stream": "I sat by it."})
+    reflector = FakeReflector()
+    reflector.views = [
+        ProposedView("place:stream", "The stream wakes me up.", "loud and cold")
+    ]
+    viewing_loop(conn, tmp_path, reflector, views).step()
+    [context] = reflector.contexts
+    [item] = context.on_mind
+    assert (item.name, item.view) == ("the path by the stream", None)
+    assert [said for _, said in item.said] == [
+        "The stream was loud and cold today.",
+        "I sat by it.",
+    ]
+    [view] = views.current()
+    assert view.text == "The stream wakes me up."
+    assert 'came to think of the path by the stream: "The stream wakes me up."' in feed(
+        conn, "noticed"
+    )
+
+
+def test_one_day_on_its_mind_is_not_enough_for_a_view(conn, tmp_path):
+    reflector = FakeReflector()
+    viewing_loop(conn, tmp_path, reflector, Views(conn)).step()
+    [context] = reflector.contexts
+    assert not context.on_mind
+
+
+def test_a_view_left_unthought_for_weeks_is_let_go(conn, tmp_path):
+    views = Views(conn)
+    long_ago = reflection_day(AFTERNOON) - timedelta(days=40)
+    views.revise(
+        [ProposedView("place:garden", "The garden is mine.", "the garden is mine")],
+        {"place:garden": ["I think the garden is mine."]},
+        {"place:garden": "the garden"},
+        long_ago,
+        AFTERNOON - timedelta(days=40),
+    )
+    viewing_loop(conn, tmp_path, FakeReflector(), views).step()
+    assert views.current() == []
+    assert "let go of what it thought of the garden" in feed(conn, "noticed")
 
 
 def test_a_rusty_return_makes_tips_hazy_and_the_next_go_brings_one_back(conn):

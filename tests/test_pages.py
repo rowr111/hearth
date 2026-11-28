@@ -36,6 +36,7 @@ from hearth.practice import Practice
 from hearth.settled import ProposedStatement, Settled
 from hearth.storage import save_state
 from hearth.threads import ProposedThread, Threads
+from hearth.views import ProposedView, Views
 from hearth.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.world import load_town
 
@@ -481,6 +482,31 @@ def test_what_it_has_said_about_itself_is_shown_with_what_it_is_about(world):
     assert (
         '<li>I like moths. <span class="status">moths &lt;at night&gt;, since day '
         f"{day_number(NOW)}</span></li>"
+    ) in text
+
+
+def test_what_it_thinks_and_used_to_think_are_shown(world):
+    conn, context = world
+    assert "<li>No views yet.</li>" in page(context, "/self")
+    views = Views(conn)
+    said = {"place:garden": ["I hummed the whole time I fixed the lamp."]}
+    names = {"place:garden": "the <garden>"}
+    first = ProposedView("place:garden", "The garden hums.", "I hummed the whole time")
+    views.revise([first], said, names, reflection_day(NOW), NOW)
+    second = ProposedView(
+        "place:garden", "The garden is quiet.", "I hummed the whole time", "it rained"
+    )
+    views.revise([second], said, names, reflection_day(NOW), NOW)
+    text = page(context, "/self")
+    day = day_number(NOW)
+    assert (
+        '<li>The garden is quiet. <span class="status">the &lt;garden&gt;, firmness '
+        f"0.15, since day {day}</span></li>"
+    ) in text
+    assert (
+        "<h3>What it used to think</h3>\n<ul>\n<li>The garden hums. "
+        '<span class="status">the &lt;garden&gt;, changed on day '
+        f"{day}: it rained</span></li>"
     ) in text
 
 

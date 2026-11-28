@@ -9,8 +9,9 @@ the others now and then.
   thinking and holding; the feed.
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
   own; how its lines and beliefs have changed; what it has decided; what it has said
-  about itself; what it is into; its practice, with its latest note on each craft and
-  any ask to learn a new one; what today has cost.
+  about itself; what it thinks, and used to think; what it is into; its practice,
+  with its latest note on each craft and any ask to learn a new one; what today has
+  cost.
 - Its days: last night's look back, the days before in brief, today's diary, what it
   found and kept, the threads it closed, and the noticeboard.
 - Memories: what it keeps for good, and what it remembers most just now.
@@ -57,6 +58,7 @@ from hearth.practice import Practice
 from hearth.settled import Settled
 from hearth.storage import load_state_value, parse_db_time
 from hearth.threads import Threads, describe
+from hearth.views import FormerView, View, Views
 from hearth.weather import KEEP_FOR, Weather, weather_from_json
 from hearth.words import times
 from hearth.world import Town, World
@@ -71,6 +73,7 @@ CLOSED_SHOWN = 10
 FINDS_SHOWN = 20
 NIGHTS_SHOWN = 7
 FORMER_SHOWN = 10
+FORMER_VIEWS_SHOWN = 5
 
 # Each need as a gauge, named for what fills it: a full gauge means the need is well
 # met. Mood has a gauge of its own.
@@ -333,6 +336,7 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     active = interests.active(day)
     growth = Growth(conn)
     night = Nights(conn).latest()
+    views = Views(conn)
     tiles = [
         _tile(len(owner), "line you wrote", "lines you wrote"),
         _tile(len(own), f"line {name} added", f"lines {name} added"),
@@ -391,6 +395,8 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             ],
             "Nothing settled yet.",
         ),
+        views=_list([_view(view, day) for view in views.current()], "No views yet."),
+        used_to_think=_used_to_think(views.former(FORMER_VIEWS_SHOWN)),
         interests=_list(
             [_interest(interests, i, day) for i in active], "Nothing in particular yet."
         ),
@@ -501,6 +507,34 @@ def _changes(character: Character, growth: Growth) -> list[str]:
         + "</li>"
         for at, kind, text, detail in events[:CHANGES_SHOWN]
     ]
+
+
+def _view(view: View, day: date) -> str:
+    """A view, with what it is of, how firm it is (0 to 1) and since when."""
+    status = (
+        f"{view.name}, firmness {view.firmness_on(day):.2f}, since day "
+        f"{day_number(view.formed_at)}"
+    )
+    return f'<li>{esc(view.text)} <span class="status">{esc(status)}</span></li>'
+
+
+def _used_to_think(former: list[FormerView]) -> str:
+    """The latest views it gave up, with why, or let lapse."""
+    if not former:
+        return ""
+    items = []
+    for view in former:
+        day = day_number(view.ended_at)
+        how = (
+            f"changed on day {day}: {view.why}"
+            if view.ended == "changed"
+            else f"let go on day {day}"
+        )
+        items.append(
+            f'<li>{esc(view.text)} <span class="status">{esc(view.name)}, '
+            f"{esc(how)}</span></li>"
+        )
+    return "<h3>What it used to think</h3>\n<ul>\n" + "\n".join(items) + "\n</ul>"
 
 
 def _interest(interests: Interests, interest: Interest, day: date) -> str:

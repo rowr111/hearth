@@ -5,6 +5,7 @@ import pytest
 
 from hearth import storage
 from hearth.board import Board
+from hearth.clock import reflection_day
 from hearth.finds import Find, Finds
 from hearth.knowledge import (
     MOST_CHARS,
@@ -21,6 +22,7 @@ from hearth.knowledge import (
 from hearth.letters import KEEPER, Letters
 from hearth.practice import Practice
 from hearth.settled import ProposedStatement, Settled
+from hearth.views import ProposedView, Views
 from hearth.world import parse_town
 
 NOW = datetime(2026, 11, 27, 14).astimezone()
@@ -264,6 +266,25 @@ def test_what_it_said_about_itself_comes_up_wherever_what_it_is_about_does(conn)
     ):
         assert knowledge.known(moment, NOW) == [line]
     assert knowledge.known(Moment(text="a quiet afternoon"), NOW) == []
+
+
+def test_what_it_thinks_of_a_place_comes_up_with_the_place(conn):
+    views = Views(conn)
+    views.revise(
+        [ProposedView("place:stream", "The stream wakes me up.", "loud and cold")],
+        {"place:stream": ["The stream was loud and cold."]},
+        {"place:stream": "the path by the stream"},
+        reflection_day(NOW),
+        NOW,
+    )
+    knowledge = Knowledge(TOWN, "the Keeper", views=views)
+    line = (
+        "what you think of the path by the stream (you are starting to think so): "
+        '"The stream wakes me up."'
+    )
+    assert line in knowledge.known(Moment(text="the stream", public=True), NOW)
+    told = Moment(place="stream", told=frozenset({place_key("stream")}))
+    assert knowledge.known(told, NOW) == [line]
 
 
 def test_nothing_comes_up_when_nothing_matters(conn):

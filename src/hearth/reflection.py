@@ -12,8 +12,9 @@ or let go of lines of its own about who it is, each borne out by a quote from it
 projects, questions and promises (see threads), and says which of its interests the
 day fed (see interests). It settles a few of the small things it said about itself
 that day, in its diary, its replies and its pins, so it says the same next time (see
-settled). Last, it sums up its day in its own words and leaves itself a few notes for
-the next day (see nights).
+settled), and may say what it thinks of the places, crafts and interests on its mind
+lately (see views). Last, it sums up its day in its own words and leaves itself a few
+notes for the next day (see nights).
 
 The scripted reflection forms beliefs straight from the measurements, at no cost. The
 Claude reflection uses the big model while the day's allowance allows it, the small
@@ -85,6 +86,8 @@ from hearth.threads import (
     describe,
 )
 from hearth.threads import Kind as ThreadKind
+from hearth.views import VIEWS_A_NIGHT, ProposedView
+from hearth.views import Kind as SubjectKind
 from hearth.words import times
 
 log = logging.getLogger(__name__)
@@ -130,6 +133,22 @@ def memorable(
 
 
 @dataclass(frozen=True, slots=True)
+class OnMind:
+    """A place, craft or interest on the resident's mind lately, for a view. `subject`
+    is its internal key; `said` what it said about it on each day it was on its mind,
+    the latest first, and `view` what it thinks of it now, in words, if anything
+    ('you think so: "..."'). `activities` are the labels of what it can do at a
+    place."""
+
+    subject: str
+    kind: SubjectKind
+    name: str
+    said: Sequence[tuple[date, str]]
+    view: str | None = None
+    activities: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Written:
     """Something the resident wrote today besides its diary: `what` it was, in
     words ("your reply to the Keeper", "the wish you pinned"), and its text."""
@@ -152,7 +171,9 @@ class ReflectionContext:
     today, which evidence may quote too. `faded` are old kept memories faded to their
     floor, to put in a few words as it now half remembers them. `written` is what it
     wrote today besides its diary (its replies and pins), and `settled` what it has
-    said about itself before and holds to now.
+    said about itself before and holds to now. `on_mind` are the places, crafts and
+    interests on its mind lately that it may form a view of, or change its mind
+    about.
     """
 
     day: date
@@ -176,6 +197,7 @@ class ReflectionContext:
     faded: Sequence[StoredMemory] = ()
     written: Sequence[Written] = ()
     settled: Sequence[Statement] = ()
+    on_mind: Sequence[OnMind] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -213,8 +235,9 @@ class Reflection:
     it let go of. `new_craft` is a craft it asks to learn, if any, and `take_up` the
     name of a set-aside craft it takes up again, if any. `know_how` are the tips it
     adds, rewords or drops, `half_remembered` the few words faded memories are now
-    half remembered as, and `settled` the things it said about itself today that it
-    settles."""
+    half remembered as, `settled` the things it said about itself today that it
+    settles, and `views` what it now thinks of the places, crafts and interests on
+    its mind."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -230,6 +253,7 @@ class Reflection:
     know_how: tuple[ProposedTip, ...] = ()
     half_remembered: tuple[HalfRemembered, ...] = ()
     settled: tuple[ProposedStatement, ...] = ()
+    views: tuple[ProposedView, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,6 +359,7 @@ class ClaudeReflector:
                         [craft.name for craft in context.set_aside],
                         list(context.know_how),
                         faded=bool(context.faded),
+                        on_mind=bool(context.on_mind),
                     ),
                 },
             },
@@ -380,6 +405,7 @@ class ClaudeReflector:
             set_aside=[craft.name for craft in context.set_aside],
             know_how=context.know_how,
             faded=context.faded,
+            on_mind=context.on_mind,
         )
 
 
@@ -460,6 +486,15 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "something you said before, give the same words for what it is about, and the "
         "new one replaces the old. These are small things, not who you are; most "
         "nights you settle none.\n\n"
+        "Some places, crafts and interests have been on your mind lately, each shown "
+        "with what you said about it. For one you have no view of yet, you may say "
+        "what you think of it, by its number, in one sentence in your own voice: "
+        "from what you said, not from the measurements alone. Each view needs "
+        "evidence like your lines, copied from what you said about it. For one you "
+        "already think something of, give a view only if you have changed your "
+        "mind, with a few words on why; otherwise your view holds, and grows firmer "
+        "each day it does. A view is never about a person or about yourself. At most "
+        f"{VIEWS_A_NIGHT} a night; most nights one at most, or none.\n\n"
         "Some old memories have faded with time. For each one shown, say in a few "
         "words how you half remember it now: one short sentence in your own words, "
         "with the detail worn off, as an old memory is.\n\n"
@@ -570,6 +605,16 @@ def reflection_prompt(context: ReflectionContext) -> str:
     else:
         parts.append("Nothing in particular has caught your interest yet.")
     parts.append("")
+    if context.on_mind:
+        parts.append("Places, crafts and interests on your mind lately:")
+        for number, item in enumerate(context.on_mind, start=1):
+            parts += [f"{number}. {item.name}", "   What you said:"]
+            parts += [f'   - day {day_of(on)}: "{said}"' for on, said in item.said]
+            about = _about(item, context, typical)
+            if about:
+                parts.append(f"   {about}")
+            parts.append(f"   What you think of it: {item.view or 'nothing yet'}")
+        parts.append("")
     if context.own_crafts:
         crafts = ", ".join(
             f"{craft.name} (since day {day_number(craft.answered_at or craft.asked_at)})"
@@ -644,6 +689,24 @@ def _interest_now(interest: Interest, day: date) -> str:
     return f"{interest.name} (curious: {fed})"
 
 
+def _about(item: OnMind, context: ReflectionContext, typical: float) -> str:
+    """A little more about something on its mind, after what it said: how what it
+    does at a place tends to leave it, how it stands at a craft, or where an
+    interest stands."""
+    if item.kind == "place":
+        done = [s for s in context.stats if s.activity in item.activities]
+        if not done:
+            return ""
+        return "What you do there: " + "; ".join(
+            f"{s.activity}, {_compared(s.mean_mood_change, typical)}" for s in done
+        )
+    if item.kind == "craft":
+        standing = context.practice.get(item.name)
+        return f"At it, you are {standing}." if standing else ""
+    interest = next((i for i in context.interests if i.name == item.name), None)
+    return f"As an interest: {_interest_now(interest, context.day)}" if interest else ""
+
+
 def _typical_change(stats: Sequence[ActivityStats]) -> float:
     """The median change in mood across the activities measured often enough to form
     a belief about, or across all of them while none is."""
@@ -685,13 +748,14 @@ def reflection_schema(
     set_aside: Sequence[str] = (),
     know_crafts: Sequence[str] = (),
     faded: bool = False,
+    on_mind: bool = False,
 ) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
     moments to keep, by number, its own lines given and let go of, its threads, its
-    interests, a craft it asks to learn (at one of `places`, by name), what it
-    settles about itself, and last its notes for tomorrow. The numbers are checked
-    when the answer is read."""
+    interests, a craft it asks to learn (at one of `places`, by name), its views of
+    what is on its mind (when anything is), what it settles about itself, and last
+    its notes for tomorrow. The numbers are checked when the answer is read."""
     properties: dict[str, Any] = {"summary": {"type": "string"}}
     if activities:
         properties["beliefs"] = {
@@ -806,6 +870,21 @@ def reflection_schema(
                 "additionalProperties": False,
             },
         }
+    if on_mind:
+        properties["views"] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "subject": {"type": "integer"},
+                    "text": {"type": "string"},
+                    "evidence": {"type": "string"},
+                    "why": {"type": "string"},
+                },
+                "required": ["subject", "text", "evidence", "why"],
+                "additionalProperties": False,
+            },
+        }
     properties["settled"] = {
         "type": "array",
         "items": {
@@ -841,6 +920,7 @@ def parse_reflection(
     set_aside: Sequence[str] = (),
     know_how: Mapping[str, Sequence[Tip]] | None = None,
     faded: Sequence[StoredMemory] = (),
+    on_mind: Sequence[OnMind] = (),
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
     activities, moments that were on offer, lines, threads and interests numbered as
@@ -873,7 +953,35 @@ def parse_reflection(
         know_how=_tips(data.get("know_how"), know_how or {}),
         half_remembered=_half_remembered(data.get("half_remembered"), faded),
         settled=_settled(data.get("settled")),
+        views=_views(data.get("views"), on_mind),
     )
+
+
+def _views(items: object, on_mind: Sequence[OnMind]) -> tuple[ProposedView, ...]:
+    """The views given of what is on its mind, by number, each subject once; they
+    are checked when they are taken in (see views)."""
+    if not isinstance(items, list):
+        return ()
+    found: dict[str, ProposedView] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        number, text = item.get("subject"), item.get("text")
+        evidence, why = item.get("evidence"), item.get("why")
+        if (
+            _is_number(number)
+            and 1 <= number <= len(on_mind)
+            and isinstance(text, str)
+            and isinstance(evidence, str)
+            and isinstance(why, str)
+            and text.strip()
+        ):
+            subject = on_mind[number - 1].subject
+            found.setdefault(
+                subject,
+                ProposedView(subject, text.strip(), evidence.strip(), why.strip()),
+            )
+    return tuple(found.values())
 
 
 def _settled(items: object) -> tuple[ProposedStatement, ...]:

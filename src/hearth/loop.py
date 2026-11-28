@@ -21,7 +21,7 @@ from hearth.character import Character, borne_out_by
 from hearth.chores import Chores
 from hearth.clock import Clock, day_of, real_clock, reflection_day, to_local
 from hearth.crafts import Craft, Crafts, PracticeNote
-from hearth.diary import Diary, excerpt
+from hearth.diary import Diary, Entry, excerpt
 from hearth.finds import Finds, Found
 from hearth.growth import Growth, Snapshot
 from hearth.happenings import Happening, pick
@@ -29,7 +29,14 @@ from hearth.identity import DEFAULT_KEEPER
 from hearth.interests import Interests
 from hearth.interests import describe as describe_interest
 from hearth.knowhow import KnowHow
-from hearth.knowledge import Knowledge, Moment, letter_key, pin_key
+from hearth.knowledge import (
+    Knowledge,
+    Moment,
+    craft_key,
+    letter_key,
+    pin_key,
+    place_key,
+)
 from hearth.letters import KEEPER, Letter, LetterError, Letters, name_of
 from hearth.memory import PERSON_STRENGTH, Memory, Recollection, when_text
 from hearth.mind import Decision, Mind
@@ -38,6 +45,7 @@ from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
 from hearth.nights import Nights
 from hearth.practice import RUST_AFTER, Practice, climbed
 from hearth.reflection import (
+    OnMind,
     Reflection,
     ReflectionContext,
     Reflector,
@@ -48,6 +56,15 @@ from hearth.reflection import (
 from hearth.settled import Settled
 from hearth.storage import db_time, load_state_value, parse_db_time, save_state
 from hearth.threads import Threads, describe
+from hearth.views import (
+    ON_MIND_DAYS,
+    SAID_SHOWN,
+    SUBJECTS_SHOWN,
+    Subject,
+    Views,
+    interest_key,
+    on_its_mind,
+)
 from hearth.weather import (
     TURNS,
     WETTED,
@@ -143,8 +160,10 @@ EARLIER_PRACTICE_NOTES = 3
 SET_ASIDE_STRENGTH = 0.5
 # How strong the memory of working something out about a craft starts.
 TIP_STRENGTH = 0.5
-# How strong the memory of settling something it said about itself starts.
+# How strong the memory of settling something it said about itself starts, and of
+# forming or changing a view.
 SETTLED_STRENGTH = 0.5
+VIEW_STRENGTH = 0.5
 
 # A moment the mind asks to remember makes a memory this strong, at most
 # REMEMBER_A_DAY times a town day, so it stays special.
@@ -192,13 +211,15 @@ class Loop:
         practice: Practice | None = None,
         know_how: KnowHow | None = None,
         settled: Settled | None = None,
+        views: Views | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
         from, if anywhere. `happenings` are the small things that can happen to it,
         `chores` how the town's chores stand, `practice` how it stands at its
-        crafts, `know_how` what it has worked out about them, and `settled` what it
-        has settled about itself."""
+        crafts, `know_how` what it has worked out about them, `settled` what it has
+        settled about itself, and `views` what it thinks of the places, crafts and
+        interests in its life."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -226,6 +247,7 @@ class Loop:
         self.practice = practice
         self.know_how = know_how
         self.settled = settled
+        self.views = views
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -246,6 +268,7 @@ class Loop:
             practice=practice,
             crafts=crafts,
             settled=settled,
+            views=views,
         )
         world_state, needs = load_state(conn, town)
         self.world = World(
@@ -475,8 +498,9 @@ class Loop:
     def _reflect(self, day: date, at: datetime) -> None:
         """Look back on a day: update what the resident believes, keep the moments
         that mattered, revise the lines it holds about itself, open, move on and close
-        its threads, feed its interests, and keep its summary of the day and its notes
-        for tomorrow."""
+        its threads, feed its interests, settle what it said about itself, form and
+        change its views of what was on its mind, and keep its summary of the day and
+        its notes for tomorrow."""
         if self.reflector is None or self.growth is None:
             return
         self._set_aside_idle_crafts(at)
@@ -489,6 +513,8 @@ class Loop:
                     if reflection_day(entry.at) == day
                 ]
         start, end = reflection_span(day)
+        written = self._written_between(start, end)
+        notes = self.crafts.notes_between(start, end) if self.crafts else []
         context = ReflectionContext(
             day=day,
             diary_entries=entries,
@@ -516,10 +542,11 @@ class Loop:
                 if self.know_how
                 else {}
             ),
-            practice_notes=self.crafts.notes_between(start, end) if self.crafts else (),
+            practice_notes=notes,
             faded=self.memory.faded(at),
-            written=self._written_between(start, end),
+            written=written,
             settled=self.settled.held() if self.settled else (),
+            on_mind=self._on_mind(day, entries, written, notes),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
@@ -528,6 +555,7 @@ class Loop:
             self._let_lines_fade(at)
             self._let_threads_drift(at)
             self._let_interests_fade(day, at)
+            self._hold_and_fade_views(day, at)
             log.info(
                 "Reflected on day %d; beliefs left as they were; %d memories kept.",
                 day_of(day),
@@ -554,6 +582,8 @@ class Loop:
         self._take_up(reflection, at)
         self._revise_know_how(reflection, context, at)
         self._settle(reflection, context, at)
+        self._revise_views(reflection, context, at)
+        self._hold_and_fade_views(day, at)
         for half in reflection.half_remembered:
             self.memory.half_remember(half.memory_id, half.words)
         self._remember_night(day, reflection, at)
@@ -1345,6 +1375,100 @@ class Loop:
                 for pin in self.board.pinned_between(start, end)
             ]
         return sorted(written, key=lambda piece: piece.at)
+
+    # --- Views ----------------------------------------------------------------------
+
+    def _subjects(self, day: date) -> list[Subject]:
+        """What a view can be about: the town's places, the crafts it has practiced
+        or holds as its own, and what it is into."""
+        subjects = [
+            Subject(
+                place_key(key),
+                "place",
+                place.name,
+                tuple(activity.label for activity in self.world.activities_in(place)),
+            )
+            for key, place in self.world.town.places.items()
+        ]
+        crafts = set(self.practice.standings()) if self.practice else set()
+        if self.crafts is not None:
+            crafts |= {craft.name for craft in self.crafts.own()}
+        subjects += [
+            Subject(craft_key(craft), "craft", craft) for craft in sorted(crafts)
+        ]
+        if self.interests is not None:
+            subjects += [
+                Subject(interest_key(interest.id), "interest", interest.name)
+                for interest in self.interests.active(day)
+            ]
+        return subjects
+
+    def _on_mind(
+        self,
+        day: date,
+        entries: Sequence[Entry],
+        written: Sequence[Written],
+        notes: Sequence[PracticeNote],
+    ) -> list[OnMind]:
+        """Note what was on its mind today, from its own words, and gather what
+        reflection may form a view of or change its mind about: what was on its mind
+        today and on enough days lately, or that it already thinks something of."""
+        if self.views is None:
+            return []
+        subjects = self._subjects(day)
+        texts = [entry.text for entry in entries] + [piece.text for piece in written]
+        noted = [(note.craft, note.text) for note in notes]
+        self.views.note_on_mind(day, on_its_mind(subjects, texts, noted))
+        lately = self.views.lately(day)
+        held = {view.subject: view for view in self.views.current()}
+        found = []
+        for subject in subjects:
+            said, view = lately.get(subject.key), held.get(subject.key)
+            if not said or (view is None and len(said) < ON_MIND_DAYS):
+                continue
+            found.append(
+                OnMind(
+                    subject.key,
+                    subject.kind,
+                    subject.name,
+                    said[:SAID_SHOWN],
+                    f'{view.firmly(day)}: "{view.text}"' if view else None,
+                    subject.activities,
+                )
+            )
+        return found[:SUBJECTS_SHOWN]
+
+    def _revise_views(
+        self, reflection: Reflection, context: ReflectionContext, at: datetime
+    ) -> None:
+        """Take in the views a night's reflection formed or changed."""
+        if self.views is None:
+            return
+        said = {
+            item.subject: [text for _, text in item.said] for item in context.on_mind
+        }
+        names = {item.subject: item.name for item in context.on_mind}
+        changes = self.views.revise(reflection.views, said, names, context.day, at)
+        told = [
+            f'came to think of {view.name}: "{view.text}"' for view in changes.formed
+        ]
+        told += [
+            f'changed its mind about {new.name}: "{new.text}"'
+            for _, new in changes.changed
+        ]
+        for text in told:
+            self.memory.add_feed(at, "noticed", text)
+            self.memory.remember(at, self.world.state.location, text, VIEW_STRENGTH)
+
+    def _hold_and_fade_views(self, day: date, at: datetime) -> None:
+        """Its views of what was on its mind today hold up, and those left unthought
+        too long lapse."""
+        if self.views is None:
+            return
+        self.views.hold(day)
+        for view in self.views.fade(day, at):
+            text = f"let go of what it thought of {view.name}"
+            self.memory.add_feed(at, "noticed", text)
 
     def _set_aside_idle_crafts(self, at: datetime) -> None:
         """Set aside the crafts of its own it has not practiced for a while."""

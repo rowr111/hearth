@@ -313,6 +313,35 @@ MIGRATIONS: tuple[str, ...] = (
         said_at TEXT NOT NULL,
         replaced_at TEXT
     ) STRICT;
+
+    -- What was on the resident's mind each day (see views): a place, craft or
+    -- interest its own words named that day, by internal key, with the first
+    -- sentence that named it. `day` is the reflection day (YYYY-MM-DD).
+    CREATE TABLE on_mind (
+        subject TEXT NOT NULL,
+        day TEXT NOT NULL,
+        said TEXT NOT NULL,
+        PRIMARY KEY (subject, day)
+    ) STRICT;
+
+    -- What the resident thinks of a place, craft or interest (see views): `name`
+    -- is how the subject was named when the view formed, `evidence` the quote from
+    -- what it said, and `firmness` how firm the view was on `held_on`, the last day
+    -- its subject was on its mind. A view that ends is kept: `ended` says how
+    -- (changed, with `why`, or lapsed) and `ended_at` when.
+    CREATE TABLE views (
+        id INTEGER PRIMARY KEY,
+        subject TEXT NOT NULL,
+        name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        firmness REAL NOT NULL CHECK (firmness > 0 AND firmness <= 1),
+        formed_at TEXT NOT NULL,
+        held_on TEXT NOT NULL,
+        ended TEXT CHECK (ended IN ('changed', 'lapsed')),
+        ended_at TEXT,
+        why TEXT
+    ) STRICT;
     """,
 )
 

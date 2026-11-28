@@ -3,8 +3,9 @@
 What it knows is built fresh from the database whenever it thinks or writes: the places
 in town, the things it found and kept, its crafts, the people who write to it, the
 notes it has read from them, what it has said (its replies, and what it has pinned on
-the noticeboard), and what it has settled about itself (see settled), which is tied
-to nobody. Each thing is one line, linked to the things one step from it: a
+the noticeboard), what it has settled about itself (see settled), and what it thinks
+of the places, crafts and interests in its life (see views), these last two tied to
+nobody. Each thing is one line, linked to the things one step from it: a
 find to where it was found, a place to the crafts practiced there, a person to their
 notes and its replies to them, a note to the reply it got and to the pin it answers.
 
@@ -23,8 +24,10 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from hearth.board import Board
+from hearth.clock import reflection_day
 from hearth.crafts import Crafts
 from hearth.finds import Finds
 from hearth.fixation import content_words, telling_words
@@ -36,11 +39,15 @@ from hearth.settled import Settled
 from hearth.words import join
 from hearth.world import Town
 
+if TYPE_CHECKING:
+    # Views are named as what it knows is named, so they import from here.
+    from hearth.views import Views
+
 # How relevant a thing is when what the resident is responding to names it outright
 # (has the last word of its name, which says most what it is: "marble" for an old
 # glass marble, "stream" for the path by the stream), when it is right there, and when
-# it shares at least SHARED_WORDS distinguishing words with it. A relevant thing passes PASSED_ON
-# of its relevance to each thing one step from it, and no further.
+# it shares at least SHARED_WORDS distinguishing words with it. A relevant thing
+# passes PASSED_ON of its relevance to each thing one step from it, and no further.
 NAMED = 1.0
 PRESENT = 0.8
 SHARING = 0.5
@@ -83,6 +90,10 @@ def pin_key(pin_id: int) -> str:
 
 def settled_key(statement_id: int) -> str:
     return f"settled:{statement_id}"
+
+
+def view_key(view_id: int) -> str:
+    return f"view:{view_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +143,7 @@ class Knowledge:
         practice: Practice | None = None,
         crafts: Crafts | None = None,
         settled: Settled | None = None,
+        views: Views | None = None,
     ) -> None:
         """`keeper` is the Keeper's name. `names` (the resident's own, the Keeper's)
         never count as words a thing shares with what it is responding to."""
@@ -144,6 +156,7 @@ class Knowledge:
         self.practice = practice
         self.crafts = crafts
         self.settled = settled
+        self.views = views
 
     def known(self, moment: Moment, now: datetime) -> list[str]:
         """The lines of the things it knows that matter most to this moment."""
@@ -153,6 +166,7 @@ class Knowledge:
         """Everything it knows, as it stands now, each linked both ways."""
         things = self._places() + self._finds(now) + self._crafts(now)
         things += self._letters(now) + self._pins(now) + self._settled(now)
+        things += self._views(now)
         return _linked_both_ways(things)
 
     def _places(self) -> list[Thing]:
@@ -305,6 +319,26 @@ class Knowledge:
                 at=statement.said_at,
             )
             for statement in self.settled.held()
+        ]
+
+    def _views(self, now: datetime) -> list[Thing]:
+        """What it thinks of the places, crafts and interests in its life, each
+        named as its subject is and linked to it, with how firmly it thinks so."""
+        if self.views is None:
+            return []
+        day = reflection_day(now)
+        return [
+            Thing(
+                key=view_key(view.id),
+                text=(
+                    f'what you think of {view.name} ({view.firmly(day)}): "{view.text}"'
+                ),
+                words=self._words(f"{view.name} {view.text}"),
+                name_word=name_word(view.name),
+                links=frozenset({view.subject}),
+                at=view.formed_at,
+            )
+            for view in self.views.current()
         ]
 
     def _words(self, text: str) -> frozenset[str]:

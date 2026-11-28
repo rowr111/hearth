@@ -37,6 +37,7 @@ from hearth.reflection import ClaudeReflector, Reflector, ScriptedReflector
 from hearth.settled import Settled
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.threads import Threads
+from hearth.views import Views
 from hearth.weather import WeatherSource, open_meteo, weather_from_json
 from hearth.web import HOST, start_page_server
 from hearth.world import WorldError, load_town
@@ -151,6 +152,7 @@ def _run(args: argparse.Namespace) -> int:
         board = Board(conn)
         crafts = Crafts(conn, town, real_time=clock.real_of)
         settled = Settled(conn, names=(resident.name, resident.keeper))
+        views = Views(conn)
         mind: Mind = ScriptedMind()
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
@@ -180,6 +182,7 @@ def _run(args: argparse.Namespace) -> int:
                     practice=practice,
                     crafts=crafts,
                     settled=settled,
+                    views=views,
                 ),
             )
             writing_client = client.with_options(timeout=WRITING_TIMEOUT)
@@ -227,6 +230,7 @@ def _run(args: argparse.Namespace) -> int:
             practice=practice,
             know_how=KnowHow(conn, names=(resident.name, resident.keeper)),
             settled=settled,
+            views=views,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "
