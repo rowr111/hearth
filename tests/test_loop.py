@@ -1,7 +1,7 @@
 import logging
 import random
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 
 import pytest
@@ -34,16 +34,16 @@ from hearth.resident.practice import RUST_AFTER, Practice
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.resident.views import ProposedView, Views
-from hearth.storage import load_state_value
+from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
 from hearth.thinking.reflection import Keep, Reflection
 from hearth.thinking.writer import PinText
 from hearth.town.chores import Chores
-from hearth.town.clock import ManualClock, TownClock, day_of, reflection_day
+from hearth.town.clock import ManualClock, Pace, TownClock, day_of, reflection_day
 from hearth.town.finds import Find, Finds
 from hearth.town.happenings import Happening
 from hearth.town.moves import NEEDS, Activity
-from hearth.town.weather import WET_RISES, Weather
+from hearth.town.weather import KEEP_FOR, WET_RISES, Weather
 from hearth.town.world import World, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -1020,6 +1020,34 @@ def test_falling_asleep_starts_the_night_s_reflection_once(conn):
     assert len(reflector.contexts) == 1
 
 
+def test_falling_asleep_just_after_4_am_looks_back_on_the_day_before_once(conn):
+    late = local(2026, 11, 28, 4, 30)  # the day turned half an hour ago
+    reflector = FakeReflector()
+    loop = growth_loop(conn, ManualClock(late), Prefer("sleep"), reflector)
+    loop.step()
+    assert loop.world.state.underway.move.label == "sleep"
+    assert [c.day for c in reflector.contexts] == [date(2026, 11, 27)]
+
+
+def test_a_new_level_is_remembered_where_the_go_was_not_where_it_walked_after(
+    conn,
+):
+    clock = ManualClock(AFTERNOON)
+    practice = Practice(conn)
+    for _ in range(2):  # one go short of learning
+        practice.go("tinkering", AFTERNOON - timedelta(hours=1))
+    mind = Plans("tinker at the workbench", "go home")
+    loop = Loop(conn, TOWN, clock, mind, practice=practice)
+    loop.world.state.location = "workshop"
+    loop.step()  # starts tinkering
+    clock.advance(timedelta(minutes=45 + 3))
+    loop.step()  # finishes the go, and walks home, all in one catching up
+    [place] = conn.execute(
+        "SELECT place FROM memories WHERE text = 'began to learn tinkering'"
+    ).fetchone()
+    assert (place, loop.world.state.location) == ("workshop", "home")
+
+
 def test_a_failed_reflection_call_while_a_note_arrives_does_not_stop_it(conn, tmp_path):
     night = datetime(2026, 11, 27, 23).astimezone()
     Memory(conn).remember(night - timedelta(hours=2), "home", "the lamp flickered", 0.6)
@@ -1832,14 +1860,16 @@ def test_what_it_did_today_does_not_bring_back_the_first_time_it_did_it(conn, tm
 
 class Skies:
     """A stand-in for the weather source, with the weather set by hand: what it is
-    made with counts as heard before, and what is set is heard on the next look."""
+    made with counts as heard before, at `at`, and what is set is heard on the next
+    look."""
 
-    def __init__(self, kind=None, wind=10.0):
+    def __init__(self, kind=None, wind=10.0, at=AFTERNOON):
+        self.at = at
         self.set(kind, wind)
         self.known = self._next
 
     def set(self, kind, wind=10.0):
-        self._next = None if kind is None else Weather(AFTERNOON, kind, 8.0, wind, wind)
+        self._next = None if kind is None else Weather(self.at, kind, 8.0, wind, wind)
 
     def current(self, now):
         self.known = self._next
@@ -1853,7 +1883,8 @@ def weather_loop(conn, clock, mind, skies, **more):
 def offered_in_the_garden(tmp_path, kind, hour):
     connection = storage.connect(tmp_path / f"{kind}-{hour}.sqlite3")
     clock = ManualClock(local(2026, 11, 27, hour))
-    loop = weather_loop(connection, clock, Prefer("tidy the den"), Skies(kind))
+    skies = Skies(kind, at=clock.now())  # heard just now, so it counts
+    loop = weather_loop(connection, clock, Prefer("tidy the den"), skies)
     loop.world.state.location = "garden"
     labels = [move.label for move in loop.world.offered_moves()]
     connection.close()
@@ -1914,6 +1945,28 @@ def test_the_feed_says_when_the_weather_turns_and_what_was_heard_is_saved(conn):
     live(loop, clock, hours=0.1)
     assert feed(conn, "noticed").count("it began to rain") == 1
     assert load_state_value(conn, "weather")["kind"] == "rain"
+
+
+def test_a_turn_in_the_weather_goes_in_the_feed_at_the_town_s_time(conn):
+    real = ManualClock(datetime(2026, 11, 28, 5, tzinfo=UTC))
+    clock = TownClock(real, [Pace(real.now(), AFTERNOON, 4.0)])
+    skies = Skies("overcast", at=real.now())  # the weather keeps real time
+    loop = weather_loop(conn, clock, Prefer("tidy the den"), skies)
+    skies.set("rain")
+    loop.step()
+    [at] = conn.execute(
+        "SELECT at FROM feed WHERE text = 'it began to rain'"
+    ).fetchone()
+    assert parse_db_time(at) == clock.now() == AFTERNOON
+
+
+def test_weather_heard_long_before_a_restart_is_not_taken_for_a_turn(conn):
+    clock = ManualClock(AFTERNOON + KEEP_FOR + timedelta(hours=1))
+    skies = Skies("overcast", at=AFTERNOON)  # heard before the restart, long ago
+    loop = weather_loop(conn, clock, Prefer("tidy the den"), skies)
+    skies.set("rain")
+    loop.step()
+    assert "it began to rain" not in feed(conn, "noticed")
 
 
 def test_a_wild_night_wakes_it_once(conn, tmp_path):

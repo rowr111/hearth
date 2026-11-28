@@ -199,9 +199,11 @@ def next_dawn(after: datetime) -> datetime:
 
 
 def _local_time(moment: datetime, at: time) -> datetime:
-    """`at` o'clock, local time, on the local day of `moment`, in UTC."""
+    """`at` o'clock, local time, on the local day of `moment`, in UTC. The time is
+    put in the local zone on its own date, so it takes the UTC offset of then, not
+    of `moment`, which differs across a change to or from daylight saving time."""
     local = to_local(moment)
-    return datetime.combine(local.date(), at, local.tzinfo).astimezone(UTC)
+    return datetime.combine(local.date(), at).astimezone(UTC)
 
 
 def open_meteo(latitude: float, longitude: float) -> Callable[[], Any]:
@@ -279,9 +281,15 @@ class WeatherSource:
             except WeatherError as error:
                 log.warning("No new weather: %s.", error)
                 self._next_try = now + RETRY_AFTER
-        if self.known is None or now - self.known.at > KEEP_FOR:
-            return None
-        return self.known
+        return still_counts(self.known, now)
+
+
+def still_counts(weather: Weather | None, now: datetime) -> Weather | None:
+    """The weather heard, if it still counts at `now` (real time): heard no more
+    than KEEP_FOR ago."""
+    if weather is None or now - weather.at > KEEP_FOR:
+        return None
+    return weather
 
 
 def weather_to_json(weather: Weather) -> dict[str, Any]:

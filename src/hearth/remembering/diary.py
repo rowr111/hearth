@@ -21,6 +21,7 @@ from hearth.town.clock import (
     TOWN_FIRST_DAY,
     day_of,
     reflection_day,
+    reflection_span,
     to_local,
 )
 
@@ -119,7 +120,7 @@ class Diary:
 
     def _path(self, day: date) -> Path:
         """Where a day's file goes: in a folder for the real year the day began in."""
-        began = datetime.combine(day, time()).astimezone() + DAY_STARTS_AT
+        began, _ = reflection_span(day)
         real = self._real_time(began) if self._real_time else began
         return self.folder / f"{to_local(real):%Y}" / f"day-{day_of(day):04d}.txt"
 
@@ -181,9 +182,11 @@ def _parse(day: date, text: str) -> list[Entry]:
             if at is not None:
                 entries.append(Entry(at, "\n".join(lines).strip(), written))
             hour, minute = int(heading.group(1)), int(heading.group(2))
-            at = datetime.combine(day, time(hour, minute)).astimezone()
+            written_on = day
             if timedelta(hours=hour, minutes=minute) < DAY_STARTS_AT:
-                at += timedelta(days=1)  # written after midnight, before the day ended
+                written_on += timedelta(days=1)  # after midnight, before the day ended
+            # The date first, then the time, so it takes that night's UTC offset.
+            at = datetime.combine(written_on, time(hour, minute)).astimezone()
             real = heading.group(3)
             written = (
                 datetime.strptime(real, "%Y-%m-%d %H:%M").replace(tzinfo=UTC)

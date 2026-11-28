@@ -55,7 +55,6 @@ from hearth.thinking.reflection import (
     parse_reflection,
     reflection_prompt,
     reflection_schema,
-    reflection_span,
     reflection_system_prompt,
 )
 from hearth.town.clock import (
@@ -170,13 +169,6 @@ def make(conn, client, allowance=3.0):
 def test_a_reflection_day_runs_from_4_am_to_4_am(hour, day):
     moment = datetime(2026, 11, 28 if hour < 23 else 27, hour).astimezone()
     assert reflection_day(moment) == day
-
-
-def test_a_reflection_day_s_span_matches_the_days_its_moments_belong_to():
-    start, end = reflection_span(date(2026, 11, 27))
-    assert start == datetime(2026, 11, 27, 4).astimezone()
-    assert end == datetime(2026, 11, 28, 4).astimezone()
-    assert reflection_day(start) == reflection_day(end - timedelta(seconds=1))
 
 
 # --- The day's moments ------------------------------------------------------------

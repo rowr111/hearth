@@ -172,6 +172,13 @@ def test_given_interests_are_seeded_once_and_can_fade_like_any_other(interests):
     assert interests.seed(["the moon"], night(gone)) == []  # it let that one go
 
 
+def test_quiet_time_counts_from_the_town_day_an_interest_formed_on(interests):
+    two_am = datetime(2026, 11, 28, 2).astimezone()  # still the town's 27 November
+    interests.seed(["the moon"], two_am)
+    [moon] = interests.active(DAY + FADING_AFTER)
+    assert moon.stage == "fading"
+
+
 def test_seeding_stops_at_the_cap(interests):
     names = [f"thing {n}" for n in range(MAX_INTERESTS + 2)]
     assert len(interests.seed(names, night(DAY))) == MAX_INTERESTS

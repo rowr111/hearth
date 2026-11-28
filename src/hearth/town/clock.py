@@ -166,6 +166,15 @@ def reflection_day(moment: datetime) -> date:
     return (to_local(moment) - DAY_STARTS_AT).date()
 
 
+def reflection_span(day: date) -> tuple[datetime, datetime]:
+    """When a reflection day begins and ends: 4 am to 4 am, local time."""
+    start = (datetime.combine(day, time()) + DAY_STARTS_AT).astimezone()
+    end = (
+        datetime.combine(day + timedelta(days=1), time()) + DAY_STARTS_AT
+    ).astimezone()
+    return start, end
+
+
 def part_of_day(local: datetime) -> str:
     """A plain name for the time of day, from a local time.
 

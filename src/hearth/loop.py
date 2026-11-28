@@ -65,7 +65,6 @@ from hearth.thinking.reflection import (
     Reflector,
     Written,
     memorable,
-    reflection_span,
 )
 from hearth.thinking.writer import (
     DiaryContext,
@@ -75,7 +74,14 @@ from hearth.thinking.writer import (
     Writer,
 )
 from hearth.town.chores import Chores
-from hearth.town.clock import Clock, day_of, real_clock, reflection_day, to_local
+from hearth.town.clock import (
+    Clock,
+    day_of,
+    real_clock,
+    reflection_day,
+    reflection_span,
+    to_local,
+)
 from hearth.town.finds import Finds, Found
 from hearth.town.happenings import Happening, pick
 from hearth.town.moves import NEEDS, Activity, Go, Move
@@ -86,6 +92,7 @@ from hearth.town.weather import (
     Weather,
     WeatherSource,
     outdoor_rises,
+    still_counts,
     weather_to_json,
 )
 from hearth.town.world import Event, Outcome, Town, Underway, World, WorldState
@@ -121,6 +128,10 @@ CHARACTER_MEMORY_STRENGTH = 0.6
 
 # How many earlier days, in brief, the diary and nightly reflection are shown.
 EARLIER_NIGHTS = 3
+
+# Falling asleep within this long after the day turns at 4 am still ends the night
+# before (sleep is only at night, so in practice from 4 to 5 am).
+STILL_LAST_NIGHT = timedelta(hours=8)
 
 # How the feed puts opening a thread, and finishing one, by its kind; and how strong
 # the memory of finishing one starts.
@@ -245,7 +256,13 @@ class Loop:
         self.interests = interests
         self.crafts = crafts
         self.weather_source = weather
-        self.weather: Weather | None = weather.known if weather is not None else None
+        # The weather heard before a restart, while it still counts, so the first
+        # weather heard is compared with it to tell whether the weather has turned.
+        self.weather: Weather | None = (
+            still_counts(weather.known, real_clock(clock).now())
+            if weather is not None
+            else None
+        )
         # When the sleep it was last woken from began, so a wild night wakes it once.
         self._woken_from: datetime | None = None
         self.happenings = tuple(happenings)
@@ -456,7 +473,7 @@ class Loop:
                 case "finished":
                     if isinstance(event.move, Activity):
                         self.needs.finished(event.move)
-                        self._measure(event.at, event.move)
+                        self._measure(event.at, event.move, place)
                         if event.move.writes == "diary":
                             self._write_diary(event.at, place, event.move.doing)
                         if event.move.reads == "diary":
@@ -480,7 +497,7 @@ class Loop:
                         if event.move.reads == "finds":
                             self._look_over_finds(event.at, place)
                         if event.move.skill:
-                            self._practice_go(event.at, event.move)
+                            self._practice_go(event.at, event.move, place)
                         if event.move.tends and self.chores is not None:
                             self.chores.tend(event.move.tends, event.at)
                     current = None
@@ -497,9 +514,9 @@ class Loop:
             self.clock.now(), self._feels(_easing(current)), self._weather_rises(place)
         )
 
-    def _measure(self, at: datetime, activity: Activity) -> None:
+    def _measure(self, at: datetime, activity: Activity, place: str) -> None:
         """Record what a finished activity did to mood and needs, against what doing
-        nothing for the same time would have done."""
+        nothing for the same time would have done. `place` is where it was done."""
         before, self._measuring = self._measuring, None
         if self.growth is None or before is None or before.activity != activity.label:
             return
@@ -508,18 +525,20 @@ class Loop:
         self.growth.record(
             at, activity, before, self.needs.mood, dict(self.needs.levels), idle.mood
         )
-        self._look_back(at, activity, self.needs.mood - idle.mood)
+        self._look_back(at, activity, self.needs.mood - idle.mood, place)
 
-    def _look_back(self, at: datetime, activity: Activity, effect: float) -> None:
+    def _look_back(
+        self, at: datetime, activity: Activity, effect: float, place: str
+    ) -> None:
         """Looking back on a choice: a go that left it far better or worse off than
-        most of its latest goes did makes a memory. Sleep, which always does, is left
-        out."""
+        most of its latest goes did makes a memory, of `place`, where it was done.
+        Sleep, which always does, is left out."""
         if self.growth is None or activity.sleep or not effect:
             return
         sleeping = {
             other.label
-            for place in self.world.town.places.values()
-            for other in self.world.town.activities_in(place)
+            for somewhere in self.world.town.places.values()
+            for other in self.world.town.activities_in(somewhere)
             if other.sleep
         }
         cutoff = self.growth.unusual_effect(
@@ -530,7 +549,7 @@ class Loop:
         how = "much better" if effect > 0 else "worse"
         text = f"felt {how} after {activity.doing}"
         self.memory.add_feed(at, "noticed", text)
-        self.memory.remember(at, self.world.state.location, text, LOOKED_BACK_STRENGTH)
+        self.memory.remember(at, place, text, LOOKED_BACK_STRENGTH)
 
     def _reflect_if_due(self, now: datetime, falling_asleep: bool = False) -> bool:
         """Reflect once a day: on falling asleep, or at 4 am at the latest.
@@ -541,6 +560,11 @@ class Loop:
             return False
         today = reflection_day(now)
         due = today if falling_asleep else today - timedelta(days=1)
+        # Falling asleep soon after the day turns at 4 am ends the night of the day
+        # before: there is nothing yet to look back on of the day just begun.
+        start, _ = reflection_span(today)
+        if falling_asleep and now - start < STILL_LAST_NIGHT:
+            due = today - timedelta(days=1)
         if self._reflected_day is not None and self._reflected_day >= due:
             return False
         if day_of(due) < 1:  # the town had not begun yet: nothing to look back on
@@ -955,7 +979,9 @@ class Loop:
             and self.weather.kind != before.kind
         )
         if turned:
-            self.memory.add_feed(now, "noticed", TURNS[self.weather.kind])
+            # The weather keeps real time, but what happens to the resident keeps the
+            # town's.
+            self.memory.add_feed(self.clock.now(), "noticed", TURNS[self.weather.kind])
         return turned or known is not heard
 
     def _weather_rises(self, place: str) -> dict[str, float]:
@@ -1381,9 +1407,9 @@ class Loop:
             return f"{self.keeper} said yes: it can learn {craft.name}{where}"
         return f"{self.keeper} said no to learning {craft.name}, for now"
 
-    def _practice_go(self, at: datetime, activity: Activity) -> None:
+    def _practice_go(self, at: datetime, activity: Activity, place: str) -> None:
         """Credit a go at a craft, and write itself a note on how it went if the go
-        left no written work of its own."""
+        left no written work of its own. `place` is where the go was."""
         if activity.skill is None:
             return
         before = self.practice.standing(activity.skill) if self.practice else None
@@ -1393,9 +1419,7 @@ class Loop:
         new_level = climbed(before, after) if after is not None else None
         if new_level is not None:
             self.memory.add_feed(at, "noticed", new_level)
-            self.memory.remember(
-                at, self.world.state.location, new_level, TIP_STRENGTH, big=True
-            )
+            self.memory.remember(at, place, new_level, TIP_STRENGTH, big=True)
         if self.know_how is not None:
             # A rusty return makes a few tips hazy; each go after it brings one back.
             if away is not None and away >= RUST_AFTER:

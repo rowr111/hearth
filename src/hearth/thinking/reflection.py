@@ -26,7 +26,7 @@ import logging
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 from typing import Any, Protocol, TypeIs
 
 import anthropic
@@ -89,7 +89,6 @@ from hearth.resident.views import Kind as SubjectKind
 from hearth.thinking.budget import RATES, Budget, Usage
 from hearth.thinking.prompts import introduction
 from hearth.town.clock import (
-    DAY_STARTS_AT,
     day_number,
     day_of,
     reflection_day,
@@ -114,15 +113,6 @@ MAX_DAY_MEMORIES = 40
 MUCH_BIGGER = 2.0
 BIGGER = 1.4
 SMALLER = 0.6
-
-
-def reflection_span(day: date) -> tuple[datetime, datetime]:
-    """When a reflection day begins and ends: 4 am to 4 am, local time."""
-    start = (datetime.combine(day, time()) + DAY_STARTS_AT).astimezone()
-    end = (
-        datetime.combine(day + timedelta(days=1), time()) + DAY_STARTS_AT
-    ).astimezone()
-    return start, end
 
 
 def memorable(

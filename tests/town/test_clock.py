@@ -13,6 +13,7 @@ from hearth.town.clock import (
     real_clock,
     real_time,
     reflection_day,
+    reflection_span,
     to_local,
     town_moment,
 )
@@ -89,6 +90,13 @@ def test_days_are_numbered_from_the_first_and_begin_at_4_am():
     assert day_number(local(2000, 1, 12, 9)) == 12
     assert day_of(date(2000, 1, 12)) == 12
     assert day_of(reflection_day(local(2000, 1, 12, 9))) == 12
+
+
+def test_a_reflection_day_s_span_matches_the_days_its_moments_belong_to():
+    start, end = reflection_span(date(2026, 11, 27))
+    assert start == datetime(2026, 11, 27, 4).astimezone()
+    assert end == datetime(2026, 11, 28, 4).astimezone()
+    assert reflection_day(start) == reflection_day(end - timedelta(seconds=1))
 
 
 def test_a_town_moment_reads_as_a_day_and_a_time():

@@ -38,7 +38,7 @@ import logging
 import sqlite3
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from hearth.remembering.fixation import (
@@ -48,7 +48,7 @@ from hearth.remembering.fixation import (
     telling_words,
 )
 from hearth.storage import db_time, parse_db_time
-from hearth.town.clock import DAY_STARTS_AT, reflection_day
+from hearth.town.clock import reflection_day, reflection_span
 from hearth.town.world import Event
 from hearth.words import join, times
 
@@ -328,8 +328,7 @@ class Memory:
 
         Returns how many memories were strengthened.
         """
-        start = datetime.combine(day, time()).astimezone() + DAY_STARTS_AT
-        end = start + timedelta(days=1)
+        start, end = reflection_span(day)
         rows = self.conn.execute(
             """
             SELECT id, strength, touched_at, kept_at, first_of FROM memories

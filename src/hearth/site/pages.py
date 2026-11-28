@@ -57,7 +57,6 @@ from hearth.site.art import load_art
 from hearth.site.townmap import load_map
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.budget import Budget
-from hearth.thinking.reflection import reflection_span
 from hearth.town.chores import Chores
 from hearth.town.clock import (
     Clock,
@@ -67,10 +66,11 @@ from hearth.town.clock import (
     part_of_day,
     real_clock,
     reflection_day,
+    reflection_span,
     to_local,
 )
 from hearth.town.finds import Finds
-from hearth.town.weather import KEEP_FOR, Weather, weather_from_json
+from hearth.town.weather import Weather, still_counts, weather_from_json
 from hearth.town.world import Town, World
 from hearth.words import join, times
 
@@ -308,10 +308,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
 def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     """The weather the resident last heard, if it still counts at `now` (real
     time): what the Now page shows and the Town page draws."""
-    weather = weather_from_json(load_state_value(conn, "weather"))
-    if weather is None or now - weather.at > KEEP_FOR:
-        return None
-    return weather
+    return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
 
 
 def _weather_line(weather: Weather | None, daylight: bool) -> str:

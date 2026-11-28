@@ -23,6 +23,7 @@ from hearth.town.weather import (
     open_meteo,
     outdoor_rises,
     parse_forecast,
+    still_counts,
     weather_from_json,
     weather_to_json,
 )
@@ -210,6 +211,13 @@ def test_after_a_failure_it_keeps_what_it_knew_for_a_while_and_tries_again_later
 
 def test_with_nothing_heard_there_is_no_weather():
     assert WeatherSource(Fetch(WeatherError("down"))).current(NOW) is None
+
+
+def test_weather_heard_counts_only_for_a_while():
+    heard = sky("rain")
+    assert still_counts(heard, NOW + KEEP_FOR) is heard
+    assert still_counts(heard, NOW + KEEP_FOR + timedelta(seconds=1)) is None
+    assert still_counts(None, NOW) is None
 
 
 def test_weather_heard_before_a_restart_counts_until_the_next_is_due():

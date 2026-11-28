@@ -16,12 +16,12 @@ import sqlite3
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 from hearth.storage import db_time, parse_db_time
-from hearth.town.clock import part_of_day, to_local
+from hearth.town.clock import part_of_day, reflection_day, reflection_span, to_local
 from hearth.town.world import PARTS_OF_DAY, Town
 
 type Kind = Literal["object", "sight"]
@@ -143,7 +143,7 @@ class Finds:
 
         An object is then held; a sight is only seen.
         """
-        if self._found_on(to_local(at).date()) >= MAX_FINDS_PER_DAY:
+        if self._found_on(reflection_day(at)) >= MAX_FINDS_PER_DAY:
             return None
         part = part_of_day(to_local(at))
         holding = self.held() is not None
@@ -225,8 +225,9 @@ class Finds:
         )
 
     def _found_on(self, day: date) -> int:
-        start = datetime.combine(day, time()).astimezone()
-        end = datetime.combine(day + timedelta(days=1), time()).astimezone()
+        """How many things were come across on one of the town's days (days begin
+        at 4 am)."""
+        start, end = reflection_span(day)
         [(count,)] = self.conn.execute(
             "SELECT COUNT(*) FROM finds WHERE at >= ? AND at < ?",
             (db_time(start), db_time(end)),

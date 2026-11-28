@@ -119,6 +119,18 @@ def test_no_more_than_a_few_finds_a_day(conn):
     assert finds.come_across("stream", MORNING + timedelta(days=1), rng) is not None
 
 
+def test_a_day_s_finds_count_from_4_am_like_the_town_s_days(conn):
+    sights = [Find(f"a sight {n}", "stream", "sight", f"sight {n}") for n in range(5)]
+    finds = store(conn, *sights)
+    rng = random.Random(1)
+    for _ in range(MAX_FINDS_PER_DAY):
+        assert finds.come_across("stream", MORNING, rng) is not None
+    one_am = datetime(2026, 11, 28, 1).astimezone()  # still the same town day
+    assert finds.come_across("stream", one_am, rng) is None
+    five_am = datetime(2026, 11, 28, 5).astimezone()  # a new town day
+    assert finds.come_across("stream", five_am, rng) is not None
+
+
 def test_a_kept_object_is_never_found_again(conn):
     finds = store(conn, KEY)
     finds.come_across("stream", MORNING, random.Random(1))

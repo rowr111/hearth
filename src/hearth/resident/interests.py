@@ -39,7 +39,7 @@ from typing import Literal
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.character import borne_out_by
 from hearth.storage import db_time, parse_db_time
-from hearth.town.clock import to_local
+from hearth.town.clock import reflection_day
 
 MAX_INTERESTS = 5
 MAX_NAME_CHARS = 40
@@ -367,7 +367,7 @@ class Interests:
         )
         formed_at = parse_db_time(row["formed_at"])
         faded_on = date.fromisoformat(row["faded_on"]) if row["faded_on"] else None
-        quiet_since = last_fed or to_local(formed_at).date()
+        quiet_since = last_fed or _formed_on(formed_at)
         fading_after = UNFULFILLING_FADING_AFTER if unfulfilling else FADING_AFTER
         if faded_on is not None or day - quiet_since >= fading_after:
             stage: Stage = "fading"
@@ -392,7 +392,7 @@ class Interests:
 
     def _quiet_since(self, interest: Interest) -> date:
         """The day since which nothing has fed it: when it was last fed, or formed."""
-        return interest.last_fed or to_local(interest.formed_at).date()
+        return interest.last_fed or _formed_on(interest.formed_at)
 
     def _feed(
         self,
@@ -420,3 +420,9 @@ class Interests:
             "UPDATE interests SET dropped_at = ? WHERE id = ?",
             (db_time(at), interest_id),
         )
+
+
+def _formed_on(formed_at: datetime) -> date:
+    """The town day an interest formed on (days begin at 4 am), from which its quiet
+    time counts until something feeds it."""
+    return reflection_day(formed_at)
