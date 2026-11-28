@@ -434,6 +434,18 @@ h3 {
   margin-top: 0;
 }
 
+/* A letter on the mailbox's card: folded to who, when and its start, opening to the
+   whole of it, line breaks kept. */
+
+.town-card summary {
+  cursor: pointer;
+}
+
+.town-card .letter {
+  margin: 0.25rem 0 0.4rem;
+  white-space: pre-wrap;
+}
+
 /* The header's top right corner: on the Town page, the speaker that turns its
    sounds on and off, an emoji in a small square box like the frame's button (and,
    in time, the language picker beside it on every page). While the sound is on but

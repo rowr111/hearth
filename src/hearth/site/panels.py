@@ -236,12 +236,14 @@ def _mail_card(context: PageContext, conn: sqlite3.Connection, now: datetime) ->
     else:
         parts.append("<p>Nothing waiting.</p>")
     lines = []
+    # Each letter folded to who, when and its start, opening to the whole of it.
     for letter in reversed(letters.recent(KEEPER, LETTERS_SHOWN)):
         who = "from you" if letter.direction == "to resident" else f"from {name}"
         said = shorten(one_line(letter.text), LETTER_WORDS, LETTER_CHARS)
         lines.append(
-            f'<li><span class="status">{esc(who)}, {esc(when_text(letter.at, now))}'
-            f"</span> {esc(said)}</li>"
+            f'<li><details><summary><span class="status">{esc(who)}, '
+            f"{esc(when_text(letter.at, now))}</span> {esc(said)}</summary>"
+            f'<p class="letter">{esc(letter.text)}</p></details></li>'
         )
     if lines:
         parts.append("<ul>\n" + "\n".join(lines) + "\n</ul>")

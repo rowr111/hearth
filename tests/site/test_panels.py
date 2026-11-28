@@ -13,7 +13,7 @@ from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import Identity
 from hearth.resident.threads import ProposedThread, Threads
-from hearth.site.pages import GAUGES, load_page_context
+from hearth.site.pages import GAUGES, esc, load_page_context
 from hearth.site.panels import town_cards, town_panels
 from hearth.state import world_to_json
 from hearth.storage import save_state
@@ -291,6 +291,20 @@ def test_the_mailbox_card_says_what_is_waiting_and_the_latest_letters(database):
     assert "from you, earlier today" in card
     assert "from Juniper, yesterday" in card
     assert '<a href="/note">Leave a note</a>' in card
+
+
+def test_a_letter_on_the_mailbox_card_opens_to_the_whole_of_it(database):
+    _, conn = database
+    long = " ".join(f"word{n}" for n in range(60)) + "\nA second line & more."
+    Letters(conn).leave(KEEPER, NOW, long)
+    card = cards(database)["mail"]
+    summary = card[card.index("<summary>") : card.index("</summary>")]
+    assert "word0" in summary
+    assert "word59" not in summary  # folded to its start
+    assert "..." in summary
+    whole = esc(long)
+    assert f'</summary><p class="letter">{whole}</p></details>' in card
+    assert "A second line &amp; more." in card
 
 
 def test_the_shelf_card_shows_what_it_kept_newest_first(database):
