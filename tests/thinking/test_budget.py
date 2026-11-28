@@ -123,3 +123,19 @@ def test_usage_is_read_from_an_api_response():
     assert Usage.from_api(SimpleNamespace(input_tokens=5, output_tokens=7)) == Usage(
         5, 7
     )
+
+
+def test_recording_a_cost_after_someone_else_wrote_meanwhile_still_saves(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    other = storage.connect(path)
+    try:
+        budget = Budget(conn, ManualClock(MORNING), 3.0)
+        conn.execute("SELECT name FROM state").fetchall()  # a read, left open
+        with other:  # meanwhile, as the note page might
+            storage.save_state(other, "elsewhere", {"wrote": True}, MORNING)
+        budget.record(HAIKU, Usage(input_tokens=1200, output_tokens=300))
+        assert Budget(other, ManualClock(MORNING), 3.0).calls_today() == 1
+    finally:
+        conn.close()
+        other.close()

@@ -47,11 +47,13 @@ class Sprite:
 @dataclass(frozen=True, slots=True)
 class Art:
     """The palette, as each character's color; the tiles by name, each as its rows
-    of characters; and the objects by name."""
+    of characters; the objects by name; and the sprites, the resident's frames and
+    what shows while it sleeps, drawn as the objects are."""
 
     palette: Mapping[str, str]
     tiles: Mapping[str, tuple[str, ...]]
     objects: Mapping[str, Sprite] = field(default_factory=dict)
+    sprites: Mapping[str, Sprite] = field(default_factory=dict)
 
     def to_json(self) -> bytes:
         """The art as the Town page gets it."""
@@ -60,20 +62,22 @@ class Art:
                 "tile": TILE,
                 "palette": dict(self.palette),
                 "tiles": {name: list(rows) for name, rows in self.tiles.items()},
-                "objects": {
-                    name: {
-                        "width": sprite.width,
-                        "height": sprite.height,
-                        "rows": list(sprite.rows),
-                    }
-                    for name, sprite in self.objects.items()
-                },
+                "objects": _sprites_json(self.objects),
+                "sprites": _sprites_json(self.sprites),
             }
         ).encode("utf-8")
 
 
+def _sprites_json(sprites: Mapping[str, Sprite]) -> dict[str, object]:
+    return {
+        name: {"width": s.width, "height": s.height, "rows": list(s.rows)}
+        for name, s in sprites.items()
+    }
+
+
 def load_art(directory: Path = ART_DIR) -> Art:
-    """The art in `directory`: its palette.toml, tiles.txt and objects.txt."""
+    """The art in `directory`: its palette.toml, tiles.txt, objects.txt and
+    sprites.txt."""
     try:
         with (directory / "palette.toml").open("rb") as file:
             palette = parse_palette(tomllib.load(file))
@@ -83,9 +87,12 @@ def load_art(directory: Path = ART_DIR) -> Art:
         objects = parse_objects(
             (directory / "objects.txt").read_text(encoding="utf-8"), palette
         )
+        sprites = parse_objects(
+            (directory / "sprites.txt").read_text(encoding="utf-8"), palette
+        )
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ArtError(f"Could not read the art in {directory}: {error}") from None
-    return Art(palette, tiles, objects)
+    return Art(palette, tiles, objects, sprites)
 
 
 def parse_palette(data: Mapping[str, object]) -> dict[str, str]:

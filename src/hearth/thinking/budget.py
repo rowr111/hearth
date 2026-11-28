@@ -142,5 +142,11 @@ class Budget:
             "spent_usd": self._spent,
             "calls": self._calls,
         }
+        # A call's cost is the first thing saved after waiting on the model, and the
+        # read left open from before the call may now be stale: someone else (the
+        # note page) may have written meanwhile, and SQLite refuses to turn a stale
+        # read into a write ("database is locked"). Ending that read first lets this
+        # write start fresh and wait its turn like any other.
+        self.conn.commit()
         with self.conn:
             save_state(self.conn, "budget", value, self.clock.now())

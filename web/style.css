@@ -363,6 +363,10 @@ h3 {
   grid-column: 1 / -1;
 }
 
+.town .status {
+  text-align: center;
+}
+
 .town canvas {
   display: block;
   position: relative;

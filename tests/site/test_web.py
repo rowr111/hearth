@@ -172,6 +172,17 @@ def test_the_town_s_script_and_art_are_served(server):
     assert len(town_map["rows"]) == town_map["height"]
 
 
+def test_the_town_s_state_is_served_fresh_each_time(server):
+    status, headers, body = get(server, "/town/state.json")
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    assert headers["Cache-Control"] == "no-store"
+    state = json.loads(body)
+    assert set(state) == {"place", "doing", "asleep", "walk", "mail"}
+    assert state["place"] in TOWN.places
+    assert state["doing"].startswith("Juniper is ")
+
+
 @pytest.mark.parametrize(
     "path",
     [

@@ -78,6 +78,17 @@ def test_the_map_goes_to_the_page_as_json():
     assert data["rows"][1] == ".::::."
     assert data["objects"] == [{"name": "hut", "x": 0, "y": 0}]
     assert data["spots"] == {"den": [1, 1], "pond": [4, 1]}
+    assert data["routes"]["den>pond"] == [[1, 1], [2, 1], [3, 1], [4, 1]]
+    assert data["routes"]["pond>den"] == [[4, 1], [3, 1], [2, 1], [1, 1]]
+
+
+def test_every_path_between_places_has_its_route_kept():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town_map = load_map(load_art(), town)
+    joined = {
+        f"{key}>{other}" for key, place in town.places.items() for other in place.exits
+    }
+    assert set(town_map.routes) == joined
 
 
 @pytest.mark.parametrize(

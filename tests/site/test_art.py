@@ -92,6 +92,16 @@ def test_objects_are_read_with_their_size_in_tiles():
     assert len(bench.rows[0]) == 2 * TILE
 
 
+def test_the_resident_s_frames_and_the_mailbox_with_mail_are_drawn():
+    art = load_art()
+    names = set(art.sprites)
+    assert {"resident idle 1", "resident idle 2", "sleeping"} <= names
+    assert len([name for name in names if name.startswith("resident walk")]) >= 2
+    assert all((s.width, s.height) == (1, 1) for s in art.sprites.values())
+    assert "mailbox with mail" in art.objects
+    assert set(json.loads(art.to_json())["sprites"]) == names
+
+
 def test_the_real_objects_load_and_go_to_the_page():
     art = load_art()
     assert {"den", "shed", "tree", "bench", "noticeboard", "mailbox"} <= set(

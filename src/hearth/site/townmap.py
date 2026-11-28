@@ -13,7 +13,7 @@ import json
 import tomllib
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from hearth.config import PROJECT_ROOT
@@ -42,13 +42,15 @@ class Placed:
 class TownMap:
     """`rows` are the map, one character per tile; `legend` names the tile each
     character is, and `walkable` holds the characters that can be walked on. `spots`
-    are where the resident stands at each place, by the place's key."""
+    are where the resident stands at each place, by the place's key, and `routes`
+    the walk along each path between two places, by "from>to"."""
 
     rows: tuple[str, ...]
     legend: Mapping[str, str]
     walkable: frozenset[str]
     objects: tuple[Placed, ...]
     spots: Mapping[str, Tile]
+    routes: Mapping[str, tuple[Tile, ...]] = field(default_factory=dict)
 
     @property
     def width(self) -> int:
@@ -95,6 +97,10 @@ class TownMap:
                 "legend": dict(self.legend),
                 "objects": [{"name": o.name, "x": o.x, "y": o.y} for o in self.objects],
                 "spots": {key: list(spot) for key, spot in self.spots.items()},
+                "routes": {
+                    key: [list(tile) for tile in walk]
+                    for key, walk in self.routes.items()
+                },
             }
         ).encode("utf-8")
 
@@ -123,14 +129,17 @@ def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
     objects = _objects(data.get("objects"), art, town_map)
     spots = _spots(data.get("spots"), town, town_map)
     town_map = TownMap(rows, legend, walkable, objects, spots)
+    routes = {}
     for key, place in town.places.items():
         for other in place.exits:
-            if town_map.route(spots[key], spots[other]) is None:
+            walk = town_map.route(spots[key], spots[other])
+            if walk is None:
                 raise MapError(
                     f"No walkable route on the map from {key!r} to {other!r}, "
                     "though the town joins them by a path."
                 )
-    return town_map
+            routes[f"{key}>{other}"] = tuple(walk)
+    return TownMap(rows, legend, walkable, objects, spots, routes)
 
 
 def _legend(value: object, art: Art) -> tuple[dict[str, str], frozenset[str]]:

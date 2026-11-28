@@ -1,0 +1,104 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from hearth import storage
+from hearth.config import PROJECT_ROOT
+from hearth.loop import Loop
+from hearth.mail.letters import KEEPER, Letters
+from hearth.resident.identity import Identity
+from hearth.site.pages import load_page_context
+from hearth.site.townstate import town_state
+from hearth.thinking.mind import Decision
+from hearth.town.clock import ManualClock, Pace, TownClock
+from hearth.town.world import load_town
+
+TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+RESIDENT = Identity("Juniper", "raccoon", ())
+AFTERNOON = datetime(2026, 11, 27, 14).astimezone()
+NIGHT = datetime(2026, 11, 27, 23).astimezone()
+
+
+class Choose:
+    """A mind that always chooses `label`."""
+
+    def __init__(self, label):
+        self.label = label
+
+    def decide(self, world, needs):
+        return Decision(consider="", moves=(self.label,), because="")
+
+
+@pytest.fixture
+def database(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    yield path, conn
+    conn.close()
+
+
+def stepped(database, label, clock):
+    """The town's state after one step of a loop whose mind chooses `label`."""
+    path, conn = database
+    Loop(conn, TOWN, clock, Choose(label)).step()
+    return town_state(load_page_context(path, TOWN, RESIDENT, clock))
+
+
+def ms(moment):
+    return round(moment.timestamp() * 1000)
+
+
+def test_before_anything_it_is_just_waking_up_at_the_start(database):
+    path, _ = database
+    state = town_state(load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON)))
+    assert state == {
+        "place": TOWN.start,
+        "doing": "Juniper is just waking up.",
+        "asleep": False,
+        "walk": None,
+        "mail": False,
+    }
+
+
+def test_at_a_place_it_says_what_it_is_doing_there(database):
+    state = stepped(database, "tidy the den", ManualClock(AFTERNOON))
+    assert state["place"] == "home"
+    assert state["doing"] == "Juniper is tidying the den."
+    assert (state["walk"], state["asleep"]) == (None, False)
+
+
+def test_walking_gives_where_from_and_to_and_when_in_real_time(database):
+    clock = ManualClock(AFTERNOON)
+    state = stepped(database, "go to the garden", clock)
+    minutes = TOWN.places["home"].exits["garden"]
+    assert state["place"] == "home"
+    assert state["doing"] == "Juniper is walking to the garden."
+    assert state["walk"] == {
+        "from": "home",
+        "to": "garden",
+        "start": ms(AFTERNOON),
+        "end": ms(AFTERNOON + timedelta(minutes=minutes)),
+    }
+
+
+def test_a_walk_s_real_times_follow_the_town_clock(database):
+    real_start = datetime(2026, 11, 27, 5, tzinfo=UTC)
+    town_start = AFTERNOON.astimezone(UTC)
+    clock = TownClock(ManualClock(real_start), [Pace(real_start, town_start, 4.0)])
+    state = stepped(database, "go to the garden", clock)
+    minutes = TOWN.places["home"].exits["garden"]
+    assert state["walk"]["start"] == ms(real_start)
+    assert state["walk"]["end"] == ms(real_start + timedelta(minutes=minutes / 4))
+
+
+def test_asleep_it_is_said_to_be_asleep(database):
+    state = stepped(database, "sleep", ManualClock(NIGHT))
+    assert state["asleep"] is True
+    assert state["doing"] == "Juniper is sleeping."
+
+
+def test_it_says_when_mail_is_waiting(database):
+    path, conn = database
+    Letters(conn).leave(KEEPER, AFTERNOON, "Hello, Juniper!")
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
+    assert town_state(context)["mail"] is True
