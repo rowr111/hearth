@@ -14,7 +14,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from hearth.town.clock import Clock, clock_text, day_number, part_of_day, to_local
+from hearth.town.clock import (
+    Clock,
+    clock_text,
+    day_number,
+    next_dawn,
+    part_of_day,
+    to_local,
+)
 from hearth.town.moves import (
     CONDITIONS,
     NEEDS,
@@ -27,7 +34,7 @@ from hearth.town.moves import (
     Go,
     Move,
 )
-from hearth.town.weather import Weather, next_dawn
+from hearth.town.weather import Weather
 from hearth.words import join
 
 PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))

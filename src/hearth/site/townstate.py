@@ -13,9 +13,9 @@ weather is the real weather it last heard, while that still counts.
 from datetime import datetime
 from typing import Any
 
-from hearth.loop import load_state
 from hearth.mail.letters import Letters
 from hearth.site.pages import PageContext, connect_read_only, known_weather
+from hearth.state import load_state
 from hearth.town.clock import Clock, real_clock, real_time, to_local
 from hearth.town.moves import Activity, Go
 

@@ -9,7 +9,6 @@ import pytest
 from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.loop import (
-    ENOUGH_IN_A_ROW,
     REMEMBER_A_DAY,
     REMEMBER_STRENGTH,
     SAVE_EVERY,
@@ -17,7 +16,6 @@ from hearth.loop import (
     TRY_REFLECTING_AGAIN_AFTER,
     WOKEN_REST,
     Loop,
-    load_state,
 )
 from hearth.mail.board import BOARD_SIZE, Board
 from hearth.mail.letters import KEEPER, Letters
@@ -36,6 +34,8 @@ from hearth.resident.practice import RUST_AFTER, Practice
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.resident.views import ProposedView, Views
+from hearth.situation import ENOUGH_IN_A_ROW
+from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
 from hearth.thinking.reflection import Keep, Reflection, ReflectionUnavailable

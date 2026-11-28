@@ -48,7 +48,7 @@ from hearth.remembering.fixation import (
     telling_words,
 )
 from hearth.storage import db_time, parse_db_time
-from hearth.town.clock import reflection_day, reflection_span
+from hearth.town.clock import reflection_day, reflection_span, when_text
 from hearth.town.world import Event
 from hearth.words import join, one_line, times
 
@@ -785,14 +785,3 @@ def _current(row: sqlite3.Row, now: datetime) -> float:
         kept=row["kept_at"] is not None,
         first=row["first_of"] is not None,
     )
-
-
-def when_text(at: datetime, now: datetime) -> str:
-    """When something happened, in plain words, relative to now, in town days (which
-    begin at 4 am): "earlier today", "yesterday", "12 days ago"."""
-    days = (reflection_day(now) - reflection_day(at)).days
-    if days <= 0:
-        return "earlier today"
-    if days == 1:
-        return "yesterday"
-    return f"{days} days ago"

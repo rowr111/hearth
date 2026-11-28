@@ -20,7 +20,6 @@ from hearth.town.weather import (
     Weather,
     WeatherError,
     WeatherSource,
-    next_dawn,
     open_meteo,
     outdoor_rises,
     parse_forecast,
@@ -30,10 +29,6 @@ from hearth.town.weather import (
 )
 
 NOW = datetime(2026, 11, 28, 14, tzinfo=UTC)
-
-
-def local(year, month, day, hour, minute=0):
-    return datetime(year, month, day, hour, minute).astimezone()
 
 
 def answer(code=61, temperature=5.2, wind=12.0, gusts=30.0):
@@ -161,15 +156,6 @@ def test_only_wet_weather_wears_on_it_outdoors():
     assert outdoor_rises(sky("storm")) == {
         need: rise * STORM_FACTOR for need, rise in WET_RISES.items()
     }
-
-
-# --- Dawn --------------------------------------------------------------------------
-
-
-def test_the_town_s_dawn_is_at_half_past_seven_its_time():
-    assert next_dawn(local(2026, 11, 28, 23)) == local(2026, 11, 29, 7, 30)
-    assert next_dawn(local(2026, 11, 29, 2)) == local(2026, 11, 29, 7, 30)
-    assert next_dawn(local(2026, 11, 29, 7, 30)) == local(2026, 11, 30, 7, 30)
 
 
 # --- Asking for it -----------------------------------------------------------------

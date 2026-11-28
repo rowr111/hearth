@@ -30,17 +30,10 @@ from pathlib import Path
 from string import Template
 
 from hearth.config import PROJECT_ROOT
-from hearth.loop import (
-    conditions_now,
-    had_enough,
-    load_state,
-    place_notices,
-    stale_on,
-)
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary, Entry
-from hearth.remembering.memory import Memory, StoredMemory, feeling, when_text
+from hearth.remembering.memory import Memory, StoredMemory, feeling
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import (
@@ -61,6 +54,8 @@ from hearth.resident.threads import Threads, describe
 from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
 from hearth.site.townmap import load_map
+from hearth.situation import conditions_now, had_enough, place_notices, stale_on
+from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.budget import Budget
 from hearth.town.chores import Chores
@@ -74,6 +69,7 @@ from hearth.town.clock import (
     reflection_day,
     reflection_span,
     to_local,
+    when_text,
 )
 from hearth.town.finds import Finds
 from hearth.town.weather import Weather, still_counts, weather_from_json

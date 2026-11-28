@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from hearth.remembering.memory import FeedEntry, Recollection, when_text
+from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.identity import Identity
-from hearth.town.clock import to_local
+from hearth.town.clock import to_local, when_text
 from hearth.town.world import MAX_MOVES_PER_CHOICE, Observation
 from hearth.words import join, one_line
 

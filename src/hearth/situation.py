@@ -1,0 +1,122 @@
+"""What is true for the resident right now, worked out from what is in the database:
+the conditions moves need, what it notices at a place besides its chores, which
+activities feel stale today, and which it has had enough of for now. The loop's world
+goes by these, and the Now page's does too, so what the page says it is told is what
+it is told.
+"""
+
+from collections.abc import Sequence
+from datetime import date, datetime, timedelta
+
+from hearth.mail.board import BOARD_SIZE, Board
+from hearth.mail.letters import KEEPER, Letters
+from hearth.resident.growth import Growth
+from hearth.town.clock import reflection_span, when_text
+from hearth.town.finds import Finds
+from hearth.town.weather import Weather
+from hearth.town.world import Town
+
+# The repetition guard. An activity, other than sleep, it spent more than STALE_AFTER
+# on in a day feels stale all the next day (the loop then eases needs less for it,
+# see its STALE_EASE). And it has had enough of an activity for now once its last
+# ENOUGH_IN_A_ROW finished activities were all that one: a backstop, until it does
+# something else.
+STALE_AFTER = timedelta(hours=3)
+ENOUGH_IN_A_ROW = 3
+
+
+def stale_on(day: date, growth: Growth, town: Town) -> frozenset[str]:
+    """The labels of the activities that feel stale on `day`: those, other than
+    sleep, it spent more than STALE_AFTER on the day before."""
+    start, end = reflection_span(day - timedelta(days=1))
+    sleeping = {
+        activity.label
+        for place in town.places.values()
+        for activity in town.activities_in(place)
+        if activity.sleep
+    }
+    return frozenset(
+        label
+        for label, spent in growth.time_spent(start, end).items()
+        if spent > STALE_AFTER and label not in sleeping
+    )
+
+
+def had_enough(recent: Sequence[str]) -> frozenset[str]:
+    """The label of the activity it has had enough of for now, if any: the one its
+    last ENOUGH_IN_A_ROW finished activities all were."""
+    last = list(recent[-ENOUGH_IN_A_ROW:])
+    if len(last) == ENOUGH_IN_A_ROW and len(set(last)) == 1:
+        return frozenset(last[:1])
+    return frozenset()
+
+
+def conditions_now(
+    older_diary: bool,
+    letters: Letters | None,
+    board: Board | None,
+    finds: Finds | None,
+    weather: Weather | None,
+) -> frozenset[str]:
+    """Which conditions are true right now, from what is in the database, for the
+    loop's world and the Now page's alike. `older_diary` is whether the diary has an
+    entry from an earlier day."""
+    conditions = set()
+    if older_diary:
+        conditions.add("older diary")
+    if letters is not None and letters.unread():
+        conditions.add("mail waiting")
+    if letters is not None and letters.unanswered():
+        conditions.add("letter to answer")
+    if letters is not None and letters.read_from(KEEPER):
+        conditions.add("has notes")
+    if board is not None:
+        pinned = len(board.pinned())
+        if pinned < BOARD_SIZE:
+            conditions.add("room on the board")
+        if pinned:
+            conditions.add("something pinned")
+    if finds is not None:
+        if finds.held() is not None:
+            conditions.add("holding a find")
+        if finds.kept():
+            conditions.add("has finds")
+    # With no weather known, the sky counts as clear and dry.
+    if weather is None or weather.clear:
+        conditions.add("clear sky")
+    if weather is None or not weather.wet:
+        conditions.add("dry")
+    return frozenset(conditions)
+
+
+def place_notices(
+    town: Town,
+    place: str,
+    letters: Letters | None,
+    board: Board | None,
+    now: datetime,
+) -> list[str]:
+    """What it notices at a place besides its chores, so it can see without doing
+    anything: where the mailbox is (where it reads its mail), that mail is waiting,
+    if it is; and where the noticeboard is (where it can pin things), what is
+    pinned on it, each with when and whether it has been answered."""
+    activities = town.activities_in(town.places[place])
+    notices = []
+    if (
+        letters is not None
+        and any(activity.reads == "mail" for activity in activities)
+        and letters.unread()
+    ):
+        notices.append("The mailbox flag is up: there is mail waiting.")
+    if board is not None and any(activity.writes == "pin" for activity in activities):
+        pinned = board.pinned()
+        if not pinned:
+            notices.append("The noticeboard is empty.")
+        else:
+            items = [
+                f'your {pin.kind} "{pin.text}" (pinned {when_text(pin.at, now)}, '
+                f"{'answered' if pin.answered_at else 'no answer yet'})"
+                for pin in pinned
+            ]
+            notices.append(f"On the noticeboard: {'; '.join(items)}.")
+    return notices

@@ -53,7 +53,9 @@ class ManualClock:
 
 
 # The town's first moment: dawn on day 1, local time, on a starting date that is never
-# shown (only day numbers counted from it are).
+# shown (only day numbers counted from it are). TOWN_DAWN is the town's dawn every
+# day, town time, not the real sunrise: sleep ends then if not before. (The town's day
+# itself begins at 4 am, for reflection and the diary: DAY_STARTS_AT.)
 TOWN_FIRST_DAY = date(2000, 1, 1)
 TOWN_DAWN = time(7, 30)
 
@@ -164,6 +166,33 @@ def to_local(moment: datetime) -> datetime:
 def reflection_day(moment: datetime) -> date:
     """The day a moment belongs to, for reflection: days begin at 4 am, local time."""
     return (to_local(moment) - DAY_STARTS_AT).date()
+
+
+def next_dawn(after: datetime) -> datetime:
+    """The town's next dawn after `after`: TOWN_DAWN, town time."""
+    dawn = _local_time(after, TOWN_DAWN)
+    if dawn <= after:
+        dawn = _local_time(after + timedelta(days=1), TOWN_DAWN)
+    return dawn
+
+
+def _local_time(moment: datetime, at: time) -> datetime:
+    """`at` o'clock, local time, on the local day of `moment`, in UTC. The time is
+    put in the local zone on its own date, so it takes the UTC offset of then, not
+    of `moment`, which differs across a change to or from daylight saving time."""
+    local = to_local(moment)
+    return datetime.combine(local.date(), at).astimezone(UTC)
+
+
+def when_text(at: datetime, now: datetime) -> str:
+    """When something happened, in plain words, relative to now, in town days (which
+    begin at 4 am): "earlier today", "yesterday", "12 days ago"."""
+    days = (reflection_day(now) - reflection_day(at)).days
+    if days <= 0:
+        return "earlier today"
+    if days == 1:
+        return "yesterday"
+    return f"{days} days ago"
 
 
 def reflection_span(day: date) -> tuple[datetime, datetime]:

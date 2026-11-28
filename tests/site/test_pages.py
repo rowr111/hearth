@@ -7,7 +7,7 @@ import pytest
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
-from hearth.loop import Loop, load_state, world_to_json
+from hearth.loop import Loop
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
@@ -30,6 +30,7 @@ from hearth.site.pages import (
     render_page,
     render_town_page,
 )
+from hearth.state import load_state, world_to_json
 from hearth.storage import save_state
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.mind import ScriptedMind

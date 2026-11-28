@@ -8,6 +8,7 @@ from hearth.town.clock import (
     TownClock,
     day_number,
     day_of,
+    next_dawn,
     paces_from_json,
     paces_to_json,
     real_clock,
@@ -97,6 +98,12 @@ def test_a_reflection_day_s_span_matches_the_days_its_moments_belong_to():
     assert start == datetime(2026, 11, 27, 4).astimezone()
     assert end == datetime(2026, 11, 28, 4).astimezone()
     assert reflection_day(start) == reflection_day(end - timedelta(seconds=1))
+
+
+def test_the_town_s_dawn_is_at_half_past_seven_its_time():
+    assert next_dawn(local(2026, 11, 28, 23)) == local(2026, 11, 29, 7, 30)
+    assert next_dawn(local(2026, 11, 29, 2)) == local(2026, 11, 29, 7, 30)
+    assert next_dawn(local(2026, 11, 29, 7, 30)) == local(2026, 11, 30, 7, 30)
 
 
 def test_a_town_moment_reads_as_a_day_and_a_time():

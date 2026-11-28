@@ -33,12 +33,12 @@ from hearth.remembering.fixation import (
     content_words_in_order,
     telling_words,
 )
-from hearth.remembering.memory import DISTINGUISHING_SHARE, SHARED_WORDS, when_text
+from hearth.remembering.memory import DISTINGUISHING_SHARE, SHARED_WORDS
 from hearth.resident.crafts import Crafts
 from hearth.resident.identity import DEFAULT_KEEPER
 from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
-from hearth.town.clock import reflection_day
+from hearth.town.clock import reflection_day, when_text
 from hearth.town.finds import Finds
 from hearth.town.world import Town
 from hearth.words import join, shorten

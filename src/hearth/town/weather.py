@@ -9,7 +9,7 @@ When Open-Meteo cannot be reached, the last weather known still counts for a few
 hours, and then there is none: the resident never stops for want of a forecast.
 Without any weather the sky counts as clear and dry. The weather is always the real
 weather now, but the town keeps its own days (see clock), so its dawn comes at
-DEFAULT_DAWN, town time, not with the real sunrise.
+TOWN_DAWN, town time, not with the real sunrise.
 """
 
 import http.client
@@ -22,10 +22,8 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, Future
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Any
-
-from hearth.town.clock import to_local
 
 log = logging.getLogger(__name__)
 
@@ -39,10 +37,6 @@ USER_AGENT = "hearth (a personal project)"
 REFRESH_EVERY = timedelta(hours=1)
 RETRY_AFTER = timedelta(minutes=10)
 KEEP_FOR = timedelta(hours=3)
-
-# The town's dawn (town time): sleep ends then if not before. (The town's day itself
-# begins at 4 am, for reflection and the diary; see clock.)
-DEFAULT_DAWN = time(7, 30)
 
 # The WMO weather codes Open-Meteo gives, as plain kinds of weather.
 KINDS: Mapping[int, str] = {
@@ -190,22 +184,6 @@ def outdoor_rises(weather: Weather | None) -> Mapping[str, float]:
         return {}
     factor = STORM_FACTOR if weather.kind == "storm" else 1.0
     return {need: rise * factor for need, rise in WET_RISES.items()}
-
-
-def next_dawn(after: datetime) -> datetime:
-    """The town's next dawn after `after`: DEFAULT_DAWN, town time."""
-    dawn = _local_time(after, DEFAULT_DAWN)
-    if dawn <= after:
-        dawn = _local_time(after + timedelta(days=1), DEFAULT_DAWN)
-    return dawn
-
-
-def _local_time(moment: datetime, at: time) -> datetime:
-    """`at` o'clock, local time, on the local day of `moment`, in UTC. The time is
-    put in the local zone on its own date, so it takes the UTC offset of then, not
-    of `moment`, which differs across a change to or from daylight saving time."""
-    local = to_local(moment)
-    return datetime.combine(local.date(), at).astimezone(UTC)
 
 
 def open_meteo(latitude: float, longitude: float) -> Callable[[], Any]:

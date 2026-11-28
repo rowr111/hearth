@@ -6,7 +6,6 @@ next moves. The resident's state is saved as it changes, so a restart carries on
 it left off, catching up on the time the program was stopped.
 """
 
-import json
 import logging
 import random
 import sqlite3
@@ -14,9 +13,8 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
-from typing import Any
 
-from hearth.mail.board import BOARD_SIZE, Board, BoardError, Pin
+from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import KEEPER, Letter, LetterError, Letters, name_of
 from hearth.remembering.diary import Diary, Entry, excerpt
 from hearth.remembering.knowledge import (
@@ -27,7 +25,7 @@ from hearth.remembering.knowledge import (
     pin_key,
     place_key,
 )
-from hearth.remembering.memory import PERSON_STRENGTH, Memory, Recollection, when_text
+from hearth.remembering.memory import PERSON_STRENGTH, Memory, Recollection
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import Character
@@ -44,7 +42,7 @@ from hearth.resident.interests import (
 )
 from hearth.resident.interests import describe as describe_interest
 from hearth.resident.knowhow import KnowHow
-from hearth.resident.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
+from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
 from hearth.resident.practice import RUST_AFTER, Practice, climbed
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads, describe
@@ -57,7 +55,15 @@ from hearth.resident.views import (
     interest_key,
     on_its_mind,
 )
-from hearth.storage import db_time, load_state_value, parse_db_time, save_state
+from hearth.situation import conditions_now, had_enough, place_notices, stale_on
+from hearth.state import (
+    load_state,
+    needs_to_json,
+    snapshot_from_json,
+    snapshot_to_json,
+    world_to_json,
+)
+from hearth.storage import db_time, load_state_value, save_state
 from hearth.thinking.mind import Decision, Mind
 from hearth.thinking.reflection import (
     OnMind,
@@ -83,10 +89,11 @@ from hearth.town.clock import (
     reflection_day,
     reflection_span,
     to_local,
+    when_text,
 )
 from hearth.town.finds import Finds, Found
 from hearth.town.happenings import Happening, pick
-from hearth.town.moves import NEEDS, Activity, Go, Move
+from hearth.town.moves import Activity, Go, Move
 from hearth.town.weather import (
     TURNS,
     WETTED,
@@ -97,7 +104,7 @@ from hearth.town.weather import (
     still_counts,
     weather_to_json,
 )
-from hearth.town.world import Event, Outcome, Town, Underway, World, WorldState
+from hearth.town.world import Event, Town, World
 
 TICK_SECONDS = 1.0
 # How often the state is saved even when nothing has changed, in real time, however
@@ -164,13 +171,9 @@ WET_MEMORY_STRENGTH = 0.5
 # How strong the memory of a chore running out starts, such as the lamp going out.
 CHORE_MEMORY_STRENGTH = 0.5
 
-# The repetition guard. An activity, other than sleep, it spent more than STALE_AFTER
-# on in a day feels stale all the next day, easing needs STALE_EASE as much. And it
-# has had enough of an activity for now once its last ENOUGH_IN_A_ROW finished
-# activities were all that one: a backstop, until it does something else.
-STALE_AFTER = timedelta(hours=3)
+# The repetition guard (see situation): an activity that feels stale today, after so
+# much of it yesterday, eases needs STALE_EASE as much.
 STALE_EASE = 0.5
-ENOUGH_IN_A_ROW = 3
 
 # A promise is remembered from when it is made, as strongly as a memory about
 # someone, even a promise to itself: something is waiting on it.
@@ -1698,103 +1701,6 @@ class Loop:
         return real_clock(self.clock).now() - self._saved_at >= SAVE_EVERY
 
 
-def stale_on(day: date, growth: Growth, town: Town) -> frozenset[str]:
-    """The labels of the activities that feel stale on `day`: those, other than
-    sleep, it spent more than STALE_AFTER on the day before."""
-    start, end = reflection_span(day - timedelta(days=1))
-    sleeping = {
-        activity.label
-        for place in town.places.values()
-        for activity in town.activities_in(place)
-        if activity.sleep
-    }
-    return frozenset(
-        label
-        for label, spent in growth.time_spent(start, end).items()
-        if spent > STALE_AFTER and label not in sleeping
-    )
-
-
-def had_enough(recent: Sequence[str]) -> frozenset[str]:
-    """The label of the activity it has had enough of for now, if any: the one its
-    last ENOUGH_IN_A_ROW finished activities all were."""
-    last = list(recent[-ENOUGH_IN_A_ROW:])
-    if len(last) == ENOUGH_IN_A_ROW and len(set(last)) == 1:
-        return frozenset(last[:1])
-    return frozenset()
-
-
-def conditions_now(
-    older_diary: bool,
-    letters: Letters | None,
-    board: Board | None,
-    finds: Finds | None,
-    weather: Weather | None,
-) -> frozenset[str]:
-    """Which conditions are true right now, from what is in the database, for the
-    loop's world and the Now page's alike. `older_diary` is whether the diary has an
-    entry from an earlier day."""
-    conditions = set()
-    if older_diary:
-        conditions.add("older diary")
-    if letters is not None and letters.unread():
-        conditions.add("mail waiting")
-    if letters is not None and letters.unanswered():
-        conditions.add("letter to answer")
-    if letters is not None and letters.read_from(KEEPER):
-        conditions.add("has notes")
-    if board is not None:
-        pinned = len(board.pinned())
-        if pinned < BOARD_SIZE:
-            conditions.add("room on the board")
-        if pinned:
-            conditions.add("something pinned")
-    if finds is not None:
-        if finds.held() is not None:
-            conditions.add("holding a find")
-        if finds.kept():
-            conditions.add("has finds")
-    # With no weather known, the sky counts as clear and dry.
-    if weather is None or weather.clear:
-        conditions.add("clear sky")
-    if weather is None or not weather.wet:
-        conditions.add("dry")
-    return frozenset(conditions)
-
-
-def place_notices(
-    town: Town,
-    place: str,
-    letters: Letters | None,
-    board: Board | None,
-    now: datetime,
-) -> list[str]:
-    """What it notices at a place besides its chores, so it can see without doing
-    anything: where the mailbox is (where it reads its mail), that mail is waiting,
-    if it is; and where the noticeboard is (where it can pin things), what is
-    pinned on it, each with when and whether it has been answered."""
-    activities = town.activities_in(town.places[place])
-    notices = []
-    if (
-        letters is not None
-        and any(activity.reads == "mail" for activity in activities)
-        and letters.unread()
-    ):
-        notices.append("The mailbox flag is up: there is mail waiting.")
-    if board is not None and any(activity.writes == "pin" for activity in activities):
-        pinned = board.pinned()
-        if not pinned:
-            notices.append("The noticeboard is empty.")
-        else:
-            items = [
-                f'your {pin.kind} "{pin.text}" (pinned {when_text(pin.at, now)}, '
-                f"{'answered' if pin.answered_at else 'no answer yet'})"
-                for pin in pinned
-            ]
-            notices.append(f"On the noticeboard: {'; '.join(items)}.")
-    return notices
-
-
 def _locked(error: sqlite3.OperationalError) -> bool:
     """Whether a database error is the database being locked by another connection,
     or a read gone stale (both are SQLite's "busy", in its extended codes too)."""
@@ -1813,160 +1719,3 @@ def _strong_feeling(needs: Needs) -> str | None:
         if needs.levels[need] >= threshold:
             return f"{word} {FEELINGS[need]}"
     return None
-
-
-# --- Saving and loading -----------------------------------------------------------
-
-
-def load_state(
-    conn: sqlite3.Connection, town: Town
-) -> tuple[WorldState | None, Needs | None]:
-    """The saved world and needs, or None for each that has not been saved yet."""
-    saved = {
-        row["name"]: json.loads(row["value"])
-        for row in conn.execute("SELECT name, value FROM state").fetchall()
-    }
-    world = world_from_json(saved["world"], town) if "world" in saved else None
-    needs = needs_from_json(saved["needs"]) if "needs" in saved else None
-    return world, needs
-
-
-def world_to_json(state: WorldState) -> dict[str, Any]:
-    underway = state.underway
-    return {
-        "location": state.location,
-        "underway": None
-        if underway is None
-        else {
-            "move": _move_to_json(underway.move),
-            "started_at": db_time(underway.started_at),
-            "ends_at": db_time(underway.ends_at),
-        },
-        "plan": list(state.plan),
-        "outcomes": [
-            {"label": o.label, "started": o.started, "reason": o.reason}
-            for o in state.outcomes
-        ],
-    }
-
-
-def world_from_json(data: dict[str, Any], town: Town) -> WorldState:
-    location = data["location"]
-    if location not in town.places:
-        log.warning(
-            "The saved place is no longer in the town; starting from the start."
-        )
-        return WorldState(location=town.start)
-    underway = None
-    if data["underway"] is not None:
-        move = _move_from_json(data["underway"]["move"])
-        if isinstance(move, Go) and move.destination not in town.places:
-            log.warning("A saved walk leads to a place no longer in the town; dropped.")
-        else:
-            underway = Underway(
-                move=move,
-                started_at=parse_db_time(data["underway"]["started_at"]),
-                ends_at=parse_db_time(data["underway"]["ends_at"]),
-            )
-    return WorldState(
-        location=location,
-        underway=underway,
-        plan=list(data["plan"]),
-        outcomes=[
-            Outcome(o["label"], o["started"], o["reason"]) for o in data["outcomes"]
-        ],
-    )
-
-
-def needs_to_json(needs: Needs) -> dict[str, Any]:
-    return {
-        "levels": dict(needs.levels),
-        "updated_at": db_time(needs.updated_at),
-        "recent": list(needs.recent),
-    }
-
-
-def snapshot_to_json(snapshot: Snapshot | None) -> dict[str, Any] | None:
-    if snapshot is None:
-        return None
-    return {
-        "activity": snapshot.activity,
-        "started_at": db_time(snapshot.started_at),
-        "mood": snapshot.mood,
-        "needs": dict(snapshot.needs),
-    }
-
-
-def snapshot_from_json(data: dict[str, Any] | None) -> Snapshot | None:
-    if not data or "started_at" not in data:
-        return None
-    return Snapshot(
-        data["activity"],
-        parse_db_time(data["started_at"]),
-        float(data["mood"]),
-        dict(data["needs"]),
-    )
-
-
-def needs_from_json(data: dict[str, Any]) -> Needs:
-    saved = data["levels"]
-    return Needs(
-        levels={need: float(saved.get(need, STARTING_LEVELS[need])) for need in NEEDS},
-        updated_at=parse_db_time(data["updated_at"]),
-        recent=list(data["recent"]),
-    )
-
-
-# A move is saved whole, so something under way finishes as it began even if the
-# town's definition changes in the meantime.
-def _move_to_json(move: Move) -> dict[str, Any]:
-    if isinstance(move, Go):
-        return {
-            "kind": "go",
-            "label": move.label,
-            "doing": move.doing,
-            "minutes": move.minutes,
-            "destination": move.destination,
-        }
-    return {
-        "kind": "activity",
-        "label": move.label,
-        "doing": move.doing,
-        "minutes": move.minutes,
-        "when": sorted(move.when),
-        "satisfies": dict(move.satisfies),
-        "writes": move.writes,
-        "reads": move.reads,
-        "only_when": move.only_when,
-        "removes": move.removes,
-        "skill": move.skill,
-        "sleep": move.sleep,
-        "may_find": move.may_find,
-        "with_find": move.with_find,
-        "costs": dict(move.costs),
-        "until_dawn": move.until_dawn,
-        "tends": move.tends,
-    }
-
-
-def _move_from_json(data: dict[str, Any]) -> Move:
-    if data["kind"] == "go":
-        return Go(data["label"], data["doing"], data["minutes"], data["destination"])
-    return Activity(
-        data["label"],
-        data["doing"],
-        data["minutes"],
-        frozenset(data["when"]),
-        dict(data["satisfies"]),
-        data.get("writes"),
-        data.get("reads"),
-        data.get("only_when"),
-        data.get("removes"),
-        data.get("skill"),
-        bool(data.get("sleep", False)),
-        may_find=float(data.get("may_find", 0.0)),
-        with_find=data.get("with_find"),
-        costs=dict(data.get("costs", {})),
-        until_dawn=bool(data.get("until_dawn", False)),
-        tends=data.get("tends"),
-    )
