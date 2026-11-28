@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
-from hearth.resident.character import borne_out_by
+from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time
+from hearth.words import one_line
 
 # At most this many tips per craft, each at most MAX_TIP_CHARS long. A rusty return
 # makes HAZY_ON_RETURN of them hazy.
@@ -101,8 +102,8 @@ class KnowHow:
                 changes.dropped.append(held[item.tip_id])
                 changed_tonight.add(item.tip_id)
                 continue
-            text = " ".join(item.text.split())
-            evidence = " ".join(item.evidence.split())
+            text = one_line(item.text)
+            evidence = one_line(item.evidence)
             others = [t.text for tid, t in held.items() if tid != item.tip_id]
             if (
                 not 0 < len(text) <= MAX_TIP_CHARS

@@ -20,6 +20,7 @@ from typing import Literal
 
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.moves import Activity
+from hearth.words import one_line
 
 type Effect = Literal["lifts", "lowers"]
 EFFECTS: tuple[Effect, ...] = ("lifts", "lowers")
@@ -252,7 +253,7 @@ class Growth:
         bear out, and drop the rest. Returns the beliefs that are new."""
         kept: dict[tuple[str, str], ProposedBelief] = {}
         for belief in proposed:
-            text = " ".join(belief.text.split())
+            text = one_line(belief.text)
             key = (belief.activity, belief.effect)
             if (
                 text

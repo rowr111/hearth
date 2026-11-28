@@ -30,8 +30,9 @@ from hearth.remembering.knowledge import (
 from hearth.remembering.memory import PERSON_STRENGTH, Memory, Recollection, when_text
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
-from hearth.resident.character import Character, borne_out_by
+from hearth.resident.character import Character
 from hearth.resident.crafts import Craft, Crafts, PracticeNote
+from hearth.resident.evidence import borne_out_by
 from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.identity import DEFAULT_KEEPER
 from hearth.resident.interests import (

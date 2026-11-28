@@ -28,8 +28,9 @@ from typing import Literal
 
 from hearth.remembering.fixation import content_words
 from hearth.remembering.knowledge import craft_key, name_word
-from hearth.resident.character import borne_out_by
+from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time
+from hearth.words import one_line
 
 # On its mind on ON_MIND_DAYS different days within ON_MIND_WITHIN, a subject may get
 # a view; at most VIEWS_A_NIGHT are formed or changed a night, and at most
@@ -243,9 +244,9 @@ class Views:
         for item in proposed:
             if len(changes.formed) + len(changes.changed) >= VIEWS_A_NIGHT:
                 break
-            text = " ".join(item.text.split())
-            evidence = " ".join(item.evidence.split())
-            why = " ".join(item.why.split())
+            text = one_line(item.text)
+            evidence = one_line(item.evidence)
+            why = one_line(item.why)
             if (
                 item.subject not in said
                 or item.subject not in names
@@ -361,5 +362,5 @@ def _view(row: sqlite3.Row) -> View:
 
 def _sentences(text: str) -> list[str]:
     """A text's sentences, each on one line and cut to MAX_SAID_CHARS."""
-    sentences = (" ".join(part.split()) for part in _SENTENCE_END.split(text))
+    sentences = (one_line(part) for part in _SENTENCE_END.split(text))
     return [sentence[:MAX_SAID_CHARS] for sentence in sentences if sentence]

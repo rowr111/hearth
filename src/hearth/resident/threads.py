@@ -20,8 +20,9 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, THREAD_CEILING, over_ceiling
-from hearth.resident.character import borne_out_by
+from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.words import one_line
 
 type Kind = Literal["project", "question", "promise"]
 KINDS: tuple[Kind, ...] = ("project", "question", "promise")
@@ -170,7 +171,7 @@ class Threads:
                     given_up.append(thread)
                     del current[thread.id]
                     continue
-                evidence = " ".join(item.evidence.split())
+                evidence = one_line(item.evidence)
                 if not borne_out_by(evidence, day_texts):
                     continue
                 seen.add(thread.id)
@@ -189,7 +190,7 @@ class Threads:
                 if item.thread_id is not None or item.outcome != "open":
                     continue
                 text = self._words(item.text)
-                evidence = " ".join(item.evidence.split())
+                evidence = one_line(item.evidence)
                 if (
                     text
                     and len(current) < MAX_OPEN
@@ -231,7 +232,7 @@ class Threads:
         return drifted
 
     def _words(self, text: str) -> str:
-        words = " ".join(text.split())
+        words = one_line(text)
         return words if len(words) <= MAX_THREAD_CHARS else ""
 
     def _crowded(

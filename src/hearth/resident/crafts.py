@@ -24,10 +24,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from hearth.resident.character import borne_out_by
+from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
+from hearth.words import one_line
 
 # At most this many crafts of its own, and one ask waiting at a time. A craft the
 # owner said no to is not asked for again until ASK_AGAIN_AFTER has passed, in real
@@ -123,9 +124,9 @@ class Crafts:
         activity has that label yet; a reason; evidence from its day
         (`day_texts`); and room under MAX_OWN_CRAFTS with nothing else waiting.
         Returns the ask, or None if it was not taken."""
-        name = " ".join(proposed.name.split()).lower()
-        reason = " ".join(proposed.reason.split())
-        evidence = " ".join(proposed.evidence.split())
+        name = one_line(proposed.name).lower()
+        reason = one_line(proposed.reason)
+        evidence = one_line(proposed.evidence)
         place = self.town.places.get(proposed.place)
         if (
             place is None
@@ -250,7 +251,7 @@ class Crafts:
     def add_note(self, at: datetime, craft: str, text: str) -> PracticeNote | None:
         """Keep a note on a go at a craft. Returns None if the note is empty or far
         too long."""
-        words = " ".join(text.split())
+        words = one_line(text)
         if not 0 < len(words) <= MAX_NOTE_CHARS:
             return None
         with self.conn:

@@ -37,9 +37,10 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
-from hearth.resident.character import borne_out_by
+from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time
 from hearth.town.clock import reflection_day
+from hearth.words import one_line
 
 MAX_INTERESTS = 5
 MAX_NAME_CHARS = 40
@@ -165,7 +166,7 @@ class Interests:
         given = []
         with self.conn:
             for name in names:
-                words = " ".join(name.split())
+                words = one_line(name)
                 held = self.conn.execute(
                     "SELECT COUNT(*) FROM interests WHERE dropped_at IS NULL"
                 ).fetchone()[0]
@@ -208,7 +209,7 @@ class Interests:
             kept_up = sum(1 for i in before.values() if i.stage != "fading")
             new_ids = []
             for item in fed:
-                evidence = " ".join(item.evidence.split())
+                evidence = one_line(item.evidence)
                 if not borne_out_by(evidence, day_texts):
                     continue
                 lift = lifts.get(item.activity) if item.activity else None
@@ -217,7 +218,7 @@ class Interests:
                     if item.interest_id in held:
                         self._feed(item.interest_id, day, evidence, activity, lift)
                     continue
-                name = " ".join(item.name.split())
+                name = one_line(item.name)
                 if (
                     0 < len(name) <= MAX_NAME_CHARS
                     and len(held) < MAX_INTERESTS

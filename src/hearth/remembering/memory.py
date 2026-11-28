@@ -50,7 +50,7 @@ from hearth.remembering.fixation import (
 from hearth.storage import db_time, parse_db_time
 from hearth.town.clock import reflection_day, reflection_span
 from hearth.town.world import Event
-from hearth.words import join, times
+from hearth.words import join, one_line, times
 
 log = logging.getLogger(__name__)
 
@@ -308,7 +308,7 @@ class Memory:
     def half_remember(self, memory_id: int, gist: str) -> bool:
         """Keep the few words a faded memory is half remembered as. Returns False if
         they are empty or too long, or the memory is not one waiting for them."""
-        words = " ".join(gist.split())
+        words = one_line(gist)
         if not 0 < len(words) <= MAX_GIST_CHARS:
             return False
         with self.conn:

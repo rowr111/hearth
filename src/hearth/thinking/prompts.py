@@ -17,7 +17,7 @@ from hearth.remembering.nights import Night
 from hearth.resident.identity import Identity
 from hearth.town.clock import to_local
 from hearth.town.world import MAX_MOVES_PER_CHOICE, Observation
-from hearth.words import join
+from hearth.words import join, one_line
 
 # A moment the mind wants to remember is at most this long.
 MAX_REMEMBER_CHARS = 240
@@ -204,7 +204,7 @@ def parse_answer(text: str, labels: Sequence[str]) -> Answer | None:
     if not kept:
         return None
     remember = data.get("remember")
-    words = " ".join(remember.split()) if isinstance(remember, str) else ""
+    words = one_line(remember) if isinstance(remember, str) else ""
     return Answer(
         consider.strip(),
         kept[:MAX_MOVES_PER_CHOICE],

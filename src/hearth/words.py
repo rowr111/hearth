@@ -17,6 +17,11 @@ def times(count: int) -> str:
     return "once" if count == 1 else f"{count} times"
 
 
+def one_line(text: str) -> str:
+    """A text on one line, with its spacing made single and trimmed."""
+    return " ".join(text.split())
+
+
 def shorten(text: str, max_words: int, max_chars: int) -> str:
     """A text on one line, cut to `max_words` words, and to `max_chars` characters
     too, for writing without spaces, such as Japanese, which a count of words cannot

@@ -9,8 +9,8 @@ from hearth.resident.character import (
     UNSUPPORTED_FOR,
     Character,
     ProposedLine,
-    borne_out_by,
 )
+from hearth.resident.evidence import borne_out_by
 from hearth.resident.identity import CharacterLine, Identity
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()

@@ -41,7 +41,6 @@ from hearth.remembering.nights import (
 )
 from hearth.resident.character import (
     MAX_OWN_LINES,
-    MIN_EVIDENCE_WORDS,
     UNSUPPORTED_FOR,
     OwnLine,
     ProposedLine,
@@ -53,6 +52,7 @@ from hearth.resident.crafts import (
     PracticeNote,
     ProposedCraft,
 )
+from hearth.resident.evidence import MIN_EVIDENCE_WORDS
 from hearth.resident.growth import (
     EFFECTS,
     MAX_BELIEFS,
@@ -95,7 +95,7 @@ from hearth.town.clock import (
     reflection_day,
     to_local,
 )
-from hearth.words import times
+from hearth.words import one_line, times
 
 log = logging.getLogger(__name__)
 
@@ -1199,7 +1199,7 @@ def _summary(value: object) -> str | None:
     """The day summed up, if it is some text of a sensible length."""
     if not isinstance(value, str):
         return None
-    summary = " ".join(value.split())
+    summary = one_line(value)
     return summary if 0 < len(summary) <= MAX_SUMMARY_CHARS else None
 
 
@@ -1208,7 +1208,7 @@ def _notes(items: object) -> tuple[str, ...]:
     if not isinstance(items, list):
         return ()
     notes = [
-        " ".join(item.split())
+        one_line(item)
         for item in items
         if isinstance(item, str) and 0 < len(item.strip()) <= MAX_NOTE_CHARS
     ]

@@ -3,7 +3,8 @@
 The owner's lines come from the identity file and are only ever read. In nightly
 reflection the resident may add lines of its own about who it is, reword them, or let
 them go. Every line it gives needs evidence: a few words copied exactly from that day's
-diary or memories, which plain code checks really are there. A line that nothing bears
+diary or memories, which plain code checks really are there (see evidence). A line
+that nothing bears
 out for UNSUPPORTED_FOR fades away.
 
 The number of its own lines is capped. A model rewords the same trait many ways, and a
@@ -14,14 +15,15 @@ about one thing.
 
 import logging
 import sqlite3
-import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
+from hearth.resident.evidence import borne_out_by, normalized
 from hearth.resident.identity import Identity
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.words import one_line
 
 log = logging.getLogger(__name__)
 
@@ -29,28 +31,8 @@ log = logging.getLogger(__name__)
 MAX_OWN_LINES = 3
 MAX_LINE_CHARS = 160
 
-# Evidence is a quote from the day of at least MIN_EVIDENCE_WORDS words, or, for
-# writing without spaces between words such as Japanese, of at least
-# MIN_EVIDENCE_CHARS such characters.
-MIN_EVIDENCE_WORDS = 3
-MIN_EVIDENCE_CHARS = 6
-MAX_EVIDENCE_CHARS = 300
-
 # A line of its own that nothing bears out for this long fades away.
 UNSUPPORTED_FOR = timedelta(days=30)
-
-# Quotes are compared ignoring case, spacing, the punctuation around them, and curly
-# quotation marks. Letters are also compared in one standard form (NFKC), so a letter
-# typed one way matches the same letter typed another, and full-width Latin letters
-# and signs match ordinary ones.
-_QUOTE_MARKS = str.maketrans(
-    {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'}
-)
-_QUOTE_TRIM = (
-    " \"'.,;:!?-"
-    "\N{IDEOGRAPHIC FULL STOP}\N{IDEOGRAPHIC COMMA}"
-    "\N{LEFT CORNER BRACKET}\N{RIGHT CORNER BRACKET}"
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,10 +140,10 @@ class Character:
                     dropped.append(line)
             owner = [line.text for line in self.identity.lines]
             current = {line.id: line.text for line in held.values()}
-            taken = {_normalized(text) for text in owner + list(current.values())}
+            taken = {normalized(text) for text in owner + list(current.values())}
             for item in proposed:
-                text = " ".join(item.text.split())
-                evidence = " ".join(item.evidence.split())
+                text = one_line(item.text)
+                evidence = one_line(item.evidence)
                 if not (0 < len(text) <= MAX_LINE_CHARS):
                     continue
                 if not borne_out_by(evidence, day_texts):
@@ -175,15 +157,15 @@ class Character:
                     if text != current[item.line_id] and self._crowded(text, others):
                         continue
                     seen.add(item.line_id)
-                    taken.add(_normalized(text))
+                    taken.add(normalized(text))
                     current[item.line_id] = text
                     self._bear_out(item.line_id, text, evidence, at)
                 elif (
                     len(held) + len(added) < MAX_OWN_LINES
-                    and _normalized(text) not in taken
+                    and normalized(text) not in taken
                     and not self._crowded(text, owner + list(current.values()))
                 ):
-                    taken.add(_normalized(text))
+                    taken.add(normalized(text))
                     line = self._add(text, evidence, at)
                     added.append(line)
                     current[line.id] = text
@@ -237,26 +219,3 @@ class Character:
             "UPDATE character_lines SET dropped_at = ? WHERE id = ?",
             (db_time(at), line_id),
         )
-
-
-def borne_out_by(evidence: str, texts: Sequence[str]) -> bool:
-    """Whether `evidence` is a quote of at least MIN_EVIDENCE_WORDS words from one of
-    the texts (or MIN_EVIDENCE_CHARS characters of writing without spaces)."""
-    if len(evidence) > MAX_EVIDENCE_CHARS:
-        return False
-    quote = _normalized(evidence).strip(_QUOTE_TRIM)
-    if not _long_enough(quote):
-        return False
-    return any(quote in _normalized(text) for text in texts)
-
-
-def _long_enough(quote: str) -> bool:
-    if len(quote.split()) >= MIN_EVIDENCE_WORDS:
-        return True
-    unspaced = sum(1 for c in quote if unicodedata.east_asian_width(c) in ("W", "F"))
-    return unspaced >= MIN_EVIDENCE_CHARS
-
-
-def _normalized(text: str) -> str:
-    text = unicodedata.normalize("NFKC", text).translate(_QUOTE_MARKS)
-    return " ".join(text.casefold().split())

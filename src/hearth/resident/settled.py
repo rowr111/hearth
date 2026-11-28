@@ -20,8 +20,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from hearth.remembering.fixation import SETTLED_CEILING, content_words, over_ceiling
-from hearth.resident.character import borne_out_by
+from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time
+from hearth.words import one_line
 
 # At most SETTLED_A_NIGHT new or changed statements a night, and MOST_HELD held at a
 # time; each statement at most MAX_STATEMENT_CHARS long, and what it is about at most
@@ -94,9 +95,9 @@ class Settled:
         for item in proposed:
             if len(changes.added) + len(changes.replaced) >= SETTLED_A_NIGHT:
                 break
-            about = " ".join(item.about.split())
-            text = " ".join(item.text.split())
-            evidence = " ".join(item.evidence.split())
+            about = one_line(item.about)
+            text = one_line(item.text)
+            evidence = one_line(item.evidence)
             if (
                 not 0 < len(about) <= MAX_ABOUT_CHARS
                 or not 0 < len(text) <= MAX_STATEMENT_CHARS
