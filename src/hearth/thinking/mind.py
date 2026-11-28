@@ -208,7 +208,7 @@ class ClaudeMind:
         observation = world.observe()
         labels = list(observation.labels)
         now = world.clock.now()
-        beliefs = [b.text for b in self.growth.beliefs()] if self.growth else []
+        beliefs = self.growth.belief_texts() if self.growth else []
         own_lines = self.character.own_texts() if self.character else []
         night = self.nights.latest() if self.nights else None
         people = {KEEPER: self.identity.keeper}

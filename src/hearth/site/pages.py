@@ -687,17 +687,17 @@ def _day_thoughts(
     """Today's thoughts, newest first, when `shown`; otherwise a link that shows
     them, since there can be a few hundred."""
     start, end = reflection_span(reflection_day(now))
-    thoughts = Thoughts(conn).between(start, end)
-    if not thoughts:
+    count = Thoughts(conn).count_between(start, end)
+    if not count:
         return "<p>No thoughts yet today.</p>"
     if not shown:
-        count = len(thoughts)
         words = (
             "Show today's thought"
             if count == 1
             else f"Show all {count} of today's thoughts"
         )
         return f'<p><a href="/days?thoughts=1">{esc(words)}</a></p>'
+    thoughts = Thoughts(conn).between(start, end)
     items = "\n".join(_thought(t, context.town) for t in reversed(thoughts))
     return (
         f'<p><a href="/days">{esc("Hide today's thoughts")}</a></p>\n'

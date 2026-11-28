@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
+from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -264,24 +265,57 @@ def parse_forecast(data: Any, at: datetime) -> Weather:
 class WeatherSource:
     """The weather as last heard from Open-Meteo, asked again when due."""
 
-    def __init__(self, fetch: Callable[[], Any], known: Weather | None = None) -> None:
+    def __init__(
+        self,
+        fetch: Callable[[], Any],
+        known: Weather | None = None,
+        executor: Executor | None = None,
+    ) -> None:
         """`fetch` asks for the weather (see open_meteo). `known` is the weather
-        last heard, if any, such as from before a restart."""
+        last heard, if any, such as from before a restart. `executor` asks in the
+        background (a pool of one thread), so whoever wants the weather never waits
+        on the network: what it asks is heard on a later look, and until then the
+        weather it knew stands. Without one, it asks and hears at once."""
         self._fetch = fetch
         self.known = known
         self._next_try = known.at + REFRESH_EVERY if known is not None else None
+        self._executor = executor
+        # What it has asked and not yet heard, and when it asked.
+        self._asking: tuple[Future[Any], datetime] | None = None
 
     def current(self, now: datetime) -> Weather | None:
         """The weather now, asking for it if it is due, or None if it is not known
         well enough."""
-        if self._next_try is None or now >= self._next_try:
-            try:
-                self.known = parse_forecast(self._fetch(), now)
-                self._next_try = now + REFRESH_EVERY
-            except WeatherError as error:
-                log.warning("No new weather: %s.", error)
-                self._next_try = now + RETRY_AFTER
+        if self._asking is not None and self._asking[0].done():
+            self._hear()
+        if self._asking is None and (self._next_try is None or now >= self._next_try):
+            self._asking = (self._ask(), now)
+            if self._asking[0].done():
+                self._hear()
         return still_counts(self.known, now)
+
+    def _ask(self) -> Future[Any]:
+        if self._executor is not None:
+            return self._executor.submit(self._fetch)
+        asked: Future[Any] = Future()
+        try:
+            asked.set_result(self._fetch())
+        except WeatherError as error:
+            asked.set_exception(error)
+        return asked
+
+    def _hear(self) -> None:
+        """Take in the answer to what it asked, and when to ask again."""
+        if self._asking is None:
+            return
+        asked, at = self._asking
+        self._asking = None
+        try:
+            self.known = parse_forecast(asked.result(), at)
+            self._next_try = at + REFRESH_EVERY
+        except WeatherError as error:
+            log.warning("No new weather: %s.", error)
+            self._next_try = at + RETRY_AFTER
 
 
 def still_counts(weather: Weather | None, now: datetime) -> Weather | None:

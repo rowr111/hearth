@@ -12,6 +12,7 @@ from hearth.loop import (
     ENOUGH_IN_A_ROW,
     REMEMBER_A_DAY,
     REMEMBER_STRENGTH,
+    SAVE_EVERY,
     STALE_EASE,
     TRY_REFLECTING_AGAIN_AFTER,
     WOKEN_REST,
@@ -154,6 +155,22 @@ def test_a_restart_catches_up_on_the_time_it_was_stopped(conn):
     assert second.needs.updated_at == clock.now()
     assert len(feed(conn)) > entries_before
     assert second.world.state.underway is not None  # finished up and chose again
+
+
+def test_saving_now_and_then_keeps_to_real_time_however_fast_the_town(conn):
+    real = ManualClock(datetime(2026, 11, 28, 5, tzinfo=UTC))
+    clock = TownClock(real, [Pace(real.now(), AFTERNOON, 10.0)])  # ten times as fast
+    loop = Loop(conn, TOWN, clock, Prefer("take a nap"))
+    loop.step()  # chooses a nap, and saves
+    saves = []
+    loop.save = lambda: saves.append(1)
+    for _ in range(10):  # twenty real seconds, over three town minutes of napping
+        real.advance(timedelta(seconds=2))
+        loop.step()
+    assert saves == []
+    real.advance(SAVE_EVERY)
+    loop.step()
+    assert saves == [1]
 
 
 def test_ctrl_c_saves_and_stops(conn):

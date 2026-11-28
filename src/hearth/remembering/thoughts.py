@@ -69,6 +69,14 @@ class Thoughts:
         ).fetchall()
         return [_thought(row) for row in rows]
 
+    def count_between(self, start: datetime, end: datetime) -> int:
+        """How many thoughts there were from `start` up to `end`."""
+        [(count,)] = self.conn.execute(
+            "SELECT count(*) FROM thoughts WHERE at >= ? AND at < ?",
+            (db_time(start), db_time(end)),
+        ).fetchall()
+        return count
+
 
 _COLUMNS = "at, place, consider, moves, because, made_by"
 

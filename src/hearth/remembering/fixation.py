@@ -23,6 +23,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import combinations, groupby
 
 # Small words that say nothing about what something is about.
@@ -495,6 +496,13 @@ def _content(text: str, exempt: frozenset[str]) -> frozenset[str]:
     return frozenset(_content_in_order(text, exempt))
 
 
+# Recall works out the content words of every memory each time, and the same texts
+# come up again and again, so the content words of the latest CONTENT_CACHED texts
+# are kept.
+CONTENT_CACHED = 65_536
+
+
+@lru_cache(maxsize=CONTENT_CACHED)
 def _content_in_order(text: str, exempt: frozenset[str]) -> tuple[str, ...]:
     skipped = SMALL_WORDS | GERMAN_SMALL_WORDS | HEARTH_WORDS | exempt
     words: dict[str, None] = {}  # a set that keeps the order words come in

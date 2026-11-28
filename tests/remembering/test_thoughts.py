@@ -44,3 +44,11 @@ def test_only_the_three_minds_can_make_a_choice(thoughts):
         thoughts.record(thought(MORNING, made_by=made_by))
     with pytest.raises(sqlite3.IntegrityError):
         thoughts.record(thought(MORNING, made_by="someone"))
+
+
+def test_a_span_s_thoughts_can_be_counted_without_reading_them(thoughts):
+    for hours in range(4):
+        thoughts.record(thought(MORNING + timedelta(hours=hours), f"{hours}"))
+    start, end = MORNING + timedelta(hours=1), MORNING + timedelta(hours=3)
+    assert thoughts.count_between(start, end) == 2
+    assert thoughts.count_between(end, end + timedelta(days=1)) == 1

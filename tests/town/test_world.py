@@ -226,6 +226,24 @@ def test_a_plan_s_moves_are_judged_at_the_time_each_would_start():
     assert world.possible_plan(["count stars"]) == ()
 
 
+def test_what_is_true_is_worked_out_once_for_each_look():
+    asked = []
+
+    def conditions():
+        asked.append(1)  # in hearth, a handful of database queries
+        return frozenset()
+
+    world = World(
+        parse_town(SMALL), ManualClock(AFTERNOON), conditions_source=conditions
+    )
+    world.observe()  # here, and on arriving after each walk
+    assert len(asked) == 1
+    world.possible_plan(["go to the shed", "fix the chair"])
+    assert len(asked) == 2
+    world.choose(["fix the chair", "lie in the grass"])  # one refused, one started
+    assert len(asked) == 3
+
+
 def catch_up(world):
     """Every step the world takes to catch up, as the loop takes them."""
     events = []

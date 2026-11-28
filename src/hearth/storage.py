@@ -82,6 +82,11 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX memories_by_last_time ON memories (last_at);
     CREATE INDEX memories_by_place ON memories (place, touched_at);
     CREATE INDEX memories_by_person ON memories (person, touched_at);
+    -- For what was touched lately, the kept ones alone, and the same thing happening
+    -- again at the same place.
+    CREATE INDEX memories_by_touch ON memories (touched_at);
+    CREATE INDEX memories_kept ON memories (kept_at) WHERE kept_at IS NOT NULL;
+    CREATE INDEX memories_by_place_and_text ON memories (place, text);
 
     -- The noticeboard: wishes and questions the resident pins up. Pins that come
     -- down are kept, with when they came down.
@@ -127,6 +132,8 @@ MIGRATIONS: tuple[str, ...] = (
         needs_after TEXT NOT NULL
     ) STRICT;
     CREATE INDEX measurements_by_activity ON measurements (activity, at);
+    -- For a day's measurements: time spent, lifts and needs.
+    CREATE INDEX measurements_by_time ON measurements (at);
 
     -- What the resident has come to believe about its activities, formed in nightly
     -- reflection and kept only while the measurements bear it out.

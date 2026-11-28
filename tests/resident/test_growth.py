@@ -101,9 +101,12 @@ def test_beliefs_are_reworded_dropped_and_added_overnight(growth):
         "The workbench always cheers me.",
         "Sweeping gets me down.",
     ]
+    # In words alone, as the mind is given them, without counting the evidence.
+    assert growth.belief_texts() == [b.text for b in growth.beliefs()]
 
     growth.replace_beliefs([], later + timedelta(days=1))
     assert growth.beliefs() == []
+    assert growth.belief_texts() == []
 
 
 def test_a_belief_the_measurements_stop_bearing_out_is_dropped(growth):

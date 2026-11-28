@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import anthropic
@@ -207,10 +208,15 @@ def _run(args: argparse.Namespace) -> int:
                 budget.calls_today(),
             )
         weather = None
+        asking: ThreadPoolExecutor | None = None
         if config.location is not None:
+            # The weather is asked for on a thread of its own, so the town never
+            # waits on the network.
+            asking = ThreadPoolExecutor(max_workers=1, thread_name_prefix="weather")
             weather = WeatherSource(
                 open_meteo(*config.location),
                 known=weather_from_json(load_state_value(conn, "weather")),
+                executor=asking,
             )
             log.info("Weather: from Open-Meteo, once an hour.")
         else:
@@ -280,6 +286,8 @@ def _run(args: argparse.Namespace) -> int:
         finally:
             server.shutdown()
             server.server_close()
+            if asking is not None:
+                asking.shutdown(wait=False, cancel_futures=True)
     finally:
         conn.close()
     return 0

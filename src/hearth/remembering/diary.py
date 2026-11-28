@@ -100,23 +100,28 @@ class Diary:
     ) -> Entry | None:
         """An older entry to reread: one from this day last year if there is one,
         otherwise one about something it is into (`interests`, by name) if any is,
-        otherwise one from a random earlier day."""
-        earlier = [day for day in self.days() if day < today]
+        otherwise one from a random earlier day. The folder is looked through once."""
+        files = self._files()
+        earlier = sorted(day for day in files if day < today)
         if not earlier:
             return None
+
+        def entries_of(day: date) -> list[Entry]:
+            return _parse(day, files[day].read_text(encoding="utf-8"))
+
         year_ago = _a_year_before(today)
-        if year_ago not in earlier and interests:
+        if year_ago not in files and interests:
             topics = [content_words(name) for name in interests]
             about = [
                 entry
                 for day in earlier
-                for entry in self.entries_on(day)
+                for entry in entries_of(day)
                 if any(topic and topic <= content_words(entry.text) for topic in topics)
             ]
             if about:
                 return rng.choice(about)
-        day = year_ago if year_ago in earlier else rng.choice(earlier)
-        entries = self.entries_on(day)
+        day = year_ago if year_ago in files else rng.choice(earlier)
+        entries = entries_of(day)
         return rng.choice(entries) if entries else None
 
     def _path(self, day: date) -> Path:
@@ -126,7 +131,11 @@ class Diary:
         return self.folder / f"{to_local(real):%Y}" / f"day-{day_of(day):04d}.txt"
 
     def _found(self, day: date) -> Path | None:
-        """A day's file, wherever it is."""
+        """A day's file, wherever it is: where it would be written, or else in
+        another year's folder (the town's pace may have changed since)."""
+        path = self._path(day)
+        if path.exists():
+            return path
         return self._files().get(day)
 
     def _files(self) -> dict[date, Path]:

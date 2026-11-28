@@ -449,6 +449,17 @@ class Observation:
 # --- The world --------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class _Look:
+    """What is true right now, for one look at the world, worked out only once
+    however many places and moves the look goes over: the conditions that hold, how
+    the chores stand, and what the resident has had enough of."""
+
+    conditions: frozenset[str]
+    chores: Mapping[str, str]
+    enough: frozenset[str]
+
+
 class World:
     def __init__(
         self,
@@ -514,16 +525,25 @@ class World:
     def conditions(self) -> frozenset[str]:
         """Which conditions are true right now, those of the chores still going
         among them."""
+        return self._conditions_with(self.chore_states)
+
+    def _conditions_with(self, chores: Mapping[str, str]) -> frozenset[str]:
+        """The conditions true right now, with the chores standing as `chores`."""
         if self._conditions_source is not None:
             conditions = self._conditions_source()
         else:
             conditions = self._fixed_conditions
         going = {
             self.town.chores[key].condition
-            for key, state in self.chore_states.items()
+            for key, state in chores.items()
             if state != "out"
         }
         return conditions | going
+
+    def _look(self) -> _Look:
+        """What is true right now, worked out once for one look at the world."""
+        chores = self.chore_states
+        return _Look(self._conditions_with(chores), chores, self.enough)
 
     @conditions.setter
     def conditions(self, value: frozenset[str]) -> None:
@@ -547,7 +567,7 @@ class World:
         """The moves on offer right now. Nothing is on offer while busy."""
         if self.state.underway is not None:
             return []
-        return self._moves_at(self.clock.now())
+        return self._moves_at(self.clock.now(), self._look())
 
     def choose(self, labels: Sequence[str]) -> list[Event]:
         """Take the mind's choice of one to three moves, and start the first that can."""
@@ -566,9 +586,11 @@ class World:
         start; whether conditions hold is judged by now. The moves after one that
         will not be possible are dropped too, since they were planned around it."""
         place, at, kept = self.place, self.clock.now(), []
+        look = self._look()
         for label in labels:
             move = next(
-                (m for m in self._moves_from(place, at) if m.label == label), None
+                (m for m in self._moves_from(place, at, look) if m.label == label),
+                None,
             )
             if move is None:
                 break
@@ -611,7 +633,8 @@ class World:
             f"{self.town.places[key].go_label} ({_minutes_text(minutes)})"
             for key, minutes in place.exits.items()
         ]
-        offered = self.offered_moves()
+        look = self._look()
+        offered = self._moves_at(now, look) if underway is None else []
         here = {move.label for move in offered}
         onward = tuple(
             (
@@ -619,7 +642,7 @@ class World:
                 tuple(
                     activity.label
                     for activity in self.activities_on_offer(
-                        self.town.places[move.destination], _ends_at(move, now)
+                        self.town.places[move.destination], _ends_at(move, now), look
                     )
                     if activity.label not in here
                 ),
@@ -628,7 +651,7 @@ class World:
             if isinstance(move, Go)
         )
         return Observation(
-            time=self._time_text(local),
+            time=self._time_text(local, look.chores),
             place=f"You are {place.where}. {place.description}",
             surroundings=f"Around you: {join(place.things)}." if place.things else "",
             paths=f"From here you can {join(paths, last=' or ')}." if paths else "",
@@ -640,15 +663,14 @@ class World:
                 if (weather := self.weather)
                 else ""
             ),
-            notices=tuple(self._notices()),
+            notices=tuple(self._notices(look.chores)),
             onward=onward,
         )
 
-    def _time_text(self, local: datetime) -> str:
+    def _time_text(self, local: datetime, states: Mapping[str, str]) -> str:
         """The day, the part of it and the time, or no time while a chore that
-        keeps time has run out."""
+        keeps time has run out (`states` says how each chore stands)."""
         day = f"It is {part_of_day(local)} on day {day_number(local)}"
-        states = self.chore_states
         if any(
             chore.hides_time and states[key] == "out"
             for key, chore in self.town.chores.items()
@@ -656,12 +678,12 @@ class World:
             return f"{day}, but you are not sure of the time."
         return f"{day}, {clock_text(local)}."
 
-    def _notices(self) -> list[str]:
-        """What the chores running low or run out tell the resident, which
-        activities feel stale after yesterday, and what else it notices where it
-        is."""
+    def _notices(self, states: Mapping[str, str]) -> list[str]:
+        """What the chores running low or run out tell the resident (`states` says
+        how each stands), which activities feel stale after yesterday, and what else
+        it notices where it is."""
         notices = []
-        for key, state in self.chore_states.items():
+        for key, state in states.items():
             chore = self.town.chores[key]
             if state == "low":
                 notices.append(chore.low)
@@ -683,10 +705,10 @@ class World:
                     doings.setdefault(activity.label, activity.doing)
         return list(doings.values())
 
-    def _moves_at(self, moment: datetime) -> list[Move]:
-        return self._moves_from(self.place, moment)
+    def _moves_at(self, moment: datetime, look: _Look) -> list[Move]:
+        return self._moves_from(self.place, moment, look)
 
-    def _moves_from(self, place: Place, moment: datetime) -> list[Move]:
+    def _moves_from(self, place: Place, moment: datetime, look: _Look) -> list[Move]:
         """The moves on offer at a place at a moment: its walks, then what can be
         done there."""
         moves: list[Move] = []
@@ -700,34 +722,33 @@ class World:
                     destination=key,
                 )
             )
-        return moves + self.activities_on_offer(place, moment)
+        return moves + self.activities_on_offer(place, moment, look)
 
-    def activities_on_offer(self, place: Place, moment: datetime) -> list[Activity]:
+    def activities_on_offer(
+        self, place: Place, moment: datetime, look: _Look | None = None
+    ) -> list[Activity]:
         """What can be done at a place at a moment: its activities for that part of
         the day (its own crafts among them) whose conditions hold now, and that the
-        resident has not had enough of."""
+        resident has not had enough of. `look` is what is true now, if already
+        worked out."""
         part = part_of_day(to_local(moment))
-        conditions = self.conditions
-        enough = self.enough
+        look = look or self._look()
         return [
             activity
             for activity in self.activities_in(place)
             if activity.possible_in(part)
-            and (activity.only_when is None or activity.only_when in conditions)
-            and activity.label not in enough
+            and (activity.only_when is None or activity.only_when in look.conditions)
+            and activity.label not in look.enough
         ]
-
-    def condition_met(self, activity: Activity) -> bool:
-        """Whether the condition an activity needs, if any, is true right now."""
-        return activity.only_when is None or activity.only_when in self.conditions
 
     def _start_next(self, at: datetime) -> list[Event]:
         events: list[Event] = []
+        look = self._look()
         while self.state.plan and self.state.underway is None:
             label = self.state.plan.pop(0)
-            move = next((m for m in self._moves_at(at) if m.label == label), None)
+            move = next((m for m in self._moves_at(at, look) if m.label == label), None)
             if move is None:
-                reason = self._why_not(label, at)
+                reason = self._why_not(label, look)
                 self.state.outcomes.append(Outcome(label, started=False, reason=reason))
                 events.append(Event(at, "refused", f"could not {label}: {reason}"))
                 continue
@@ -747,16 +768,18 @@ class World:
             ]
         return [Event(underway.ends_at, "finished", f"finished {move.doing}", move)]
 
-    def _why_not(self, label: str, at: datetime) -> str:
+    def _why_not(self, label: str, look: _Look) -> str:
         """A plain reason a move is not on offer, so the mind learns from refusals."""
         here = self.place
         if label == here.go_label:
             return f"you are already {here.where}"
         for activity in self.activities_in(here):
             if activity.label == label:
-                if label in self.enough:
+                if label in look.enough:
                     return f"you have had enough of {activity.doing} for now"
-                if not self.condition_met(activity):
+                if activity.only_when is not None and (
+                    activity.only_when not in look.conditions
+                ):
                     return self.town.refusal(activity.only_when)
                 return f"you can only {label} {_when_text(activity.when)}"
         for place in self.town.places.values():

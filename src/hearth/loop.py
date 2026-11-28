@@ -99,6 +99,8 @@ from hearth.town.weather import (
 from hearth.town.world import Event, Outcome, Town, Underway, World, WorldState
 
 TICK_SECONDS = 1.0
+# How often the state is saved even when nothing has changed, in real time, however
+# fast the town runs.
 SAVE_EVERY = timedelta(minutes=1)
 
 # Writing a diary entry: how far back in the feed to look for today's events, and how
@@ -316,7 +318,12 @@ class Loop:
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
         self._feeling = _strong_feeling(self.needs)
+        # When the state was last saved, in real time.
         self._saved_at: datetime | None = None
+        # Whether the diary has an entry from an earlier day (once true, always), and
+        # the day it last looked for a find still held from an earlier one.
+        self._older_diary = False
+        self._held_looked_on: date | None = None
         # How the resident was when the activity under way started, for measuring it.
         self._measuring = snapshot_from_json(load_state_value(conn, "measuring"))
         reflected = load_state_value(conn, "reflection") or {}
@@ -384,7 +391,7 @@ class Loop:
         with self.conn:
             for name, value in saved:
                 save_state(self.conn, name, value, now)
-        self._saved_at = now
+        self._saved_at = real_clock(self.clock).now()
 
     def _catch_up(self) -> bool:
         """Catch the world up one step at a time, applying what each step did (mail
@@ -889,7 +896,11 @@ class Loop:
         """Which conditions are true right now, from what is in the database."""
         conditions = set()
         today = reflection_day(self.clock.now())
-        if self.diary is not None and self.diary.has_entries_before(today):
+        # Once there is an entry from an earlier day there always is, so the diary's
+        # folder need not be looked through again.
+        if not self._older_diary and self.diary is not None:
+            self._older_diary = self.diary.has_entries_before(today)
+        if self._older_diary:
             conditions.add("older diary")
         if self.letters is not None and self.letters.unread():
             conditions.add("mail waiting")
@@ -1085,9 +1096,12 @@ class Loop:
 
     def _keep_what_is_still_held(self, now: datetime) -> bool:
         """Keep anything still held from an earlier day (days begin at 4 am), for a
-        night it did not sleep. Returns True if it kept something."""
-        if self.finds is None:
+        night it did not sleep. Returns True if it kept something. Only looked at
+        once a day, when the day changes: only then can a held find be an earlier
+        day's."""
+        if self.finds is None or self._held_looked_on == reflection_day(now):
             return False
+        self._held_looked_on = reflection_day(now)
         held = self.finds.held()
         if held is None or reflection_day(held.at) >= reflection_day(now):
             return False
@@ -1704,7 +1718,10 @@ class Loop:
             self.memory.add_feed(self.clock.now(), "felt", text)
 
     def _save_due(self) -> bool:
-        return self._saved_at is None or self.clock.now() - self._saved_at >= SAVE_EVERY
+        """Whether SAVE_EVERY has passed, in real time, since the state was saved."""
+        if self._saved_at is None:
+            return True
+        return real_clock(self.clock).now() - self._saved_at >= SAVE_EVERY
 
 
 def stale_on(day: date, growth: Growth, town: Town) -> frozenset[str]:

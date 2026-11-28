@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import urllib.error
+from concurrent.futures import Future
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -207,6 +208,50 @@ def test_after_a_failure_it_keeps_what_it_knew_for_a_while_and_tries_again_later
     assert fetch.calls == 2  # it does not ask again on every tick
     assert source.current(NOW + KEEP_FOR + timedelta(minutes=1)) is None
     assert fetch.calls == 3
+
+
+class Later:
+    """A stand-in for a thread pool: what is asked is only done when it is told to."""
+
+    def __init__(self):
+        self.waiting = []
+
+    def submit(self, work):
+        asked = Future()
+        self.waiting.append((asked, work))
+        return asked
+
+    def run(self):
+        for asked, work in self.waiting:
+            try:
+                asked.set_result(work())
+            except WeatherError as error:
+                asked.set_exception(error)
+        self.waiting = []
+
+
+def test_asked_in_the_background_nothing_waits_and_it_is_heard_on_a_later_look():
+    pool, fetch = Later(), Fetch(answer(code=0))
+    source = WeatherSource(fetch, executor=pool)
+    assert source.current(NOW) is None  # asked, not heard yet
+    assert source.current(NOW + timedelta(seconds=1)) is None
+    assert len(pool.waiting) == 1  # asked once, not on every look
+    pool.run()
+    assert source.current(NOW + timedelta(seconds=2)).kind == "clear"
+    assert fetch.calls == 1
+
+
+def test_a_failure_in_the_background_means_asking_again_later():
+    pool, fetch = Later(), Fetch(WeatherError("down"), answer(code=3))
+    source = WeatherSource(fetch, executor=pool)
+    source.current(NOW)
+    pool.run()
+    assert source.current(NOW + timedelta(seconds=1)) is None
+    source.current(NOW + RETRY_AFTER / 2)
+    assert pool.waiting == []  # not asked again yet
+    source.current(NOW + RETRY_AFTER)
+    pool.run()
+    assert source.current(NOW + RETRY_AFTER).kind == "overcast"
 
 
 def test_with_nothing_heard_there_is_no_weather():

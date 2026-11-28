@@ -206,6 +206,14 @@ class Growth:
         """What the resident believes now, oldest first, each with its evidence."""
         return self._beliefs("WHERE dropped_at IS NULL")
 
+    def belief_texts(self) -> list[str]:
+        """What the resident believes now, in its own words, oldest first: as
+        beliefs() without the evidence, which counts over every measurement."""
+        rows = self.conn.execute(
+            "SELECT text FROM beliefs WHERE dropped_at IS NULL ORDER BY formed_at, id"
+        ).fetchall()
+        return [row[0] for row in rows]
+
     def belief_history(self) -> list[Belief]:
         """Every belief it has held, oldest first, including those it let go of."""
         return self._beliefs("")

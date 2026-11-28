@@ -155,6 +155,22 @@ def test_otherwise_rereading_prefers_an_entry_about_something_it_is_into(tmp_pat
     assert entry is not None  # nothing about kites: any earlier day will do
 
 
+def test_rereading_looks_through_the_folder_once_however_many_days(tmp_path):
+    diary = Diary(tmp_path)
+    for day in range(1, 21):
+        diary.write(local(2026, 11, day, 20), f"Day {day}, nothing much.")
+    looked = []
+    files = diary._files
+
+    def looking():
+        looked.append(1)
+        return files()
+
+    diary._files = looking
+    diary.pick_to_reread(date(2026, 11, 27), random.Random(1), ["old clocks"])
+    assert len(looked) == 1
+
+
 def test_a_day_s_file_is_named_by_its_town_day_in_its_real_year(tmp_path):
     def a_year_later(moment):
         return moment.replace(year=moment.year + 1)
