@@ -129,8 +129,10 @@ a {
   color: var(--accent);
 }
 
+/* A form's one column is as wide as its card, however long the choices in it are. */
 form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
 
@@ -194,9 +196,12 @@ button:hover {
   border-left: 3px solid var(--accent);
 }
 
+/* A long choice is cut short while the list is closed, and shown in full in it. */
 select {
+  width: 100%;
   font: inherit;
   color: var(--ink);
+  text-overflow: ellipsis;
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 0.4rem;
