@@ -22,6 +22,12 @@ class LetterError(ValueError):
     """A letter cannot be kept as it is."""
 
 
+def name_of(person: str, keeper: str) -> str:
+    """How a person is named to the resident: the Keeper by their name (`keeper`),
+    anyone else as "someone"."""
+    return keeper if person == KEEPER else "someone"
+
+
 @dataclass(frozen=True, slots=True)
 class Letter:
     id: int
@@ -116,6 +122,13 @@ class Letters:
                 [(db_time(at), letter.id) for letter in answering],
             )
         return self._get(cursor.lastrowid)
+
+    def people(self) -> list[str]:
+        """Everyone with letters to or from the resident, by internal key."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT person FROM letters ORDER BY person"
+        ).fetchall()
+        return [row[0] for row in rows]
 
     def recent(self, person: str, limit: int = 20) -> list[Letter]:
         """The latest letters to and from a person, oldest first."""

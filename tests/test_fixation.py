@@ -7,6 +7,7 @@ from hearth.fixation import (
     content_words,
     crowding,
     over_ceiling,
+    telling_words,
 )
 
 CURLY_APOSTROPHE = chr(0x2019)
@@ -28,6 +29,19 @@ CURLY_APOSTROPHE = chr(0x2019)
 )
 def test_content_words_are_what_a_text_is_about(text, words):
     assert content_words(text) == words
+
+
+def test_telling_words_are_in_some_items_but_not_most():
+    held = [
+        frozenset({"stream", "heron"}),
+        frozenset({"stream", "reed"}),
+        frozenset({"stream", "stone"}),
+        frozenset({"lamp"}),
+    ]
+    wanted = frozenset({"stream", "heron", "moon"})
+    assert telling_words(wanted, held, 0.5) == {"heron"}
+    assert telling_words(wanted, held, 0.75) == {"stream", "heron"}
+    assert telling_words(frozenset({"heron"}), held[:1], 0.25) == {"heron"}
 
 
 def test_names_and_possessives_never_count():

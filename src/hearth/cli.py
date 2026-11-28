@@ -24,6 +24,7 @@ from hearth.happenings import HappeningsError, load_happenings
 from hearth.identity import IdentityError, load_resident
 from hearth.interests import Interests
 from hearth.knowhow import KnowHow
+from hearth.knowledge import Knowledge
 from hearth.letters import Letters
 from hearth.logs import setup_logging
 from hearth.loop import Loop
@@ -145,6 +146,9 @@ def _run(args: argparse.Namespace) -> int:
         interests = Interests(conn, names=(resident.name, resident.keeper))
         for name in interests.seed(resident.interests, clock.now()):
             log.info('Starting out interested in "%s".', name)
+        letters = Letters(conn)
+        board = Board(conn)
+        crafts = Crafts(conn, town, real_time=clock.real_of)
         mind: Mind = ScriptedMind()
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
@@ -154,7 +158,7 @@ def _run(args: argparse.Namespace) -> int:
             mind = ClaudeMind(
                 client,
                 resident,
-                Memory(conn),
+                Memory(conn, names=(resident.name, resident.keeper)),
                 budget,
                 growth=growth,
                 diary=Diary(config.paths.diary, real_time=clock.real_of),
@@ -164,6 +168,16 @@ def _run(args: argparse.Namespace) -> int:
                 threads=threads,
                 interests=interests,
                 practice=practice,
+                knowledge=Knowledge(
+                    town,
+                    resident.keeper,
+                    names=(resident.name, resident.keeper),
+                    finds=finds,
+                    letters=letters,
+                    board=board,
+                    practice=practice,
+                    crafts=crafts,
+                ),
             )
             writing_client = client.with_options(timeout=WRITING_TIMEOUT)
             writer = ClaudeWriter(writing_client, resident, budget, character=character)
@@ -192,10 +206,10 @@ def _run(args: argparse.Namespace) -> int:
             mind,
             writer=writer,
             diary=Diary(config.paths.diary, real_time=clock.real_of),
-            letters=Letters(conn),
+            letters=letters,
             keeper=resident.keeper,
             resident_name=resident.name,
-            board=Board(conn),
+            board=board,
             growth=growth,
             reflector=reflector,
             character=character,
@@ -203,7 +217,7 @@ def _run(args: argparse.Namespace) -> int:
             finds=finds,
             threads=threads,
             interests=interests,
-            crafts=Crafts(conn, town, real_time=clock.real_of),
+            crafts=crafts,
             weather=weather,
             happenings=happenings,
             chores=Chores(conn, town),

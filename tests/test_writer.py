@@ -1,5 +1,6 @@
 """The writers, with a fake client: these tests never call the real API."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -483,6 +484,18 @@ def test_the_diary_letter_and_pin_prompts_hold_what_it_is_into():
     )
     for text in (diary_prompt(diary), letter_prompt(letter), pin_prompt(pin)):
         assert "What you are into: old clocks (a hobby) and moths." in text
+
+
+def test_the_diary_letter_and_pin_prompts_hold_what_comes_to_mind():
+    known = ["a rusty key, which you found yesterday by the stream and kept"]
+    diary = replace(CONTEXT, known=known)
+    letter = replace(LETTER_CONTEXT, known=known)
+    pin = replace(pin_context(), known=known)
+    for text in (diary_prompt(diary), letter_prompt(letter), pin_prompt(pin)):
+        assert f"What comes to mind:\n- {known[0]}" in text
+    for text in (diary_prompt(CONTEXT), letter_prompt(LETTER_CONTEXT)):
+        assert "What comes to mind" not in text
+    assert "What comes to mind" not in pin_prompt(pin_context())
 
 
 # --- Practice notes -----------------------------------------------------------------

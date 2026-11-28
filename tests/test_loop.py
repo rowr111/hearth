@@ -274,6 +274,7 @@ def test_finishing_the_diary_writes_an_entry(conn, tmp_path):
     [context] = writer.contexts
     assert "finished writing in the diary" in [e.text for e in context.today]
     assert context.feelings == loop.needs.describe()
+    assert any(line.startswith(f"{loop.world.place.name}:") for line in context.known)
 
 
 def test_when_no_words_come_the_feed_says_so(conn, tmp_path):
@@ -458,6 +459,39 @@ def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
 # --- The noticeboard --------------------------------------------------------------
 
 
+def test_writing_back_brings_up_what_they_ask_about_but_nobody_else(conn):
+    finds = Finds(conn, [Find("a rusty key", "stream", "object", "a rusty key")])
+    finds.come_across("stream", AFTERNOON - timedelta(days=2), random.Random(0))
+    finds.keep_held(AFTERNOON - timedelta(days=2))
+    letters = Letters(conn)
+    other = letters.leave("friend", AFTERNOON - timedelta(days=1), "A key, too?")
+    letters.mark_read([other], AFTERNOON - timedelta(days=1))
+    letters.reply([other], AFTERNOON - timedelta(days=1), "Yes, a rusty one.")
+    letters.leave(KEEPER, AFTERNOON, "Do you still have that key?")
+    writer = LetterWriter()
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("write a reply", "check the mailbox"),
+        writer=writer,
+        letters=letters,
+        keeper="the Keeper",
+        finds=finds,
+    )
+    loop.step()  # checks the mailbox
+    clock.advance(timedelta(minutes=5))
+    loop.step()  # reads the note, then chooses to write a reply
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+
+    [context] = writer.letter_contexts
+    assert context.known[0].startswith("a rusty key, which you found 2 days ago")
+    for words in ("A key, too?", "a rusty one", "someone", "Do you still have"):
+        assert not any(words in line for line in context.known)
+
+
 POND = PinText("wish", "I wish the garden had a pond.")
 
 
@@ -487,6 +521,25 @@ def board_loop(conn, writer, *favorites):
         board=board,
     )
     return loop, clock, board, letters
+
+
+def test_a_pin_brings_up_where_it_is_but_nothing_tied_to_a_person(conn):
+    writer = PinWriter()
+    loop, clock, _, letters = board_loop(
+        conn, writer, "pin something on the noticeboard", "go to the garden"
+    )
+    note = letters.leave(KEEPER, AFTERNOON - timedelta(days=1), "I love the garden.")
+    letters.mark_read([note], AFTERNOON - timedelta(days=1))
+    letters.reply([note], AFTERNOON - timedelta(days=1), "So do I.")
+    loop.step()  # walks to the garden
+    clock.advance(timedelta(minutes=2))
+    loop.step()  # arrives, starts pinning
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+
+    [context] = writer.pin_contexts
+    assert any(line.startswith("the garden:") for line in context.known)
+    assert not any("Keeper" in line or "So do I" in line for line in context.known)
 
 
 def test_juniper_pins_a_wish_in_the_garden(conn):

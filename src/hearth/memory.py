@@ -36,14 +36,13 @@ memory that has faded is only left out.
 
 import logging
 import sqlite3
-from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from hearth.clock import DAY_STARTS_AT, reflection_day
-from hearth.fixation import MEMORY_CEILING, content_words, crowding
+from hearth.fixation import MEMORY_CEILING, content_words, crowding, telling_words
 from hearth.storage import db_time, parse_db_time
 from hearth.words import join, times
 from hearth.world import Event
@@ -620,9 +619,7 @@ class Memory:
         if not wanted or not earlier:
             return []
         words = {row["id"]: content_words(row["text"], self.names) for row in earlier}
-        found_in = Counter(word for held in words.values() for word in held & wanted)
-        most = max(1.0, DISTINGUISHING_SHARE * len(earlier))
-        telling = {word for word in wanted if 0 < found_in[word] <= most}
+        telling = telling_words(wanted, list(words.values()), DISTINGUISHING_SHARE)
         scored = []
         for row in ready:
             if row["id"] in chosen or row["id"] not in words:

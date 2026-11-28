@@ -29,7 +29,8 @@ from hearth.identity import DEFAULT_KEEPER
 from hearth.interests import Interests
 from hearth.interests import describe as describe_interest
 from hearth.knowhow import KnowHow
-from hearth.letters import KEEPER, Letter, LetterError, Letters
+from hearth.knowledge import Knowledge, Moment, letter_key, pin_key
+from hearth.letters import KEEPER, Letter, LetterError, Letters, name_of
 from hearth.memory import PERSON_STRENGTH, Memory, Recollection, when_text
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
@@ -227,6 +228,16 @@ class Loop:
             conn,
             names=[n for n in (resident_name, keeper) if n],
             mood=lambda: self.needs.mood,
+        )
+        self.knowledge = Knowledge(
+            town,
+            keeper,
+            names=[n for n in (resident_name, keeper) if n],
+            finds=finds,
+            letters=letters,
+            board=board,
+            practice=practice,
+            crafts=crafts,
         )
         world_state, needs = load_state(conn, town)
         self.world = World(
@@ -934,7 +945,7 @@ class Loop:
             return
         person = waiting[0].person
         answering = [letter for letter in waiting if letter.person == person]
-        sender = self._name_of(person)
+        sender = name_of(person, self.keeper)
         day = reflection_day(at)
         context = LetterContext(
             now=at,
@@ -955,6 +966,16 @@ class Loop:
                 else ()
             ),
             interests=self._described_interests(at),
+            # What they wrote, and who they are, bring up what it knows; the letters
+            # it is answering are already in front of it.
+            known=self.knowledge.known(
+                Moment(
+                    text="\n".join(letter.text for letter in answering),
+                    person=person,
+                    told=frozenset(letter_key(letter.id) for letter in answering),
+                ),
+                at,
+            ),
         )
         text = self.writer.write_letter(context)
         reply = None
@@ -993,9 +1014,6 @@ class Loop:
             recalled += self.memory.bring_back(list(dict.fromkeys(linked)), at)
         return sorted(recalled, key=lambda recollection: recollection.at)
 
-    def _name_of(self, person: str) -> str:
-        return self.keeper if person == KEEPER else "someone"
-
     def _read_mail(self, at: datetime, place: str) -> None:
         """Read every letter waiting in the mailbox, and remember each one."""
         if self.letters is None:
@@ -1008,7 +1026,7 @@ class Loop:
                 letter.person
             )
             heard_from.add(letter.person)
-            sender = self._name_of(letter.person)
+            sender = name_of(letter.person, self.keeper)
             pin = self._pin_answered_by(letter.about_wish)
             if pin is not None:
                 read = f'read {sender}\'s answer to "{pin.text}": "{letter.text}"'
@@ -1040,7 +1058,8 @@ class Loop:
             return
         note = self.rng.choice(notes)
         text = (
-            f'reread a note from {self._name_of(note.person)}: "{excerpt(note.text)}"'
+            f"reread a note from {name_of(note.person, self.keeper)}: "
+            f'"{excerpt(note.text)}"'
         )
         self.memory.add_feed(at, "noticed", text)
         self.memory.remember(
@@ -1059,17 +1078,31 @@ class Loop:
         if self.writer is None or self.board is None:
             return
         day = reflection_day(at)
+        pinned = self.board.pinned()
+        today = [
+            entry
+            for entry in self.memory.recent_feed(FEED_FOR_WRITING)
+            if reflection_day(entry.at) == day
+        ]
+        noticed = [entry.text for entry in today if entry.kind == "noticed"]
         context = PinContext(
             now=at,
             keeper=self.keeper,
-            pinned=self.board.pinned(),
+            pinned=pinned,
             feelings=self.needs.describe(),
-            today=[
-                entry
-                for entry in self.memory.recent_feed(FEED_FOR_WRITING)
-                if reflection_day(entry.at) == day
-            ],
+            today=today,
             interests=self._described_interests(at),
+            # What it noticed today, what is pinned already, and where it is bring up
+            # what it knows; anyone may read the board, so nothing tied to a person.
+            known=self.knowledge.known(
+                Moment(
+                    text="\n".join(noticed + [pin.text for pin in pinned]),
+                    place=place,
+                    told=frozenset(pin_key(pin.id) for pin in pinned),
+                    public=True,
+                ),
+                at,
+            ),
         )
         written = self.writer.write_pin(context)
         pin = None
@@ -1136,6 +1169,7 @@ class Loop:
             for entry in self.memory.recent_feed(FEED_FOR_WRITING)
             if reflection_day(entry.at) == day
         ]
+        noticed = "\n".join(e.text for e in today if e.kind == "noticed")
         context = DiaryContext(
             now=at,
             today=today,
@@ -1143,11 +1177,7 @@ class Loop:
             # What it noticed today brings back earlier days that shared it. What it
             # did is left out: doing the same things again would only bring back
             # the first time it did each one.
-            recollections=self.memory.recall(
-                place,
-                at,
-                cue="\n".join(e.text for e in today if e.kind == "noticed"),
-            ),
+            recollections=self.memory.recall(place, at, cue=noticed),
             earlier_entries=self.diary.recent(VOICE_ENTRIES),
             writing=writing,
             earlier_nights=self.nights.recent(EARLIER_NIGHTS) if self.nights else (),
@@ -1155,6 +1185,8 @@ class Loop:
             interests=self._described_interests(at),
             practice_notes=self._practice_notes_today(at),
             know_how=self._know_how_today(at),
+            # What it noticed today, and where it is, bring up what it knows too.
+            known=self.knowledge.known(Moment(text=noticed, place=place), at),
         )
         text = self.writer.write_diary(context)
         if text is None:

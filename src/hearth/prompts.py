@@ -115,11 +115,13 @@ def situation_prompt(
     voice: Sequence[str] = (),
     holding: str | None = None,
     kept: Sequence[str] = (),
+    known: Sequence[str] = (),
 ) -> str:
     """The changing part: what is true right now. `voice` holds a few lines from the
     resident's own diary, so its thoughts sound like it. `holding` is what it has
     just found and is holding, said in full ("a rusty key, found on the path by the
-    stream"), and `kept` the names of the things it has found and kept."""
+    stream"), and `kept` the names of the things it has found and kept. `known` are
+    the lines of what it knows that matter most right now."""
     parts = []
     if voice:
         parts.append("Lines from your own diary, to remind you how you sound:")
@@ -142,6 +144,9 @@ def situation_prompt(
     if recollections:
         parts.append("You remember:")
         parts += [f"- {recollection.describe(now)}" for recollection in recollections]
+    if known:
+        parts.append("What comes to mind:")
+        parts += [f"- {line}" for line in known]
     if recent:
         parts.append("Lately:")
         parts += [f"- {to_local(entry.at):%H:%M} {entry.text}" for entry in recent]

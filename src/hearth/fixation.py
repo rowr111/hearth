@@ -20,7 +20,7 @@ needs no word splitter.
 
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import combinations, groupby
@@ -465,6 +465,17 @@ def content_words(text: str, names: Collection[str] = ()) -> frozenset[str]:
     """What a text is about: its words, folded to one case and spelling and made
     singular, without small words, hearth's own wording, or the words of `names`."""
     return _content(text, _name_words(names))
+
+
+def telling_words(
+    wanted: frozenset[str], held: Collection[frozenset[str]], share: float
+) -> frozenset[str]:
+    """The words of `wanted` that tell items apart, given each item's content words
+    `held`: those in at least one item and in at most `share` of them (or in only
+    one), since a word nearly every item has is a reminder of nothing."""
+    found_in = Counter(word for words in held for word in words & wanted)
+    most = max(1.0, share * len(held))
+    return frozenset(word for word in wanted if 0 < found_in[word] <= most)
 
 
 def _content(text: str, exempt: frozenset[str]) -> frozenset[str]:

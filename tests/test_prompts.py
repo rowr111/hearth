@@ -325,6 +325,15 @@ def test_a_moment_to_remember_is_read_if_it_is_a_few_words(given, kept):
     assert parsed.remember == kept
 
 
+def test_what_comes_to_mind_follows_what_it_remembers():
+    known = ["a rusty key, which you found yesterday by the stream and kept"]
+    text = situation(known=known)
+    assert f"What comes to mind:\n- {known[0]}" in text
+    assert text.index("You remember:") < text.index("What comes to mind:")
+    assert text.index("What comes to mind:") < text.index("Lately:")
+    assert "What comes to mind" not in situation()
+
+
 def test_the_mind_is_told_it_may_name_a_moment_to_remember():
     text = prompts.system_prompt(IDENTITY)
     assert "- remember: when something has just stood out" in text

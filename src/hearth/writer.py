@@ -62,6 +62,7 @@ class DiaryContext:
     `threads` are what it is in the middle of, and `interests` what it is into, each
     described. `practice_notes` are the notes it wrote itself after practicing today,
     and `know_how` the tips it has for each craft it practiced today, in words.
+    `known` are the lines of what it knows that matter most to today.
     """
 
     now: datetime
@@ -75,6 +76,7 @@ class DiaryContext:
     interests: Sequence[str] = ()
     practice_notes: Sequence[PracticeNote] = ()
     know_how: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    known: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +103,9 @@ class PracticeContext:
 class LetterContext:
     """What the resident has to go on when it writes back to someone. `promises` are
     its open promises to that person, and only to them, since every conversation is
-    private. `interests` are what it is into, each described."""
+    private. `interests` are what it is into, each described, and `known` the lines
+    of what it knows that matter most to what they wrote, none tied to anyone else.
+    """
 
     now: datetime
     sender: str
@@ -111,12 +115,15 @@ class LetterContext:
     today: Sequence[FeedEntry]
     promises: Sequence[str] = ()
     interests: Sequence[str] = ()
+    known: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class PinContext:
     """What the resident has to go on when it pins something on the noticeboard.
-    `interests` are what it is into, each described."""
+    `interests` are what it is into, each described, and `known` the lines of what
+    it knows that matter most to today, none tied to any person, since anyone may
+    read the board."""
 
     now: datetime
     keeper: str
@@ -124,6 +131,7 @@ class PinContext:
     feelings: str
     today: Sequence[FeedEntry]
     interests: Sequence[str] = ()
+    known: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,6 +361,7 @@ def diary_prompt(context: DiaryContext) -> str:
     if context.recollections:
         parts += ["", "You remember:"]
         parts += [f"- {r.describe(context.now)}" for r in context.recollections]
+    parts += _known_lines(context.known)
     summaries = [night for night in context.earlier_nights if night.summary]
     if summaries:
         parts += ["", "The last few days, in brief:"]
@@ -450,6 +459,7 @@ def letter_prompt(context: LetterContext) -> str:
     if context.recollections:
         parts += ["", f"You remember about {context.sender}:"]
         parts += [f"- {r.describe(context.now)}" for r in context.recollections]
+    parts += _known_lines(context.known)
     if context.promises:
         parts += ["", f"What you have promised {context.sender}:"]
         parts += [f"- {promise}" for promise in context.promises]
@@ -484,6 +494,7 @@ def pin_prompt(context: PinContext) -> str:
         parts += [f"- ({pin.kind}) {pin.text}" for pin in context.pinned]
     else:
         parts.append("The noticeboard is empty.")
+    parts += _known_lines(context.known)
     if context.interests:
         parts += ["", f"What you are into: {join(context.interests)}."]
     today = [entry for entry in context.today if not entry.text.startswith("started ")]
@@ -492,6 +503,13 @@ def pin_prompt(context: PinContext) -> str:
         parts += [f"- {to_local(e.at):%H:%M} {e.text}" for e in today[-FEED_LINES:]]
     parts += ["", context.feelings]
     return "\n".join(parts)
+
+
+def _known_lines(known: Sequence[str]) -> list[str]:
+    """What comes to mind, as prompt lines, or nothing."""
+    if not known:
+        return []
+    return ["", "What comes to mind:", *(f"- {line}" for line in known)]
 
 
 def parse_pin(text: str) -> PinText | None:

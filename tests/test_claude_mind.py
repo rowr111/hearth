@@ -19,6 +19,8 @@ from hearth.finds import Find, Finds
 from hearth.growth import Growth, ProposedBelief, Snapshot
 from hearth.identity import Identity
 from hearth.interests import Interests
+from hearth.knowledge import Knowledge
+from hearth.letters import KEEPER, Letters
 from hearth.memory import Memory
 from hearth.mind import EFFORT, FOGGY, ROUTINE_MODEL, TIRED, ClaudeMind
 from hearth.moves import NEEDS, Activity
@@ -274,6 +276,24 @@ def test_what_it_holds_and_has_kept_reach_the_prompt(conn):
     content = call["messages"][0]["content"]
     assert "In your paws: a rusty key, found on the path by the stream." in content
     assert f"Things you have found and kept: {first.name}." in content
+
+
+def test_what_comes_to_mind_reaches_the_prompt_but_not_where_it_already_is(conn):
+    letters = Letters(conn)
+    note = letters.leave(KEEPER, AFTERNOON - timedelta(days=1), "The moon was bright.")
+    letters.mark_read([note], AFTERNOON - timedelta(days=1))
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.knowledge = Knowledge(TOWN, "the Keeper", letters=letters)
+    mind.memory.add_feed(
+        AFTERNOON - timedelta(minutes=5), "noticed", "thought of the Keeper"
+    )
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    content = call["messages"][0]["content"]
+    known = content.split("What comes to mind:\n")[1].split("\nLately:")[0]
+    assert "- the Keeper, who writes to you: their latest note came yesterday" in known
+    assert f"- {world.place.name}:" not in known
 
 
 def test_open_threads_reach_the_stable_prompt(conn):

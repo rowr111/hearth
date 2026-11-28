@@ -9,6 +9,7 @@ from hearth.letters import (
     LetterError,
     Letters,
     clean_letter_text,
+    name_of,
 )
 
 MORNING = datetime(2026, 11, 27, 9, tzinfo=UTC)
@@ -31,6 +32,19 @@ def test_a_note_waits_in_the_mailbox_until_it_is_read(letters):
     assert letters.unread() == []
     [read] = letters.recent(KEEPER)
     assert read.read_at == MORNING + timedelta(hours=1)
+
+
+def test_the_keeper_is_named_and_anyone_else_is_someone():
+    assert name_of(KEEPER, "the Keeper") == "the Keeper"
+    assert name_of("friend", "the Keeper") == "someone"
+
+
+def test_everyone_with_letters_is_known_once(letters):
+    assert letters.people() == []
+    letters.leave(KEEPER, MORNING, "Hello.")
+    letters.leave("friend", MORNING, "Hi!")
+    letters.leave(KEEPER, MORNING + timedelta(hours=1), "Hello again.")
+    assert letters.people() == ["friend", KEEPER]
 
 
 def test_unread_letters_come_oldest_first(letters):

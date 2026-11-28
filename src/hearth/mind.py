@@ -8,6 +8,7 @@ daily allowance, and goes on autopilot when it cannot.
 
 import logging
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
@@ -25,6 +26,7 @@ from hearth.growth import Growth
 from hearth.identity import Identity
 from hearth.interests import Interests
 from hearth.interests import describe as interest_text
+from hearth.knowledge import Knowledge, Moment, craft_key, place_key
 from hearth.letters import KEEPER
 from hearth.memory import Memory
 from hearth.moves import Activity, Go, Move
@@ -176,6 +178,7 @@ class ClaudeMind:
         threads: Threads | None = None,
         interests: Interests | None = None,
         practice: Practice | None = None,
+        knowledge: Knowledge | None = None,
     ) -> None:
         self.client = client
         self.identity = identity
@@ -190,6 +193,7 @@ class ClaudeMind:
         self.threads = threads
         self.interests = interests
         self.practice = practice
+        self.knowledge = knowledge
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
@@ -224,16 +228,18 @@ class ClaudeMind:
         cue = "\n".join(
             [holding or "", *(e.text for e in recent if e.kind == "noticed")]
         )
+        practice = self.practice.described(now) if self.practice else None
         situation = prompts.situation_prompt(
             observation,
             needs.describe(),
             self.memory.recall(world.state.location, now, cue),
             recent,
             now,
-            practice=self.practice.described(now) if self.practice else None,
+            practice=practice,
             voice=self._voice(),
             holding=holding,
             kept=self._kept(),
+            known=self._known(world, cue, practice or {}),
         )
         try:
             response = self.client.messages.create(
@@ -321,6 +327,17 @@ class ClaudeMind:
         """The names of the latest things it has found and kept."""
         kept = self.finds.kept() if self.finds else []
         return [found.name for found in kept[-KEPT_SHOWN:]]
+
+    def _known(self, world: World, cue: str, practice: Mapping[str, str]) -> list[str]:
+        """What it knows that matters most right now, lit by where it is and by what
+        is in front of it. Where it is and how it stands at its crafts are already
+        in the situation, so they are not handed over again."""
+        if self.knowledge is None:
+            return []
+        place = world.state.location
+        told = {place_key(place), *(craft_key(craft) for craft in practice)}
+        moment = Moment(text=cue, place=place, told=frozenset(told))
+        return self.knowledge.known(moment, world.clock.now())
 
     def _carry_on(self, world: World, needs: Needs, why: str) -> Decision:
         """Autopilot: carry on with the last activity if it is on offer, otherwise
