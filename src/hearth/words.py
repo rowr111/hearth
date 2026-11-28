@@ -17,6 +17,11 @@ def times(count: int) -> str:
     return "once" if count == 1 else f"{count} times"
 
 
+def count_of(count: int, one: str, many: str) -> str:
+    """A count of something, in words: "1 go", "3 goes"."""
+    return f"{count} {one if count == 1 else many}"
+
+
 def one_line(text: str) -> str:
     """A text on one line, with its spacing made single and trimmed."""
     return " ".join(text.split())

@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.words import join, one_line, shorten, times
+from hearth.words import count_of, join, one_line, shorten, times
 
 
 @pytest.mark.parametrize(
@@ -42,3 +42,9 @@ def test_a_text_is_shortened_by_words_and_by_characters(text, max_chars, short):
 def test_a_text_is_put_on_one_line_with_single_spaces():
     assert one_line("  a short\n\tnote,  ") == "a short note,"
     assert one_line("") == ""
+
+
+def test_a_count_is_said_with_its_word():
+    assert count_of(1, "go", "goes") == "1 go"
+    assert count_of(3, "go", "goes") == "3 goes"
+    assert count_of(0, "call", "calls") == "0 calls"

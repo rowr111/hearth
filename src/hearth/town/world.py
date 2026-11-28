@@ -7,7 +7,6 @@ the world writes, so they cannot leak into a prompt.
 """
 
 import math
-import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -22,6 +21,7 @@ from hearth.town.clock import (
     part_of_day,
     to_local,
 )
+from hearth.town.content import is_number, load_toml, parts_of_day, text
 from hearth.town.moves import (
     CONDITIONS,
     NEEDS,
@@ -37,7 +37,6 @@ from hearth.town.moves import (
 from hearth.town.weather import Weather
 from hearth.words import join
 
-PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
 MAX_MOVES_PER_CHOICE = 3
 
 
@@ -112,12 +111,7 @@ class Town:
 
 
 def load_town(path: Path) -> Town:
-    try:
-        with path.open("rb") as file:
-            data = tomllib.load(file)
-    except tomllib.TOMLDecodeError as error:
-        raise WorldError(f"{path.name} is not valid TOML: {error}") from error
-    return parse_town(data)
+    return parse_town(load_toml(path, WorldError))
 
 
 def parse_town(data: Mapping[str, Any]) -> Town:
@@ -184,7 +178,7 @@ def _parse_chores(raw: Any) -> dict[str, Chore]:
             raise WorldError(f"Chore {key!r} must be a table.")
         hours = {name: item.get(name) for name in ("lasts", "warns")}
         for name, value in hours.items():
-            if isinstance(value, bool) or not isinstance(value, int | float):
+            if not is_number(value):
                 raise WorldError(f"In {where}, '{name}' must be a number of hours.")
         if not 0 < hours["warns"] < hours["lasts"]:
             raise WorldError(
@@ -261,18 +255,14 @@ def _parse_activity(
     """`conditions` are those it may need, and `chores` the chores it may tend."""
     if not isinstance(raw, Mapping):
         raise WorldError(f"In {where}: an activity must be a table.")
-    when = raw.get("when", [])
-    if not isinstance(when, list) or not set(when) <= PARTS_OF_DAY:
-        raise WorldError(
-            f"In {where}, 'when' must list parts of the day from {sorted(PARTS_OF_DAY)}."
-        )
+    when = parts_of_day(raw, where, WorldError)
     satisfies = raw.get("satisfies", {})
     if not isinstance(satisfies, Mapping):
         raise WorldError(f"In {where}, 'satisfies' must map needs to amounts.")
     for need, amount in satisfies.items():
         if need not in NEEDS:
             raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
-        if not isinstance(amount, int | float) or not 0 <= amount <= 1:
+        if not is_number(amount) or not 0 <= amount <= 1:
             raise WorldError(
                 f"In {where}, how much it eases {need} must be from 0 to 1."
             )
@@ -297,11 +287,7 @@ def _parse_activity(
     if not isinstance(sleep, bool):
         raise WorldError(f"In {where}, 'sleep' must be true or false.")
     may_find = raw.get("may_find", 0.0)
-    if (
-        isinstance(may_find, bool)
-        or not isinstance(may_find, int | float)
-        or not 0 <= may_find <= 1
-    ):
+    if not is_number(may_find) or not 0 <= may_find <= 1:
         raise WorldError(f"In {where}, 'may_find' must be a chance from 0 to 1.")
     with_find = raw.get("with_find")
     if with_find is not None and with_find not in WITH_FIND:
@@ -314,7 +300,7 @@ def _parse_activity(
             raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
         if need in satisfies:
             raise WorldError(f"In {where}, it cannot both ease and cost {need}.")
-        if not isinstance(amount, int | float) or not 0 <= amount <= 1:
+        if not is_number(amount) or not 0 <= amount <= 1:
             raise WorldError(
                 f"In {where}, how much it costs {need} must be from 0 to 1."
             )
@@ -328,7 +314,7 @@ def _parse_activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
         minutes=_minutes(raw.get("minutes"), where),
-        when=frozenset(when),
+        when=when,
         satisfies={need: float(amount) for need, amount in satisfies.items()},
         writes=writes,
         reads=reads,
@@ -345,14 +331,11 @@ def _parse_activity(
 
 
 def _text(raw: Mapping[str, Any], key: str, where: str) -> str:
-    value = raw.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise WorldError(f"In {where}, '{key}' must be some text.")
-    return value.strip()
+    return text(raw, key, where, WorldError)
 
 
 def _minutes(value: Any, where: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
+    if not is_number(value) or not value > 0:
         raise WorldError(f"In {where}, minutes must be a number more than 0.")
     return float(value)
 

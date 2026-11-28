@@ -42,6 +42,7 @@ from hearth.site.pages import (
     in_layout,
     render_page,
     render_town_page,
+    where_words,
 )
 from hearth.site.townstate import town_state
 from hearth.town.clock import Clock, real_time, to_local
@@ -130,8 +131,7 @@ def _ask(context: PageContext, craft: Craft | None, answered: bool) -> str:
             f'<p class="sent">Your answer is given. {name} will hear it in a moment.</p>'
         )
     if craft is not None:
-        place = context.town.places.get(craft.place)
-        where = f", practicing it {place.where}" if place is not None else ""
+        where = where_words(context.town, craft.place, ", practicing it ")
         parts += [
             f"<h2>{name} is asking</h2>",
             f"<p>{name} would like to learn {esc(craft.name)}{esc(where)}.</p>",

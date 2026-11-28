@@ -13,7 +13,6 @@ lasts. While the resident is holding something, it only notices sights.
 
 import random
 import sqlite3
-import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -22,7 +21,8 @@ from typing import Any, Literal
 
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.clock import part_of_day, reflection_day, reflection_span, to_local
-from hearth.town.world import PARTS_OF_DAY, Town
+from hearth.town.content import load_toml, parts_of_day, text
+from hearth.town.world import Town
 
 type Kind = Literal["object", "sight"]
 KINDS: tuple[Kind, ...] = ("object", "sight")
@@ -71,13 +71,7 @@ class Found:
 
 
 def load_finds(path: Path, town: Town) -> tuple[Find, ...]:
-    try:
-        with path.open("rb") as file:
-            data = tomllib.load(file)
-    except FileNotFoundError:
-        raise FindsError(f"No list of finds at {path}.") from None
-    except tomllib.TOMLDecodeError as error:
-        raise FindsError(f"{path.name} is not valid TOML: {error}") from error
+    data = load_toml(path, FindsError, missing=f"No list of finds at {path}.")
     return parse_finds(data, town)
 
 
@@ -107,25 +101,13 @@ def _parse_find(raw: Any, town: Town, where: str) -> Find:
     kind = raw.get("kind")
     if kind not in KINDS:
         raise FindsError(f"In {where}, 'kind' must be one of {KINDS}.")
-    when = raw.get("when", [])
-    if not isinstance(when, list) or not set(when) <= PARTS_OF_DAY:
-        raise FindsError(
-            f"In {where}, 'when' must list parts of the day from {sorted(PARTS_OF_DAY)}."
-        )
     return Find(
-        name=_text(raw, "name", where),
+        name=text(raw, "name", where, FindsError),
         place=place,
         kind=kind,
-        text=_text(raw, "text", where),
-        when=frozenset(when),
+        text=text(raw, "text", where, FindsError),
+        when=parts_of_day(raw, where, FindsError),
     )
-
-
-def _text(raw: Mapping[str, Any], key: str, where: str) -> str:
-    value = raw.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise FindsError(f"In {where}, '{key}' must be some text.")
-    return value.strip()
 
 
 class Finds:

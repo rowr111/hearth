@@ -221,3 +221,7 @@ def part_of_day(local: datetime) -> str:
     if hour < 21:
         return "evening"
     return "night"
+
+
+# Every part of the day part_of_day can name.
+PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))

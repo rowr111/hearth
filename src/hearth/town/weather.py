@@ -15,7 +15,6 @@ TOWN_DAWN, town time, not with the real sunrise.
 import http.client
 import json
 import logging
-import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,6 +23,8 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
+
+from hearth.town.content import is_number
 
 log = logging.getLogger(__name__)
 
@@ -229,7 +230,7 @@ def parse_forecast(data: Any, at: datetime) -> Weather:
     if (
         not _whole(code)
         or int(code) not in KINDS
-        or not all(_number(n) for n in numbers)
+        or not all(is_number(n) for n in numbers)
     ):
         raise WeatherError("Open-Meteo's answer is not in the expected shape")
     return Weather(
@@ -327,15 +328,6 @@ def weather_from_json(data: dict[str, Any] | None) -> Weather | None:
     )
 
 
-def _number(value: Any) -> bool:
-    """A real number: not a bool, and not NaN or infinite, which JSON can carry."""
-    return (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
-
-
 def _whole(value: Any) -> bool:
     """A whole number, even if written as 3.0."""
-    return _number(value) and float(value).is_integer()
+    return is_number(value) and float(value).is_integer()

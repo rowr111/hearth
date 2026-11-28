@@ -74,7 +74,7 @@ from hearth.town.clock import (
 from hearth.town.finds import Finds
 from hearth.town.weather import Weather, still_counts, weather_from_json
 from hearth.town.world import Town, World
-from hearth.words import join, times
+from hearth.words import count_of, join, times
 
 WEB_DIR = PROJECT_ROOT / "web"
 
@@ -259,6 +259,13 @@ def _list(items: list[str], empty: str) -> str:
     return "\n".join(items) if items else f"<li>{esc(empty)}</li>"
 
 
+def where_words(town: Town, key: str, before: str = "") -> str:
+    """`before`, then how being at a place reads ("in the garden"), or nothing if
+    the place is no longer in the town."""
+    place = town.places.get(key)
+    return f"{before}{place.where}" if place is not None else ""
+
+
 def _day(at: datetime) -> str:
     return esc(f"day {day_number(at)}")
 
@@ -301,8 +308,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     held = Finds(conn, ()).held()
     holding = ""
     if held is not None:
-        place = context.town.places.get(held.place)
-        where = f", found {place.where}" if place else ""
+        where = where_words(context.town, held.place, ", found ")
         holding = f'<p class="holding">In its paws: {esc(held.name + where)}.</p>'
     return context.templates["now"].substitute(
         name=esc(name),
@@ -355,8 +361,8 @@ def _thought(thought: Thought, town: Town) -> str:
     """A thought: when and where, what it considered, then what it chose and why.
     Those autopilot or the scripted mind made are quieter, and labeled."""
     at = to_local(thought.at)
-    place = town.places.get(thought.place)
-    where = f' <span class="status">{esc(place.where)}</span>' if place else ""
+    place = where_words(town, thought.place)
+    where = f' <span class="status">{esc(place)}</span>' if place else ""
     made_by, aside = "", ""
     if thought.made_by != "claude":
         made_by = f' <span class="kind">{esc(thought.made_by)}</span>'
@@ -485,7 +491,7 @@ def _practice(
         if standing is None:
             status = "not tried yet"
         else:
-            goes = f"{standing.goes} {'go' if standing.goes == 1 else 'goes'}"
+            goes = count_of(standing.goes, "go", "goes")
             status = f"{goes}, {standing.describe(now)}"
         if craft in own:
             since = own[craft].answered_at or own[craft].asked_at
@@ -538,7 +544,7 @@ def _own_line(line: OwnLine) -> str:
     return (
         f"<li>{esc(line.text)}"
         f'<p class="evidence">"{esc(line.evidence)}": borne out on '
-        f"{line.nights} {'night' if line.nights == 1 else 'nights'}, since "
+        f"{count_of(line.nights, 'night', 'nights')}, since "
         f"{_day(line.formed_at)}</p></li>"
     )
 
@@ -629,7 +635,7 @@ def _spending(context: PageContext, conn: sqlite3.Connection) -> str:
     if context.allowance is not None:
         spent += f" of ${context.allowance:.2f}"
     calls = budget.calls_today()
-    return f"{spent} so far today, over {calls} {'call' if calls == 1 else 'calls'}."
+    return f"{spent} so far today, over {count_of(calls, 'call', 'calls')}."
 
 
 # --- Its days ---------------------------------------------------------------------
@@ -659,8 +665,7 @@ def _days(
     kept = list(reversed(Finds(conn, ()).kept()))[:FINDS_SHOWN]
     finds = []
     for found in kept:
-        place = context.town.places.get(found.place)
-        where = f", {place.where}" if place else ""
+        where = where_words(context.town, found.place, ", ")
         finds.append(
             f"<li><time>{_day(found.at)}</time> {esc(found.name + where)}</li>"
         )

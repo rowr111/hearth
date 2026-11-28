@@ -125,17 +125,8 @@ footer {
   border-bottom: none;
 }
 
-.diary .entry {
-  margin: 0.25rem 0 0;
-  white-space: pre-wrap;
-}
-
 a {
   color: var(--accent);
-}
-
-.actions {
-  margin: 0 0 1rem;
 }
 
 form {
@@ -181,11 +172,6 @@ button:hover {
 .status {
   color: var(--soft);
   font-size: 0.85em;
-}
-
-.notes .entry {
-  margin: 0.25rem 0 0;
-  white-space: pre-wrap;
 }
 
 .answer {
@@ -362,9 +348,11 @@ h3 {
   border-color: var(--accent);
 }
 
-/* Its days */
+/* Its days (and the note page's notes, written the same way) */
 
-.looked-back .entry {
+.diary .entry,
+.looked-back .entry,
+.notes .entry {
   margin: 0.25rem 0 0;
   white-space: pre-wrap;
 }
