@@ -16,20 +16,10 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from hearth.board import BOARD_SIZE, Board, BoardError, Pin
-from hearth.character import Character, borne_out_by
-from hearth.chores import Chores
-from hearth.clock import Clock, day_of, real_clock, reflection_day, to_local
-from hearth.crafts import Craft, Crafts, PracticeNote
-from hearth.diary import Diary, Entry, excerpt
-from hearth.finds import Finds, Found
-from hearth.growth import Growth, Snapshot
-from hearth.happenings import Happening, pick
-from hearth.identity import DEFAULT_KEEPER
-from hearth.interests import Interests
-from hearth.interests import describe as describe_interest
-from hearth.knowhow import KnowHow
-from hearth.knowledge import (
+from hearth.mail.board import BOARD_SIZE, Board, BoardError, Pin
+from hearth.mail.letters import KEEPER, Letter, LetterError, Letters, name_of
+from hearth.remembering.diary import Diary, Entry, excerpt
+from hearth.remembering.knowledge import (
     Knowledge,
     Moment,
     craft_key,
@@ -37,26 +27,20 @@ from hearth.knowledge import (
     pin_key,
     place_key,
 )
-from hearth.letters import KEEPER, Letter, LetterError, Letters, name_of
-from hearth.memory import PERSON_STRENGTH, Memory, Recollection, when_text
-from hearth.mind import Decision, Mind
-from hearth.moves import NEEDS, Activity, Go, Move
-from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
-from hearth.nights import Nights
-from hearth.practice import RUST_AFTER, Practice, climbed
-from hearth.reflection import (
-    OnMind,
-    Reflection,
-    ReflectionContext,
-    Reflector,
-    Written,
-    memorable,
-    reflection_span,
-)
-from hearth.settled import Settled
-from hearth.storage import db_time, load_state_value, parse_db_time, save_state
-from hearth.threads import Threads, describe
-from hearth.views import (
+from hearth.remembering.memory import PERSON_STRENGTH, Memory, Recollection, when_text
+from hearth.remembering.nights import Nights
+from hearth.resident.character import Character, borne_out_by
+from hearth.resident.crafts import Craft, Crafts, PracticeNote
+from hearth.resident.growth import Growth, Snapshot
+from hearth.resident.identity import DEFAULT_KEEPER
+from hearth.resident.interests import Interests
+from hearth.resident.interests import describe as describe_interest
+from hearth.resident.knowhow import KnowHow
+from hearth.resident.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
+from hearth.resident.practice import RUST_AFTER, Practice, climbed
+from hearth.resident.settled import Settled
+from hearth.resident.threads import Threads, describe
+from hearth.resident.views import (
     ON_MIND_DAYS,
     SAID_SHOWN,
     SUBJECTS_SHOWN,
@@ -65,7 +49,30 @@ from hearth.views import (
     interest_key,
     on_its_mind,
 )
-from hearth.weather import (
+from hearth.storage import db_time, load_state_value, parse_db_time, save_state
+from hearth.thinking.mind import Decision, Mind
+from hearth.thinking.reflection import (
+    OnMind,
+    Reflection,
+    ReflectionContext,
+    Reflector,
+    Written,
+    memorable,
+    reflection_span,
+)
+from hearth.thinking.writer import (
+    DiaryContext,
+    LetterContext,
+    PinContext,
+    PracticeContext,
+    Writer,
+)
+from hearth.town.chores import Chores
+from hearth.town.clock import Clock, day_of, real_clock, reflection_day, to_local
+from hearth.town.finds import Finds, Found
+from hearth.town.happenings import Happening, pick
+from hearth.town.moves import NEEDS, Activity, Go, Move
+from hearth.town.weather import (
     TURNS,
     WETTED,
     WOKEN,
@@ -74,14 +81,7 @@ from hearth.weather import (
     outdoor_rises,
     weather_to_json,
 )
-from hearth.world import Event, Outcome, Town, Underway, World, WorldState
-from hearth.writer import (
-    DiaryContext,
-    LetterContext,
-    PinContext,
-    PracticeContext,
-    Writer,
-)
+from hearth.town.world import Event, Outcome, Town, Underway, World, WorldState
 
 TICK_SECONDS = 1.0
 SAVE_EVERY = timedelta(minutes=1)

@@ -5,20 +5,7 @@ from itertools import pairwise
 import pytest
 
 from hearth import storage
-from hearth.board import Board
-from hearth.character import Character, ProposedLine
-from hearth.chores import Chores
-from hearth.clock import ManualClock, TownClock, day_of, reflection_day
 from hearth.config import PROJECT_ROOT
-from hearth.crafts import Crafts, ProposedCraft
-from hearth.diary import Diary
-from hearth.finds import Find, Finds
-from hearth.growth import Growth, ProposedBelief, Snapshot
-from hearth.happenings import Happening
-from hearth.identity import Identity
-from hearth.interests import Interests, ProposedInterest
-from hearth.knowhow import KnowHow, ProposedTip
-from hearth.letters import KEEPER, Letters
 from hearth.loop import (
     ENOUGH_IN_A_ROW,
     REMEMBER_A_DAY,
@@ -28,20 +15,33 @@ from hearth.loop import (
     Loop,
     load_state,
 )
-from hearth.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
-from hearth.mind import FELT, Decision, ScriptedMind
-from hearth.moves import NEEDS, Activity
-from hearth.needs import Needs
-from hearth.nights import Nights
-from hearth.practice import RUST_AFTER, Practice
-from hearth.reflection import Keep, Reflection
-from hearth.settled import ProposedStatement, Settled
+from hearth.mail.board import Board
+from hearth.mail.letters import KEEPER, Letters
+from hearth.remembering.diary import Diary
+from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
+from hearth.remembering.nights import Nights
+from hearth.resident.character import Character, ProposedLine
+from hearth.resident.crafts import Crafts, ProposedCraft
+from hearth.resident.growth import Growth, ProposedBelief, Snapshot
+from hearth.resident.identity import Identity
+from hearth.resident.interests import Interests, ProposedInterest
+from hearth.resident.knowhow import KnowHow, ProposedTip
+from hearth.resident.needs import Needs
+from hearth.resident.practice import RUST_AFTER, Practice
+from hearth.resident.settled import ProposedStatement, Settled
+from hearth.resident.threads import ProposedThread, Threads
+from hearth.resident.views import ProposedView, Views
 from hearth.storage import load_state_value
-from hearth.threads import ProposedThread, Threads
-from hearth.views import ProposedView, Views
-from hearth.weather import WET_RISES, Weather
-from hearth.world import World, load_town
-from hearth.writer import PinText
+from hearth.thinking.mind import FELT, Decision, ScriptedMind
+from hearth.thinking.reflection import Keep, Reflection
+from hearth.thinking.writer import PinText
+from hearth.town.chores import Chores
+from hearth.town.clock import ManualClock, TownClock, day_of, reflection_day
+from hearth.town.finds import Find, Finds
+from hearth.town.happenings import Happening
+from hearth.town.moves import NEEDS, Activity
+from hearth.town.weather import WET_RISES, Weather
+from hearth.town.world import World, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 

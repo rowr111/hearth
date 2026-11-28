@@ -10,38 +10,38 @@ from datetime import timedelta
 import anthropic
 
 from hearth import storage
-from hearth.board import Board
-from hearth.budget import Budget
-from hearth.character import Character
-from hearth.chores import Chores
-from hearth.clock import SystemClock, TownClock, paces_from_json, paces_to_json
 from hearth.config import PROJECT_ROOT, ConfigError, load_config, parse_pace
-from hearth.crafts import Crafts
-from hearth.diary import Diary
-from hearth.finds import Finds, FindsError, load_finds
-from hearth.growth import Growth
-from hearth.happenings import HappeningsError, load_happenings
-from hearth.identity import IdentityError, load_resident
-from hearth.interests import Interests
-from hearth.knowhow import KnowHow
-from hearth.knowledge import Knowledge
-from hearth.letters import Letters
 from hearth.logs import setup_logging
 from hearth.loop import Loop
-from hearth.memory import Memory
-from hearth.mind import ClaudeMind, Mind, ScriptedMind
-from hearth.nights import Nights
-from hearth.pages import load_page_context
-from hearth.practice import Practice
-from hearth.reflection import ClaudeReflector, Reflector, ScriptedReflector
-from hearth.settled import Settled
+from hearth.mail.board import Board
+from hearth.mail.letters import Letters
+from hearth.remembering.diary import Diary
+from hearth.remembering.knowledge import Knowledge
+from hearth.remembering.memory import Memory
+from hearth.remembering.nights import Nights
+from hearth.resident.character import Character
+from hearth.resident.crafts import Crafts
+from hearth.resident.growth import Growth
+from hearth.resident.identity import IdentityError, load_resident
+from hearth.resident.interests import Interests
+from hearth.resident.knowhow import KnowHow
+from hearth.resident.practice import Practice
+from hearth.resident.settled import Settled
+from hearth.resident.threads import Threads
+from hearth.resident.views import Views
+from hearth.site.pages import load_page_context
+from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
-from hearth.threads import Threads
-from hearth.views import Views
-from hearth.weather import WeatherSource, open_meteo, weather_from_json
-from hearth.web import HOST, start_page_server
-from hearth.world import WorldError, load_town
-from hearth.writer import ClaudeWriter, ScriptedWriter, Writer
+from hearth.thinking.budget import Budget
+from hearth.thinking.mind import ClaudeMind, Mind, ScriptedMind
+from hearth.thinking.reflection import ClaudeReflector, Reflector, ScriptedReflector
+from hearth.thinking.writer import ClaudeWriter, ScriptedWriter, Writer
+from hearth.town.chores import Chores
+from hearth.town.clock import SystemClock, TownClock, paces_from_json, paces_to_json
+from hearth.town.finds import Finds, FindsError, load_finds
+from hearth.town.happenings import HappeningsError, load_happenings
+from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
+from hearth.town.world import WorldError, load_town
 
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
 FINDS_FILE = PROJECT_ROOT / "content" / "finds.toml"

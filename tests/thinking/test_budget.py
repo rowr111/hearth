@@ -1,0 +1,125 @@
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from hearth import storage
+from hearth.thinking.budget import Budget, Usage, cost
+from hearth.town.clock import ManualClock
+
+HAIKU = "claude-haiku-5-5"
+OPUS = "claude-opus-5-5"
+MORNING = datetime(2026, 11, 27, 9).astimezone()
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = storage.connect(tmp_path / "hearth.sqlite3")
+    yield connection
+    connection.close()
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        (Usage(input_tokens=1_000_000, output_tokens=0), 0.10),
+        (Usage(input_tokens=0, output_tokens=1_000_000), 0.50),
+        (Usage(input_tokens=0, output_tokens=0, cache_read_tokens=1_000_000), 0.01),
+        (Usage(input_tokens=0, output_tokens=0, cache_write_tokens=1_000_000), 0.20),
+        (Usage(input_tokens=1200, output_tokens=300), 0.00027),
+    ],
+)
+def test_the_cost_of_a_call(usage, expected):
+    assert cost(HAIKU, usage) == pytest.approx(expected)
+
+
+def test_an_unknown_model_has_no_rates():
+    with pytest.raises(ValueError, match="No rates"):
+        cost("claude-mystery-1", Usage(1, 1))
+
+
+def test_spending_adds_up_and_is_saved(conn):
+    clock = ManualClock(MORNING)
+    budget = Budget(conn, clock, allowance_usd=1.0)
+    budget.record(HAIKU, Usage(input_tokens=1_000_000, output_tokens=0))
+    budget.record(HAIKU, Usage(input_tokens=1_000_000, output_tokens=0))
+    assert budget.spent_today() == pytest.approx(0.20)
+    assert budget.calls_today() == 2
+    assert budget.remaining() == pytest.approx(0.80)
+
+    reopened = Budget(conn, clock, allowance_usd=1.0)
+    assert reopened.spent_today() == pytest.approx(0.20)
+    assert reopened.calls_today() == 2
+
+
+def test_a_new_day_starts_fresh(conn):
+    clock = ManualClock(MORNING)
+    budget = Budget(conn, clock, allowance_usd=1.0)
+    budget.record(HAIKU, Usage(input_tokens=1_000_000, output_tokens=0))
+    clock.advance(timedelta(days=1))
+    assert budget.spent_today() == 0.0
+    budget.record(HAIKU, Usage(input_tokens=0, output_tokens=1_000_000))
+    assert budget.spent_today() == pytest.approx(0.50)
+    assert budget.calls_today() == 1
+
+
+def test_the_allowance_runs_out(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=0.15)
+    assert not budget.exhausted()
+    budget.record(HAIKU, Usage(input_tokens=1_000_000, output_tokens=0))
+    assert not budget.exhausted()
+    budget.record(HAIKU, Usage(input_tokens=1_000_000, output_tokens=0))
+    assert budget.exhausted()
+    assert budget.remaining() == 0.0
+
+
+def test_a_zero_allowance_is_spent_from_the_start(conn):
+    assert Budget(conn, ManualClock(MORNING), allowance_usd=0).exhausted()
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        (Usage(input_tokens=1_000_000, output_tokens=0), 4.00),
+        (Usage(input_tokens=0, output_tokens=1_000_000), 20.00),
+        (Usage(input_tokens=0, output_tokens=0, cache_read_tokens=1_000_000), 0.20),
+        (Usage(input_tokens=0, output_tokens=0, cache_write_tokens=1_000_000), 8.00),
+    ],
+)
+def test_the_cost_of_an_opus_call(usage, expected):
+    assert cost(OPUS, usage) == pytest.approx(expected)
+
+
+def test_opus_may_only_use_the_first_three_quarters_of_the_allowance(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=1.0)
+    assert budget.allows(OPUS)
+    assert budget.allows(HAIKU)
+
+    budget.record(HAIKU, Usage(input_tokens=7_000_000, output_tokens=0))  # $0.70
+    assert budget.allows(OPUS)
+    budget.record(HAIKU, Usage(input_tokens=1_000_000, output_tokens=0))  # $0.80
+    assert not budget.allows(OPUS)
+    assert budget.allows(HAIKU)
+
+    budget.record(HAIKU, Usage(input_tokens=2_000_000, output_tokens=0))  # $1.00
+    assert not budget.allows(HAIKU)
+    assert budget.exhausted()
+
+
+def test_nothing_is_allowed_on_a_zero_allowance(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=0)
+    assert not budget.allows(OPUS)
+    assert not budget.allows(HAIKU)
+
+
+def test_usage_is_read_from_an_api_response():
+    api = SimpleNamespace(
+        input_tokens=1200,
+        output_tokens=300,
+        cache_read_input_tokens=900,
+        cache_creation_input_tokens=None,
+    )
+    assert Usage.from_api(api) == Usage(1200, 300, 900, 0)
+    assert Usage.from_api(SimpleNamespace(input_tokens=5, output_tokens=7)) == Usage(
+        5, 7
+    )
