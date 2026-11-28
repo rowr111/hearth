@@ -1,10 +1,13 @@
 """What the Town page is told every second or so: where the resident is and what it
-is doing, in plain words, whether it is asleep, and whether mail is waiting.
+is doing, in plain words, whether it is asleep, whether mail is waiting, the town's
+hour, and the weather.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
 real time (milliseconds since 1970, as the browser counts), so the page can move it
-smoothly along the way between one asking and the next.
+smoothly along the way between one asking and the next. The hour is the town's, as
+the town clock tells it, so the page's day and night match the resident's own; the
+weather is the real weather it last heard, while that still counts.
 """
 
 from datetime import datetime
@@ -12,8 +15,8 @@ from typing import Any
 
 from hearth.loop import load_state
 from hearth.mail.letters import Letters
-from hearth.site.pages import PageContext, connect_read_only
-from hearth.town.clock import Clock, real_time
+from hearth.site.pages import PageContext, connect_read_only, known_weather
+from hearth.town.clock import Clock, real_clock, real_time, to_local
 from hearth.town.moves import Activity, Go
 
 
@@ -21,13 +24,25 @@ def town_state(context: PageContext) -> dict[str, Any]:
     """The resident's state as the Town page draws it: `place` is where it is (the
     place it set out from, while it walks), `doing` says what it is doing, `walk`
     is the walk under way, if any, with its start and end in real time, and `mail`
-    says whether mail is waiting."""
+    says whether mail is waiting. `hour` is the town's local hour, with its
+    fraction, and `weather` the kind of weather and how windy it is, or None while
+    the weather is not known."""
     conn = connect_read_only(context.database)
     try:
         world_state, _ = load_state(conn, context.town)
         mail = bool(Letters(conn).unread())
+        weather = known_weather(conn, real_clock(context.clock).now())
     finally:
         conn.close()
+    local = to_local(context.clock.now())
+    around = {
+        "hour": local.hour + local.minute / 60 + local.second / 3600,
+        "weather": (
+            {"kind": weather.kind, "wind": weather.windiness}
+            if weather is not None
+            else None
+        ),
+    }
     name = context.resident.name
     if world_state is None:
         return {
@@ -36,6 +51,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
             "asleep": False,
             "walk": None,
             "mail": mail,
+            **around,
         }
     underway = world_state.underway
     move = underway.move if underway is not None else None
@@ -54,6 +70,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
         "asleep": isinstance(move, Activity) and move.sleep,
         "walk": walk,
         "mail": mail,
+        **around,
     }
 
 

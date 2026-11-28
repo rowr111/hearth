@@ -9,8 +9,10 @@ from hearth.mail.letters import KEEPER, Letters
 from hearth.resident.identity import Identity
 from hearth.site.pages import load_page_context
 from hearth.site.townstate import town_state
+from hearth.storage import save_state
 from hearth.thinking.mind import Decision
 from hearth.town.clock import ManualClock, Pace, TownClock
+from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.town.world import load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -57,6 +59,8 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
         "asleep": False,
         "walk": None,
         "mail": False,
+        "hour": 14.0,
+        "weather": None,
     }
 
 
@@ -102,3 +106,22 @@ def test_it_says_when_mail_is_waiting(database):
     Letters(conn).leave(KEEPER, AFTERNOON, "Hello, Juniper!")
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
     assert town_state(context)["mail"] is True
+
+
+def test_the_hour_is_the_town_s_with_its_fraction(database):
+    path, _ = database
+    clock = ManualClock(AFTERNOON + timedelta(minutes=45))
+    state = town_state(load_page_context(path, TOWN, RESIDENT, clock))
+    assert state["hour"] == pytest.approx(14.75)
+
+
+def test_the_weather_it_last_heard_is_given_while_it_still_counts(database):
+    path, conn = database
+    rain = Weather(AFTERNOON - timedelta(hours=1), "rain", 6.0, 25.0, 30.0)
+    with conn:
+        save_state(conn, "weather", weather_to_json(rain), AFTERNOON)
+    clock = ManualClock(AFTERNOON)
+    state = town_state(load_page_context(path, TOWN, RESIDENT, clock))
+    assert state["weather"] == {"kind": "rain", "wind": "breeze"}
+    later = ManualClock(rain.at + KEEP_FOR + timedelta(minutes=1))
+    assert town_state(load_page_context(path, TOWN, RESIDENT, later))["weather"] is None

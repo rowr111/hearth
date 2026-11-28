@@ -178,7 +178,15 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
     state = json.loads(body)
-    assert set(state) == {"place", "doing", "asleep", "walk", "mail"}
+    assert set(state) == {
+        "place",
+        "doing",
+        "asleep",
+        "walk",
+        "mail",
+        "hour",
+        "weather",
+    }
     assert state["place"] in TOWN.places
     assert state["doing"].startswith("Juniper is ")
 

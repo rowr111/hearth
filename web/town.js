@@ -9,6 +9,13 @@
 // asks hearth how the resident is; a walk's start and end come in real time, so it
 // moves smoothly between askings. Pixels are drawn at the largest whole-number scale
 // that fits the window, with smoothing off, so they stay crisp squares.
+//
+// Over it all go the weather (rain, snow, fog, clouds, a patchy grey sky when it is
+// overcast, a storm's lightning), drawn as blocky marks in step with the town's
+// pixels, and the light of the town's hour: a blue dusk at night, pink at dawn,
+// amber at sundown. To see a look without waiting for it, the address can ask for
+// one, as in /town?weather=snow&hour=22&wind=strong; that changes only this page,
+// never hearth.
 "use strict";
 
 const canvas = document.getElementById("town");
@@ -20,6 +27,33 @@ const ASK_EVERY_MS = 1000;
 const IDLE_FRAME_MS = 700;
 const WALK_FRAME_MS = 150;
 const SLEEP_BOB_MS = 600;
+
+// The light through the town's day: at each hour, a color laid over the town and
+// how strongly (0 for none), blended smoothly between one hour and the next.
+const LIGHT = [
+  [0, [20, 24, 60, 0.5]],
+  [5, [20, 24, 60, 0.5]],
+  [6.5, [230, 150, 140, 0.18]],
+  [8, [255, 255, 255, 0]],
+  [17, [255, 255, 255, 0]],
+  [19, [240, 140, 70, 0.2]],
+  [21, [20, 24, 60, 0.45]],
+  [24, [20, 24, 60, 0.5]],
+];
+
+// The weather's marks: how many drops fall at once, and how far rain slants for each
+// of the wind's strengths.
+const DROPS = { drizzle: 40, rain: 120, storm: 220 };
+const SLANT = { strong: 0.5, breeze: 0.25 };
+const RAIN_COLOR = "rgba(143, 179, 184, 0.85)";
+const SNOW_COLOR = "#efe6d2";
+const FLAKES = 90;
+// A storm's lightning flashes for this long, this often.
+const FLASH_MS = 150;
+const FLASH_EVERY_MS = 12000;
+
+// What the address asks to see instead of the real weather and hour, if anything.
+const asked = new URLSearchParams(window.location.search);
 
 // A grid of palette characters, `width` by `height` pixels, as a small canvas of
 // its pixels; "." and anything else not in the palette is left clear.
@@ -118,6 +152,148 @@ function whereNow(map, state, now, facing) {
   };
 }
 
+// The light at `hour`, as [red, green, blue, strength], blended from LIGHT.
+function lightAt(hour) {
+  for (let n = 1; n < LIGHT.length; n += 1) {
+    const [toHour, to] = LIGHT[n];
+    if (hour <= toHour) {
+      const [fromHour, from] = LIGHT[n - 1];
+      const part = (hour - fromHour) / (toHour - fromHour);
+      return from.map((value, i) => value + (to[i] - value) * part);
+    }
+  }
+  return LIGHT[LIGHT.length - 1][1];
+}
+
+// A steady random-looking number from 0 to 1 for `n`, so each drop and flake keeps
+// its own place from frame to frame.
+function steady(n) {
+  const x = Math.sin(n * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function drawRain(count, slant, time, width, height, scale) {
+  pen.fillStyle = RAIN_COLOR;
+  for (let n = 0; n < count; n += 1) {
+    const speed = (0.35 + steady(n + 0.5) * 0.15) * scale;
+    const y = (steady(n) * height + time * speed) % height;
+    const x = (steady(n + 0.25) * width + y * slant) % width;
+    pen.fillRect(
+      Math.floor(x / scale) * scale, Math.floor(y / scale) * scale, scale, 3 * scale,
+    );
+  }
+}
+
+function drawSnow(time, width, height, scale) {
+  pen.fillStyle = SNOW_COLOR;
+  for (let n = 0; n < FLAKES; n += 1) {
+    const speed = (0.025 + steady(n + 0.5) * 0.02) * scale;
+    const y = (steady(n) * height + time * speed) % height;
+    const sway = Math.sin(time / 900 + n) * 3 * scale;
+    const x = (steady(n + 0.25) * width + sway + width) % width;
+    const flake = steady(n + 0.75) < 0.3 ? 2 * scale : scale;
+    pen.fillRect(Math.floor(x / scale) * scale, Math.floor(y / scale) * scale, flake, flake);
+  }
+}
+
+// Soft shadows of clouds, blocky like everything else, drifting slowly across.
+function drawClouds(time, width, height, scale) {
+  pen.fillStyle = "rgba(40, 40, 60, 0.12)";
+  for (let n = 0; n < 3; n += 1) {
+    const wide = (60 + steady(n) * 50) * scale;
+    const x = ((steady(n + 0.5) * width + time * 0.006 * scale) % (width + wide)) - wide;
+    const y = steady(n + 0.25) * height * 0.8;
+    pen.fillRect(x, y, wide, 14 * scale);
+    pen.fillRect(x + wide * 0.15, y - 6 * scale, wide * 0.6, 6 * scale);
+    pen.fillRect(x + wide * 0.1, y + 14 * scale, wide * 0.7, 5 * scale);
+  }
+}
+
+// A covered sky: a light veil with big blocky patches of grey over it, of different
+// sizes and shades, overlapping and drifting (faster in the wind), so the light over
+// the town is mottled rather than evenly dim. A storm's are darker.
+function drawOvercast(time, width, height, scale, storm, wind) {
+  pen.fillStyle = storm ? "rgba(50, 50, 65, 0.18)" : "rgba(120, 120, 130, 0.1)";
+  pen.fillRect(0, 0, width, height);
+  const drift = (wind === "strong" ? 0.012 : wind === "breeze" ? 0.007 : 0.004) * scale;
+  for (let n = 0; n < 9; n += 1) {
+    const wide = (90 + steady(n + 0.1) * 110) * scale;
+    const tall = (40 + steady(n + 0.2) * 50) * scale;
+    const shade = (storm ? 0.12 : 0.07) + steady(n + 0.3) * 0.1;
+    pen.fillStyle = storm ? `rgba(35, 35, 50, ${shade})` : `rgba(70, 70, 85, ${shade})`;
+    const x = ((steady(n + 0.4) * width + time * drift) % (width + wide)) - wide;
+    const y = steady(n + 0.6) * height - tall / 3;
+    pen.fillRect(x, y, wide, tall);
+    pen.fillRect(x + wide * 0.2, y - tall * 0.25, wide * 0.5, tall * 0.25);
+    pen.fillRect(x + wide * 0.1, y + tall, wide * 0.65, tall * 0.2);
+  }
+}
+
+function drawFog(time, width, height, scale) {
+  pen.fillStyle = "rgba(225, 225, 230, 0.25)";
+  pen.fillRect(0, 0, width, height);
+  pen.fillStyle = "rgba(240, 240, 245, 0.2)";
+  for (let n = 0; n < 4; n += 1) {
+    const x = ((steady(n) * width + time * 0.004 * scale) % (width * 2)) - width;
+    const y = (n + 0.5) * (height / 4);
+    pen.fillRect(x, y, width, 10 * scale);
+  }
+}
+
+// The weather as the resident has it: `weather` is its kind and wind, or null.
+function drawWeather(weather, time, width, height, scale) {
+  if (!weather) {
+    return;
+  }
+  const kind = weather.kind;
+  if (kind === "partly cloudy") {
+    drawClouds(time, width, height, scale);
+  } else if (kind === "fog") {
+    drawFog(time, width, height, scale);
+  } else if (kind !== "clear") {
+    drawOvercast(time, width, height, scale, kind === "storm", weather.wind);
+  }
+  if (kind in DROPS) {
+    drawRain(DROPS[kind], SLANT[weather.wind] || 0.1, time, width, height, scale);
+  } else if (kind === "snow") {
+    drawSnow(time, width, height, scale);
+  }
+}
+
+function drawLight(hour, width, height) {
+  const [red, green, blue, strength] = lightAt(hour);
+  if (strength > 0) {
+    pen.fillStyle = `rgba(${red}, ${green}, ${blue}, ${strength})`;
+    pen.fillRect(0, 0, width, height);
+  }
+}
+
+// A storm's lightning: a flash, and a fainter flicker just after it.
+function drawFlash(weather, time, width, height) {
+  if (!weather || weather.kind !== "storm") {
+    return;
+  }
+  const since = time % FLASH_EVERY_MS;
+  const flicker = since > 300 && since < 300 + FLASH_MS / 2;
+  if (since < FLASH_MS || flicker) {
+    pen.fillStyle = "rgba(255, 255, 255, 0.45)";
+    pen.fillRect(0, 0, width, height);
+  }
+}
+
+// The state as hearth tells it, with the weather and hour the address asks for, if
+// it asks.
+function withAsked(told) {
+  const shown = { ...told };
+  if (asked.has("weather")) {
+    shown.weather = { kind: asked.get("weather"), wind: asked.get("wind") };
+  }
+  if (asked.has("hour")) {
+    shown.hour = Number(asked.get("hour"));
+  }
+  return shown;
+}
+
 let town = null;
 let state = null;
 let ground = null;
@@ -158,6 +334,9 @@ function drawFrame(time) {
       pen.drawImage(image, 0, 0, step, step);
       pen.restore();
     }
+    drawWeather(state.weather, time, canvas.width, canvas.height, scale);
+    drawLight(state.hour, canvas.width, canvas.height);
+    drawFlash(state.weather, time, canvas.width, canvas.height);
   }
   requestAnimationFrame(drawFrame);
 }
@@ -166,7 +345,7 @@ async function ask() {
   try {
     const response = await fetch("/town/state.json");
     if (response.ok) {
-      state = await response.json();
+      state = withAsked(await response.json());
       caption.textContent = state.doing;
     }
   } catch (error) {

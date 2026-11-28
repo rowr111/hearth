@@ -256,7 +256,7 @@ def _day(at: datetime) -> str:
 def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     name = context.resident.name
     world_state, needs = load_state(conn, context.town)
-    weather = _weather(conn, real_clock(context.clock).now())
+    weather = known_weather(conn, real_clock(context.clock).now())
     if world_state is None or needs is None:
         observation, feelings, gauges = f"{name} is just waking up.", "", ""
     else:
@@ -295,8 +295,9 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     )
 
 
-def _weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
-    """The weather the resident last heard, if it still counts."""
+def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
+    """The weather the resident last heard, if it still counts at `now` (real
+    time): what the Now page shows and the Town page draws."""
     weather = weather_from_json(load_state_value(conn, "weather"))
     if weather is None or now - weather.at > KEEP_FOR:
         return None
