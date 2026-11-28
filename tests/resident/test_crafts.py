@@ -236,11 +236,27 @@ def test_a_set_aside_craft_is_not_asked_for_again_but_can_be_taken_up(crafts):
     given(crafts, "whittling")
     crafts.set_aside_idle(NOW + SET_ASIDE_AFTER, lambda name: None)
     assert crafts.ask(proposed("whittling"), DAY_TEXTS, NOW + SET_ASIDE_AFTER) is None
-    taken = crafts.take_up("whittling")
-    assert (taken.name, taken.set_aside_at) == ("whittling", None)
+    back = NOW + SET_ASIDE_AFTER + timedelta(days=3)
+    taken = crafts.take_up("whittling", back)
+    assert (taken.name, taken.set_aside_at, taken.taken_up_at) == (
+        "whittling",
+        None,
+        back,
+    )
     assert [c.name for c in crafts.own()] == ["whittling"]
-    assert crafts.take_up("whittling") is None  # not set aside any more
-    assert crafts.take_up("weaving") is None
+    assert crafts.take_up("whittling", back) is None  # not set aside any more
+    assert crafts.take_up("weaving", back) is None
+
+
+def test_a_craft_taken_up_again_has_a_while_before_it_is_set_aside_again(crafts):
+    given(crafts, "whittling")
+    crafts.set_aside_idle(NOW + SET_ASIDE_AFTER, lambda name: None)
+    back = NOW + SET_ASIDE_AFTER + timedelta(days=3)
+    crafts.take_up("whittling", back)
+    # No go at it since long before it was set aside, yet the next night is too soon.
+    assert crafts.set_aside_idle(back + timedelta(days=1), lambda name: NOW) == []
+    [aside] = crafts.set_aside_idle(back + SET_ASIDE_AFTER, lambda name: NOW)
+    assert aside.name == "whittling"
 
 
 def test_a_craft_is_only_taken_up_when_there_is_room(crafts):
@@ -248,5 +264,5 @@ def test_a_craft_is_only_taken_up_when_there_is_room(crafts):
     crafts.set_aside_idle(NOW + SET_ASIDE_AFTER, lambda name: None)
     for name in ("weaving", "knot tying", "pressing flowers")[:MAX_OWN_CRAFTS]:
         given(crafts, name, NOW + SET_ASIDE_AFTER)
-    assert crafts.take_up("whittling") is None
+    assert crafts.take_up("whittling", NOW + SET_ASIDE_AFTER) is None
     assert [c.name for c in crafts.set_aside()] == ["whittling"]

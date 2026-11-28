@@ -264,9 +264,15 @@ class HalfRemembered:
     words: str
 
 
+class ReflectionUnavailable(Exception):
+    """Looking back could not be done just now: the model could not be reached, or
+    answered with an error. Nothing was paid for, so it can be tried again later."""
+
+
 class Reflector(Protocol):
     def reflect(self, context: ReflectionContext) -> Reflection | None:
-        """What came of looking back, or None if nothing did tonight."""
+        """What came of looking back, or None if nothing did tonight. Raises
+        ReflectionUnavailable when it cannot be done just now."""
         ...
 
 
@@ -379,10 +385,10 @@ class ClaudeReflector:
                 error.status_code,
                 error.message,
             )
-            return None
+            raise ReflectionUnavailable from error
         except anthropic.APIConnectionError as error:
             log.warning("Could not reflect: could not reach the API: %s", error)
-            return None
+            raise ReflectionUnavailable from error
 
         served = getattr(response, "model", model)
         self.budget.record(

@@ -62,6 +62,7 @@ from hearth.thinking.reflection import (
     OnMind,
     Reflection,
     ReflectionContext,
+    ReflectionUnavailable,
     Reflector,
     Written,
     memorable,
@@ -132,6 +133,10 @@ EARLIER_NIGHTS = 3
 # Falling asleep within this long after the day turns at 4 am still ends the night
 # before (sleep is only at night, so in practice from 4 to 5 am).
 STILL_LAST_NIGHT = timedelta(hours=8)
+
+# A night's look back that could not be done (the model could not be reached) is
+# tried again this long after, in town time.
+TRY_REFLECTING_AGAIN_AFTER = timedelta(hours=1)
 
 # How the feed puts opening a thread, and finishing one, by its kind; and how strong
 # the memory of finishing one starts.
@@ -318,6 +323,9 @@ class Loop:
         self._reflected_day = (
             date.fromisoformat(reflected["day"]) if reflected.get("day") else None
         )
+        # A day it could not look back on (the model could not be reached), and when
+        # to try again; after a restart, 4 am tries it anyway.
+        self._try_again: tuple[date, datetime] | None = None
 
     def step(self) -> None:
         """One tick of the world."""
@@ -565,22 +573,27 @@ class Loop:
         start, _ = reflection_span(today)
         if falling_asleep and now - start < STILL_LAST_NIGHT:
             due = today - timedelta(days=1)
+        # A day that could not be looked back on is tried again, once it is time.
+        if self._try_again is not None:
+            failed, after = self._try_again
+            if now < after:
+                return False
+            due = max(due, failed)
         if self._reflected_day is not None and self._reflected_day >= due:
             return False
         if day_of(due) < 1:  # the town had not begun yet: nothing to look back on
             self._reflected_day = due
             return False
-        self._reflect(due, now)
-        return True
+        return self._reflect(due, now)
 
-    def _reflect(self, day: date, at: datetime) -> None:
+    def _reflect(self, day: date, at: datetime) -> bool:
         """Look back on a day: update what the resident believes, keep the moments
         that mattered, revise the lines it holds about itself, open, move on and close
         its threads, feed its interests, settle what it said about itself, form and
         change its views of what was on its mind, and keep its summary of the day and
-        its notes for tomorrow."""
+        its notes for tomorrow. Returns False if it could not be done just now."""
         if self.reflector is None or self.growth is None:
-            return
+            return False
         self._set_aside_idle_crafts(at)
         entries = []
         if self.diary is not None:
@@ -627,8 +640,17 @@ class Loop:
             on_mind=self._on_mind(day, entries, written, notes),
             done=list(self.growth.time_spent(start, end)),
         )
-        reflection = self.reflector.reflect(context)
+        try:
+            reflection = self.reflector.reflect(context)
+        except ReflectionUnavailable:
+            self._end_read()
+            # The day is not marked as looked back on, and nothing else of the
+            # night's is done, until it can be.
+            self._try_again = (day, at + TRY_REFLECTING_AGAIN_AFTER)
+            log.info("Will try looking back on day %d again later.", day_of(day))
+            return False
         self._end_read()
+        self._try_again = None
         self._reflected_day = day
         kept = self.memory.keep_well_recalled(at)
         if reflection is None:
@@ -641,7 +663,7 @@ class Loop:
                 day_of(day),
                 kept,
             )
-            return
+            return True
         for keep in reflection.keep:
             kept += self.memory.keep(keep.memory_id, at, keep.words)
         new = []
@@ -678,6 +700,7 @@ class Loop:
             len(self.threads.open_threads()) if self.threads else 0,
             len(self.interests.active(day)) if self.interests else 0,
         )
+        return True
 
     def _revise_interests(
         self, reflection: Reflection, context: ReflectionContext, at: datetime
@@ -1611,7 +1634,7 @@ class Loop:
         """Take up again the set-aside craft a night's reflection named, if any."""
         if self.crafts is None or reflection.take_up is None:
             return
-        craft = self.crafts.take_up(reflection.take_up)
+        craft = self.crafts.take_up(reflection.take_up, at)
         if craft is None:
             log.info("Could not take up %r again: no room.", reflection.take_up)
             return

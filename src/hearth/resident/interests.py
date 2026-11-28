@@ -21,8 +21,8 @@ each rung harder to reach than the last:
 Mastered, the top of the ladder, waits for Stage 4. An interest can stop doing it
 good: once the latest UNFULFILLING_FROM of its feeds that were measured (an activity
 fed it, and how that left its mood is known, see growth) did not lift its mood on the
-whole, it is unfulfilling. Then only feeds that did lift it count, and it fades and
-drops in half the time.
+whole, it is unfulfilling. From then on only feeds that did lift it count (those
+before still do), and it fades and drops in half the time.
 
 At most MAX_INTERESTS are held at once; after TIRED_DAYS days of being quite tired
 (the rest need at TIRED_REST or more, on average), at most TIRED_CAP are kept up, and
@@ -70,9 +70,11 @@ class Interest:
     """An interest as it stands on a given day. `id` is internal and never shown.
     `last_fed` is the last night it was fed, if ever, and `recent_nights` how many
     nights within HOBBY_WITHIN it was fed (counting, while it is `unfulfilling`, only
-    feeds that lifted its mood). `faded_on` is the day it was set fading for being
+    feeds since it turned that lifted its mood). `faded_on` is the day it was set
+    fading for being
     too tired, if it was and nothing has fed it since, and `caught` is False while it
-    is still a spark that has not been fed again."""
+    is still a spark that has not been fed again. `first_fed` is the first night it
+    was fed, from which a spark has SPARK_WITHIN to catch."""
 
     id: int
     name: str
@@ -84,6 +86,7 @@ class Interest:
     unfulfilling: bool = False
     faded_on: date | None = None
     caught: bool = True
+    first_fed: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,11 +306,14 @@ class Interests:
         unfulfilling) or for FADED_DROPPED_AFTER since it was set fading."""
         dropped, went_out = [], []
         for interest in self.active(day):
-            quiet = day - self._quiet_since(interest)
             if not interest.caught:
-                if quiet >= SPARK_WITHIN:
+                # A spark has SPARK_WITHIN from its first feed to catch, however
+                # often it is fed in the meantime.
+                first = interest.first_fed or self._quiet_since(interest)
+                if day - first >= SPARK_WITHIN:
                     went_out.append(interest)
                 continue
+            quiet = day - self._quiet_since(interest)
             gone_after = (
                 UNFULFILLING_DROPPED_AFTER if interest.unfulfilling else DROPPED_AFTER
             )
@@ -352,12 +358,18 @@ class Interests:
         ]
         # Unfulfilling: its latest measured feeds did not lift it on the whole, so
         # only feeds that did lift it count from then on.
-        latest = [lift for _, lift in feeds if lift is not None][-UNFULFILLING_FROM:]
-        unfulfilling = len(latest) == UNFULFILLING_FROM and sum(latest) <= 0
+        latest = [(fed_day, lift) for fed_day, lift in feeds if lift is not None][
+            -UNFULFILLING_FROM:
+        ]
+        unfulfilling = (
+            len(latest) == UNFULFILLING_FROM and sum(lift for _, lift in latest) <= 0
+        )
+        # From then on: the feeds before the first of those still count.
+        since = latest[0][0] if unfulfilling else None
         counted = [
             fed_day
             for fed_day, lift in feeds
-            if not unfulfilling or (lift is not None and lift > 0)
+            if since is None or fed_day < since or (lift is not None and lift > 0)
         ]
         last_fed = max(counted) if counted else None
         recent = sum(1 for fed_day in counted if day - fed_day < HOBBY_WITHIN)
@@ -367,7 +379,7 @@ class Interests:
         )
         formed_at = parse_db_time(row["formed_at"])
         faded_on = date.fromisoformat(row["faded_on"]) if row["faded_on"] else None
-        quiet_since = last_fed or _formed_on(formed_at)
+        quiet_since = _quiet_from(last_fed, formed_at)
         fading_after = UNFULFILLING_FADING_AFTER if unfulfilling else FADING_AFTER
         if faded_on is not None or day - quiet_since >= fading_after:
             stage: Stage = "fading"
@@ -388,11 +400,12 @@ class Interests:
             unfulfilling=unfulfilling,
             faded_on=faded_on,
             caught=caught,
+            first_fed=feeds[0][0] if feeds else None,
         )
 
     def _quiet_since(self, interest: Interest) -> date:
         """The day since which nothing has fed it: when it was last fed, or formed."""
-        return interest.last_fed or _formed_on(interest.formed_at)
+        return _quiet_from(interest.last_fed, interest.formed_at)
 
     def _feed(
         self,
@@ -422,7 +435,8 @@ class Interests:
         )
 
 
-def _formed_on(formed_at: datetime) -> date:
-    """The town day an interest formed on (days begin at 4 am), from which its quiet
+def _quiet_from(last_fed: date | None, formed_at: datetime) -> date:
+    """The day since which nothing has fed an interest: the night it was last fed,
+    or else the town day it formed on (days begin at 4 am), from which its quiet
     time counts until something feeds it."""
-    return reflection_day(formed_at)
+    return last_fed or reflection_day(formed_at)

@@ -415,7 +415,8 @@ class Memory:
         """Keep every short-term memory that something reminded the resident of on
         at least KEEP_AFTER_DAYS different days, the most often first, each as it
         competes at the fixation ceiling. It carries its recalls with it: they already made it
-        stronger.
+        stronger. It is kept at least KEEP_STRENGTH strong, as a moment kept in
+        nightly reflection is: coming back on different days is as good a reason.
 
         Returns how many were kept.
         """
@@ -433,7 +434,7 @@ class Memory:
             let_go = self._make_room(row["text"], current, at)
             if let_go is None:
                 continue
-            floor = PERSON_STRENGTH if row["person"] is not None else 0.0
+            floor = PERSON_STRENGTH if row["person"] is not None else KEEP_STRENGTH
             with self.conn:
                 self._let_go(let_go, at)
                 self.conn.execute(
@@ -459,7 +460,7 @@ class Memory:
             f"SELECT {_COLUMNS} FROM memories WHERE kept_at IS NOT NULL"
         ).fetchall()
         held = [(row, _current(row, now)) for row in rows]
-        held = [(row, current) for row, current in held if current > KEPT_FLOOR]
+        held = [(row, current) for row, current in held if current > _floor(row)]
         let_go: list[int] = []
         while crowded := crowding(
             text, [row["text"] for row, _ in held], MEMORY_CEILING, self.names
@@ -747,6 +748,12 @@ def _stored(row: sqlite3.Row, now: datetime) -> StoredMemory:
         mood=row["mood"],
         gist=row["gist"],
     )
+
+
+def _floor(row: sqlite3.Row) -> float:
+    """How low a kept memory can fade: FIRST_FLOOR for the first of a person or a
+    place, KEPT_FLOOR for the rest."""
+    return FIRST_FLOOR if row["first_of"] is not None else KEPT_FLOOR
 
 
 def _current(row: sqlite3.Row, now: datetime) -> float:

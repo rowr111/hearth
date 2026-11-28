@@ -13,6 +13,7 @@ from hearth.loop import (
     REMEMBER_A_DAY,
     REMEMBER_STRENGTH,
     STALE_EASE,
+    TRY_REFLECTING_AGAIN_AFTER,
     WOKEN_REST,
     Loop,
     load_state,
@@ -36,7 +37,7 @@ from hearth.resident.threads import ProposedThread, Threads
 from hearth.resident.views import ProposedView, Views
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
-from hearth.thinking.reflection import Keep, Reflection
+from hearth.thinking.reflection import Keep, Reflection, ReflectionUnavailable
 from hearth.thinking.writer import PinText
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock, day_of, reflection_day
@@ -1018,6 +1019,37 @@ def test_falling_asleep_starts_the_night_s_reflection_once(conn):
     clock.advance(timedelta(hours=1))
     loop.step()
     assert len(reflector.contexts) == 1
+
+
+class UnreachableAtFirst(FakeReflector):
+    """A reflector whose model cannot be reached the first time it is asked."""
+
+    def __init__(self):
+        super().__init__()
+        self.unreachable = True
+
+    def reflect(self, context):
+        if self.unreachable:
+            self.unreachable = False
+            self.contexts.append(context)
+            raise ReflectionUnavailable
+        return super().reflect(context)
+
+
+def test_a_night_the_model_cannot_be_reached_is_looked_back_on_later(conn):
+    night = local(2026, 11, 27, 23)
+    clock = ManualClock(night)
+    reflector = UnreachableAtFirst()
+    loop = growth_loop(conn, clock, Prefer("sleep"), reflector)
+    loop.step()  # falls asleep, and the model cannot be reached
+    assert load_state_value(conn, "reflection") is None  # not marked as done
+    clock.advance(TRY_REFLECTING_AGAIN_AFTER - timedelta(minutes=1))
+    loop.step()
+    assert len(reflector.contexts) == 1  # not tried again every tick
+    clock.advance(timedelta(minutes=1))
+    loop.step()
+    assert [c.day for c in reflector.contexts] == [night.date(), night.date()]
+    assert load_state_value(conn, "reflection") == {"day": "2026-11-27"}
 
 
 def test_falling_asleep_just_after_4_am_looks_back_on_the_day_before_once(conn):

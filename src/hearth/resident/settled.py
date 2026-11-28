@@ -89,6 +89,8 @@ class Settled:
         (`own_words`), and no idea already filling the list; one about the same thing
         as a statement it holds replaces that one, and a new one needs room."""
         changes = SettledChanges()
+        # What it has said something about tonight: one statement a night each.
+        settled_tonight: list[str] = []
         for item in proposed:
             if len(changes.added) + len(changes.replaced) >= SETTLED_A_NIGHT:
                 break
@@ -100,6 +102,7 @@ class Settled:
                 or not 0 < len(text) <= MAX_STATEMENT_CHARS
                 or not content_words(about)
                 or not borne_out_by(evidence, own_words)
+                or any(_same_thing(done, about) for done in settled_tonight)
             ):
                 continue
             held = self.held()
@@ -117,6 +120,7 @@ class Settled:
             else:
                 self._replace(same, at)
                 changes.replaced.append((same, statement))
+            settled_tonight.append(about)
         return changes
 
     def _add(self, about: str, text: str, evidence: str, at: datetime) -> Statement:

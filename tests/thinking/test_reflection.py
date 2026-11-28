@@ -49,6 +49,7 @@ from hearth.thinking.reflection import (
     Keep,
     OnMind,
     ReflectionContext,
+    ReflectionUnavailable,
     ScriptedReflector,
     Written,
     memorable,
@@ -296,9 +297,11 @@ def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
         ),
     ],
 )
-def test_failures_leave_beliefs_as_they_are(conn, failure):
-    reflector, _ = make(conn, FakeClient(failure))
-    assert reflector.reflect(CONTEXT) is None
+def test_a_model_that_cannot_be_reached_means_try_again_later_at_no_cost(conn, failure):
+    reflector, budget = make(conn, FakeClient(failure))
+    with pytest.raises(ReflectionUnavailable):
+        reflector.reflect(CONTEXT)
+    assert budget.calls_today() == 0
 
 
 def test_a_refused_reflection_leaves_beliefs_as_they_are(conn):

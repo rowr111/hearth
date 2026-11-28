@@ -257,6 +257,8 @@ MIGRATIONS: tuple[str, ...] = (
     -- `answer` is NULL while the ask waits, then 'yes' or 'no' (at `answered_at`);
     -- `told_at` is when the resident heard the answer. `archived_at` is when a craft
     -- of its own was set aside for going unpracticed; NULL while it is in use.
+    -- `taken_up_at` is when it was last taken up again after being set aside, if
+    -- ever, from which it has a while before it can be set aside again.
     CREATE TABLE crafts (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -267,7 +269,8 @@ MIGRATIONS: tuple[str, ...] = (
         answer TEXT CHECK (answer IN ('yes', 'no')),
         answered_at TEXT,
         told_at TEXT,
-        archived_at TEXT
+        archived_at TEXT,
+        taken_up_at TEXT
     ) STRICT;
 
     -- What the resident has worked out about each craft (see knowhow): short tips,

@@ -121,3 +121,17 @@ def test_a_rusty_return_makes_tips_hazy_and_each_go_brings_one_back(know_how):
     know_how.clear_one("tinkering")
     assert know_how.clear_one("tinkering") is None
     assert not any(tip.hazy for tip in know_how.tips("tinkering"))
+
+
+def test_a_tip_changes_at_most_once_a_night(know_how):
+    [tip] = know_how.revise([new("Oil a spring before fitting it.")], DAY, NOW).added
+    later = NOW + timedelta(days=1)
+    first = ProposedTip(
+        "tinkering", "Oil a spring, then fit it.", "until I oiled it", tip.id
+    )
+    second = ProposedTip("tinkering", "Always oil springs.", "until I oiled it", tip.id)
+    changes = know_how.revise([first, second], DAY, later)
+    assert [t.text for t in changes.reworded] == ["Oil a spring, then fit it."]
+    assert [t.text for t in know_how.tips("tinkering")] == [
+        "Oil a spring, then fit it."
+    ]

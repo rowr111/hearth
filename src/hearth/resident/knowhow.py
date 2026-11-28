@@ -88,13 +88,18 @@ class KnowHow:
         sensible length, evidence from the day (`day_texts`), and no idea already
         filling the craft's list."""
         changes = TipChanges()
+        # The tips reworded or dropped tonight: one change a night each.
+        changed_tonight: set[int] = set()
         for item in proposed:
             held = {tip.id: tip for tip in self.tips(item.craft)}
-            if item.tip_id is not None and item.tip_id not in held:
+            if item.tip_id is not None and (
+                item.tip_id not in held or item.tip_id in changed_tonight
+            ):
                 continue
             if item.drop and item.tip_id is not None:
                 self._drop(item.tip_id, at)
                 changes.dropped.append(held[item.tip_id])
+                changed_tonight.add(item.tip_id)
                 continue
             text = " ".join(item.text.split())
             evidence = " ".join(item.evidence.split())
@@ -113,6 +118,7 @@ class KnowHow:
                 changes.reworded.append(
                     self._reword(held[item.tip_id], text, evidence, at)
                 )
+                changed_tonight.add(item.tip_id)
         return changes
 
     def go_hazy(self, craft: str, count: int = HAZY_ON_RETURN) -> list[Tip]:

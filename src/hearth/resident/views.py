@@ -9,7 +9,8 @@ how its activities went, a view would be its measurements read back.
 
 A view starts at FIRST_FIRMNESS and grows firmer each day its subject is on its mind
 again and it holds: HOLDS_UP_SHARE of the way to 1. Changing its mind starts the new
-view at CHANGED_SHARE of the old one's firmness and keeps the old one, with why. A view
+view at CHANGED_SHARE of the old one's firmness, but never below LAPSES_UNDER, and
+keeps the old one, with why. A view
 unthought for longer than UNTHOUGHT_AFTER weakens by WEAKENS_BY a day, and lapses once
 under LAPSES_UNDER or after LAPSES_AFTER unthought, kept as what it used to think.
 
@@ -270,7 +271,8 @@ class Views:
                     or text.casefold() == before.text.casefold()
                 ):
                     continue
-                firmness = before.firmness_on(day) * CHANGED_SHARE
+                # Never below the lapse line, or it would lapse the night it formed.
+                firmness = max(before.firmness_on(day) * CHANGED_SHARE, LAPSES_UNDER)
                 self._end(before, "changed", at, why)
                 view = self._add(
                     item.subject, before.name, text, evidence, firmness, day, at

@@ -121,3 +121,13 @@ def test_a_new_statement_needs_room_but_a_change_does_not(settled, monkeypatch):
     assert settled.revise([MARBLE], OWN_WORDS, NIGHT).added == []
     dry = ProposedStatement("wet paws", "Wet paws make me grumpy.", PAWS.evidence)
     assert len(settled.revise([dry], OWN_WORDS, NIGHT).replaced) == 1
+
+
+def test_two_statements_about_one_thing_in_a_night_count_once(settled):
+    red = ProposedStatement(
+        "favorite color", "My favorite color is red.", "my favorite color is blue"
+    )
+    changes = settled.revise([BLUE, red], OWN_WORDS, NIGHT)
+    assert [s.text for s in changes.added] == [BLUE.text]
+    assert changes.replaced == []
+    assert [s.text for s in settled.held()] == [BLUE.text]

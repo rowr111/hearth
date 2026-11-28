@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -116,6 +117,15 @@ def test_reaching_a_level_for_the_first_time_is_told(practice):
     again = practice.go("tinkering", after.last_go + timedelta(hours=1))
     assert climbed(after, again) is None  # still learning
     assert climbed(None, practice.standing("tinkering")) is None
+
+
+def test_working_back_up_past_the_highest_it_ever_reached_is_a_new_level():
+    # Rusty, at 23 credits and working back up to 24, short of practiced (25).
+    before = Standing("tinkering", 23, 30, START, peak=24)
+    caught_up = Standing("tinkering", 25, 31, START)
+    assert climbed(before, caught_up) == "became practiced at tinkering"
+    lower = Standing("tinkering", 2, 30, START, peak=24)
+    assert climbed(lower, replace(lower, credit=4)) is None  # learning, as before
 
 
 def test_working_back_up_after_rust_is_not_a_new_level(practice):

@@ -214,6 +214,15 @@ def test_a_spark_fed_again_too_late_has_already_gone_out(interests):
     assert feed_on(interests, late, fed(moths)).caught == ()
 
 
+def test_a_spark_fed_again_only_after_a_few_days_goes_out_all_the_same(interests):
+    [spark] = feed_on(interests, DAY, new("moths")).new
+    third = DAY + SPARK_WITHIN
+    feed_on(interests, third, fed(spark))  # fed again, but too late to catch
+    # As the loop does: the night's feeding first, then the fading.
+    went_out = interests.fade(third, night(third)).went_out
+    assert [interest.name for interest in went_out] == ["moths"]
+
+
 def test_each_rung_needs_more_nights_than_the_last():
     assert 1 < SPARK_NIGHTS < HOBBY_NIGHTS
     assert SPARK_WITHIN < HOBBY_WITHIN
@@ -264,6 +273,19 @@ def test_an_unfulfilling_interest_counts_only_feeds_that_lifted_it_and_fades_soo
     assert interests.fade(almost, night(almost)) == Fadings()
     gone = lifted_last + UNFULFILLING_DROPPED_AFTER
     assert [i.name for i in interests.fade(gone, night(gone)).dropped] == ["moths"]
+
+
+def test_an_interest_turning_unfulfilling_still_counts_the_feeds_before(interests):
+    moths = caught(interests)
+    for offset in range(2, 16):  # fed every night, by nothing measured
+        feed_on(interests, DAY + timedelta(days=offset), fed(moths))
+    for offset in (16, 17, 18):  # then by an activity that did not lift it
+        feed_with(interests, moths, DAY + timedelta(days=offset), -0.02)
+    turned = DAY + timedelta(days=18)
+    # Formed long ago, but fed until three nights ago: not dropped tonight.
+    assert interests.fade(turned, night(turned)) == Fadings()
+    [now] = interests.active(turned)
+    assert (now.unfulfilling, now.last_fed) == (True, DAY + timedelta(days=15))
 
 
 def test_feeds_no_activity_made_are_not_measured(interests):

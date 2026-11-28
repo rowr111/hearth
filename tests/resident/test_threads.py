@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -260,3 +261,14 @@ def test_a_thread_moved_on_is_reported_with_its_evidence(threads):
     )
     [moved] = changes.moved
     assert (moved.id, moved.evidence) == (thread.id, "fitted the mainspring")
+
+
+def test_a_thread_proposal_without_evidence_does_not_block_a_later_good_one(threads):
+    thread = opened(threads)
+    unproven = new("mending the pocket watch", "nothing like this happened")
+    unproven = replace(unproven, thread_id=thread.id)
+    proven = replace(
+        new("mending the pocket watch"), thread_id=thread.id, outcome="done"
+    )
+    changes = threads.revise([unproven, proven], DAY, TOMORROW)
+    assert [t.id for t in changes.done] == [thread.id]

@@ -161,11 +161,13 @@ class Threads:
         with self.conn:
             for item in proposed:
                 thread = held.get(item.thread_id) if item.thread_id else None
+                # A thread changes at most once a night, so a later proposal for one
+                # counts only if no earlier one was taken in.
                 if thread is None or thread.id in seen:
                     continue
-                seen.add(thread.id)
                 text = self._words(item.text) or thread.text
                 if item.outcome == "given up":
+                    seen.add(thread.id)
                     self._close(thread.id, "given up", at)
                     given_up.append(thread)
                     del current[thread.id]
@@ -173,6 +175,7 @@ class Threads:
                 evidence = " ".join(item.evidence.split())
                 if not borne_out_by(evidence, day_texts):
                     continue
+                seen.add(thread.id)
                 others = [kept for i, kept in current.items() if i != thread.id]
                 if text != thread.text and self._crowded(text, thread.kind, others):
                     text = thread.text

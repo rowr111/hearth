@@ -56,7 +56,7 @@ class Standing:
 
     @property
     def level(self) -> str:
-        return next(word for least, word in LEVELS if self.credit >= least)
+        return level_of(self.credit)
 
     def away(self, now: datetime) -> timedelta:
         return now - self.last_go
@@ -70,13 +70,20 @@ class Standing:
         return f"{self.level}, but rusty" if self.rusty(now) else self.level
 
 
+def level_of(credit: float) -> str:
+    """The level that much credit at a craft reaches."""
+    return next(word for least, word in LEVELS if credit >= least)
+
+
 def climbed(before: Standing | None, after: Standing) -> str | None:
     """How reaching a new level reads, if a go just reached one for the first time:
-    not when it is only working back up after going rusty."""
-    if before is None or before.peak or after.level == before.level:
+    not when it is only working back up, after going rusty, to a level it had
+    before, but when working back up takes it past the highest it ever reached."""
+    if before is None:
         return None
     levels = [word for _, word in reversed(LEVELS)]
-    if levels.index(after.level) < levels.index(before.level):
+    highest = level_of(max(before.credit, before.peak))
+    if levels.index(after.level) <= levels.index(highest):
         return None
     return CLIMBED[after.level].format(craft=after.craft)
 

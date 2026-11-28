@@ -9,6 +9,7 @@ from hearth.resident.views import (
     FIRST_FIRMNESS,
     HOLDS_UP_SHARE,
     LAPSES_AFTER,
+    LAPSES_UNDER,
     ON_MIND_WITHIN,
     UNTHOUGHT_AFTER,
     VIEWS_A_NIGHT,
@@ -121,6 +122,18 @@ def test_changing_its_mind_needs_a_why_and_keeps_the_old_view(views):
         "changed",
         "it soothed me",
     )
+
+
+def test_a_view_changed_after_a_week_unthought_is_not_let_go_the_same_night(views):
+    views.revise([LOUD], SAID, NAMES, DAY, NIGHT)
+    later = DAY + timedelta(days=8)  # past a week unthought, it has weakened
+    calm = ProposedView(
+        "place:stream", "The stream calms me.", "loud and cold", "it soothed me"
+    )
+    [(_, new)] = views.revise([calm], SAID, NAMES, later, NIGHT).changed
+    assert new.firmness == LAPSES_UNDER  # half the old would have been under it
+    assert views.fade(later, NIGHT) == []
+    assert views.current() == [new]
 
 
 def test_saying_the_same_again_is_no_change_of_mind(views):

@@ -316,6 +316,19 @@ def test_memories_recalled_on_different_days_are_kept(memory):
     assert (heron.kept, rain.kept) == (True, False)
 
 
+def test_a_memory_kept_for_being_recalled_is_kept_as_strongly_as_one_chosen(memory):
+    memory.remember(START, "garden", "watched the rain", 0.5)
+    memory.remember(START, "garden", "saw a heron", 0.3)  # faint, but it came back
+    memory.conn.execute(
+        "UPDATE memories SET recall_days = ? WHERE text = 'saw a heron'",
+        (KEEP_AFTER_DAYS,),
+    )
+    memory.conn.commit()
+    assert memory.keep_well_recalled(START) == 1
+    [heron] = [row for row in memories(memory) if row["text"] == "saw a heron"]
+    assert heron["strength"] == KEEP_STRENGTH  # not left under the faded line
+
+
 def test_memories_between_covers_only_that_span_oldest_first(memory):
     for hours in (5, 1, 30):
         memory.remember(START + timedelta(hours=hours), "home", f"at {hours}", 0.5)
@@ -364,6 +377,19 @@ def test_kept_memories_faded_to_their_floor_no_longer_count(memory):
         memory.keep(memory_id, START)
     much_later = START + 3 * KEPT_HALF_LIFE  # the first four are down at their floor
     assert memory.keep(last, much_later)
+
+
+def test_a_kept_first_resting_at_its_floor_is_never_pushed_out(memory):
+    memory.remember(START, "workshop", CLOCKS[0], 0.5)  # the workshop's first
+    [first] = ids(memory)
+    memory.keep(first, START)
+    much_later = START + 50 * KEPT_HALF_LIFE  # down at its higher floor
+    for text in CLOCKS[1 : MEMORY_CEILING.words + 1]:
+        memory.remember(much_later, "workshop", text, 0.6)
+    for memory_id in ids(memory)[1:]:
+        assert memory.keep(memory_id, much_later)
+    [row] = [row for row in memories(memory) if row["text"] == CLOCKS[0]]
+    assert row["kept_at"] is not None  # still kept, its floor still protecting it
 
 
 def test_new_words_for_a_memory_are_what_the_ceiling_checks(memory):
