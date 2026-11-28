@@ -6,9 +6,10 @@ needs JavaScript but the Town page, which draws the town with a small script of 
 own (town.js); the others each reload themselves, the page about right now every few
 seconds and the rest now and then.
 
-- Now: how well each of its needs is met, as gauges; what it is told; its latest
+- Town, the home page: the town, drawn in pixels from its art and map (see art and
+  townmap), with its panels around it (see panels).
+- Details: how well each of its needs is met, as gauges; what it is told; its latest
   thoughts, as a running stream, and what it is holding; the feed.
-- Town: the town, drawn in pixels from its art and map (see art and townmap).
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
   own; how its lines and beliefs have changed; what it has decided; what it has said
   about itself; what it thinks, and used to think; what it is into; its practice,
@@ -328,20 +329,15 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         )
         observation = world.observe().render()
         feelings = needs.describe()
-        gauges = _gauges(needs)
-    held = Finds(conn, ()).held()
-    holding = ""
-    if held is not None:
-        where = where_words(context.town, held.place, ", found ")
-        holding = f'<p class="holding">In its paws: {esc(held.name + where)}.</p>'
+        gauges = need_gauges(needs)
     return context.templates["now"].substitute(
         name=esc(name),
         gauges=gauges or f"<p>{esc(name)} is just waking up.</p>",
         observation=esc(observation),
-        weather=_weather_line(weather, part_of_day(to_local(now)) != "night"),
+        weather=weather_line(weather, part_of_day(to_local(now)) != "night"),
         feelings=esc(feelings),
-        thoughts=_thoughts(context, conn),
-        holding=holding,
+        thoughts=thought_stream(context, conn),
+        holding=holding_line(context, conn),
         feed=_list(_feed(conn), "Nothing yet."),
     )
 
@@ -352,7 +348,7 @@ def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
 
 
-def _weather_line(weather: Weather | None, daylight: bool) -> str:
+def weather_line(weather: Weather | None, daylight: bool) -> str:
     """The weather in a few words, kept at the top of the page while it is known."""
     if weather is None:
         return ""
@@ -363,7 +359,8 @@ def _weather_line(weather: Weather | None, daylight: bool) -> str:
     )
 
 
-def _gauges(needs: Needs) -> str:
+def need_gauges(needs: Needs) -> str:
+    """How well each need is met, and the mood, as gauges."""
     gauges = [(label, 1 - needs.levels[need]) for need, label in GAUGES.items()]
     gauges.append(("Mood", needs.mood))
     return "\n".join(
@@ -374,14 +371,27 @@ def _gauges(needs: Needs) -> str:
     )
 
 
-def _thoughts(context: PageContext, conn: sqlite3.Connection) -> str:
-    """Its latest thoughts, newest first, as a running stream."""
-    latest = Thoughts(conn).latest(THOUGHTS_SHOWN)
-    items = [_thought(thought, context.town) for thought in latest]
+def thought_stream(
+    context: PageContext, conn: sqlite3.Connection, after_latest: bool = False
+) -> str:
+    """Its latest thoughts, newest first, as a running stream. `after_latest`
+    leaves out the very latest, for where that one is shown on its own."""
+    skip = 1 if after_latest else 0
+    latest = Thoughts(conn).latest(THOUGHTS_SHOWN + skip)[skip:]
+    items = [thought_item(thought, context.town) for thought in latest]
     return f'<ol class="thoughts">\n{_list(items, "Nothing yet.")}\n</ol>'
 
 
-def _thought(thought: Thought, town: Town) -> str:
+def holding_line(context: PageContext, conn: sqlite3.Connection) -> str:
+    """What it is holding, if anything, and where it found it."""
+    held = Finds(conn, ()).held()
+    if held is None:
+        return ""
+    where = where_words(context.town, held.place, ", found ")
+    return f'<p class="holding">In its paws: {esc(held.name + where)}.</p>'
+
+
+def thought_item(thought: Thought, town: Town) -> str:
     """A thought: when and where, what it considered, then what it chose and why.
     Those autopilot or the scripted mind made are quieter, and labeled."""
     at = to_local(thought.at)
@@ -738,7 +748,7 @@ def _day_thoughts(
         )
         return f'<p><a href="/days?thoughts=1">{esc(words)}</a></p>'
     thoughts = Thoughts(conn).between(start, end)
-    items = "\n".join(_thought(t, context.town) for t in reversed(thoughts))
+    items = "\n".join(thought_item(t, context.town) for t in reversed(thoughts))
     return (
         f'<p><a href="/days">{esc("Hide today's thoughts")}</a></p>\n'
         f'<ol class="thoughts">\n{items}\n</ol>'

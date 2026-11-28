@@ -201,10 +201,23 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
     assert state["doing"].startswith("Juniper is ")
 
 
+def test_the_town_s_panels_are_served_fresh_each_time(server):
+    status, headers, body = get(server, "/town/panels.json")
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    assert headers["Cache-Control"] == "no-store"
+    assert headers["Content-Security-Policy"].startswith("default-src 'none'")
+    panels = json.loads(body)
+    assert set(panels) == {"top", "left", "right", "under"}
+    assert panels["right"].startswith("<h2>Right now</h2>")
+
+
 @pytest.mark.parametrize(
     "path",
     [
         "/page.html",
+        "/town/panels.html",
+        "/town/../style.css",
         "/../pyproject.toml",
         "/data/hearth.sqlite3",
         "/%2e%2e/.env",

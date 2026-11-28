@@ -4,8 +4,8 @@ The pages themselves are made in pages, and read the database read-only, so watc
 never affects the resident. The only things that write are the note page's two forms:
 one leaves a letter in the mailbox, and one answers the resident's ask to learn a
 craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
-the Town page's script, art, map and state; the Town page is the home page), and no
-file is ever opened from a name in a request.
+the Town page's script, art, map, state and panels; the Town page is the home page),
+and no file is ever opened from a name in a request.
 Every value is escaped. No page needs JavaScript but the Town page, whose own script
 draws the town; only that page may run a script, and only its own.
 
@@ -44,6 +44,7 @@ from hearth.site.pages import (
     render_town_page,
     where_words,
 )
+from hearth.site.panels import town_panels
 from hearth.site.townstate import town_state
 from hearth.town.clock import Clock, real_time, to_local
 
@@ -300,6 +301,14 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
                 return
             self._send(json.dumps(state).encode("utf-8"), "application/json")
+        elif url.path == "/town/panels.json":
+            try:
+                panels = town_panels(context)
+            except sqlite3.Error:
+                log.exception("Could not read the database for the town's panels.")
+                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
+                return
+            self._send(json.dumps(panels).encode("utf-8"), "application/json")
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
