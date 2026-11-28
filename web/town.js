@@ -21,6 +21,15 @@
 // one, as in /?weather=snow&hour=22&wind=strong; that changes only this page, never
 // hearth.
 //
+// While the resident is in an indoor place, the view fades from the town to that
+// place's room (see rooms.toml), and back when it leaves: the resident stands at the
+// spot of what it is doing, by the door when nothing is under way, in the middle for
+// anything without a spot of its own, or lies asleep with z's above it. The room
+// shows what is true: the lamp lit while it has oil, glowing warm at night, and the
+// shelf with finds on it once something is kept. Its windows show the sky's light,
+// the weather and a storm's lightning, kept to their glass, and the hour's light
+// reaches inside more softly.
+//
 // The scale is counted in the screen's own pixels, so on a screen that scales the
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
 // only when something it shows has changed (the resident's frame or spot, the
@@ -56,6 +65,17 @@ const RETRY_MS = 2000;
 // resident it sits, in the town's pixels (it sits a tile above it).
 const BUBBLE_MS = 3000;
 const BUBBLE_SHIFT = 8;
+// How long the view takes to fade from the town into a room, or back.
+const FADE_MS = 300;
+// How much of the hour's light reaches inside, and the glass of a window, in the
+// window tile's own pixels: from [left, top] to [right, bottom], inclusive.
+const INSIDE_LIGHT = 0.6;
+const GLASS = [6, 5, 25, 23];
+// A lit lamp's glow at night: how many rings of it, each this many town pixels
+// further out than the last, and how warm each is (they add up toward the lamp).
+const GLOW_RINGS = 4;
+const GLOW_STEP = 10;
+const GLOW_COLOR = "rgba(255, 190, 110, 0.10)";
 
 // The light through the town's day: at each hour, a color laid over the town and
 // how strongly (0 for none), blended smoothly between one hour and the next.
@@ -135,29 +155,46 @@ function scaleToFit(width, height, ratio) {
   return Math.max(1, Math.floor(Math.min(room / width, tall / height)));
 }
 
-// The town without the resident, drawn once at `scale` onto a canvas of its own:
-// tiles, then objects, an object's "with mail" picture standing in for it while
-// mail is waiting (the mailbox with its flag up).
-function background(town, scale, mail) {
+// The town, or one of its rooms (`view`), without the resident, drawn once at
+// `scale` onto a canvas of its own: tiles, then objects, another picture of an
+// object standing in for it while something is true (`shown`, see shownAs), as the
+// mailbox with its flag up while mail is waiting.
+function background(town, view, scale, shown) {
   const step = town.size * scale;
   const ground = document.createElement("canvas");
-  ground.width = town.map.width * step;
-  ground.height = town.map.height * step;
+  ground.width = view.width * step;
+  ground.height = view.height * step;
   const brush = ground.getContext("2d");
   brush.imageSmoothingEnabled = false;
-  town.map.rows.forEach((row, y) => {
+  view.rows.forEach((row, y) => {
     [...row].forEach((char, x) => {
-      brush.drawImage(town.tiles[town.map.legend[char]], x * step, y * step, step, step);
+      brush.drawImage(town.tiles[view.legend[char]], x * step, y * step, step, step);
     });
   });
-  town.map.objects.forEach((placed) => {
-    const image = (mail && town.objects[placed.name + " with mail"]) ||
-      town.objects[placed.name];
+  view.objects.forEach((placed) => {
+    const image = town.objects[shown[placed.name]] || town.objects[placed.name];
     brush.drawImage(
       image, placed.x * step, placed.y * step, image.width * scale, image.height * scale,
     );
   });
   return ground;
+}
+
+// Which other picture stands in for an object while something is true: the mailbox
+// with its flag up while mail is waiting, the lamp lit while it has oil, and the
+// shelf with finds on it once something is kept.
+function shownAs(state) {
+  const shown = {};
+  if (state.mail) {
+    shown.mailbox = "mailbox with mail";
+  }
+  if (state.chores && state.chores.lamp !== "out") {
+    shown.lamp = "lamp lit";
+  }
+  if (state.finds > 0) {
+    shown.shelf = "shelf with finds";
+  }
+  return shown;
 }
 
 // Where the resident is at `now`, in tiles, whether it is walking, and which way it
@@ -302,12 +339,62 @@ function drawWeather(weather, time, width, height, scale) {
   }
 }
 
-function drawLight(hour, width, height) {
+// The hour's light over all that is drawn, `share` of it (less inside).
+function drawLight(hour, width, height, share = 1) {
   const [red, green, blue, strength] = lightAt(hour);
   if (strength > 0) {
-    pen.fillStyle = `rgba(${red}, ${green}, ${blue}, ${strength})`;
+    pen.fillStyle = `rgba(${red}, ${green}, ${blue}, ${strength * share})`;
     pen.fillRect(0, 0, width, height);
   }
+}
+
+// The sky through a room's windows: the hour's light, the weather and a storm's
+// lightning, each kept to the windows' glass.
+function drawWindows(room, weather, time, hour, scale) {
+  const size = town.size;
+  const [left, top, right, bottom] = GLASS;
+  pen.save();
+  pen.beginPath();
+  room.rows.forEach((row, y) => {
+    [...row].forEach((char, x) => {
+      if (room.legend[char] === "window") {
+        pen.rect(
+          (x * size + left) * scale,
+          (y * size + top) * scale,
+          (right - left + 1) * scale,
+          (bottom - top + 1) * scale,
+        );
+      }
+    });
+  });
+  pen.clip();
+  drawWeather(weather, time, canvas.width, canvas.height, scale);
+  drawLight(hour, canvas.width, canvas.height);
+  drawFlash(weather, time, canvas.width, canvas.height);
+  pen.restore();
+}
+
+// A lit lamp's warm glow when the light is low, in blocky rings around it that add
+// up toward it, brightening the room.
+function drawGlow(room, scale) {
+  const lamp = room.objects.find((placed) => placed.name === "lamp");
+  if (!lamp || !state.chores || state.chores.lamp === "out") {
+    return;
+  }
+  if (lightAt(state.hour)[3] < 0.2) {
+    return;
+  }
+  const size = town.size;
+  const x = (lamp.x + 0.5) * size;
+  const y = (lamp.y + 0.5) * size;
+  pen.save();
+  pen.globalCompositeOperation = "lighter";
+  pen.fillStyle = GLOW_COLOR;
+  for (let ring = 1; ring <= GLOW_RINGS; ring += 1) {
+    const reach = ring * GLOW_STEP;
+    block((x - reach) * scale, (y - reach) * scale, 2 * reach * scale, 2 * reach * scale, scale);
+  }
+  pen.restore();
 }
 
 // A storm's lightning: a flash, and a fainter flicker just after it.
@@ -352,12 +439,42 @@ let asking = false;
 // thought bubble shows (on the frames' clock).
 let lastThought = null;
 let bubbleUntil = 0;
+// Which view was drawn last ("town", or a room's place), and, while the view fades
+// from one to the other, the last frame of the one before and when the fade ends.
+let shownView = null;
+let fadeFrom = null;
+let fadeUntil = 0;
+
+// Where in a room the resident stands: at the spot of what it is doing, by the door
+// when nothing is under way (as when it has just come in), and in the middle for
+// anything without a spot of its own.
+function spotIn(room) {
+  if (state.activity === null) {
+    return room.spots.door;
+  }
+  return room.spots[state.activity] || room.spots.middle;
+}
 
 // Where the resident is to be drawn, in the town's pixels, facing which way, and
-// as which picture (`frame` names it); null at a place the map does not know (the
-// page loads again when the map changes, see ask).
-function figureAt(time) {
+// as which picture (`frame` names it), in the town or in `room`; null at a place the
+// map does not know (the page loads again when the map changes, see ask).
+function figureAt(room, time) {
   const size = town.size;
+  if (room) {
+    const [x, y] = spotIn(room);
+    if (state.asleep) {
+      const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
+      return {
+        image: town.sleeping,
+        frame: `asleep ${bob}`,
+        x: x * size,
+        y: (y - 1) * size - bob,
+        facing: 1,
+      };
+    }
+    const n = Math.floor(time / IDLE_FRAME_MS) % town.idle.length;
+    return { image: town.idle[n], frame: `idle ${n}`, x: x * size, y: y * size, facing };
+  }
   const spot = town.map.spots[state.place];
   if (!spot) {
     return null;
@@ -393,11 +510,25 @@ function drawFrame(time) {
     return;
   }
   const size = town.size;
+  // The room it is in, if it is inside and the map has one for that place.
+  const room = (state.inside && town.map.rooms && town.map.rooms[state.inside]) || null;
+  const view = room || town.map;
+  const viewName = room ? state.inside : "town";
+  if (shownView !== null && viewName !== shownView) {
+    // The view changes: keep the last frame of the old one to fade out over the new.
+    fadeFrom = document.createElement("canvas");
+    fadeFrom.width = canvas.width;
+    fadeFrom.height = canvas.height;
+    fadeFrom.getContext("2d").drawImage(canvas, 0, 0);
+    fadeUntil = time + FADE_MS;
+  }
+  shownView = viewName;
   const ratio = window.devicePixelRatio || 1;
-  const scale = scaleToFit(town.map.width * size, town.map.height * size, ratio);
-  const key = `${scale} ${ratio}` + (state.mail ? " with mail" : "");
+  const scale = scaleToFit(view.width * size, view.height * size, ratio);
+  const shown = shownAs(state);
+  const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(shown)}`;
   if (key !== groundKey) {
-    ground = background(town, scale, state.mail);
+    ground = background(town, view, scale, shown);
     groundKey = key;
     canvas.width = ground.width;
     canvas.height = ground.height;
@@ -405,17 +536,19 @@ function drawFrame(time) {
     canvas.style.width = `${ground.width / ratio}px`;
     canvas.style.height = `${ground.height / ratio}px`;
   }
-  const figure = figureAt(time);
+  const figure = figureAt(room, time);
   const bubble = Boolean(figure && town.thinking && !state.asleep && time < bubbleUntil);
   const weather = state.weather;
   const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;
   const moving = weather && weather.kind !== "clear";
+  const fading = fadeFrom !== null && time < fadeUntil;
   const shows = [
     groundKey,
     figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
     bubble ? "thinking" : "",
     state.hour.toFixed(2),
     moving ? weatherTime : "",
+    fading ? time : "",
   ].join("|");
   if (shows === drawnKey) {
     return;
@@ -439,9 +572,22 @@ function drawFrame(time) {
       pen.drawImage(town.thinking, x, (figure.y - size) * scale, step, step);
     }
   }
-  drawWeather(weather, weatherTime, canvas.width, canvas.height, scale);
-  drawLight(state.hour, canvas.width, canvas.height);
-  drawFlash(weather, weatherTime, canvas.width, canvas.height);
+  if (room) {
+    // Inside, the weather shows only through the windows, the hour's light is
+    // softer, and a lit lamp glows when it is low.
+    drawWindows(room, weather, weatherTime, state.hour, scale);
+    drawLight(state.hour, canvas.width, canvas.height, INSIDE_LIGHT);
+    drawGlow(room, scale);
+  } else {
+    drawWeather(weather, weatherTime, canvas.width, canvas.height, scale);
+    drawLight(state.hour, canvas.width, canvas.height);
+    drawFlash(weather, weatherTime, canvas.width, canvas.height);
+  }
+  if (fading) {
+    pen.globalAlpha = (fadeUntil - time) / FADE_MS;
+    pen.drawImage(fadeFrom, 0, 0, canvas.width, canvas.height);
+    pen.globalAlpha = 1;
+  }
 }
 
 async function ask() {
