@@ -101,6 +101,7 @@ def test_the_pages_before_anything_happens(tmp_path):
     assert "Juniper is just waking up." in pages["/"]
     assert "Nothing yet: Juniper is still who you wrote." in pages["/self"]
     assert "Juniper has not looked back on a day yet." in pages["/days"]
+    assert "No thoughts yet today." in pages["/days"]
     assert "No memories yet." in pages["/memories"]
 
 
@@ -220,6 +221,15 @@ def test_today_s_diary_is_on_the_days_page_and_escaped(setup, tmp_path):
     page = render_page(replace(context, diary=diary), "/days")
     assert "I found a &lt;shiny&gt; thing &amp; kept it." in page
     assert "<shiny>" not in page
+
+
+def test_today_s_thoughts_open_at_their_own_address(server):
+    _, _, closed = get(server, "/days")
+    _, _, opened = get(server, "/days?thoughts=1")
+    assert b'<a href="/days?thoughts=1">' in closed
+    assert b'<ol class="thoughts">' not in closed
+    assert b'<ol class="thoughts">' in opened
+    assert b'<a href="/days">Hide today' in opened
 
 
 def test_no_diary_yet(setup):

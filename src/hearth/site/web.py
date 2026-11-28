@@ -245,7 +245,9 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path in PAGES or url.path == "/note":
             try:
                 if url.path in PAGES:
-                    page = render_page(context, url.path)
+                    page = render_page(
+                        context, url.path, open_thoughts=url.query == "thoughts=1"
+                    )
                 else:
                     page = render_note_page(
                         context,

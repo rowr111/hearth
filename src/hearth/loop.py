@@ -29,6 +29,7 @@ from hearth.remembering.knowledge import (
 )
 from hearth.remembering.memory import PERSON_STRENGTH, Memory, Recollection, when_text
 from hearth.remembering.nights import Nights
+from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import Character, borne_out_by
 from hearth.resident.crafts import Craft, Crafts, PracticeNote
 from hearth.resident.growth import Growth, Snapshot
@@ -264,6 +265,7 @@ class Loop:
             names=[n for n in (resident_name, keeper) if n],
             mood=lambda: self.needs.mood,
         )
+        self.thoughts = Thoughts(conn)
         self.knowledge = Knowledge(
             town,
             keeper,
@@ -291,7 +293,6 @@ class Loop:
         )
         self.needs = needs if needs is not None else Needs.start(clock.now())
         self.last_decision: Decision | None = None
-        self._decided_at: datetime | None = None
         self._feeling = _strong_feeling(self.needs)
         self._saved_at: datetime | None = None
         # How the resident was when the activity under way started, for measuring it.
@@ -338,12 +339,8 @@ class Loop:
         saved = [
             ("world", world_to_json(self.world.state)),
             ("needs", needs_to_json(self.needs)),
+            ("measuring", snapshot_to_json(self._measuring)),
         ]
-        if self.last_decision is not None and self._decided_at is not None:
-            saved.append(
-                ("decision", decision_to_json(self.last_decision, self._decided_at))
-            )
-        saved.append(("measuring", snapshot_to_json(self._measuring)))
         if self._reflected_day is not None:
             saved.append(("reflection", {"day": self._reflected_day.isoformat()}))
         with self.conn:
@@ -360,8 +357,12 @@ class Loop:
 
     def _decide(self) -> None:
         decision = self.mind.decide(self.world, self.needs)
+        # The mind may have taken seconds to think (a model call) inside a read begun
+        # before it; end that read, so the writes that follow see what others (such
+        # as the note page) wrote meanwhile.
+        self.conn.commit()
         self.last_decision = decision
-        self._decided_at = self.clock.now()
+        at = self.clock.now()
         log.info(
             "Considered: %s Chose: %s. Because: %s",
             decision.consider,
@@ -369,8 +370,18 @@ class Loop:
             decision.because,
         )
         place = self.world.state.location
+        self.thoughts.record(
+            Thought(
+                at=at,
+                place=place,
+                consider=decision.consider,
+                moves=decision.moves,
+                because=decision.because,
+                made_by=decision.made_by,
+            )
+        )
         if decision.remember is not None:
-            self._remember_this(self._decided_at, place, decision.remember)
+            self._remember_this(at, place, decision.remember)
         self._apply(self.world.choose(decision.moves), None, place)
 
     def _remember_this(self, at: datetime, place: str, words: str) -> None:
@@ -1748,15 +1759,6 @@ def needs_to_json(needs: Needs) -> dict[str, Any]:
         "levels": dict(needs.levels),
         "updated_at": db_time(needs.updated_at),
         "recent": list(needs.recent),
-    }
-
-
-def decision_to_json(decision: Decision, at: datetime) -> dict[str, Any]:
-    return {
-        "at": db_time(at),
-        "consider": decision.consider,
-        "moves": list(decision.moves),
-        "because": decision.because,
     }
 
 

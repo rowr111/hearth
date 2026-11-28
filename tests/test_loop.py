@@ -20,6 +20,7 @@ from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.remembering.nights import Nights
+from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import Character, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, ProposedBelief, Snapshot
@@ -185,6 +186,7 @@ def test_the_scripted_mind_eases_the_strongest_need_here():
     )
     assert decision.moves == ("take a nap",)
     assert decision.because == "I feel very tired, so I'll take a nap."
+    assert decision.made_by == "scripted"
 
 
 def test_the_scripted_mind_does_not_overstate_weak_needs():
@@ -228,6 +230,70 @@ def test_the_scripted_mind_avoids_what_it_just_did():
 def test_a_decision_has_one_to_three_moves(moves):
     with pytest.raises(ValueError):
         Decision(consider="", moves=moves, because="")
+
+
+# --- Its thoughts -----------------------------------------------------------------
+
+
+class Thinks:
+    """A mind that reads the database while it thinks, as the Claude mind does while
+    it waits for Claude, then chooses `label`, as Claude. `meanwhile` happens while
+    it thinks."""
+
+    def __init__(self, conn, label, meanwhile=lambda: None):
+        self.conn = conn
+        self.label = label
+        self.meanwhile = meanwhile
+
+    def decide(self, world, needs):
+        self.conn.execute("SELECT name FROM state").fetchall()  # a read, left open
+        self.meanwhile()
+        return Decision(
+            consider="A nap sounds lovely.",
+            moves=(self.label,),
+            because="I'm sleepy.",
+            made_by="claude",
+        )
+
+
+def test_every_choice_keeps_the_thought_behind_it_and_which_mind_made_it(conn):
+    loop = Loop(conn, TOWN, ManualClock(AFTERNOON), Thinks(conn, "take a nap"))
+    loop.step()
+    assert Thoughts(conn).latest(5) == [
+        Thought(
+            at=AFTERNOON,
+            place="home",
+            consider="A nap sounds lovely.",
+            moves=("take a nap",),
+            because="I'm sleepy.",
+            made_by="claude",
+        )
+    ]
+
+
+def test_the_scripted_mind_s_thoughts_are_kept_as_its_own(conn):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock)
+    live(loop, clock, hours=3)
+    thoughts = Thoughts(conn).latest(100)
+    assert len(thoughts) > 1
+    assert {thought.made_by for thought in thoughts} == {"scripted"}
+    assert thoughts[0].because == loop.last_decision.because
+
+
+def test_a_note_left_while_the_mind_thinks_does_not_stop_the_loop(conn, tmp_path):
+    def leave_a_note():
+        page = storage.connect(tmp_path / "hearth.sqlite3")  # the note page's
+        try:
+            Letters(page).leave(KEEPER, AFTERNOON, "Hello from the page!")
+        finally:
+            page.close()
+
+    mind = Thinks(conn, "take a nap", meanwhile=leave_a_note)
+    loop = Loop(conn, TOWN, ManualClock(AFTERNOON), mind)
+    loop.step()
+    assert len(Thoughts(conn).latest(5)) == 1
+    assert Letters(conn).unread()
 
 
 # --- Writing the diary ------------------------------------------------------------

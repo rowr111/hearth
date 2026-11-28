@@ -11,7 +11,7 @@ import random
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 
 import anthropic
 
@@ -39,16 +39,22 @@ from hearth.words import join
 
 log = logging.getLogger(__name__)
 
+# Which mind made a decision: Claude, autopilot (the Claude mind carrying on by simple
+# rules when it cannot ask Claude), or the free scripted mind, which any other mind
+# that follows rules counts as.
+MadeBy = Literal["claude", "autopilot", "scripted"]
+
 
 @dataclass(frozen=True, slots=True)
 class Decision:
-    """What the mind considered, the moves it chose (by label), and why, and a
-    moment it wants to remember, in its own words, if any."""
+    """What the mind considered, the moves it chose (by label), and why, a moment it
+    wants to remember, in its own words, if any, and which mind made it."""
 
     consider: str
     moves: tuple[str, ...]
     because: str
     remember: str | None = None
+    made_by: MadeBy = "scripted"
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.moves) <= MAX_MOVES_PER_CHOICE:
@@ -307,6 +313,7 @@ class ClaudeMind:
             moves=answer.moves,
             because=answer.because,
             remember=remember,
+            made_by="claude",
         )
 
     def _voice(self) -> list[str]:
@@ -349,8 +356,12 @@ class ClaudeMind:
                 consider=f"{why}.",
                 moves=(last,),
                 because=f"{why}, so I'll {last} again.",
+                made_by="autopilot",
             )
         fallback = self.autopilot.decide(world, needs)
         return Decision(
-            consider=f"{why}.", moves=fallback.moves, because=fallback.because
+            consider=f"{why}.",
+            moves=fallback.moves,
+            because=fallback.because,
+            made_by="autopilot",
         )

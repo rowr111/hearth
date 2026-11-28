@@ -121,6 +121,7 @@ def test_a_good_answer_becomes_the_decision_and_is_paid_for(conn):
     decision = mind.decide(world, needs)
     assert decision.moves == ("take a nap",)
     assert decision.because == "I want to."
+    assert decision.made_by == "claude"
     assert budget.spent_today() > 0
     assert budget.calls_today() == 1
 
@@ -133,6 +134,7 @@ def test_when_the_allowance_is_spent_it_carries_on_without_asking(conn):
     assert client.messages.calls == []
     assert decision.moves == ("take a nap",)
     assert decision.because == f"{TIRED}, so I'll take a nap again."
+    assert decision.made_by == "autopilot"
 
 
 def test_carrying_on_uses_the_simple_rules_when_the_last_thing_is_not_on_offer(conn):
@@ -142,6 +144,7 @@ def test_carrying_on_uses_the_simple_rules_when_the_last_thing_is_not_on_offer(c
     offered = {move.label for move in world.offered_moves()}
     assert decision.moves[0] in offered
     assert decision.consider == f"{TIRED}."
+    assert decision.made_by == "autopilot"
 
 
 @pytest.mark.parametrize(
@@ -159,6 +162,7 @@ def test_api_failures_mean_autopilot_and_cost_nothing(conn, error):
     mind, world, needs, budget = make(conn, FakeClient(error))
     decision = mind.decide(world, needs)
     assert decision.consider == f"{FOGGY}."
+    assert decision.made_by == "autopilot"
     assert budget.calls_today() == 0
 
 
@@ -176,6 +180,7 @@ def test_unusable_answers_mean_autopilot_but_are_still_paid_for(conn, bad_reply)
     mind, world, needs, budget = make(conn, FakeClient(bad_reply))
     decision = mind.decide(world, needs)
     assert decision.consider == f"{FOGGY}."
+    assert decision.made_by == "autopilot"
     assert budget.calls_today() == 1
 
 

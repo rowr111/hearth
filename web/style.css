@@ -279,6 +279,20 @@ section.gauges {
   color: var(--accent);
 }
 
+/* Its thoughts, on Now and Its days: each choice, the thought behind it first.
+   Those autopilot or the scripted mind made are quieter. */
+
+.thoughts .chose {
+  margin: 0.1rem 0 0;
+  color: var(--soft);
+  font-size: 0.9em;
+}
+
+.thoughts .aside {
+  color: var(--soft);
+  font-size: 0.9em;
+}
+
 /* Who it is */
 
 section.tiles {

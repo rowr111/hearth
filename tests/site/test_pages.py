@@ -12,6 +12,7 @@ from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
+from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import UNSUPPORTED_FOR, Character, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, ProposedBelief, Snapshot
@@ -24,6 +25,7 @@ from hearth.resident.threads import ProposedThread, Threads
 from hearth.resident.views import ProposedView, Views
 from hearth.site.pages import (
     GAUGES,
+    THOUGHTS_SHOWN,
     load_page_context,
     render_page,
     render_town_page,
@@ -133,6 +135,46 @@ def test_what_it_is_holding_is_shown(world):
     )
     text = page(context, "/")
     assert "In its paws: a rusty key, found on the path by the stream." in text
+
+
+def think(conn, at, consider, made_by="claude", moves=("tinker at the workbench",)):
+    Thoughts(conn).record(
+        Thought(at, "workshop", consider, moves, "I like taking things apart.", made_by)
+    )
+
+
+def test_its_latest_thoughts_run_newest_first(world):
+    conn, context = world
+    for minute in range(1, THOUGHTS_SHOWN + 2):
+        think(conn, NOW + timedelta(minutes=minute), f"Thought number {minute}.")
+    text = page(context, "/")
+    shown = [n for n in range(1, THOUGHTS_SHOWN + 2) if f"number {n}." in text]
+    assert shown == list(range(2, THOUGHTS_SHOWN + 2))  # the oldest has gone
+    assert text.index("Thought number 11.") < text.index("Thought number 10.")
+
+
+def test_a_thought_shows_when_where_and_what_it_chose_and_why(world):
+    conn, context = world
+    think(conn, NOW + timedelta(minutes=1), "That loose spring again.")
+    assert (
+        '<li><time>15:01</time> <span class="status">in the workshop</span> That '
+        'loose spring again.<p class="chose">Chose to tinker at the workbench. I like '
+        "taking things apart.</p></li>"
+    ) in page(context, "/")
+
+
+def test_thoughts_not_claude_s_are_quieter_and_say_which_mind_made_them(world):
+    conn, context = world
+    moves = ("go to the garden", "water the herbs")
+    think(conn, NOW + timedelta(minutes=1), "Foggy.", made_by="autopilot", moves=moves)
+    text = page(context, "/")
+    assert (
+        '<li class="aside"><time>15:01</time> <span class="kind">autopilot</span> '
+        '<span class="status">in the workshop</span> Foggy.'
+    ) in text
+    assert "Chose to go to the garden, then water the herbs." in text
+    # The fixture's step was the scripted mind's.
+    assert '<span class="kind">scripted</span>' in text
 
 
 # --- Who it is --------------------------------------------------------------------
@@ -322,6 +364,26 @@ def test_the_days_page_shows_nights_finds_and_closed_threads(world):
     assert "Rain all day." in text
     assert "a blue feather, in the garden" in text
     assert "done</span> mend the lamp" in text
+
+
+def test_today_s_thoughts_wait_behind_a_link_whose_address_keeps_them_open(world):
+    conn, context = world
+    # The fixture's step left one thought today.
+    assert '<a href="/days?thoughts=1">Show today&#x27;s thought</a>' in page(
+        context, "/days"
+    )
+    think(conn, NOW - timedelta(days=1), "A thought from yesterday.")
+    think(conn, NOW + timedelta(minutes=1), "A thought from today.")
+    closed = page(context, "/days")
+    assert "Show all 2 of today&#x27;s thoughts</a>" in closed
+    assert "A thought from today." not in closed
+    opened = render_page(context, "/days", open_thoughts=True)
+    assert '<a href="/days">Hide today&#x27;s thoughts</a>' in opened
+    # Newest first: before the fixture's, which the scripted mind made earlier.
+    scripted = opened.index('<span class="kind">scripted</span>')
+    assert opened.index("A thought from today.") < scripted
+    assert "A thought from yesterday." not in opened
+    assert '<meta http-equiv="refresh" content="30">' in opened
 
 
 # --- Memories ---------------------------------------------------------------------

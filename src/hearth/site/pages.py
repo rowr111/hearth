@@ -6,21 +6,21 @@ needs JavaScript but the Town page, which draws the town with a small script of 
 own (town.js); the others each reload themselves, the page about right now every few
 seconds and the rest now and then.
 
-- Now: how well each of its needs is met, as gauges; what it is told; what it is
-  thinking and holding; the feed.
+- Now: how well each of its needs is met, as gauges; what it is told; its latest
+  thoughts, as a running stream, and what it is holding; the feed.
 - Town: the town, drawn in pixels from its art and map (see art and townmap).
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
   own; how its lines and beliefs have changed; what it has decided; what it has said
   about itself; what it thinks, and used to think; what it is into; its practice,
   with its latest note on each craft and any ask to learn a new one; what today has
   cost.
-- Its days: last night's look back, the days before in brief, today's diary, what it
-  found and kept, the threads it closed, and the noticeboard.
+- Its days: last night's look back, the days before in brief, today's diary and
+  today's thoughts (behind a link, since there can be a few hundred), what it found
+  and kept, the threads it closed, and the noticeboard.
 - Memories: what it keeps for good, and what it remembers most just now.
 """
 
 import html
-import json
 import secrets
 import sqlite3
 from collections.abc import Callable, Mapping
@@ -36,6 +36,7 @@ from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary, Entry
 from hearth.remembering.memory import Memory, StoredMemory, feeling, when_text
 from hearth.remembering.nights import Nights
+from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import (
     UNSUPPORTED_FOR,
     Character,
@@ -56,6 +57,7 @@ from hearth.site.art import load_art
 from hearth.site.townmap import load_map
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.budget import Budget
+from hearth.thinking.reflection import reflection_span
 from hearth.town.chores import Chores
 from hearth.town.clock import (
     Clock,
@@ -70,11 +72,12 @@ from hearth.town.clock import (
 from hearth.town.finds import Finds
 from hearth.town.weather import KEEP_FOR, Weather, weather_from_json
 from hearth.town.world import Town, World
-from hearth.words import times
+from hearth.words import join, times
 
 WEB_DIR = PROJECT_ROOT / "web"
 
 FEED_LIMIT = 40
+THOUGHTS_SHOWN = 10
 KEPT_SHOWN = 20
 RECENT_SHOWN = 10
 CHANGES_SHOWN = 30
@@ -172,13 +175,20 @@ def load_page_context(
     )
 
 
-def render_page(context: PageContext, path: str = "/") -> str:
-    """The page served at `path`, one of PAGES."""
+def render_page(
+    context: PageContext, path: str = "/", open_thoughts: bool = False
+) -> str:
+    """The page served at `path`, one of PAGES. `open_thoughts` opens the whole day's
+    thoughts on the Its days page: the address says so, so they stay open as the page
+    reloads itself."""
     page = PAGES[path]
     now = context.clock.now()
     conn = connect_read_only(context.database)
     try:
-        content = _CONTENT[page.template](context, conn, now)
+        if page.template == "days":
+            content = _days(context, conn, now, open_thoughts)
+        else:
+            content = _CONTENT[page.template](context, conn, now)
     finally:
         conn.close()
     return in_layout(context, page.path, content, page.refresh)
@@ -289,7 +299,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         observation=esc(observation),
         weather=_weather_line(weather, part_of_day(to_local(now)) != "night"),
         feelings=esc(feelings),
-        thought=_thought(conn),
+        thoughts=_thoughts(context, conn),
         holding=holding,
         feed=_list(_feed(conn), "Nothing yet."),
     )
@@ -326,15 +336,27 @@ def _gauges(needs: Needs) -> str:
     )
 
 
-def _thought(conn: sqlite3.Connection) -> str:
-    row = conn.execute("SELECT value FROM state WHERE name = 'decision'").fetchone()
-    if row is None:
-        return "<p>Nothing yet.</p>"
-    decision = json.loads(row["value"])
-    at = to_local(parse_db_time(decision["at"]))
+def _thoughts(context: PageContext, conn: sqlite3.Connection) -> str:
+    """Its latest thoughts, newest first, as a running stream."""
+    latest = Thoughts(conn).latest(THOUGHTS_SHOWN)
+    items = [_thought(thought, context.town) for thought in latest]
+    return f'<ol class="thoughts">\n{_list(items, "Nothing yet.")}\n</ol>'
+
+
+def _thought(thought: Thought, town: Town) -> str:
+    """A thought: when and where, what it considered, then what it chose and why.
+    Those autopilot or the scripted mind made are quieter, and labeled."""
+    at = to_local(thought.at)
+    place = town.places.get(thought.place)
+    where = f' <span class="status">{esc(place.where)}</span>' if place else ""
+    made_by, aside = "", ""
+    if thought.made_by != "claude":
+        made_by = f' <span class="kind">{esc(thought.made_by)}</span>'
+        aside = ' class="aside"'
+    chose = f"Chose to {join(thought.moves, last=', then ')}."
     return (
-        f"<p><time>{at:%H:%M}</time> {esc(decision['consider'])}</p>"
-        f"<p>{esc(decision['because'])}</p>"
+        f"<li{aside}><time>{at:%H:%M}</time>{made_by}{where} {esc(thought.consider)}"
+        f'<p class="chose">{esc(chose)} {esc(thought.because)}</p></li>'
     )
 
 
@@ -605,7 +627,12 @@ def _spending(context: PageContext, conn: sqlite3.Connection) -> str:
 # --- Its days ---------------------------------------------------------------------
 
 
-def _days(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+def _days(
+    context: PageContext,
+    conn: sqlite3.Connection,
+    now: datetime,
+    open_thoughts: bool = False,
+) -> str:
     name = context.resident.name
     nights = Nights(conn).recent(NIGHTS_SHOWN + 1)
     last = nights[-1] if nights else None
@@ -639,6 +666,7 @@ def _days(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         last_night=last_night,
         week=_list(week, "Nothing yet."),
         diary=_diary(context, now) or "<p>Nothing written today yet.</p>",
+        thoughts=_day_thoughts(context, conn, now, open_thoughts),
         finds=_list(finds, "Nothing kept yet."),
         closed=_list(closed, "Nothing closed yet."),
         board=_list(_board(conn), "Nothing pinned yet."),
@@ -653,6 +681,30 @@ def _diary(context: PageContext, now: datetime) -> str:
         f"<article><time>{clock_text(to_local(entry.at))}</time>{_written(entry)}"
         f'<p class="entry">{esc(entry.text)}</p></article>'
         for entry in reversed(entries)
+    )
+
+
+def _day_thoughts(
+    context: PageContext, conn: sqlite3.Connection, now: datetime, shown: bool
+) -> str:
+    """Today's thoughts, newest first, when `shown`; otherwise a link that shows
+    them, since there can be a few hundred."""
+    start, end = reflection_span(reflection_day(now))
+    thoughts = Thoughts(conn).between(start, end)
+    if not thoughts:
+        return "<p>No thoughts yet today.</p>"
+    if not shown:
+        count = len(thoughts)
+        words = (
+            "Show today's thought"
+            if count == 1
+            else f"Show all {count} of today's thoughts"
+        )
+        return f'<p><a href="/days?thoughts=1">{esc(words)}</a></p>'
+    items = "\n".join(_thought(t, context.town) for t in reversed(thoughts))
+    return (
+        f'<p><a href="/days">{esc("Hide today's thoughts")}</a></p>\n'
+        f'<ol class="thoughts">\n{items}\n</ol>'
     )
 
 
