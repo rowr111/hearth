@@ -384,11 +384,11 @@ h3 {
     4px 0 0 0 #2f2a35;
 }
 
-/* The Town page, the home page: the day and the weather along the top, how it is
-   (its needs and mood) in a row under them; the town in its frame, with what it is
-   doing under it; what it is up to right now, and its earlier thoughts, in a column
-   on the right. It takes the whole window, and on a narrow one the column drops
-   below the town. Its colors are the town's palette. */
+/* The Town page, the home page: the day and the weather along the top; the town in
+   its frame, with how it is (its needs and mood) in a row above it and what it is
+   doing under it, both as wide as the town; what it is up to right now, and its
+   earlier thoughts, in a column on the right. It takes the whole window, and on a
+   narrow one the column drops below the town. Its colors are the town's palette. */
 
 body:has(.town-page) {
   max-width: none;
@@ -417,7 +417,6 @@ body:has(.town-page) {
   grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
   grid-template-areas:
     "when when"
-    "needs needs"
     "town right";
   gap: 1rem;
   align-items: start;
@@ -439,8 +438,68 @@ body:has(.town-page) {
   font-weight: 600;
 }
 
-.town-page .needs {
-  grid-area: needs;
+/* The stage holds the needs, the town in its frame and the line under it, and is
+   as wide as the frame: the needs and the line under it fill that width but never
+   widen it (no width of their own, at least all of it). */
+
+.stage {
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.stage .needs,
+.stage .under {
+  width: 0;
+  min-width: 100%;
+}
+
+.stage section.gauges {
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  margin-bottom: 0.75rem;
+}
+
+/* The gauges in the pixel style, as the bar under the town is: square, edged in
+   ink, on cream, filled in moss when a need is well met, ochre between, and berry
+   when it is low (each browser has its own way of naming the parts of a meter, so
+   each rule names one). */
+
+.town-page .gauge meter {
+  height: 12px;
+  appearance: none;
+  background: #d9c9a8; /* cream */
+  border: 2px solid #2f2a35; /* ink */
+  border-radius: 0;
+}
+
+.town-page .gauge meter::-webkit-meter-bar {
+  height: 100%;
+  background: #d9c9a8; /* cream */
+  border: none;
+  border-radius: 0;
+}
+
+.town-page .gauge meter::-webkit-meter-optimum-value {
+  background: #607a46; /* moss */
+}
+
+.town-page .gauge meter::-webkit-meter-suboptimum-value {
+  background: #c99a4b; /* ochre */
+}
+
+.town-page .gauge meter::-webkit-meter-even-less-good-value {
+  background: #7e3f4a; /* berry */
+}
+
+.town-page .gauge meter:-moz-meter-optimum::-moz-meter-bar {
+  background: #607a46; /* moss */
+}
+
+.town-page .gauge meter:-moz-meter-sub-optimum::-moz-meter-bar {
+  background: #c99a4b; /* ochre */
+}
+
+.town-page .gauge meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+  background: #7e3f4a; /* berry */
 }
 
 .town-page .town {
@@ -483,7 +542,7 @@ body:has(.town-page) {
 
 .town .under progress {
   display: block;
-  width: min(20rem, 100%);
+  width: min(12rem, 100%);
   height: 12px;
   margin: 0 auto;
   appearance: none;
@@ -509,7 +568,6 @@ body:has(.town-page) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "when"
-      "needs"
       "town"
       "right";
   }

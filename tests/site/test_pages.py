@@ -98,7 +98,7 @@ def test_the_town_page_is_a_canvas_its_script_draws_and_never_reloads(world):
     _, context = world
     text = render_town_page(context, town_panels(context))
     assert '<a href="/" aria-current="page">Town</a>' in text
-    assert '<div class="frame">\n        <canvas id="town"' in text
+    assert '<div class="frame">\n          <canvas id="town"' in text
     assert "http-equiv" not in text
 
 
@@ -109,7 +109,11 @@ def test_the_town_page_is_first_served_with_its_panels_in_place(world):
     for name, html in panels.items():
         assert f'id="panel-{name}">{html}</' in text
     assert '<aside class="right" id="panel-right"><section class="right-now">' in text
-    assert text.index('id="panel-needs"') < text.index('<canvas id="town"')
+    # The needs sit in the town's column, above the frame, with it on its stage.
+    stage = text.index('<div class="stage">')
+    assert text.index('<section class="town">') < stage < text.index('id="panel-needs"')
+    assert text.index('id="panel-needs"') < text.index('<div class="frame">')
+    assert text.index('<canvas id="town"') < text.index('id="panel-under"')
     assert text.index('<canvas id="town"') < text.index('id="panel-right"')
     assert '<script src="/town.js"></script>' in text
     assert '<script type="module" src="/panels.js"></script>' in text
