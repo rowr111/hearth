@@ -33,6 +33,7 @@ from hearth.moves import NEEDS, Activity
 from hearth.nights import Nights
 from hearth.pages import GAUGES, load_page_context, render_page
 from hearth.practice import Practice
+from hearth.settled import ProposedStatement, Settled
 from hearth.storage import save_state
 from hearth.threads import ProposedThread, Threads
 from hearth.weather import KEEP_FOR, Weather, weather_to_json
@@ -461,6 +462,25 @@ def test_each_craft_shows_what_it_has_worked_out(world):
     assert (
         '<ul class="tips"><li>Oil a &lt;spring&gt; first. <span class="status">(hazy)'
         "</span></li><li>Work by the lamp.</li></ul>"
+    ) in text
+
+
+def test_what_it_has_said_about_itself_is_shown_with_what_it_is_about(world):
+    conn, context = world
+    assert "<li>Nothing settled yet.</li>" in page(context, "/self")
+    Settled(conn).revise(
+        [
+            ProposedStatement(
+                "moths <at night>", "I like moths.", "a pale moth circling"
+            )
+        ],
+        DAY,
+        NOW,
+    )
+    text = page(context, "/self")
+    assert (
+        '<li>I like moths. <span class="status">moths &lt;at night&gt;, since day '
+        f"{day_number(NOW)}</span></li>"
     ) in text
 
 

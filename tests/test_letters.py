@@ -39,6 +39,16 @@ def test_the_keeper_is_named_and_anyone_else_is_someone():
     assert name_of("friend", "the Keeper") == "someone"
 
 
+def test_its_own_letters_in_a_span_are_found_oldest_first(letters):
+    note = letters.leave(KEEPER, MORNING, "Hello.")
+    letters.reply([note], MORNING - timedelta(minutes=1), "Too early.")
+    second = letters.reply([note], MORNING + timedelta(hours=2), "Second.")
+    first = letters.reply([note], MORNING + timedelta(hours=1), "First.")
+    letters.reply([note], MORNING + timedelta(hours=3), "Too late.")
+    found = letters.written_between(MORNING, MORNING + timedelta(hours=3))
+    assert found == [first, second]
+
+
 def test_everyone_with_letters_is_known_once(letters):
     assert letters.people() == []
     letters.leave(KEEPER, MORNING, "Hello.")

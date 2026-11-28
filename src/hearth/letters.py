@@ -123,6 +123,14 @@ class Letters:
             )
         return self._get(cursor.lastrowid)
 
+    def written_between(self, start: datetime, end: datetime) -> list[Letter]:
+        """The resident's own letters written from `start` until `end`, oldest
+        first."""
+        return self._select(
+            "direction = 'from resident' AND at >= ? AND at < ? ORDER BY at, id",
+            (db_time(start), db_time(end)),
+        )
+
     def people(self) -> list[str]:
         """Everyone with letters to or from the resident, by internal key."""
         rows = self.conn.execute(

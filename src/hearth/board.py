@@ -42,6 +42,13 @@ class Board:
         """What is on the board now, oldest first."""
         return self._select("taken_down_at IS NULL ORDER BY at, id")
 
+    def pinned_between(self, start: datetime, end: datetime) -> list[Pin]:
+        """Everything pinned from `start` until `end`, taken down since or not,
+        oldest first."""
+        return self._select(
+            "at >= ? AND at < ? ORDER BY at, id", (db_time(start), db_time(end))
+        )
+
     def has_room(self) -> bool:
         return len(self.pinned()) < BOARD_SIZE
 

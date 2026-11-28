@@ -58,6 +58,18 @@ def test_taken_down_pins_are_kept(board):
     assert board.get(pin.id).taken_down_at == later(1)
 
 
+def test_what_was_pinned_in_a_span_includes_what_was_taken_down(board):
+    board.pin(MORNING - timedelta(minutes=1), "wish", "before")
+    board.pin(MORNING, "wish", "taken down")
+    board.take_down(later(1))
+    board.pin(later(2), "question", "still up?")
+    board.pin(later(10), "wish", "after")
+    assert [pin.text for pin in board.pinned_between(MORNING, later(10))] == [
+        "taken down",
+        "still up?",
+    ]
+
+
 @pytest.mark.parametrize(
     ("kind", "text", "problem"),
     [

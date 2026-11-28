@@ -35,6 +35,7 @@ from hearth.needs import Needs
 from hearth.nights import Nights
 from hearth.practice import RUST_AFTER, Practice
 from hearth.reflection import Keep, Reflection
+from hearth.settled import ProposedStatement, Settled
 from hearth.storage import load_state_value
 from hearth.threads import ProposedThread, Threads
 from hearth.weather import WET_RISES, Weather
@@ -655,6 +656,7 @@ class FakeReflector:
         self.interests = []
         self.let_go_interests = False
         self.new_craft = None
+        self.settled = []
         self.contexts = []
 
     def reflect(self, context):
@@ -679,6 +681,7 @@ class FakeReflector:
             take_up=self.take_up,
             know_how=tuple(self.know_how),
             half_remembered=tuple(self.half_remembered),
+            settled=tuple(self.settled),
         )
 
 
@@ -1869,6 +1872,77 @@ def test_reflection_is_shown_the_tips_of_crafts_practiced_today_and_adds_one(con
         in (feed(conn, "noticed"))
     )
     assert know_how.described("tinkering") == ["Oil a spring before fitting it."]
+
+
+# --- What it settles about itself ---------------------------------------------------
+
+
+def settling_loop(conn, reflector, settled):
+    """A loop whose reflection, on its first step, looks back on yesterday, when it
+    wrote back to the Keeper and pinned a wish."""
+    yesterday = AFTERNOON - timedelta(days=1)
+    letters, board = Letters(conn), Board(conn)
+    note = letters.leave(KEEPER, yesterday, "What is your favorite color?")
+    letters.mark_read([note], yesterday)
+    letters.reply(
+        [note], yesterday + timedelta(hours=1), "My favorite color is blue, like a jay."
+    )
+    board.pin(yesterday + timedelta(hours=2), "wish", "I wish for a blue lantern.")
+    return Loop(
+        conn,
+        TOWN,
+        ManualClock(AFTERNOON),
+        Prefer("tidy the den"),
+        growth=Growth(conn),
+        reflector=reflector,
+        letters=letters,
+        board=board,
+        keeper="the Keeper",
+        settled=settled,
+    )
+
+
+def test_reflection_settles_what_it_said_about_itself_in_its_own_words(conn):
+    settled = Settled(conn)
+    reflector = FakeReflector()
+    reflector.settled = [
+        ProposedStatement(
+            "favorite color", "My favorite color is blue.", "My favorite color is blue"
+        ),
+        ProposedStatement("colors", "I like every color.", "What is your favorite"),
+    ]
+    settling_loop(conn, reflector, settled).step()
+    [context] = reflector.contexts
+    assert [piece.what for piece in context.written] == [
+        "your reply to the Keeper",
+        "the wish you pinned",
+    ]
+    assert [s.text for s in settled.held()] == ["My favorite color is blue."]
+    assert 'settled something about itself: "My favorite color is blue."' in feed(
+        conn, "noticed"
+    )
+
+
+def test_saying_something_new_about_the_same_thing_is_noticed(conn):
+    settled = Settled(conn)
+    settled.revise(
+        [ProposedStatement("favorite color", "Mine is green.", "my favorite is green")],
+        ["Oh, my favorite is green."],
+        AFTERNOON - timedelta(days=5),
+    )
+    reflector = FakeReflector()
+    reflector.settled = [
+        ProposedStatement(
+            "favorite color", "My favorite color is blue.", "My favorite color is blue"
+        )
+    ]
+    settling_loop(conn, reflector, settled).step()
+    [context] = reflector.contexts
+    assert [s.text for s in context.settled] == ["Mine is green."]
+    assert (
+        'changed what it says about favorite color: "My favorite color is blue."'
+        in feed(conn, "noticed")
+    )
 
 
 def test_a_rusty_return_makes_tips_hazy_and_the_next_go_brings_one_back(conn):

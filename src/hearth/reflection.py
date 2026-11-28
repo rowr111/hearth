@@ -10,8 +10,10 @@ the day's memories; those become long-term memories (see memory). And it may wri
 or let go of lines of its own about who it is, each borne out by a quote from its day
 (see character). It opens, moves on and closes the threads it is in the middle of:
 projects, questions and promises (see threads), and says which of its interests the
-day fed (see interests). Last, it sums up its day in its own words and leaves itself
-a few notes for the next day (see nights).
+day fed (see interests). It settles a few of the small things it said about itself
+that day, in its diary, its replies and its pins, so it says the same next time (see
+settled). Last, it sums up its day in its own words and leaves itself a few notes for
+the next day (see nights).
 
 The scripted reflection forms beliefs straight from the measurements, at no cost. The
 Claude reflection uses the big model while the day's allowance allows it, the small
@@ -73,6 +75,7 @@ from hearth.knowhow import MAX_PER_CRAFT, ProposedTip, Tip
 from hearth.memory import StoredMemory, detail
 from hearth.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS, Night
 from hearth.prompts import introduction
+from hearth.settled import SETTLED_A_NIGHT, ProposedStatement, Statement
 from hearth.threads import (
     DRIFTS_AFTER,
     MAX_OPEN,
@@ -127,6 +130,16 @@ def memorable(
 
 
 @dataclass(frozen=True, slots=True)
+class Written:
+    """Something the resident wrote today besides its diary: `what` it was, in
+    words ("your reply to the Keeper", "the wish you pinned"), and its text."""
+
+    at: datetime
+    what: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class ReflectionContext:
     """What the resident looks back on. `people` names the people it knows by their
     internal keys, for promises to them; `crafts` are the crafts a project can be in.
@@ -137,7 +150,9 @@ class ReflectionContext:
     set aside, which it can take up again. `know_how` holds the tips it has for each
     craft it practiced today, and `practice_notes` what it noted after practicing
     today, which evidence may quote too. `faded` are old kept memories faded to their
-    floor, to put in a few words as it now half remembers them.
+    floor, to put in a few words as it now half remembers them. `written` is what it
+    wrote today besides its diary (its replies and pins), and `settled` what it has
+    said about itself before and holds to now.
     """
 
     day: date
@@ -159,6 +174,8 @@ class ReflectionContext:
     know_how: Mapping[str, Sequence[Tip]] = field(default_factory=dict)
     practice_notes: Sequence[PracticeNote] = ()
     faded: Sequence[StoredMemory] = ()
+    written: Sequence[Written] = ()
+    settled: Sequence[Statement] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -166,7 +183,15 @@ class ReflectionContext:
             [entry.text for entry in self.diary_entries]
             + [memory.text for memory in self.memories]
             + [note.text for note in self.practice_notes]
+            + [piece.text for piece in self.written]
         )
+
+    def own_words(self) -> list[str]:
+        """What it wrote itself today, in full: its diary, its replies and its pins,
+        which what it says about itself must quote."""
+        return [entry.text for entry in self.diary_entries] + [
+            piece.text for piece in self.written
+        ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,8 +212,9 @@ class Reflection:
     are the interests the day fed, and `let_go_interests` the internal ids of those
     it let go of. `new_craft` is a craft it asks to learn, if any, and `take_up` the
     name of a set-aside craft it takes up again, if any. `know_how` are the tips it
-    adds, rewords or drops, and `half_remembered` the few words faded memories are
-    now half remembered as."""
+    adds, rewords or drops, `half_remembered` the few words faded memories are now
+    half remembered as, and `settled` the things it said about itself today that it
+    settles."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -203,6 +229,7 @@ class Reflection:
     take_up: str | None = None
     know_how: tuple[ProposedTip, ...] = ()
     half_remembered: tuple[HalfRemembered, ...] = ()
+    settled: tuple[ProposedStatement, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,6 +450,16 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "number, or drop one that turned out wrong. A new or reworded tip needs "
         "evidence like your lines, often from what you noted after practicing. Most "
         "nights add one at most, or none.\n\n"
+        "Some small things you say about yourself are worth holding to, so you say "
+        "the same next time: a favorite, something you like or dislike, a habit, a "
+        "name you gave something. Of what you said about yourself today, you may "
+        f"settle up to {SETTLED_A_NIGHT}: what it is about, in a word or two, and one "
+        "short sentence in your own voice. Each needs evidence like your lines, but "
+        "copied only from your own words today (your diary, your replies, your "
+        "pins), never from what anyone wrote to you. If it is about the same thing as "
+        "something you said before, give the same words for what it is about, and the "
+        "new one replaces the old. These are small things, not who you are; most "
+        "nights you settle none.\n\n"
         "Some old memories have faded with time. For each one shown, say in a few "
         "words how you half remember it now: one short sentence in your own words, "
         "with the detail worn off, as an old memory is.\n\n"
@@ -449,6 +486,11 @@ def reflection_prompt(context: ReflectionContext) -> str:
     else:
         parts.append("You wrote nothing in your diary today.")
     parts.append("")
+    if context.written:
+        parts.append("What you wrote today besides your diary:")
+        for piece in context.written:
+            parts += [f"--- {to_local(piece.at):%H:%M} {piece.what} ---", piece.text]
+        parts += ["--- end of what you wrote ---", ""]
     if context.memories:
         parts.append("Moments you remember from today:")
         # Each at the last time it happened, with how often it has and how it felt.
@@ -495,6 +537,16 @@ def reflection_prompt(context: ReflectionContext) -> str:
             )
     else:
         parts.append("You have no lines of your own about who you are yet.")
+    parts.append("")
+    if context.settled:
+        parts.append("What you have said about yourself before:")
+        parts += [
+            f"- {statement.about}: {statement.text} (day "
+            f"{day_number(statement.said_at)})"
+            for statement in context.settled
+        ]
+    else:
+        parts.append("You have not settled anything you said about yourself yet.")
     parts.append("")
     if context.threads:
         parts.append("What you are in the middle of:")
@@ -637,8 +689,9 @@ def reflection_schema(
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
     moments to keep, by number, its own lines given and let go of, its threads, its
-    interests, a craft it asks to learn (at one of `places`, by name), and last its
-    notes for tomorrow. The numbers are checked when the answer is read."""
+    interests, a craft it asks to learn (at one of `places`, by name), what it
+    settles about itself, and last its notes for tomorrow. The numbers are checked
+    when the answer is read."""
     properties: dict[str, Any] = {"summary": {"type": "string"}}
     if activities:
         properties["beliefs"] = {
@@ -753,6 +806,19 @@ def reflection_schema(
                 "additionalProperties": False,
             },
         }
+    properties["settled"] = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "about": {"type": "string"},
+                "text": {"type": "string"},
+                "evidence": {"type": "string"},
+            },
+            "required": ["about", "text", "evidence"],
+            "additionalProperties": False,
+        },
+    }
     properties["notes"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
@@ -806,7 +872,35 @@ def parse_reflection(
         take_up=data.get("take_up") if data.get("take_up") in set_aside else None,
         know_how=_tips(data.get("know_how"), know_how or {}),
         half_remembered=_half_remembered(data.get("half_remembered"), faded),
+        settled=_settled(data.get("settled")),
     )
+
+
+def _settled(items: object) -> tuple[ProposedStatement, ...]:
+    """What it settles about itself, each given in full; they are checked when they
+    are taken in (see settled)."""
+    if not isinstance(items, list):
+        return ()
+    proposed = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        about, text, evidence = (
+            item.get("about"),
+            item.get("text"),
+            item.get("evidence"),
+        )
+        if (
+            isinstance(about, str)
+            and isinstance(text, str)
+            and isinstance(evidence, str)
+            and about.strip()
+            and text.strip()
+        ):
+            proposed.append(
+                ProposedStatement(about.strip(), text.strip(), evidence.strip())
+            )
+    return tuple(proposed)
 
 
 def _half_remembered(

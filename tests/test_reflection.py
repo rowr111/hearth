@@ -1,6 +1,7 @@
 """Reflection, with a fake client: these tests never call the real API."""
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -11,7 +12,7 @@ import pytest
 from hearth import storage
 from hearth.budget import Budget, Usage
 from hearth.character import MAX_OWN_LINES, OwnLine, ProposedLine
-from hearth.clock import ManualClock, day_number, day_of, reflection_day
+from hearth.clock import ManualClock, day_number, day_of, reflection_day, to_local
 from hearth.crafts import (
     MAX_OWN_CRAFTS,
     SET_ASIDE_AFTER,
@@ -36,6 +37,7 @@ from hearth.reflection import (
     Keep,
     ReflectionContext,
     ScriptedReflector,
+    Written,
     memorable,
     parse_reflection,
     reflection_prompt,
@@ -43,6 +45,7 @@ from hearth.reflection import (
     reflection_span,
     reflection_system_prompt,
 )
+from hearth.settled import SETTLED_A_NIGHT, ProposedStatement, Statement
 from hearth.threads import MAX_OPEN, ProposedThread, Thread
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
@@ -268,6 +271,7 @@ def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
         "interests",
         "let_go_interests",
         "new_craft",
+        "settled",
         "notes",
     ]
     assert "Believe only" not in call["system"]
@@ -418,6 +422,7 @@ def test_the_answer_shape_limits_activities_and_effects():
         "interests",
         "let_go_interests",
         "new_craft",
+        "settled",
         "notes",
     ]
     item = schema["properties"]["beliefs"]["items"]
@@ -1069,3 +1074,63 @@ def test_the_scripted_reflection_half_remembers_the_start_of_each():
     context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, faded=FADED)
     reflection = ScriptedReflector().reflect(context)
     assert [h.memory_id for h in reflection.half_remembered] == [31, 32]
+
+
+# --- What it settles about itself ---------------------------------------------------
+
+
+REPLY = Written(
+    NIGHT - timedelta(hours=4),
+    "your reply to the Keeper",
+    "Dear Keeper, my favorite color is blue, like the kingfisher.",
+)
+BLUE = Statement(5, "favorite color", "My favorite color is blue.", "is blue", NIGHT)
+
+
+def test_the_prompt_shows_what_it_wrote_today_and_what_it_has_said_before():
+    context = replace(CONTEXT, written=[REPLY], settled=[BLUE])
+    text = reflection_prompt(context)
+    assert (
+        "What you wrote today besides your diary:\n"
+        f"--- {to_local(REPLY.at):%H:%M} your reply to the Keeper ---\n{REPLY.text}"
+    ) in text
+    assert (
+        "What you have said about yourself before:\n- favorite color: My favorite "
+        f"color is blue. (day {day_number(NIGHT)})"
+    ) in text
+    plain = reflection_prompt(CONTEXT)
+    assert "besides your diary" not in plain
+    assert "You have not settled anything you said about yourself yet." in plain
+
+
+def test_what_it_settles_must_quote_its_own_words_but_other_evidence_may_too():
+    context = replace(CONTEXT, written=[REPLY])
+    assert context.own_words() == [
+        "The workbench was kind to me today.",
+        REPLY.text,
+    ]
+    assert REPLY.text in context.day_texts()
+    assert not {m.text for m in context.memories} & set(context.own_words())
+
+
+def test_the_system_prompt_offers_to_settle_a_few_things_about_itself():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"settle up to {SETTLED_A_NIGHT}" in text
+    assert "never from what anyone wrote to you" in text
+
+
+def test_what_it_settles_is_read_when_given_in_full():
+    answer = json.dumps(
+        {
+            "settled": [
+                {"about": " favorite color ", "text": " Blue. ", "evidence": "is blue"},
+                {"about": "", "text": "x", "evidence": "y"},
+                {"about": "rain", "text": 7, "evidence": "y"},
+                "not an item",
+            ]
+        }
+    )
+    reflection = parse_reflection(answer, [], [])
+    assert reflection.settled == (
+        ProposedStatement("favorite color", "Blue.", "is blue"),
+    )

@@ -20,6 +20,7 @@ from hearth.knowledge import (
 )
 from hearth.letters import KEEPER, Letters
 from hearth.practice import Practice
+from hearth.settled import ProposedStatement, Settled
 from hearth.world import parse_town
 
 NOW = datetime(2026, 11, 27, 14).astimezone()
@@ -245,6 +246,24 @@ def test_for_itself_everything_may_come_up(conn):
     lines = knowledge.known(Moment(text=HERON_AND_OTTER), NOW)
     assert any("The heron by the millpond was huge." in line for line in lines)
     assert any("Did you see the otter by the weir?" in line for line in lines)
+
+
+def test_what_it_said_about_itself_comes_up_wherever_what_it_is_about_does(conn):
+    settled = Settled(conn)
+    blue = ProposedStatement(
+        "favorite color", "My favorite color is blue.", "my favorite color is blue"
+    )
+    settled.revise(
+        [blue], ["Dear Keeper, my favorite color is blue."], NOW - timedelta(days=3)
+    )
+    knowledge = Knowledge(TOWN, "the Keeper", settled=settled)
+    line = 'you have said about yourself, 3 days ago: "My favorite color is blue."'
+    for moment in (
+        Moment(text="What color do you like best?", person=FRIEND),
+        Moment(text="a color for the noticeboard", public=True),
+    ):
+        assert knowledge.known(moment, NOW) == [line]
+    assert knowledge.known(Moment(text="a quiet afternoon"), NOW) == []
 
 
 def test_nothing_comes_up_when_nothing_matters(conn):

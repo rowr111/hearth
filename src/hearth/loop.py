@@ -41,9 +41,11 @@ from hearth.reflection import (
     Reflection,
     ReflectionContext,
     Reflector,
+    Written,
     memorable,
     reflection_span,
 )
+from hearth.settled import Settled
 from hearth.storage import db_time, load_state_value, parse_db_time, save_state
 from hearth.threads import Threads, describe
 from hearth.weather import (
@@ -141,6 +143,8 @@ EARLIER_PRACTICE_NOTES = 3
 SET_ASIDE_STRENGTH = 0.5
 # How strong the memory of working something out about a craft starts.
 TIP_STRENGTH = 0.5
+# How strong the memory of settling something it said about itself starts.
+SETTLED_STRENGTH = 0.5
 
 # A moment the mind asks to remember makes a memory this strong, at most
 # REMEMBER_A_DAY times a town day, so it stays special.
@@ -187,12 +191,14 @@ class Loop:
         chores: Chores | None = None,
         practice: Practice | None = None,
         know_how: KnowHow | None = None,
+        settled: Settled | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
         from, if anywhere. `happenings` are the small things that can happen to it,
         `chores` how the town's chores stand, `practice` how it stands at its
-        crafts, and `know_how` what it has worked out about them."""
+        crafts, `know_how` what it has worked out about them, and `settled` what it
+        has settled about itself."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -219,6 +225,7 @@ class Loop:
         self._happened_hour: datetime | None = None
         self.practice = practice
         self.know_how = know_how
+        self.settled = settled
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -238,6 +245,7 @@ class Loop:
             board=board,
             practice=practice,
             crafts=crafts,
+            settled=settled,
         )
         world_state, needs = load_state(conn, town)
         self.world = World(
@@ -510,6 +518,8 @@ class Loop:
             ),
             practice_notes=self.crafts.notes_between(start, end) if self.crafts else (),
             faded=self.memory.faded(at),
+            written=self._written_between(start, end),
+            settled=self.settled.held() if self.settled else (),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
@@ -543,6 +553,7 @@ class Loop:
         self._ask_for_craft(reflection, context, at)
         self._take_up(reflection, at)
         self._revise_know_how(reflection, context, at)
+        self._settle(reflection, context, at)
         for half in reflection.half_remembered:
             self.memory.half_remember(half.memory_id, half.words)
         self._remember_night(day, reflection, at)
@@ -1298,6 +1309,42 @@ class Loop:
         for tip in changes.dropped:
             text = f'let go of a tip about {tip.craft}: "{tip.text}"'
             self.memory.add_feed(at, "noticed", text)
+
+    def _settle(
+        self, reflection: Reflection, context: ReflectionContext, at: datetime
+    ) -> None:
+        """Take in what a night's reflection settled about itself."""
+        if self.settled is None:
+            return
+        changes = self.settled.revise(reflection.settled, context.own_words(), at)
+        said = [f'settled something about itself: "{s.text}"' for s in changes.added]
+        said += [
+            f'changed what it says about {new.about}: "{new.text}"'
+            for _, new in changes.replaced
+        ]
+        for text in said:
+            self.memory.add_feed(at, "noticed", text)
+            self.memory.remember(at, self.world.state.location, text, SETTLED_STRENGTH)
+
+    def _written_between(self, start: datetime, end: datetime) -> list[Written]:
+        """What it wrote from `start` until `end` besides its diary: its replies and
+        its pins, oldest first."""
+        written = []
+        if self.letters is not None:
+            written += [
+                Written(
+                    letter.at,
+                    f"your reply to {name_of(letter.person, self.keeper)}",
+                    letter.text,
+                )
+                for letter in self.letters.written_between(start, end)
+            ]
+        if self.board is not None:
+            written += [
+                Written(pin.at, f"the {pin.kind} you pinned", pin.text)
+                for pin in self.board.pinned_between(start, end)
+            ]
+        return sorted(written, key=lambda piece: piece.at)
 
     def _set_aside_idle_crafts(self, at: datetime) -> None:
         """Set aside the crafts of its own it has not practiced for a while."""

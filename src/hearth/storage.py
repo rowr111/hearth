@@ -299,6 +299,20 @@ MIGRATIONS: tuple[str, ...] = (
         text TEXT NOT NULL
     ) STRICT;
     CREATE INDEX practice_notes_by_craft ON practice_notes (craft, at);
+
+    -- What the resident has said about itself in its own writing, settled in nightly
+    -- reflection so it says the same next time (see settled): `about` is what it is
+    -- about, in a word or two, and `evidence` the quote from its own words that
+    -- showed it. Saying something new about the same thing replaces a statement:
+    -- `replaced_at` is when, and the old one is kept.
+    CREATE TABLE settled (
+        id INTEGER PRIMARY KEY,
+        about TEXT NOT NULL,
+        text TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        said_at TEXT NOT NULL,
+        replaced_at TEXT
+    ) STRICT;
     """,
 )
 

@@ -440,6 +440,9 @@ LINE_CEILING = Ceiling(words=2, pairs=1)
 # watch do, but at most two of them; between threads of the same kind LINE_CEILING
 # applies, so one is not opened twice in other words.
 THREAD_CEILING = Ceiling(words=3, pairs=2)
+# What it has said about itself may come back to one thing, as a favorite color and a
+# favorite flower do, but no one word or idea may fill the list.
+SETTLED_CEILING = Ceiling(words=3, pairs=2)
 
 # A word is a run of letters, in any alphabet, with apostrophes inside it.
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")

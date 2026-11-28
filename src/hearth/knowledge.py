@@ -2,8 +2,9 @@
 
 What it knows is built fresh from the database whenever it thinks or writes: the places
 in town, the things it found and kept, its crafts, the people who write to it, the
-notes it has read from them, and what it has said (its replies, and what it has pinned
-on the noticeboard). Each thing is one line, linked to the things one step from it: a
+notes it has read from them, what it has said (its replies, and what it has pinned on
+the noticeboard), and what it has settled about itself (see settled), which is tied
+to nobody. Each thing is one line, linked to the things one step from it: a
 find to where it was found, a place to the crafts practiced there, a person to their
 notes and its replies to them, a note to the reply it got and to the pin it answers.
 
@@ -31,6 +32,7 @@ from hearth.identity import DEFAULT_KEEPER
 from hearth.letters import Letter, Letters, name_of
 from hearth.memory import DISTINGUISHING_SHARE, SHARED_WORDS, when_text
 from hearth.practice import Practice
+from hearth.settled import Settled
 from hearth.words import join
 from hearth.world import Town
 
@@ -79,6 +81,10 @@ def pin_key(pin_id: int) -> str:
     return f"pin:{pin_id}"
 
 
+def settled_key(statement_id: int) -> str:
+    return f"settled:{statement_id}"
+
+
 @dataclass(frozen=True, slots=True)
 class Thing:
     """Something the resident knows. `key` is internal and never shown; `text` is
@@ -125,6 +131,7 @@ class Knowledge:
         board: Board | None = None,
         practice: Practice | None = None,
         crafts: Crafts | None = None,
+        settled: Settled | None = None,
     ) -> None:
         """`keeper` is the Keeper's name. `names` (the resident's own, the Keeper's)
         never count as words a thing shares with what it is responding to."""
@@ -136,6 +143,7 @@ class Knowledge:
         self.board = board
         self.practice = practice
         self.crafts = crafts
+        self.settled = settled
 
     def known(self, moment: Moment, now: datetime) -> list[str]:
         """The lines of the things it knows that matter most to this moment."""
@@ -144,7 +152,7 @@ class Knowledge:
     def things(self, now: datetime) -> list[Thing]:
         """Everything it knows, as it stands now, each linked both ways."""
         things = self._places() + self._finds(now) + self._crafts(now)
-        things += self._letters(now) + self._pins(now)
+        things += self._letters(now) + self._pins(now) + self._settled(now)
         return _linked_both_ways(things)
 
     def _places(self) -> list[Thing]:
@@ -278,6 +286,25 @@ class Knowledge:
                 at=pin.at,
             )
             for pin in self.board.pinned()
+        ]
+
+    def _settled(self, now: datetime) -> list[Thing]:
+        """What it has said about itself, named by what it is about ("color" for
+        its favorite color)."""
+        if self.settled is None:
+            return []
+        return [
+            Thing(
+                key=settled_key(statement.id),
+                text=(
+                    "you have said about yourself, "
+                    f'{when_text(statement.said_at, now)}: "{statement.text}"'
+                ),
+                words=self._words(f"{statement.about} {statement.text}"),
+                name_word=name_word(statement.about),
+                at=statement.said_at,
+            )
+            for statement in self.settled.held()
         ]
 
     def _words(self, text: str) -> frozenset[str]:

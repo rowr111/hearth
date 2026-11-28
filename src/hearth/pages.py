@@ -8,9 +8,9 @@ the others now and then.
 - Now: how well each of its needs is met, as gauges; what it is told; what it is
   thinking and holding; the feed.
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
-  own; how its lines and beliefs have changed; what it has decided; what it is into;
-  its practice, with its latest note on each craft and any ask to learn a new one;
-  what today has cost.
+  own; how its lines and beliefs have changed; what it has decided; what it has said
+  about itself; what it is into; its practice, with its latest note on each craft and
+  any ask to learn a new one; what today has cost.
 - Its days: last night's look back, the days before in brief, today's diary, what it
   found and kept, the threads it closed, and the noticeboard.
 - Memories: what it keeps for good, and what it remembers most just now.
@@ -54,6 +54,7 @@ from hearth.memory import Memory, StoredMemory, feeling, when_text
 from hearth.needs import Needs
 from hearth.nights import Nights
 from hearth.practice import Practice
+from hearth.settled import Settled
 from hearth.storage import load_state_value, parse_db_time
 from hearth.threads import Threads, describe
 from hearth.weather import KEEP_FOR, Weather, weather_from_json
@@ -380,6 +381,15 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
                 for b in beliefs
             ],
             "Nothing decided yet.",
+        ),
+        said=_list(
+            [
+                f"<li>{esc(s.text)} "
+                f'<span class="status">{esc(s.about)}, since {_day(s.said_at)}</span>'
+                "</li>"
+                for s in Settled(conn).held()
+            ],
+            "Nothing settled yet.",
         ),
         interests=_list(
             [_interest(interests, i, day) for i in active], "Nothing in particular yet."
