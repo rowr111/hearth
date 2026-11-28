@@ -28,7 +28,9 @@
 // shows what is true: the lamp lit while it has oil, glowing warm at night, and the
 // shelf with finds on it once something is kept. Its windows show the sky's light,
 // the weather and a storm's lightning, kept to their glass, and the hour's light
-// reaches inside more softly.
+// reaches inside more softly. While it is inside, a button on the frame shows the
+// town instead (and back), until it next goes in or out; the town then does not show
+// it standing outside, since it is indoors.
 //
 // The scale is counted in the screen's own pixels, so on a screen that scales the
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
@@ -51,6 +53,8 @@ const FRAME_ROOM = 24;
 // size as the bar comes and goes.
 const frame = canvas.parentElement;
 const UNDER_ROOM = 96;
+// The button on the frame that, while the resident is inside, shows the other view.
+const toggle = document.getElementById("view-toggle");
 
 // How often to ask hearth how the resident is, and how long each frame shows.
 const ASK_EVERY_MS = 1000;
@@ -444,6 +448,19 @@ let bubbleUntil = 0;
 let shownView = null;
 let fadeFrom = null;
 let fadeUntil = 0;
+// Whether the button has turned the view to the other one, and for which place the
+// resident was inside then: the flip lasts until it next goes in or out.
+let flipped = false;
+let flippedFor = null;
+
+if (toggle) {
+  toggle.addEventListener("click", () => {
+    if (state && state.inside) {
+      flipped = !flipped;
+      flippedFor = state.inside;
+    }
+  });
+}
 
 // Where in a room the resident stands: at the spot of what it is doing, by the door
 // when nothing is under way (as when it has just come in), and in the middle for
@@ -510,8 +527,21 @@ function drawFrame(time) {
     return;
   }
   const size = town.size;
-  // The room it is in, if it is inside and the map has one for that place.
-  const room = (state.inside && town.map.rooms && town.map.rooms[state.inside]) || null;
+  // The room it is in, if it is inside and the map has one for that place; shown
+  // unless the button has turned the view to the town, until it next goes in or out.
+  const inRoom = (state.inside && town.map.rooms && town.map.rooms[state.inside]) || null;
+  if (flipped && state.inside !== flippedFor) {
+    flipped = false;
+  }
+  const room = inRoom && !flipped ? inRoom : null;
+  if (toggle) {
+    toggle.hidden = !inRoom;
+    const label = room ? "Outside" : "Inside";
+    if (toggle.textContent !== label) {
+      toggle.textContent = label;
+      toggle.title = room ? "Show the town" : "Show inside";
+    }
+  }
   const view = room || town.map;
   const viewName = room ? state.inside : "town";
   if (shownView !== null && viewName !== shownView) {
@@ -536,7 +566,10 @@ function drawFrame(time) {
     canvas.style.width = `${ground.width / ratio}px`;
     canvas.style.height = `${ground.height / ratio}px`;
   }
-  const figure = figureAt(room, time);
+  // Shown the town while it is inside, it is not drawn standing out there; asleep,
+  // its z's still show over its place.
+  const indoors = Boolean(inRoom) && !room && !state.asleep;
+  const figure = indoors ? null : figureAt(room, time);
   const bubble = Boolean(figure && town.thinking && !state.asleep && time < bubbleUntil);
   const weather = state.weather;
   const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;

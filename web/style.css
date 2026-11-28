@@ -377,6 +377,7 @@ h3 {
    it: 8px of padding and 4px of edge on each side. */
 
 .frame {
+  position: relative;
   width: fit-content;
   margin: 4px auto;
   padding: 8px;
@@ -387,6 +388,28 @@ h3 {
     0 4px 0 0 #2f2a35,
     -4px 0 0 0 #2f2a35,
     4px 0 0 0 #2f2a35;
+}
+
+/* The button over the frame's top right corner that, while it is inside, shows the
+   town instead of the room, or the room again: small, square, warm white edged in
+   ink, as the frame's pixels are. (No display of its own, so "hidden" hides it.) */
+
+.view-toggle {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+  color: #2f2a35; /* ink */
+  background: #efe6d2; /* warm white */
+  border: 2px solid #2f2a35; /* ink */
+  border-radius: 0;
+}
+
+.view-toggle:hover,
+.view-toggle:focus-visible {
+  background: #d9c9a8; /* cream */
+  border-color: #2f2a35; /* ink */
 }
 
 /* The Town page, the home page: the day and the weather along the top; the town in

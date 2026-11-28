@@ -102,6 +102,14 @@ def test_the_town_page_is_a_canvas_its_script_draws_and_never_reloads(world):
     assert "http-equiv" not in text
 
 
+def test_the_town_page_has_a_button_to_see_inside_or_out_hidden_at_first(world):
+    _, context = world
+    text = render_town_page(context, town_panels(context))
+    button = '<button type="button" class="view-toggle" id="view-toggle" hidden>'
+    assert button in text
+    assert text.index('<div class="frame">') < text.index(button)
+
+
 def test_the_town_page_is_first_served_with_its_panels_in_place(world):
     _, context = world
     panels = town_panels(context)
