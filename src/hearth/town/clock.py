@@ -12,7 +12,7 @@ the weather is asked for, and the times shown to the owner, such as when they le
 note.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Protocol, Self
@@ -225,3 +225,14 @@ def part_of_day(local: datetime) -> str:
 
 # Every part of the day part_of_day can name.
 PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
+
+
+def by_the_hour(start: datetime, end: datetime) -> Iterator[tuple[datetime, datetime]]:
+    """The time from `start` to `end` cut at each whole hour, local time, as pieces
+    (from, to) in order, so each piece falls within one part of the day. Nothing if
+    `end` is not after `start`."""
+    while start < end:
+        hour = to_local(start).replace(minute=0, second=0, microsecond=0)
+        piece_end = min(end, (hour + timedelta(hours=1)).astimezone(start.tzinfo))
+        yield start, piece_end
+        start = piece_end

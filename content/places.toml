@@ -20,7 +20,8 @@
 #     when       optional: the parts of the day it is possible in (early morning,
 #                morning, afternoon, evening, night); any time if left out
 #     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
-#                company, expression, quiet, novelty)
+#                company, expression, quiet, novelty). Awake, rest eases only down
+#                to a floor, and not at all at night: only sleep rests fully
 #     costs      optional: how much one go raises some needs, from 0 to 1, as a long
 #                walk tires; never a need it also eases. Keep a cost below what the
 #                needs it eases would have risen meanwhile, so it still comes out

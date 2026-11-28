@@ -4,7 +4,9 @@ import pytest
 
 from hearth.config import PROJECT_ROOT
 from hearth.resident.needs import (
+    AWAKE_FLOORS,
     NEW_RELIEF,
+    NIGHT_RISES,
     REPEAT_RISE,
     RISE_PER_HOUR,
     SETTLES_AT,
@@ -205,6 +207,60 @@ def test_a_night_s_sleep_leaves_the_resident_better_off():
     before = needs.mood
     needs.advance(later(hours=8), activity=sleep)
     assert needs.mood > before
+
+
+# --- Only sleep rests fully -----------------------------------------------------------
+
+SIT = Activity(
+    label="sit on the bench and watch",
+    doing="sitting on the bench and watching",
+    minutes=20,
+    when=frozenset(),
+    satisfies={"quiet": 0.3, "rest": 0.1},
+)
+SLEEP = Activity(
+    "sleep", "sleeping", 480, frozenset({"night"}), {"rest": 1.0}, sleep=True
+)
+
+
+def test_resting_awake_eases_rest_only_down_to_the_floor():
+    needs = needs_at(rest=0.5)
+    needs.advance(later(hours=2), SIT)
+    assert needs.levels["rest"] == pytest.approx(AWAKE_FLOORS["rest"])
+    assert needs.levels["quiet"] == 0.0
+
+
+def test_resting_awake_does_not_bring_rest_back_up_to_the_floor():
+    needs = needs_at(rest=0.1)
+    needs.advance(later(minutes=20), SIT)
+    assert needs.levels["rest"] == pytest.approx(0.1)
+
+
+def test_awake_at_night_rest_rises_faster():
+    day, night = needs_at(), needs_at()
+    day.advance(later(hours=1), None)
+    night.advance(later(hours=1), None, night=True)
+    assert night.levels["rest"] == pytest.approx(
+        day.levels["rest"] + NIGHT_RISES["rest"]
+    )
+    assert {n: v for n, v in night.levels.items() if n != "rest"} == {
+        n: v for n, v in day.levels.items() if n != "rest"
+    }
+
+
+def test_resting_awake_at_night_does_not_ease_rest():
+    needs = needs_at(rest=0.5)
+    needs.advance(later(minutes=20), SIT, night=True)
+    rise = (RISE_PER_HOUR["rest"] + NIGHT_RISES["rest"]) / 3
+    assert needs.levels["rest"] == pytest.approx(0.5 + rise)
+    assert needs.levels["quiet"] == pytest.approx(0.5 - 0.3)
+
+
+def test_asleep_the_night_does_not_tire():
+    by_day, by_night = needs_at(rest=0.8), needs_at(rest=0.8)
+    by_day.advance(later(hours=2), SLEEP)
+    by_night.advance(later(hours=2), SLEEP, night=True)
+    assert by_night.levels == by_day.levels
 
 
 # --- Costs, the weather and sudden changes --------------------------------------------

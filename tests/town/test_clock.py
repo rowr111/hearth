@@ -6,6 +6,7 @@ from hearth.town.clock import (
     TOWN_FIRST_DAY,
     ManualClock,
     TownClock,
+    by_the_hour,
     day_number,
     day_of,
     next_dawn,
@@ -109,6 +110,24 @@ def test_the_town_s_dawn_is_at_half_past_seven_its_time():
 def test_a_town_moment_reads_as_a_day_and_a_time():
     assert town_moment(local(2000, 1, 12, 9, 40)) == "day 12, 9:40 am"
     assert town_moment(local(2000, 1, 12, 21, 5)) == "day 12, 9:05 pm"
+
+
+def test_time_is_cut_at_each_whole_hour_local_time():
+    start = local(2026, 11, 27, 20, 40).astimezone(UTC)
+    end = local(2026, 11, 27, 22, 15).astimezone(UTC)
+    assert list(by_the_hour(start, end)) == [
+        (local(2026, 11, 27, 20, 40), local(2026, 11, 27, 21)),
+        (local(2026, 11, 27, 21), local(2026, 11, 27, 22)),
+        (local(2026, 11, 27, 22), local(2026, 11, 27, 22, 15)),
+    ]
+    within = (local(2026, 11, 27, 9), local(2026, 11, 27, 9, 50))
+    assert list(by_the_hour(*within)) == [within]
+
+
+def test_no_time_is_not_cut_at_all():
+    moment = local(2026, 11, 27, 9, 10)
+    assert list(by_the_hour(moment, moment)) == []
+    assert list(by_the_hour(moment, moment - timedelta(minutes=5))) == []
 
 
 def test_real_time_comes_from_the_clock_behind_a_town_clock():

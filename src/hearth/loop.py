@@ -10,7 +10,7 @@ import logging
 import random
 import sqlite3
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
@@ -84,7 +84,9 @@ from hearth.thinking.writer import (
 from hearth.town.chores import Chores
 from hearth.town.clock import (
     Clock,
+    by_the_hour,
     day_of,
+    part_of_day,
     real_clock,
     reflection_day,
     reflection_span,
@@ -471,8 +473,8 @@ class Loop:
         Returns what is under way and where the resident is after the last event.
         """
         for event in events:
-            self.needs.advance(
-                event.at, self._feels(_easing(current)), self._weather_rises(place)
+            self._advance_needs(
+                self.needs, event.at, current, self._weather_rises(place)
             )
             self.memory.record(event, place)
             log.info("%s", event.text)
@@ -529,8 +531,8 @@ class Loop:
 
     def _advance_to_now(self, current: Move | None, place: str) -> None:
         """Move the needs along to now, with `current` under way at `place`."""
-        self.needs.advance(
-            self.clock.now(), self._feels(_easing(current)), self._weather_rises(place)
+        self._advance_needs(
+            self.needs, self.clock.now(), current, self._weather_rises(place)
         )
 
     def _measure(self, at: datetime, activity: Activity, place: str) -> None:
@@ -540,7 +542,7 @@ class Loop:
         if self.growth is None or before is None or before.activity != activity.label:
             return
         idle = Needs(levels=dict(before.needs), updated_at=before.started_at)
-        idle.advance(at, None)
+        self._advance_needs(idle, at, None)
         self.growth.record(
             at, activity, before, self.needs.mood, dict(self.needs.levels), idle.mood
         )
@@ -924,6 +926,21 @@ class Loop:
         }
         return replace(activity, satisfies=eases)
 
+    def _advance_needs(
+        self,
+        needs: Needs,
+        until: datetime,
+        move: Move | None,
+        rises: Mapping[str, float] | None = None,
+    ) -> None:
+        """Move `needs` along to `until`, with `move` under way and the needs in
+        `rises` rising that much faster per hour, an hour at a time, so each piece is
+        all night or none of it."""
+        activity = self._feels(_easing(move))
+        for start, end in by_the_hour(needs.updated_at, until):
+            night = part_of_day(to_local(start)) == "night"
+            needs.advance(end, activity, rises, night=night)
+
     # --- Happenings and chores -----------------------------------------------------
 
     def _happen(self, now: datetime) -> bool:
@@ -942,7 +959,7 @@ class Loop:
         happening = pick(self.happenings, place, to_local(now), asleep, self.rng)
         if happening is None:
             return False
-        self.needs.advance(now, self._feels(_easing(move)), self._weather_rises(place))
+        self._advance_needs(self.needs, now, move, self._weather_rises(place))
         self.needs.nudge(happening.changes)
         self.memory.add_feed(now, "noticed", happening.text)
         if happening.memory is not None:
@@ -1031,7 +1048,7 @@ class Loop:
             return False
         self._woken_from = underway.started_at
         text = WOKEN["storm" if self.weather.kind == "storm" else "wind"]
-        self.needs.advance(now, self._feels(_easing(underway.move)))
+        self._advance_needs(self.needs, now, underway.move)
         self.needs.nudge({"rest": WOKEN_REST})
         self.memory.note(
             now, "noticed", text, self.world.state.location, WOKEN_MEMORY_STRENGTH

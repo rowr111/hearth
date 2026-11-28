@@ -29,7 +29,7 @@ from hearth.resident.growth import Growth, ProposedBelief, Snapshot
 from hearth.resident.identity import Identity
 from hearth.resident.interests import TIRED_CAP, Interests, ProposedInterest
 from hearth.resident.knowhow import KnowHow, ProposedTip
-from hearth.resident.needs import Needs
+from hearth.resident.needs import NIGHT_RISES, Needs
 from hearth.resident.practice import RUST_AFTER, Practice
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread, Threads
@@ -1970,6 +1970,22 @@ def test_rain_wears_on_it_outdoors_but_not_indoors(tmp_path):
     assert rest_after_an_hour("rain", "home") == pytest.approx(
         rest_after_an_hour("overcast", "home")
     )
+
+
+def test_staying_up_at_night_tires_it_faster_than_the_afternoon(tmp_path):
+    def rest_after_an_hour(start):
+        connection = storage.connect(tmp_path / f"{start.hour}.sqlite3")
+        clock = ManualClock(start)
+        loop = Loop(connection, TOWN, clock, Prefer("tidy the den"))
+        loop.world.state.location = "home"
+        live(loop, clock, hours=1)
+        level = loop.needs.levels["rest"]
+        connection.close()
+        return level
+
+    afternoon = rest_after_an_hour(AFTERNOON)
+    night = rest_after_an_hour(local(2026, 11, 27, 22))
+    assert night == pytest.approx(afternoon + NIGHT_RISES["rest"], abs=0.01)
 
 
 def test_arriving_outdoors_in_the_rain_gets_it_wet_and_it_remembers(conn):

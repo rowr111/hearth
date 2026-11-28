@@ -8,6 +8,10 @@ outdoors, make some needs rise faster. Loneliness, left to itself, grows ever mo
 slowly and levels off: being alone for a while is not so bad. Repetition raises the
 novelty need, and doing something new eases it: Juniper fears boredom.
 
+Only sleep rests fully. Resting while awake eases the rest need only down to a floor,
+and awake at night it rises faster and resting does not ease it, so the night pulls
+the resident toward sleep however restful its day was.
+
 The mind never sees the numbers, only plain feelings ("quite curious, a little tired").
 """
 
@@ -38,6 +42,14 @@ SETTLES_AT: Mapping[str, float] = {"company": 0.6}
 # While asleep, needs other than the ones sleep eases rise this much more slowly, so a
 # night's sleep leaves the resident better off, not hungrier for everything else.
 SLEEP_RISE_FACTOR = 0.25
+
+# Resting while awake eases these needs only down to this level, and never brings one
+# already below it back up: only sleep rests fully.
+AWAKE_FLOORS: Mapping[str, float] = {"rest": 0.3}
+
+# Awake at night, these needs rise this much faster per hour, and resting does not
+# ease them.
+NIGHT_RISES: Mapping[str, float] = {"rest": 0.1}
 
 STARTING_LEVELS: Mapping[str, float] = {
     "rest": 0.3,
@@ -83,12 +95,15 @@ class Needs:
         until: datetime,
         activity: Activity | None,
         extra: Mapping[str, float] | None = None,
+        night: bool = False,
     ) -> None:
         """Move the needs along to `until`, with `activity` under way the whole time.
-        `extra` is how much faster some needs rise, per hour, meanwhile.
+        `extra` is how much faster some needs rise, per hour, meanwhile, and `night`
+        is whether it is night the whole time.
 
         The caller splits time at each start and finish, so one call never spans a
-        change of activity. Time never runs backwards: an earlier `until` does nothing.
+        change of activity, and where night begins and ends. Time never runs
+        backwards: an earlier `until` does nothing.
         """
         if until <= self.updated_at:
             return
@@ -96,17 +111,23 @@ class Needs:
         eases = activity.satisfies if activity is not None else {}
         costs = activity.costs if activity is not None else {}
         asleep = activity is not None and activity.sleep
+        up_at_night = night and not asleep
         for need in NEEDS:
-            if need in eases:
+            level = self.levels[need]
+            if need in eases and not (up_at_night and need in NIGHT_RISES):
                 change = -eases[need] * (hours * 60 / activity.minutes)
+                if not asleep and need in AWAKE_FLOORS:
+                    change = max(change, min(0.0, AWAKE_FLOORS[need] - level))
             else:
                 rate = RISE_PER_HOUR[need] * (SLEEP_RISE_FACTOR if asleep else 1.0)
-                change = _rise(self.levels[need], rate, hours, SETTLES_AT.get(need))
+                change = _rise(level, rate, hours, SETTLES_AT.get(need))
+                if up_at_night:
+                    change += NIGHT_RISES.get(need, 0.0) * hours
             if need in costs:
                 change += costs[need] * (hours * 60 / activity.minutes)
             if extra:
                 change += extra.get(need, 0.0) * hours
-            self.levels[need] = _clamp(self.levels[need] + change)
+            self.levels[need] = _clamp(level + change)
         self.updated_at = until
 
     def nudge(self, changes: Mapping[str, float]) -> None:
