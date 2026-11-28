@@ -89,6 +89,12 @@ def test_control_characters_are_removed_but_lines_are_kept():
     )
 
 
+def test_every_kind_of_space_is_kept_as_it_was_typed():
+    wide, no_break = "\N{IDEOGRAPHIC SPACE}", "\N{NO-BREAK SPACE}"
+    text = f"good{wide}night{no_break}Juniper\x07"
+    assert clean_letter_text(text) == f"good{wide}night{no_break}Juniper"
+
+
 def test_a_read_letter_waits_for_an_answer_until_the_reply(letters):
     first = letters.leave(KEEPER, MORNING, "How was the rain?")
     second = letters.leave(KEEPER, MORNING + timedelta(minutes=1), "And the thyme?")

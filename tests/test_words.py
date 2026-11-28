@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.words import join, times
+from hearth.words import join, shorten, times
 
 
 @pytest.mark.parametrize(
@@ -24,3 +24,16 @@ def test_how_often_is_said_in_words():
     assert times(1) == "once"
     assert times(0) == "0 times"
     assert times(3) == "3 times"
+
+
+@pytest.mark.parametrize(
+    ("text", "max_chars", "short"),
+    [
+        ("a short\n note", 100, "a short note"),  # on one line, not cut
+        ("one two three four five", 100, "one two three..."),  # cut by words
+        ("abcdefghij", 6, "abcdef..."),  # no spaces to count words by
+        ("one two three", 7, "one two..."),  # few enough words, but too long
+    ],
+)
+def test_a_text_is_shortened_by_words_and_by_characters(text, max_chars, short):
+    assert shorten(text, max_words=3, max_chars=max_chars) == short

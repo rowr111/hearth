@@ -7,6 +7,7 @@ from hearth import storage
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.knowledge import (
+    LETTER_CHARS,
     MOST_CHARS,
     MOST_THINGS,
     Knowledge,
@@ -149,6 +150,15 @@ def test_a_long_letter_is_known_by_its_opening_words(conn):
     assert thing.text.endswith('..."')
 
 
+def test_a_long_letter_without_spaces_is_known_by_its_opening_too(conn):
+    knowledge, letters, _ = knowing(conn)
+    neko = "\N{CJK UNIFIED IDEOGRAPH-732B}"  # cat, written over and over
+    note = read(letters, KEEPER, neko * 1500)
+    [thing] = [t for t in knowledge.things(NOW) if t.key == letter_key(note.id)]
+    assert f'"{neko * LETTER_CHARS}..."' in thing.text
+    assert len(thing.text) < LETTER_CHARS + 100
+
+
 def test_what_it_pinned_is_known(conn):
     knowledge, _, board = knowing(conn)
     pin = board.pin(NOW - timedelta(days=1), "wish", "I wish for a lantern.")
@@ -162,6 +172,10 @@ def test_what_it_pinned_is_known(conn):
 # --- What matters right now ------------------------------------------------------
 
 
+FURUI = "\N{CJK UNIFIED IDEOGRAPH-53E4}\N{HIRAGANA LETTER I}"  # old
+TOKEI = "\N{CJK UNIFIED IDEOGRAPH-6642}\N{CJK UNIFIED IDEOGRAPH-8A08}"  # clock
+
+
 @pytest.mark.parametrize(
     ("name", "word"),
     [
@@ -170,6 +184,8 @@ def test_what_it_pinned_is_known(conn):
         ("the Keeper", "keeper"),
         ("tinkering", "tinkering"),
         ("someone", None),
+        ("a pocket-watch", "watch"),  # one written word, two content words
+        (f"{FURUI}{TOKEI}", TOKEI),  # "old clock": the clock, every time
     ],
 )
 def test_a_thing_is_named_by_the_last_word_of_its_name(name, word):

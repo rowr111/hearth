@@ -24,6 +24,7 @@ from hearth.town.clock import (
     reflection_span,
     to_local,
 )
+from hearth.words import shorten
 
 HEADING = re.compile(
     r"^--- (\d{2}):(\d{2})(?: \(written (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\))? ---$"
@@ -155,13 +156,7 @@ MAX_EXCERPT_CHARS = 240
 def excerpt(text: str, max_words: int = 30) -> str:
     """The first sentence of an entry, cut to `max_words` words if it runs long."""
     first = _FIRST_SENTENCE.match(text)
-    sentence = " ".join((first.group(1) if first else text).split())
-    words = sentence.split()
-    if len(words) > max_words:
-        sentence = " ".join(words[:max_words]) + "..."
-    if len(sentence) > MAX_EXCERPT_CHARS:
-        sentence = sentence[:MAX_EXCERPT_CHARS].rstrip() + "..."
-    return sentence
+    return shorten(first.group(1) if first else text, max_words, MAX_EXCERPT_CHARS)
 
 
 def _a_year_before(day: date) -> date:

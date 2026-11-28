@@ -6,6 +6,7 @@ length, and loses control characters, so whatever arrives is safe to store and s
 """
 
 import sqlite3
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -43,8 +44,14 @@ class Letter:
 
 def clean_letter_text(text: str) -> str:
     """The letter's text with control characters removed, or LetterError if it is
-    empty or too long."""
-    kept = "".join(ch for ch in text if ch in "\n\t" or ch.isprintable()).strip()
+    empty or too long. Every kind of space is kept as it was typed, such as the
+    full-width space in Japanese, though Python counts only the plain one as
+    printable."""
+    kept = "".join(
+        ch
+        for ch in text
+        if ch in "\n\t" or ch.isprintable() or unicodedata.category(ch) == "Zs"
+    ).strip()
     if not kept:
         raise LetterError("A letter needs some words in it.")
     if len(kept) > MAX_LETTER_CHARS:

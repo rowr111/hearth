@@ -5,6 +5,7 @@ from hearth.remembering.fixation import (
     MEMORY_CEILING,
     Ceiling,
     content_words,
+    content_words_in_order,
     crowding,
     over_ceiling,
     telling_words,
@@ -110,6 +111,12 @@ def test_german_small_words_are_left_out_and_umlauts_spelled_out():
 def test_japanese_keeps_kanji_and_katakana_and_leaves_out_hiragana():
     assert content_words(f"{NIWA}{NI}{NEKO}{GA}{IRU}") == {NIWA, NEKO}
     assert content_words(f"{COFFEE}{GA}{IRU}") == {COFFEE}
+
+
+def test_content_words_can_be_had_in_the_order_they_come_each_once():
+    text = "The old pocket-watch, and the other watch by the stream"
+    assert content_words_in_order(text) == ("old", "pocket", "watch", "stream")
+    assert content_words_in_order(f"{NIWA}{NI}{NEKO}{GA}{IRU}") == (NIWA, NEKO)
 
 
 def test_the_ceiling_works_in_japanese_too():

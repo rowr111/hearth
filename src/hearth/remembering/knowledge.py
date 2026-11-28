@@ -28,7 +28,11 @@ from typing import TYPE_CHECKING
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letter, Letters, name_of
-from hearth.remembering.fixation import content_words, telling_words
+from hearth.remembering.fixation import (
+    content_words,
+    content_words_in_order,
+    telling_words,
+)
 from hearth.remembering.memory import DISTINGUISHING_SHARE, SHARED_WORDS, when_text
 from hearth.resident.crafts import Crafts
 from hearth.resident.identity import DEFAULT_KEEPER
@@ -37,7 +41,7 @@ from hearth.resident.settled import Settled
 from hearth.town.clock import reflection_day
 from hearth.town.finds import Finds
 from hearth.town.world import Town
-from hearth.words import join
+from hearth.words import join, shorten
 
 if TYPE_CHECKING:
     # Views are named as what it knows is named, so they import from here.
@@ -62,6 +66,8 @@ MOST_CHARS = 1300
 # greeting).
 LETTERS_KNOWN = 20
 LETTER_WORDS = 30
+# And no more than this many characters of it, as a diary excerpt (see diary).
+LETTER_CHARS = 240
 
 # Before anything that has a time, for ranking the things that have none last.
 _TIMELESS = datetime.min.replace(tzinfo=UTC)
@@ -387,12 +393,10 @@ def relevant(
 
 def name_word(name: str) -> str | None:
     """The word that names a thing outright: the last content word of its name,
-    which says most what it is, or None if it has none ("someone")."""
-    for word in reversed(name.split()):
-        found = content_words(word)
-        if found:
-            return next(iter(found))
-    return None
+    which says most what it is, or None if it has none ("someone"). The same every
+    time, even when one written word holds several ("pocket-watch")."""
+    words = content_words_in_order(name)
+    return words[-1] if words else None
 
 
 def handed_over(ranked: Iterable[Thing]) -> list[str]:
@@ -426,10 +430,9 @@ def _relevance(
 
 
 def _opening(text: str) -> str:
-    """The first LETTER_WORDS words of a letter, on one line."""
-    words = text.split()
-    opening = " ".join(words[:LETTER_WORDS])
-    return f"{opening}..." if len(words) > LETTER_WORDS else opening
+    """The first LETTER_WORDS words of a letter, on one line, and no more than
+    LETTER_CHARS characters (a Japanese letter has no spaces to count words by)."""
+    return shorten(text, LETTER_WORDS, LETTER_CHARS)
 
 
 def _may_hand_over(thing: Thing, moment: Moment) -> bool:

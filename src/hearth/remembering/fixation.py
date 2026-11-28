@@ -470,6 +470,11 @@ def content_words(text: str, names: Collection[str] = ()) -> frozenset[str]:
     return _content(text, _name_words(names))
 
 
+def content_words_in_order(text: str, names: Collection[str] = ()) -> tuple[str, ...]:
+    """A text's content words (see content_words) in the order they first come."""
+    return _content_in_order(text, _name_words(names))
+
+
 def telling_words(
     wanted: frozenset[str], held: Collection[frozenset[str]], share: float
 ) -> frozenset[str]:
@@ -482,20 +487,24 @@ def telling_words(
 
 
 def _content(text: str, exempt: frozenset[str]) -> frozenset[str]:
+    return frozenset(_content_in_order(text, exempt))
+
+
+def _content_in_order(text: str, exempt: frozenset[str]) -> tuple[str, ...]:
     skipped = SMALL_WORDS | GERMAN_SMALL_WORDS | HEARTH_WORDS | exempt
-    words = set()
+    words: dict[str, None] = {}  # a set that keeps the order words come in
     for word in _words(text):
         if _script(word[0]) != "other":
             if word not in exempt:
-                words.add(word)  # Japanese: kept as it is
+                words[word] = None  # Japanese: kept as it is
             continue
         word = word.removesuffix("'s")
         if "'" in word or word in SMALL_WORDS or word in GERMAN_SMALL_WORDS:
             continue  # contractions ("don't", "I'm") are all small words
         word = _singular(word)
         if len(word) > 2 and word not in skipped:
-            words.add(word)
-    return frozenset(words)
+            words[word] = None
+    return tuple(words)
 
 
 def _words(text: str) -> Iterator[str]:
