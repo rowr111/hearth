@@ -100,6 +100,8 @@ def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
     sizes = {
         "bed": (2, 2),
         "bed asleep": (2, 2),
+        "den lit": (3, 3),
+        "shed lit": (3, 3),
         "desk": (2, 1),
         "lamp": (1, 1),
         "lamp lit": (1, 1),

@@ -46,11 +46,24 @@ class MapError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Placed:
-    """An object standing on the map, by its top-left tile."""
+    """An object standing on the map, by its top-left tile. A building may say which
+    `place` it is, and `lit_by` which chore lights its window (see map.toml)."""
 
     name: str
     x: int
     y: int
+    place: str | None = None
+    lit_by: str | None = None
+
+    def as_data(self) -> dict[str, object]:
+        """The object as the Town page gets it: where it stands, and which place it
+        is and what lights it, if it says."""
+        data: dict[str, object] = {"name": self.name, "x": self.x, "y": self.y}
+        if self.place is not None:
+            data["place"] = self.place
+        if self.lit_by is not None:
+            data["lit_by"] = self.lit_by
+        return data
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +131,7 @@ class TownMap:
             "height": self.height,
             "rows": list(self.rows),
             "legend": dict(self.legend),
-            "objects": [{"name": o.name, "x": o.x, "y": o.y} for o in self.objects],
+            "objects": [placed.as_data() for placed in self.objects],
             "spots": {key: list(spot) for key, spot in self.spots.items()},
             "routes": {
                 key: [list(tile) for tile in walk] for key, walk in self.routes.items()
@@ -157,7 +170,7 @@ def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
         objects=(),
         spots={},
     )
-    objects = _objects(data.get("objects"), art, town_map)
+    objects = _objects(data.get("objects"), art, town_map, town)
     spots = _spots(data.get("spots"), town, town_map)
     town_map = TownMap(rows, legend, walkable, objects, spots)
     routes = {}
@@ -198,7 +211,7 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
                 raise MapError("a room is a table of rows, objects and spots.")
             rows = _rows(room, legend)
             bare = TownMap(rows, legend, walkable, (), {})
-            objects = _objects(room.get("objects"), art, bare)
+            objects = _objects(room.get("objects"), art, bare, town)
             furnished = TownMap(rows, legend, walkable, objects, {})
             labels = {activity.label for activity in town.places[key].activities}
             in_bed = _in_bed(room.get("in_bed"), labels, objects, art)
@@ -301,7 +314,9 @@ def _tile(value: object, what: str) -> Tile:
     return value[0], value[1]
 
 
-def _objects(value: object, art: Art, town_map: TownMap) -> tuple[Placed, ...]:
+def _objects(
+    value: object, art: Art, town_map: TownMap, town: Town
+) -> tuple[Placed, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
@@ -327,7 +342,12 @@ def _objects(value: object, art: Art, town_map: TownMap) -> tuple[Placed, ...]:
                         f"The object {name!r} hides the walkable tile "
                         f"[{under_x}, {under_y}]."
                     )
-        placed.append(Placed(name, x, y))
+        place, lit_by = entry.get("place"), entry.get("lit_by")
+        if place is not None and place not in town.places:
+            raise MapError(f"The object {name!r} is the place {place!r}, not a place.")
+        if lit_by is not None and lit_by not in town.chores:
+            raise MapError(f"The object {name!r} is lit by {lit_by!r}, not a chore.")
+        placed.append(Placed(name, x, y, place, lit_by))
     return tuple(placed)
 
 

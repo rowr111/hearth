@@ -81,6 +81,31 @@ def test_a_route_keeps_to_walkable_tiles_and_is_the_shortest():
     assert town_map.route((1, 1), (0, 0)) is None
 
 
+def test_the_real_buildings_say_which_places_they_are():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    objects = {o.name: o for o in load_map(load_art(), town).objects}
+    assert (objects["den"].place, objects["den"].lit_by) == ("home", "lamp")
+    assert (objects["shed"].place, objects["shed"].lit_by) == ("workshop", None)
+    assert objects["bench"].place is None
+
+
+def test_a_building_says_which_place_it_is_and_the_page_is_told():
+    built = broken(lambda d: d["objects"][0].update({"place": "den"}))
+    [hut] = parse_map(built, ART, TOWN).objects
+    assert hut.place == "den"
+    data = json.loads(parse_map(built, ART, TOWN).to_json())
+    assert data["objects"] == [{"name": "hut", "x": 0, "y": 0, "place": "den"}]
+
+
+@pytest.mark.parametrize(
+    ("entry", "problem"),
+    [({"place": "moon"}, "not a place"), ({"lit_by": "candle"}, "not a chore")],
+)
+def test_a_building_of_no_place_or_lit_by_no_chore_is_refused(entry, problem):
+    with pytest.raises(MapError, match=problem):
+        parse_map(broken(lambda d: d["objects"][0].update(entry)), ART, TOWN)
+
+
 def test_the_map_goes_to_the_page_as_json():
     data = json.loads(parse_map(MAP, ART, TOWN).to_json())
     assert data["width"] == 6

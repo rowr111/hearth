@@ -17,7 +17,8 @@
 // Over it all go the weather (rain, snow, fog, clouds, a patchy grey sky when it is
 // overcast, a storm's lightning), drawn as blocky marks in step with the town's
 // pixels, and the light of the town's hour: a blue dusk at night, pink at dawn,
-// amber at sundown. To see a look without waiting for it, the address can ask for
+// amber at sundown. In the evening and at night, a building the resident is inside
+// and awake in glows warm at its window (see map.toml). To see a look without waiting for it, the address can ask for
 // one, as in /?weather=snow&hour=22&wind=strong; that changes only this page, never
 // hearth.
 //
@@ -83,6 +84,9 @@ const GLASS = [6, 5, 25, 23];
 const GLOW_RINGS = 4;
 const GLOW_STEP = 10;
 const GLOW_COLOR = "rgba(255, 190, 110, 0.10)";
+// How strong the hour's darkness must be before lamps and lit windows glow (the
+// evening on, see LIGHT).
+const LOW_LIGHT = 0.2;
 
 // The light through the town's day: at each hour, a color laid over the town and
 // how strongly (0 for none), blended smoothly between one hour and the next.
@@ -189,12 +193,27 @@ function background(town, view, scale, shown) {
 
 // Which other picture stands in for an object while something is true: the mailbox
 // with its flag up while mail is waiting, the lamp lit while it has oil, the shelf
-// with finds on it once something is kept, and the bed with it asleep in it while it
-// sleeps or naps there (see inBed).
-function shownAs(state, room) {
+// with finds on it once something is kept, the bed with it asleep in it while it
+// sleeps or naps there (see inBed), and a building of the `view` lit while it is
+// inside the place the building is, awake, when the light is low, and (for a
+// building lit by a chore, as the den by its lamp) while that chore is going.
+function shownAs(state, room, view) {
   const shown = {};
   if (inBed(room)) {
     shown.bed = "bed asleep";
+  }
+  const dark = lightAt(state.hour)[3] >= LOW_LIGHT;
+  for (const placed of view.objects) {
+    const litBy = placed.lit_by;
+    const lit =
+      placed.place &&
+      placed.place === state.inside &&
+      !state.asleep &&
+      dark &&
+      (!litBy || (state.chores && state.chores[litBy] !== "out"));
+    if (lit && town.objects[`${placed.name} lit`]) {
+      shown[placed.name] = `${placed.name} lit`;
+    }
   }
   if (state.mail) {
     shown.mailbox = "mailbox with mail";
@@ -392,12 +411,28 @@ function drawGlow(room, scale) {
   if (!lamp || !state.chores || state.chores.lamp === "out") {
     return;
   }
-  if (lightAt(state.hour)[3] < 0.2) {
+  if (lightAt(state.hour)[3] < LOW_LIGHT) {
     return;
   }
   const size = town.size;
-  const x = (lamp.x + 0.5) * size;
-  const y = (lamp.y + 0.5) * size;
+  glowAround((lamp.x + 0.5) * size, (lamp.y + 0.5) * size, scale);
+}
+
+// The buildings shown lit (see shownAs) glowing warm at their windows, out into the
+// dark around them.
+function drawLitWindows(view, shown, scale) {
+  const size = town.size;
+  for (const placed of view.objects) {
+    const window = town.litAt[placed.name];
+    if (window && shown[placed.name] === `${placed.name} lit`) {
+      glowAround(placed.x * size + window[0], placed.y * size + window[1], scale);
+    }
+  }
+}
+
+// A warm glow in blocky rings around a point (in the town's pixels) that add up
+// toward it, brightening what is under it.
+function glowAround(x, y, scale) {
   pen.save();
   pen.globalCompositeOperation = "lighter";
   pen.fillStyle = GLOW_COLOR;
@@ -406,6 +441,34 @@ function drawGlow(room, scale) {
     block((x - reach) * scale, (y - reach) * scale, 2 * reach * scale, 2 * reach * scale, scale);
   }
   pen.restore();
+}
+
+// Where each object's lit picture glows: the middle of the pixels where it differs
+// from the plain one (its window), in the object's own pixels, by the object's name.
+function litWindows(drawn) {
+  const found = {};
+  for (const [name, thing] of Object.entries(drawn)) {
+    const lit = drawn[`${name} lit`];
+    if (!lit) {
+      continue;
+    }
+    let count = 0;
+    let sumX = 0;
+    let sumY = 0;
+    thing.rows.forEach((row, y) => {
+      [...row].forEach((char, x) => {
+        if (lit.rows[y] && lit.rows[y][x] !== char) {
+          count += 1;
+          sumX += x;
+          sumY += y;
+        }
+      });
+    });
+    if (count > 0) {
+      found[name] = [Math.round(sumX / count), Math.round(sumY / count)];
+    }
+  }
+  return found;
 }
 
 // A storm's lightning: a flash, and a fainter flicker just after it.
@@ -580,7 +643,7 @@ function drawFrame(time) {
   shownView = viewName;
   const ratio = window.devicePixelRatio || 1;
   const scale = scaleToFit(view.width * size, view.height * size, ratio);
-  const shown = shownAs(state, room);
+  const shown = shownAs(state, room, view);
   const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(shown)}`;
   if (key !== groundKey) {
     ground = background(town, view, scale, shown);
@@ -655,6 +718,7 @@ function drawFrame(time) {
   } else {
     drawWeather(weather, weatherTime, canvas.width, canvas.height, scale);
     drawLight(state.hour, canvas.width, canvas.height);
+    drawLitWindows(view, shown, scale);
     drawFlash(weather, weatherTime, canvas.width, canvas.height);
   }
   if (fading) {
@@ -747,6 +811,7 @@ async function main() {
     sleeping: sprites.sleeping,
     thinking: sprites.thinking,
     inside: sprites.inside,
+    litAt: litWindows(art.objects),
   };
   ask();
   requestAnimationFrame(drawFrame);

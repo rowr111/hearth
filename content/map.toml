@@ -9,7 +9,11 @@
 #
 # [[objects]] are the bigger things drawn over the tiles (see art/objects.txt), each
 # placed by its top-left tile, [x, y], counting from 0 at the top left. Nothing may
-# hide a walkable tile.
+# hide a walkable tile. A building may say which place it is (`place`, a key in
+# places.toml): while the resident is inside it, awake, in the evening or at night,
+# it is drawn as its "<name> lit" picture, if the art has one, glowing at the
+# window; with `lit_by` (a chore in places.toml), only while that chore is going,
+# as the den's window is lit by its lamp.
 #
 # [spots] are where the resident stands at each place in town (see places.toml), by
 # the place's key: each on a walkable tile. Every path between two places in
@@ -50,10 +54,13 @@ at = [14, 0]
 [[objects]]
 name = "den"
 at = [2, 1]
+place = "home"
+lit_by = "lamp"
 
 [[objects]]
 name = "shed"
 at = [11, 1]
+place = "workshop"
 
 [[objects]]
 name = "mailbox"
