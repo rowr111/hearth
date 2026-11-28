@@ -284,7 +284,7 @@ only_when = "something pinned"
 label = "sit on the bench and watch"
 doing = "sitting on the bench, watching"
 minutes = 20
-satisfies = { quiet = 0.3, curiosity = 0.1 }
+satisfies = { quiet = 0.3, curiosity = 0.1, rest = 0.1 }
 may_find = 0.25
 
 [[places.garden.activities]]
@@ -342,4 +342,4 @@ costs = { rest = 0.02 }
 label = "sit on a stepping stone and listen"
 doing = "sitting on a stepping stone, listening"
 minutes = 20
-satisfies = { quiet = 0.4 }
+satisfies = { quiet = 0.4, rest = 0.1 }
