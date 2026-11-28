@@ -30,7 +30,8 @@
 // the weather and a storm's lightning, kept to their glass, and the hour's light
 // reaches inside more softly. While it is inside, a button on the frame shows the
 // town instead (and back), until it next goes in or out; the town then does not show
-// it standing outside, since it is indoors.
+// it standing outside, since it is indoors, but a face bobbing over the place it is
+// in, as its z's do while it sleeps.
 //
 // The scale is counted in the screen's own pixels, so on a screen that scales the
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
@@ -570,6 +571,15 @@ function drawFrame(time) {
   // its z's still show over its place.
   const indoors = Boolean(inRoom) && !room && !state.asleep;
   const figure = indoors ? null : figureAt(room, time);
+  // Instead, a face bobs over the place it is in, where its z's show while it sleeps.
+  const spot = town.map.spots[state.place];
+  const marker =
+    indoors && town.inside && spot
+      ? {
+          x: spot[0] * size,
+          y: (spot[1] - 2) * size - (Math.floor(time / SLEEP_BOB_MS) % 2),
+        }
+      : null;
   const bubble = Boolean(figure && town.thinking && !state.asleep && time < bubbleUntil);
   const weather = state.weather;
   const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;
@@ -578,6 +588,7 @@ function drawFrame(time) {
   const shows = [
     groundKey,
     figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
+    marker ? `inside ${marker.y}` : "",
     bubble ? "thinking" : "",
     state.hour.toFixed(2),
     moving ? weatherTime : "",
@@ -604,6 +615,10 @@ function drawFrame(time) {
       const x = (figure.x + BUBBLE_SHIFT) * scale;
       pen.drawImage(town.thinking, x, (figure.y - size) * scale, step, step);
     }
+  }
+  if (marker) {
+    const step = size * scale;
+    pen.drawImage(town.inside, marker.x * scale, marker.y * scale, step, step);
   }
   if (room) {
     // Inside, the weather shows only through the windows, the hour's light is
@@ -699,6 +714,7 @@ async function main() {
     walk: frames(sprites, "resident walk"),
     sleeping: sprites.sleeping,
     thinking: sprites.thinking,
+    inside: sprites.inside,
   };
   ask();
   requestAnimationFrame(drawFrame);
