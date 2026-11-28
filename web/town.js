@@ -19,6 +19,15 @@
 // amber at sundown. To see a look without waiting for it, the address can ask for
 // one, as in /?weather=snow&hour=22&wind=strong; that changes only this page, never
 // hearth.
+//
+// The scale is counted in the screen's own pixels, so on a screen that scales the
+// page (125%, 150%) every town pixel is still the same size. The town is drawn again
+// only when something it shows has changed (the resident's frame or spot, the
+// light, the weather's next step), and the next frame is always asked for first, so
+// one bad frame never stops it. It stops asking hearth while the tab is hidden, tries
+// its first load again if hearth was not there, and loads the page again when
+// hearth's version of it has changed (see page_version), as after a restart with
+// new files.
 "use strict";
 
 const canvas = document.getElementById("town");
@@ -38,6 +47,10 @@ const ASK_EVERY_MS = 1000;
 const IDLE_FRAME_MS = 700;
 const WALK_FRAME_MS = 150;
 const SLEEP_BOB_MS = 600;
+// The weather moves on in steps this long, as blocky in time as it is in space.
+const WEATHER_STEP_MS = 100;
+// After a failed first load (hearth restarting), how long to wait to try again.
+const RETRY_MS = 2000;
 
 // The light through the town's day: at each hour, a color laid over the town and
 // how strongly (0 for none), blended smoothly between one hour and the next.
@@ -109,10 +122,11 @@ function frames(sprites, prefix) {
 // The largest whole-number scale at which the town, in its frame, fits its place on
 // the page, and fits in the window with everything above it on the page (the
 // header, the day and the weather, its needs) and the room kept under it; at least 1.
-function scaleToFit(width, height) {
-  const room = area.clientWidth - FRAME_ROOM;
+// It is counted in the screen's own pixels (`ratio` of them to each of the page's).
+function scaleToFit(width, height, ratio) {
+  const room = (area.clientWidth - FRAME_ROOM) * ratio;
   const above = frame.getBoundingClientRect().top + window.scrollY;
-  const tall = window.innerHeight - above - UNDER_ROOM - FRAME_ROOM;
+  const tall = (window.innerHeight - above - UNDER_ROOM - FRAME_ROOM) * ratio;
   return Math.max(1, Math.floor(Math.min(room / width, tall / height)));
 }
 
@@ -186,15 +200,24 @@ function steady(n) {
   return x - Math.floor(x);
 }
 
+// A rectangle snapped to the town's pixels (`scale` canvas pixels each), at least one
+// of them across and down, so what goes over the town is as blocky as the town.
+function block(x, y, width, height, scale) {
+  pen.fillRect(
+    Math.floor(x / scale) * scale,
+    Math.floor(y / scale) * scale,
+    Math.max(1, Math.round(width / scale)) * scale,
+    Math.max(1, Math.round(height / scale)) * scale,
+  );
+}
+
 function drawRain(count, slant, time, width, height, scale) {
   pen.fillStyle = RAIN_COLOR;
   for (let n = 0; n < count; n += 1) {
     const speed = (0.35 + steady(n + 0.5) * 0.15) * scale;
     const y = (steady(n) * height + time * speed) % height;
     const x = (steady(n + 0.25) * width + y * slant) % width;
-    pen.fillRect(
-      Math.floor(x / scale) * scale, Math.floor(y / scale) * scale, scale, 3 * scale,
-    );
+    block(x, y, scale, 3 * scale, scale);
   }
 }
 
@@ -206,7 +229,7 @@ function drawSnow(time, width, height, scale) {
     const sway = Math.sin(time / 900 + n) * 3 * scale;
     const x = (steady(n + 0.25) * width + sway + width) % width;
     const flake = steady(n + 0.75) < 0.3 ? 2 * scale : scale;
-    pen.fillRect(Math.floor(x / scale) * scale, Math.floor(y / scale) * scale, flake, flake);
+    block(x, y, flake, flake, scale);
   }
 }
 
@@ -217,9 +240,9 @@ function drawClouds(time, width, height, scale) {
     const wide = (60 + steady(n) * 50) * scale;
     const x = ((steady(n + 0.5) * width + time * 0.006 * scale) % (width + wide)) - wide;
     const y = steady(n + 0.25) * height * 0.8;
-    pen.fillRect(x, y, wide, 14 * scale);
-    pen.fillRect(x + wide * 0.15, y - 6 * scale, wide * 0.6, 6 * scale);
-    pen.fillRect(x + wide * 0.1, y + 14 * scale, wide * 0.7, 5 * scale);
+    block(x, y, wide, 14 * scale, scale);
+    block(x + wide * 0.15, y - 6 * scale, wide * 0.6, 6 * scale, scale);
+    block(x + wide * 0.1, y + 14 * scale, wide * 0.7, 5 * scale, scale);
   }
 }
 
@@ -237,9 +260,9 @@ function drawOvercast(time, width, height, scale, storm, wind) {
     pen.fillStyle = storm ? `rgba(35, 35, 50, ${shade})` : `rgba(70, 70, 85, ${shade})`;
     const x = ((steady(n + 0.4) * width + time * drift) % (width + wide)) - wide;
     const y = steady(n + 0.6) * height - tall / 3;
-    pen.fillRect(x, y, wide, tall);
-    pen.fillRect(x + wide * 0.2, y - tall * 0.25, wide * 0.5, tall * 0.25);
-    pen.fillRect(x + wide * 0.1, y + tall, wide * 0.65, tall * 0.2);
+    block(x, y, wide, tall, scale);
+    block(x + wide * 0.2, y - tall * 0.25, wide * 0.5, tall * 0.25, scale);
+    block(x + wide * 0.1, y + tall, wide * 0.65, tall * 0.2, scale);
   }
 }
 
@@ -250,7 +273,7 @@ function drawFog(time, width, height, scale) {
   for (let n = 0; n < 4; n += 1) {
     const x = ((steady(n) * width + time * 0.004 * scale) % (width * 2)) - width;
     const y = (n + 0.5) * (height / 4);
-    pen.fillRect(x, y, width, 10 * scale);
+    block(x, y, width, 10 * scale, scale);
   }
 }
 
@@ -313,65 +336,153 @@ let state = null;
 let ground = null;
 let groundKey = "";
 let facing = 1;
+// What the last frame drawn showed, so one that would show the same is not drawn.
+let drawnKey = "";
+// The version of the page hearth first told (see ask), the next asking while one is
+// set, and whether an asking is under way.
+let version = null;
+let nextAsk = null;
+let asking = false;
+
+// Where the resident is to be drawn, in the town's pixels, facing which way, and
+// as which picture (`frame` names it); null at a place the map does not know (the
+// page loads again when the map changes, see ask).
+function figureAt(time) {
+  const size = town.size;
+  const spot = town.map.spots[state.place];
+  if (!spot) {
+    return null;
+  }
+  if (state.asleep) {
+    const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
+    return {
+      image: town.sleeping,
+      frame: `asleep ${bob}`,
+      x: spot[0] * size,
+      y: (spot[1] - 2) * size - bob,
+      facing: 1,
+    };
+  }
+  const at = whereNow(town.map, state, Date.now(), facing);
+  facing = at.facing;
+  const shown = at.walking ? town.walk : town.idle;
+  const every = at.walking ? WALK_FRAME_MS : IDLE_FRAME_MS;
+  const n = Math.floor(time / every) % shown.length;
+  return {
+    image: shown[n],
+    frame: `${at.walking ? "walk" : "idle"} ${n}`,
+    x: Math.round(at.x * size),
+    y: Math.round(at.y * size),
+    facing,
+  };
+}
 
 function drawFrame(time) {
-  if (town && state) {
-    const size = town.size;
-    const scale = scaleToFit(town.map.width * size, town.map.height * size);
-    const key = scale + (state.mail ? " with mail" : "");
-    if (key !== groundKey) {
-      ground = background(town, scale, state.mail);
-      groundKey = key;
-      canvas.width = ground.width;
-      canvas.height = ground.height;
-    }
-    const step = size * scale;
-    pen.imageSmoothingEnabled = false;
-    pen.drawImage(ground, 0, 0);
-    if (state.asleep) {
-      const [x, y] = town.map.spots[state.place];
-      const bob = (Math.floor(time / SLEEP_BOB_MS) % 2) * scale;
-      pen.drawImage(town.sleeping, x * step, (y - 2) * step - bob, step, step);
-    } else {
-      const spot = whereNow(town.map, state, Date.now(), facing);
-      facing = spot.facing;
-      const shown = spot.walking ? town.walk : town.idle;
-      const every = spot.walking ? WALK_FRAME_MS : IDLE_FRAME_MS;
-      const image = shown[Math.floor(time / every) % shown.length];
-      pen.save();
-      if (facing < 0) {
-        pen.translate(Math.round((spot.x + 1) * step), Math.round(spot.y * step));
-        pen.scale(-1, 1);
-      } else {
-        pen.translate(Math.round(spot.x * step), Math.round(spot.y * step));
-      }
-      pen.drawImage(image, 0, 0, step, step);
-      pen.restore();
-    }
-    drawWeather(state.weather, time, canvas.width, canvas.height, scale);
-    drawLight(state.hour, canvas.width, canvas.height);
-    drawFlash(state.weather, time, canvas.width, canvas.height);
-  }
+  // The next frame first, so one that goes wrong never stops the town.
   requestAnimationFrame(drawFrame);
+  if (!town || !state) {
+    return;
+  }
+  const size = town.size;
+  const ratio = window.devicePixelRatio || 1;
+  const scale = scaleToFit(town.map.width * size, town.map.height * size, ratio);
+  const key = `${scale} ${ratio}` + (state.mail ? " with mail" : "");
+  if (key !== groundKey) {
+    ground = background(town, scale, state.mail);
+    groundKey = key;
+    canvas.width = ground.width;
+    canvas.height = ground.height;
+    // Shown at the page's size: `ratio` of the screen's pixels to each of its own.
+    canvas.style.width = `${ground.width / ratio}px`;
+    canvas.style.height = `${ground.height / ratio}px`;
+  }
+  const figure = figureAt(time);
+  const weather = state.weather;
+  const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;
+  const moving = weather && weather.kind !== "clear";
+  const shows = [
+    groundKey,
+    figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
+    state.hour.toFixed(2),
+    moving ? weatherTime : "",
+  ].join("|");
+  if (shows === drawnKey) {
+    return;
+  }
+  drawnKey = shows;
+  pen.imageSmoothingEnabled = false;
+  pen.drawImage(ground, 0, 0);
+  if (figure) {
+    const step = size * scale;
+    pen.save();
+    if (figure.facing < 0) {
+      pen.translate((figure.x + size) * scale, figure.y * scale);
+      pen.scale(-1, 1);
+    } else {
+      pen.translate(figure.x * scale, figure.y * scale);
+    }
+    pen.drawImage(figure.image, 0, 0, step, step);
+    pen.restore();
+  }
+  drawWeather(weather, weatherTime, canvas.width, canvas.height, scale);
+  drawLight(state.hour, canvas.width, canvas.height);
+  drawFlash(weather, weatherTime, canvas.width, canvas.height);
 }
 
 async function ask() {
+  nextAsk = null;
+  asking = true;
   try {
     const response = await fetch("/town/state.json");
     if (response.ok) {
-      state = withAsked(await response.json());
+      const told = await response.json();
+      // A page left open across a change to hearth's files loads itself again.
+      if (version === null) {
+        version = told.version;
+      } else if (told.version !== version) {
+        window.location.reload();
+        return;
+      }
+      state = withAsked(told);
     }
   } catch (error) {
     // hearth may be restarting: keep showing the last state, and ask again.
+  } finally {
+    asking = false;
   }
-  setTimeout(ask, ASK_EVERY_MS);
+  if (!document.hidden) {
+    nextAsk = setTimeout(ask, ASK_EVERY_MS);
+  }
+}
+
+// Asking stops while the tab is hidden, and starts again, at once, when it is shown.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && town && nextAsk === null && !asking) {
+    ask();
+  }
+});
+
+// A response's JSON, or an error if hearth did not answer well.
+function asJson(response) {
+  if (!response.ok) {
+    throw new Error(`hearth answered ${response.status}`);
+  }
+  return response.json();
 }
 
 async function main() {
-  const [art, map] = await Promise.all([
-    fetch("/town/art.json").then((response) => response.json()),
-    fetch("/town/map.json").then((response) => response.json()),
-  ]);
+  let art = null;
+  let map = null;
+  try {
+    [art, map] = await Promise.all([
+      fetch("/town/art.json").then(asJson),
+      fetch("/town/map.json").then(asJson),
+    ]);
+  } catch (error) {
+    // hearth may be restarting: try again in a moment.
+    setTimeout(main, RETRY_MS);
+    return;
+  }
   const size = art.tile;
   const tiles = {};
   for (const [name, rows] of Object.entries(art.tiles)) {

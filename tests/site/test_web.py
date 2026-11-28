@@ -199,6 +199,7 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
         "asleep",
         "walk",
         "mail",
+        "version",
         "hour",
         "weather",
     }

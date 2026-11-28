@@ -1,6 +1,7 @@
 """What the Town page is told every second or so: where the resident is and what it
 is doing, in plain words, whether it is asleep, whether mail is waiting, the town's
-hour, and the weather.
+hour, the weather, and the version of the page's files, so a page left open across
+a change to them loads itself again.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
@@ -26,7 +27,8 @@ def town_state(context: PageContext) -> dict[str, Any]:
     is the walk under way, if any, with its start and end in real time, and `mail`
     says whether mail is waiting. `hour` is the town's local hour, with its
     fraction, and `weather` the kind of weather and how windy it is, or None while
-    the weather is not known."""
+    the weather is not known. `version` is the page's own (see page_version): an
+    open page that was given another one loads itself again."""
     conn = connect_read_only(context.database)
     try:
         world_state, _ = load_state(conn, context.town)
@@ -36,6 +38,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
         conn.close()
     local = to_local(context.clock.now())
     around = {
+        "version": context.version,
         "hour": local.hour + local.minute / 60 + local.second / 3600,
         "weather": (
             {"kind": weather.kind, "wind": weather.windiness}

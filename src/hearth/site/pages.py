@@ -21,6 +21,7 @@ seconds and the rest now and then.
 - Memories: what it keeps for good, and what it remembers most just now.
 """
 
+import hashlib
 import html
 import secrets
 import sqlite3
@@ -138,7 +139,9 @@ class PageContext:
     """Everything the pages need. `allowance` is the day's spending allowance, if
     known, to show beside what has been spent. `script` is the Town page's script,
     `panels_script` the one that keeps its panels up to date, `art` the town's art
-    as JSON (see art), and `town_map` its map as JSON (see townmap)."""
+    as JSON (see art), `town_map` its map as JSON (see townmap), and `version` a
+    fingerprint of them all, with the stylesheet and the Town page's templates (see
+    page_version)."""
 
     database: Path
     town: Town
@@ -153,6 +156,7 @@ class PageContext:
     panels_script: bytes = b""
     art: bytes = b"{}"
     town_map: bytes = b"{}"
+    version: str = ""
 
 
 def load_page_context(
@@ -164,27 +168,54 @@ def load_page_context(
     allowance: float | None = None,
 ) -> PageContext:
     """Everything the pages need, the town's art and map among them, checked as they
-    load. The note form's secret token is new each run."""
+    load. The note form's secret token is new each run, and the version is a
+    fingerprint of what an open Town page holds on to (see page_version)."""
     names = ["layout", "note", "town", *(page.template for page in PAGES.values())]
+    templates = {
+        name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
+        for name in names
+    }
+    stylesheet = (WEB_DIR / "style.css").read_bytes()
+    script = (WEB_DIR / "town.js").read_bytes()
+    panels_script = (WEB_DIR / "panels.js").read_bytes()
     art = load_art()
+    art_json = art.to_json()
+    town_map = load_map(art, town).to_json()
     return PageContext(
         database=database,
         town=town,
         resident=resident,
         clock=clock,
-        templates={
-            name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
-            for name in names
-        },
-        stylesheet=(WEB_DIR / "style.css").read_bytes(),
+        templates=templates,
+        stylesheet=stylesheet,
         token=secrets.token_urlsafe(32),
         diary=diary,
         allowance=allowance,
-        script=(WEB_DIR / "town.js").read_bytes(),
-        panels_script=(WEB_DIR / "panels.js").read_bytes(),
-        art=art.to_json(),
-        town_map=load_map(art, town).to_json(),
+        script=script,
+        panels_script=panels_script,
+        art=art_json,
+        town_map=town_map,
+        version=page_version(
+            stylesheet,
+            script,
+            panels_script,
+            templates["layout"].template.encode("utf-8"),
+            templates["town"].template.encode("utf-8"),
+            art_json,
+            town_map,
+        ),
     )
+
+
+def page_version(*parts: bytes) -> str:
+    """A short fingerprint of what an open Town page holds on to once it has loaded
+    (its stylesheet, scripts, templates, art and map). It changes only when one of
+    them does, and tells the page to load itself again."""
+    digest = hashlib.sha256()
+    for part in parts:
+        digest.update(len(part).to_bytes(8, "big"))
+        digest.update(part)
+    return digest.hexdigest()[:12]
 
 
 def render_page(
