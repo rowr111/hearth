@@ -444,6 +444,11 @@ THREAD_CEILING = Ceiling(words=3, pairs=2)
 # favorite flower do, but no one word or idea may fill the list.
 SETTLED_CEILING = Ceiling(words=3, pairs=2)
 
+# Plurals that add "es" after these endings drop all of it, as "watches", "dishes",
+# "glasses" and "boxes" do. Not after "z": most such plurals are of words that end in
+# "ze" ("prizes", "breezes").
+ES_AFTER = ("ch", "sh", "ss", "x")
+
 # A word is a run of letters, in any alphabet, with apostrophes inside it.
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")
 _APOSTROPHES = str.maketrans({"\u2018": "'", "\u2019": "'"})
@@ -583,9 +588,13 @@ def _name_words(names: Collection[str]) -> frozenset[str]:
 
 
 def _singular(word: str) -> str:
-    """A rough singular, the same every time: enough to count "gears" as "gear"."""
+    """A rough singular, the same every time: enough to count "gears" as "gear", and
+    "watches" as "watch". A few words that really end in "che", such as "cache",
+    come out wrong ("cach"), and are rare."""
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
+    if len(word) > 4 and word.endswith("es") and word[:-2].endswith(ES_AFTER):
+        return word[:-2]
     if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
         return word[:-1]
     return word

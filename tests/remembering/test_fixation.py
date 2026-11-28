@@ -32,6 +32,24 @@ def test_content_words_are_what_a_text_is_about(text, words):
     assert content_words(text) == words
 
 
+@pytest.mark.parametrize(
+    ("plural", "singular"),
+    [
+        ("watches", "watch"),
+        ("benches", "bench"),
+        ("dishes", "dish"),
+        ("glasses", "glass"),
+        ("boxes", "box"),
+        ("axes", "axe"),  # too short for the "es" rule
+        ("prizes", "prize"),  # not after "z"
+        ("gears", "gear"),
+        ("berries", "berry"),
+    ],
+)
+def test_a_plural_and_its_singular_are_the_same_word(plural, singular):
+    assert content_words(plural) == content_words(singular) == {singular}
+
+
 def test_telling_words_are_in_some_items_but_not_most():
     held = [
         frozenset({"stream", "heron"}),
