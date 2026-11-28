@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 import pytest
 
 from hearth import storage
+from hearth.cli import build_parser
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -204,8 +205,23 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
     ],
 )
 def test_nothing_else_is_served(server, path):
-    status, _, _ = get(server, path)
+    status, headers, _ = get(server, path)
     assert status == 404
+    # Error pages carry the security headers too.
+    assert headers["Content-Security-Policy"].startswith("default-src 'none'")
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Cache-Control"] == "no-store"
+
+
+def test_a_request_that_never_arrives_does_not_hold_the_server_for_ever(server):
+    assert server.RequestHandlerClass.timeout == 10
+
+
+def test_port_80_is_refused_since_browsers_leave_it_out_of_host_and_origin():
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["run", "--port", "80"])
+    assert parser.parse_args(["run", "--port", "8080"]).port == 8080
 
 
 def test_posting_is_only_for_the_note_form(server):

@@ -240,6 +240,21 @@ class _Handler(BaseHTTPRequestHandler):
     server: PageServer
     server_version = "hearth"
     sys_version = ""
+    # How long a request may take to arrive, in seconds: a client that promises more
+    # than it sends would otherwise hold a thread for ever.
+    timeout = 10
+    # The content security policy of the response being sent, when it is not the
+    # usual one (the Town page's).
+    _policy: str | None = None
+
+    def end_headers(self) -> None:
+        """Every response carries the security headers, error pages too."""
+        headers = dict(SECURITY_HEADERS)
+        if self._policy is not None:
+            headers["Content-Security-Policy"] = self._policy
+        for header, value in headers.items():
+            self.send_header(header, value)
+        super().end_headers()
 
     def do_GET(self) -> None:
         if not self._host_ok():
@@ -371,8 +386,6 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
-        for header, value in SECURITY_HEADERS.items():
-            self.send_header(header, value)
         self.end_headers()
 
     def _discard(self, length: int) -> None:
@@ -402,12 +415,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        headers = dict(SECURITY_HEADERS)
-        if policy is not None:
-            headers["Content-Security-Policy"] = policy
-        for header, value in headers.items():
-            self.send_header(header, value)
-        self.end_headers()
+        self._policy = policy
+        try:
+            self.end_headers()
+        finally:
+            self._policy = None
         self.wfile.write(body)
 
     def log_message(self, format: str, *args: object) -> None:

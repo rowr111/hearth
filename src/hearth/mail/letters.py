@@ -86,9 +86,10 @@ class Letters:
         )
 
     def mark_read(self, letters: list[Letter], at: datetime) -> None:
+        """Mark letters read at `at`; one read already keeps when it was first read."""
         with self.conn:
             self.conn.executemany(
-                "UPDATE letters SET read_at = ? WHERE id = ?",
+                "UPDATE letters SET read_at = ? WHERE id = ? AND read_at IS NULL",
                 [(db_time(at), letter.id) for letter in letters],
             )
 
@@ -125,7 +126,7 @@ class Letters:
                 (db_time(at), people.pop(), cleaned, answering[-1].id),
             )
             self.conn.executemany(
-                "UPDATE letters SET answered_at = ? WHERE id = ?",
+                "UPDATE letters SET answered_at = ? WHERE id = ? AND answered_at IS NULL",
                 [(db_time(at), letter.id) for letter in answering],
             )
         return self._get(cursor.lastrowid)

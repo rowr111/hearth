@@ -7,7 +7,7 @@ import pytest
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
-from hearth.loop import Loop, load_state
+from hearth.loop import Loop, load_state, world_to_json
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
@@ -46,7 +46,7 @@ from hearth.town.clock import (
 from hearth.town.finds import Find, Finds
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
-from hearth.town.world import load_town
+from hearth.town.world import WorldState, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 NOW = datetime(2026, 11, 27, 15).astimezone()
@@ -135,6 +135,22 @@ def test_what_it_is_holding_is_shown(world):
     )
     text = page(context, "/")
     assert "In its paws: a rusty key, found on the path by the stream." in text
+
+
+def test_between_choices_the_now_page_offers_what_the_loop_would(world):
+    conn, context = world
+    Letters(conn).leave(KEEPER, NOW - timedelta(hours=1), "Hello, Juniper!")
+    crafts = Crafts(conn, TOWN)
+    day = [*DAY, "I found a smooth piece of driftwood."]
+    craft = crafts.ask(
+        ProposedCraft("whittling", "home", "why", "a smooth piece of"), day, NOW
+    )
+    crafts.answer(craft.id, True, NOW)
+    with conn:  # at home, between one choice and the next
+        save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
+    text = page(context, "/")
+    assert "- check the mailbox" in text  # only while mail is waiting
+    assert "- practice whittling" in text  # a craft of its own
 
 
 def think(conn, at, consider, made_by="claude", moves=("tinker at the workbench",)):

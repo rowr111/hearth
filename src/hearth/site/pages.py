@@ -30,7 +30,13 @@ from pathlib import Path
 from string import Template
 
 from hearth.config import PROJECT_ROOT
-from hearth.loop import had_enough, load_state, place_notices, stale_on
+from hearth.loop import (
+    conditions_now,
+    had_enough,
+    load_state,
+    place_notices,
+    stale_on,
+)
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary, Entry
@@ -270,15 +276,23 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     if world_state is None or needs is None:
         observation, feelings, gauges = f"{name} is just waking up.", "", ""
     else:
+        # Built as the loop builds its own, so what it is told here is what it is
+        # told there.
+        today = reflection_day(now)
+        older_diary = context.diary is not None and context.diary.has_entries_before(
+            today
+        )
         world = World(
             context.town,
             context.clock,
             world_state,
+            conditions_source=lambda: conditions_now(
+                older_diary, Letters(conn), Board(conn), Finds(conn, ()), weather
+            ),
+            extras_source=Crafts(conn, context.town).activities_at,
             weather_source=lambda: weather,
             chores_source=lambda: Chores(conn, context.town).states(now),
-            stale_source=lambda: stale_on(
-                reflection_day(now), Growth(conn), context.town
-            ),
+            stale_source=lambda: stale_on(today, Growth(conn), context.town),
             enough_source=lambda: had_enough(needs.recent),
             notices_source=lambda place: place_notices(
                 context.town, place, Letters(conn), Board(conn), now

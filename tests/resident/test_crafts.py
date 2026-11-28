@@ -147,6 +147,16 @@ def test_only_the_waiting_ask_can_be_answered_and_only_once(crafts):
     assert crafts.own()[0].answer == "yes"
 
 
+def test_an_answer_saved_meanwhile_is_never_overwritten(crafts):
+    craft = crafts.ask(proposed(), DAY_TEXTS, NOW)
+    seen_waiting = crafts.waiting()
+    crafts.answer(craft.id, True, NOW)  # a first submit
+    # A second submit that saw the ask still waiting, a moment before.
+    crafts.waiting = lambda: seen_waiting
+    assert crafts.answer(craft.id, False, NOW) is None
+    assert crafts.own()[0].answer == "yes"
+
+
 def test_it_hears_each_answer_once(crafts):
     craft = crafts.ask(proposed(), DAY_TEXTS, NOW)
     assert crafts.untold() == []

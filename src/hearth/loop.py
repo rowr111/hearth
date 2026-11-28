@@ -893,38 +893,15 @@ class Loop:
             )
 
     def _conditions(self) -> frozenset[str]:
-        """Which conditions are true right now, from what is in the database."""
-        conditions = set()
+        """Which conditions are true right now (see conditions_now)."""
         today = reflection_day(self.clock.now())
         # Once there is an entry from an earlier day there always is, so the diary's
         # folder need not be looked through again.
         if not self._older_diary and self.diary is not None:
             self._older_diary = self.diary.has_entries_before(today)
-        if self._older_diary:
-            conditions.add("older diary")
-        if self.letters is not None and self.letters.unread():
-            conditions.add("mail waiting")
-        if self.letters is not None and self.letters.unanswered():
-            conditions.add("letter to answer")
-        if self.letters is not None and self.letters.read_from(KEEPER):
-            conditions.add("has notes")
-        if self.board is not None:
-            pinned = len(self.board.pinned())
-            if pinned < BOARD_SIZE:
-                conditions.add("room on the board")
-            if pinned:
-                conditions.add("something pinned")
-        if self.finds is not None:
-            if self.finds.held() is not None:
-                conditions.add("holding a find")
-            if self.finds.kept():
-                conditions.add("has finds")
-        # With no weather known, the sky counts as clear and dry.
-        if self.weather is None or self.weather.clear:
-            conditions.add("clear sky")
-        if self.weather is None or not self.weather.wet:
-            conditions.add("dry")
-        return frozenset(conditions)
+        return conditions_now(
+            self._older_diary, self.letters, self.board, self.finds, self.weather
+        )
 
     # --- The repetition guard -------------------------------------------------------
 
@@ -1748,6 +1725,44 @@ def had_enough(recent: Sequence[str]) -> frozenset[str]:
     if len(last) == ENOUGH_IN_A_ROW and len(set(last)) == 1:
         return frozenset(last[:1])
     return frozenset()
+
+
+def conditions_now(
+    older_diary: bool,
+    letters: Letters | None,
+    board: Board | None,
+    finds: Finds | None,
+    weather: Weather | None,
+) -> frozenset[str]:
+    """Which conditions are true right now, from what is in the database, for the
+    loop's world and the Now page's alike. `older_diary` is whether the diary has an
+    entry from an earlier day."""
+    conditions = set()
+    if older_diary:
+        conditions.add("older diary")
+    if letters is not None and letters.unread():
+        conditions.add("mail waiting")
+    if letters is not None and letters.unanswered():
+        conditions.add("letter to answer")
+    if letters is not None and letters.read_from(KEEPER):
+        conditions.add("has notes")
+    if board is not None:
+        pinned = len(board.pinned())
+        if pinned < BOARD_SIZE:
+            conditions.add("room on the board")
+        if pinned:
+            conditions.add("something pinned")
+    if finds is not None:
+        if finds.held() is not None:
+            conditions.add("holding a find")
+        if finds.kept():
+            conditions.add("has finds")
+    # With no weather known, the sky counts as clear and dry.
+    if weather is None or weather.clear:
+        conditions.add("clear sky")
+    if weather is None or not weather.wet:
+        conditions.add("dry")
+    return frozenset(conditions)
 
 
 def place_notices(

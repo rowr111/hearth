@@ -313,4 +313,8 @@ def _port(value: str) -> int:
     port = int(value)
     if not 1 <= port <= 65535:
         raise argparse.ArgumentTypeError("must be between 1 and 65535")
+    if port == 80:
+        # Browsers leave port 80 out of the Host and Origin they send, so the
+        # pages' checks of both would refuse every request.
+        raise argparse.ArgumentTypeError("cannot be 80; try 8080")
     return port

@@ -102,10 +102,12 @@ def parse_palette(data: Mapping[str, object]) -> dict[str, str]:
         raise ArtError("The palette needs a [colors] table with at least one color.")
     palette = {}
     for char, color in colors.items():
-        if len(char) != 1 or char == CLEAR or char.isspace():
+        # "#" starts a comment and "=" a heading in the art files, so neither can
+        # stand for a color.
+        if len(char) != 1 or char in (CLEAR, "#", "=") or char.isspace():
             raise ArtError(
                 f"Palette characters are single characters other than {CLEAR!r}, "
-                f"not {char!r}."
+                f"'#' and '=', not {char!r}."
             )
         hex_color = color.get("hex") if isinstance(color, dict) else None
         if not isinstance(hex_color, str) or not _HEX.fullmatch(hex_color):

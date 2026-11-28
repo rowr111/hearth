@@ -32,6 +32,9 @@ def test_a_note_waits_in_the_mailbox_until_it_is_read(letters):
     assert letters.unread() == []
     [read] = letters.recent(KEEPER)
     assert read.read_at == MORNING + timedelta(hours=1)
+    letters.mark_read([note], MORNING + timedelta(hours=5))  # read again
+    [read] = letters.recent(KEEPER)
+    assert read.read_at == MORNING + timedelta(hours=1)  # when it was first read
 
 
 def test_the_keeper_is_named_and_anyone_else_is_someone():

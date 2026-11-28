@@ -49,6 +49,8 @@ def test_a_palette_maps_each_character_to_its_color():
         ({}, "needs a \\[colors\\] table"),
         ({"colors": {"gg": {"hex": "#000000"}}}, "single characters"),
         ({"colors": {CLEAR: {"hex": "#000000"}}}, "single characters"),
+        ({"colors": {"#": {"hex": "#000000"}}}, "single characters"),  # a comment
+        ({"colors": {"=": {"hex": "#000000"}}}, "single characters"),  # a heading
         ({"colors": {"g": {"hex": "green"}}}, "needs a hex"),
         ({"colors": {"g": "#000000"}}, "needs a hex"),
     ],

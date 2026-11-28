@@ -218,10 +218,17 @@ class Crafts:
             return None
         answer = "yes" if yes else "no"
         with self.conn:
-            self.conn.execute(
-                "UPDATE crafts SET answer = ?, answered_at = ? WHERE id = ?",
+            # Only if no answer was saved meanwhile (a second quick submit), so one
+            # answer can never overwrite another.
+            saved = self.conn.execute(
+                """
+                UPDATE crafts SET answer = ?, answered_at = ?
+                WHERE id = ? AND answer IS NULL
+                """,
                 (answer, db_time(at), craft_id),
-            )
+            ).rowcount
+        if not saved:
+            return None
         return replace(waiting, answer=answer, answered_at=at)
 
     def untold(self) -> list[Craft]:
