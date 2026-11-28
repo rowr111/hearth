@@ -7,7 +7,9 @@ restart carries on where it left off. The loop saves it, and the pages read it.
 import json
 import logging
 import sqlite3
-from typing import Any
+from collections.abc import Mapping
+from dataclasses import fields
+from typing import Any, get_origin
 
 from hearth.resident.growth import Snapshot
 from hearth.resident.needs import STARTING_LEVELS, Needs
@@ -118,55 +120,29 @@ def needs_from_json(data: dict[str, Any]) -> Needs:
 
 
 # A move is saved whole, so something under way finishes as it began even if the
-# town's definition changes in the meantime.
+# town's definition changes in the meantime. Every field of the move is saved, read
+# from the class itself, so a field added later is saved too; one missing from an
+# older save keeps its default.
 def _move_to_json(move: Move) -> dict[str, Any]:
-    if isinstance(move, Go):
-        return {
-            "kind": "go",
-            "label": move.label,
-            "doing": move.doing,
-            "minutes": move.minutes,
-            "destination": move.destination,
-        }
-    return {
-        "kind": "activity",
-        "label": move.label,
-        "doing": move.doing,
-        "minutes": move.minutes,
-        "when": sorted(move.when),
-        "satisfies": dict(move.satisfies),
-        "writes": move.writes,
-        "reads": move.reads,
-        "only_when": move.only_when,
-        "removes": move.removes,
-        "skill": move.skill,
-        "sleep": move.sleep,
-        "may_find": move.may_find,
-        "with_find": move.with_find,
-        "costs": dict(move.costs),
-        "until_dawn": move.until_dawn,
-        "tends": move.tends,
-    }
+    data: dict[str, Any] = {"kind": "go" if isinstance(move, Go) else "activity"}
+    for field in fields(move):
+        value = getattr(move, field.name)
+        if isinstance(value, frozenset):
+            value = sorted(value)
+        elif isinstance(value, Mapping):
+            value = dict(value)
+        data[field.name] = value
+    return data
 
 
 def _move_from_json(data: dict[str, Any]) -> Move:
-    if data["kind"] == "go":
-        return Go(data["label"], data["doing"], data["minutes"], data["destination"])
-    return Activity(
-        data["label"],
-        data["doing"],
-        data["minutes"],
-        frozenset(data["when"]),
-        dict(data["satisfies"]),
-        data.get("writes"),
-        data.get("reads"),
-        data.get("only_when"),
-        data.get("removes"),
-        data.get("skill"),
-        bool(data.get("sleep", False)),
-        may_find=float(data.get("may_find", 0.0)),
-        with_find=data.get("with_find"),
-        costs=dict(data.get("costs", {})),
-        until_dawn=bool(data.get("until_dawn", False)),
-        tends=data.get("tends"),
-    )
+    kind = Go if data["kind"] == "go" else Activity
+    values = {}
+    for field in fields(kind):
+        if field.name not in data:
+            continue
+        value = data[field.name]
+        if get_origin(field.type) is frozenset:
+            value = frozenset(value)
+        values[field.name] = value
+    return kind(**values)
