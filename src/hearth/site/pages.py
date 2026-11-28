@@ -30,9 +30,9 @@ from pathlib import Path
 from string import Template
 
 from hearth.config import PROJECT_ROOT
-from hearth.loop import had_enough, load_state, stale_on
+from hearth.loop import had_enough, load_state, place_notices, stale_on
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER
+from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary, Entry
 from hearth.remembering.memory import Memory, StoredMemory, feeling, when_text
 from hearth.remembering.nights import Nights
@@ -270,6 +270,9 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
                 reflection_day(now), Growth(conn), context.town
             ),
             enough_source=lambda: had_enough(needs.recent),
+            notices_source=lambda place: place_notices(
+                context.town, place, Letters(conn), Board(conn), now
+            ),
         )
         observation = world.observe().render()
         feelings = needs.describe()

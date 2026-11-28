@@ -870,24 +870,10 @@ class Loop:
         return self.chores.states(self.clock.now()) if self.chores else {}
 
     def _place_notices(self, place: str) -> list[str]:
-        """What it notices at a place besides its chores: where the noticeboard is
-        (where it can pin things), what is pinned on it, so it can see without doing
-        anything."""
-        if self.board is None or not any(
-            activity.writes == "pin"
-            for activity in self.world.activities_in(self.world.town.places[place])
-        ):
-            return []
-        pinned = self.board.pinned()
-        if not pinned:
-            return ["The noticeboard is empty."]
-        now = self.clock.now()
-        items = [
-            f'your {pin.kind} "{pin.text}" (pinned {when_text(pin.at, now)}, '
-            f"{'answered' if pin.answered_at else 'no answer yet'})"
-            for pin in pinned
-        ]
-        return [f"On the noticeboard: {'; '.join(items)}."]
+        """What it notices at a place besides its chores (see place_notices)."""
+        return place_notices(
+            self.world.town, place, self.letters, self.board, self.clock.now()
+        )
 
     def _note_chores_run_out(self, now: datetime) -> bool:
         """Put each chore that has just run out in the feed, once, and remember it.
@@ -1646,6 +1632,39 @@ def had_enough(recent: Sequence[str]) -> frozenset[str]:
     if len(last) == ENOUGH_IN_A_ROW and len(set(last)) == 1:
         return frozenset(last[:1])
     return frozenset()
+
+
+def place_notices(
+    town: Town,
+    place: str,
+    letters: Letters | None,
+    board: Board | None,
+    now: datetime,
+) -> list[str]:
+    """What it notices at a place besides its chores, so it can see without doing
+    anything: where the mailbox is (where it reads its mail), that mail is waiting,
+    if it is; and where the noticeboard is (where it can pin things), what is
+    pinned on it, each with when and whether it has been answered."""
+    activities = town.activities_in(town.places[place])
+    notices = []
+    if (
+        letters is not None
+        and any(activity.reads == "mail" for activity in activities)
+        and letters.unread()
+    ):
+        notices.append("The mailbox flag is up: there is mail waiting.")
+    if board is not None and any(activity.writes == "pin" for activity in activities):
+        pinned = board.pinned()
+        if not pinned:
+            notices.append("The noticeboard is empty.")
+        else:
+            items = [
+                f'your {pin.kind} "{pin.text}" (pinned {when_text(pin.at, now)}, '
+                f"{'answered' if pin.answered_at else 'no answer yet'})"
+                for pin in pinned
+            ]
+            notices.append(f"On the noticeboard: {'; '.join(items)}.")
+    return notices
 
 
 def _easing(move: Move | None) -> Activity | None:

@@ -7,7 +7,8 @@ import pytest
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
-from hearth.loop import Loop
+from hearth.loop import Loop, load_state
+from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
@@ -96,6 +97,15 @@ def test_the_town_page_is_a_canvas_its_script_draws_and_never_reloads(world):
     assert '<canvas id="town"' in text
     assert "<h2>Juniper's town</h2>" in text
     assert "http-equiv" not in text
+
+
+def test_what_it_notices_where_it_is_shows_on_the_page_too(world):
+    conn, context = world
+    Letters(conn).leave(KEEPER, NOW - timedelta(hours=1), "Hello, Juniper!")
+    state, _ = load_state(conn, TOWN)
+    flag = "The mailbox flag is up: there is mail waiting."
+    assert state.location == "home"
+    assert flag in page(context, "/")
 
 
 def test_the_page_about_now_reloads_often_and_the_others_now_and_then(world):

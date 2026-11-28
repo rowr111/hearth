@@ -543,6 +543,20 @@ def test_at_the_noticeboard_it_sees_what_is_pinned_and_whether_it_was_answered(c
     assert not [n for n in loop.world.observe().notices if "noticeboard" in n]
 
 
+def test_at_home_it_sees_the_mailbox_flag_up_while_mail_is_waiting(conn):
+    loop, _, _, letters = board_loop(conn, PinWriter(), "tidy the den")
+    flag = "The mailbox flag is up: there is mail waiting."
+    loop.world.state.location = "home"
+    assert flag not in loop.world.observe().notices
+    note = letters.leave(KEEPER, AFTERNOON - timedelta(hours=1), "Hello, Juniper!")
+    assert flag in loop.world.observe().notices
+    loop.world.state.location = "garden"
+    assert flag not in loop.world.observe().notices
+    letters.mark_read([note], AFTERNOON)
+    loop.world.state.location = "home"
+    assert flag not in loop.world.observe().notices
+
+
 def test_an_empty_noticeboard_says_so(conn):
     loop, _, _, _ = board_loop(conn, PinWriter(), "tidy the den")
     loop.world.state.location = "garden"
