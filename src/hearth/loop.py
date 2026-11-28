@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from hearth.board import BOARD_SIZE, Board, BoardError, Pin
-from hearth.character import Character
+from hearth.character import Character, borne_out_by
 from hearth.chores import Chores
 from hearth.clock import Clock, day_of, real_clock, reflection_day, to_local
 from hearth.crafts import Craft, Crafts, PracticeNote
@@ -29,8 +29,8 @@ from hearth.identity import DEFAULT_KEEPER
 from hearth.interests import Interests
 from hearth.interests import describe as describe_interest
 from hearth.knowhow import KnowHow
-from hearth.letters import KEEPER, LetterError, Letters
-from hearth.memory import PERSON_STRENGTH, Memory, when_text
+from hearth.letters import KEEPER, Letter, LetterError, Letters
+from hearth.memory import PERSON_STRENGTH, Memory, Recollection, when_text
 from hearth.mind import Decision, Mind
 from hearth.moves import NEEDS, Activity, Go, Move
 from hearth.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
@@ -125,6 +125,7 @@ CHORE_MEMORY_STRENGTH = 0.5
 STALE_AFTER = timedelta(hours=3)
 STALE_EASE = 0.5
 ENOUGH_IN_A_ROW = 3
+
 # A promise is remembered from when it is made, as strongly as a memory about
 # someone, even a promise to itself: something is waiting on it.
 PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
@@ -132,12 +133,28 @@ PROMISE_MEMORY_STRENGTH = PERSON_STRENGTH
 # How strong the memory of asking to learn a craft starts, and of hearing the answer;
 # and how many of its latest notes on a craft it looks back on after a go at it.
 ASK_MEMORY_STRENGTH = 0.6
+ANSWER_MEMORY_STRENGTH = 0.7
+EARLIER_PRACTICE_NOTES = 3
+
 # How strong the memory of setting a craft aside, or taking it up again, starts.
 SET_ASIDE_STRENGTH = 0.5
 # How strong the memory of working something out about a craft starts.
 TIP_STRENGTH = 0.5
-ANSWER_MEMORY_STRENGTH = 0.7
-EARLIER_PRACTICE_NOTES = 3
+
+# A moment the mind asks to remember makes a memory this strong, at most
+# REMEMBER_A_DAY times a town day, so it stays special.
+REMEMBER_STRENGTH = 0.8
+REMEMBER_A_DAY = 3
+
+# Looking back on a choice: a go whose effect on mood, either way, was among the
+# biggest LOOK_BACK_SHARE of its latest LOOK_BACK_OVER goes (once LOOK_BACK_FROM have
+# been measured) makes a memory this strong. Only the latest goes count, so the bar
+# follows how its days go now; the first days, while its needs settle, swing far
+# more.
+LOOK_BACK_SHARE = 0.02
+LOOK_BACK_FROM = 50
+LOOK_BACK_OVER = 200
+LOOKED_BACK_STRENGTH = 0.6
 
 log = logging.getLogger(__name__)
 
@@ -303,7 +320,21 @@ class Loop:
             decision.because,
         )
         place = self.world.state.location
+        if decision.remember is not None:
+            self._remember_this(self._decided_at, place, decision.remember)
         self._apply(self.world.choose(decision.moves), None, place)
+
+    def _remember_this(self, at: datetime, place: str, words: str) -> None:
+        """Remember a moment the mind asked to, unless it has asked enough today."""
+        start, _ = reflection_span(reflection_day(at))
+        asked = self.conn.execute(
+            "SELECT count(*) FROM feed WHERE text LIKE 'wanted to remember:%' AND at >= ?",
+            (db_time(start),),
+        ).fetchone()[0]
+        if asked >= REMEMBER_A_DAY:
+            return
+        self.memory.add_feed(at, "noticed", f'wanted to remember: "{words}"')
+        self.memory.remember(at, place, words, REMEMBER_STRENGTH)
 
     def _apply(self, events: Sequence[Event], current: Move | None, place: str) -> None:
         """Move the needs along through the events in order, recording each one.
@@ -381,6 +412,29 @@ class Loop:
         self.growth.record(
             at, activity, before, self.needs.mood, dict(self.needs.levels), idle.mood
         )
+        self._look_back(at, activity, self.needs.mood - idle.mood)
+
+    def _look_back(self, at: datetime, activity: Activity, effect: float) -> None:
+        """Looking back on a choice: a go that left it far better or worse off than
+        most of its latest goes did makes a memory. Sleep, which always does, is left
+        out."""
+        if self.growth is None or activity.sleep or not effect:
+            return
+        sleeping = {
+            other.label
+            for place in self.world.town.places.values()
+            for other in self.world.town.activities_in(place)
+            if other.sleep
+        }
+        cutoff = self.growth.unusual_effect(
+            LOOK_BACK_SHARE, LOOK_BACK_FROM, LOOK_BACK_OVER, sleeping
+        )
+        if cutoff is None or abs(effect) < cutoff:
+            return
+        how = "much better" if effect > 0 else "worse"
+        text = f"felt {how} after {activity.doing}"
+        self.memory.add_feed(at, "noticed", text)
+        self.memory.remember(at, self.world.state.location, text, LOOKED_BACK_STRENGTH)
 
     def _reflect_if_due(self, now: datetime, falling_asleep: bool = False) -> bool:
         """Reflect once a day: on falling asleep, or at 4 am at the latest.
@@ -558,6 +612,17 @@ class Loop:
             )
         for thread in changes.given_up:
             self.memory.add_feed(at, "noticed", f'gave up on: "{thread.text}"')
+        # Moving a thread on brings back the memories linked to it on earlier
+        # nights; then the day's memories it quoted are linked to it too.
+        for thread in (*changes.moved, *changes.done):
+            self.memory.bring_back(self.threads.memories_of(thread.id), at)
+        for thread in (*changes.opened, *changes.moved, *changes.done):
+            quoted = [
+                memory.id
+                for memory in context.memories
+                if borne_out_by(thread.evidence, [memory.text])
+            ]
+            self.threads.link(thread.id, quoted)
 
     def _let_threads_drift(self, at: datetime) -> None:
         """Let drift closed the threads left untouched for too long."""
@@ -875,10 +940,9 @@ class Loop:
             now=at,
             sender=sender,
             letters=answering,
-            # What they wrote brings back earlier days it touches on.
-            recollections=self.memory.recall_about(
-                person, at, cue="\n".join(letter.text for letter in answering)
-            ),
+            # What they wrote brings back earlier days it touches on, and so do its
+            # promises to them.
+            recollections=self._recall_for_letter(person, answering, at),
             feelings=self.needs.describe(),
             today=[
                 entry
@@ -911,6 +975,23 @@ class Loop:
             person=person,
         )
         log.info("Wrote back to %s (%d words).", sender, len(reply.text.split()))
+
+    def _recall_for_letter(
+        self, person: str, answering: Sequence[Letter], at: datetime
+    ) -> list[Recollection]:
+        """What it remembers when writing back to someone: memories about them,
+        those their letters touch on, and those linked to its promises to them."""
+        recalled = self.memory.recall_about(
+            person, at, cue="\n".join(letter.text for letter in answering)
+        )
+        if self.threads is not None:
+            linked = [
+                memory_id
+                for thread in self.threads.promises_to(person)
+                for memory_id in self.threads.memories_of(thread.id)
+            ]
+            recalled += self.memory.bring_back(list(dict.fromkeys(linked)), at)
+        return sorted(recalled, key=lambda recollection: recollection.at)
 
     def _name_of(self, person: str) -> str:
         return self.keeper if person == KEEPER else "someone"

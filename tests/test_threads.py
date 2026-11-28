@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from hearth import storage
+from hearth.memory import Memory
 from hearth.threads import (
     DRIFTS_AFTER,
     MAX_OPEN,
@@ -226,3 +227,36 @@ def test_threads_of_different_kinds_may_share_an_idea_but_only_two_of_them(threa
     )
     assert [t.kind for t in changes.opened] == ["promise"]
     assert len(threads.open_threads()) == 2
+
+
+def test_memories_can_be_linked_to_a_thread(threads):
+    [thread] = threads.revise(
+        [ProposedThread("mending the pocket watch", "the pocket watch apart")],
+        ["took the pocket watch apart"],
+        NIGHT,
+    ).opened
+    memory = Memory(threads.conn)
+    for text in ("took the watch apart", "found a gear", "oiled the spring"):
+        memory.remember(NIGHT, "workshop", text, 0.5)
+    first, _, third = [
+        row[0] for row in threads.conn.execute("SELECT id FROM memories")
+    ]
+    threads.link(thread.id, [third, first, third])
+    assert threads.memories_of(thread.id) == [third, first]
+    assert threads.memories_of(thread.id + 1) == []
+
+
+def test_a_thread_moved_on_is_reported_with_its_evidence(threads):
+    [thread] = threads.revise(
+        [ProposedThread("mending the pocket watch", "the pocket watch apart")],
+        ["took the pocket watch apart"],
+        NIGHT,
+    ).opened
+    later = NIGHT + timedelta(days=1)
+    changes = threads.revise(
+        [ProposedThread(thread.text, "fitted the mainspring", "open", thread.id)],
+        ["fitted the mainspring at last"],
+        later,
+    )
+    [moved] = changes.moved
+    assert (moved.id, moved.evidence) == (thread.id, "fitted the mainspring")

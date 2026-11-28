@@ -19,10 +19,18 @@ from hearth.identity import Identity
 from hearth.interests import Interests, ProposedInterest
 from hearth.knowhow import KnowHow, ProposedTip
 from hearth.letters import KEEPER, Letters
-from hearth.loop import ENOUGH_IN_A_ROW, STALE_EASE, WOKEN_REST, Loop, load_state
+from hearth.loop import (
+    ENOUGH_IN_A_ROW,
+    REMEMBER_A_DAY,
+    REMEMBER_STRENGTH,
+    STALE_EASE,
+    WOKEN_REST,
+    Loop,
+    load_state,
+)
 from hearth.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.mind import FELT, Decision, ScriptedMind
-from hearth.moves import NEEDS
+from hearth.moves import NEEDS, Activity
 from hearth.needs import Needs
 from hearth.nights import Nights
 from hearth.practice import RUST_AFTER, Practice
@@ -1915,3 +1923,135 @@ def test_faded_memories_are_half_remembered_at_night(conn):
     loop.step()
     [context] = reflector.contexts
     assert [m.text for m in context.faded] == ["saw a heron standing in the reeds"]
+
+
+# --- Remember this, looking back, and links to threads ----------------------------------
+
+
+class Remembering:
+    """A mind that always tidies and always asks to remember something."""
+
+    def decide(self, world, needs):
+        offered = [move.label for move in world.offered_moves()]
+        move = "tidy the den" if "tidy the den" in offered else offered[0]
+        return Decision(
+            consider="", moves=(move,), because="", remember="the den, tidy"
+        )
+
+
+def test_a_moment_the_mind_asks_to_remember_is_kept_but_only_so_often(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Remembering())
+    live(loop, clock, hours=3)
+    asked = [t for t in feed(conn, "noticed") if t.startswith("wanted to remember")]
+    assert asked == ['wanted to remember: "the den, tidy"'] * REMEMBER_A_DAY
+    [(strength,)] = conn.execute(
+        "SELECT strength FROM memories WHERE text = 'the den, tidy'"
+    ).fetchall()
+    assert strength >= REMEMBER_STRENGTH * 0.9
+
+
+def seed_goes(growth, change):
+    """Measure 60 goes, each leaving mood `change` above doing nothing."""
+    for label in ("sort the jars of parts", "water the herbs", "skip stones"):
+        activity = Activity(label, label, 20, frozenset(), {})
+        for go in range(20):
+            began = AFTERNOON - timedelta(days=3, hours=go)
+            before = Snapshot(label, began, 0.5, {})
+            growth.record(
+                began + timedelta(minutes=20), activity, before, 0.5 + change, {}, 0.5
+            )
+
+
+def test_an_activity_far_from_the_usual_is_looked_back_on(conn):
+    growth = Growth(conn)
+    seed_goes(growth, 0.0001)
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), growth=growth)
+    loop.needs.levels["quiet"] = 0.9
+    live(loop, clock, hours=0.5)
+    assert "felt much better after tidying the den" in feed(conn, "noticed")
+
+
+def test_a_go_like_most_others_is_not_looked_back_on(conn):
+    growth = Growth(conn)
+    seed_goes(growth, 0.5)
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), growth=growth)
+    loop.needs.levels["quiet"] = 0.9
+    live(loop, clock, hours=0.5)
+    assert not [t for t in feed(conn, "noticed") if t.startswith("felt ")]
+
+
+def test_until_enough_goes_are_measured_nothing_is_looked_back_on(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), growth=Growth(conn))
+    loop.needs.levels["quiet"] = 0.9
+    live(loop, clock, hours=0.5)
+    assert not [t for t in feed(conn, "noticed") if t.startswith("felt ")]
+
+
+def test_moving_a_thread_on_brings_back_the_memories_it_was_opened_with(conn):
+    clock = ManualClock(AFTERNOON)
+    yesterday = AFTERNOON - timedelta(days=1)
+    Memory(conn).remember(yesterday, "workshop", "took the pocket watch apart", 0.6)
+    reflector = FakeReflector()
+    reflector.threads = [
+        ProposedThread("mending the pocket watch", "the pocket watch apart")
+    ]
+    loop, threads = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()
+    [project] = threads.open_threads()
+    [(apart,)] = conn.execute(
+        "SELECT id FROM memories WHERE text = 'took the pocket watch apart'"
+    ).fetchall()
+    assert threads.memories_of(project.id) == [apart]
+
+    # A day later, it looks back on the day it fitted the mainspring.
+    Memory(conn).remember(
+        AFTERNOON + timedelta(hours=2), "workshop", "fitted the mainspring", 0.6
+    )
+    clock.advance(timedelta(days=1))
+    reflector.threads = [
+        ProposedThread(project.text, "fitted the mainspring", "open", project.id)
+    ]
+    loop.step()
+    [(days,)] = conn.execute(
+        "SELECT recall_days FROM memories WHERE id = ?", (apart,)
+    ).fetchall()
+    assert days == 1
+
+
+def test_writing_back_brings_back_what_its_promises_to_them_were_made_from(conn):
+    clock = ManualClock(AFTERNOON)
+    yesterday = AFTERNOON - timedelta(days=1)
+    Memory(conn).remember(yesterday, "workshop", "the pocket watch finally ticked", 0.6)
+    reflector = FakeReflector()
+    reflector.threads = [
+        ProposedThread(
+            "tell the Keeper about the watch",
+            "the pocket watch finally ticked",
+            kind="promise",
+            person="keeper",
+        )
+    ]
+    letters = Letters(conn)
+    writer = LetterWriter()
+    loop, _ = threads_loop(
+        conn,
+        clock,
+        Prefer("write a reply", "check the mailbox", "tidy the den"),
+        reflector,
+        letters=letters,
+        writer=writer,
+    )
+    loop.step()  # reflects on yesterday and opens the promise
+    letters.leave(KEEPER, clock.now(), "What have you been making?")
+    clock.advance(timedelta(minutes=30))
+    loop.step()
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [context] = writer.letter_contexts
+    assert "the pocket watch finally ticked" in [r.text for r in context.recollections]

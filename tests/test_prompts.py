@@ -139,7 +139,7 @@ LABELS = ["go to the shed", "lie in the grass"]
 def test_the_schema_limits_moves_to_what_is_on_offer():
     schema = prompts.answer_schema(LABELS)
     assert schema["properties"]["moves"]["items"]["enum"] == LABELS
-    assert schema["required"] == ["consider", "moves", "because"]
+    assert schema["required"] == ["consider", "moves", "because", "remember"]
     assert schema["additionalProperties"] is False
 
 
@@ -308,3 +308,23 @@ def test_what_the_chores_tell_it_comes_after_where_it_is():
     text = situation(observation=observation)
     assert text.index("You are in the meadow.") < text.index("The lamp is low.")
     assert text.index("The lamp is low.") < text.index("From here you can")
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("  the light on the stream  ", "the light on the stream"),
+        ("", None),
+        ("   ", None),
+        ("x" * (prompts.MAX_REMEMBER_CHARS + 1), None),
+        (7, None),
+    ],
+)
+def test_a_moment_to_remember_is_read_if_it_is_a_few_words(given, kept):
+    parsed = prompts.parse_answer(answer(remember=given), LABELS)
+    assert parsed.remember == kept
+
+
+def test_the_mind_is_told_it_may_name_a_moment_to_remember():
+    text = prompts.system_prompt(IDENTITY)
+    assert "- remember: when something has just stood out" in text

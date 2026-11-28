@@ -71,11 +71,13 @@ class ProposedThread:
 
 @dataclass(frozen=True, slots=True)
 class ThreadChanges:
-    """What a night's reflection changed."""
+    """What a night's reflection changed: each thread as it now is, with the
+    evidence that moved it."""
 
     opened: tuple[Thread, ...] = ()
     done: tuple[Thread, ...] = ()
     given_up: tuple[Thread, ...] = ()
+    moved: tuple[Thread, ...] = ()
 
 
 def describe(thread: Thread, people: Mapping[str, str]) -> str:
@@ -154,6 +156,7 @@ class Threads:
         held = {thread.id: thread for thread in self.open_threads()}
         current = {thread.id: (thread.kind, thread.text) for thread in held.values()}
         done, given_up, opened = [], [], []
+        moved: list[Thread] = []
         seen: set[int] = set()
         with self.conn:
             for item in proposed:
@@ -176,9 +179,10 @@ class Threads:
                 self._move_on(thread.id, text, evidence, at)
                 if item.outcome == "done":
                     self._close(thread.id, "done", at)
-                    done.append(replace(thread, text=text))
+                    done.append(replace(thread, text=text, evidence=evidence))
                     del current[thread.id]
                 else:
+                    moved.append(replace(thread, text=text, evidence=evidence))
                     current[thread.id] = (thread.kind, text)
             for item in proposed:
                 if item.thread_id is not None or item.outcome != "open":
@@ -195,8 +199,27 @@ class Threads:
                     opened.append(thread)
                     current[thread.id] = (thread.kind, text)
         return ThreadChanges(
-            opened=tuple(opened), done=tuple(done), given_up=tuple(given_up)
+            opened=tuple(opened),
+            done=tuple(done),
+            given_up=tuple(given_up),
+            moved=tuple(moved),
         )
+
+    def link(self, thread_id: int, memory_ids: Sequence[int]) -> None:
+        """Link memories to a thread they belong to."""
+        with self.conn:
+            self.conn.executemany(
+                "INSERT OR IGNORE INTO thread_memories (thread, memory) VALUES (?, ?)",
+                [(thread_id, memory_id) for memory_id in memory_ids],
+            )
+
+    def memories_of(self, thread_id: int) -> list[int]:
+        """The memories linked to a thread, the earliest linked first."""
+        rows = self.conn.execute(
+            "SELECT memory FROM thread_memories WHERE thread = ? ORDER BY rowid",
+            (thread_id,),
+        ).fetchall()
+        return [row[0] for row in rows]
 
     def drift(self, at: datetime) -> list[Thread]:
         """Close every open thread untouched for DRIFTS_AFTER."""

@@ -227,6 +227,27 @@ def test_an_activity_s_costs_raise_needs_over_its_length():
     assert needs.levels["novelty"] == pytest.approx(0.5 - 0.3 / 2)
 
 
+def _costly_activities():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    found = {
+        activity.label: activity
+        for place in town.places.values()
+        for activity in town.activities_in(place)
+        if activity.costs
+    }
+    return list(found.values())
+
+
+@pytest.mark.parametrize("activity", _costly_activities(), ids=lambda a: a.label)
+def test_a_real_activity_s_cost_is_outweighed_even_with_nothing_to_ease(activity):
+    """With the needs it eases all met, and loneliness the strongest need, what it
+    keeps from rising still outweighs what it costs."""
+    done, idle = needs_at(0.0, company=0.6), needs_at(0.0, company=0.6)
+    done.advance(later(minutes=activity.minutes), activity)
+    idle.advance(later(minutes=activity.minutes), None)
+    assert done.mood > idle.mood
+
+
 def test_bad_weather_makes_some_needs_rise_faster():
     calm, wet = needs_at(), needs_at()
     calm.advance(later(hours=1), None)

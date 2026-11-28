@@ -206,6 +206,15 @@ MIGRATIONS: tuple[str, ...] = (
         outcome TEXT CHECK (outcome IN ('done', 'given up', 'drifted'))
     ) STRICT;
 
+    -- Memories linked to the threads they belong to (the day's memories a night's
+    -- reflection quoted to open or move a thread on), so moving the thread on brings
+    -- them back.
+    CREATE TABLE thread_memories (
+        thread INTEGER NOT NULL REFERENCES threads (id),
+        memory INTEGER NOT NULL REFERENCES memories (id),
+        PRIMARY KEY (thread, memory)
+    ) STRICT;
+
     -- What the resident is into: interests it found itself in nightly reflection,
     -- or that its identity file gave it to start with (`given` is 1 for those).
     -- Interests it lets go of, or that fade away, get a `dropped_at` and are never

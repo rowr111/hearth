@@ -319,3 +319,31 @@ def test_what_just_happened_brings_back_an_earlier_day(conn):
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert "found a brass key by the stream" in call["messages"][0]["content"]
+
+
+def remembering_reply(words):
+    return reply(
+        json.dumps(
+            {
+                "consider": "Oh.",
+                "moves": ["take a nap"],
+                "because": "Tired.",
+                "remember": words,
+            }
+        )
+    )
+
+
+def test_a_moment_to_remember_that_names_what_is_in_front_of_it_is_kept(conn):
+    client = FakeClient(remembering_reply("the round wooden door in the morning light"))
+    mind, world, needs, _ = make(conn, client)
+    assert (
+        mind.decide(world, needs).remember
+        == "the round wooden door in the morning light"
+    )
+
+
+def test_a_made_up_moment_to_remember_is_dropped(conn):
+    client = FakeClient(remembering_reply("a dragon flew over the mountains"))
+    mind, world, needs, _ = make(conn, client)
+    assert mind.decide(world, needs).remember is None

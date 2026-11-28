@@ -11,9 +11,10 @@ evidence is counted here from what really happened, never taken from the model.
 
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import islice
 from typing import Literal
 
 from hearth.moves import Activity
@@ -143,6 +144,28 @@ class Growth:
             took = parse_db_time(row["at"]) - parse_db_time(row["started_at"])
             spent[row["activity"]] = spent.get(row["activity"], timedelta(0)) + took
         return spent
+
+    def unusual_effect(
+        self,
+        share: float,
+        at_least: int,
+        latest: int,
+        excluding: Collection[str] = (),
+    ) -> float | None:
+        """How big a go's effect on mood must be, either way, against doing nothing,
+        to be among the biggest `share` of its `latest` goes, leaving out the
+        activities in `excluding`. None until at least `at_least` goes are measured,
+        so `latest` should be at least that."""
+        rows = self.conn.execute(
+            "SELECT activity, mood_after - mood_if_idle FROM measurements "
+            "ORDER BY id DESC"
+        )
+        sizes = sorted(
+            islice((abs(row[1]) for row in rows if row[0] not in excluding), latest)
+        )
+        if len(sizes) < at_least:
+            return None
+        return sizes[min(len(sizes) - 1, int((1 - share) * len(sizes)))]
 
     def practice(self) -> dict[str, int]:
         """How many goes the resident has had at each craft."""

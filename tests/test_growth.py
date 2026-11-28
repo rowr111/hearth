@@ -146,3 +146,26 @@ def test_time_spent_adds_up_each_activity_s_goes_in_a_span(growth):
         TINKER.label: timedelta(minutes=90),
         SWEEP.label: timedelta(minutes=20),
     }
+
+
+def test_an_unusual_effect_is_known_once_enough_goes_are_measured(growth):
+    measure(growth, SWEEP, -0.01, times=49)
+    assert growth.unusual_effect(0.02, 50, 200) is None
+    measure(growth, TINKER, 0.3)
+    assert growth.unusual_effect(0.02, 50, 200) == pytest.approx(0.3)
+
+
+def test_an_unusual_effect_leaves_out_what_it_is_told_to(growth):
+    nap = Activity("take a nap", "napping", 45, frozenset(), {})
+    measure(growth, SWEEP, 0.01, times=49)
+    measure(growth, TINKER, 0.3)
+    measure(growth, nap, 0.5, times=10)
+    assert growth.unusual_effect(0.02, 50, 200) == pytest.approx(0.5)
+    assert growth.unusual_effect(0.02, 50, 200, {nap.label}) == pytest.approx(0.3)
+
+
+def test_an_unusual_effect_is_judged_against_the_latest_goes_only(growth):
+    measure(growth, TINKER, 0.3, times=3)
+    measure(growth, SWEEP, 0.01, times=60)
+    assert growth.unusual_effect(0.02, 50, 100) == pytest.approx(0.3)
+    assert growth.unusual_effect(0.02, 50, 60) == pytest.approx(0.01)

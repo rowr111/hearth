@@ -22,7 +22,9 @@
 #     satisfies  how much one go eases each need, from 0 to 1 (rest, curiosity,
 #                company, expression, quiet, novelty)
 #     costs      optional: how much one go raises some needs, from 0 to 1, as a long
-#                walk tires; never a need it also eases
+#                walk tires; never a need it also eases. Keep a cost below what the
+#                needs it eases would have risen meanwhile, so it still comes out
+#                ahead of doing nothing when there is nothing left to ease
 #     writes     optional: what finishing it writes ("diary" for a diary entry,
 #                "letter" for a reply to a letter it has read, "pin" for a wish
 #                or question on the noticeboard)
@@ -229,8 +231,8 @@ exits = { home = 3, garden = 2 }
 label = "tinker at the workbench"
 doing = "tinkering at the workbench"
 minutes = 45
-satisfies = { expression = 0.4, curiosity = 0.2 }
-costs = { rest = 0.05 }
+satisfies = { expression = 0.4, curiosity = 0.2, quiet = 0.1 }
+costs = { rest = 0.02 }
 skill = "tinkering"
 
 [[places.workshop.activities]]
@@ -306,7 +308,7 @@ doing = "watching the stars"
 minutes = 30
 when = ["night"]
 satisfies = { curiosity = 0.3, quiet = 0.3, novelty = 0.1 }
-costs = { rest = 0.15 }
+costs = { rest = 0.04 }
 only_when = "clear sky"
 may_find = 0.25
 
@@ -324,8 +326,8 @@ outdoors = true
 label = "walk along the stream"
 doing = "walking along the stream"
 minutes = 30
-satisfies = { novelty = 0.3, curiosity = 0.2 }
-costs = { rest = 0.1 }
+satisfies = { novelty = 0.3, curiosity = 0.2, quiet = 0.2 }
+costs = { rest = 0.03 }
 may_find = 0.25
 
 [[places.stream.activities]]
@@ -333,8 +335,8 @@ label = "skip stones"
 doing = "skipping stones"
 minutes = 15
 when = ["early morning", "morning", "afternoon", "evening"]
-satisfies = { novelty = 0.2, expression = 0.1 }
-costs = { rest = 0.05 }
+satisfies = { novelty = 0.2, expression = 0.1, quiet = 0.1 }
+costs = { rest = 0.02 }
 
 [[places.stream.activities]]
 label = "sit on a stepping stone and listen"

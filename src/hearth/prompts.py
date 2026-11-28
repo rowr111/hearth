@@ -19,12 +19,18 @@ from hearth.nights import Night
 from hearth.words import join
 from hearth.world import MAX_MOVES_PER_CHOICE, Observation
 
+# A moment the mind wants to remember is at most this long.
+MAX_REMEMBER_CHARS = 240
+
 
 @dataclass(frozen=True, slots=True)
 class Answer:
+    """`remember` is a moment it wants to remember, in its own words, if any."""
+
     consider: str
     moves: tuple[str, ...]
     because: str
+    remember: str | None = None
 
 
 def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
@@ -78,7 +84,10 @@ def system_prompt(
         "reuse the words used to describe your feelings or your moves; lines from your "
         "own diary, when you are given some, show how you sound.\n"
         '- moves: one to three moves, written exactly as they appear under "You could:".\n'
-        "- because: a few plain words saying why."
+        "- because: a few plain words saying why.\n"
+        "- remember: when something has just stood out, such as a note, a find or "
+        "something you saw, and you want to remember it for a long time, a few words "
+        "of your own naming it; otherwise leave it empty."
     )
 
 
@@ -155,8 +164,9 @@ def answer_schema(labels: Sequence[str]) -> dict[str, Any]:
                 "items": {"type": "string", "enum": list(labels)},
             },
             "because": {"type": "string"},
+            "remember": {"type": "string"},
         },
-        "required": ["consider", "moves", "because"],
+        "required": ["consider", "moves", "because", "remember"],
         "additionalProperties": False,
     }
 
@@ -187,4 +197,11 @@ def parse_answer(text: str, labels: Sequence[str]) -> Answer | None:
     kept = tuple(move for move in moves if isinstance(move, str) and move in offered)
     if not kept:
         return None
-    return Answer(consider.strip(), kept[:MAX_MOVES_PER_CHOICE], because.strip())
+    remember = data.get("remember")
+    words = " ".join(remember.split()) if isinstance(remember, str) else ""
+    return Answer(
+        consider.strip(),
+        kept[:MAX_MOVES_PER_CHOICE],
+        because.strip(),
+        words if 0 < len(words) <= MAX_REMEMBER_CHARS else None,
+    )

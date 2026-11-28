@@ -20,6 +20,7 @@ from hearth.character import Character
 from hearth.clock import part_of_day, reflection_day, to_local
 from hearth.diary import Diary, excerpt
 from hearth.finds import Finds
+from hearth.fixation import content_words
 from hearth.growth import Growth
 from hearth.identity import Identity
 from hearth.interests import Interests
@@ -39,11 +40,13 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class Decision:
-    """What the mind considered, the moves it chose (by label), and why."""
+    """What the mind considered, the moves it chose (by label), and why, and a
+    moment it wants to remember, in its own words, if any."""
 
     consider: str
     moves: tuple[str, ...]
     because: str
+    remember: str | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.moves) <= MAX_MOVES_PER_CHOICE:
@@ -280,8 +283,24 @@ class ClaudeMind:
         if answer is None:
             log.warning("The answer could not be used.")
             return self._carry_on(world, needs, FOGGY)
+        # A moment to remember must name something in front of it, not one made
+        # up: it shares a word with where it is, what it holds, or what just happened.
+        remember = answer.remember
+        scene = "\n".join(
+            [
+                observation.place,
+                observation.surroundings,
+                holding or "",
+                *(entry.text for entry in recent),
+            ]
+        )
+        if remember and not content_words(remember) & content_words(scene):
+            remember = None
         return Decision(
-            consider=answer.consider, moves=answer.moves, because=answer.because
+            consider=answer.consider,
+            moves=answer.moves,
+            because=answer.because,
+            remember=remember,
         )
 
     def _voice(self) -> list[str]:

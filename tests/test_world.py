@@ -518,7 +518,7 @@ def test_the_real_town_has_the_garden_and_stream_outdoors_and_sleep_ends_at_dawn
     [stars] = [
         a for a in town.places["garden"].activities if a.label == "watch the stars"
     ]
-    assert (stars.only_when, stars.costs) == ("clear sky", {"rest": 0.15})
+    assert (stars.only_when, stars.costs) == ("clear sky", {"rest": 0.04})
 
 
 def home_at(hour, weather=None):

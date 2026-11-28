@@ -37,7 +37,7 @@ memory that has faded is only left out.
 import logging
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
@@ -72,7 +72,7 @@ BIG_STRENGTH = 0.9
 # Each night at most HALF_REMEMBERED_A_NIGHT faded memories are put in a few words,
 # at most MAX_GIST_CHARS long.
 HALF_REMEMBERED_A_NIGHT = 3
-MAX_GIST_CHARS = 120
+MAX_GIST_CHARS = 240
 
 # How strong a new memory starts.
 FIRST_TIME_STRENGTH = 0.8
@@ -127,7 +127,7 @@ LOOKBACK = timedelta(days=30)
 # memories of a place every day.
 KEEP_STRENGTH = 0.7
 KEEP_AFTER_DAYS = 2
-MAX_KEPT_CHARS = 160
+MAX_KEPT_CHARS = 320
 
 _COLUMNS = (
     "id, at, last_at, times, place, person, text, strength, mood, touched_at, "
@@ -534,6 +534,29 @@ class Memory:
         chosen = [(s, row, by == "person") for s, row in cued]
         chosen += [(s, row, True) for s, row in by_words]
 
+        return self._bring_back(chosen, now)
+
+    def bring_back(
+        self, memory_ids: Sequence[int], now: datetime
+    ) -> list[Recollection]:
+        """Bring back these memories, as something linked to them reminds it of them
+        (a thread moving on, see threads), and strengthen them. Those just made, or
+        just recalled, are left be."""
+        if not memory_ids:
+            return []
+        marks = ", ".join("?" for _ in memory_ids)
+        rows = self.conn.execute(
+            f"SELECT {_COLUMNS} FROM memories WHERE id IN ({marks})", tuple(memory_ids)
+        ).fetchall()
+        chosen = [(_current(row, now), row, True) for row in rows if _ready(row, now)]
+        return self._bring_back(chosen, now)
+
+    def _bring_back(
+        self, chosen: list[tuple[float, sqlite3.Row, bool]], now: datetime
+    ) -> list[Recollection]:
+        """Strengthen the memories chosen to come back, each as (how strong it is
+        now, its row, whether something reminded it of it), and return them, the
+        earliest first."""
         recollections = []
         with self.conn:
             for current, row, reminded in chosen:
