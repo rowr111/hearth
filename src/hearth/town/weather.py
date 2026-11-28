@@ -12,8 +12,10 @@ weather now, but the town keeps its own days (see clock), so its dawn comes at
 DEFAULT_DAWN, town time, not with the real sunrise.
 """
 
+import http.client
 import json
 import logging
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -223,7 +225,9 @@ def open_meteo(latitude: float, longitude: float) -> Callable[[], Any]:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             raise WeatherError(f"Open-Meteo answered {error.code}") from error
-        except (OSError, ValueError) as error:
+        # A reply cut short or garbled raises http.client's own errors, which are
+        # not OSErrors.
+        except (OSError, ValueError, http.client.HTTPException) as error:
             raise WeatherError(f"could not reach Open-Meteo: {error}") from error
 
     return fetch
@@ -303,7 +307,12 @@ def weather_from_json(data: dict[str, Any] | None) -> Weather | None:
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    """A real number: not a bool, and not NaN or infinite, which JSON can carry."""
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def _whole(value: Any) -> bool:

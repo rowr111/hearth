@@ -1,5 +1,6 @@
 """The weather, with a fake Open-Meteo: these tests never reach the real service."""
 
+import http.client
 import io
 import json
 import urllib.error
@@ -98,6 +99,8 @@ def test_without_gusts_the_wind_stands_in():
         answer(code=True),
         answer(temperature="cold"),
         answer(wind=None),
+        answer(temperature=float("nan")),  # JSON can carry NaN and Infinity
+        answer(gusts=float("inf")),
         {"error": True, "reason": "Cannot initialize WeatherVariable"},
     ],
 )
@@ -266,6 +269,8 @@ def test_open_meteo_is_asked_for_only_what_is_needed(requests):
         urllib.error.URLError("no network"),
         TimeoutError("timed out"),
         b"not json",
+        http.client.IncompleteRead(b'{"current": '),  # the reply cut short
+        http.client.BadStatusLine(""),
     ],
 )
 def test_open_meteo_failing_is_a_weather_error(requests, failure):

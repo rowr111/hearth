@@ -1,6 +1,7 @@
 import http.client
 import json
 import random
+import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
@@ -475,6 +476,42 @@ def answer(server, setup, craft, value="yes", **more):
     _, _, context = setup
     fields = {"token": context.token, "craft": craft.id, "answer": value}
     return post_note(server, fields, path="/craft", **more)
+
+
+def fails_for_now(error):
+    def failing(*args, **kwargs):
+        raise error
+
+    return failing
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sqlite3.OperationalError("database is locked"),
+        storage.StorageError("The database cannot be opened."),
+    ],
+)
+def test_a_note_that_cannot_be_saved_just_now_says_to_try_again(
+    server, setup, monkeypatch, error
+):
+    _, _, context = setup
+    monkeypatch.setattr(Letters, "leave", fails_for_now(error))
+    status, _, body = post_note(server, {"token": context.token, "note": "Hello"})
+    assert status == 503
+    assert b"Try again in a moment" in body
+    assert waiting(setup) == []
+
+
+def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
+    server, setup, monkeypatch
+):
+    craft = ask(setup)
+    locked = sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(Crafts, "answer", fails_for_now(locked))
+    status, _, _ = answer(server, setup, craft)
+    assert status == 503
+    assert still_waiting(setup) is not None
 
 
 def still_waiting(setup):

@@ -324,10 +324,21 @@ class Loop:
             self.save()
 
     def run(self, sleep: Callable[[float], None] = time.sleep) -> None:
-        """Tick until stopped with Ctrl+C. The state is saved however it stops."""
+        """Tick until stopped with Ctrl+C. The state is saved however it stops.
+
+        A tick that finds the database locked (by another connection, past the busy
+        timeout) has its writes undone and is logged, and the next tick carries on:
+        at worst a line or two of the feed is lost. Any other database error stops
+        it."""
         try:
             while True:
-                self.step()
+                try:
+                    self.step()
+                except sqlite3.OperationalError as error:
+                    if not _locked(error):
+                        raise
+                    self.conn.rollback()
+                    log.warning("The database was locked; carrying on: %s", error)
                 sleep(TICK_SECONDS)
         except KeyboardInterrupt:
             log.info("Stopping.")
@@ -335,6 +346,8 @@ class Loop:
             self.save()
 
     def save(self) -> None:
+        # Stopping (Ctrl+C) can come in the middle of a model call, inside a read.
+        self._end_read()
         now = self.clock.now()
         saved = [
             ("world", world_to_json(self.world.state)),
@@ -360,7 +373,7 @@ class Loop:
         # The mind may have taken seconds to think (a model call) inside a read begun
         # before it; end that read, so the writes that follow see what others (such
         # as the note page) wrote meanwhile.
-        self.conn.commit()
+        self._end_read()
         self.last_decision = decision
         at = self.clock.now()
         log.info(
@@ -383,6 +396,13 @@ class Loop:
         if decision.remember is not None:
             self._remember_this(at, place, decision.remember)
         self._apply(self.world.choose(decision.moves), None, place)
+
+    def _end_read(self) -> None:
+        """End the read left open, so the writes that follow see what others (such as
+        the note page) wrote meanwhile. Called after anything that waits, such as a
+        model call, whether it succeeded or not: SQLite refuses at once, without
+        waiting, to turn a read that has gone stale into a write."""
+        self.conn.commit()
 
     def _remember_this(self, at: datetime, place: str, words: str) -> None:
         """Remember a moment the mind asked to, unless it has asked enough today."""
@@ -568,6 +588,7 @@ class Loop:
             done=list(self.growth.time_spent(start, end)),
         )
         reflection = self.reflector.reflect(context)
+        self._end_read()
         self._reflected_day = day
         kept = self.memory.keep_well_recalled(at)
         if reflection is None:
@@ -1076,6 +1097,7 @@ class Loop:
             ),
         )
         text = self.writer.write_letter(context)
+        self._end_read()
         reply = None
         if text is not None:
             try:
@@ -1203,6 +1225,7 @@ class Loop:
             ),
         )
         written = self.writer.write_pin(context)
+        self._end_read()
         pin = None
         if written is not None:
             try:
@@ -1287,6 +1310,7 @@ class Loop:
             known=self.knowledge.known(Moment(text=noticed, place=place), at),
         )
         text = self.writer.write_diary(context)
+        self._end_read()
         if text is None:
             self.memory.add_feed(at, "did", "sat with the diary but found no words")
             return
@@ -1586,6 +1610,7 @@ class Loop:
             know_how=self.know_how.described(craft) if self.know_how else (),
         )
         text = self.writer.write_practice_note(context)
+        self._end_read()
         note = self.crafts.add_note(at, craft, text) if text is not None else None
         if note is not None:
             self.memory.add_feed(at, "did", f"made a note on how the {craft} went")
@@ -1676,6 +1701,13 @@ def place_notices(
             ]
             notices.append(f"On the noticeboard: {'; '.join(items)}.")
     return notices
+
+
+def _locked(error: sqlite3.OperationalError) -> bool:
+    """Whether a database error is the database being locked by another connection,
+    or a read gone stale (both are SQLite's "busy", in its extended codes too)."""
+    primary = error.sqlite_errorcode & 0xFF
+    return primary in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
 def _easing(move: Move | None) -> Activity | None:

@@ -59,6 +59,10 @@ MAX_DISCARD_BYTES = 1024 * 1024
 # The answers the owner can give an ask to learn a craft.
 ANSWERS = {"yes": True, "no": False}
 
+# What saving a note or an answer can fail with for now: the database locked past its
+# busy timeout, or not opening.
+DATABASE_ERRORS = (sqlite3.Error, storage.StorageError)
+
 # Pages load nothing but their own stylesheet: no scripts, no outside requests. Forms
 # may only post back here, and no other site may show these pages inside its own.
 # The referrer policy is "same-origin", not "no-referrer": under "no-referrer" a
@@ -325,11 +329,15 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         if path == "/craft":
-            answered = answer_craft(
-                self.server.context,
-                fields.get("craft", [""])[0],
-                fields.get("answer", [""])[0],
-            )
+            try:
+                answered = answer_craft(
+                    self.server.context,
+                    fields.get("craft", [""])[0],
+                    fields.get("answer", [""])[0],
+                )
+            except DATABASE_ERRORS:
+                self._unavailable("save the answer")
+                return
             if answered is None:
                 self.send_error(
                     HTTPStatus.CONFLICT, "That ask is no longer waiting for an answer"
@@ -346,7 +354,16 @@ class _Handler(BaseHTTPRequestHandler):
         except LetterError as error:
             self.send_error(HTTPStatus.BAD_REQUEST, str(error).rstrip("."))
             return
+        except DATABASE_ERRORS:
+            self._unavailable("save the note")
+            return
         self._see_other("/note?sent=1")
+
+    def _unavailable(self, what: str) -> None:
+        """Answer that saving failed for now (the database was locked or could not be
+        opened), so the sender can try again; nothing was saved."""
+        log.exception("Could not %s.", what)
+        self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
 
     def _see_other(self, location: str) -> None:
         """Send the browser back to a page after a form, so reloading it does not

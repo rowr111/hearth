@@ -1,4 +1,6 @@
+import logging
 import random
+import sqlite3
 from datetime import datetime, timedelta
 from itertools import pairwise
 
@@ -352,6 +354,112 @@ def test_when_no_words_come_the_feed_says_so(conn, tmp_path):
     loop.step()
     assert diary.entries_on(AFTERNOON.date()) == []
     assert "sat with the diary but found no words" in feed(conn, "did")
+
+
+class WaitsThenFails:
+    """A writer and reflector that read the database, as the real ones do while they
+    build their prompts, then wait on a model call that fails (None), or is stopped
+    with Ctrl+C (`then`), while the note page leaves a note."""
+
+    def __init__(self, conn, path, then=None):
+        self.conn = conn
+        self.path = path
+        self.then = then
+
+    def _wait(self):
+        self.conn.execute("SELECT name FROM state").fetchall()  # a read, left open
+        page = storage.connect(self.path)  # the note page's connection
+        try:
+            Letters(page).leave(KEEPER, AFTERNOON, "Hello while you were busy!")
+        finally:
+            page.close()
+        if self.then is not None:
+            raise self.then
+
+    def write_diary(self, context):
+        return self._wait()
+
+    def reflect(self, context):
+        return self._wait()
+
+
+def test_a_failed_writing_call_while_a_note_arrives_does_not_stop_it(conn, tmp_path):
+    writer = WaitsThenFails(conn, tmp_path / "hearth.sqlite3")
+    loop, clock, _ = diary_loop(conn, tmp_path, writer)
+    loop.step()
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    assert "sat with the diary but found no words" in feed(conn, "did")
+    assert Letters(conn).unread()
+
+
+def test_stopping_in_the_middle_of_a_writing_call_still_saves(conn, tmp_path):
+    writer = WaitsThenFails(conn, tmp_path / "hearth.sqlite3", then=KeyboardInterrupt)
+    loop, clock, _ = diary_loop(conn, tmp_path, writer)
+    loop.step()
+
+    def sleep(seconds):
+        clock.advance(timedelta(minutes=10))  # the diary is finished next tick
+
+    loop.run(sleep=sleep)
+    world, _ = load_state(conn, TOWN)
+    assert world == loop.world.state
+
+
+def busy_error(tmp_path):
+    """A real "database is locked", as when another connection holds the database
+    past the busy timeout."""
+    path = tmp_path / "busy.sqlite3"
+    holder = sqlite3.connect(path)
+    other = sqlite3.connect(path, timeout=0)
+    try:
+        holder.execute("CREATE TABLE t (x)")
+        holder.commit()
+        holder.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError) as caught:
+            other.execute("INSERT INTO t VALUES (1)")
+        return caught.value
+    finally:
+        holder.rollback()
+        holder.close()
+        other.close()
+
+
+def test_a_tick_that_finds_the_database_locked_is_logged_and_it_carries_on(
+    conn, tmp_path, caplog
+):
+    clock = ManualClock(MORNING)
+    loop = make_loop(conn, clock)
+    error, ticks, step = busy_error(tmp_path), [], loop.step
+
+    def flaky_step():
+        ticks.append(clock.now())
+        if len(ticks) == 1:
+            raise error
+        step()
+
+    def sleep(seconds):
+        clock.advance(timedelta(seconds=seconds))
+        if len(ticks) == 2:
+            raise KeyboardInterrupt
+
+    loop.step = flaky_step
+    with caplog.at_level(logging.WARNING, logger="hearth.loop"):
+        loop.run(sleep=sleep)
+    assert len(ticks) == 2
+    assert "The database was locked; carrying on" in caplog.text
+    assert loop.world.state.underway is not None  # the second tick chose
+
+
+def test_any_other_database_error_still_stops_it(conn):
+    loop = make_loop(conn, ManualClock(MORNING))
+
+    def broken_step():
+        conn.execute("SELECT * FROM no_such_table")
+
+    loop.step = broken_step
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        loop.run(sleep=lambda seconds: None)
 
 
 def test_a_diary_entry_under_way_survives_a_restart(conn, tmp_path):
@@ -836,6 +944,18 @@ def test_falling_asleep_starts_the_night_s_reflection_once(conn):
     clock.advance(timedelta(hours=1))
     loop.step()
     assert len(reflector.contexts) == 1
+
+
+def test_a_failed_reflection_call_while_a_note_arrives_does_not_stop_it(conn, tmp_path):
+    night = datetime(2026, 11, 27, 23).astimezone()
+    Memory(conn).remember(night - timedelta(hours=2), "home", "the lamp flickered", 0.6)
+    with conn:  # recalled on enough days to be kept tonight, after the reflection
+        conn.execute("UPDATE memories SET recall_days = ?", (KEEP_AFTER_DAYS,))
+    reflector = WaitsThenFails(conn, tmp_path / "hearth.sqlite3")
+    loop = growth_loop(conn, ManualClock(night), Prefer("sleep"), reflector)
+    loop.step()  # falls asleep and reflects, and the call fails
+    assert conn.execute("SELECT kept_at FROM memories").fetchone()[0] is not None
+    assert Letters(conn).unread()
 
 
 def test_without_sleep_reflection_comes_at_4_am(conn):
