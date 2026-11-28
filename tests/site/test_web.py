@@ -148,6 +148,7 @@ def test_only_the_town_page_may_run_a_script_and_only_its_own(server):
     )
     assert b'<canvas id="town"' in body
     assert b'<script src="/town.js"></script>' in body
+    assert b'<script type="module" src="/panels.js"></script>' in body
     assert b'http-equiv="refresh"' not in body
     for path in (*PAGES, "/note"):
         _, headers, _ = get(server, path)
@@ -166,6 +167,10 @@ def test_the_town_s_script_and_art_are_served(server):
     assert status == 200
     assert headers["Content-Type"] == "text/javascript; charset=utf-8"
     assert body == (PROJECT_ROOT / "web" / "town.js").read_bytes()
+    status, headers, body = get(server, "/panels.js")
+    assert status == 200
+    assert headers["Content-Type"] == "text/javascript; charset=utf-8"
+    assert body == (PROJECT_ROOT / "web" / "panels.js").read_bytes()
     status, headers, body = get(server, "/town/art.json")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
@@ -551,7 +556,7 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
 
 
 @pytest.mark.parametrize(
-    "path", ["/details", "/note", "/town/state.json", "/town/panels.json"]
+    "path", ["/", "/details", "/note", "/town/state.json", "/town/panels.json"]
 )
 def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):
     _, _, context = setup

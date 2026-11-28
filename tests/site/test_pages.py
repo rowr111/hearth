@@ -30,6 +30,7 @@ from hearth.site.pages import (
     render_page,
     render_town_page,
 )
+from hearth.site.panels import town_panels
 from hearth.state import load_state, world_to_json
 from hearth.storage import save_state
 from hearth.thinking.budget import Budget, Usage
@@ -95,11 +96,23 @@ def test_every_page_has_the_menu_with_its_own_page_marked(world):
 
 def test_the_town_page_is_a_canvas_its_script_draws_and_never_reloads(world):
     _, context = world
-    text = render_town_page(context)
+    text = render_town_page(context, town_panels(context))
     assert '<a href="/" aria-current="page">Town</a>' in text
-    assert '<canvas id="town"' in text
-    assert "<h2>Juniper's town</h2>" in text
+    assert '<div class="frame">\n        <canvas id="town"' in text
     assert "http-equiv" not in text
+
+
+def test_the_town_page_is_first_served_with_its_panels_in_place(world):
+    _, context = world
+    panels = town_panels(context)
+    text = render_town_page(context, panels)
+    for name, html in panels.items():
+        assert f'id="panel-{name}">{html}</' in text
+    assert '<aside class="right" id="panel-right"><h2>Right now</h2>' in text
+    assert text.index('id="panel-left"') < text.index('<canvas id="town"')
+    assert text.index('<canvas id="town"') < text.index('id="panel-right"')
+    assert '<script src="/town.js"></script>' in text
+    assert '<script type="module" src="/panels.js"></script>' in text
 
 
 def test_what_it_notices_where_it_is_shows_on_the_page_too(world):

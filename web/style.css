@@ -233,13 +233,14 @@ select {
   border-bottom: 2px solid var(--accent);
 }
 
-/* Now: the weather in a few words, kept at the top */
+/* Details and the Town page: the weather in a few words, kept at the top */
 .weather {
   margin: 0 0 0.5rem;
   font-size: 0.9em;
 }
 
-/* Now: how well each need is met, along the top */
+/* Details: how well each need is met, along the top (on the Town page, at the top
+   of its left column) */
 
 section.gauges {
   grid-column: 1 / -1;
@@ -265,8 +266,8 @@ section.gauges {
   color: var(--accent);
 }
 
-/* Its thoughts, on Now and Its days: each choice, the thought behind it first.
-   Those autopilot or the scripted mind made are quieter. */
+/* Its thoughts, on Details, the Town page and Its days: each choice, the thought
+   behind it first. Those autopilot or the scripted mind made are quieter. */
 
 .thoughts .chose {
   margin: 0.1rem 0 0;
@@ -358,22 +359,122 @@ h3 {
 }
 
 /* The town: drawn at whole-number scales by town.js, so the browser never smooths
-   or stretches its pixels. It spans the whole page, and the canvas may be wider than
-   the page's column, centered on it, so a larger scale can fit the window. */
-
-.town {
-  grid-column: 1 / -1;
-}
-
-.town .status {
-  text-align: center;
-}
+   or stretches its pixels. It sits in its frame in the middle of the Town page, at
+   the largest scale that fits there. */
 
 .town canvas {
   display: block;
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
   image-rendering: crisp-edges;
   image-rendering: pixelated;
+}
+
+/* The frame: a pixel border in the town's palette, wood edged in ink, its corners
+   stepped as pixel art's are (the ink edges leave them out). town.js leaves room for
+   it: 8px of padding and 4px of edge on each side. */
+
+.frame {
+  width: fit-content;
+  margin: 4px auto;
+  padding: 8px;
+  background: #7a5a3e; /* bark */
+  box-shadow:
+    inset 0 0 0 4px #5a4130, /* dark wood */
+    0 -4px 0 0 #2f2a35, /* ink */
+    0 4px 0 0 #2f2a35,
+    -4px 0 0 0 #2f2a35,
+    4px 0 0 0 #2f2a35;
+}
+
+/* The Town page, the home page: the day and the weather along the top; the town in
+   its frame in the middle, with what it is doing under it; how it is and its
+   earlier thoughts on the left; what it is up to right now on the right. It takes
+   the whole window, and on a narrow one the columns drop below the town. Its colors
+   are the town's palette. */
+
+body:has(.town-page) {
+  max-width: none;
+  --paper: #d9c9a8; /* cream */
+  --card: #efe6d2; /* warm white */
+  --ink: #2f2a35; /* ink */
+  --soft: #7a5a3e; /* bark */
+  --accent: #7e3f4a; /* berry */
+  --line: #c2a878; /* sand */
+}
+
+@media (prefers-color-scheme: dark) {
+  body:has(.town-page) {
+    --paper: #2f2a35; /* ink */
+    --card: #4a4250; /* shadow */
+    --ink: #efe6d2; /* warm white */
+    --soft: #a9a39a; /* pale stone */
+    --accent: #c99a4b; /* ochre */
+    --line: #7d786f; /* stone */
+  }
+}
+
+.town-page {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr) minmax(14rem, 20rem);
+  grid-template-areas:
+    "when when when"
+    "left town right";
+  gap: 1rem;
+  align-items: start;
+}
+
+.when-bar {
+  grid-area: when;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.when-bar p {
+  margin: 0;
+}
+
+.when {
+  font-weight: 600;
+}
+
+.town-page .left {
+  grid-area: left;
+  display: grid;
+  gap: 1rem;
+}
+
+.town-page .town {
+  grid-area: town;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+.town-page .right {
+  grid-area: right;
+  padding: 0.75rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.town .under {
+  text-align: center;
+}
+
+.town .under .doing {
+  margin: 0.75rem 0 0;
+}
+
+@media (max-width: 64rem) {
+  .town-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "when"
+      "town"
+      "left"
+      "right";
+  }
 }

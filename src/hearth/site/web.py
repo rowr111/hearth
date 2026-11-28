@@ -4,10 +4,11 @@ The pages themselves are made in pages, and read the database read-only, so watc
 never affects the resident. The only things that write are the note page's two forms:
 one leaves a letter in the mailbox, and one answers the resident's ask to learn a
 craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
-the Town page's script, art, map, state and panels; the Town page is the home page),
-and no file is ever opened from a name in a request.
-Every value is escaped. No page needs JavaScript but the Town page, whose own script
-draws the town; only that page may run a script, and only its own.
+the Town page's scripts, art, map, state and panels; the Town page is the home
+page), and no file is ever opened from a name in a request.
+Every value is escaped. No page needs JavaScript but the Town page, whose own scripts
+draw the town and keep its panels up to date; only that page may run a script, and
+only its own.
 
 The forms are protected even though only this machine can reach them, because any
 website open in a browser here could otherwise send them requests. Each form carries a
@@ -284,13 +285,19 @@ class _Handler(BaseHTTPRequestHandler):
         elif url.path == "/style.css":
             self._send(context.stylesheet, "text/css; charset=utf-8")
         elif url.path == "/":
-            page = render_town_page(context)
-            self._send(page.encode("utf-8"), "text/html; charset=utf-8", TOWN_POLICY)
+            self._send_fresh(
+                lambda: render_town_page(context, town_panels(context)),
+                "text/html; charset=utf-8",
+                "the page",
+                TOWN_POLICY,
+            )
         elif url.path == "/town":
             # Where the Town page was before it became the home page.
             self._moved_to("/")
         elif url.path == "/town.js":
             self._send(context.script, "text/javascript; charset=utf-8")
+        elif url.path == "/panels.js":
+            self._send(context.panels_script, "text/javascript; charset=utf-8")
         elif url.path == "/town/art.json":
             self._send(context.art, "application/json")
         elif url.path == "/town/map.json":
@@ -391,17 +398,21 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
 
     def _send_fresh(
-        self, make: Callable[[], str], content_type: str, what: str
+        self,
+        make: Callable[[], str],
+        content_type: str,
+        what: str,
+        policy: str | None = None,
     ) -> None:
         """Send what `make` makes from the database just now, or, if the database
         cannot be read for the moment, say to try again (see _unavailable). `what`
-        says what it was, for the log ("the page")."""
+        says what it was, for the log ("the page"), and `policy` is as for _send."""
         try:
             body = make()
         except sqlite3.Error:
             self._unavailable(f"read the database for {what}")
             return
-        self._send(body.encode("utf-8"), content_type)
+        self._send(body.encode("utf-8"), content_type, policy)
 
     def _moved_to(self, location: str) -> None:
         """Send the browser on to where a page lives now."""

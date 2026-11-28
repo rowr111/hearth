@@ -137,8 +137,8 @@ PAGES = {
 class PageContext:
     """Everything the pages need. `allowance` is the day's spending allowance, if
     known, to show beside what has been spent. `script` is the Town page's script,
-    `art` the town's art as JSON (see art), and `town_map` its map as JSON (see
-    townmap)."""
+    `panels_script` the one that keeps its panels up to date, `art` the town's art
+    as JSON (see art), and `town_map` its map as JSON (see townmap)."""
 
     database: Path
     town: Town
@@ -150,6 +150,7 @@ class PageContext:
     diary: Diary | None = None
     allowance: float | None = None
     script: bytes = b""
+    panels_script: bytes = b""
     art: bytes = b"{}"
     town_map: bytes = b"{}"
 
@@ -180,6 +181,7 @@ def load_page_context(
         diary=diary,
         allowance=allowance,
         script=(WEB_DIR / "town.js").read_bytes(),
+        panels_script=(WEB_DIR / "panels.js").read_bytes(),
         art=art.to_json(),
         town_map=load_map(art, town).to_json(),
     )
@@ -204,10 +206,18 @@ def render_page(
     return in_layout(context, page.path, content, page.refresh)
 
 
-def render_town_page(context: PageContext) -> str:
-    """The Town page, the home page: a canvas its script draws the town on. It never
-    reloads itself, so the drawing is never interrupted."""
-    content = context.templates["town"].substitute(name=esc(context.resident.name))
+def render_town_page(context: PageContext, panels: Mapping[str, str]) -> str:
+    """The Town page, the home page: a canvas its script draws the town on, framed,
+    with its `panels` around it (see panels), as they are when the page is first
+    served; its other script keeps them up to date. It never reloads itself, so the
+    drawing is never interrupted."""
+    content = context.templates["town"].substitute(
+        name=esc(context.resident.name),
+        top=panels["top"],
+        left=panels["left"],
+        right=panels["right"],
+        under=panels["under"],
+    )
     return in_layout(context, "/", content, refresh=None)
 
 

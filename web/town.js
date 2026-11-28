@@ -8,19 +8,24 @@
 // walking the route between places, or asleep with z's above it. Every second it
 // asks hearth how the resident is; a walk's start and end come in real time, so it
 // moves smoothly between askings. Pixels are drawn at the largest whole-number scale
-// that fits the window, with smoothing off, so they stay crisp squares.
+// that fits the town's place on the page, inside its frame, and the window's height,
+// with smoothing off, so they stay crisp squares. What the resident is doing is said
+// in words under the town, by the page's panels (see panels.js).
 //
 // Over it all go the weather (rain, snow, fog, clouds, a patchy grey sky when it is
 // overcast, a storm's lightning), drawn as blocky marks in step with the town's
 // pixels, and the light of the town's hour: a blue dusk at night, pink at dawn,
 // amber at sundown. To see a look without waiting for it, the address can ask for
-// one, as in /town?weather=snow&hour=22&wind=strong; that changes only this page,
-// never hearth.
+// one, as in /?weather=snow&hour=22&wind=strong; that changes only this page, never
+// hearth.
 "use strict";
 
 const canvas = document.getElementById("town");
-const caption = document.getElementById("town-doing");
 const pen = canvas.getContext("2d");
+// The town's part of the page, which its frame sits in, and how much room the frame
+// itself takes around the town, across and down, in the page's pixels.
+const area = canvas.closest(".town") || canvas.parentElement;
+const FRAME_ROOM = 24;
 
 // How often to ask hearth how the resident is, and how long each frame shows.
 const ASK_EVERY_MS = 1000;
@@ -95,10 +100,11 @@ function frames(sprites, prefix) {
     .map((name) => sprites[name]);
 }
 
-// The largest whole-number scale at which the town fits the window, at least 1.
+// The largest whole-number scale at which the town, in its frame, fits its place on
+// the page and the window's height, at least 1.
 function scaleToFit(width, height) {
-  const room = document.documentElement.clientWidth - 32;
-  const tall = window.innerHeight - 32;
+  const room = area.clientWidth - FRAME_ROOM;
+  const tall = window.innerHeight - FRAME_ROOM;
   return Math.max(1, Math.floor(Math.min(room / width, tall / height)));
 }
 
@@ -346,7 +352,6 @@ async function ask() {
     const response = await fetch("/town/state.json");
     if (response.ok) {
       state = withAsked(await response.json());
-      caption.textContent = state.doing;
     }
   } catch (error) {
     // hearth may be restarting: keep showing the last state, and ask again.
