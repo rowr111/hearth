@@ -1,11 +1,20 @@
 import copy
 import json
+from dataclasses import replace
 
 import pytest
 
 from hearth.config import PROJECT_ROOT
 from hearth.site.art import TILE, Art, Sprite, load_art
-from hearth.site.townmap import MapError, load_map, parse_map
+from hearth.site.townmap import (
+    DOOR,
+    MIDDLE,
+    MapError,
+    Placed,
+    load_map,
+    parse_map,
+    parse_rooms,
+)
 from hearth.town.world import load_town, parse_town
 
 TOWN = parse_town(
@@ -126,3 +135,113 @@ def test_a_map_that_strands_two_joined_places_is_refused():
 def test_a_missing_map_is_a_clear_error(tmp_path):
     with pytest.raises(MapError, match="Could not read the map"):
         load_map(ART, TOWN, tmp_path / "map.toml")
+
+
+# --- Rooms ------------------------------------------------------------------------
+
+ROOM_TOWN = parse_town(
+    {
+        "start": "den",
+        "places": {
+            "den": {
+                "name": "the den",
+                "where": "in the den",
+                "description": "Snug.",
+                "exits": {"pond": 3},
+                "activities": [{"label": "nap", "doing": "napping", "minutes": 30}],
+            },
+            "pond": {
+                "name": "the pond",
+                "where": "by the pond",
+                "description": "Wet.",
+                "exits": {"den": 3},
+                "outdoors": True,
+            },
+        },
+    }
+)
+ROOMS = {
+    "legend": {"=": {"tile": "grass"}, ".": {"tile": "path", "walk": True}},
+    "rooms": {
+        "den": {
+            "rows": "======\n=....=\n======\n",
+            "objects": [{"name": "hut", "at": [0, 0]}],
+            "spots": {"door": [1, 1], "middle": [2, 1], "nap": [4, 1]},
+        }
+    },
+}
+
+
+def broken_rooms(change):
+    data = copy.deepcopy(ROOMS)
+    change(data)
+    return data
+
+
+def test_the_real_rooms_fit_the_real_town_and_art():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    rooms = load_map(load_art(), town).rooms
+    indoor = {key for key, place in town.places.items() if not place.outdoors}
+    assert set(rooms) == indoor == {"home", "workshop"}
+    for key, room in rooms.items():
+        labels = {activity.label for activity in town.places[key].activities}
+        assert set(room.spots) == labels | {DOOR, MIDDLE}
+        assert (room.width, room.height) == (16, 10)
+
+
+def test_a_room_is_read_with_its_furniture_and_a_spot_for_each_activity():
+    [(key, room)] = parse_rooms(ROOMS, ART, ROOM_TOWN).items()
+    assert key == "den"
+    assert room.objects == (Placed("hut", 0, 0),)
+    assert room.spots == {"door": (1, 1), "middle": (2, 1), "nap": (4, 1)}
+
+
+def test_the_rooms_go_to_the_page_with_the_map():
+    town_map = replace(
+        parse_map(MAP, ART, TOWN), rooms=parse_rooms(ROOMS, ART, ROOM_TOWN)
+    )
+    data = json.loads(town_map.to_json())
+    room = data["rooms"]["den"]
+    assert room["rows"][1] == "=....="
+    assert room["spots"]["nap"] == [4, 1]
+    assert room["objects"] == [{"name": "hut", "x": 0, "y": 0}]
+    assert room["rooms"] == {}
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda d: d["rooms"].pop("den"), r"missing \['den'\]"),
+        (lambda d: d["rooms"].update({"pond": d["rooms"]["den"]}), r"unknown \['pond'"),
+        (lambda d: d.pop("rooms"), "one for each indoor place"),
+        (lambda d: d["rooms"]["den"]["spots"].pop("nap"), r"missing \['nap'\]"),
+        (lambda d: d["rooms"]["den"]["spots"].pop("door"), r"missing \['door'\]"),
+        (lambda d: d["rooms"]["den"]["spots"].update({"fly": [3, 1]}), "'fly'"),
+        (lambda d: d["rooms"]["den"]["spots"].update({"nap": [0, 1]}), "cannot be"),
+        (
+            lambda d: d["rooms"]["den"]["objects"].append(
+                {"name": "hut", "at": [3, 1]}
+            ),
+            "hides",
+        ),
+        (lambda d: d["rooms"]["den"].update({"rows": "==\n=.=\n"}), "row 2 is 3"),
+    ],
+)
+def test_a_broken_room_is_refused(change, problem):
+    with pytest.raises(MapError, match=problem):
+        parse_rooms(broken_rooms(change), ART, ROOM_TOWN)
+
+
+def test_a_problem_in_a_room_says_which_room():
+    no_nap = broken_rooms(lambda d: d["rooms"]["den"]["spots"].pop("nap"))
+    with pytest.raises(MapError, match="^In the room for 'den': the spots must be"):
+        parse_rooms(no_nap, ART, ROOM_TOWN)
+
+
+def test_missing_rooms_are_a_clear_error(tmp_path):
+    with pytest.raises(MapError, match="Could not read the rooms"):
+        load_map(
+            load_art(),
+            load_town(PROJECT_ROOT / "content" / "places.toml"),
+            rooms_path=tmp_path / "rooms.toml",
+        )

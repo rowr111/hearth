@@ -20,7 +20,7 @@ from hearth.thinking.mind import Decision
 from hearth.town.clock import ManualClock, clock_text, day_number, to_local
 from hearth.town.finds import Find, Finds
 from hearth.town.weather import Weather, weather_to_json
-from hearth.town.world import WorldState, load_town
+from hearth.town.world import Underway, WorldState, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity("Juniper", "raccoon", ())
@@ -180,6 +180,26 @@ def test_the_right_leaves_out_what_there_is_none_of(database):
 )
 def test_under_the_town_it_says_what_it_is_doing_and_where(database, label, doing):
     assert panels(database, label)["under"].startswith(f'<p class="doing">{doing}</p>')
+
+
+@pytest.mark.parametrize(
+    ("label", "doing"),
+    [
+        ("look around the garden", "Juniper is looking around the garden."),
+        ("water the herbs", "Juniper is watering the herbs, in the garden."),
+    ],
+)
+def test_where_it_is_goes_unsaid_when_what_it_is_doing_names_it(database, label, doing):
+    path, conn = database
+    panels(database)
+    garden = TOWN.activities_in(TOWN.places["garden"])
+    activity = next(a for a in garden if a.label == label)
+    underway = Underway(activity, NOW, NOW + timedelta(minutes=activity.minutes))
+    state = WorldState(location="garden", underway=underway)
+    with conn:
+        save_state(conn, "world", world_to_json(state), NOW)
+    shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
+    assert shown["under"].startswith(f'<p class="doing">{doing}</p>')
 
 
 def test_under_the_town_it_says_since_when_how_long_is_left_and_how_far_along(

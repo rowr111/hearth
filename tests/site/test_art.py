@@ -94,6 +94,29 @@ def test_objects_are_read_with_their_size_in_tiles():
     assert len(bench.rows[0]) == 2 * TILE
 
 
+def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
+    art = load_art()
+    assert {"plank wall", "window", "door", "rug", "floor"} <= set(art.tiles)
+    sizes = {
+        "bed": (2, 2),
+        "desk": (2, 1),
+        "lamp": (1, 1),
+        "lamp lit": (1, 1),
+        "clock": (1, 1),
+        "shelf": (2, 1),
+        "shelf with finds": (2, 1),
+        "workbench": (3, 1),
+        "jars": (2, 1),
+        "mended things": (2, 1),
+        "terminal": (1, 1),
+    }
+    for name, size in sizes.items():
+        drawn = art.objects[name]
+        assert (drawn.width, drawn.height) == size
+        assert len(drawn.rows) == size[1] * TILE
+        assert all(len(row) == size[0] * TILE for row in drawn.rows)
+
+
 def test_the_resident_s_frames_and_the_mailbox_with_mail_are_drawn():
     art = load_art()
     names = set(art.sprites)

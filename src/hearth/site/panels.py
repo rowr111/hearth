@@ -21,6 +21,7 @@ from datetime import datetime
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
+from hearth.remembering.fixation import content_words
 from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.needs import Needs
@@ -152,7 +153,10 @@ def _under(context: PageContext, world_state: WorldState, now: datetime) -> str:
     if underway is None:
         return f'<p class="doing">{esc(f"{name} is {where}.")}</p>'
     move = underway.move
-    if isinstance(move, Go):
+    # Where it is goes without saying for a walk, and for what names the place
+    # already ("looking around the garden").
+    named = place is not None and content_words(place.name) & content_words(move.doing)
+    if isinstance(move, Go) or named:
         text = f"{name} is {move.doing}."
     else:
         text = f"{name} is {move.doing}, {where}."

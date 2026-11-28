@@ -7,13 +7,19 @@ object drawn in the art and inside the map with no walkable tile hidden under it
 every place's spot on a walkable tile, and, above all, a walkable route between the
 spots of every two places the town joins by a path, so the map can never strand the
 resident. It is handed to the Town page as JSON.
+
+The rooms inside the indoor places are read from content/rooms.toml and checked the
+same way, with the same code: every indoor place has a room and only they do, and
+in each room the resident has a spot for every activity of the place, one by the
+door, and one in the middle for anything else, each on a walkable tile. They go to
+the Town page with the town's map.
 """
 
 import json
 import tomllib
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hearth.config import PROJECT_ROOT
@@ -21,6 +27,11 @@ from hearth.site.art import Art
 from hearth.town.world import Town
 
 MAP_FILE = PROJECT_ROOT / "content" / "map.toml"
+ROOMS_FILE = PROJECT_ROOT / "content" / "rooms.toml"
+# The spots every room has besides one for each of its place's activities: where the
+# resident comes in, and where it stands for anything without a spot of its own.
+DOOR = "door"
+MIDDLE = "middle"
 
 type Tile = tuple[int, int]
 
@@ -43,7 +54,9 @@ class TownMap:
     """`rows` are the map, one character per tile; `legend` names the tile each
     character is, and `walkable` holds the characters that can be walked on. `spots`
     are where the resident stands at each place, by the place's key, and `routes`
-    the walk along each path between two places, by "from>to"."""
+    the walk along each path between two places, by "from>to". `rooms` are the
+    indoor places' rooms, by the place's key, each a map of its own whose spots are
+    by activity (see parse_rooms)."""
 
     rows: tuple[str, ...]
     legend: Mapping[str, str]
@@ -51,6 +64,7 @@ class TownMap:
     objects: tuple[Placed, ...]
     spots: Mapping[str, Tile]
     routes: Mapping[str, tuple[Tile, ...]] = field(default_factory=dict)
+    rooms: Mapping[str, TownMap] = field(default_factory=dict)
 
     @property
     def width(self) -> int:
@@ -88,31 +102,41 @@ class TownMap:
         return None
 
     def to_json(self) -> bytes:
-        """The map as the Town page gets it."""
-        return json.dumps(
-            {
-                "width": self.width,
-                "height": self.height,
-                "rows": list(self.rows),
-                "legend": dict(self.legend),
-                "objects": [{"name": o.name, "x": o.x, "y": o.y} for o in self.objects],
-                "spots": {key: list(spot) for key, spot in self.spots.items()},
-                "routes": {
-                    key: [list(tile) for tile in walk]
-                    for key, walk in self.routes.items()
-                },
-            }
-        ).encode("utf-8")
+        """The map as the Town page gets it, its rooms with it."""
+        return json.dumps(self.as_data()).encode("utf-8")
+
+    def as_data(self) -> dict[str, object]:
+        """The map as plain data, the same for the town and each of its rooms."""
+        return {
+            "width": self.width,
+            "height": self.height,
+            "rows": list(self.rows),
+            "legend": dict(self.legend),
+            "objects": [{"name": o.name, "x": o.x, "y": o.y} for o in self.objects],
+            "spots": {key: list(spot) for key, spot in self.spots.items()},
+            "routes": {
+                key: [list(tile) for tile in walk] for key, walk in self.routes.items()
+            },
+            "rooms": {key: room.as_data() for key, room in self.rooms.items()},
+        }
 
 
-def load_map(art: Art, town: Town, path: Path = MAP_FILE) -> TownMap:
-    """The map in `path`, checked against the art and the town."""
+def load_map(
+    art: Art, town: Town, path: Path = MAP_FILE, rooms_path: Path = ROOMS_FILE
+) -> TownMap:
+    """The map in `path`, with the rooms in `rooms_path`, checked against the art
+    and the town."""
+    town_map = parse_map(_read(path, "the map"), art, town)
+    rooms = parse_rooms(_read(rooms_path, "the rooms"), art, town)
+    return replace(town_map, rooms=rooms)
+
+
+def _read(path: Path, what: str) -> dict[str, object]:
     try:
         with path.open("rb") as file:
-            data = tomllib.load(file)
+            return tomllib.load(file)
     except (OSError, tomllib.TOMLDecodeError) as error:
-        raise MapError(f"Could not read the map in {path}: {error}") from None
-    return parse_map(data, art, town)
+        raise MapError(f"Could not read {what} in {path}: {error}") from None
 
 
 def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
@@ -140,6 +164,64 @@ def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
                 )
             routes[f"{key}>{other}"] = tuple(walk)
     return TownMap(rows, legend, walkable, objects, spots, routes)
+
+
+def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, TownMap]:
+    """Each indoor place's room, by the place's key, from the rooms' parsed TOML:
+    one [legend] for them all, then each room's rows, objects and spots, read and
+    checked as the town map's are. Its spots are by activity (see _room_spots)."""
+    legend, walkable = _legend(data.get("legend"), art)
+    raw = data.get("rooms")
+    if not isinstance(raw, dict):
+        raise MapError(
+            "The rooms are [rooms.<place>] tables, one for each indoor place."
+        )
+    indoor = {key for key, place in town.places.items() if not place.outdoors}
+    missing, unknown = sorted(indoor - set(raw)), sorted(set(raw) - indoor)
+    if missing or unknown:
+        raise MapError(
+            f"The rooms must be the indoor places': missing {missing}, "
+            f"unknown {unknown}."
+        )
+    rooms = {}
+    for key, room in raw.items():
+        try:
+            if not isinstance(room, dict):
+                raise MapError("a room is a table of rows, objects and spots.")
+            rows = _rows(room, legend)
+            bare = TownMap(rows, legend, walkable, (), {})
+            objects = _objects(room.get("objects"), art, bare)
+            furnished = TownMap(rows, legend, walkable, objects, {})
+            labels = {activity.label for activity in town.places[key].activities}
+            spots = _room_spots(room.get("spots"), labels, furnished)
+        except MapError as error:
+            raise MapError(f"In the room for {key!r}: {error}") from None
+        rooms[key] = TownMap(rows, legend, walkable, objects, spots)
+    return rooms
+
+
+def _room_spots(value: object, labels: set[str], room: TownMap) -> dict[str, Tile]:
+    """Where the resident stands in a room: by the door, in the middle, and for each
+    of the place's activities (`labels`), each on a walkable tile, so never under
+    the furniture."""
+    if not isinstance(value, dict):
+        raise MapError("the room needs [spots], where it stands for each activity.")
+    wanted = labels | {DOOR, MIDDLE}
+    missing, unknown = sorted(wanted - set(value)), sorted(set(value) - wanted)
+    if missing or unknown:
+        raise MapError(
+            f"the spots must be {DOOR!r}, {MIDDLE!r} and the place's activities: "
+            f"missing {missing}, unknown {unknown}."
+        )
+    spots = {}
+    for label, tile in value.items():
+        spot = _tile(tile, f"The spot for {label!r}")
+        if not room.can_walk(spot):
+            raise MapError(
+                f"the spot for {label!r} at {list(spot)} cannot be walked on."
+            )
+        spots[label] = spot
+    return spots
 
 
 def _legend(value: object, art: Art) -> tuple[dict[str, str], frozenset[str]]:
