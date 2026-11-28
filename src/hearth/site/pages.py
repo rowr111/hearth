@@ -543,9 +543,15 @@ def _used_to_think(former: list[FormerView]) -> str:
 
 
 def _interest(interests: Interests, interest: Interest, day: date) -> str:
-    stage = {"hobby": "a hobby", "fading": "fading"}.get(interest.stage, "curious")
+    stage = {"spark": "a spark", "hobby": "a hobby", "fading": "fading"}.get(
+        interest.stage, "curious"
+    )
     if interest.last_fed is None and interest.given:
         stage = "given to start with"
+    if interest.stage == "fading" and interest.faded_on is not None:
+        stage = "fading, too tired to keep it up"
+    elif interest.unfulfilling:
+        stage += ", no longer lifting it"
     first = day - HOBBY_WITHIN + timedelta(days=1)
     fed = interests.nights_fed(interest.id, first, day)
     nights = [first + timedelta(days=n) for n in range(HOBBY_WITHIN.days)]

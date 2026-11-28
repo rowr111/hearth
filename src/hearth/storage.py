@@ -218,21 +218,28 @@ MIGRATIONS: tuple[str, ...] = (
     -- What the resident is into: interests it found itself in nightly reflection,
     -- or that its identity file gave it to start with (`given` is 1 for those).
     -- Interests it lets go of, or that fade away, get a `dropped_at` and are never
-    -- deleted.
+    -- deleted. `faded_on` is the reflection day (YYYY-MM-DD) an interest was set
+    -- fading because the resident had been too tired for days to keep it up; feeding
+    -- it again clears it.
     CREATE TABLE interests (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         given INTEGER NOT NULL DEFAULT 0 CHECK (given IN (0, 1)),
         formed_at TEXT NOT NULL,
-        dropped_at TEXT
+        dropped_at TEXT,
+        faded_on TEXT
     ) STRICT;
 
     -- One row for each night an interest was fed: `day` is the reflection day
     -- (YYYY-MM-DD), and `evidence` the quote from that day that showed it.
+    -- `activity` is the activity that fed it, if one did, and `lift` how much that
+    -- activity's goes that day changed its mood against doing nothing (see growth).
     CREATE TABLE interest_feeds (
         interest INTEGER NOT NULL REFERENCES interests (id),
         day TEXT NOT NULL,
         evidence TEXT NOT NULL,
+        activity TEXT,
+        lift REAL,
         PRIMARY KEY (interest, day)
     ) STRICT;
 

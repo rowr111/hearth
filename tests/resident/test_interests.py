@@ -5,11 +5,16 @@ import pytest
 from hearth import storage
 from hearth.resident.interests import (
     DROPPED_AFTER,
+    FADED_DROPPED_AFTER,
     FADING_AFTER,
     HOBBY_NIGHTS,
     HOBBY_WITHIN,
     MAX_INTERESTS,
     MAX_NAME_CHARS,
+    SPARK_NIGHTS,
+    SPARK_WITHIN,
+    UNFULFILLING_DROPPED_AFTER,
+    Fadings,
     Interests,
     ProposedInterest,
     describe,
@@ -48,15 +53,16 @@ def feed_on(interests, day, *items):
 # --- New interests ----------------------------------------------------------------
 
 
-def test_an_interest_its_day_bears_out_is_new_and_curious(interests):
+def test_an_interest_its_day_bears_out_is_new_and_a_spark(interests):
     changes = feed_on(interests, DAY, new("moths"))
     [moths] = changes.new
     assert (moths.name, moths.stage, moths.last_fed, moths.given) == (
         "moths",
-        "curious",
+        "spark",
         DAY,
         False,
     )
+    assert describe(moths) == "moths (a spark)"
     assert interests.active(DAY) == [moths]
 
 
@@ -124,16 +130,18 @@ def test_a_hobby_goes_back_to_curious_when_the_nights_that_fed_it_are_long_ago(
 
 
 def test_an_interest_nothing_feeds_fades_and_then_goes(interests):
-    feed_on(interests, DAY, new("moths"))
-    [soon] = interests.active(DAY + FADING_AFTER - timedelta(days=1))
+    [moths] = feed_on(interests, DAY, new("moths")).new
+    last = DAY + timedelta(days=1)
+    feed_on(interests, last, fed(moths))
+    [soon] = interests.active(last + FADING_AFTER - timedelta(days=1))
     assert soon.stage == "curious"
-    [quiet] = interests.active(DAY + FADING_AFTER)
+    [quiet] = interests.active(last + FADING_AFTER)
     assert quiet.stage == "fading"
     assert describe(quiet) == "moths (fading)"
-    almost = DAY + DROPPED_AFTER - timedelta(days=1)
-    assert interests.fade(almost, night(almost)) == []
-    gone = DAY + DROPPED_AFTER
-    [faded] = interests.fade(gone, night(gone))
+    almost = last + DROPPED_AFTER - timedelta(days=1)
+    assert interests.fade(almost, night(almost)) == Fadings()
+    gone = last + DROPPED_AFTER
+    [faded] = interests.fade(gone, night(gone)).dropped
     assert faded.name == "moths"
     assert interests.active(gone) == []
 
@@ -160,10 +168,149 @@ def test_given_interests_are_seeded_once_and_can_fade_like_any_other(interests):
     assert (moon.given, moon.last_fed, moon.stage) == (True, None, "curious")
     assert (caps.name, caps.given) == ("bottle caps", True)
     gone = DAY + DROPPED_AFTER
-    assert len(interests.fade(gone, night(gone))) == 2
+    assert len(interests.fade(gone, night(gone)).dropped) == 2
     assert interests.seed(["the moon"], night(gone)) == []  # it let that one go
 
 
 def test_seeding_stops_at_the_cap(interests):
     names = [f"thing {n}" for n in range(MAX_INTERESTS + 2)]
     assert len(interests.seed(names, night(DAY))) == MAX_INTERESTS
+
+
+# --- Sparks -------------------------------------------------------------------------
+
+
+def test_a_spark_fed_again_soon_catches_and_becomes_curious(interests):
+    [moths] = feed_on(interests, DAY, new("moths")).new
+    later = DAY + SPARK_WITHIN - timedelta(days=1)
+    changes = feed_on(interests, later, fed(moths))
+    [caught] = changes.caught
+    assert (caught.name, caught.stage) == ("moths", "curious")
+    assert describe(caught) == "moths"
+
+
+def test_a_spark_nothing_feeds_again_goes_out(interests):
+    feed_on(interests, DAY, new("moths"))
+    almost = DAY + SPARK_WITHIN - timedelta(days=1)
+    assert interests.fade(almost, night(almost)) == Fadings()
+    out = DAY + SPARK_WITHIN
+    fadings = interests.fade(out, night(out))
+    assert [i.name for i in fadings.went_out] == ["moths"]
+    assert fadings.dropped == ()
+    assert interests.active(out) == []
+
+
+def test_a_spark_fed_again_too_late_has_already_gone_out(interests):
+    [moths] = feed_on(interests, DAY, new("moths")).new
+    late = DAY + SPARK_WITHIN
+    interests.fade(late, night(late))
+    assert feed_on(interests, late, fed(moths)).caught == ()
+
+
+def test_each_rung_needs_more_nights_than_the_last():
+    assert 1 < SPARK_NIGHTS < HOBBY_NIGHTS
+    assert SPARK_WITHIN < HOBBY_WITHIN
+
+
+# --- What feeds it stops lifting it ----------------------------------------------
+
+
+def feed_with(interests, interest, day, lift, activity="tinker at the workbench"):
+    item = ProposedInterest(
+        interest.name, "a pale moth circling", interest.id, activity
+    )
+    return interests.revise(
+        [item], [], DAY_TEXTS, day, night(day), lifts={activity: lift}
+    )
+
+
+def caught(interests, name="moths"):
+    """An interest that has caught, fed on DAY and the day after."""
+    [interest] = feed_on(interests, DAY, new(name)).new
+    feed_on(interests, DAY + timedelta(days=1), fed(interest))
+    return interest
+
+
+def test_an_interest_its_activities_stop_lifting_is_unfulfilling(interests):
+    moths = caught(interests)
+    turned = []
+    for offset, lift in [(2, 0.05), (3, -0.02), (4, -0.04), (5, 0.01)]:
+        day = DAY + timedelta(days=offset)
+        turned += feed_with(interests, moths, day, lift).unfulfilling
+    [now] = interests.active(DAY + timedelta(days=5))
+    assert [i.name for i in turned] == ["moths"]
+    assert now.unfulfilling
+    assert describe(now) == "moths (no longer lifting you)"
+
+
+def test_an_unfulfilling_interest_counts_only_feeds_that_lifted_it_and_fades_sooner(
+    interests,
+):
+    moths = caught(interests)
+    for offset, lift in [(2, 0.03), (3, -0.02), (4, -0.03), (5, -0.01)]:
+        feed_with(interests, moths, DAY + timedelta(days=offset), lift)
+    lifted_last = DAY + timedelta(days=2)
+    [now] = interests.active(DAY + timedelta(days=5))
+    assert now.last_fed == lifted_last
+    assert now.stage == "fading"  # 3 days since the last feed that lifted it
+    almost = lifted_last + UNFULFILLING_DROPPED_AFTER - timedelta(days=1)
+    assert interests.fade(almost, night(almost)) == Fadings()
+    gone = lifted_last + UNFULFILLING_DROPPED_AFTER
+    assert [i.name for i in interests.fade(gone, night(gone)).dropped] == ["moths"]
+
+
+def test_feeds_no_activity_made_are_not_measured(interests):
+    moths = caught(interests)
+    for offset in range(2, 6):
+        feed_with(interests, moths, DAY + timedelta(days=offset), -0.05, "skip stones")
+    unmeasured = ProposedInterest("moths", "a pale moth circling", moths.id, "dance")
+    day = DAY + timedelta(days=6)
+    interests.revise([unmeasured], [], DAY_TEXTS, day, night(day), lifts={})
+    [now] = interests.active(day)
+    assert now.unfulfilling  # the measured feeds, not the unmeasured one
+    fresh = caught(interests, "old clocks")
+    for offset in range(2, 6):
+        day = DAY + timedelta(days=offset)
+        interests.revise([fed(fresh)], [], DAY_TEXTS, day, night(day))
+    [_, clocks] = interests.active(day)
+    assert not clocks.unfulfilling
+
+
+# --- Tired for days -----------------------------------------------------------------
+
+
+def test_tired_it_keeps_up_only_a_few_and_sets_the_weakest_fading(interests):
+    strong = caught(interests, "moths")
+    for offset in range(2, 4):
+        feed_on(interests, DAY + timedelta(days=offset), fed(strong))
+    caught(interests, "old clocks")
+    caught(interests, "kites")
+    day = DAY + timedelta(days=4)
+    feed_on(interests, day, new("the moon"))
+    faded = interests.hold_to(2, day)
+    assert [i.name for i in faded] == ["the moon", "old clocks"]
+    stages = {i.name: (i.stage, i.faded_on) for i in interests.active(day)}
+    assert stages["moths"] == ("curious", None)
+    assert stages["the moon"] == ("fading", day)
+    assert interests.hold_to(2, day) == []
+
+
+def test_while_tired_no_new_interest_takes_it_past_the_cap(interests):
+    caught(interests, "moths")
+    caught(interests, "old clocks")
+    day = DAY + timedelta(days=2)
+    changes = interests.revise([new("kites")], [], DAY_TEXTS, day, night(day), cap=2)
+    assert changes.new == ()
+
+
+def test_an_interest_set_fading_comes_back_when_fed_or_goes_if_not(interests):
+    moths = caught(interests, "moths")
+    clocks = caught(interests, "old clocks")
+    day = DAY + timedelta(days=2)
+    interests.hold_to(0, day)
+    feed_on(interests, day + timedelta(days=1), fed(moths))
+    back = {i.name: i for i in interests.active(day + timedelta(days=1))}
+    assert (back["moths"].stage, back["moths"].faded_on) == ("curious", None)
+    assert back["old clocks"].stage == "fading"
+    gone = day + FADED_DROPPED_AFTER
+    assert [i.name for i in interests.fade(gone, night(gone)).dropped] == [clocks.name]

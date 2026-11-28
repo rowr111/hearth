@@ -68,6 +68,8 @@ from hearth.resident.interests import (
     HOBBY_NIGHTS,
     HOBBY_WITHIN,
     MAX_INTERESTS,
+    SPARK_WITHIN,
+    TIRED_CAP,
     Interest,
     ProposedInterest,
 )
@@ -178,7 +180,8 @@ class ReflectionContext:
     wrote today besides its diary (its replies and pins), and `settled` what it has
     said about itself before and holds to now. `on_mind` are the places, crafts and
     interests on its mind lately that it may form a view of, or change its mind
-    about.
+    about. `done` are the labels of the activities it finished today, any of which
+    may be what fed an interest.
     """
 
     day: date
@@ -203,6 +206,7 @@ class ReflectionContext:
     written: Sequence[Written] = ()
     settled: Sequence[Statement] = ()
     on_mind: Sequence[OnMind] = ()
+    done: Sequence[str] = ()
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -365,6 +369,7 @@ class ClaudeReflector:
                         list(context.know_how),
                         faded=bool(context.faded),
                         on_mind=bool(context.on_mind),
+                        done=context.done,
                     ),
                 },
             },
@@ -411,6 +416,7 @@ class ClaudeReflector:
             know_how=context.know_how,
             faded=context.faded,
             on_mind=context.on_mind,
+            done=context.done,
         )
 
 
@@ -462,11 +468,17 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "away.\n\n"
         f"Notice what you are into: up to {MAX_INTERESTS} interests, each a thing or a "
         "topic in a word or two (moths, old clocks, the stars). Give each interest "
-        "today fed by its number, with evidence like your lines; give a new one the "
-        f"number 0. One fed on {HOBBY_NIGHTS} nights within {HOBBY_WITHIN.days} days "
+        "today fed by its number, with evidence like your lines, and which of "
+        "today's activities fed it, if one did; give a new one the number 0. A new "
+        "one starts as a spark, often from something outside you: a letter, a find, "
+        "something you saw. Fed again within "
+        f"{SPARK_WITHIN.days} days, a spark becomes an interest; otherwise it goes "
+        f"out. One fed on {HOBBY_NIGHTS} nights within {HOBBY_WITHIN.days} days "
         f"becomes a hobby; one nothing feeds for {FADING_AFTER.days} days starts to "
-        "fade, and in time is gone. You can let go of one by its number, even one you "
-        "were given to start with.\n\n"
+        "fade, and in time is gone. One whose activities have stopped lifting you "
+        "fades sooner, and when you have been tired for days you can keep up only "
+        f"{TIRED_CAP}. You can let go of one by its number, even one you were given "
+        "to start with.\n\n"
         "If today truly made you want to learn something new, a craft you cannot yet "
         f"do, you may ask {identity.keeper} if you can: give it a short plain name, "
         "say why in a sentence, give evidence like your lines, and choose where in "
@@ -609,6 +621,8 @@ def reflection_prompt(context: ReflectionContext) -> str:
         ]
     else:
         parts.append("Nothing in particular has caught your interest yet.")
+    if context.done:
+        parts.append(f"What you did today: {', '.join(context.done)}.")
     parts.append("")
     if context.on_mind:
         parts.append("Places, crafts and interests on your mind lately:")
@@ -683,15 +697,25 @@ def _nights_ago(nights: int) -> str:
 
 def _interest_now(interest: Interest, day: date) -> str:
     """Where an interest stands, as reflection is shown it."""
+    lifting = "; lately it has not lifted you" if interest.unfulfilling else ""
     if interest.stage == "fading":
+        if interest.faded_on is not None:
+            return f"{interest.name} (fading: you have been too tired to keep it up)"
         quiet = (day - (interest.last_fed or to_local(interest.formed_at).date())).days
-        return f"{interest.name} (fading: nothing has fed it for {quiet} nights)"
+        return (
+            f"{interest.name} (fading: nothing has fed it for {quiet} nights{lifting})"
+        )
+    if interest.stage == "spark":
+        return (
+            f"{interest.name} (a spark: it goes out unless something feeds it again "
+            f"within {SPARK_WITHIN.days} days of catching your interest)"
+        )
     fed = f"fed on {interest.recent_nights} of the last {HOBBY_WITHIN.days} nights"
     if interest.stage == "hobby":
-        return f"{interest.name} (a hobby: {fed})"
+        return f"{interest.name} (a hobby: {fed}{lifting})"
     if interest.last_fed is None:
         return f"{interest.name} (given to you to start with, not fed yet)"
-    return f"{interest.name} (curious: {fed})"
+    return f"{interest.name} (curious: {fed}{lifting})"
 
 
 def _about(item: OnMind, context: ReflectionContext, typical: float) -> str:
@@ -754,6 +778,7 @@ def reflection_schema(
     know_crafts: Sequence[str] = (),
     faded: bool = False,
     on_mind: bool = False,
+    done: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
@@ -826,8 +851,9 @@ def reflection_schema(
                 "interest": {"type": "integer"},
                 "name": {"type": "string"},
                 "evidence": {"type": "string"},
+                "activity": {"type": "string", "enum": [*done, "none"]},
             },
-            "required": ["interest", "name", "evidence"],
+            "required": ["interest", "name", "evidence", "activity"],
             "additionalProperties": False,
         },
     }
@@ -926,6 +952,7 @@ def parse_reflection(
     know_how: Mapping[str, Sequence[Tip]] | None = None,
     faded: Sequence[StoredMemory] = (),
     on_mind: Sequence[OnMind] = (),
+    done: Sequence[str] = (),
 ) -> Reflection | None:
     """Read a reflection's answer, keeping only well-formed beliefs about known
     activities, moments that were on offer, lines, threads and interests numbered as
@@ -951,7 +978,7 @@ def parse_reflection(
         character=_lines(data.get("character"), own_lines),
         let_go=_let_go(data.get("let_go"), own_lines),
         threads=_threads(data.get("threads"), threads, people or {}, crafts),
-        interests=_interests(data.get("interests"), interests),
+        interests=_interests(data.get("interests"), interests, done),
         let_go_interests=_by_number(data.get("let_go_interests"), interests),
         new_craft=_new_craft(data.get("new_craft"), places or {}),
         take_up=data.get("take_up") if data.get("take_up") in set_aside else None,
@@ -1095,9 +1122,10 @@ def _new_craft(item: object, places: Mapping[str, str]) -> ProposedCraft | None:
 
 
 def _interests(
-    items: object, interests: Sequence[Interest]
+    items: object, interests: Sequence[Interest], done: Sequence[str] = ()
 ) -> tuple[ProposedInterest, ...]:
-    """The interests the day fed: held ones by number, and new ones (number 0)."""
+    """The interests the day fed: held ones by number, and new ones (number 0), each
+    with the day's activity that fed it, if it was one of `done`."""
     if not isinstance(items, list):
         return ()
     proposed = []
@@ -1117,9 +1145,15 @@ def _interests(
         ):
             continue
         interest_id = interests[number - 1].id if number else None
+        activity = item.get("activity")
         if interest_id is not None or name.strip():
             proposed.append(
-                ProposedInterest(name.strip(), evidence.strip(), interest_id)
+                ProposedInterest(
+                    name.strip(),
+                    evidence.strip(),
+                    interest_id,
+                    activity if activity in done else None,
+                )
             )
     return tuple(proposed)
 

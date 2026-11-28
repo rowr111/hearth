@@ -175,3 +175,25 @@ def test_an_unusual_effect_is_judged_against_the_latest_goes_only(growth):
     measure(growth, SWEEP, 0.01, times=60)
     assert growth.unusual_effect(0.02, 50, 100) == pytest.approx(0.3)
     assert growth.unusual_effect(0.02, 50, 60) == pytest.approx(0.01)
+
+
+def test_each_activity_s_lift_in_a_span_is_its_mean_against_doing_nothing(growth):
+    measure(growth, TINKER, 0.1)
+    measure(growth, TINKER, 0.04, at=START + timedelta(hours=1))
+    measure(growth, SWEEP, -0.02, at=START + timedelta(hours=2))
+    measure(growth, SWEEP, 0.5, at=START + timedelta(days=1))
+    lifts = growth.lifts(START, START + timedelta(hours=12))
+    assert lifts == {
+        TINKER.label: pytest.approx(0.07),
+        SWEEP.label: pytest.approx(-0.02),
+    }
+    assert growth.lifts(START - timedelta(days=1), START) == {}
+
+
+def test_a_need_s_mean_level_in_a_span_comes_from_after_each_activity(growth):
+    measure(growth, TINKER, 0.1)
+    assert growth.mean_need("expression", START, START + timedelta(hours=1)) == (
+        pytest.approx(0.2)
+    )
+    assert growth.mean_need("rest", START, START + timedelta(hours=1)) is None
+    assert growth.mean_need("expression", START - timedelta(days=1), START) is None

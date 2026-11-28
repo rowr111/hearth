@@ -24,7 +24,7 @@ from hearth.resident.character import Character, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, ProposedBelief, Snapshot
 from hearth.resident.identity import Identity
-from hearth.resident.interests import Interests, ProposedInterest
+from hearth.resident.interests import TIRED_CAP, Interests, ProposedInterest
 from hearth.resident.knowhow import KnowHow, ProposedTip
 from hearth.resident.needs import Needs
 from hearth.resident.practice import RUST_AFTER, Practice
@@ -1151,9 +1151,9 @@ def test_reflection_feeds_interests_and_the_feed_says_what_changed(conn):
     reflector.interests = [ProposedInterest("moths", "a moth circle the lamp")]
     loop, interests = interests_loop(conn, clock, Prefer("tidy the den"), reflector)
     loop.step()
-    assert 'became curious about "moths"' in feed(conn, "noticed")
+    assert 'caught a spark of interest in "moths"' in feed(conn, "noticed")
     [moths] = interests.active(local(2026, 11, 27, 14).date())
-    assert moths.name == "moths"
+    assert (moths.name, moths.stage) == ("moths", "spark")
 
     reflector.interests, reflector.let_go_interests = [], True
     clock.advance(timedelta(days=1))
@@ -1161,6 +1161,79 @@ def test_reflection_feeds_interests_and_the_feed_says_what_changed(conn):
     assert [i.name for i in reflector.contexts[-1].interests] == ["moths"]
     assert 'lost interest in "moths"' in feed(conn, "noticed")
     assert interests.active(local(2026, 11, 28, 14).date()) == []
+
+
+def measure(growth, label, at, lift, rest=0.2):
+    """Record a go at `label` finishing at `at`, `lift` above doing nothing, with the
+    rest need at `rest` after it."""
+    activity = Activity(label, label, 30, frozenset(), {})
+    before = Snapshot(label, at - timedelta(minutes=30), 0.5, {"rest": rest})
+    growth.record(at, activity, before, 0.5 + lift, {"rest": rest}, 0.5)
+
+
+def test_a_feed_an_activity_made_carries_how_that_activity_left_its_mood(conn):
+    clock = ManualClock(AFTERNOON)
+    Memory(conn).remember(
+        AFTERNOON - timedelta(days=1), "home", "watched a moth circle the lamp", 0.6
+    )
+    reflector = FakeReflector()
+    reflector.interests = [
+        ProposedInterest("moths", "a moth circle the lamp", None, "curl up by the lamp")
+    ]
+    loop, _ = interests_loop(conn, clock, Prefer("tidy the den"), reflector)
+    yesterday = AFTERNOON - timedelta(days=1)
+    measure(loop.growth, "curl up by the lamp", yesterday, 0.04)
+    measure(loop.growth, "curl up by the lamp", yesterday + timedelta(hours=1), 0.02)
+    loop.step()
+    [context] = reflector.contexts
+    assert context.done == ["curl up by the lamp"]
+    [row] = conn.execute("SELECT activity, lift FROM interest_feeds").fetchall()
+    assert row["activity"] == "curl up by the lamp"
+    assert row["lift"] == pytest.approx(0.03)
+
+
+def test_after_days_of_being_tired_the_weakest_interests_fade(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, interests = interests_loop(
+        conn, clock, Prefer("tidy the den"), FakeReflector()
+    )
+    names = ["the moon", "moths", "kites", "rain", "old clocks"]
+    interests.seed(names, AFTERNOON - timedelta(days=2))
+    for back in (1, 2, 3):
+        measure(loop.growth, "tidy the den", AFTERNOON - timedelta(days=back), 0, 0.8)
+    loop.step()
+    fading = [t for t in feed(conn, "noticed") if t.endswith("too tired to keep it up")]
+    assert len(fading) == len(names) - TIRED_CAP
+
+
+def test_one_tired_day_is_not_enough_to_let_interests_fade(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, interests = interests_loop(
+        conn, clock, Prefer("tidy the den"), FakeReflector()
+    )
+    interests.seed(
+        ["the moon", "moths", "kites", "rain"], AFTERNOON - timedelta(days=2)
+    )
+    measure(loop.growth, "tidy the den", AFTERNOON - timedelta(days=1), 0, 0.8)
+    loop.step()
+    assert not [t for t in feed(conn, "noticed") if t.endswith("keep it up")]
+
+
+def test_a_spark_nothing_fed_again_goes_out_at_night(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, interests = interests_loop(
+        conn, clock, Prefer("tidy the den"), FakeReflector()
+    )
+    long_ago = reflection_day(AFTERNOON) - timedelta(days=5)
+    interests.revise(
+        [ProposedInterest("kites", "a red kite")],
+        [],
+        ["I saw a red kite over the garden."],
+        long_ago,
+        AFTERNOON - timedelta(days=5),
+    )
+    loop.step()
+    assert 'the spark of "kites" went out' in feed(conn, "noticed")
 
 
 def test_interests_nothing_feeds_fade_away_at_night(conn):

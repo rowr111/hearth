@@ -33,7 +33,13 @@ from hearth.resident.character import Character, borne_out_by
 from hearth.resident.crafts import Craft, Crafts, PracticeNote
 from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.identity import DEFAULT_KEEPER
-from hearth.resident.interests import Interests
+from hearth.resident.interests import (
+    MAX_INTERESTS,
+    TIRED_CAP,
+    TIRED_DAYS,
+    TIRED_REST,
+    Interests,
+)
 from hearth.resident.interests import describe as describe_interest
 from hearth.resident.knowhow import KnowHow
 from hearth.resident.needs import FEELINGS, STARTING_LEVELS, STRENGTHS, Needs
@@ -547,6 +553,7 @@ class Loop:
             written=written,
             settled=self.settled.held() if self.settled else (),
             on_mind=self._on_mind(day, entries, written, notes),
+            done=list(self.growth.time_spent(start, end)),
         )
         reflection = self.reflector.reflect(context)
         self._reflected_day = day
@@ -602,31 +609,63 @@ class Loop:
     def _revise_interests(
         self, reflection: Reflection, context: ReflectionContext, at: datetime
     ) -> None:
-        """Take in the interests a night's reflection said the day fed, or let go."""
+        """Take in the interests a night's reflection said the day fed, or let go,
+        each feed an activity made with how that activity left its mood."""
         if self.interests is None:
             return
+        start, end = reflection_span(context.day)
         changes = self.interests.revise(
             reflection.interests,
             reflection.let_go_interests,
             context.day_texts(),
             context.day,
             at,
+            cap=self._interest_cap(context.day),
+            lifts=self.growth.lifts(start, end) if self.growth else {},
         )
-        for interest in changes.new:
-            self.memory.add_feed(
-                at, "noticed", f'became curious about "{interest.name}"'
-            )
-        for interest in changes.hobbies:
-            self.memory.add_feed(at, "noticed", f'"{interest.name}" became a hobby')
-        for interest in changes.let_go:
-            self.memory.add_feed(at, "noticed", f'lost interest in "{interest.name}"')
+        told = [
+            f'caught a spark of interest in "{interest.name}"'
+            if interest.stage == "spark"
+            else f'became curious about "{interest.name}"'
+            for interest in changes.new
+        ]
+        told += [f'became curious about "{i.name}"' for i in changes.caught]
+        told += [f'"{interest.name}" became a hobby' for interest in changes.hobbies]
+        told += [
+            f'found that "{i.name}" no longer lifts it' for i in changes.unfulfilling
+        ]
+        told += [f'lost interest in "{interest.name}"' for interest in changes.let_go]
+        for text in told:
+            self.memory.add_feed(at, "noticed", text)
 
     def _let_interests_fade(self, day: date, at: datetime) -> None:
-        """Let go of the interests nothing has fed for too long."""
+        """Let go of the interests nothing has fed for too long, put out the sparks
+        nothing fed again, and after days of being tired, set the weakest fading."""
         if self.interests is None:
             return
-        for interest in self.interests.fade(day, at):
-            self.memory.add_feed(at, "noticed", f'lost interest in "{interest.name}"')
+        fadings = self.interests.fade(day, at)
+        told = [f'lost interest in "{interest.name}"' for interest in fadings.dropped]
+        told += [f'the spark of "{i.name}" went out' for i in fadings.went_out]
+        cap = self._interest_cap(day)
+        if cap < MAX_INTERESTS:
+            told += [
+                f'"{interest.name}" is fading: too tired to keep it up'
+                for interest in self.interests.hold_to(cap, day)
+            ]
+        for text in told:
+            self.memory.add_feed(at, "noticed", text)
+
+    def _interest_cap(self, day: date) -> int:
+        """How many interests it can keep up: TIRED_CAP after TIRED_DAYS days running
+        of being quite tired (the rest need, on average), otherwise all it holds."""
+        if self.growth is None:
+            return MAX_INTERESTS
+        for back in range(TIRED_DAYS):
+            start, end = reflection_span(day - timedelta(days=back))
+            rest = self.growth.mean_need("rest", start, end)
+            if rest is None or rest < TIRED_REST:
+                return MAX_INTERESTS
+        return TIRED_CAP
 
     def _described_interests(self, at: datetime) -> list[str]:
         if self.interests is None:

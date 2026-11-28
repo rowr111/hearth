@@ -28,7 +28,12 @@ from hearth.resident.crafts import (
 )
 from hearth.resident.growth import MAX_BELIEFS, ActivityStats, Belief
 from hearth.resident.identity import CharacterLine, Identity
-from hearth.resident.interests import MAX_INTERESTS, Interest, ProposedInterest
+from hearth.resident.interests import (
+    MAX_INTERESTS,
+    TIRED_CAP,
+    Interest,
+    ProposedInterest,
+)
 from hearth.resident.knowhow import MAX_PER_CRAFT, ProposedTip, Tip
 from hearth.resident.settled import SETTLED_A_NIGHT, ProposedStatement, Statement
 from hearth.resident.threads import MAX_OPEN, ProposedThread, Thread
@@ -782,6 +787,65 @@ def test_interests_are_read_by_number_and_new_ones_by_name():
         ProposedInterest("herbs", "the herbs"),
     )
     assert reflection.let_go_interests == (43,)
+
+
+def test_sparks_unfulfilling_and_tired_interests_are_shown_as_such():
+    day = CONTEXT.day
+    spark = Interest(45, "kites", False, NIGHT, day, 1, "spark", caught=False)
+    flat = replace(INTERESTS[1], unfulfilling=True)
+    tired = replace(INTERESTS[1], name="rain", stage="fading", faded_on=day)
+    text = reflection_prompt(replace(CONTEXT, interests=[spark, flat, tired]))
+    assert (
+        "1. kites (a spark: it goes out unless something feeds it again within 3 "
+        "days of catching your interest)"
+    ) in text
+    assert (
+        "2. moths (curious: fed on 2 of the last 14 nights; lately it has not lifted "
+        "you)"
+    ) in text
+    assert "3. rain (fading: you have been too tired to keep it up)" in text
+
+
+def test_the_system_prompt_explains_sparks_and_what_fed_an_interest():
+    text = reflection_system_prompt(IDENTITY)
+    assert "A new one starts as a spark" in text
+    assert "which of today's activities fed it, if one did" in text
+    assert f"you can keep up only {TIRED_CAP}" in text
+
+
+def test_what_it_did_today_is_offered_for_what_fed_an_interest():
+    done = ["tinker at the workbench", "skip stones"]
+    text = reflection_prompt(replace(CONTEXT, interests=INTERESTS, done=done))
+    assert "What you did today: tinker at the workbench, skip stones." in text
+    schema = reflection_schema([], done=done)
+    item = schema["properties"]["interests"]["items"]
+    assert item["properties"]["activity"]["enum"] == [*done, "none"]
+    assert "activity" in item["required"]
+
+
+def test_what_fed_an_interest_is_kept_only_if_it_was_done_today():
+    answer = json.dumps(
+        {
+            "interests": [
+                {
+                    "interest": 2,
+                    "name": "moths",
+                    "evidence": "a",
+                    "activity": "skip stones",
+                },
+                {"interest": 1, "name": "x", "evidence": "b", "activity": "fly"},
+                {"interest": 0, "name": "kites", "evidence": "c", "activity": "none"},
+            ]
+        }
+    )
+    reflection = parse_reflection(
+        answer, [], [], interests=INTERESTS, done=["skip stones"]
+    )
+    assert reflection.interests == (
+        ProposedInterest("moths", "a", 42, "skip stones"),
+        ProposedInterest("x", "b", 41),
+        ProposedInterest("kites", "c"),
+    )
 
 
 # --- Crafts -------------------------------------------------------------------------

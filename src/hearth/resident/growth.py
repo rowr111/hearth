@@ -145,6 +145,29 @@ class Growth:
             spent[row["activity"]] = spent.get(row["activity"], timedelta(0)) + took
         return spent
 
+    def lifts(self, start: datetime, end: datetime) -> dict[str, float]:
+        """How much each activity finished from `start` up to `end` changed mood, on
+        average over those goes, against doing nothing, by label."""
+        rows = self.conn.execute(
+            """
+            SELECT activity, AVG(mood_after - mood_if_idle) FROM measurements
+            WHERE at >= ? AND at < ? GROUP BY activity
+            """,
+            (db_time(start), db_time(end)),
+        ).fetchall()
+        return {row[0]: row[1] for row in rows}
+
+    def mean_need(self, need: str, start: datetime, end: datetime) -> float | None:
+        """How strong a need was, on average, as each activity finished from `start`
+        up to `end`; None if none finished."""
+        rows = self.conn.execute(
+            "SELECT needs_after FROM measurements WHERE at >= ? AND at < ?",
+            (db_time(start), db_time(end)),
+        ).fetchall()
+        levels = [json.loads(row[0]).get(need) for row in rows]
+        known = [level for level in levels if level is not None]
+        return sum(known) / len(known) if known else None
+
     def unusual_effect(
         self,
         share: float,

@@ -208,12 +208,17 @@ def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
         )
     interests.seed(["the moon"], NOW - timedelta(days=40))
     gone = interests.fade(day, NOW)
-    assert [i.name for i in gone] == ["the moon"]
+    assert [i.name for i in gone.dropped] == ["the moon"]
+    interests.revise([ProposedInterest("lamps", "fixed the lamp")], [], DAY, day, NOW)
     text = page(context, "/self")
     assert 'moths <span class="status">curious</span>' in text
+    assert 'lamps <span class="status">a spark</span>' in text
     assert 'aria-label="fed on 2 of the last 14 nights"' in text
-    assert text.count('class="night fed"') == 2
+    assert text.count('class="night fed"') == 3
     assert f"Used to be into: the moon (until day {day_of(date(2026, 11, 27))})" in text
+    interests.hold_to(1, day)
+    text = page(context, "/self")
+    assert 'lamps <span class="status">fading, too tired to keep it up</span>' in text
 
 
 def test_practice_and_today_s_spending(world):
