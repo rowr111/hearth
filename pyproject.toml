@@ -29,4 +29,6 @@ extend-select = ["I", "UP", "B"]
 
 [tool.pytest]
 testpaths = ["tests"]
+# So every test, in any folder, can use the shared fakes (tests/fakes.py).
+pythonpath = ["tests"]
 addopts = ["--strict-markers"]

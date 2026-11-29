@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import anthropic
 import httpx2
 import pytest
+from fakes import FakeClient, usage
+from fakes import reply as fake_reply
 
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage, cost
@@ -25,47 +27,13 @@ NOW = datetime(2026, 11, 28, 14).astimezone()
 REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
-class FakeMessages:
-    def __init__(self, reply):
-        self.reply = reply
-        self.calls = []
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        if isinstance(self.reply, Exception):
-            raise self.reply
-        return self.reply
-
-
-class FakeClient:
-    def __init__(self, reply):
-        self.messages = FakeMessages(reply)
-        self.beta = SimpleNamespace(messages=self.messages)
-
-
 def tokens(model=None, kind="message", input_tokens=1000, output_tokens=200):
-    return SimpleNamespace(
-        type=kind,
-        model=model,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        cache_read_input_tokens=0,
-        cache_creation_input_tokens=0,
-    )
+    """One attempt a response was billed for, as its usage lists them."""
+    return usage(input_tokens, output_tokens, type=kind, model=model)
 
 
 def reply(text="Hello.", model=ROUTINE_MODEL, stop_reason="end_turn", iterations=None):
-    usage = tokens()
-    usage.iterations = iterations
-    return SimpleNamespace(
-        content=[
-            SimpleNamespace(type="thinking", thinking=""),
-            SimpleNamespace(type="text", text=text),
-        ],
-        model=model,
-        stop_reason=stop_reason,
-        usage=usage,
-    )
+    return fake_reply(text, model, stop_reason, iterations=iterations)
 
 
 def request(model=ROUTINE_MODEL):
@@ -96,7 +64,7 @@ def test_a_good_answer_is_its_text_and_is_paid_for(budget):
 def test_the_big_model_falls_back_within_the_call_if_it_refuses(budget):
     client = FakeClient(reply(model=WRITING_MODEL))
     ask(client, budget, request(WRITING_MODEL), "write")
-    [call] = client.messages.calls
+    [call] = client.beta.messages.calls
     assert (call["betas"], call["fallbacks"]) == ([FALLBACK_BETA], "default")
 
 

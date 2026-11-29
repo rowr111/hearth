@@ -2,8 +2,8 @@ import random
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fakes import Choose
 
-from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.letters import KEEPER, Letters
@@ -12,7 +12,6 @@ from hearth.site.pages import load_page_context, page_version
 from hearth.site.townstate import town_state
 from hearth.state import world_to_json
 from hearth.storage import save_state
-from hearth.thinking.mind import Decision
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.finds import Find, Finds
@@ -23,24 +22,6 @@ TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity("Juniper", "raccoon", ())
 AFTERNOON = datetime(2026, 11, 27, 14).astimezone()
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
-
-
-class Choose:
-    """A mind that always chooses `label`."""
-
-    def __init__(self, label):
-        self.label = label
-
-    def decide(self, world, needs):
-        return Decision(consider="", moves=(self.label,), because="")
-
-
-@pytest.fixture
-def database(tmp_path):
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
-    yield path, conn
-    conn.close()
 
 
 def stepped(database, label, clock):

@@ -2,11 +2,12 @@
 
 import json
 from datetime import datetime
-from types import SimpleNamespace
 
 import anthropic
 import httpx2
 import pytest
+from fakes import FakeClient
+from fakes import reply as fake_reply
 
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage
@@ -37,38 +38,10 @@ TEXTS = [
 ]
 
 
-class FakeMessages:
-    def __init__(self, reply):
-        self.reply = reply
-        self.calls = []
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        if isinstance(self.reply, Exception):
-            raise self.reply
-        return self.reply
-
-
-class FakeClient:
-    def __init__(self, reply):
-        self.messages = FakeMessages(reply)
-        self.beta = SimpleNamespace(messages=self.messages)
-
-
 def reply(answer, stop_reason="end_turn"):
     text = answer if isinstance(answer, str) else json.dumps(answer)
-    usage = SimpleNamespace(
-        input_tokens=1000,
-        output_tokens=500,
-        cache_read_input_tokens=0,
-        cache_creation_input_tokens=0,
-        iterations=None,
-    )
-    return SimpleNamespace(
-        content=[SimpleNamespace(type="text", text=text)],
-        model=ROUTINE_MODEL,
-        stop_reason=stop_reason,
-        usage=usage,
+    return fake_reply(
+        text, ROUTINE_MODEL, stop_reason, thinking=False, output_tokens=500
     )
 
 

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import anthropic
 import httpx2
 import pytest
+from fakes import FakeClient, usage
 
 from hearth import storage
 from hearth.remembering.lookups import Source, Topic
@@ -58,34 +59,13 @@ def fetched(url, title):
 
 
 def response(content, stop_reason="end_turn", searches=0, pages=0):
-    usage = SimpleNamespace(
-        input_tokens=1000,
-        output_tokens=200,
-        server_tool_use=SimpleNamespace(
-            web_search_requests=searches, web_fetch_requests=pages
-        ),
-    )
+    tools = SimpleNamespace(web_search_requests=searches, web_fetch_requests=pages)
     return SimpleNamespace(
-        content=content, model=ROUTINE_MODEL, stop_reason=stop_reason, usage=usage
+        content=content,
+        model=ROUTINE_MODEL,
+        stop_reason=stop_reason,
+        usage=usage(server_tool_use=tools),
     )
-
-
-class FakeMessages:
-    def __init__(self, replies):
-        self.replies = list(replies)
-        self.calls = []
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-
-class FakeClient:
-    def __init__(self, *replies):
-        self.messages = FakeMessages(replies)
 
 
 @pytest.fixture

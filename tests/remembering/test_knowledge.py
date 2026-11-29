@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.knowledge import (
@@ -61,13 +60,6 @@ TOWN = parse_town(
 )
 
 KEY = Find("a rusty key", "stream", "object", "a rusty key half buried in the mud")
-
-
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
 
 
 def knowing(conn, kept=(), practiced=()):

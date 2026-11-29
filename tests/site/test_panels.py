@@ -3,8 +3,8 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
+from fakes import Choose
 
-from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -20,7 +20,6 @@ from hearth.site.when import real_time_html, town_time
 from hearth.site.words import load_words
 from hearth.state import world_to_json
 from hearth.storage import save_state
-from hearth.thinking.mind import Decision
 from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
 from hearth.town.weather import Weather, weather_to_json
@@ -31,24 +30,6 @@ RESIDENT = Identity("Juniper", "raccoon", ())
 ENGLISH = load_words()["en"]
 NOW = datetime(2026, 11, 27, 15).astimezone()
 RISKY = "<script>x</script>"
-
-
-class Choose:
-    """A mind that always chooses `label`."""
-
-    def __init__(self, label):
-        self.label = label
-
-    def decide(self, world, needs):
-        return Decision(consider="", moves=(self.label,), because="")
-
-
-@pytest.fixture
-def database(tmp_path):
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
-    yield path, conn
-    conn.close()
 
 
 def panels(database, label="tidy the den", at=NOW, later=timedelta()):

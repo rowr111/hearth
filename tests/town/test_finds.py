@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.town.finds import (
     LEFT_RETURNS_AFTER,
@@ -24,13 +23,6 @@ NIGHT = datetime(2026, 11, 27, 23).astimezone()
 KEY = Find("a rusty key", "stream", "object", "a rusty key in the mud")
 HERON = Find("a heron", "stream", "sight", "a heron in the shallows")
 MOTH = Find("a moth", "home", "sight", "a moth on the lamp", frozenset({"night"}))
-
-
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
 
 
 def store(conn, *finds):

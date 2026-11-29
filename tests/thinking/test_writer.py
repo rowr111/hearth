@@ -2,13 +2,13 @@
 
 from dataclasses import replace
 from datetime import date, datetime, timedelta
-from types import SimpleNamespace
 
 import anthropic
 import httpx2
 import pytest
+from fakes import FakeClient
+from fakes import reply as fake_reply
 
-from hearth import storage
 from hearth.mail.board import Pin
 from hearth.mail.letters import Letter
 from hearth.remembering.diary import Entry
@@ -64,48 +64,8 @@ CONTEXT = DiaryContext(
 )
 
 
-class FakeEndpoint:
-    def __init__(self, replies):
-        self.replies = replies
-        self.calls = []
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-
-class FakeClient:
-    def __init__(self, *replies):
-        shared = list(replies)
-        self.messages = FakeEndpoint(shared)
-        self.beta = SimpleNamespace(messages=FakeEndpoint(shared))
-
-
 def reply(text, model=WRITING_MODEL, stop_reason="end_turn"):
-    return SimpleNamespace(
-        model=model,
-        content=[
-            SimpleNamespace(type="thinking"),
-            SimpleNamespace(type="text", text=text),
-        ],
-        stop_reason=stop_reason,
-        usage=SimpleNamespace(
-            input_tokens=2000,
-            output_tokens=600,
-            cache_read_input_tokens=None,
-            cache_creation_input_tokens=None,
-        ),
-    )
-
-
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
+    return fake_reply(text, model, stop_reason, input_tokens=2000, output_tokens=600)
 
 
 def make(conn, client, allowance=3.0):

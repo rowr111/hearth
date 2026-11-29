@@ -3,13 +3,13 @@
 import json
 import random
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 
 import anthropic
 import httpx2
 import pytest
+from fakes import FakeClient
+from fakes import reply as fake_reply
 
-from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
@@ -35,37 +35,9 @@ AFTERNOON = datetime(2026, 11, 27, 14).astimezone()
 REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
-class FakeMessages:
-    def __init__(self, replies):
-        self.replies = list(replies)
-        self.calls = []
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-
-class FakeClient:
-    def __init__(self, *replies):
-        self.messages = FakeMessages(replies)
-
-
 def reply(text, stop_reason="end_turn"):
-    return SimpleNamespace(
-        content=[
-            SimpleNamespace(type="thinking", thinking=""),
-            SimpleNamespace(type="text", text=text),
-        ],
-        stop_reason=stop_reason,
-        usage=SimpleNamespace(
-            input_tokens=1200,
-            output_tokens=300,
-            cache_read_input_tokens=None,
-            cache_creation_input_tokens=None,
-        ),
+    return fake_reply(
+        text, stop_reason=stop_reason, input_tokens=1200, output_tokens=300
     )
 
 
@@ -77,13 +49,6 @@ def good_reply(*moves):
 
 def status_error(cls, status):
     return cls("nope", response=httpx2.Response(status, request=REQUEST), body=None)
-
-
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
 
 
 def make(conn, client, allowance=3.0):

@@ -3,13 +3,13 @@
 import json
 from dataclasses import replace
 from datetime import date, datetime, timedelta
-from types import SimpleNamespace
 
 import anthropic
 import httpx2
 import pytest
+from fakes import FakeClient
+from fakes import reply as fake_reply
 
-from hearth import storage
 from hearth.remembering.diary import Entry
 from hearth.remembering.memory import StoredMemory
 from hearth.remembering.nights import (
@@ -109,43 +109,18 @@ CONTEXT = ReflectionContext(
 )
 
 
-class FakeEndpoint:
-    def __init__(self, replies):
-        self.replies = replies
-        self.calls = []
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-
-class FakeClient:
-    def __init__(self, *replies):
-        shared = list(replies)
-        self.messages = FakeEndpoint(shared)
-        self.beta = SimpleNamespace(messages=FakeEndpoint(shared))
-
-
 def reply(beliefs, model=WRITING_MODEL, stop_reason="end_turn", keep=()):
     answer = {"keep": list(keep)}
     if beliefs is not None:
         answer["beliefs"] = beliefs
-    return SimpleNamespace(
-        model=model,
-        content=[SimpleNamespace(type="text", text=json.dumps(answer))],
-        stop_reason=stop_reason,
-        usage=SimpleNamespace(input_tokens=3000, output_tokens=800),
+    return fake_reply(
+        json.dumps(answer),
+        model,
+        stop_reason,
+        thinking=False,
+        input_tokens=3000,
+        output_tokens=800,
     )
-
-
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
 
 
 def make(conn, client, allowance=3.0):

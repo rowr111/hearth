@@ -12,13 +12,6 @@ OPUS = "claude-opus-5-5"
 MORNING = datetime(2026, 11, 27, 9).astimezone()
 
 
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
-
-
 @pytest.mark.parametrize(
     ("usage", "expected"),
     [

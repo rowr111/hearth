@@ -65,13 +65,6 @@ MORNING = local(2026, 11, 27, 9)
 AFTERNOON = local(2026, 11, 27, 14)
 
 
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
-
-
 def make_loop(conn, clock, seed=1):
     return Loop(conn, TOWN, clock, ScriptedMind(random.Random(seed)))
 

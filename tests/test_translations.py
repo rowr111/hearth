@@ -1,8 +1,5 @@
 from datetime import datetime, timedelta
 
-import pytest
-
-from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
@@ -29,13 +26,6 @@ from hearth.translations import (
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 NOW = datetime(2026, 11, 29, 14).astimezone()
 FEED = "a line in Juniper's feed of what it did, felt and noticed"
-
-
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
 
 
 def at(minutes):
