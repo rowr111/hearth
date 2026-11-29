@@ -69,7 +69,7 @@ name = "tree"
 at = [0, 0]
 
 [[objects]]
-name = "tree"
+name = "tree 2"
 at = [14, 0]
 
 [[objects]]
@@ -98,7 +98,7 @@ name = "bench"
 at = [6, 7]
 
 [[objects]]
-name = "tree"
+name = "tree 2"
 at = [0, 5]
 
 [[objects]]

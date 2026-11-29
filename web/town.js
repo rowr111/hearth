@@ -99,11 +99,18 @@ const FADE_MS = 300;
 // window tile's own pixels: from [left, top] to [right, bottom], inclusive.
 const INSIDE_LIGHT = 0.6;
 const GLASS = [6, 5, 25, 23];
-// A lit lamp's glow at night: how many rings of it, each this many town pixels
-// further out than the last, and how warm each is (they add up toward the lamp).
-const GLOW_RINGS = 4;
-const GLOW_STEP = 10;
-const GLOW_COLOR = "rgba(255, 190, 110, 0.10)";
+// A lit lamp's glow at night: how many town pixels it reaches, its warm color, how
+// strong it is where it starts, and how it fades on the way out (as [how far out,
+// share of its strength]), to nothing at its edge.
+const GLOW_REACH = 40;
+const GLOW_COLOR = [255, 190, 110];
+const GLOW_STRENGTH = 0.38;
+const GLOW_FADE = [
+  [0, 1],
+  [0.3, 0.6],
+  [0.65, 0.2],
+  [1, 0],
+];
 // How strong the hour's darkness must be before lamps and lit windows glow (the
 // evening on, see LIGHT).
 const LOW_LIGHT = 0.2;
@@ -459,16 +466,19 @@ function drawLitWindows(view, shown, scale) {
   }
 }
 
-// A warm glow in blocky rings around a point (in the town's pixels) that add up
-// toward it, brightening what is under it.
+// A warm glow, round and fading smoothly, around a point (in the town's pixels),
+// brightening what is under it.
 function glowAround(x, y, scale) {
+  const [middleX, middleY, reach] = [x * scale, y * scale, GLOW_REACH * scale];
+  const glow = pen.createRadialGradient(middleX, middleY, 0, middleX, middleY, reach);
+  const [red, green, blue] = GLOW_COLOR;
+  for (const [out, share] of GLOW_FADE) {
+    glow.addColorStop(out, `rgba(${red}, ${green}, ${blue}, ${GLOW_STRENGTH * share})`);
+  }
   pen.save();
   pen.globalCompositeOperation = "lighter";
-  pen.fillStyle = GLOW_COLOR;
-  for (let ring = 1; ring <= GLOW_RINGS; ring += 1) {
-    const reach = ring * GLOW_STEP;
-    block((x - reach) * scale, (y - reach) * scale, 2 * reach * scale, 2 * reach * scale, scale);
-  }
+  pen.fillStyle = glow;
+  pen.fillRect(middleX - reach, middleY - reach, 2 * reach, 2 * reach);
   pen.restore();
 }
 
