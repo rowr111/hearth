@@ -609,9 +609,27 @@ def test_the_note_form_offers_what_is_pinned(server, setup):
     pin = Board(conn).pin(context.clock.now(), "question", "Why is the moon <round>?")
     _, _, page = get(server, "/note")
     assert (
-        f'<option value="{pin.id}">(question) Why is the moon &lt;round&gt;?</option>'.encode()
-        in page
-    )
+        f'<label><input type="radio" name="about" value="{pin.id}"> '
+        "<span>(question) Why is the moon &lt;round&gt;?</span></label>"
+    ).encode() in page
+    # Unless a pin was chosen, it is just a note.
+    assert b'<input type="radio" name="about" value="" checked>' in page
+    assert b"(answered)" not in page
+
+
+def test_a_pin_already_answered_says_so_on_the_note_form(server, setup):
+    conn, _, context = setup
+    board = Board(conn)
+    answered = board.pin(context.clock.now(), "question", "Why is moss green?")
+    board.pin(context.clock.now(), "wish", "I wish for a pond.")
+    # Answered as soon as a note about it is sent, before Juniper reads it.
+    Letters(conn).leave(KEEPER, context.clock.now(), "It just is.", answered.id)
+    _, _, page = get(server, "/note")
+    assert (
+        f'value="{answered.id}"> <span>(question) Why is moss green? '
+        '<span class="status">(answered)</span></span></label>'
+    ).encode() in page
+    assert page.count(b"(answered)") == 1
 
 
 def test_the_note_page_comes_with_a_pin_chosen_from_the_noticeboard_card(server, setup):
@@ -620,10 +638,11 @@ def test_the_note_page_comes_with_a_pin_chosen_from_the_noticeboard_card(server,
     board.pin(context.clock.now(), "question", "Why is the moon round?")
     chosen = board.pin(context.clock.now(), "wish", "a new spring")
     _, _, page = get(server, f"/note?about={chosen.id}")
-    assert f'<option value="{chosen.id}" selected>(wish) a new spring'.encode() in page
-    assert page.count(b" selected>") == 1
+    assert f'value="{chosen.id}" checked> <span>(wish) a new spring'.encode() in page
+    assert page.count(b" checked>") == 1
     _, _, page = get(server, "/note?about=nonsense")
-    assert b" selected>" not in page
+    assert b'value="" checked>' in page
+    assert page.count(b" checked>") == 1
 
 
 def test_a_note_can_answer_a_pin(server, setup):
@@ -879,8 +898,14 @@ def test_the_noticeboard_choice_on_the_note_page_in_japanese(setup):
         kind=words.say("cards.board.kinds.wish"),
         text="I wish for a pond.",
     )
-    assert f'<option value="{pin.id}">{esc(option)}</option>' in page
-    assert esc(words.say("note.about")) in page
+    assert f'value="{pin.id}"> <span>{esc(option)}</span></label>' in page
+    assert f"<legend>{esc(words.say('note.about'))}</legend>" in page
+    # Once answered, it says so in Japanese.
+    Letters(conn).leave(KEEPER, context.clock.now(), "Let us dig one.", pin.id)
+    page = render_note_page(replace(context, language="ja"))
+    answered = esc(words.say("note.pin_answered"))
+    assert f'{esc(option)} <span class="status">{answered}</span></span>' in page
+    assert "(answered)" not in page
 
 
 def test_the_note_page_in_japanese_shows_the_letters_translated(setup):

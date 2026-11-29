@@ -242,16 +242,36 @@ button:hover {
   border-left: 3px solid var(--accent);
 }
 
-/* A long choice is cut short while the list is closed, and shown in full in it. */
-select {
-  width: 100%;
-  font: inherit;
+/* Which pin on the noticeboard a note answers, if any: the question as the form's
+   other labels are, then each choice on a row of its own, its words wrapping
+   beside its button however long they are. */
+
+.answering {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.answering legend {
+  margin-bottom: 0.2rem;
+  padding: 0;
+  color: var(--soft);
+}
+
+.answering label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
   color: var(--ink);
-  text-overflow: ellipsis;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  padding: 0.3rem;
+  cursor: pointer;
+}
+
+.answering input {
+  flex: none;
+  accent-color: var(--accent);
 }
 
 .kind-wish,

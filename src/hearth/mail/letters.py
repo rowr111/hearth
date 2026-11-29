@@ -148,6 +148,15 @@ class Letters:
             (db_time(start), db_time(end)),
         )
 
+    def answered_pins(self) -> set[int]:
+        """The ids of the pins on the noticeboard someone has sent a note about,
+        whether or not the resident has read it yet."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT about_wish FROM letters "
+            "WHERE direction = 'to resident' AND about_wish IS NOT NULL"
+        ).fetchall()
+        return {row[0] for row in rows}
+
     def people(self) -> list[str]:
         """Everyone with letters to or from the resident, by internal key."""
         rows = self.conn.execute(

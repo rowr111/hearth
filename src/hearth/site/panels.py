@@ -264,9 +264,12 @@ def _board_card(context: PageContext, conn: sqlite3.Connection) -> str:
     pinned = Board(conn).pinned()
     if not pinned:
         return f"{title}\n<p>{esc(words.say('cards.board.nothing'))}</p>"
+    # Answered once the owner has sent a note about it, whether or not the
+    # resident has read it yet.
+    answered = Letters(conn).answered_pins()
     lines = []
     for pin in pinned:
-        if pin.answered_at:
+        if pin.id in answered:
             after = (
                 f' <span class="status">{esc(words.say("cards.board.answered"))}</span>'
             )

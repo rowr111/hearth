@@ -401,7 +401,8 @@ def test_the_noticeboard_card_links_to_answer_each_unanswered_pin(database):
     board = Board(conn)
     asked = board.pin(NOW - timedelta(hours=2), "question", "Who hums at night?")
     wished = board.pin(NOW - timedelta(hours=1), "wish", "a new spring")
-    board.answered(wished.id, NOW)
+    # Answered as soon as a note about it is sent, before Juniper reads it.
+    Letters(conn).leave(KEEPER, NOW, "Here is a spring.", wished.id)
     card = cards(database)["board"]
     assert card.startswith("<h3>The noticeboard</h3>")
     assert (

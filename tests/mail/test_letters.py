@@ -144,6 +144,20 @@ def test_a_note_can_answer_something_on_the_noticeboard(letters):
     assert letters.leave(KEEPER, MORNING, "just hello").about_wish is None
 
 
+def test_a_pin_counts_as_answered_once_a_note_about_it_is_sent(letters):
+    pin_id = letters.conn.execute(
+        "INSERT INTO wishes (at, kind, text) VALUES ('2026-11-27T09:00:00+00:00', 'wish', 'a pond')"
+    ).lastrowid
+    assert letters.answered_pins() == set()
+    letters.leave(KEEPER, MORNING, "just hello")
+    assert letters.answered_pins() == set()
+    # Before the resident has read it, and once however many notes answer it.
+    letters.leave(KEEPER, MORNING, "I will dig one!", about_wish=pin_id)
+    letters.leave(KEEPER, MORNING, "With a frog in it.", about_wish=pin_id)
+    assert letters.unread()
+    assert letters.answered_pins() == {pin_id}
+
+
 def test_only_notes_it_has_read_from_that_person_can_be_reread(letters):
     first = letters.leave(KEEPER, MORNING, "The moths are back.")
     second = letters.leave(KEEPER, MORNING + timedelta(hours=1), "Sleep well.")

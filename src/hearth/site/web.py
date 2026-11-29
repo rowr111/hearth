@@ -151,7 +151,8 @@ def render_note_page(
     conn = connect_read_only(context.database)
     try:
         asking = Crafts(conn, context.town).waiting()
-        notes = Letters(conn).recent(KEEPER, NOTES_SHOWN)
+        letters = Letters(conn)
+        notes = letters.recent(KEEPER, NOTES_SHOWN)
         board = Board(conn)
         pinned = board.pinned()
         about = {
@@ -175,7 +176,9 @@ def render_note_page(
             max=MAX_LETTER_CHARS,
             sent=f'<p class="sent">{esc(words.say("note.sent"))}</p>' if sent else "",
             ask=_ask(context, said, asking, answered),
-            about=_about_choice(words, said, pinned, chosen_pin),
+            about=_about_choice(
+                words, said, pinned, letters.answered_pins(), chosen_pin
+            ),
             notes=items or f"<li>{esc(words.say('note.no_notes'))}</li>",
         )
     finally:
@@ -243,29 +246,44 @@ def answer_craft(context: PageContext, craft: str, answer: str) -> Craft | None:
 
 
 def _about_choice(
-    words: Words, said: Translated, pinned: list[Pin], chosen: str = ""
+    words: Words,
+    said: Translated,
+    pinned: list[Pin],
+    answered: set[int],
+    chosen: str = "",
 ) -> str:
     """A choice of which pin on the noticeboard a note answers, if anything is
-    pinned, with the pin whose id is `chosen` already chosen."""
+    pinned: each choice on a line of its own, its words wrapping however long they
+    are, one already answered saying so (`answered`, the ids of those a note has
+    been sent about, read yet or not), with the pin whose id is `chosen` already
+    chosen, or else just a note."""
     if not pinned:
         return ""
-    options = "\n".join(
-        f'<option value="{pin.id}"{" selected" if str(pin.id) == chosen else ""}>'
-        + esc(
-            words.say(
-                "note.pin_option",
-                kind=words.say(f"cards.board.kinds.{pin.kind}"),
-                text=said.text(pin.text),
+    marked = f' <span class="status">{esc(words.say("note.pin_answered"))}</span>'
+    choices = [("", esc(words.say("note.just_a_note")))] + [
+        (
+            str(pin.id),
+            esc(
+                words.say(
+                    "note.pin_option",
+                    kind=words.say(f"cards.board.kinds.{pin.kind}"),
+                    text=said.text(pin.text),
+                )
             )
+            + (marked if pin.id in answered else ""),
         )
-        + "</option>"
         for pin in pinned
+    ]
+    picked = chosen if chosen in {value for value, _ in choices} else ""
+    buttons = "\n".join(
+        f'<label><input type="radio" name="about" value="{value}"'
+        f"{' checked' if value == picked else ''}> <span>{shown}</span></label>"
+        for value, shown in choices
     )
     return (
-        f'<label for="about">{esc(words.say("note.about"))}</label>\n'
-        '<select id="about" name="about">\n'
-        f'<option value="">{esc(words.say("note.just_a_note"))}</option>\n'
-        f"{options}\n</select>"
+        '<fieldset class="answering">\n'
+        f"<legend>{esc(words.say('note.about'))}</legend>\n"
+        f"{buttons}\n</fieldset>"
     )
 
 
