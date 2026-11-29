@@ -15,7 +15,9 @@
 #                and storms wear on the resident
 #   activities   what can be done there:
 #     label      the move as it is offered ("tinker at the workbench")
-#     doing      how it reads while under way ("tinkering at the workbench")
+#     doing      how it reads while under way ("tinkering at the workbench"); the
+#                resident reads it as "You are ..." and the pages as "Juniper is
+#                ...", so it names no one: never "you" or "your"
 #     minutes    how long one go takes
 #     when       optional: the parts of the day it is possible in (early morning,
 #                morning, afternoon, evening, night); any time if left out
@@ -75,7 +77,7 @@ start = "home"
 
 [[anywhere]]
 label = "keep what you found"
-doing = "keeping what you found"
+doing = "keeping the find"
 minutes = 2
 satisfies = { curiosity = 0.1 }
 with_find = "keep"
@@ -83,7 +85,7 @@ only_when = "holding a find"
 
 [[anywhere]]
 label = "put back what you found"
-doing = "putting back what you found"
+doing = "putting the find back"
 minutes = 2
 satisfies = { quiet = 0.1 }
 with_find = "leave"
@@ -190,7 +192,7 @@ only_when = "older diary"
 
 [[places.home.activities]]
 label = "look over your finds"
-doing = "looking over your finds"
+doing = "looking over the finds"
 minutes = 15
 satisfies = { curiosity = 0.2, quiet = 0.2 }
 reads = "finds"
@@ -206,7 +208,7 @@ only_when = "mail waiting"
 
 [[places.home.activities]]
 label = "reread your old notes"
-doing = "rereading your old notes"
+doing = "rereading the old notes"
 minutes = 10
 satisfies = { company = 0.2, quiet = 0.1 }
 reads = "notes"

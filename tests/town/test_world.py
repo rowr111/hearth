@@ -75,6 +75,15 @@ def test_the_real_town_is_valid():
     assert "go to the path by the stream" not in offered(world)  # not next to home
 
 
+def test_the_real_town_s_doings_name_no_one():
+    # The resident reads them as "You are ...", the pages as "Juniper is ...".
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    activities = [a for place in town.places.values() for a in place.activities]
+    for activity in activities + list(town.anywhere):
+        words = set(activity.doing.split())
+        assert not words & {"you", "your", "yours", "yourself"}, activity.doing
+
+
 def _broken(change):
     data = copy.deepcopy(SMALL)
     change(data)
@@ -512,7 +521,7 @@ def test_unknown_crafts_and_odd_sleep_values_are_mistakes(field, value):
 
 KEEP = {
     "label": "keep what you found",
-    "doing": "keeping what you found",
+    "doing": "keeping the find",
     "minutes": 2,
     "with_find": "keep",
     "only_when": "holding a find",
