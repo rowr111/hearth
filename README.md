@@ -94,3 +94,7 @@ uv run prek install
 ```
 
 The tests never call a model's API or the weather service. prek runs the format and lint hooks (ruff) before each commit.
+
+## Made with AI
+
+hearth, its code and its art, was made with the help of Claude, an AI model by Anthropic.

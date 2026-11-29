@@ -740,7 +740,8 @@ body:has(.town-page) .menu {
 }
 
 /* Its earlier thoughts, under right now: a box of a set height that scrolls, newest
-   at the top, so the column never grows without end. */
+   at the top, so the column never grows without end (on a wide window, as tall as
+   the column has room for; see the end of this part). */
 
 .earlier .scroll {
   max-height: 24rem;
@@ -794,5 +795,65 @@ body:has(.town-page) .menu {
       "when"
       "town"
       "right";
+  }
+}
+
+/* On a wide window, the Town page is one page: as tall as the window and no taller.
+   The column on the right fills the height beside the town; right now takes what it
+   needs, up to a little over half of it, and its earlier thoughts the rest, each
+   scrolling in a box of its own and both shrinking as the window does. (On a narrow
+   window everything stacks, and the page scrolls.) */
+
+@media (min-width: 64.0625rem) {
+  body:has(.town-page) {
+    box-sizing: border-box;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  body:has(.town-page) main {
+    display: block;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .town-page {
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .town-page .right {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    min-height: 0;
+  }
+
+  .town-page .right-now {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    max-height: 55%;
+    min-height: 0;
+  }
+
+  .town-page .right-now .scroll {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .town-page .earlier {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 6rem;
+  }
+
+  .town-page .earlier .scroll {
+    flex: 1 1 0;
+    max-height: none;
+    min-height: 0;
   }
 }

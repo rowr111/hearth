@@ -170,8 +170,17 @@ def test_the_earlier_thoughts_are_under_right_now_in_a_box_that_scrolls(database
     assert right.count("The newest thought.") == 1  # right now, and only there
     newest = right.index("The newest thought.")
     earlier = right.index('<section class="earlier">\n<h2>Earlier thoughts</h2>')
-    assert newest < earlier < right.index('<div class="scroll">')
-    assert right.index('<div class="scroll">') < right.index("The first thought.")
+    box = right.index('<div class="scroll">', earlier)
+    assert newest < earlier < box < right.index("The first thought.")
+
+
+def test_right_now_keeps_its_heading_and_scrolls_the_rest(database):
+    _, conn = database
+    think(conn, 1, "The newest thought.")
+    right = panels(database)["right"]
+    heading = '<section class="right-now">\n<h2>Right now</h2>\n<div class="scroll">'
+    assert right.startswith(heading)
+    assert right.index("The newest thought.") < right.index("</div>\n</section>")
 
 
 # --- The right --------------------------------------------------------------------

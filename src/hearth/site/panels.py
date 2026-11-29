@@ -133,7 +133,8 @@ def _right(context: PageContext, conn: sqlite3.Connection) -> str:
 def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
     """Right now: its latest thought, its open projects and questions, what it is
     holding, the mailbox and the noticeboard, the newest thing it noticed, and a
-    link to its days."""
+    link to its days; all but the heading in a box that scrolls, so that on a wide
+    window it fits beside the town (see style.css)."""
     words, said = context.words, Translated(conn, context.language)
     parts = [f"<h2>{esc(words.say('panels.right_now'))}</h2>"]
     latest = Thoughts(conn).latest(1)
@@ -179,7 +180,8 @@ def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
         )
     days = esc(words.say("panels.days", name=context.names.name))
     parts.append(f'<p><a href="/days">{days}</a></p>')
-    return "\n".join(part for part in parts if part)
+    heading, rest = parts[0], [part for part in parts[1:] if part]
+    return f'{heading}\n<div class="scroll">\n' + "\n".join(rest) + "\n</div>"
 
 
 def _under(

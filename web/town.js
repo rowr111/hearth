@@ -34,11 +34,14 @@
 // shows what is true: the lamp lit while it has oil, glowing warm at night, and the
 // shelf with finds on it once something is kept. Its windows show the sky's light,
 // the weather and a storm's lightning, kept to their glass, and the hour's light
-// reaches inside more softly. While it is inside, a button on the frame shows the
-// town instead (and back), until it next goes in or out; the town then does not show
-// it standing outside, since it is indoors, but a face bobbing over the place it is
-// in, as its z's do while it sleeps. Going in or out, it tells the page, so the door
-// can creak (see sounds.js).
+// reaches inside more softly. A click on a building opens its room, whether it is
+// there or not (a room it is not in shows without it), and a button on the frame
+// shows the town again ("Outside") or, from the town while it is indoors, the room
+// it is in ("Inside"). The view goes in and out with it only while it shows where
+// it is: one chosen elsewhere stays until the next choice. Shown the town while it
+// is indoors, it is not drawn standing outside but as a face bobbing over the place
+// it is in, as its z's do while it sleeps. Going in or out, it tells the page, so the
+// door can creak (see sounds.js), whatever the view.
 //
 // Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
 // see map.toml): the pointer becomes a hand over them, and a click shows a card
@@ -579,10 +582,10 @@ let bubbleUntil = 0;
 let shownView = null;
 let fadeFrom = null;
 let fadeUntil = 0;
-// Whether the button has turned the view to the other one, and for which place the
-// resident was inside then: the flip lasts until it next goes in or out.
-let flipped = false;
-let flippedFor = null;
+// The view shown: "town", or the place whose room is shown; null until hearth first
+// says where the resident is. A click on a building or the button chooses it, and it
+// goes in and out with the resident only while it shows where the resident is.
+let chosen = null;
 // The view last drawn, its scale and the screen's ratio, so a click can be found on
 // it (see clickableAt).
 let drawnView = null;
@@ -617,8 +620,21 @@ function newPins(state) {
   return Boolean(state.pins && state.pins.some((pin) => !seenPins.has(pin)));
 }
 
-// The clickable thing (an object with a card) under a point on the canvas, in the
-// page's pixels, in the view last drawn, or null.
+// The view that shows where the resident is, as `told` has it: the room of the
+// place it is inside, if the map has one, or else the town.
+function viewOf(told) {
+  const rooms = (town && town.map.rooms) || {};
+  return told.inside && rooms[told.inside] ? told.inside : "town";
+}
+
+// Whether a click on a placed object opens a room: a building of a place that has
+// one.
+function opensRoom(placed) {
+  return Boolean(placed.place && town.map.rooms && town.map.rooms[placed.place]);
+}
+
+// The clickable thing (an object with a card, or a building that opens its room)
+// under a point on the canvas, in the page's pixels, in the view last drawn, or null.
 function clickableAt(offsetX, offsetY) {
   if (!town || !drawnView) {
     return null;
@@ -628,7 +644,7 @@ function clickableAt(offsetX, offsetY) {
   const y = Math.floor(offsetY / tile);
   const found = drawnView.objects.find((placed) => {
     const image = town.objects[placed.name];
-    if (!placed.card || !image) {
+    if ((!placed.card && !opensRoom(placed)) || !image) {
       return false;
     }
     const wide = image.width / town.size;
@@ -681,8 +697,12 @@ if (card) {
   });
   canvas.addEventListener("click", (event) => {
     const placed = clickableAt(event.offsetX, event.offsetY);
-    if (placed) {
+    if (placed && placed.card) {
       showCard(placed);
+    } else if (placed) {
+      // A building: its room, whether the resident is there or not.
+      hideCard();
+      chosen = placed.place;
     } else {
       hideCard();
     }
@@ -701,18 +721,25 @@ if (card) {
 }
 
 if (toggle) {
+  // From a room, the town; from the town, the room the resident is in.
   toggle.addEventListener("click", () => {
-    if (state && state.inside) {
-      flipped = !flipped;
-      flippedFor = state.inside;
+    if (!state || chosen === null) {
+      return;
+    }
+    if (chosen !== "town") {
+      chosen = "town";
+    } else if (viewOf(state) !== "town") {
+      chosen = viewOf(state);
     }
   });
 }
 
 // Whether what the resident is doing happens in the room's bed (its in_bed: sleeping,
-// napping), so it lies in the bed instead of standing at a spot.
+// napping), so it lies in the bed instead of standing at a spot; only ever in the
+// room it is in.
 function inBed(room) {
-  return Boolean(room && room.in_bed && room.in_bed.includes(state.activity));
+  const here = state.inside && town.map.rooms ? town.map.rooms[state.inside] : null;
+  return Boolean(room && room === here && room.in_bed && room.in_bed.includes(state.activity));
 }
 
 // Where in a room the resident stands: at the spot of what it is doing, by the door
@@ -826,15 +853,18 @@ function drawFrame(time) {
     return;
   }
   const size = town.size;
-  // The room it is in, if it is inside and the map has one for that place; shown
-  // unless the button has turned the view to the town, until it next goes in or out.
-  const inRoom = (state.inside && town.map.rooms && town.map.rooms[state.inside]) || null;
-  if (flipped && state.inside !== flippedFor) {
-    flipped = false;
+  // The room it is in, if it is inside and the map has one for that place; and the
+  // view shown, the one chosen (at first, where it is).
+  const rooms = town.map.rooms || {};
+  const inRoom = (state.inside && rooms[state.inside]) || null;
+  if (chosen === null || (chosen !== "town" && !rooms[chosen])) {
+    chosen = viewOf(state);
   }
-  const room = inRoom && !flipped ? inRoom : null;
+  const room = chosen === "town" ? null : rooms[chosen];
+  // A room it is not in shows without it.
+  const away = Boolean(room) && room !== inRoom;
   if (toggle) {
-    toggle.hidden = !inRoom;
+    toggle.hidden = !room && !inRoom;
     const words = toggle.dataset;
     const label = room ? words.outside : words.inside;
     if (toggle.textContent !== label) {
@@ -843,7 +873,7 @@ function drawFrame(time) {
     }
   }
   const view = room || town.map;
-  const viewName = room ? state.inside : "town";
+  const viewName = chosen;
   if (shownView !== null && viewName !== shownView) {
     // The view changes: a card shown on the old one closes, and the last frame of
     // the old one is kept to fade out over the new.
@@ -872,9 +902,9 @@ function drawFrame(time) {
     canvas.style.height = `${ground.height / ratio}px`;
   }
   // Shown the town while it is inside, it is not drawn standing out there; asleep,
-  // its z's still show over its place.
+  // its z's still show over its place. Shown a room it is not in, it is not drawn.
   const indoors = Boolean(inRoom) && !room && !state.asleep;
-  const figure = indoors ? null : figureAt(room, time);
+  const figure = indoors || away ? null : figureAt(room, time);
   // Instead, a face bobs over the place it is in, where its z's show while it sleeps.
   const spot = town.map.spots[state.place];
   const marker =
@@ -984,6 +1014,10 @@ async function ask() {
       // (see sounds.js).
       if (before !== null && before.inside !== state.inside) {
         document.dispatchEvent(new CustomEvent("resident-door"));
+        // Watched, the view goes in or out with it; looked away from, it stays.
+        if (chosen === viewOf(before)) {
+          chosen = viewOf(state);
+        }
       }
       // A choice just made, not one from before the page or the tab was looked at,
       // shows the thought bubble.
