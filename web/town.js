@@ -238,9 +238,10 @@ function background(town, view, scale, shown) {
 // with its flag up while mail is waiting, the noticeboard with a slip for each thing
 // pinned on it (up to three), the lamp lit while it has oil, the shelf
 // with finds on it once something is kept, the bed with it asleep in it while it
-// sleeps or naps there (see inBed), and a building of the `view` lit while it is
-// inside the place the building is, awake, when the light is low, and (for a
-// building lit by a chore, as the den by its lamp) while that chore is going.
+// sleeps or naps there (see inBed), and a building of the `view` lit when the light
+// is low: one lit by a chore (as the den by its lamp) while that chore is going,
+// whether or not it is home or awake, since a lamp left burning lights the window;
+// any other while it is inside the place the building is, awake.
 function shownAs(state, room, view) {
   const shown = {};
   if (inBed(room)) {
@@ -249,12 +250,9 @@ function shownAs(state, room, view) {
   const dark = lightAt(state.hour)[3] >= LOW_LIGHT;
   for (const placed of view.objects) {
     const litBy = placed.lit_by;
-    const lit =
-      placed.place &&
-      placed.place === state.inside &&
-      !state.asleep &&
-      dark &&
-      (!litBy || (state.chores && state.chores[litBy] !== "out"));
+    const burning = Boolean(litBy && state.chores && state.chores[litBy] !== "out");
+    const home = placed.place && placed.place === state.inside && !state.asleep;
+    const lit = dark && (litBy ? burning : home);
     if (lit && town.objects[`${placed.name} lit`]) {
       shown[placed.name] = `${placed.name} lit`;
     }
