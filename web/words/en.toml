@@ -56,6 +56,13 @@ mail_waiting = "The mailbox flag is up: there is mail waiting."
 on_the_board = "On the noticeboard"
 just_noticed = "Just noticed"
 days = "{name}'s days and diary"
+# The two boxes on the right of the Town page: its newest thought, and the newest
+# lines of its feed, each with a link to the whole of it on the Details page. (Of
+# the lines above, right_now, earlier, working_on, wondering, mail_waiting,
+# on_the_board, just_noticed and days are not shown anywhere for now.)
+lately = "Just now"
+all_thoughts = "All of {name}'s thoughts"
+whole_feed = "Everything that has happened"
 
 [under]
 at = "{name} is {where}."

@@ -77,7 +77,7 @@ def test_the_page_shows_what_juniper_is_told_thinking_and_doing(setup):
     assert "You could:" in page or "with " in page  # idle with choices, or busy
     assert loop.needs.describe() in page
     assert loop.last_decision.because.replace("'", "&#x27;") in page
-    assert '<span class="kind kind-did">did</span>' in page
+    assert '<span class="kind kind-did">did</span><p class="what">' in page
 
 
 def test_everything_on_the_page_is_escaped(setup):
@@ -354,7 +354,7 @@ def test_the_town_s_panels_are_served_fresh_each_time(server):
     assert headers["Content-Security-Policy"].startswith("default-src 'none'")
     panels = json.loads(body)
     assert set(panels) == {"top", "needs", "right", "under"}
-    assert panels["right"].startswith('<section class="right-now">\n<h2>Right now</h2>')
+    assert panels["right"].startswith('<section class="thinking">\n<h2>Thinking</h2>')
 
 
 def test_the_town_s_cards_are_served_fresh_each_time(server):

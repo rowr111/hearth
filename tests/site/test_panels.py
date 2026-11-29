@@ -159,7 +159,12 @@ def test_the_needs_are_the_gauges(database):
     assert '<label class="gauge">Mood <meter' in needs
 
 
-def test_the_earlier_thoughts_are_under_right_now_in_a_box_that_scrolls(database):
+# --- The right --------------------------------------------------------------------
+
+
+def test_the_thinking_box_shows_only_the_newest_thought_and_links_to_them_all(
+    database,
+):
     path, conn = database
     panels(database)
     for minute, words in [(1, "The first thought."), (2, "The newest thought.")]:
@@ -167,64 +172,45 @@ def test_the_earlier_thoughts_are_under_right_now_in_a_box_that_scrolls(database
     shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     right = shown["right"]
     assert "thought." not in shown["needs"]
-    assert right.count("The newest thought.") == 1  # right now, and only there
-    newest = right.index("The newest thought.")
-    earlier = right.index('<section class="earlier">\n<h2>Earlier thoughts</h2>')
-    box = right.index('<div class="scroll">', earlier)
-    assert newest < earlier < box < right.index("The first thought.")
+    assert right.startswith('<section class="thinking">\n<h2>Thinking</h2>')
+    assert right.count("The newest thought.") == 1
+    assert "The first thought." not in right
+    assert '<a href="/details#thinking">All of Juniper&#x27;s thoughts</a>' in right
 
 
-def test_right_now_keeps_its_heading_and_scrolls_the_rest(database):
+def test_the_feed_box_shows_the_newest_lines_but_what_it_is_doing_now(database):
     _, conn = database
-    think(conn, 1, "The newest thought.")
-    right = panels(database)["right"]
-    heading = '<section class="right-now">\n<h2>Right now</h2>\n<div class="scroll">'
-    assert right.startswith(heading)
-    assert right.index("The newest thought.") < right.index("</div>\n</section>")
+    memory = Memory(conn)
+    for minutes, kind, text in [
+        (40, "noticed", "a robin sang"),
+        (30, "did", "watered the herbs"),
+        (20, "noticed", "a bee bumbled past"),
+        (10, "felt", "felt calm"),
+    ]:
+        memory.add_feed(NOW - timedelta(minutes=minutes), kind, text)
+    right = panels(database)["right"]  # its turn: it starts tidying the den
+    lately = right[right.index('<section class="lately">') :]
+    assert lately.startswith('<section class="lately">\n<h2>Just now</h2>')
+    # What it is doing now is said under the town, so not again here.
+    assert "started tidying the den" not in lately
+    shown = [lately.index(text) for text in ("felt calm", "bee", "watered")]
+    assert shown == sorted(shown)  # newest first
+    assert "a robin sang" not in lately  # only the newest three
+    # What happened, under its time and kind rather than running on after them.
+    assert '</span><p class="what">felt calm</p></li>' in lately
+    assert '<a href="/details#feed">Everything that has happened</a>' in lately
 
 
-# --- The right --------------------------------------------------------------------
-
-
-def test_the_right_shows_what_it_is_up_to_and_what_is_waiting(database):
+def test_the_right_no_longer_shows_what_it_is_up_to(database):
     _, conn = database
     open_thread(conn, "mend the pocket watch", "project")
-    open_thread(conn, "why does the pocket watch tick so loud?", "question")
-    Finds(conn, [Find("a rusty key", "stream", "object", "a rusty key")]).come_across(
-        "stream", NOW, random.Random(1)
-    )
     Letters(conn).leave(KEEPER, NOW, "Hello, Juniper!")
     Board(conn).pin(NOW, "wish", "a new spring for the clock")
     right = panels(database)["right"]
-    assert right.startswith('<section class="right-now">\n<h2>Right now</h2>')
-    assert "<h3>Working on</h3>\n<ul>\n<li>mend the pocket watch</li>" in right
-    question = "why does the pocket watch tick so loud?"
-    assert f"<h3>Wondering</h3>\n<ul>\n<li>{question}</li>" in right
-    assert "In its paws: a rusty key, found on the path by the stream." in right
-    assert "The mailbox flag is up: there is mail waiting." in right
-    assert "<h3>On the noticeboard</h3>" in right
-    assert "<li>a new spring for the clock</li>" in right
-    assert '<a href="/days">Juniper&#x27;s days and diary</a>' in right
-
-
-def test_the_right_shows_the_newest_thing_it_noticed(database):
-    _, conn = database
-    memory = Memory(conn)
-    memory.add_feed(NOW - timedelta(hours=1), "noticed", "a robin sang")
-    memory.add_feed(NOW - timedelta(minutes=30), "noticed", "a bee bumbled past")
-    memory.add_feed(NOW - timedelta(minutes=10), "did", "watered the herbs")
-    right = panels(database)["right"]
-    assert "<h3>Just noticed</h3>" in right
-    assert "a bee bumbled past" in right
-    assert "a robin sang" not in right
-
-
-def test_the_right_leaves_out_what_there_is_none_of(database):
-    right = panels(database)["right"]
-    for heading in ("Working on", "Wondering", "On the noticeboard", "Just noticed"):
-        assert heading not in right
-    assert "In its paws" not in right
-    assert "mailbox" not in right
+    for gone in ("Right now", "Earlier thoughts", "Working on", "On the noticeboard"):
+        assert gone not in right
+    assert "mend the pocket watch" not in right
+    assert "mail waiting" not in right
 
 
 # --- Under the town ---------------------------------------------------------------
@@ -320,8 +306,8 @@ def test_everything_juniper_wrote_is_escaped_in_the_panels(database):
     shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     for html in shown.values():
         assert "<script>" not in html
-    # Both thoughts, the project, the pin and what it noticed.
-    assert shown["right"].count("&lt;script&gt;") == 5
+    # The newest thought and what it noticed: the rest is not shown on the right.
+    assert shown["right"].count("&lt;script&gt;") == 2
 
 
 # --- Cards ------------------------------------------------------------------------
@@ -381,16 +367,16 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
 
 def test_the_panels_in_japanese_are_worded_in_japanese(database):
     _, conn = database
-    Letters(conn).leave(KEEPER, NOW, "Hello!")
     Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
     context = japanese(database)
     english, words = context.wording["en"], context.words
     shown = town_panels(context)
-    for key in ("right_now", "mail_waiting", "earlier"):
+    for key in ("lately", "whole_feed"):
         assert esc(words.say(f"panels.{key}")) in shown["right"]
         assert esc(english.say(f"panels.{key}")) not in shown["right"]
-    days = words.say("panels.days", name=JUNIPER_IN_JAPANESE)
-    assert esc(days) in shown["right"]
+    every = words.say("panels.all_thoughts", name=JUNIPER_IN_JAPANESE)
+    assert esc(every) in shown["right"]
+    assert esc(words.say("details.thinking")) in shown["right"]
     needs = words.say("panels.needs", name=JUNIPER_IN_JAPANESE)
     assert f'aria-label="{esc(needs)}"' in shown["needs"]
     # What it is doing is a Japanese sentence around its name, and the bar is named
@@ -601,10 +587,10 @@ def test_a_letter_not_yet_translated_is_marked_english_on_japanese_pages(databas
     assert '<p class="letter" lang="en">Hello, Juniper!</p>' in card
 
 
-def test_right_now_in_japanese_shows_what_is_on_its_mind_translated(database):
+def test_the_feed_box_in_japanese_shows_its_lines_translated(database):
     _, conn = database
+    Memory(conn).add_feed(NOW - timedelta(minutes=5), "noticed", "a robin sang")
     Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
-    open_thread(conn, "Mend the clock radio.", "project")
-    Translations(conn).keep({"Mend the clock radio.": {"ja": "rajio o naosu"}}, NOW)
+    Translations(conn).keep({"a robin sang": {"ja": "komadori ga utatta"}}, NOW)
     right = town_panels(japanese(database))["right"]
-    assert "<li>rajio o naosu</li>" in right
+    assert "komadori ga utatta" in right

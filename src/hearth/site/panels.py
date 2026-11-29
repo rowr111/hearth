@@ -7,10 +7,9 @@ affects the resident.
 
 - top: the town's day and time, and the weather;
 - needs: how well its needs are met, and its mood, as gauges, in a row under the top;
-- right: right now, its latest thought, what it is working on and wondering about,
-  what it is holding, mail waiting and what is pinned on the noticeboard, the newest
-  thing it noticed, and a link to its days; and under that, its earlier thoughts, as
-  a running stream in a box of its own that scrolls;
+- right: two boxes, its newest thought, and the newest few lines of its feed but
+  for what it is doing now (the line under the town says that), each with a link to
+  the whole of it on the Details page;
 - under: what it is doing, in words, and while something is under way, when it
   began, how long is left, and a bar for how far along it is.
 
@@ -20,27 +19,23 @@ town_cards).
 """
 
 import sqlite3
-from collections.abc import Sequence
 from datetime import datetime
 
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.fixation import content_words
-from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.needs import Needs
-from hearth.resident.threads import Threads
 from hearth.site.pages import (
     PageContext,
     connect_read_only,
     diary_today,
     esc,
+    feed_items,
     found_words,
-    holding_line,
     known_weather,
     need_gauges,
     thought_item,
-    thought_stream,
     weather_line,
 )
 from hearth.site.translated import Translated
@@ -60,9 +55,8 @@ from hearth.town.weather import Weather
 from hearth.town.world import WorldState
 from hearth.words import one_line, shorten
 
-# How many of the latest lines in the feed to look through for the newest thing it
-# noticed.
-NOTICED_FROM = 40
+# How many of the newest lines of its feed the Town page shows (see _right).
+FEED_SHOWN = 3
 
 
 def town_panels(context: PageContext) -> dict[str, str]:
@@ -81,7 +75,7 @@ def town_panels(context: PageContext) -> dict[str, str]:
         return {
             "top": top,
             "needs": _needs(context, needs),
-            "right": _right(context, conn),
+            "right": _right(context, conn, world_state),
             "under": _under(
                 context, Translated(conn, context.language), world_state, now
             ),
@@ -118,70 +112,36 @@ def _needs(context: PageContext, needs: Needs) -> str:
     )
 
 
-def _right(context: PageContext, conn: sqlite3.Connection) -> str:
-    """Right now, and under it the thoughts before its latest (the latest is the
-    first thing right now shows), in a box that scrolls."""
-    earlier = esc(context.words.say("panels.earlier"))
-    return (
-        f'<section class="right-now">\n{_right_now(context, conn)}\n</section>\n'
-        f'<section class="earlier">\n<h2>{earlier}</h2>\n'
-        f'<div class="scroll">\n{thought_stream(context, conn, after_latest=True)}\n'
-        "</div>\n</section>"
-    )
-
-
-def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
-    """Right now: its latest thought, its open projects and questions, what it is
-    holding, the mailbox and the noticeboard, the newest thing it noticed, and a
-    link to its days; all but the heading in a box that scrolls, so that on a wide
-    window it fits beside the town (see style.css)."""
+def _right(
+    context: PageContext, conn: sqlite3.Connection, world_state: WorldState
+) -> str:
+    """Two boxes: its newest thought, and the newest few lines of its feed but for
+    the start of what it is doing now (the line under the town says that), newest
+    first; each with a link to the whole of it on the Details page."""
     words, said = context.words, Translated(conn, context.language)
-    parts = [f"<h2>{esc(words.say('panels.right_now'))}</h2>"]
     latest = Thoughts(conn).latest(1)
     if latest:
-        thought = thought_item(latest[0], context, said)
-        parts.append(f'<ol class="thoughts">{thought}</ol>')
-    threads = Threads(conn).open_threads()
-    parts.append(
-        _titled(
-            words.say("panels.working_on"),
-            [said.block(t.text) for t in threads if t.kind == "project"],
-        )
+        thought = f'<ol class="thoughts">{thought_item(latest[0], context, said)}</ol>'
+    else:
+        thought = f"<p>{esc(words.say('thoughts.nothing'))}</p>"
+    underway = world_state.underway
+    now = None if underway is None else f"started {underway.move.doing}"
+    lines = feed_items(context, conn, FEED_SHOWN, skip=now)
+    feed = "\n".join(lines) or f"<li>{esc(words.say('details.nothing'))}</li>"
+    name = context.names.name
+    every_thought = esc(words.say("panels.all_thoughts", name=name))
+    whole_feed = esc(words.say("panels.whole_feed", name=name))
+    return (
+        '<section class="thinking">\n'
+        f"<h2>{esc(words.say('details.thinking'))}</h2>\n{thought}\n"
+        f'<p class="more"><a href="/details#thinking">{every_thought}</a></p>\n'
+        "</section>\n"
+        '<section class="lately">\n'
+        f"<h2>{esc(words.say('panels.lately'))}</h2>\n"
+        f'<ol class="feed">\n{feed}\n</ol>\n'
+        f'<p class="more"><a href="/details#feed">{whole_feed}</a></p>\n'
+        "</section>"
     )
-    parts.append(
-        _titled(
-            words.say("panels.wondering"),
-            [said.block(t.text) for t in threads if t.kind == "question"],
-        )
-    )
-    parts.append(holding_line(context, conn))
-    if Letters(conn).unread():
-        parts.append(f'<p class="mail">{esc(words.say("panels.mail_waiting"))}</p>')
-    parts.append(
-        _titled(
-            words.say("panels.on_the_board"),
-            [said.block(pin.text) for pin in Board(conn).pinned()],
-        )
-    )
-    noticed = next(
-        (
-            entry
-            for entry in reversed(Memory(conn).recent_feed(NOTICED_FROM))
-            if entry.kind == "noticed"
-        ),
-        None,
-    )
-    if noticed is not None:
-        parts.append(
-            f"<h3>{esc(words.say('panels.just_noticed'))}</h3>\n"
-            '<p class="noticed">'
-            f"{town_time(words, noticed.at, context.clock)} {said.block(noticed.text)}"
-            "</p>"
-        )
-    days = esc(words.say("panels.days", name=context.names.name))
-    parts.append(f'<p><a href="/days">{days}</a></p>')
-    heading, rest = parts[0], [part for part in parts[1:] if part]
-    return f'{heading}\n<div class="scroll">\n' + "\n".join(rest) + "\n</div>"
 
 
 def _under(
@@ -227,15 +187,6 @@ def _under(
         f'aria-label="{esc(words.say("under.along"))}">'
         f"{round(along * 100)}%</progress>"
     )
-
-
-def _titled(title: str, items: Sequence[str]) -> str:
-    """A short list under a heading, or nothing if there is nothing in it. The
-    items are HTML already (escaped, see Translated.block)."""
-    if not items:
-        return ""
-    listed = "\n".join(f"<li>{item}</li>" for item in items)
-    return f"<h3>{esc(title)}</h3>\n<ul>\n{listed}\n</ul>"
 
 
 # --- Cards ------------------------------------------------------------------------

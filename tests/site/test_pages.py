@@ -128,7 +128,7 @@ def test_the_town_page_is_first_served_with_its_panels_in_place(world):
     text = render_town_page(context, panels)
     for name, html in panels.items():
         assert f'id="panel-{name}">{html}</' in text
-    assert '<aside class="right" id="panel-right"><section class="right-now">' in text
+    assert '<aside class="right" id="panel-right"><section class="thinking">' in text
     # The needs sit in the town's column, above the frame, with it on its stage.
     stage = text.index('<div class="stage">')
     assert text.index('<section class="town">') < stage < text.index('id="panel-needs"')
@@ -200,8 +200,8 @@ def test_the_town_page_in_japanese_is_worded_in_japanese(world):
         "menu.details",
         "menu.note",
         "picker.label",
-        "panels.right_now",
-        "panels.earlier",
+        "panels.lately",
+        "panels.whole_feed",
         "town.outside",
         "speaker.off",
     ):
@@ -362,15 +362,13 @@ def test_the_page_about_now_reloads_often_and_the_others_now_and_then(world):
 # --- Now --------------------------------------------------------------------------
 
 
-def test_each_need_is_a_gauge_of_how_well_it_is_met(world):
+def test_each_need_has_a_gauge_but_not_on_the_details_page(world):
     _, context = world
     assert set(GAUGES) == set(NEEDS)
+    # The gauges are on the Town page (see test_panels), not again here.
     text = page(context, "/details")
-    for gauge in [*GAUGES, "mood"]:
-        label = context.words.say(f"gauges.{gauge}")
-        assert f'<label class="gauge">{label} <meter' in text
-    assert '<label class="gauge">Energy <meter' in text
-    assert 'optimum="1"' in text
+    assert 'class="gauges"' not in text
+    assert '<label class="gauge">' not in text
 
 
 def test_what_it_is_holding_is_shown(world):
@@ -724,19 +722,17 @@ def test_everything_juniper_wrote_is_escaped_on_every_page(world):
     assert "&lt;script&gt;" in page(context, "/self")
 
 
-def test_the_now_page_tells_the_weather_and_credits_where_it_is_from(world):
+def test_the_now_page_shows_the_weather_only_as_it_is_told(world):
     conn, context = world
-    assert "Open-Meteo" not in page(context, "/details")
     rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0)
     with conn:
         save_state(conn, "weather", weather_to_json(rain), NOW)
     text = page(context, "/details")
+    # In what it is told, but not as a line of its own: the Town page has that,
+    # with its credit (see test_panels).
     assert rain.describe() in text
-    assert (
-        '<p class="weather">Rain, 6 degrees <span class="status">(weather from '
-        '<a href="https://open-meteo.com/">Open-Meteo</a>)</span></p>'
-    ) in text
-    assert text.index('class="weather"') < text.index('class="gauges"')
+    assert 'class="weather"' not in text
+    assert "Open-Meteo" not in text
     assert "Open-Meteo" not in page(context, "/self")
 
 

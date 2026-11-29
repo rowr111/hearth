@@ -51,6 +51,9 @@ mail_waiting = "郵便受けの旗が上がっています。手紙が届いて�
 on_the_board = "掲示板"
 just_noticed = "いま気づいたこと"
 days = "{name}の毎日と日記"
+lately = "さっきのこと"
+all_thoughts = "{name}の考えをすべて見る"
+whole_feed = "これまでの出来事をすべて見る"
 
 [under]
 at = "{name}は{where}にいます。"

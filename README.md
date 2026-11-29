@@ -54,7 +54,7 @@ The pages are served only to your own machine, and need no login.
 - **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the real day has cost.
 - **Its days**: last night's look back, the days before, today's diary, what it found, and its noticeboard.
 - **Memories**: what it keeps for good, and what it remembers most just now.
-- **Details**: the weather, how well its needs are met, what it is told, what it is thinking and holding, and the feed of everything that happens.
+- **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens.
 - **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft.
 
 Your creature is drawn in the town with its look: the pictures of it standing, walking, sitting, at its tasks and asleep in bed. hearth comes with a raccoon's (in `art/creatures/`), used for a raccoon without asking; for any other creature, name a look in the identity file (`look = "raccoon"`), or draw your own: copy `art/creatures/raccoon.txt` beside the identity file, name it after your creature's species (`hedgehog.txt`) or after the look you name, and redraw its pictures, keeping their names. Its header says what each picture is for, and hearth checks it when it starts.

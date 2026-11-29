@@ -8,8 +8,9 @@ seconds and the rest now and then.
 
 - Town, the home page: the town, drawn in pixels from its art and map (see art and
   townmap), with its panels around it (see panels).
-- Details: how well each of its needs is met, as gauges; what it is told; its latest
-  thoughts, as a running stream, and what it is holding; the feed.
+- Details: what it is told; its latest thoughts, as a running stream, and what it
+  is holding; the feed. (How well its needs are met, and the weather, are on the
+  Town page.)
 - Who it is: what is on its mind; its character sheet, the owner's lines beside its
   own; how its lines and beliefs have changed; what it has decided; what it has said
   about itself; what it thinks, and used to think; what it is into; its practice,
@@ -82,11 +83,9 @@ from hearth.town.clock import (
     Clock,
     day_number,
     day_of,
-    part_of_day,
     real_clock,
     reflection_day,
     reflection_span,
-    to_local,
 )
 from hearth.town.finds import FINDS_FILE, Finds, Found, load_finds
 from hearth.town.weather import Weather, still_counts, weather_from_json
@@ -425,7 +424,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     weather = known_weather(conn, real_clock(context.clock).now())
     waking = words.say("panels.waking", name=name)
     if world_state is None or needs is None:
-        observation, feelings, gauges = waking, "", ""
+        observation, feelings = waking, ""
     else:
         # Built as the loop builds its own, so what it is told here is what it is
         # told there.
@@ -468,7 +467,6 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         )
         observation = world.observe().render()
         feelings = needs.describe()
-        gauges = need_gauges(words, needs)
     said = Translated(conn, context.language)
     shown, told_at = esc(observation), ""
     told = None if context.language == ENGLISH else load_state_value(conn, TOLD)
@@ -482,21 +480,19 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         told_at = f'<p class="status">{words.html("details.told_at", when=when)}</p>'
     return context.templates["now"].substitute(
         _headings(words, "details", ("told", "thinking", "feed"), name=name),
-        needs_label=esc(words.say("panels.needs", name=name)),
-        gauges=gauges or f"<p>{esc(waking)}</p>",
         told_at=told_at,
         observation=shown,
-        weather=weather_line(words, weather, part_of_day(to_local(now)) != "night"),
         feelings=esc(feelings),
         thoughts=thought_stream(context, conn),
         holding=holding_line(context, conn),
-        feed=_list(_feed(context, conn), words.say("details.nothing")),
+        feed=_list(feed_items(context, conn), words.say("details.nothing")),
     )
 
 
 def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     """The weather the resident last heard, if it still counts at `now` (real
-    time): what the Details page shows and the Town page draws."""
+    time): what it is told on the Details page, and what the Town page shows and
+    draws."""
     return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
 
 
@@ -605,19 +601,33 @@ def _listed(words: Words, moves: Sequence[str]) -> str:
     return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
 
 
-def _feed(context: PageContext, conn: sqlite3.Connection) -> list[str]:
+def feed_items(
+    context: PageContext,
+    conn: sqlite3.Connection,
+    limit: int = FEED_LIMIT,
+    skip: str | None = None,
+) -> list[str]:
+    """The newest `limit` lines of its feed, newest first, each a list item with its
+    town time and kind, and what happened in a paragraph of its own under them;
+    but for the newest line that reads `skip`, if there is one among them (the Town
+    page leaves out what it is doing now, said under the town)."""
     words, said = context.words, Translated(conn, context.language)
     rows = conn.execute(
-        "SELECT at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (FEED_LIMIT,)
+        "SELECT at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit + 1,)
     ).fetchall()
+    if skip is not None:
+        same = next((n for n, row in enumerate(rows) if row["text"] == skip), None)
+        if same is not None:
+            rows = rows[:same] + rows[same + 1 :]
+    rows = rows[:limit]
     items = []
     for row in rows:
         at = town_time(words, parse_db_time(row["at"]), context.clock)
         kind = esc(row["kind"])
         shown = esc(words.say(f"details.kinds.{row['kind']}"))
         items.append(
-            f'<li>{at} <span class="kind kind-{kind}">{shown}</span> '
-            f"{said.block(row['text'])}</li>"
+            f'<li>{at} <span class="kind kind-{kind}">{shown}</span>'
+            f'<p class="what">{said.block(row["text"])}</p></li>'
         )
     return items
 

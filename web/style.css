@@ -1,20 +1,23 @@
+/* Every page's colors are the town's palette, light or dark as the reader's system
+   is, so going from the Town page to another changes nothing but what is on it. */
+
 :root {
-  --paper: #f4efe6;
-  --card: #fbf8f2;
-  --ink: #3b3127;
-  --soft: #7a6a58;
-  --accent: #8a5a44;
-  --line: #e3d9c8;
+  --paper: #d9c9a8; /* cream */
+  --card: #efe6d2; /* warm white */
+  --ink: #2f2a35; /* ink */
+  --soft: #7a5a3e; /* bark */
+  --accent: #7e3f4a; /* berry */
+  --line: #c2a878; /* sand */
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #23201c;
-    --card: #2c2823;
-    --ink: #ece3d5;
-    --soft: #b3a48f;
-    --accent: #d39b7c;
-    --line: #3d3730;
+    --paper: #2f2a35; /* ink */
+    --card: #4a4250; /* shadow */
+    --ink: #efe6d2; /* warm white */
+    --soft: #a9a39a; /* pale stone */
+    --accent: #c99a4b; /* ochre */
+    --line: #7d786f; /* stone */
   }
 }
 
@@ -23,12 +26,19 @@
 }
 
 body {
-  margin: 0 auto;
-  max-width: 60rem;
-  padding: 1.5rem;
+  margin: 0;
+  padding: 0.75rem 1.5rem 1.5rem;
   background: var(--paper);
   color: var(--ink);
   font: 16px/1.5 system-ui, sans-serif;
+}
+
+/* The reading pages keep to a comfortable width in the middle of the window. The
+   header spans the window on every page, so it stays put going from page to page. */
+main,
+footer {
+  max-width: 60rem;
+  margin-inline: auto;
 }
 
 /* A page in Japanese: fonts that have Japanese, as the reader's system has them,
@@ -47,14 +57,28 @@ body {
   word-break: normal;
 }
 
+/* On every page the header is one slim line, the name with the subtitle small
+   beside it, then the menu, so the town has the window's height to itself. On a
+   narrow window it wraps, and keeps clear of the corner on its right. */
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 0.5rem;
+  padding-right: 6.5rem;
+}
+
 header h1 {
   margin: 0;
   color: var(--accent);
 }
 
 .subtitle {
-  margin: 0 0 1rem;
+  margin: 0;
   color: var(--soft);
+  font-size: 0.9em;
 }
 
 main {
@@ -130,6 +154,12 @@ footer {
   margin-top: 1rem;
   color: var(--soft);
   font-size: 0.85em;
+}
+
+/* Its feed, on Details and the Town page: each line's time and kind, and what
+   happened on a line of its own under them. */
+.feed .what {
+  margin: 0;
 }
 
 .diary article {
@@ -241,7 +271,7 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
-  margin: 0 0 1rem;
+  margin: 0;
 }
 
 .menu a {
@@ -254,13 +284,13 @@ select {
   border-bottom: 2px solid var(--accent);
 }
 
-/* Details and the Town page: the weather in a few words, kept at the top */
+/* The Town page: the weather in a few words, kept at the top */
 .weather {
   margin: 0 0 0.5rem;
   font-size: 0.9em;
 }
 
-/* Details and the Town page: how well each need is met, along the top */
+/* The Town page: how well each need is met, along the top */
 
 section.gauges {
   grid-column: 1 / -1;
@@ -584,49 +614,15 @@ header {
 
 /* The Town page, the home page: the day and the weather along the top; the town in
    its frame, with how it is (its needs and mood) in a row above it and what it is
-   doing under it, both as wide as the town; what it is up to right now, and its
-   earlier thoughts, in a column on the right. It takes the whole window, and on a
-   narrow one the column drops below the town. Its colors are the town's palette. */
+   doing under it, both as wide as the town; its newest thought, and the newest lines
+   of its feed, in a column on the right. It takes the whole window, and on a narrow
+   one the column drops below the town. Its colors, as every page's, are the town's
+   palette. */
 
-body:has(.town-page) {
+body:has(.town-page) main,
+body:has(.town-page) footer {
   max-width: none;
-  padding-top: 0.75rem;
-  --paper: #d9c9a8; /* cream */
-  --card: #efe6d2; /* warm white */
-  --ink: #2f2a35; /* ink */
-  --soft: #7a5a3e; /* bark */
-  --accent: #7e3f4a; /* berry */
-  --line: #c2a878; /* sand */
-}
-
-/* On the Town page the header is one slim line, the name beside the menu, so the
-   town has the window's height to itself. */
-
-body:has(.town-page) header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 1.5rem;
-  margin-bottom: 0.5rem;
-}
-
-body:has(.town-page) .subtitle {
-  display: none;
-}
-
-body:has(.town-page) .menu {
-  margin: 0;
-}
-
-@media (prefers-color-scheme: dark) {
-  body:has(.town-page) {
-    --paper: #2f2a35; /* ink */
-    --card: #4a4250; /* shadow */
-    --ink: #efe6d2; /* warm white */
-    --soft: #a9a39a; /* pale stone */
-    --accent: #c99a4b; /* ochre */
-    --line: #7d786f; /* stone */
-  }
+  margin-inline: 0;
 }
 
 .town-page {
@@ -739,13 +735,12 @@ body:has(.town-page) .menu {
   gap: 1rem;
 }
 
-/* Its earlier thoughts, under right now: a box of a set height that scrolls, newest
-   at the top, so the column never grows without end (on a wide window, as tall as
-   the column has room for; see the end of this part). */
+/* The two boxes on the right: its newest thought, and the newest lines of its feed,
+   each ending in a quiet link to the whole of it on the Details page. */
 
-.earlier .scroll {
-  max-height: 24rem;
-  overflow-y: auto;
+.town-page .more {
+  margin: 0.5rem 0 0;
+  font-size: 0.9em;
 }
 
 .town .under {
@@ -799,10 +794,9 @@ body:has(.town-page) .menu {
 }
 
 /* On a wide window, the Town page is one page: as tall as the window and no taller.
-   The column on the right fills the height beside the town; right now takes what it
-   needs, up to a little over half of it, and its earlier thoughts the rest, each
-   scrolling in a box of its own and both shrinking as the window does. (On a narrow
-   window everything stacks, and the page scrolls.) */
+   The column on the right sits beside the town, its two boxes as tall as they need
+   to be; should a very short window not hold them, the column scrolls rather than
+   the page. (On a narrow window everything stacks, and the page scrolls.) */
 
 @media (min-width: 64.0625rem) {
   body:has(.town-page) {
@@ -829,31 +823,6 @@ body:has(.town-page) .menu {
     flex-direction: column;
     align-self: stretch;
     min-height: 0;
-  }
-
-  .town-page .right-now {
-    display: flex;
-    flex-direction: column;
-    flex: 0 1 auto;
-    max-height: 55%;
-    min-height: 0;
-  }
-
-  .town-page .right-now .scroll {
-    min-height: 0;
     overflow-y: auto;
-  }
-
-  .town-page .earlier {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0;
-    min-height: 6rem;
-  }
-
-  .town-page .earlier .scroll {
-    flex: 1 1 0;
-    max-height: none;
-    min-height: 0;
   }
 }
