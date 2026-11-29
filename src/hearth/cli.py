@@ -11,7 +11,13 @@ from datetime import timedelta
 import anthropic
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT, ConfigError, load_config, parse_pace
+from hearth.config import (
+    DEFAULT_PACE,
+    PROJECT_ROOT,
+    ConfigError,
+    load_config,
+    parse_pace,
+)
 from hearth.logs import setup_logging
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -120,8 +126,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "how many times as fast as real time the town runs, for this run "
-            "(default: HEARTH_PACE, or 4); for testing, 144 passes a town day every "
-            "10 minutes"
+            f"(default: HEARTH_PACE, or {DEFAULT_PACE:g}); for testing, 144 passes a "
+            "town day every 10 minutes"
         ),
     )
     run.set_defaults(handler=_run)

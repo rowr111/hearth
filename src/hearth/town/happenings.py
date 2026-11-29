@@ -13,8 +13,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from hearth.toml_files import is_number, load_toml, text
 from hearth.town.clock import part_of_day
-from hearth.town.content import is_number, load_toml, parts_of_day, text
+from hearth.town.content import parts_of_day
 from hearth.town.moves import NEEDS
 from hearth.town.world import Town
 

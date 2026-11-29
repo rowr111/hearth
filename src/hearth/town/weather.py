@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from hearth.town.content import is_number
+from hearth.toml_files import is_number
 
 log = logging.getLogger(__name__)
 

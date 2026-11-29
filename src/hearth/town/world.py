@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from hearth.toml_files import is_number, load_toml, text
 from hearth.town.clock import (
     Clock,
     birthday_text,
@@ -23,7 +24,7 @@ from hearth.town.clock import (
     to_local,
     years_here,
 )
-from hearth.town.content import is_number, load_toml, parts_of_day, text
+from hearth.town.content import parts_of_day
 from hearth.town.moves import (
     CONDITIONS,
     NEEDS,

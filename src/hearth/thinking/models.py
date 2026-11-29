@@ -15,7 +15,7 @@ from typing import Any
 
 from hearth.config import PROJECT_ROOT
 from hearth.thinking.budget import Prices, Rates
-from hearth.town.content import is_number, load_toml, text
+from hearth.toml_files import is_number, load_toml, text
 
 MODELS_FILE = PROJECT_ROOT / "models" / "models.toml"
 # How the file is named in what hearth says when it refuses to start.

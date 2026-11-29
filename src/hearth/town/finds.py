@@ -21,8 +21,9 @@ from typing import Any, Literal
 
 from hearth.config import PROJECT_ROOT
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.toml_files import load_toml, text
 from hearth.town.clock import part_of_day, reflection_day, reflection_span, to_local
-from hearth.town.content import load_toml, parts_of_day, text
+from hearth.town.content import parts_of_day
 from hearth.town.world import Town
 
 # The town's things to find.
