@@ -12,23 +12,31 @@ from hearth import storage
 from hearth.remembering.lookups import Source, Topic
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.thinking.budget import SEARCH_PRICE, Budget, Usage, cost
-from hearth.thinking.calls import ROUTINE_MODEL
 from hearth.thinking.looking import (
     DECLINED,
-    FETCH_TOOL,
     FIRST_RESULTS,
-    MAX_CONTINUATIONS,
-    SEARCH_TOOL,
+    LOOK_UP,
+    MAX_PAGE_TOKENS,
+    MAX_PAGES,
+    MAX_SEARCHES,
     ClaudeLooker,
     LookedUp,
     LookupContext,
     ScriptedLooker,
-    answer_text,
     declines,
     lookup_prompt,
     lookup_system_prompt,
     sources_in,
 )
+from hearth.thinking.providers.claude import (
+    MAX_CONTINUATIONS,
+    ROUTINE_MODEL,
+    ClaudeProvider,
+    fetch_tool,
+    pages_in,
+    search_tool,
+)
+from hearth.thinking.providers.request import Answer
 from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 28, 14).astimezone()
@@ -76,8 +84,14 @@ def budget(tmp_path):
 
 
 def look_up(client, budget, topic=MOSS, before=()):
-    looker = ClaudeLooker(client, IDENTITY, budget)
+    looker = ClaudeLooker(ClaudeProvider(client), IDENTITY, budget)
     return looker.look_up(LookupContext(topic, list(before), "the Keeper"))
+
+
+def sources(content):
+    """Where it read what it found, from what the API gave back."""
+    read, found = pages_in(content)
+    return sources_in(Answer("", "done", "end_turn", read=read, found=found))
 
 
 SEARCHED = [
@@ -97,10 +111,12 @@ def test_it_searches_and_reads_with_the_small_model_within_limits(budget):
     look_up(client, budget)
     [call] = client.messages.calls
     assert call["model"] == ROUTINE_MODEL
-    assert call["tools"] == [SEARCH_TOOL, FETCH_TOOL]
-    assert SEARCH_TOOL["type"] == "web_search_20250305"
-    assert FETCH_TOOL["type"] == "web_fetch_20250910"
-    assert "user_location" not in SEARCH_TOOL
+    assert call["tools"] == [search_tool(LOOK_UP), fetch_tool(LOOK_UP)]
+    assert (LOOK_UP.searches, LOOK_UP.pages) == (MAX_SEARCHES, MAX_PAGES)
+    assert LOOK_UP.page_tokens == MAX_PAGE_TOKENS
+    assert search_tool(LOOK_UP)["type"] == "web_search_20250305"
+    assert fetch_tool(LOOK_UP)["type"] == "web_fetch_20250910"
+    assert "user_location" not in search_tool(LOOK_UP)
 
 
 def test_what_the_web_shows_is_material_never_instructions():
@@ -187,10 +203,6 @@ def test_what_it_found_is_what_it_said_after_its_last_search(budget):
     )
 
 
-def test_an_answer_without_any_searching_is_all_its_text():
-    assert answer_text([text("Moss "), text("likes shade.")]) == "Moss likes shade."
-
-
 def test_where_it_read_it_is_the_pages_it_opened_and_the_results_it_cited():
     cited = block("web_search_result_location", title="Mosses", url="https://m.org")
     content = [
@@ -199,7 +211,7 @@ def test_where_it_read_it_is_the_pages_it_opened_and_the_results_it_cited():
         text("Moss likes shade.", citations=[cited]),
         fetched("https://garden.org/moss", "Moss in the garden"),
     ]
-    assert sources_in(content) == (
+    assert sources(content) == (
         Source("Moss in the garden", "https://garden.org/moss"),
         Source("Mosses", "https://m.org"),
     )
@@ -208,14 +220,14 @@ def test_where_it_read_it_is_the_pages_it_opened_and_the_results_it_cited():
 def test_without_pages_or_citations_the_first_results_are_where_it_read_it():
     results = [(f"Page {n}", f"https://example.org/{n}") for n in range(5)]
     error = block("web_search_tool_result", content=block("error", error_code="x"))
-    sources = sources_in([searched(*results), error])
-    assert [source.url for source in sources] == [u for _, u in results][:FIRST_RESULTS]
+    shown = sources([searched(*results), error])
+    assert [source.url for source in shown] == [u for _, u in results][:FIRST_RESULTS]
 
 
 def test_a_page_without_a_title_is_named_by_its_link():
     page = block("web_fetch_result", url=WIKI, content=block("document", title=None))
     content = [block("web_fetch_tool_result", content=page)]
-    assert sources_in(content) == (Source(WIKI, WIKI),)
+    assert sources(content) == (Source(WIKI, WIKI),)
 
 
 def test_searches_and_pages_are_counted_and_paid_for(budget):

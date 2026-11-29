@@ -1,47 +1,22 @@
-"""Calling the model, with a fake client: these tests never call the real API."""
+"""Calling the model through a provider, with a fake one: these tests never call
+the real API. Claude's own side is in providers/test_claude.py."""
 
 import logging
 from datetime import datetime
-from types import SimpleNamespace
 
-import anthropic
-import httpx2
 import pytest
-from fakes import FakeClient, usage
-from fakes import reply as fake_reply
+from fakes import FakeProvider
 
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage, cost
-from hearth.thinking.calls import (
-    FALLBACK_BETA,
-    ROUTINE_MODEL,
-    WRITING_MODEL,
-    Unreachable,
-    ask,
-    call,
-    writing_model,
-)
+from hearth.thinking.calls import ask, call, writing_model
+from hearth.thinking.providers.claude import ROUTINE_MODEL, WRITING_MODEL
+from hearth.thinking.providers.request import Answer, Request, Unreachable
 from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 28, 14).astimezone()
-REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-
-
-def tokens(model=None, kind="message", input_tokens=1000, output_tokens=200):
-    """One attempt a response was billed for, as its usage lists them."""
-    return usage(input_tokens, output_tokens, type=kind, model=model)
-
-
-def reply(text="Hello.", model=ROUTINE_MODEL, stop_reason="end_turn", iterations=None):
-    return fake_reply(text, model, stop_reason, iterations=iterations)
-
-
-def request(model=ROUTINE_MODEL):
-    return {"model": model, "max_tokens": 100, "messages": []}
-
-
-def status_error(cls, status):
-    return cls("nope", response=httpx2.Response(status, request=REQUEST), body=None)
+REQUEST = Request(ROUTINE_MODEL, "Be brief.", "Say hello.", 100, "low")
+USED = Usage(input_tokens=1000, output_tokens=200)
 
 
 @pytest.fixture
@@ -51,101 +26,52 @@ def budget(tmp_path):
     conn.close()
 
 
-def test_a_good_answer_is_its_text_and_is_paid_for(budget):
-    client = FakeClient(reply("Hello there."))
-    assert ask(client, budget, request(), "write") == "Hello there."
-    assert budget.calls_today() == 1
-    assert budget.spent_today() == pytest.approx(
-        cost(ROUTINE_MODEL, Usage(input_tokens=1000, output_tokens=200))
-    )
-    assert "betas" not in client.messages.calls[0]
-
-
-def test_the_big_model_falls_back_within_the_call_if_it_refuses(budget):
-    client = FakeClient(reply(model=WRITING_MODEL))
-    ask(client, budget, request(WRITING_MODEL), "write")
-    [call] = client.beta.messages.calls
-    assert (call["betas"], call["fallbacks"]) == ([FALLBACK_BETA], "default")
-
-
-def test_each_attempt_is_paid_at_its_own_model_s_rates(budget):
-    declined = tokens(WRITING_MODEL, output_tokens=50)
-    rescued = tokens("claude-opus-4-8", kind="fallback_message", output_tokens=300)
-    client = FakeClient(reply(model="claude-opus-4-8", iterations=[declined, rescued]))
-    ask(client, budget, request(WRITING_MODEL), "write")
+def test_a_good_answer_is_its_text_and_each_attempt_is_paid_for(budget):
+    billed = ((WRITING_MODEL, USED), (ROUTINE_MODEL, USED))
+    provider = FakeProvider(Answer("Hello there.", "done", "end"), billed=billed)
+    assert ask(provider, budget, REQUEST, "write") == "Hello there."
+    assert provider.requests == [REQUEST]
     assert budget.calls_today() == 2
     assert budget.spent_today() == pytest.approx(
-        cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
-        + cost("claude-opus-4-8", Usage(input_tokens=1000, output_tokens=300))
+        cost(WRITING_MODEL, USED) + cost(ROUTINE_MODEL, USED)
     )
 
 
-def test_a_model_whose_rates_are_not_known_is_priced_as_the_one_asked_for(budget):
-    client = FakeClient(reply(model="claude-somewhere-9"))
-    ask(client, budget, request(WRITING_MODEL), "write")
-    assert budget.spent_today() == pytest.approx(
-        cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=200))
-    )
+def test_translating_is_paid_for_as_translating(budget):
+    answer = Answer("Done.", "done", "end")
+    provider = FakeProvider(answer, billed=((ROUTINE_MODEL, USED),))
+    ask(provider, budget, REQUEST, "translate", translating=True)
+    assert budget.translating_today() == pytest.approx(cost(ROUTINE_MODEL, USED))
 
 
-def test_web_searches_are_paid_for_once_however_many_attempts_list_them(budget):
-    declined = tokens(WRITING_MODEL, output_tokens=50)
-    rescued = tokens("claude-opus-4-8", kind="fallback_message", output_tokens=300)
-    searched = SimpleNamespace(web_search_requests=2)
-    declined.server_tool_use = rescued.server_tool_use = searched
-    answer = reply(model="claude-opus-4-8", iterations=[declined, rescued])
-    answer.usage.server_tool_use = searched
-    ask(FakeClient(answer), budget, request(WRITING_MODEL), "write")
-    assert budget.spent_today() == pytest.approx(
-        cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
-        + cost(
-            "claude-opus-4-8",
-            Usage(input_tokens=1000, output_tokens=300, web_searches=2),
-        )
-    )
-
-
-def test_a_whole_response_comes_back_however_it_stopped_and_is_paid_for(budget):
-    paused = reply(stop_reason="pause_turn")
-    assert call(FakeClient(paused), budget, request(), "look something up") is paused
+@pytest.mark.parametrize("stopped", ["refused", "cut short"])
+def test_an_answer_that_stopped_early_is_none_but_still_paid_for(
+    budget, caplog, stopped
+):
+    answer = Answer("Half of it", stopped, "its own reason")
+    provider = FakeProvider(answer, billed=((ROUTINE_MODEL, USED),))
+    with caplog.at_level(logging.WARNING):
+        assert ask(provider, budget, REQUEST, "write") is None
     assert budget.calls_today() == 1
+    assert "Could not write: the answer stopped early (its own reason)." in caplog.text
 
 
-@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
-def test_an_answer_that_stopped_early_is_none_but_still_paid_for(budget, stop_reason):
-    client = FakeClient(reply(stop_reason=stop_reason))
-    assert ask(client, budget, request(), "write") is None
-    assert budget.calls_today() == 1
+def test_a_whole_answer_comes_back_however_it_stopped(budget):
+    answer = Answer("", "cut short", "pause_turn", searches=2)
+    assert call(FakeProvider(answer), budget, REQUEST, "look something up") is answer
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
-        anthropic.APIConnectionError(request=REQUEST),
-        anthropic.APITimeoutError(request=REQUEST),
-        status_error(anthropic.InternalServerError, 500),
-        status_error(anthropic.RateLimitError, 429),
-    ],
-)
-def test_a_model_that_cannot_be_reached_raises_and_costs_nothing(budget, failure):
+def test_a_model_that_cannot_be_reached_raises_and_costs_nothing(budget):
     with pytest.raises(Unreachable):
-        ask(FakeClient(failure), budget, request(), "write")
+        ask(FakeProvider(Unreachable()), budget, REQUEST, "write")
     assert budget.calls_today() == 0
 
 
-def test_a_rejected_key_is_logged_as_an_error(budget, caplog):
-    failure = status_error(anthropic.AuthenticationError, 401)
-    with caplog.at_level(logging.WARNING), pytest.raises(Unreachable):
-        ask(FakeClient(failure), budget, request(), "write")
-    [record] = caplog.records
-    assert record.levelno == logging.ERROR
-    assert "API key was not accepted" in record.getMessage()
-
-
 def test_writing_uses_the_big_model_then_the_small_one_then_none(budget):
-    assert writing_model(budget) == WRITING_MODEL
+    provider = FakeProvider()
+    assert writing_model(provider, budget) == WRITING_MODEL
     big_spend = Usage(input_tokens=24_000_000, output_tokens=0)  # $2.40 of $3
     budget.record(ROUTINE_MODEL, big_spend)
-    assert writing_model(budget) == ROUTINE_MODEL  # past the big model's share
+    assert writing_model(provider, budget) == ROUTINE_MODEL  # past the big share
     budget.record(ROUTINE_MODEL, big_spend)
-    assert writing_model(budget) is None
+    assert writing_model(provider, budget) is None

@@ -15,9 +15,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Protocol
-
-import anthropic
+from typing import Protocol
 
 from hearth.mail.board import MAX_PIN_CHARS, PIN_KINDS, Pin, PinKind
 from hearth.mail.letters import Letter
@@ -28,8 +26,9 @@ from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ROUTINE_MODEL, Unreachable, ask, writing_model
+from hearth.thinking.calls import ask, writing_model
 from hearth.thinking.prompts import introduction, year_ago
+from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.clock import (
     birthday_text,
     day_number,
@@ -212,12 +211,12 @@ SCRIPTED_PINS = (
 class ClaudeWriter:
     def __init__(
         self,
-        client: anthropic.Anthropic,
+        provider: Provider,
         identity: Identity,
         budget: Budget,
         character: Character | None = None,
     ) -> None:
-        self.client = client
+        self.provider = provider
         self.identity = identity
         self.budget = budget
         self.character = character
@@ -235,60 +234,58 @@ class ClaudeWriter:
 
     def write_pin(self, context: PinContext) -> PinText | None:
         """One sentence is plenty for the small model, so pins never use the big one."""
-        if not self.budget.allows(ROUTINE_MODEL):
+        model = self.provider.routine_model
+        if not self.budget.allows(model):
             log.info("Too tired to think of anything to pin.")
             return None
-        request = {
-            "model": ROUTINE_MODEL,
-            "max_tokens": PIN_MAX_TOKENS,
-            "system": pin_system_prompt(
-                self.identity, context.keeper, self._own_lines()
-            ),
-            "messages": [{"role": "user", "content": pin_prompt(context)}],
-            "output_config": {
-                "effort": "low",
-                "format": {"type": "json_schema", "schema": PIN_SCHEMA},
-            },
-        }
+        request = Request(
+            model=model,
+            system=pin_system_prompt(self.identity, context.keeper, self._own_lines()),
+            prompt=pin_prompt(context),
+            max_tokens=PIN_MAX_TOKENS,
+            effort="low",
+            schema=PIN_SCHEMA,
+        )
         text = self._ask(request, "pin")
         return parse_pin(text) if text is not None else None
 
     def write_practice_note(self, context: PracticeContext) -> str | None:
         """A sentence or two is plenty for the small model, so these never use the big
         one."""
-        if not self.budget.allows(ROUTINE_MODEL):
+        model = self.provider.routine_model
+        if not self.budget.allows(model):
             log.info("Too tired to note how the practice went.")
             return None
-        request = {
-            "model": ROUTINE_MODEL,
-            "max_tokens": NOTE_MAX_TOKENS,
-            "system": practice_system_prompt(self.identity, self._own_lines()),
-            "messages": [{"role": "user", "content": practice_prompt(context)}],
-            "output_config": {"effort": "low"},
-        }
+        request = Request(
+            model=model,
+            system=practice_system_prompt(self.identity, self._own_lines()),
+            prompt=practice_prompt(context),
+            max_tokens=NOTE_MAX_TOKENS,
+            effort="low",
+        )
         text = self._ask(request, "note the practice")
         return (text or "").strip() or None
 
     def _write(self, system: str, prompt: str) -> str | None:
-        model = writing_model(self.budget)
+        model = writing_model(self.provider, self.budget)
         if model is None:
             log.info("Too tired to write: the day's allowance is spent.")
             return None
-        request = {
-            "model": model,
-            "max_tokens": MAX_TOKENS,
-            "system": system,
-            "messages": [{"role": "user", "content": prompt}],
-            "output_config": {"effort": "medium"},
-        }
+        request = Request(
+            model=model,
+            system=system,
+            prompt=prompt,
+            max_tokens=MAX_TOKENS,
+            effort="medium",
+        )
         text = self._ask(request, "write")
         return (text or "").strip() or None
 
-    def _ask(self, request: dict[str, Any], doing: str) -> str | None:
+    def _ask(self, request: Request, doing: str) -> str | None:
         """The answer's text, or None if there is none: the model could not be
         reached, or the answer stopped early (see calls)."""
         try:
-            return ask(self.client, self.budget, request, doing)
+            return ask(self.provider, self.budget, request, doing)
         except Unreachable:
             return None
 

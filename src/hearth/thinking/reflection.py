@@ -29,8 +29,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Protocol, TypeIs
 
-import anthropic
-
 from hearth.remembering.diary import Entry, excerpt
 from hearth.remembering.memory import StoredMemory, detail
 from hearth.remembering.nights import (
@@ -87,8 +85,9 @@ from hearth.resident.threads import Kind as ThreadKind
 from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
 from hearth.resident.views import Kind as SubjectKind
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import Unreachable, ask, writing_model
+from hearth.thinking.calls import ask, writing_model
 from hearth.thinking.prompts import introduction, year_ago
+from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.clock import (
     birthday_text,
     day_number,
@@ -330,10 +329,8 @@ class ScriptedReflector:
 
 
 class ClaudeReflector:
-    def __init__(
-        self, client: anthropic.Anthropic, identity: Identity, budget: Budget
-    ) -> None:
-        self.client = client
+    def __init__(self, provider: Provider, identity: Identity, budget: Budget) -> None:
+        self.provider = provider
         self.identity = identity
         self.budget = budget
 
@@ -342,36 +339,31 @@ class ClaudeReflector:
         if not (activities or context.memories or context.diary_entries):
             log.info("Nothing to reflect on yet.")
             return None
-        model = writing_model(self.budget)
+        model = writing_model(self.provider, self.budget)
         if model is None:
             log.info("Too tired to reflect tonight: the day's allowance is spent.")
             return None
 
-        request: dict[str, Any] = {
-            "model": model,
-            "max_tokens": MAX_TOKENS,
-            "system": reflection_system_prompt(self.identity, beliefs=bool(activities)),
-            "messages": [{"role": "user", "content": reflection_prompt(context)}],
-            "output_config": {
-                "effort": "medium",
-                "format": {
-                    "type": "json_schema",
-                    "schema": reflection_schema(
-                        activities,
-                        context.people,
-                        context.crafts,
-                        context.places,
-                        [craft.name for craft in context.set_aside],
-                        list(context.know_how),
-                        faded=bool(context.faded),
-                        on_mind=bool(context.on_mind),
-                        done=context.done,
-                    ),
-                },
-            },
-        }
+        request = Request(
+            model=model,
+            system=reflection_system_prompt(self.identity, beliefs=bool(activities)),
+            prompt=reflection_prompt(context),
+            max_tokens=MAX_TOKENS,
+            effort="medium",
+            schema=reflection_schema(
+                activities,
+                context.people,
+                context.crafts,
+                context.places,
+                [craft.name for craft in context.set_aside],
+                list(context.know_how),
+                faded=bool(context.faded),
+                on_mind=bool(context.on_mind),
+                done=context.done,
+            ),
+        )
         try:
-            text = ask(self.client, self.budget, request, "reflect")
+            text = ask(self.provider, self.budget, request, "reflect")
         except Unreachable as error:
             raise ReflectionUnavailable from error
         if text is None:

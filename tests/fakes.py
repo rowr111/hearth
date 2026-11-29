@@ -1,10 +1,14 @@
 """Fakes the tests share: a model client that never calls the real API, the
-answers it gives, and a mind that always makes the same choice."""
+answers it gives, a provider that answers as it is told, and a mind that always
+makes the same choice."""
 
 from types import SimpleNamespace
 from typing import Any
 
+from hearth.thinking.budget import Usage
 from hearth.thinking.mind import Decision
+from hearth.thinking.providers.claude import ROUTINE_MODEL, WRITING_MODEL
+from hearth.thinking.providers.request import Answer, Bill, Request
 
 
 class FakeEndpoint:
@@ -27,7 +31,7 @@ class FakeEndpoint:
 class FakeClient:
     """A model client answering with `replies`, in order, however it is asked:
     through `messages`, as most calls are, or `beta.messages`, as the big model's
-    are (see calls)."""
+    are (see providers.claude)."""
 
     def __init__(self, *replies: Any) -> None:
         shared = list(replies)
@@ -66,6 +70,30 @@ def reply(
     if model is not None:
         answer.model = model
     return answer
+
+
+class FakeProvider:
+    """A provider answering with `answers`, in order, raising any that is an
+    exception; it keeps every request sent, and bills each of `billed` (a model and
+    what it used) before each answer. Its models are Claude's, whose rates are
+    known."""
+
+    writing_model = WRITING_MODEL
+    routine_model = ROUTINE_MODEL
+
+    def __init__(self, *answers: Any, billed: tuple[tuple[str, Usage], ...] = ()):
+        self.answers = list(answers)
+        self.billed = billed
+        self.requests: list[Request] = []
+
+    def send(self, request: Request, doing: str, bill: Bill) -> Answer:
+        self.requests.append(request)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        for model, usage in self.billed:
+            bill(model, usage)
+        return answer
 
 
 class Choose:

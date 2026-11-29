@@ -19,10 +19,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-import anthropic
-
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ROUTINE_MODEL, Unreachable, ask
+from hearth.thinking.calls import ask
+from hearth.thinking.providers.request import Provider, Request, Unreachable
 
 log = logging.getLogger(__name__)
 
@@ -103,37 +102,29 @@ class ScriptedTranslator:
 
 
 class ClaudeTranslator:
-    def __init__(
-        self, client: anthropic.Anthropic, budget: Budget, glossary: Glossary
-    ) -> None:
-        self.client = client
+    def __init__(self, provider: Provider, budget: Budget, glossary: Glossary) -> None:
+        self.provider = provider
         self.budget = budget
         self.system = translator_system_prompt(glossary)
 
     def translate(
         self, texts: Sequence[tuple[str, str]]
     ) -> dict[str, dict[str, str]] | None:
-        if not self.budget.allows_translating(ROUTINE_MODEL):
+        model = self.provider.routine_model
+        if not self.budget.allows_translating(model):
             return None
-        request = {
-            "model": ROUTINE_MODEL,
-            "max_tokens": MAX_TOKENS,
-            "system": [
-                {
-                    "type": "text",
-                    "text": self.system,
-                    "cache_control": {"type": "ephemeral", "ttl": "1h"},
-                }
-            ],
-            "messages": [{"role": "user", "content": translator_prompt(texts)}],
-            "output_config": {
-                "effort": "low",
-                "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
-            },
-        }
+        request = Request(
+            model=model,
+            system=self.system,
+            prompt=translator_prompt(texts),
+            max_tokens=MAX_TOKENS,
+            effort="low",
+            schema=ANSWER_SCHEMA,
+            repeated=True,
+        )
         try:
             answer = ask(
-                self.client, self.budget, request, "translate", translating=True
+                self.provider, self.budget, request, "translate", translating=True
             )
         except Unreachable:
             return None

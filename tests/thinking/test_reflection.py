@@ -39,7 +39,12 @@ from hearth.resident.settled import SETTLED_A_NIGHT, ProposedStatement, Statemen
 from hearth.resident.threads import MAX_OPEN, ProposedThread, Thread
 from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.calls import FALLBACK_BETA, ROUTINE_MODEL, WRITING_MODEL
+from hearth.thinking.providers.claude import (
+    FALLBACK_BETA,
+    ROUTINE_MODEL,
+    WRITING_MODEL,
+    ClaudeProvider,
+)
 from hearth.thinking.reflection import (
     MAX_KEPT,
     ClaudeReflector,
@@ -126,7 +131,7 @@ def reply(beliefs, model=WRITING_MODEL, stop_reason="end_turn", keep=()):
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(NIGHT), allowance)
-    return ClaudeReflector(client, IDENTITY, budget), budget
+    return ClaudeReflector(ClaudeProvider(client), IDENTITY, budget), budget
 
 
 # --- The reflection day -----------------------------------------------------------

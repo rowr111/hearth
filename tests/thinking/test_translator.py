@@ -11,7 +11,7 @@ from fakes import reply as fake_reply
 
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.calls import ROUTINE_MODEL
+from hearth.thinking.providers.claude import ROUTINE_MODEL, ClaudeProvider
 from hearth.thinking.translator import (
     ANSWER_SCHEMA,
     SAN,
@@ -63,7 +63,7 @@ def budget(tmp_path):
 
 def translator(budget, answer=ANSWER, stop_reason="end_turn"):
     client = FakeClient(reply(answer, stop_reason))
-    return ClaudeTranslator(client, budget, GLOSSARY), client
+    return ClaudeTranslator(ClaudeProvider(client), budget, GLOSSARY), client
 
 
 def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
@@ -129,7 +129,7 @@ def test_a_model_that_cannot_be_reached_is_no_fault_of_the_texts(budget):
     down = anthropic.APIConnectionError(
         request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     )
-    translate = ClaudeTranslator(FakeClient(down), budget, GLOSSARY)
+    translate = ClaudeTranslator(ClaudeProvider(FakeClient(down)), budget, GLOSSARY)
     assert translate.translate(TEXTS) is None
 
 

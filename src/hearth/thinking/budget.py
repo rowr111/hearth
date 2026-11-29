@@ -13,7 +13,6 @@ import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
 
 from hearth.storage import load_state_value, save_state
 from hearth.town.clock import Clock, to_local
@@ -40,7 +39,7 @@ RATES: dict[str, Rates] = {
     "claude-opus-5-5": Rates(
         input=4.00, output=20.00, cache_read=0.20, cache_write=8.00
     ),
-    # Anthropic's default fallbacks when the big model refuses (see calls).
+    # Anthropic's default fallbacks when the big model refuses (see providers.claude).
     "claude-opus-5": Rates(
         input=5.00, output=25.00, cache_read=0.50, cache_write=10.00
     ),
@@ -68,18 +67,6 @@ class Usage:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     web_searches: int = 0
-
-    @classmethod
-    def from_api(cls, usage: Any) -> Usage:
-        """The token counts, and web searches, from an API response's `usage`."""
-        server_tools = getattr(usage, "server_tool_use", None)
-        return cls(
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-            cache_read_tokens=getattr(usage, "cache_read_input_tokens", None) or 0,
-            cache_write_tokens=getattr(usage, "cache_creation_input_tokens", None) or 0,
-            web_searches=getattr(server_tools, "web_search_requests", None) or 0,
-        )
 
 
 def cost(model: str, usage: Usage) -> float:

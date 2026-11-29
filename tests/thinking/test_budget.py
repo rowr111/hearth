@@ -1,10 +1,9 @@
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 
 from hearth import storage
-from hearth.thinking.budget import SEARCH_PRICE, Budget, Usage, cost
+from hearth.thinking.budget import Budget, Usage, cost
 from hearth.town.clock import ManualClock
 
 HAIKU = "claude-haiku-5-5"
@@ -109,31 +108,6 @@ def test_nothing_is_allowed_on_a_zero_allowance(conn):
     budget = Budget(conn, ManualClock(MORNING), allowance_usd=0)
     assert not budget.allows(OPUS)
     assert not budget.allows(HAIKU)
-
-
-def test_usage_is_read_from_an_api_response():
-    api = SimpleNamespace(
-        input_tokens=1200,
-        output_tokens=300,
-        cache_read_input_tokens=900,
-        cache_creation_input_tokens=None,
-    )
-    assert Usage.from_api(api) == Usage(1200, 300, 900, 0)
-    assert Usage.from_api(SimpleNamespace(input_tokens=5, output_tokens=7)) == Usage(
-        5, 7
-    )
-
-
-def test_web_searches_are_read_from_a_response_and_cost_a_cent_each():
-    api = SimpleNamespace(
-        input_tokens=1200,
-        output_tokens=300,
-        server_tool_use=SimpleNamespace(web_search_requests=3, web_fetch_requests=1),
-    )
-    usage = Usage.from_api(api)
-    assert usage.web_searches == 3
-    assert SEARCH_PRICE == 0.01
-    assert cost(HAIKU, usage) == pytest.approx(0.00027 + 3 * SEARCH_PRICE)
 
 
 def test_recording_a_cost_after_someone_else_wrote_meanwhile_still_saves(tmp_path):

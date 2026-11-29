@@ -41,6 +41,7 @@ from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.looking import ClaudeLooker, Looker, ScriptedLooker
 from hearth.thinking.mind import ClaudeMind, Mind, ScriptedMind
+from hearth.thinking.providers.claude import ClaudeProvider
 from hearth.thinking.reflection import ClaudeReflector, Reflector, ScriptedReflector
 from hearth.thinking.translator import ClaudeTranslator, Glossary, Translator
 from hearth.thinking.writer import ClaudeWriter, ScriptedWriter, Writer
@@ -180,7 +181,7 @@ def _run(args: argparse.Namespace) -> int:
             budget = Budget(conn, real, config.daily_allowance_usd)
             client = anthropic.Anthropic(timeout=API_TIMEOUT, max_retries=API_RETRIES)
             mind = ClaudeMind(
-                client,
+                ClaudeProvider(client),
                 resident,
                 Memory(conn, names=(resident.name, resident.keeper)),
                 budget,
@@ -205,16 +206,18 @@ def _run(args: argparse.Namespace) -> int:
                     views=views,
                 ),
             )
-            writing_client = client.with_options(
-                timeout=WRITING_TIMEOUT, max_retries=WRITING_RETRIES
+            writing = ClaudeProvider(
+                client.with_options(
+                    timeout=WRITING_TIMEOUT, max_retries=WRITING_RETRIES
+                )
             )
-            writer = ClaudeWriter(writing_client, resident, budget, character=character)
-            reflector = ClaudeReflector(writing_client, resident, budget)
+            writer = ClaudeWriter(writing, resident, budget, character=character)
+            reflector = ClaudeReflector(writing, resident, budget)
             # Searching and reading pages takes a while, so a look-up waits as long
             # as writing does.
-            looker = ClaudeLooker(writing_client, resident, budget, character=character)
+            looker = ClaudeLooker(writing, resident, budget, character=character)
             translator = ClaudeTranslator(
-                writing_client, budget, _glossary(resident, town, finds_list)
+                writing, budget, _glossary(resident, town, finds_list)
             )
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",

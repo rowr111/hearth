@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal, Protocol
 
-import anthropic
-
 from hearth.mail.letters import KEEPER
 from hearth.remembering.diary import Diary, excerpt
 from hearth.remembering.fixation import content_words
@@ -31,7 +29,8 @@ from hearth.resident.practice import Practice
 from hearth.resident.threads import Threads, describe
 from hearth.thinking import prompts
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ROUTINE_MODEL, Unreachable, ask
+from hearth.thinking.calls import ask
+from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.clock import reflection_day
 from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go, Move
@@ -169,7 +168,7 @@ class ClaudeMind:
 
     def __init__(
         self,
-        client: anthropic.Anthropic,
+        provider: Provider,
         identity: Identity,
         memory: Memory,
         budget: Budget,
@@ -184,7 +183,7 @@ class ClaudeMind:
         practice: Practice | None = None,
         knowledge: Knowledge | None = None,
     ) -> None:
-        self.client = client
+        self.provider = provider
         self.identity = identity
         self.memory = memory
         self.budget = budget
@@ -247,27 +246,17 @@ class ClaudeMind:
             kept=self._kept(),
             known=self._known(world, cue, practice or {}),
         )
-        request = {
-            "model": ROUTINE_MODEL,
-            "max_tokens": MAX_TOKENS,
-            "system": [
-                {
-                    "type": "text",
-                    "text": system,
-                    "cache_control": {"type": "ephemeral", "ttl": "1h"},
-                }
-            ],
-            "messages": [{"role": "user", "content": situation}],
-            "output_config": {
-                "effort": EFFORT,
-                "format": {
-                    "type": "json_schema",
-                    "schema": prompts.answer_schema(labels),
-                },
-            },
-        }
+        request = Request(
+            model=self.provider.routine_model,
+            system=system,
+            prompt=situation,
+            max_tokens=MAX_TOKENS,
+            effort=EFFORT,
+            schema=prompts.answer_schema(labels),
+            repeated=True,
+        )
         try:
-            text = ask(self.client, self.budget, request, "choose")
+            text = ask(self.provider, self.budget, request, "choose")
         except Unreachable:
             return self._carry_on(world, needs, FOGGY)
         if text is None:
