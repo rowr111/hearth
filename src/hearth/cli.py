@@ -43,6 +43,7 @@ from hearth.site.townwords import load_town_words
 from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
+from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
 from hearth.thinking.looking import Looker, ModelLooker, ScriptedLooker
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, load_models
@@ -195,6 +196,8 @@ def _run(args: argparse.Namespace) -> int:
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
         looker: Looker = ScriptedLooker()
+        # With the scripted mind, what happens comes from the list.
+        happener: Happener = ScriptedHappener(happenings)
         # With the scripted mind, nothing is translated: the pages stay in the
         # language things were written in.
         translator: Translator | None = None
@@ -202,8 +205,11 @@ def _run(args: argparse.Namespace) -> int:
             budget = Budget(
                 conn, real, config.daily_allowance_usd, models.prices(chosen)
             )
+            quick = connect(chosen, API_TIMEOUT, API_RETRIES)
+            # A happening is made up in a moment, as a move is chosen.
+            happener = ModelHappener(quick, resident.species, budget, happenings)
             mind = ModelMind(
-                connect(chosen, API_TIMEOUT, API_RETRIES),
+                quick,
                 resident,
                 Memory(conn, names=(resident.name, resident.keeper)),
                 budget,
@@ -290,7 +296,7 @@ def _run(args: argparse.Namespace) -> int:
             interests=interests,
             crafts=crafts,
             weather=weather,
-            happenings=happenings,
+            happener=happener,
             chores=Chores(conn, town),
             practice=practice,
             know_how=KnowHow(conn, names=(resident.name, resident.keeper)),

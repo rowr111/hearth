@@ -77,6 +77,7 @@ from hearth.state import (
     world_to_json,
 )
 from hearth.storage import db_time, load_state_value, save_state
+from hearth.thinking.happener import Happener, HappeningContext
 from hearth.thinking.looking import Looker, LookupContext
 from hearth.thinking.mind import Decision, Mind
 from hearth.thinking.reflection import (
@@ -101,6 +102,7 @@ from hearth.town.clock import (
     YEAR_DAYS,
     Clock,
     by_the_hour,
+    clock_text,
     day_of,
     part_of_day,
     real_clock,
@@ -110,7 +112,7 @@ from hearth.town.clock import (
     when_text,
 )
 from hearth.town.finds import Finds, Found
-from hearth.town.happenings import Happening, pick
+from hearth.town.happenings import REPEAT_WITHIN, next_moment
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.weather import (
     TURNS,
@@ -262,7 +264,7 @@ class Loop:
         interests: Interests | None = None,
         crafts: Crafts | None = None,
         weather: WeatherSource | None = None,
-        happenings: Sequence[Happening] = (),
+        happener: Happener | None = None,
         chores: Chores | None = None,
         practice: Practice | None = None,
         know_how: KnowHow | None = None,
@@ -275,7 +277,8 @@ class Loop:
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
-        from, if anywhere. `happenings` are the small things that can happen to it,
+        from, if anywhere. `happener` makes up or picks the small things that happen
+        to it now and then, if anything does,
         `chores` how the town's chores stand, `practice` how it stands at its
         crafts, `know_how` what it has worked out about them, `settled` what it has
         settled about itself, and `views` what it thinks of the places, crafts and
@@ -312,9 +315,17 @@ class Loop:
         )
         # When the sleep it was last woken from began, so a wild night wakes it once.
         self._woken_from: datetime | None = None
-        self.happenings = tuple(happenings)
-        # The local hour the last happening was rolled for: at most one an hour.
-        self._happened_hour: datetime | None = None
+        self.happener = happener
+        # When the next happening comes (a random moment, see next_moment), and the
+        # happenings of the last few days, which none may be like, kept so a
+        # restart neither brings the next one early nor repeats one.
+        saved_happenings = load_state_value(conn, "happenings") or {}
+        upcoming = saved_happenings.get("next")
+        self._next_happening = datetime.fromisoformat(upcoming) if upcoming else None
+        self._recent_happenings = [
+            (datetime.fromisoformat(at), text)
+            for at, text in saved_happenings.get("recent", [])
+        ]
         self.practice = practice
         self.know_how = know_how
         self.settled = settled
@@ -438,6 +449,14 @@ class Loop:
         ]
         if self._reflected_day is not None:
             saved.append(("reflection", {"day": self._reflected_day.isoformat()}))
+        if self._next_happening is not None:
+            recent = [[at.isoformat(), text] for at, text in self._recent_happenings]
+            saved.append(
+                (
+                    "happenings",
+                    {"next": self._next_happening.isoformat(), "recent": recent},
+                )
+            )
         with self.conn:
             for name, value in saved:
                 save_state(self.conn, name, value, now)
@@ -1049,28 +1068,59 @@ class Loop:
     # --- Happenings and chores -----------------------------------------------------
 
     def _happen(self, now: datetime) -> bool:
-        """Once an hour, maybe something small happens that it cannot control.
-        Returns True if something did."""
-        if not self.happenings:
+        """Now and then, at a random moment, something small happens that it cannot
+        control (see happenings). Returns True if the next moment was set, or
+        something happened."""
+        if self.happener is None:
             return False
-        hour = to_local(now).replace(minute=0, second=0, microsecond=0)
-        if self._happened_hour is not None and hour <= self._happened_hour:
+        if self._next_happening is None:
+            self._next_happening = next_moment(now, self.rng)
+            return True
+        if now < self._next_happening:
             return False
-        self._happened_hour = hour
+        self._next_happening = next_moment(now, self.rng)
+        self._recent_happenings = [
+            (at, text)
+            for at, text in self._recent_happenings
+            if now - at < REPEAT_WITHIN
+        ]
         underway = self.world.state.underway
         move = underway.move if underway is not None else None
         asleep = isinstance(move, Activity) and move.sleep
         place = self.world.state.location
-        happening = pick(self.happenings, place, to_local(now), asleep, self.rng)
+        context = self._happening_context(now, place, move, asleep)
+        happening = self.happener.happen(context, self.rng)
         if happening is None:
-            return False
+            return True
         self._advance_needs(self.needs, now, move, self._weather_rises(place))
         self.needs.nudge(happening.changes)
         self.memory.add_feed(now, "noticed", happening.text)
         if happening.memory is not None:
             self.memory.remember(now, place, happening.text, happening.memory)
+        self._recent_happenings.append((now, happening.text))
         log.info("Happened: %s.", happening.text)
         return True
+
+    def _happening_context(
+        self, now: datetime, key: str, move: Move | None, asleep: bool
+    ) -> HappeningContext:
+        """Where it is and how things stand, for what happens now."""
+        place = self.world.town.places[key]
+        local = to_local(now)
+        part = part_of_day(local)
+        weather = self.world.weather
+        return HappeningContext(
+            place=key,
+            place_name=place.name,
+            description=place.description,
+            things=tuple(place.things),
+            part=part,
+            time=clock_text(local),
+            weather=weather.describe(daylight=part != "night") if weather else "",
+            asleep=asleep,
+            doing=move.doing if move is not None and not asleep else "",
+            recent=tuple(text for _, text in self._recent_happenings),
+        )
 
     def _chore_states(self) -> dict[str, str]:
         return self.chores.states(self.clock.now()) if self.chores else {}

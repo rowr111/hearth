@@ -1,25 +1,32 @@
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
 from hearth.config import PROJECT_ROOT
 from hearth.town.happenings import (
+    MAX_NEEDS,
+    MEAN_GAP,
+    MEMORY,
+    MIN_GAP,
+    SIZES,
     Happening,
     HappeningsError,
     load_happenings,
+    made_up,
+    next_moment,
     parse_happenings,
-    pick,
+    pick_listed,
+    too_close,
 )
 from hearth.town.world import load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
-NIGHT = datetime(2026, 11, 28, 23)
-NOON = datetime(2026, 11, 28, 12)
+NOON = datetime(2026, 11, 28, 12).astimezone()
 
 OWL = {
     "text": "an owl hooted outside",
-    "chance": 0.5,
+    "weight": 0.5,
     "changes": {"rest": 0.1},
     "where": ["home"],
     "when": ["night"],
@@ -31,7 +38,7 @@ OWL = {
 def test_the_real_happenings_are_valid_and_mostly_small():
     happenings = load_happenings(PROJECT_ROOT / "content" / "happenings.toml", TOWN)
     assert len(happenings) >= 10
-    assert all(0 < h.chance <= 0.1 for h in happenings)
+    assert all(h.weight > 0 for h in happenings)
     assert all(-0.2 <= c <= 0.2 for h in happenings for c in h.changes.values())
 
 
@@ -39,12 +46,12 @@ def test_a_happening_is_read_in_full():
     [owl] = parse_happenings({"happenings": [OWL]}, TOWN)
     assert owl == Happening(
         "an owl hooted outside",
-        0.5,
         {"rest": 0.1},
-        frozenset({"home"}),
-        frozenset({"night"}),
-        True,
-        0.5,
+        memory=0.5,
+        weight=0.5,
+        where=frozenset({"home"}),
+        when=frozenset({"night"}),
+        asleep=True,
     )
 
 
@@ -57,8 +64,8 @@ def broken(**change):
     [
         ({"happenings": {}}, "must be a list"),
         (broken(text=" "), "'text'"),
-        (broken(chance=1.5), "'chance'"),
-        (broken(chance=True), "'chance'"),
+        (broken(weight=0), "'weight'"),
+        (broken(weight=True), "'weight'"),
         (broken(changes={}), "'changes'"),
         (broken(changes={"hunger": 0.1}), "'hunger' is not a need"),
         (broken(changes={"rest": 2}), "from -1 to 1"),
@@ -74,43 +81,102 @@ def test_mistakes_are_reported(data, problem):
         parse_happenings(data, TOWN)
 
 
-def happening(text, chance=1.0, **fields):
-    return Happening(text, chance, {"quiet": 0.1}, **fields)
+def test_a_list_that_still_says_chance_is_refused():
+    old = {k: v for k, v in OWL.items() if k != "weight"} | {"chance": 0.5}
+    with pytest.raises(HappeningsError, match="'weight'"):
+        parse_happenings({"happenings": [old]}, TOWN)
 
 
-def test_only_what_could_happen_here_and_now_happens():
+# --- When ---------------------------------------------------------------------------
+
+
+def test_the_next_happening_comes_at_a_random_moment_never_too_soon():
+    rng = random.Random(3)
+    gaps = [next_moment(NOON, rng) - NOON for _ in range(4000)]
+    assert min(gaps) >= MIN_GAP
+    mean = sum(gaps, timedelta()) / len(gaps)
+    assert mean.total_seconds() == pytest.approx(MEAN_GAP.total_seconds(), rel=0.05)
+    # Not on the hour: the minutes fall anywhere.
+    assert len({(NOON + gap).minute for gap in gaps}) > 50
+
+
+# --- Not again ----------------------------------------------------------------------
+
+
+def test_a_recent_happening_or_one_much_like_it_is_too_close():
+    recent = ["a jar of screws tipped over and scattered across the floor"]
+    assert too_close(recent[0], recent)
+    assert too_close("a jar of screws tipped over", recent)
+    assert not too_close("a robin sang on the mossy wall", recent)
+    assert not too_close("a robin sang on the mossy wall", [])
+
+
+# --- From the list ------------------------------------------------------------------
+
+
+def happening(text, weight=1.0, **fields):
+    return Happening(text, {"quiet": 0.1}, weight=weight, **fields)
+
+
+def test_only_what_could_happen_here_and_now_is_picked():
     owl = happening(
         "an owl", where=frozenset({"home"}), when=frozenset({"night"}), asleep=True
     )
     rng = random.Random(1)
-    assert pick([owl], "home", NIGHT, True, rng) == owl
-    assert pick([owl], "garden", NIGHT, True, rng) is None
-    assert pick([owl], "home", NOON, True, rng) is None
-    assert pick([owl], "home", NIGHT, False, rng) is None
+    assert pick_listed([owl], "home", "night", True, (), rng) == owl
+    assert pick_listed([owl], "garden", "night", True, (), rng) is None
+    assert pick_listed([owl], "home", "afternoon", True, (), rng) is None
+    assert pick_listed([owl], "home", "night", False, (), rng) is None
 
 
 def test_anywhere_any_time_asleep_or_awake_when_left_open():
     sneeze = happening("a sneeze")
     rng = random.Random(1)
-    assert pick([sneeze], "stream", NOON, False, rng) == sneeze
-    assert pick([sneeze], "home", NIGHT, True, rng) == sneeze
+    assert pick_listed([sneeze], "stream", "afternoon", False, (), rng) == sneeze
+    assert pick_listed([sneeze], "home", "night", True, (), rng) == sneeze
 
 
-def test_at_most_one_happens_and_only_by_its_chance():
-    never = happening("never", chance=0.0)
-    assert pick([never], "home", NOON, False, random.Random(1)) is None
-    both = [happening("one"), happening("two")]
-    picked = {
-        pick(both, "home", NOON, False, random.Random(seed)).text for seed in range(20)
-    }
-    assert picked == {"one", "two"}
-
-
-def test_a_happening_s_chance_is_about_how_often_it_happens():
-    sometimes = happening("sometimes", chance=0.25)
-    rng = random.Random(7)
-    hours = 4000
-    happened = sum(
-        pick([sometimes], "home", NOON, False, rng) is not None for _ in range(hours)
+def test_one_is_picked_by_weight_and_never_a_recent_one():
+    often, rarely = happening("a robin sang", 9.0), happening("a fish leapt", 1.0)
+    rng = random.Random(5)
+    picked = [
+        pick_listed([often, rarely], "home", "afternoon", False, (), rng).text
+        for _ in range(2000)
+    ]
+    assert picked.count("a robin sang") / len(picked) == pytest.approx(0.9, abs=0.03)
+    again = pick_listed(
+        [often, rarely], "home", "afternoon", False, ["a robin sang"], rng
     )
-    assert happened / hours == pytest.approx(0.25, abs=0.03)
+    assert again == rarely
+    assert (
+        pick_listed([often], "home", "afternoon", False, ["a robin sang"], rng) is None
+    )
+
+
+# --- Made up ------------------------------------------------------------------------
+
+
+def test_a_made_up_happening_moves_needs_only_by_the_set_sizes():
+    made = made_up(
+        "a fox ran past the shed", {"curiosity": False, "quiet": True}, "small", True
+    )
+    small = SIZES["small"]
+    assert made.changes == {"curiosity": -small, "quiet": small}
+    assert made.memory == MEMORY
+    plain = made_up("a leaf fell", {"novelty": False}, "noticeable", False)
+    assert plain.changes == {"novelty": -SIZES["noticeable"]}
+    assert plain.memory is None
+
+
+@pytest.mark.parametrize(
+    "needs",
+    [
+        {},
+        {"rest": True, "quiet": True, "novelty": True},
+        {"hunger": True},
+    ],
+)
+def test_a_made_up_happening_moves_one_or_two_real_needs(needs):
+    assert MAX_NEEDS == 2
+    with pytest.raises(ValueError, match="needs"):
+        made_up("a leaf fell", needs, "small", False)

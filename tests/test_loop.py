@@ -40,6 +40,7 @@ from hearth.resident.views import ProposedView, Views
 from hearth.situation import ENOUGH_IN_A_ROW
 from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
+from hearth.thinking.happener import ScriptedHappener
 from hearth.thinking.looking import LookedUp
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
 from hearth.thinking.reflection import Keep, Reflection, ReflectionUnavailable
@@ -55,7 +56,7 @@ from hearth.town.clock import (
     reflection_day,
 )
 from hearth.town.finds import Find, Finds
-from hearth.town.happenings import Happening
+from hearth.town.happenings import MIN_GAP, Happening
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.weather import KEEP_FOR, WET_RISES, Weather
 from hearth.town.world import World, load_town
@@ -2095,29 +2096,73 @@ def test_a_wild_night_wakes_it_once(conn, tmp_path):
 # --- Happenings and chores ----------------------------------------------------------
 
 
-def test_something_small_can_happen_but_at_most_once_an_hour(conn):
+def test_something_small_happens_at_a_random_moment_and_not_again_soon(conn):
     clock = ManualClock(AFTERNOON)
-    robin = Happening("a robin sang", 1.0, {"company": 0.3}, memory=0.4)
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), happenings=[robin])
+    robin = Happening("a robin sang", {"company": 0.3}, memory=0.4)
+    wren = Happening("a wren hopped by", {"company": 0.2})
+    happener = ScriptedHappener([robin, wren])
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        happener=happener,
+        rng=random.Random(4),
+    )
+    loop.step()  # the first moment is set, a while off
+    first = loop._next_happening
+    assert first is not None and first - clock.now() >= MIN_GAP
+    assert "a robin sang" not in feed(conn, "noticed")
+    clock.advance(first - clock.now())
     company = loop.needs.levels["company"]
     loop.step()
-    assert loop.needs.levels["company"] == pytest.approx(company + 0.3, abs=0.01)
-    live(loop, clock, hours=0.75)
+    [happened] = [t for t in feed(conn, "noticed") if t in (robin.text, wren.text)]
+    assert loop.needs.levels["company"] > company
+    assert loop._next_happening - clock.now() >= MIN_GAP
+    # The next is the other: the first is too recent to come again.
+    clock.advance(loop._next_happening - clock.now())
+    loop.step()
+    noticed = feed(conn, "noticed")
+    assert {robin.text, wren.text} <= set(noticed)
+    assert noticed.count(happened) == 1
+
+
+def test_the_next_moment_and_the_recent_happenings_outlast_a_restart(conn):
+    clock = ManualClock(AFTERNOON)
+    robin = Happening("a robin sang", {"company": 0.3})
+    loop = Loop(
+        conn, TOWN, clock, Prefer("tidy the den"), happener=ScriptedHappener([robin])
+    )
+    loop.step()
+    clock.advance(loop._next_happening - clock.now())
+    loop.step()
+    loop.save()
+    again = Loop(
+        conn, TOWN, clock, Prefer("tidy the den"), happener=ScriptedHappener([robin])
+    )
+    assert again._next_happening == loop._next_happening
+    assert [text for _, text in again._recent_happenings] == ["a robin sang"]
+    # Its only happening is too recent, so nothing happens at the next moment.
+    clock.advance(again._next_happening - clock.now())
+    again.step()
     assert feed(conn, "noticed").count("a robin sang") == 1
-    live(loop, clock, hours=0.5)  # into the next hour
-    assert feed(conn, "noticed").count("a robin sang") == 2
-    [strength] = conn.execute(
-        "SELECT strength FROM memories WHERE text = 'a robin sang'"
-    ).fetchone()
-    assert strength >= 0.4
 
 
 def test_what_only_happens_in_its_sleep_does_not_happen_awake(conn):
     clock = ManualClock(AFTERNOON)
-    owl = Happening("an owl hooted", 1.0, {"rest": 0.1}, asleep=True)
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), happenings=[owl])
-    live(loop, clock, hours=3)
+    owl = Happening("an owl hooted", {"rest": 0.1}, asleep=True)
+    loop = Loop(
+        conn, TOWN, clock, Prefer("tidy the den"), happener=ScriptedHappener([owl])
+    )
+    live(loop, clock, hours=30)
     assert "an owl hooted" not in feed(conn, "noticed")
+
+
+def test_with_no_happener_nothing_happens_and_no_moment_is_set(conn):
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"))
+    live(loop, clock, hours=2)
+    assert loop._next_happening is None
 
 
 def test_filling_the_lamp_keeps_it_going(conn):
