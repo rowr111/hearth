@@ -24,27 +24,30 @@
 #               craft of its own); each on a tile that can be walked on
 
 [legend]
-"=" = { tile = "plank wall" }
+# The back wall seen face on, with its windows; the side and front walls seen from
+# above, their tops joining up round the room; the way out in the front wall.
+"=" = { tile = "back wall" }
 "w" = { tile = "window" }
+"|" = { tile = "wall top", edges = "wall top" }
 "d" = { tile = "door", walk = true }
-"." = { tile = "floor", walk = true }
-"_" = { tile = "floor" }
+"." = { tile = "floor", walk = true, variants = ["floor", "floor 2", "floor", "floor 3"] }
+"_" = { tile = "floor", variants = ["floor", "floor 2", "floor", "floor 3"] }
 "r" = { tile = "rug", walk = true, edges = "rug" }
 
 # --- The den ----------------------------------------------------------------------
 
 [rooms.home]
 rows = """
-====ww====ww====
-=__..__._...__.=
-=__............=
-=..............=
-=....rrrrr.....=
-=....rrrrr.....=
-=....rrrrr.....=
-=..............=
-=..............=
-=======d========
+|===ww====ww===|
+|__.___.._..__.|
+|__............|
+|..............|
+|....rrrrr.....|
+|.__.rrrrr.....|
+|....rrrrr.....|
+|_.............|
+|..............|
+|||||||d||||||||
 """
 in_bed = ["sleep", "take a nap"]
 
@@ -54,50 +57,70 @@ at = [1, 1]
 
 [[rooms.home.objects]]
 name = "desk"
-at = [5, 1]
+at = [4, 1]
 card = "diary"
 
 [[rooms.home.objects]]
 name = "lamp"
-at = [8, 1]
+at = [6, 1]
 
 [[rooms.home.objects]]
 name = "clock"
-at = [10, 0]
+at = [8, 0]
+
+[[rooms.home.objects]]
+name = "plant"
+at = [9, 1]
 
 [[rooms.home.objects]]
 name = "shelf"
 at = [12, 1]
 card = "finds"
 
+[[rooms.home.objects]]
+name = "chair"
+at = [3, 5]
+
+[[rooms.home.objects]]
+name = "basket"
+at = [1, 7]
+
+[[rooms.home.objects]]
+name = "side table"
+at = [2, 5]
+
+[[rooms.home.objects]]
+name = "picture"
+at = [13, 0]
+
 [rooms.home.spots]
 door = [7, 8]
 middle = [7, 5]
-"curl up by the lamp" = [8, 2]
-"fill the lamp" = [9, 1]
-"wind the clock" = [10, 1]
+"curl up by the lamp" = [6, 2]
+"fill the lamp" = [7, 1]
+"wind the clock" = [8, 1]
 "tidy the den" = [10, 5]
-"write in the diary" = [5, 2]
-"read the old diary" = [6, 2]
+"write in the diary" = [4, 2]
+"read the old diary" = [5, 2]
 "look over your finds" = [12, 2]
 "check the mailbox" = [6, 8]
 "reread your old notes" = [13, 2]
-"write a reply" = [4, 2]
+"write a reply" = [3, 2]
 
 # --- The workshop -----------------------------------------------------------------
 
 [rooms.workshop]
 rows = """
-======ww========
-=___...__..__..=
-=..............=
-=..............=
-=..............=
-=............._=
-=..............=
-=..............=
-=..............=
-=======d========
+|=====ww=======|
+|___...__..__..|
+|..............|
+|..............|
+|..............|
+|............._|
+|..............|
+|..............|
+|..............|
+|||||||d||||||||
 """
 
 [[rooms.workshop.objects]]

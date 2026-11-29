@@ -105,7 +105,7 @@ def test_objects_are_read_with_their_size_in_tiles():
 
 def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
     art = load_art(RACCOON)
-    assert {"plank wall", "window", "door", "rug", "floor"} <= set(art.tiles)
+    assert {"back wall", "wall top", "window", "door", "rug", "floor"} <= set(art.tiles)
     sizes = {
         "bed": (2, 2),
         "bed asleep": (2, 2),
@@ -117,6 +117,11 @@ def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
         "clock": (1, 1),
         "shelf": (2, 1),
         "shelf with finds": (2, 1),
+        "chair": (1, 1),
+        "side table": (1, 1),
+        "plant": (1, 1),
+        "basket": (1, 1),
+        "picture": (1, 1),
         "workbench": (3, 1),
         "jars": (2, 1),
         "mended things": (2, 1),
