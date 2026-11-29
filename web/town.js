@@ -189,7 +189,8 @@ function scaleToFit(width, height, ratio) {
 // The town, or one of its rooms (`view`), without the resident, drawn once at
 // `scale` onto a canvas of its own: tiles, then objects, another picture of an
 // object standing in for it while something is true (`shown`, see shownAs), as the
-// mailbox with its flag up while mail is waiting.
+// mailbox with its flag up while mail is waiting. Each cell's tiles come worked out
+// by the server, in the order they are drawn: its ground, then any edges over it.
 function background(town, view, scale, shown) {
   const step = town.size * scale;
   const ground = document.createElement("canvas");
@@ -197,9 +198,11 @@ function background(town, view, scale, shown) {
   ground.height = view.height * step;
   const brush = ground.getContext("2d");
   brush.imageSmoothingEnabled = false;
-  view.rows.forEach((row, y) => {
-    [...row].forEach((char, x) => {
-      brush.drawImage(town.tiles[view.legend[char]], x * step, y * step, step, step);
+  view.cells.forEach((row, y) => {
+    row.forEach((drawn, x) => {
+      for (const name of drawn) {
+        brush.drawImage(town.tiles[name], x * step, y * step, step, step);
+      }
     });
   });
   view.objects.forEach((placed) => {

@@ -2,7 +2,15 @@
 #
 # [legend] says which tile each character of the map is (see art/tiles.txt), and
 # whether it can be walked on: the resident keeps to the walkable tiles, so its
-# walks follow the paths.
+# walks follow the paths. A character may also list `variants`, more tiles of the
+# same ground, one of the tile and its variants picked for each cell by where it is,
+# so the ground does not repeat (a tile listed again comes up more often); and name
+# a set of `edges`, so it joins up with its own kind: wherever it meets a character
+# with other edges or none, the set's pieces are drawn over it ("<set> edge north",
+# "<set> corner north east", "<set> inner corner north east", and so on for each
+# way, all in art/tiles.txt). A piece may have variants of its own, drawn as
+# "<piece> 2", "<piece> 3" and so on, picked the same way. Past the map's edge counts
+# as more of the same, so the stream runs off the map.
 #
 # [map] rows are the town, one character per 32x32 tile; every row is the same
 # length.
@@ -31,14 +39,16 @@
 # ...) are in art/sprites.txt. Anything without one, it does standing.
 
 [legend]
-"." = { tile = "grass" }
+"." = { tile = "grass", variants = ["grass", "grass 2", "grass", "grass 3"] }
 "*" = { tile = "flowers" }
-":" = { tile = "path", walk = true }
-"#" = { tile = "wall" }
-"h" = { tile = "herbs" }
+":" = { tile = "path", walk = true, variants = ["path 2"], edges = "path" }
+# The wall's tile is drawn joined every way, and its edges grass over the ways it
+# does not go, so the garden's low wall runs on and ends in a post by the gate.
+"#" = { tile = "wall", edges = "wall" }
+"h" = { tile = "herbs", edges = "bed" }
 '"' = { tile = "reeds" }
-"~" = { tile = "water" }
-"o" = { tile = "stones", walk = true }
+"~" = { tile = "water", variants = ["water 2"], edges = "bank" }
+"o" = { tile = "stones", walk = true, edges = "bank" }
 
 [map]
 rows = """

@@ -3,8 +3,10 @@
 # frame around it never changes size.
 #
 # [legend] says which tile each character of the rooms is (see art/tiles.txt), and
-# whether it can be walked on, as the town's legend does. Furniture stands on floor
-# that cannot be walked on ("_"), since nothing may hide a walkable tile.
+# whether it can be walked on, as the town's legend does, with variants and edges
+# the same way (see map.toml): the rug's edges make one rug of all its tiles.
+# Furniture stands on floor that cannot be walked on ("_"), since nothing may hide a
+# walkable tile.
 #
 # Each [rooms.<place>] is for one indoor place in places.toml (one that is not
 # outdoors), and every indoor place has one:
@@ -27,7 +29,7 @@
 "d" = { tile = "door", walk = true }
 "." = { tile = "floor", walk = true }
 "_" = { tile = "floor" }
-"r" = { tile = "rug", walk = true }
+"r" = { tile = "rug", walk = true, edges = "rug" }
 
 # --- The den ----------------------------------------------------------------------
 

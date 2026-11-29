@@ -11,6 +11,7 @@ from hearth.site.townmap import (
     MIDDLE,
     MapError,
     Placed,
+    edge_pieces,
     load_map,
     parse_map,
     parse_rooms,
@@ -127,6 +128,14 @@ def test_the_map_goes_to_the_page_as_json():
     data = json.loads(parse_map(MAP, ART, TOWN).to_json())
     assert data["width"] == 6
     assert data["rows"][1] == ".::::."
+    assert data["cells"][1] == [
+        ["grass"],
+        ["path"],
+        ["path"],
+        ["path"],
+        ["path"],
+        ["grass"],
+    ]
     assert data["objects"] == [{"name": "hut", "x": 0, "y": 0}]
     assert data["spots"] == {"den": [1, 1], "pond": [4, 1]}
     assert data["routes"]["den>pond"] == [[1, 1], [2, 1], [3, 1], [4, 1]]
@@ -177,6 +186,144 @@ def test_a_map_that_strands_two_joined_places_is_refused():
 def test_a_missing_map_is_a_clear_error(tmp_path):
     with pytest.raises(MapError, match="Could not read the map"):
         load_map(ART, TOWN, tmp_path / "map.toml")
+
+
+# --- Ground: variants and edges ----------------------------------------------------
+
+EDGED_ART = replace(
+    ART,
+    tiles={
+        "grass": GRID,
+        "grass 2": GRID,
+        "path": GRID,
+        **{name: GRID for name in edge_pieces("path")},
+    },
+)
+
+
+def edged(rows, den, pond, legend=None):
+    """A map with no objects, its path ("::") joining up, and the den and pond at
+    the given spots."""
+    return {
+        "legend": legend
+        or {
+            ".": {"tile": "grass"},
+            ":": {"tile": "path", "walk": True, "edges": "path"},
+        },
+        "map": {"rows": rows},
+        "objects": [],
+        "spots": {"den": den, "pond": pond},
+    }
+
+
+def test_the_real_map_and_rooms_draw_only_tiles_in_the_art():
+    art = load_art()
+    town_map = load_map(art, load_town(PROJECT_ROOT / "content" / "places.toml"))
+    for view in (town_map, *town_map.rooms.values()):
+        drawn = {name for row in view.cells() for cell in row for name in cell}
+        assert drawn <= set(art.tiles)
+    # The den's rug is one rug: its edges are drawn round it.
+    rug = {
+        name
+        for row in town_map.rooms["home"].cells()
+        for cell in row
+        for name in cell
+        if name.startswith("rug ")
+    }
+    assert {"rug edge north", "rug corner north west"} <= rug
+
+
+def test_a_ground_with_no_variants_or_edges_is_just_its_tile():
+    town_map = parse_map(MAP, ART, TOWN)
+    assert town_map.cells()[1] == (
+        ("grass",),
+        ("path",),
+        ("path",),
+        ("path",),
+        ("path",),
+        ("grass",),
+    )
+
+
+def test_a_variant_is_picked_for_each_cell_by_where_it_is():
+    legend = {
+        ".": {"tile": "grass", "variants": ["grass 2"]},
+        ":": {"tile": "path", "walk": True},
+    }
+    data = edged("..........\n.::::::::.\n..........\n", [1, 1], [8, 1], legend)
+    cells = parse_map(data, EDGED_ART, TOWN).cells()
+    grass = [cell for row in cells for cell in row if cell != ("path",)]
+    assert set(grass) == {("grass",), ("grass 2",)}
+    # The same cell always gets the same one.
+    assert parse_map(data, EDGED_ART, TOWN).cells() == cells
+
+
+def test_a_ground_with_edges_has_them_where_it_meets_other_ground():
+    data = edged("......\n.::::.\n....:.\n......\n", [1, 1], [4, 2])
+    cells = parse_map(data, EDGED_ART, TOWN).cells()
+    # The west end: open to the north, south and west, rounded at both corners.
+    assert cells[1][1] == (
+        "path",
+        "path edge north",
+        "path edge south",
+        "path edge west",
+        "path corner south west",
+        "path corner north west",
+    )
+    # Along the way: open only to the north and south.
+    assert cells[1][2] == ("path", "path edge north", "path edge south")
+    # The bend: open to the north and east, and turning, so an inner corner too.
+    assert cells[1][4] == (
+        "path",
+        "path edge north",
+        "path edge east",
+        "path corner north east",
+        "path inner corner south west",
+    )
+    # The other end, below it.
+    assert cells[2][4] == (
+        "path",
+        "path edge east",
+        "path edge south",
+        "path edge west",
+        "path corner south east",
+        "path corner south west",
+    )
+    # Grass has no edges of its own.
+    assert cells[0][0] == ("grass",)
+
+
+def test_past_the_map_s_edge_counts_as_more_of_the_same():
+    cells = parse_map(edged(":::::\n.....\n", [0, 0], [4, 0]), EDGED_ART, TOWN).cells()
+    assert cells[0][0] == ("path", "path edge south")
+    assert cells[0][4] == ("path", "path edge south")
+
+
+def test_a_piece_s_own_variants_are_picked_by_where_it_is():
+    art = replace(EDGED_ART, tiles={**EDGED_ART.tiles, "path edge north 2": GRID})
+    data = edged("............\n.::::::::::.\n............\n", [1, 1], [10, 1])
+    cells = parse_map(data, art, TOWN).cells()
+    north = {cell[1] for cell in cells[1][2:10]}
+    assert north == {"path edge north", "path edge north 2"}
+
+
+@pytest.mark.parametrize(
+    ("entry", "problem"),
+    [
+        ({"variants": "grass 2"}, "variants are a list of tiles"),
+        ({"variants": ["grass 9"]}, "not tiles in the art: \\['grass 9'\\]"),
+        ({"edges": 3}, "edges are the name of a set of tiles"),
+        (
+            {"edges": "hedge"},
+            "need these tiles drawn in the art: \\['hedge edge north'",
+        ),
+    ],
+)
+def test_broken_variants_or_edges_are_refused(entry, problem):
+    data = edged("......\n.::::.\n......\n", [1, 1], [4, 1])
+    data["legend"]["."].update(entry)
+    with pytest.raises(MapError, match=problem):
+        parse_map(data, EDGED_ART, TOWN)
 
 
 # --- Rooms ------------------------------------------------------------------------

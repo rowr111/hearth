@@ -8,6 +8,13 @@ every place's spot on a walkable tile, and, above all, a walkable route between 
 spots of every two places the town joins by a path, so the map can never strand the
 resident. It is handed to the Town page as JSON.
 
+A character's tile may have variants, one picked for each cell by where it is, so
+the same cell always looks the same. A ground that runs on, as the path or the
+stream does, may name a set of edges: wherever it meets a ground not of the same
+set, the set's pieces are drawn over it, a side or an outer corner, and an inner
+corner where it turns, so it joins up with its own kind instead of showing a square
+tile at every step. Each cell goes to the page as the tiles to draw in it, in order.
+
 The rooms inside the indoor places are read from content/rooms.toml and checked the
 same way, with the same code: every indoor place has a room and only they do, and
 in each room the resident has a spot for every activity of the place, one by the
@@ -41,8 +48,49 @@ BED = "bed"
 BED_IN_USE = "bed asleep"
 # The cards an object can show when it is clicked on the Town page (see panels).
 CARDS = ("mail", "board", "finds", "diary")
+# The sides of a cell, by the step to the neighbor on that side, and its corners, each
+# between two sides. A set of edges is drawn as a piece for each side ("<set> edge
+# north"), each outer corner ("<set> corner north east") and each inner corner
+# ("<set> inner corner north east").
+SIDES = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
+CORNERS = (("north", "east"), ("south", "east"), ("south", "west"), ("north", "west"))
 
 type Tile = tuple[int, int]
+
+
+def edge_pieces(edges: str) -> tuple[str, ...]:
+    """The tiles a set of edges is drawn with: a side, an outer corner and an inner
+    corner for each way."""
+    return (
+        *(f"{edges} edge {side}" for side in SIDES),
+        *(f"{edges} corner {a} {b}" for a, b in CORNERS),
+        *(f"{edges} inner corner {a} {b}" for a, b in CORNERS),
+    )
+
+
+def pick(x: int, y: int, count: int) -> int:
+    """Which of `count` variants the cell at (x, y) gets: scattered with no pattern
+    to see, but always the same for the same cell."""
+    mixed = (x * 374761393 + y * 668265263) & 0xFFFFFFFF
+    mixed = ((mixed ^ (mixed >> 13)) * 1274126177) & 0xFFFFFFFF
+    return (mixed ^ (mixed >> 16)) % count
+
+
+@dataclass(frozen=True, slots=True)
+class Ground:
+    """How a map character's cells are drawn: each as one of `tiles` (the legend's
+    tile, then its variants), and, if it names a set of `edges`, that set's pieces
+    over it wherever it meets a ground not of the same set, each piece one of its
+    own variants in `pieces` ("<piece>", "<piece> 2", ...)."""
+
+    tiles: tuple[str, ...]
+    edges: str | None = None
+    pieces: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def piece(self, name: str, x: int, y: int) -> str:
+        """The variant of the piece `name` drawn in the cell at (x, y)."""
+        variants = self.pieces.get(name, (name,))
+        return variants[pick(x, y, len(variants))]
 
 
 class MapError(ValueError):
@@ -85,7 +133,8 @@ class TownMap:
     by activity (see parse_rooms), and `in_bed` a room's activities done in its
     bed. `activity_spots` are where it is while doing an outdoor activity, and
     `poses` how it looks doing an activity, indoors or out, each by the activity's
-    label (see map.toml)."""
+    label (see map.toml). `ground` says how each character's cells are drawn, its
+    variants and edges; a character it does not name is just its legend's tile."""
 
     rows: tuple[str, ...]
     legend: Mapping[str, str]
@@ -97,6 +146,7 @@ class TownMap:
     in_bed: tuple[str, ...] = ()
     activity_spots: Mapping[str, Tile] = field(default_factory=dict)
     poses: Mapping[str, str] = field(default_factory=dict)
+    ground: Mapping[str, Ground] = field(default_factory=dict)
 
     @property
     def width(self) -> int:
@@ -133,6 +183,39 @@ class TownMap:
                     waiting.append(step)
         return None
 
+    def cells(self) -> tuple[tuple[tuple[str, ...], ...], ...]:
+        """The tiles drawn in each cell, row by row, in the order they are drawn: its
+        ground, then any pieces of its edges."""
+        return tuple(
+            tuple(self._cell(x, y) for x in range(self.width))
+            for y in range(self.height)
+        )
+
+    def _cell(self, x: int, y: int) -> tuple[str, ...]:
+        char = self.rows[y][x]
+        ground = self.ground.get(char) or Ground((self.legend[char],))
+        drawn = [ground.tiles[pick(x, y, len(ground.tiles))]]
+        if ground.edges is None:
+            return tuple(drawn)
+
+        def joined(step: Tile) -> bool:
+            # Past the map's edge counts as joined, so a stream runs off the map.
+            there = (x + step[0], y + step[1])
+            if not (0 <= there[0] < self.width and 0 <= there[1] < self.height):
+                return True
+            other = self.ground.get(self.rows[there[1]][there[0]])
+            return other is not None and other.edges == ground.edges
+
+        open_sides = {side for side, step in SIDES.items() if not joined(step)}
+        pieces = [f"{ground.edges} edge {side}" for side in SIDES if side in open_sides]
+        for a, b in CORNERS:
+            corner = (SIDES[a][0] + SIDES[b][0], SIDES[a][1] + SIDES[b][1])
+            if a in open_sides and b in open_sides:
+                pieces.append(f"{ground.edges} corner {a} {b}")
+            elif a not in open_sides and b not in open_sides and not joined(corner):
+                pieces.append(f"{ground.edges} inner corner {a} {b}")
+        return (*drawn, *(ground.piece(name, x, y) for name in pieces))
+
     def to_json(self) -> bytes:
         """The map as the Town page gets it, its rooms with it."""
         return json.dumps(self.as_data()).encode("utf-8")
@@ -144,6 +227,7 @@ class TownMap:
             "height": self.height,
             "rows": list(self.rows),
             "legend": dict(self.legend),
+            "cells": [[list(drawn) for drawn in row] for row in self.cells()],
             "objects": [placed.as_data() for placed in self.objects],
             "spots": {key: list(spot) for key, spot in self.spots.items()},
             "routes": {
@@ -178,7 +262,7 @@ def _read(path: Path, what: str) -> dict[str, object]:
 
 def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
     """A map from its parsed TOML, checked against the art and the town."""
-    legend, walkable = _legend(data.get("legend"), art)
+    legend, walkable, ground = _legend(data.get("legend"), art)
     rows = _rows(data.get("map"), legend)
     town_map = TownMap(
         rows=rows,
@@ -209,6 +293,7 @@ def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
         routes,
         activity_spots=_activity_spots(data.get("activity_spots"), town, town_map),
         poses=_poses(data.get("poses"), town, art),
+        ground=ground,
     )
 
 
@@ -217,7 +302,7 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
     one [legend] for them all, then each room's rows, objects and spots, read and
     checked as the town map's are, and the activities done in its bed, if any (see
     _in_bed), which need no spot. Its spots are by activity (see _room_spots)."""
-    legend, walkable = _legend(data.get("legend"), art)
+    legend, walkable, ground = _legend(data.get("legend"), art)
     raw = data.get("rooms")
     if not isinstance(raw, dict):
         raise MapError(
@@ -244,7 +329,9 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
             spots = _room_spots(room.get("spots"), labels - set(in_bed), furnished)
         except MapError as error:
             raise MapError(f"In the room for {key!r}: {error}") from None
-        rooms[key] = TownMap(rows, legend, walkable, objects, spots, in_bed=in_bed)
+        rooms[key] = TownMap(
+            rows, legend, walkable, objects, spots, in_bed=in_bed, ground=ground
+        )
     return rooms
 
 
@@ -291,10 +378,12 @@ def _room_spots(value: object, labels: set[str], room: TownMap) -> dict[str, Til
     return spots
 
 
-def _legend(value: object, art: Art) -> tuple[dict[str, str], frozenset[str]]:
+def _legend(
+    value: object, art: Art
+) -> tuple[dict[str, str], frozenset[str], dict[str, Ground]]:
     if not isinstance(value, dict) or not value:
         raise MapError("The map needs a [legend] saying which tile each character is.")
-    legend, walkable = {}, set()
+    legend, walkable, ground = {}, set(), {}
     for char, entry in value.items():
         if len(char) != 1 or char.isspace():
             raise MapError(f"Map characters are single characters, not {char!r}.")
@@ -307,9 +396,43 @@ def _legend(value: object, art: Art) -> tuple[dict[str, str], frozenset[str]]:
         legend[char] = tile
         if walk:
             walkable.add(char)
+        ground[char] = _ground(char, tile, entry, art)
     if not walkable:
         raise MapError("Nothing on the map can be walked on.")
-    return legend, frozenset(walkable)
+    return legend, frozenset(walkable), ground
+
+
+def _ground(char: str, tile: str, entry: Mapping[str, object], art: Art) -> Ground:
+    """How the cells of a legend's character are drawn: its tile and any variants,
+    each drawn in the art, and any set of edges, every piece of it drawn too, with
+    whatever variants of each piece the art has."""
+    variants = entry.get("variants", [])
+    if not isinstance(variants, list) or not all(
+        isinstance(name, str) for name in variants
+    ):
+        raise MapError(f"The map's {char!r} variants are a list of tiles.")
+    undrawn = sorted(name for name in variants if name not in art.tiles)
+    if undrawn:
+        raise MapError(
+            f"The map's {char!r} variants are not tiles in the art: {undrawn}."
+        )
+    edges = entry.get("edges")
+    if edges is None:
+        return Ground((tile, *variants))
+    if not isinstance(edges, str) or not edges:
+        raise MapError(f"The map's {char!r} edges are the name of a set of tiles.")
+    missing = [name for name in edge_pieces(edges) if name not in art.tiles]
+    if missing:
+        raise MapError(
+            f"The map's {char!r} edges need these tiles drawn in the art: {missing}."
+        )
+    pieces = {}
+    for name in edge_pieces(edges):
+        drawn = [name]
+        while f"{name} {len(drawn) + 1}" in art.tiles:
+            drawn.append(f"{name} {len(drawn) + 1}")
+        pieces[name] = tuple(drawn)
+    return Ground((tile, *variants), edges, pieces)
 
 
 def _rows(value: object, legend: Mapping[str, str]) -> tuple[str, ...]:
