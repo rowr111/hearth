@@ -12,6 +12,12 @@ keeper = "the Keeper"
 # Optional: the name of the town it lives in. Without one, it is just a small town.
 town = "Thimblebrook"
 
+# Optional: the look it is drawn with in the town, one of hearth's (in art/creatures/)
+# or one you draw yourself, as hedgehog.txt beside this file, say (see the README).
+# Without it, its species' look. hearth has only a raccoon's so far, so until a
+# hedgehog's is drawn, this hedgehog borrows it.
+look = "raccoon"
+
 # Optional: a few things the resident is into from the start, in a word or two each.
 # It finds interests of its own too, and can let these fade like any other.
 interests = ["bottle caps", "the moon"]

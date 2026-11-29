@@ -9,6 +9,12 @@ SHADE pixels: not a color, but a see-through dark that the page lays over whatev
 is under them, for the shadows things cast. The art is read and checked here, so a
 mistake in a grid is caught when hearth starts rather than in the browser, and it is
 handed to the Town page as JSON.
+
+The resident's own pictures are its look, in a file of their own: those hearth comes
+with are in art/creatures/, one for each kind of creature, and an owner may draw one
+of their own beside the identity file. The identity file names the look, or else its
+species does (see find_look). A look's frames join the sprites, and its pictures of
+furniture with the resident asleep in it ("bed asleep") join the objects.
 """
 
 import json
@@ -22,15 +28,24 @@ from typing import Literal
 from hearth.config import PROJECT_ROOT
 
 ART_DIR = PROJECT_ROOT / "art"
+LOOKS_DIR = ART_DIR / "creatures"
 TILE = 32
 CLEAR = "."
 SHADE = "-"
 # An object is at most this many tiles wide or high.
 MAX_OBJECT_TILES = 8
+# What every look draws: a frame to stand in, one to walk in, and its face, shown
+# over the place it is in while it is indoors and the town is shown. (The poses the
+# map uses, and its bed in use, are checked with the map.)
+LOOK_NEEDS = ("resident idle 1", "resident walk 1", "inside")
+# A look's picture whose name ends so is furniture with the resident asleep in it,
+# standing in for that furniture, so it joins the objects.
+IN_USE = " asleep"
 
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _HEADING = re.compile(r"== *(.+?) *==")
 _SIZED = re.compile(r"(.+?) +(\d+)x(\d+)")
+_LOOK_NAME = re.compile(r"[a-z0-9][a-z0-9 _-]*")
 
 
 class ArtError(ValueError):
@@ -51,7 +66,7 @@ class Sprite:
 class Art:
     """The palette, as each character's color; the tiles by name, each as its rows
     of characters; the objects by name; and the sprites, the resident's frames and
-    what shows while it sleeps, drawn as the objects are."""
+    what shows over it, drawn as the objects are."""
 
     palette: Mapping[str, str]
     tiles: Mapping[str, tuple[str, ...]]
@@ -78,9 +93,9 @@ def _sprites_json(sprites: Mapping[str, Sprite]) -> dict[str, object]:
     }
 
 
-def load_art(directory: Path = ART_DIR) -> Art:
+def load_art(look: Path, directory: Path = ART_DIR) -> Art:
     """The art in `directory`: its palette.toml, tiles.txt, objects.txt and
-    sprites.txt."""
+    sprites.txt, with the resident's look, in the file `look` (see find_look)."""
     try:
         with (directory / "palette.toml").open("rb") as file:
             palette = parse_palette(tomllib.load(file))
@@ -95,7 +110,45 @@ def load_art(directory: Path = ART_DIR) -> Art:
         )
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ArtError(f"Could not read the art in {directory}: {error}") from None
-    return Art(palette, tiles, objects, sprites)
+    try:
+        drawn = parse_objects(look.read_text(encoding="utf-8"), palette)
+    except OSError as error:
+        raise ArtError(f"Could not read the look in {look}: {error}") from None
+    except ArtError as error:
+        raise ArtError(f"In the look {look.name}: {error}") from None
+    in_use = {name: s for name, s in drawn.items() if name.endswith(IN_USE)}
+    frames = {name: s for name, s in drawn.items() if name not in in_use}
+    clash = sorted((set(frames) & set(sprites)) | (set(in_use) & set(objects)))
+    if clash:
+        raise ArtError(
+            f"The look {look.name} draws {clash}, which the town's art draws already."
+        )
+    missing = [name for name in LOOK_NEEDS if name not in frames]
+    if missing:
+        raise ArtError(f"The look {look.name} needs {missing} drawn.")
+    return Art(palette, tiles, {**objects, **in_use}, {**sprites, **frames})
+
+
+def find_look(
+    look: str | None,
+    species: str,
+    beside: Path | None = None,
+    looks: Path = LOOKS_DIR,
+) -> Path:
+    """The file of the resident's look: the one the identity file names (`look`),
+    or else the one for its species, as "<name>.txt", in lower case; an owner's own,
+    `beside` the identity file, before the ones hearth comes with, in `looks`."""
+    name = (look or species).lower()
+    # Only a plain name is looked for, so the identity file cannot point elsewhere.
+    for folder in (beside, looks) if _LOOK_NAME.fullmatch(name) else ():
+        if folder is not None and (folder / f"{name}.txt").is_file():
+            return folder / f"{name}.txt"
+    have = sorted(path.stem for path in looks.glob("*.txt"))
+    wanted = f"the look {look!r}" if look else f"a look for a {species}"
+    raise ArtError(
+        f"There is no file for {wanted}: draw one as {name}.txt beside the identity "
+        f"file, or name one of hearth's looks there (look = ...): {have}."
+    )
 
 
 def parse_palette(data: Mapping[str, object]) -> dict[str, str]:

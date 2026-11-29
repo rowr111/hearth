@@ -55,7 +55,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Thread, Threads
 from hearth.resident.views import FormerView, View, Views
-from hearth.site.art import load_art
+from hearth.site.art import find_look, load_art
 from hearth.site.language import ENGLISH, LANGUAGES, picker
 from hearth.site.townmap import load_map
 from hearth.site.townwords import TownWords, load_town_words, town_wording_files
@@ -190,12 +190,14 @@ def load_page_context(
     clock: Clock,
     diary: Diary | None = None,
     allowance: float | None = None,
+    look: Path | None = None,
 ) -> PageContext:
     """Everything the pages need, the town's art and map and the pages' wording
     among them, checked as they load. The note form's secret token is new each run,
     and the version is a fingerprint of what an open Town page holds on to (see
-    page_version). Raises IdentityError if the identity names the resident in a
-    language the pages do not have."""
+    page_version). `look` is the file of the resident's look (see find_look); by
+    default, the one hearth comes with for it. Raises IdentityError if the identity
+    names the resident in a language the pages do not have."""
     others = sorted(set(LANGUAGES) - {ENGLISH})
     strange = sorted(set(resident.names) - set(others))
     if strange:
@@ -214,7 +216,7 @@ def load_page_context(
     script = (WEB_DIR / "town.js").read_bytes()
     panels_script = (WEB_DIR / "panels.js").read_bytes()
     sounds_script = (WEB_DIR / "sounds.js").read_bytes()
-    art = load_art()
+    art = load_art(look or find_look(resident.look, resident.species))
     art_json = art.to_json()
     town_map = load_map(art, town).to_json()
     return PageContext(

@@ -178,6 +178,20 @@ def test_an_empty_town_name_is_refused(tmp_path):
         load_resident(tmp_path)
 
 
+def test_a_look_can_be_chosen_or_left_to_the_species(tmp_path):
+    write(tmp_path, "juniper.toml", VALID)
+    assert load_resident(tmp_path).look is None
+    write(tmp_path, "juniper.toml", 'look = "red panda"\n' + VALID)
+    assert load_resident(tmp_path).look == "red panda"
+
+
+@pytest.mark.parametrize("look", ['" "', '"../tiles"', '"fox.txt"', "3"])
+def test_a_look_that_is_not_a_plain_name_is_refused(tmp_path, look):
+    write(tmp_path, "juniper.toml", f"look = {look}\n" + VALID)
+    with pytest.raises(IdentityError, match="'look'"):
+        load_resident(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("names", "problem"),
     [

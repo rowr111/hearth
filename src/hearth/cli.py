@@ -35,7 +35,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads
 from hearth.resident.views import Views
-from hearth.site.art import ArtError
+from hearth.site.art import ArtError, find_look
 from hearth.site.language import ENGLISH
 from hearth.site.pages import load_page_context
 from hearth.site.townmap import MapError
@@ -146,6 +146,8 @@ def _run(args: argparse.Namespace) -> int:
     config.paths.create()
     setup_logging(config.paths.logs)
     resident = load_resident(config.paths.identity)
+    # Its look: one the owner drew beside the identity file, or one hearth has.
+    look = find_look(resident.look, resident.species, beside=config.paths.identity)
     town = load_town(TOWN_FILE)
     finds_list = load_finds(FINDS_FILE, town)
     happenings = load_happenings(HAPPENINGS_FILE, town)
@@ -301,6 +303,11 @@ def _run(args: argparse.Namespace) -> int:
             log.info(
                 "Weather: none (HEARTH_LATITUDE and HEARTH_LONGITUDE are not set)."
             )
+        log.info(
+            "Look: %s, %s.",
+            look.stem,
+            "the owner's own" if look.parent == config.paths.identity else "hearth's",
+        )
         loop = Loop(
             conn,
             town,
@@ -358,6 +365,7 @@ def _run(args: argparse.Namespace) -> int:
             clock,
             diary=Diary(config.paths.diary, real_time=clock.real_of),
             allowance=config.daily_allowance_usd,
+            look=look,
         )
         try:
             server = start_page_server(context, args.port)

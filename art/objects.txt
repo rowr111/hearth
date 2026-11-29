@@ -576,7 +576,8 @@ kRRRRRRRRRRRRRRRRRRRk...........
 
 # Inside: the den's and the workshop's furniture (see rooms.toml). "lamp lit" stands
 # in for the lamp while it is lit, "shelf with finds" for the shelf once it holds
-# something kept, and "bed asleep" for the bed while the resident sleeps or naps in it.
+# something kept, and the look's "bed asleep" (see creatures/) for the bed while the
+# resident sleeps or naps in it.
 
 == bed 2x2 ==
 ................................................................
@@ -983,72 +984,6 @@ kRRRRRRRRRRRRRRRRRRRk...........
 ....KKKKKKKKKKKKKKKKKKKKKKKK--..
 ....KKKKKKKKKKKKKKKKKKKKKKKK--..
 ......------------------------..
-
-== bed asleep 2x2 ==
-................................................................
-................................................................
-..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
-..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
-..BBwwwwwwwwwwwwwwwwwwYYYYwwwwwwwwwwwwYYYYwwwwwwwwwwwwwwwwwwBB--
-..BBwwwwwwwwwwwwwwwwwwYKKYwwwwwwwwwwwwYKKYwwwwwwwwwwwwwwwwwwBB--
-..BBwwwwssssssssssssskkkkkkkkkkkkkkkkkkkkkkssssssssssssswwwwBB--
-..BBwwwwscccccccccccckYYYYyyyyyyyyyyyyYYYYkccccccccccccswwwwBB--
-..BBwwwwscccccccccccckyyyyyyyyyyyyyyyyyyyykccccccccccccswwwwBB--
-..BBwwwwscccccccccccckyyyyyyyyyyyyyyyyyyyykccccccccccccswwwwBB--
-..BBwwwwscccccccccccckyyyyyyyyyyyyyyyyyyyykccccccccccccswwwwBB--
-..BBwwwwscccccccccccckkkkkkkkkkkkkkkkkkkkkkccccccccccccswwwwBB--
-..BBwwwwscccccccccccckkkkyyyykkkkkkyyyykkkkccccccccccccswwwwBB--
-..BBwwwwscccccccccccckkkkkkkkkkkkkkkkkkkkkkccccccccccccswwwwBB--
-..BBwwwwscccccccccccckkkkkkkkkkkkkkkkkkkkkkccccccccccccswwwwBB--
-..BBwwwwscccccccccccckyyyyyywwwkkwwwyyyyyykccccccccccccswwwwBB--
-..BBwwwwscccccccccccckyyyyyywwwkkwwwyyyyyykccccccccccccswwwwBB--
-..BBwwwwssssssssssssskyyyyyywwwwwwwwyyyyyykssssssssssssswwwwBB--
-..BBwwwwwwwwwwwwwwwwwkyyyyyywwwwwwwwyyyyyykwwwwwwwwwwwwwwwwwBB--
-..BBwwwwwwwwwwwwwwwwwkyyyyyywwwwwwwwyyyyyykwwwwwwwwwwwwwwwwwBB--
-..BBwwwwwwwwwwwwwwwwwkyyyyyywwwwwwwwyyyyyykwwwwwwwwwwwwwwwwwBB--
-..BBwwwwwwwwwwwwwwwwwkkkkkkkkkkkkkkkkkkkkkkwwwwwwwwwwwwwwwwwBB--
-..BBppppppppppppppppppppppppppppppppppppppppppppppppppppppppBB--
-..BBppppppppppppppppppppppppppppppppppppppppppppppppppppppppBB--
-..BBppppppppppppppppppppppppppppppppppppppppppppppppppppppppBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvRRvvvvvvvvvvBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvKKyyKKyyKKyyKKyyBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvKKyyKKyyKKyyKKyyBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvKKyyKKyyKKyyKKyyBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvKKyyKKyyKKyyKKyyBB--
-..BBvvvvvvvvvvRRvvvvvvvvvvvvvvvvvvvvvvvvvvvvKKyyKKyyKKyyKKyyBB--
-..BBvvvvvvvvvvRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRKKyyKKyyKKyyKKyyBB--
-..BBvvvvvvvvvvRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRKKyyKKyyKKyyKKyyBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvBB--
-..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB--
-..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB--
-....------------------------------------------------------------
-....------------------------------------------------------------
 
 # The buildings with their windows lit, while it is inside them in the evening
 # or at night (see map.toml).

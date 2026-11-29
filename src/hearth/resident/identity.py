@@ -2,10 +2,12 @@
 
 The identity folder holds one TOML file for the resident. Its name, species and the
 owner's character lines live there as data, not in code, and so do the name of the
-town it lives in, if the owner gives one, and how it, the owner and the town are
-named in the pages' other languages ([names.ja]), if the owner says.
+town it lives in, if the owner gives one, how it, the owner and the town are named in
+the pages' other languages ([names.ja]), if the owner says, and the look it is drawn
+with, if the owner chooses one other than its species' (see site.art.find_look).
 """
 
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -28,6 +30,8 @@ DEFAULT_KEEPER = "the Keeper"
 # What the identity file can say of each other language: the resident's name and
 # species in it, what it calls the owner in it, and the town's name in it.
 NAMED = ("name", "species", "keeper", "town")
+# A look is named plainly, as its file is: "raccoon", "red panda".
+_LOOK = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +50,8 @@ class Names:
 class Identity:
     """`town` is the name of the town it lives in, if the owner gives one. `names`
     are how it is named in languages other than English, by the language's code
-    ("ja"), as far as the identity file says (see names_in)."""
+    ("ja"), as far as the identity file says (see names_in). `look` names the look
+    it is drawn with, if the owner chooses one; without it, its species' look."""
 
     name: str
     species: str
@@ -55,6 +60,7 @@ class Identity:
     interests: tuple[str, ...] = ()
     names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     town: str | None = None
+    look: str | None = None
 
     def names_in(self, language: str) -> Names:
         """Its names in `language` (by its code), each as the identity file gives
@@ -127,7 +133,20 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
         interests=tuple(interest.strip() for interest in interests),
         names=_parse_names(data.get("names"), source),
         town=_required_text(data, "town", source) if "town" in data else None,
+        look=_parse_look(data, source),
     )
+
+
+def _parse_look(data: dict[str, Any], source: str) -> str | None:
+    """The look the owner chose, if any: a plain name, as its file's."""
+    if "look" not in data:
+        return None
+    look = _required_text(data, "look", source)
+    if not _LOOK.fullmatch(look):
+        raise IdentityError(
+            f"In {source}, 'look' is the plain name of a look, such as \"raccoon\"."
+        )
+    return look
 
 
 def _parse_names(value: object, source: str) -> dict[str, dict[str, str]]:

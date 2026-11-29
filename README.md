@@ -28,7 +28,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
 
    `.env` is git-ignored. Never commit it.
 
-3. Give your creature an identity. Make a folder `data/identity/`, copy `content/identity.example.toml` into it, name the file after your creature, and make it your own: its name, its species, what it calls you, the name of its town if you like, and the lines that describe its character. A line you lock is an anchor it grows around but never changes. Keep just one file there.
+3. Give your creature an identity. Make a folder `data/identity/`, copy `content/identity.example.toml` into it, name the file after your creature, and make it your own: its name, its species, what it calls you, the name of its town if you like, its look, and the lines that describe its character. A line you lock is an anchor it grows around but never changes. Keep just one file there.
 
 ## Running it
 
@@ -56,6 +56,8 @@ The pages are served only to your own machine, and need no login.
 - **Memories**: what it keeps for good, and what it remembers most just now.
 - **Details**: the weather, how well its needs are met, what it is told, what it is thinking and holding, and the feed of everything that happens.
 - **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft.
+
+Your creature is drawn in the town with its look: the pictures of it standing, walking, sitting, at its tasks and asleep in bed. hearth comes with a raccoon's (in `art/creatures/`), used for a raccoon without asking; for any other creature, name a look in the identity file (`look = "raccoon"`), or draw your own: copy `art/creatures/raccoon.txt` beside the identity file, name it after your creature's species (`hedgehog.txt`) or after the look you name, and redraw its pictures, keeping their names. Its header says what each picture is for, and hearth checks it when it starts.
 
 The pages come in English and Japanese. They follow your browser's language, and the small picker at the top right of every page chooses one for good. Your creature thinks and writes in English (and answers a letter in the language it was written in); with a model, what it writes, and what you write to it, is translated as it runs, using at most a tenth of the day's allowance, and shows in English until its translation is ready. In Japanese, the identity file can name your creature, you and its town its own way (see `content/identity.example.toml`).
 

@@ -3,10 +3,13 @@ import json
 import pytest
 
 from hearth.site.art import (
+    ART_DIR,
     CLEAR,
+    LOOKS_DIR,
     SHADE,
     TILE,
     ArtError,
+    find_look,
     load_art,
     parse_objects,
     parse_palette,
@@ -14,6 +17,7 @@ from hearth.site.art import (
 )
 
 PALETTE = {"g": "#8a9e5b", "k": "#2f2a35"}
+RACCOON = LOOKS_DIR / "raccoon.txt"
 
 
 def tile(name, row="g" * TILE, rows=TILE):
@@ -21,7 +25,7 @@ def tile(name, row="g" * TILE, rows=TILE):
 
 
 def test_the_real_art_loads_and_every_tile_is_drawn_in_the_palette():
-    art = load_art()
+    art = load_art(RACCOON)
     assert len(art.palette) >= 16
     assert {"grass", "path", "water", "floor", "stone", "flowers"} <= set(art.tiles)
     for rows in art.tiles.values():
@@ -32,7 +36,7 @@ def test_the_real_art_loads_and_every_tile_is_drawn_in_the_palette():
 
 
 def test_the_art_goes_to_the_page_as_json():
-    art = load_art()
+    art = load_art(RACCOON)
     data = json.loads(art.to_json())
     assert data["tile"] == TILE
     assert data["palette"] == dict(art.palette)
@@ -100,7 +104,7 @@ def test_objects_are_read_with_their_size_in_tiles():
 
 
 def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
-    art = load_art()
+    art = load_art(RACCOON)
     assert {"plank wall", "window", "door", "rug", "floor"} <= set(art.tiles)
     sizes = {
         "bed": (2, 2),
@@ -130,7 +134,7 @@ def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
 
 
 def test_the_resident_s_frames_and_the_mailbox_with_mail_are_drawn():
-    art = load_art()
+    art = load_art(RACCOON)
     names = set(art.sprites)
     assert {"resident idle 1", "resident idle 2", "sleeping", "thinking"} <= names
     assert {"inside", "new"} <= names
@@ -143,7 +147,7 @@ def test_the_resident_s_frames_and_the_mailbox_with_mail_are_drawn():
 
 
 def test_the_real_objects_load_and_go_to_the_page():
-    art = load_art()
+    art = load_art(RACCOON)
     assert {"den", "shed", "tree", "bench", "noticeboard", "mailbox"} <= set(
         art.objects
     )
@@ -167,4 +171,82 @@ def test_a_broken_object_is_refused(text, problem):
 
 def test_missing_art_is_a_clear_error(tmp_path):
     with pytest.raises(ArtError, match="Could not read the art"):
-        load_art(tmp_path)
+        load_art(RACCOON, tmp_path)
+    with pytest.raises(ArtError, match="Could not read the look"):
+        load_art(tmp_path / "fox.txt")
+
+
+# --- Looks ---------------------------------------------------------------------------
+
+
+def look_file(tmp_path, *names, name="fox"):
+    """A look of the given pictures, each one tile and all ink."""
+    path = tmp_path / f"{name}.txt"
+    path.write_text("".join(obj(f"{picture} 1x1") for picture in names))
+    return path
+
+
+FOX = ("resident idle 1", "resident walk 1", "inside")
+
+
+def test_a_look_s_frames_join_the_sprites_and_its_furniture_the_objects(tmp_path):
+    look = look_file(tmp_path, *FOX, "resident sit 1", "chair asleep")
+    art = load_art(look)
+    assert set(FOX) | {"resident sit 1"} <= set(art.sprites)
+    assert "chair asleep" in art.objects and "chair asleep" not in art.sprites
+    # The town's own pictures are there as ever.
+    assert {"sleeping", "thinking", "new"} <= set(art.sprites)
+    assert "bed" in art.objects
+
+
+def test_the_real_look_has_its_bed_asleep_among_the_objects():
+    art = load_art(RACCOON)
+    assert (art.objects["bed asleep"].width, art.objects["bed asleep"].height) == (2, 2)
+    assert "bed asleep" not in art.sprites
+
+
+@pytest.mark.parametrize(
+    ("names", "problem"),
+    [
+        (("resident idle 1", "inside"), "needs \\['resident walk 1'\\] drawn"),
+        ((*FOX, "thinking"), "draws \\['thinking'\\], which the town's art draws"),
+    ],
+)
+def test_a_look_missing_a_picture_or_drawing_the_town_s_is_refused(
+    tmp_path, names, problem
+):
+    with pytest.raises(ArtError, match=problem):
+        load_art(look_file(tmp_path, *names))
+
+
+def test_a_broken_look_says_which_look(tmp_path):
+    look = tmp_path / "fox.txt"
+    look.write_text(obj("inside"))
+    with pytest.raises(ArtError, match="In the look fox.txt: .*size in tiles"):
+        load_art(look)
+
+
+def test_a_look_is_found_beside_the_identity_file_first(tmp_path):
+    beside, looks = tmp_path / "identity", tmp_path / "creatures"
+    beside.mkdir()
+    looks.mkdir()
+    (looks / "fox.txt").write_text("")
+    assert find_look(None, "Fox", beside, looks) == looks / "fox.txt"
+    (beside / "fox.txt").write_text("")
+    assert find_look(None, "fox", beside, looks) == beside / "fox.txt"
+    # The identity's own choice comes before its species.
+    assert find_look("raccoon", "fox", beside, LOOKS_DIR) == RACCOON
+    assert RACCOON.parent == ART_DIR / "creatures"
+
+
+@pytest.mark.parametrize(
+    ("look", "species", "problem"),
+    [
+        (None, "hedgehog", "no file for a look for a hedgehog: .*\\['raccoon'\\]"),
+        ("owl", "hedgehog", "no file for the look 'owl'"),
+        (None, "../tiles", "no file for a look for a ../tiles"),
+    ],
+)
+def test_a_look_that_cannot_be_found_is_a_clear_error(tmp_path, look, species, problem):
+    with pytest.raises(ArtError, match=problem):
+        find_look(look, species, tmp_path)
