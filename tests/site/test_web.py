@@ -26,6 +26,7 @@ from hearth.site.when import real_time_html, real_when
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock, TownClock
 from hearth.town.world import load_town
+from hearth.translations import Translations
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity(name="Juniper", species="raccoon", lines=())
@@ -879,3 +880,19 @@ def test_the_noticeboard_choice_on_the_note_page_in_japanese(setup):
     )
     assert f'<option value="{pin.id}">{esc(option)}</option>' in page
     assert esc(words.say("note.about")) in page
+
+
+def test_the_note_page_in_japanese_shows_the_letters_translated(setup):
+    conn, _, context = setup
+    letters = Letters(conn)
+    first = letters.leave(KEEPER, context.clock.now(), "How is the moss?")
+    letters.mark_read([first], context.clock.now())
+    letters.reply([first], context.clock.now(), "Dear Keeper, the moss is soft.")
+    Translations(conn).keep(
+        {"Dear Keeper, the moss is soft.": {"ja": "koke wa yawarakai"}},
+        context.clock.now(),
+    )
+    page = render_note_page(replace(context, language="ja"))
+    assert '<p class="entry">koke wa yawarakai</p>' in page
+    # Not yet translated: as it was written, marked as English.
+    assert '<p class="entry"><span lang="en">How is the moss?</span></p>' in page

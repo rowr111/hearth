@@ -57,6 +57,7 @@ from hearth.site.pages import (
 )
 from hearth.site.panels import town_cards, town_panels
 from hearth.site.townstate import town_state
+from hearth.site.translated import Translated
 from hearth.site.when import real_time_html, real_when
 from hearth.site.words import Words
 from hearth.town.clock import Clock, real_time
@@ -158,31 +159,34 @@ def render_note_page(
             for letter in notes
             if letter.about_wish is not None
         }
+        words, names = context.words, context.names
+        said = Translated(conn, context.language)
+        items = "\n".join(
+            _note_item(words, said, letter, names.name, about, context.clock)
+            for letter in reversed(notes)
+        )
+        content = context.templates["note"].substitute(
+            h_note=esc(words.say("note.title", name=names.name)),
+            will_find=esc(words.say("note.will_find", name=names.name)),
+            from_label=esc(words.say("note.from", keeper=names.keeper)),
+            send=esc(words.say("note.send")),
+            h_between=esc(words.say("note.between", name=names.name)),
+            token=esc(context.token),
+            max=MAX_LETTER_CHARS,
+            sent=f'<p class="sent">{esc(words.say("note.sent"))}</p>' if sent else "",
+            ask=_ask(context, said, asking, answered),
+            about=_about_choice(words, said, pinned, chosen_pin),
+            notes=items or f"<li>{esc(words.say('note.no_notes'))}</li>",
+        )
     finally:
         conn.close()
-    words, names = context.words, context.names
-    items = "\n".join(
-        _note_item(words, letter, names.name, about, context.clock)
-        for letter in reversed(notes)
-    )
-    content = context.templates["note"].substitute(
-        h_note=esc(words.say("note.title", name=names.name)),
-        will_find=esc(words.say("note.will_find", name=names.name)),
-        from_label=esc(words.say("note.from", keeper=names.keeper)),
-        send=esc(words.say("note.send")),
-        h_between=esc(words.say("note.between", name=names.name)),
-        token=esc(context.token),
-        max=MAX_LETTER_CHARS,
-        sent=f'<p class="sent">{esc(words.say("note.sent"))}</p>' if sent else "",
-        ask=_ask(context, asking, answered),
-        about=_about_choice(words, pinned, chosen_pin),
-        notes=items or f"<li>{esc(words.say('note.no_notes'))}</li>",
-    )
     # The note page never reloads itself, so nothing interrupts typing.
     return in_layout(context, "/note", content, refresh=None)
 
 
-def _ask(context: PageContext, craft: Craft | None, answered: bool) -> str:
+def _ask(
+    context: PageContext, said: Translated, craft: Craft | None, answered: bool
+) -> str:
     """The resident's ask to learn a craft, if one is waiting, with a form to answer
     it; and word that an answer was given, if one just was."""
     words, name = context.words, context.names.name
@@ -192,17 +196,17 @@ def _ask(context: PageContext, craft: Craft | None, answered: bool) -> str:
         parts.append(f'<p class="sent">{given}</p>')
     if craft is not None:
         where = context.town_words.where(craft.place)
+        named = said.text(craft.name)
         if where:
-            like = words.say(
-                "note.would_like_at", name=name, craft=craft.name, where=where
-            )
+            like = words.say("note.would_like_at", name=name, craft=named, where=where)
         else:
-            like = words.say("note.would_like", name=name, craft=craft.name)
-        from_its_day = words.say("note.from_its_day", evidence=craft.evidence)
+            like = words.say("note.would_like", name=name, craft=named)
+        evidence = said.text(craft.evidence)
+        from_its_day = words.say("note.from_its_day", evidence=evidence)
         parts += [
             f"<h2>{esc(words.say('note.asking', name=name))}</h2>",
             f"<p>{esc(like)}</p>",
-            f'<p class="entry">{esc(craft.reason)}</p>',
+            f'<p class="entry">{said.block(craft.reason)}</p>',
             f'<p class="evidence">{esc(from_its_day)}</p>',
             '<form method="post" action="/craft" class="answer">',
             f'<input type="hidden" name="token" value="{esc(context.token)}">',
@@ -238,7 +242,9 @@ def answer_craft(context: PageContext, craft: str, answer: str) -> Craft | None:
         conn.close()
 
 
-def _about_choice(words: Words, pinned: list[Pin], chosen: str = "") -> str:
+def _about_choice(
+    words: Words, said: Translated, pinned: list[Pin], chosen: str = ""
+) -> str:
     """A choice of which pin on the noticeboard a note answers, if anything is
     pinned, with the pin whose id is `chosen` already chosen."""
     if not pinned:
@@ -249,7 +255,7 @@ def _about_choice(words: Words, pinned: list[Pin], chosen: str = "") -> str:
             words.say(
                 "note.pin_option",
                 kind=words.say(f"cards.board.kinds.{pin.kind}"),
-                text=pin.text,
+                text=said.text(pin.text),
             )
         )
         + "</option>"
@@ -283,19 +289,20 @@ def leave_note(context: PageContext, text: str, about: str = "") -> Letter:
 
 def _note_item(
     words: Words,
+    said: Translated,
     letter: Letter,
     name: str,
     about: dict[int, Pin | None],
     clock: Clock,
 ) -> str:
     """A note or reply, at the real time it was written, not the town's: the owner
-    lives in real time."""
+    lives in real time; in the page's language as far as the translations go."""
     at = real_time_html(words, real_time(clock, letter.at))
     if letter.direction == "from resident":
         return (
             f'<li class="reply">{at} '
             f'<span class="status">{esc(words.say("note.wrote_back", name=name))}</span>'
-            f'<p class="entry">{esc(letter.text)}</p></li>'
+            f'<p class="entry">{said.block(letter.text)}</p></li>'
         )
     if letter.answered_at:
         status = words.say("note.answered")
@@ -307,12 +314,11 @@ def _note_item(
     pin = about.get(letter.about_wish) if letter.about_wish is not None else None
     answering = ""
     if pin is not None:
-        answering = (
-            f'<p class="about">{esc(words.say("note.answering", pin=pin.text))}</p>'
-        )
+        answer = esc(words.say("note.answering", pin=said.text(pin.text)))
+        answering = f'<p class="about">{answer}</p>'
     return (
         f'<li>{at} <span class="status">{esc(status)}</span>'
-        f'{answering}<p class="entry">{esc(letter.text)}</p></li>'
+        f'{answering}<p class="entry">{said.block(letter.text)}</p></li>'
     )
 
 

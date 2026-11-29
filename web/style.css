@@ -31,6 +31,22 @@ body {
   font: 16px/1.5 system-ui, sans-serif;
 }
 
+/* A page in Japanese: fonts that have Japanese, as the reader's system has them,
+   and lines broken between phrases rather than inside words, where the browser
+   can. Anything on it still in English (see Translated) is marked so, and keeps
+   the usual font. */
+:root:lang(ja) body {
+  font-family:
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic",
+    Meiryo, "Noto Sans JP", system-ui, sans-serif;
+  word-break: auto-phrase;
+}
+
+:root:lang(ja) [lang="en"] {
+  font-family: system-ui, sans-serif;
+  word-break: normal;
+}
+
 header h1 {
   margin: 0;
   color: var(--accent);

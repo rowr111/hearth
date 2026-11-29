@@ -24,6 +24,7 @@ from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
 from hearth.town.weather import Weather, weather_to_json
 from hearth.town.world import Underway, WorldState, load_town
+from hearth.translations import Translations
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity("Juniper", "raccoon", ())
@@ -522,3 +523,34 @@ def test_the_shelf_card_in_japanese_names_what_it_kept_in_japanese(database):
         where=town_words.where("stream"),
     )
     assert f"<li>{esc(kept)} " in town_cards(context)["finds"]
+
+
+# --- What was written, translated ---------------------------------------------------
+
+
+def test_a_letter_written_in_japanese_reads_in_english_on_english_pages(database):
+    path, conn = database
+    Letters(conn).leave(KEEPER, NOW, "Genki desu ka?")
+    Translations(conn).keep(
+        {"Genki desu ka?": {"en": "How are you?", "ja": "Genki desu ka?"}}, NOW
+    )
+    card = town_cards(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))["mail"]
+    assert '<p class="letter">How are you?</p>' in card
+    assert "Genki desu ka?" not in card
+
+
+def test_a_letter_not_yet_translated_is_marked_english_on_japanese_pages(database):
+    _, conn = database
+    Letters(conn).leave(KEEPER, NOW, "Hello, Juniper!")
+    card = town_cards(japanese(database))["mail"]
+    assert '<span lang="en">Hello, Juniper!</span></summary>' in card
+    assert '<p class="letter" lang="en">Hello, Juniper!</p>' in card
+
+
+def test_right_now_in_japanese_shows_what_is_on_its_mind_translated(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    open_thread(conn, "Mend the clock radio.", "project")
+    Translations(conn).keep({"Mend the clock radio.": {"ja": "rajio o naosu"}}, NOW)
+    right = town_panels(japanese(database))["right"]
+    assert "<li>rajio o naosu</li>" in right

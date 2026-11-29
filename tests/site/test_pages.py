@@ -9,6 +9,7 @@ import pytest
 from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
+from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
@@ -51,6 +52,7 @@ from hearth.town.finds import Find, Finds
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.town.world import WorldState, load_town
+from hearth.translations import Translations
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 NOW = datetime(2026, 11, 27, 15).astimezone()
@@ -876,3 +878,69 @@ def test_a_faded_memory_shows_how_it_is_half_remembered(world):
         "saw a heron &lt;standing&gt; in the reeds "
         '<span class="status">(half remembered as: a heron, once, by the water)</span>'
     ) in text
+
+
+# --- What was written, translated ---------------------------------------------------
+
+
+def translate(conn, source, **languages):
+    Translations(conn).keep({source: languages}, NOW)
+
+
+def test_a_thought_in_japanese_shows_its_translation_or_is_marked_english(world):
+    conn, context = world
+    think(conn, NOW + timedelta(minutes=1), "That loose spring again.")
+    translate(
+        conn, "That loose spring again.", en="That loose spring again.", ja="mata bane"
+    )
+    text = page(in_japanese(context), "/details")
+    assert " mata bane<p" in text
+    # Its reason has no translation yet: as it was written, marked as English.
+    assert '<span lang="en">I like taking things apart.</span>' in text
+    # In English, nothing is marked.
+    english = page(context, "/details")
+    assert "That loose spring again." in english
+    assert 'lang="en">I like' not in english
+
+
+def test_a_craft_s_own_move_in_a_thought_is_translated_too(world):
+    conn, context = world
+    think(conn, NOW + timedelta(minutes=1), "Wood.", moves=("practice whittling",))
+    translate(
+        conn, "practice whittling", en="practice whittling", ja="kezuri o renshuu suru"
+    )
+    words = in_japanese(context).words
+    chose = words.say("thoughts.chose", moves="kezuri o renshuu suru")
+    assert esc(chose) in page(in_japanese(context), "/details")
+
+
+def test_the_details_page_in_japanese_shows_what_it_was_told_at_its_latest_turn(world):
+    conn, context = world
+    told_at = NOW - timedelta(minutes=5)
+    Translations(conn).keep_told(told_at, "It is morning.\n\nYou are home.", "content")
+    translate(conn, "It is morning.", en="It is morning.", ja="asa desu.")
+    translate(conn, "content", en="content", ja="manzoku")
+    japanese = in_japanese(context)
+    text = page(japanese, "/details")
+    # Line by line: translated, or as it was written, marked as English.
+    observation = 'asa desu.\n\n<span lang="en">You are home.</span>'
+    assert f'<pre class="observation">{observation}</pre>' in text
+    assert '<p class="feelings">manzoku</p>' in text
+    when = town_time(japanese.words, told_at, context.clock)
+    said = japanese.words.html("details.told_at", when=when)
+    assert f'<p class="status">{said}</p>' in text
+    # In English, what it is told is live, and no time is given.
+    english = page(context, "/details")
+    assert "You are home." not in english
+    assert 'class="status">As it was told' not in english
+
+
+def test_the_self_and_days_pages_in_japanese_show_translations(world):
+    conn, context = world
+    Board(conn).pin(NOW, "wish", "a new spring")
+    translate(conn, "a new spring", en="a new spring", ja="atarashii bane")
+    translate(conn, "Juniper mends broken things.", ja="Juniper wa naosu.")
+    japanese = in_japanese(context)
+    assert "atarashii bane" in page(japanese, "/days")
+    assert "Juniper wa naosu." in page(japanese, "/self")
+    assert '<span lang="en">Juniper fears boredom.</span>' in page(japanese, "/self")

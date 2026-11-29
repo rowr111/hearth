@@ -104,6 +104,7 @@ holding = "{what}を前足に持っています。"
 
 [details]
 told = "{name}に伝えられていること"
+told_at = "{when}に伝えられたこと"
 thinking = "考えていること"
 feed = "できごと"
 nothing = "まだ何もありません。"
