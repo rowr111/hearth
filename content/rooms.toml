@@ -151,6 +151,7 @@ at = [4, 2]
 [[rooms.workshop.objects]]
 name = "terminal"
 at = [14, 5]
+card = "terminal"
 
 [[rooms.workshop.objects]]
 name = "crates"

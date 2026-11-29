@@ -101,6 +101,15 @@ title = "Today's diary"
 nothing = "Nothing written today yet."
 days = "{name}'s days"
 
+[cards.terminal]
+title = "The old terminal"
+nothing = "Nothing looked up yet."
+# What it looked up, when that was a link from the owner's note (never the link).
+the_link = "the link you left"
+read = "Read:"
+declined = "thought better of it"
+hummed = "the terminal only hummed"
+
 [thoughts]
 nothing = "Nothing yet."
 chose = "Chose to {moves}."

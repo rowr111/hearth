@@ -91,6 +91,14 @@ title = "今日の日記"
 nothing = "今日はまだ何も書いていません。"
 days = "{name}の毎日"
 
+[cards.terminal]
+title = "古い端末"
+nothing = "まだ何も調べていません。"
+the_link = "あなたが残したリンク"
+read = "読んだページ："
+declined = "考え直してやめました"
+hummed = "端末はうなるだけでした"
+
 [thoughts]
 nothing = "まだ何もありません。"
 chose = "{moves}ことにしました。"

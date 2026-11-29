@@ -214,6 +214,18 @@ def test_a_day_s_sittings_are_read_back_with_where_it_read_them(town):
     )
 
 
+def test_the_latest_sittings_are_read_back_newest_first(town):
+    topic = Topic("question", "7", MOSS)
+    for hours, outcome in [(0, "hummed"), (3, "declined"), (6, "hummed")]:
+        town.lookups.record(AT + timedelta(hours=hours), topic, outcome)
+    latest = town.lookups.recent(2)
+    assert [(lookup.at, lookup.outcome) for lookup in latest] == [
+        (AT + timedelta(hours=6), "hummed"),
+        (AT + timedelta(hours=3), "declined"),
+    ]
+    assert len(town.lookups.recent(10)) == 3
+
+
 def test_only_what_it_found_has_a_text(town):
     topic = Topic("interest", "1", "moths")
     with pytest.raises(sqlite3.IntegrityError):

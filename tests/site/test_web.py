@@ -362,7 +362,7 @@ def test_the_town_s_cards_are_served_fresh_each_time(server):
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
-    assert set(json.loads(body)) == {"mail", "board", "finds", "diary"}
+    assert set(json.loads(body)) == {"mail", "board", "finds", "diary", "terminal"}
 
 
 @pytest.mark.parametrize(

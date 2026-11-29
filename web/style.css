@@ -503,6 +503,28 @@ h3 {
   display: none;
 }
 
+/* A lookup on the old terminal's card: folded to when and what, opening to what it
+   found and the titles of the pages it read, listed plainly. */
+
+.town-card .looked {
+  margin: 0.25rem 0 0.4rem;
+}
+
+.town-card .looked + .status {
+  margin: 0;
+}
+
+.town-card .sources {
+  margin: 0 0 0.4rem;
+  padding-left: 1rem;
+  list-style: disc;
+}
+
+.town-card .sources li {
+  padding: 0;
+  border-bottom: none;
+}
+
 /* The header's top right corner: on every page, the language picker, a small
    dropdown boxed like the speaker, showing the language the page is in (ENG, or
    Japanese written in Japanese) and opening, with no script, to a short list of

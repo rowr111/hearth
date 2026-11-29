@@ -10,12 +10,13 @@ from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.diary import Diary
+from hearth.remembering.lookups import Lookups, Source, Topic
 from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import Identity
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.site.pages import GAUGES, esc, load_page_context, weather_line
-from hearth.site.panels import town_cards, town_panels
+from hearth.site.panels import LOOKUPS_SHOWN, town_cards, town_panels
 from hearth.site.when import day_label, real_time_html, town_time
 from hearth.site.words import load_words
 from hearth.state import world_to_json
@@ -356,6 +357,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
         "board": ("title", "answer", "kinds.wish"),
         "finds": ("title", "nothing"),
         "diary": ("title", "nothing"),
+        "terminal": ("title", "nothing"),
     }.items():
         # As shown text, between tags (the kind's own name is in its class).
         for key in keys:
@@ -472,12 +474,64 @@ def test_the_desk_card_shows_today_s_diary(database, tmp_path):
     assert '<a href="/days">Juniper&#x27;s days</a>' in card
 
 
+def test_the_terminal_card_shows_what_it_looked_up_newest_first(database):
+    _, conn = database
+    lookups = Lookups(conn)
+    moss = Topic("question", "7", "why does moss grow?")
+    wiki = Source("Moss - Wikipedia", "https://en.wikipedia.org/wiki/Moss")
+    untitled = Source("https://example.org/moss", "https://example.org/moss")
+    lookups.record(
+        NOW - timedelta(hours=3),
+        moss,
+        "found",
+        "Moss keeps damp in the shade.",
+        [wiki, untitled],
+        searches=1,
+        pages=1,
+    )
+    moths = Topic("interest", "1", "moths")
+    lookups.record(NOW - timedelta(hours=2), moths, "declined")
+    link = "https://example.com/moths"
+    lookups.record(NOW - timedelta(hours=1), Topic("link", link, link), "hummed")
+    card = cards(database)["terminal"]
+    assert card.startswith("<h3>The old terminal</h3>")
+    shown = [card.index(text) for text in ("the link you left", "moths", "moss")]
+    assert shown == sorted(shown)  # newest first
+    # What it found, folded to when and what, opening to it and the titles of the
+    # pages it read.
+    when = town_time(ENGLISH, NOW - timedelta(hours=3), ManualClock(NOW))
+    assert (
+        f'<summary><span class="status">{when}</span> why does moss grow?</summary>'
+        '<p class="looked">Moss keeps damp in the shade.</p>'
+    ) in card
+    assert '<ul class="sources"><li>Moss - Wikipedia</li></ul>' in card
+    # The tries that found nothing say how they went.
+    assert 'moths <span class="status">thought better of it</span>' in card
+    assert 'the link you left <span class="status">the terminal only hummed' in card
+    # No links, and no addresses: not the pages' it read, nor the one left in a note.
+    assert "<a" not in card
+    assert "http" not in card
+    assert "example." not in card
+
+
+def test_the_terminal_card_shows_only_the_latest_few(database):
+    _, conn = database
+    lookups = Lookups(conn)
+    for hours in range(LOOKUPS_SHOWN + 1):
+        topic = Topic("interest", str(hours), f"topic number {hours}")
+        lookups.record(NOW - timedelta(hours=hours), topic, "declined")
+    card = cards(database)["terminal"]
+    assert card.count("<li>") == LOOKUPS_SHOWN
+    assert f"topic number {LOOKUPS_SHOWN}" not in card  # the oldest
+
+
 def test_each_card_says_when_there_is_nothing_in_it(database):
     shown = cards(database, None)
     assert "<p>Nothing waiting.</p>" in shown["mail"]
     assert "<p>Nothing pinned.</p>" in shown["board"]
     assert "<p>Nothing kept yet.</p>" in shown["finds"]
     assert "<p>Nothing written today yet.</p>" in shown["diary"]
+    assert "<p>Nothing looked up yet.</p>" in shown["terminal"]
 
 
 def test_everything_juniper_or_you_wrote_is_escaped_in_the_cards(database, tmp_path):
@@ -486,11 +540,19 @@ def test_everything_juniper_or_you_wrote_is_escaped_in_the_cards(database, tmp_p
     Letters(conn).leave(KEEPER, NOW, f"Here is {RISKY}.")
     diary = Diary(tmp_path / "diary")
     diary.write(NOW - timedelta(hours=1), f"I found {RISKY} by the lamp.")
+    Lookups(conn).record(
+        NOW,
+        Topic("question", "1", f"what is {RISKY}?"),
+        "found",
+        f"It is {RISKY}.",
+        [Source(f"All about {RISKY}", "https://example.org/")],
+    )
     shown = cards(database, diary)
     for html in shown.values():
         assert "<script>" not in html
     for name in ("board", "mail", "diary"):
         assert "&lt;script&gt;" in shown[name]
+    assert shown["terminal"].count("&lt;script&gt;") == 3
 
 
 # --- The town's own words in Japanese -----------------------------------------------

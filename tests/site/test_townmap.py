@@ -96,8 +96,10 @@ def test_the_real_clickable_things_name_their_cards():
     town_map = load_map(load_art(RACCOON), town)
     outside = {o.name: o.card for o in town_map.objects if o.card}
     inside = {o.name: o.card for o in town_map.rooms["home"].objects if o.card}
+    workshop = {o.name: o.card for o in town_map.rooms["workshop"].objects if o.card}
     assert outside == {"mailbox": "mail", "noticeboard": "board"}
     assert inside == {"desk": "diary", "shelf": "finds"}
+    assert workshop == {"terminal": "terminal"}
 
 
 def test_a_card_is_read_and_sent_and_an_unknown_one_refused():

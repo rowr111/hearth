@@ -23,8 +23,9 @@
 # window; with `lit_by` (a chore in places.toml), instead whenever that chore is
 # going in the evening or at night, home or not, awake or not, as the den's window
 # is lit by its lamp left burning. An object with a `card` ("mail", "board",
-# "finds" or "diary") shows that card when it is clicked on the Town page: what is
-# in the mailbox, on the noticeboard, on the den's shelf, or in today's diary.
+# "finds", "diary" or "terminal") shows that card when it is clicked on the Town
+# page: what is in the mailbox, on the noticeboard, on the den's shelf, in today's
+# diary, or what it has looked up at the workshop's old terminal.
 #
 # [spots] are where the resident stands at each place in town (see places.toml), by
 # the place's key: each on a walkable tile. Every path between two places in

@@ -14,8 +14,8 @@ affects the resident.
   began, how long is left, and a bar for how far along it is.
 
 Its cards are made here too, the same way: what a clickable thing on the town shows
-when clicked (the mailbox, the noticeboard, the den's shelf and desk; see
-town_cards).
+when clicked (the mailbox, the noticeboard, the den's shelf and desk, the workshop's
+old terminal; see town_cards).
 """
 
 import sqlite3
@@ -24,6 +24,7 @@ from datetime import datetime
 from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.fixation import content_words
+from hearth.remembering.lookups import Lookups
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.needs import Needs
 from hearth.site.pages import (
@@ -196,13 +197,16 @@ def _under(
 LETTERS_SHOWN = 4
 LETTER_WORDS = 20
 LETTER_CHARS = 140
+# How many of its latest sittings at the old terminal its card shows.
+LOOKUPS_SHOWN = 5
 
 
 def town_cards(context: PageContext) -> dict[str, str]:
     """What the Town page's clickable things show (see CARDS in townmap), as HTML,
     by card: `mail` (how much is waiting in the mailbox, and the latest letters
     between the owner and the resident), `board` (what is pinned, each with a link
-    to answer it), `finds` (what it has kept) and `diary` (today's diary)."""
+    to answer it), `finds` (what it has kept), `diary` (today's diary) and
+    `terminal` (what it has looked up lately)."""
     now = context.clock.now()
     conn = connect_read_only(context.database)
     try:
@@ -211,6 +215,7 @@ def town_cards(context: PageContext) -> dict[str, str]:
             "board": _board_card(context, conn),
             "finds": _finds_card(context, conn),
             "diary": _diary_card(context, conn, now),
+            "terminal": _terminal_card(context, conn),
         }
     finally:
         conn.close()
@@ -301,3 +306,43 @@ def _diary_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -
         f'<div class="diary">\n{today}\n</div>\n'
         f'<p><a href="/days">{days}</a></p>'
     )
+
+
+def _terminal_card(context: PageContext, conn: sqlite3.Connection) -> str:
+    words = context.words
+    title = f"<h3>{esc(words.say('cards.terminal.title'))}</h3>"
+    recent = Lookups(conn).recent(LOOKUPS_SHOWN)
+    if not recent:
+        return f"{title}\n<p>{esc(words.say('cards.terminal.nothing'))}</p>"
+    said = Translated(conn, context.language)
+    lines = []
+    for lookup in recent:
+        when = town_time(words, lookup.at, context.clock)
+        # A link it opened is the owner's, and is never shown.
+        if lookup.kind == "link":
+            topic = esc(words.say("cards.terminal.the_link"))
+        else:
+            topic = said.block(lookup.topic)
+        head = f'<span class="status">{when}</span> {topic}'
+        if lookup.outcome != "found" or lookup.text is None:
+            how = esc(words.say(f"cards.terminal.{lookup.outcome}"))
+            lines.append(f'<li>{head} <span class="status">{how}</span></li>')
+            continue
+        # Folded to when and what, opening to what it found and the titles of the
+        # pages it read: never their links. A page with no title of its own has its
+        # link for one, so it is left out.
+        titles = [
+            source.title for source in lookup.sources if source.title != source.url
+        ]
+        read = ""
+        if titles:
+            listed = "".join(f"<li>{esc(page)}</li>" for page in titles)
+            read = (
+                f'<p class="status">{esc(words.say("cards.terminal.read"))}</p>'
+                f'<ul class="sources">{listed}</ul>'
+            )
+        lines.append(
+            f"<li><details><summary>{head}</summary>"
+            f'<p class="looked">{said.block(lookup.text)}</p>{read}</details></li>'
+        )
+    return f"{title}\n<ul>\n" + "\n".join(lines) + "\n</ul>"

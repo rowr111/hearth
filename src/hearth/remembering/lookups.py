@@ -244,23 +244,18 @@ class Lookups:
             """,
             (db_time(start), db_time(end)),
         ).fetchall()
-        return [
-            Lookup(
-                at=parse_db_time(row["at"]),
-                kind=row["kind"],
-                key=row["key"],
-                topic=row["topic"],
-                outcome=row["outcome"],
-                text=row["text"],
-                sources=tuple(
-                    Source(title=s["title"], url=s["url"])
-                    for s in json.loads(row["sources"])
-                ),
-                searches=row["searches"],
-                pages=row["pages"],
-            )
-            for row in rows
-        ]
+        return [_lookup(row) for row in rows]
+
+    def recent(self, limit: int) -> list[Lookup]:
+        """The latest `limit` sittings at the terminal, newest first."""
+        rows = self.conn.execute(
+            """
+            SELECT at, kind, key, topic, outcome, text, sources, searches, pages
+            FROM lookups ORDER BY at DESC, id DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [_lookup(row) for row in rows]
 
     def _last_looked(self) -> dict[tuple[str, str], datetime]:
         """When each topic was last looked up, or thought better of, leaving out the
@@ -277,3 +272,20 @@ class Lookups:
 def _waited(last: datetime | None, at: datetime) -> bool:
     """Whether a topic last looked up at `last` may be looked up again at `at`."""
     return last is None or at - last >= LOOK_AGAIN_AFTER
+
+
+def _lookup(row: sqlite3.Row) -> Lookup:
+    """A sitting at the terminal, from its row."""
+    return Lookup(
+        at=parse_db_time(row["at"]),
+        kind=row["kind"],
+        key=row["key"],
+        topic=row["topic"],
+        outcome=row["outcome"],
+        text=row["text"],
+        sources=tuple(
+            Source(title=s["title"], url=s["url"]) for s in json.loads(row["sources"])
+        ),
+        searches=row["searches"],
+        pages=row["pages"],
+    )
