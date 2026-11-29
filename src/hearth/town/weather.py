@@ -67,17 +67,6 @@ SKY = {
     "snow": "snowing",
     "storm": "stormy",
 }
-# The kinds in a word or two, for the pages ("Rain, 5 degrees").
-BRIEF = {
-    "clear": "Clear",
-    "partly cloudy": "Partly cloudy",
-    "overcast": "Overcast",
-    "fog": "Fog",
-    "drizzle": "Drizzle",
-    "rain": "Rain",
-    "snow": "Snow",
-    "storm": "Storm",
-}
 TURNS = {
     "clear": "the sky cleared",
     "partly cloudy": "the clouds broke up",
@@ -159,15 +148,6 @@ class Weather:
             f"Outside it is {sky} and {warmth} "
             f"({round(self.temperature)} degrees Celsius){wind.get(self.windiness, '')}."
         )
-
-    def brief(self, daylight: bool = True) -> str:
-        """In a few words, for the pages: "Rain, 5 degrees, strong wind"."""
-        parts = ["Sunny" if self.kind == "clear" and daylight else BRIEF[self.kind]]
-        parts.append(f"{round(self.temperature)} degrees")
-        wind = {"strong": "strong wind", "breeze": "breezy"}
-        if self.windiness is not None:
-            parts.append(wind[self.windiness])
-        return ", ".join(parts)
 
     @property
     def windiness(self) -> str | None:

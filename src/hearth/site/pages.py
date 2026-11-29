@@ -58,6 +58,7 @@ from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
 from hearth.site.language import ENGLISH, LANGUAGES, picker
 from hearth.site.townmap import load_map
+from hearth.site.townwords import TownWords, load_town_words, town_wording_files
 from hearth.site.when import (
     day_in_sentence,
     day_label,
@@ -86,7 +87,7 @@ from hearth.town.clock import (
     reflection_span,
     to_local,
 )
-from hearth.town.finds import Finds
+from hearth.town.finds import FINDS_FILE, Finds, load_finds
 from hearth.town.weather import Weather, still_counts, weather_from_json
 from hearth.town.world import Town, World
 
@@ -145,7 +146,8 @@ class PageContext:
     server keeps one context, and each request gets a copy in its own language.
     `wording` is the pages' own wording in every language (see words), and `words`
     and `names` the wording, and how the resident and the owner are named, in the
-    page's."""
+    page's; `town_wording` and `town_words` the same for the town's own words, its
+    places, activities and finds (see townwords)."""
 
     database: Path
     town: Town
@@ -164,10 +166,15 @@ class PageContext:
     version: str = ""
     language: str = ENGLISH
     wording: Mapping[str, Words] = field(default_factory=dict)
+    town_wording: Mapping[str, TownWords] = field(default_factory=dict)
 
     @property
     def words(self) -> Words:
         return self.wording[self.language]
+
+    @property
+    def town_words(self) -> TownWords:
+        return self.town_wording[self.language]
 
     @property
     def names(self) -> Names:
@@ -195,6 +202,7 @@ def load_page_context(
             f"come in English and {others}: use [names.<language>] for those."
         )
     wording = load_words()
+    town_wording = load_town_words(town, load_finds(FINDS_FILE, town))
     names = ["layout", "note", "town", *(page.template for page in PAGES.values())]
     templates = {
         name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
@@ -232,8 +240,10 @@ def load_page_context(
             art_json,
             town_map,
             *wording_files(),
+            *town_wording_files(),
         ),
         wording=wording,
+        town_wording=town_wording,
     )
 
 
@@ -369,13 +379,6 @@ def _menu(words: Words, name: str, current: str) -> str:
 
 def _list(items: list[str], empty: str) -> str:
     return "\n".join(items) if items else f"<li>{esc(empty)}</li>"
-
-
-def where_words(town: Town, key: str, before: str = "") -> str:
-    """`before`, then how being at a place reads ("in the garden"), or nothing if
-    the place is no longer in the town."""
-    place = town.places.get(key)
-    return f"{before}{place.where}" if place is not None else ""
 
 
 def _day(words: Words, at: datetime) -> str:
@@ -526,17 +529,18 @@ def holding_line(context: PageContext, conn: sqlite3.Connection) -> str:
 
 def found_words(context: PageContext, name: str, place: str) -> str:
     """Something it found, by its name, and where it found it, if that place is
-    still in the town ("a marble, found in the garden")."""
-    where = where_words(context.town, place)
-    return context.words.say("found.at", name=name, where=where) if where else name
+    still in the town ("a marble, found in the garden"), in the town's words in
+    the page's language."""
+    found, where = context.town_words.find(name), context.town_words.where(place)
+    return context.words.say("found.at", name=found, where=where) if where else found
 
 
 def thought_item(thought: Thought, context: PageContext) -> str:
     """A thought: when and where, what it considered, then what it chose and why.
     Those autopilot or the scripted mind made are quieter, and labeled."""
-    words = context.words
+    words, town_words = context.words, context.town_words
     at = town_time(words, thought.at, context.clock)
-    place = where_words(context.town, thought.place)
+    place = town_words.where(thought.place)
     where = f' <span class="status">{esc(place)}</span>' if place else ""
     made_by, aside = "", ""
     if thought.made_by != "claude":
@@ -545,7 +549,8 @@ def thought_item(thought: Thought, context: PageContext) -> str:
             "</span>"
         )
         aside = ' class="aside"'
-    chose = words.say("thoughts.chose", moves=_listed(words, thought.moves))
+    moves = [town_words.move(move) for move in thought.moves]
+    chose = words.say("thoughts.chose", moves=_listed(words, moves))
     return (
         f"<li{aside}>{at}{made_by}{where} {esc(thought.consider)}"
         f'<p class="chose">{esc(chose)} {esc(thought.because)}</p></li>'
@@ -916,12 +921,9 @@ def _days(
     kept = list(reversed(Finds(conn, ()).kept()))[:FINDS_SHOWN]
     finds = []
     for found in kept:
-        where = where_words(context.town, found.place)
-        shown = (
-            words.say("days.found_at", name=found.name, where=where)
-            if where
-            else found.name
-        )
+        name = context.town_words.find(found.name)
+        where = context.town_words.where(found.place)
+        shown = words.say("days.found_at", name=name, where=where) if where else name
         label = esc(_day_label(words, found.at))
         finds.append(f"<li><time>{label}</time> {esc(shown)}</li>")
     closed = []

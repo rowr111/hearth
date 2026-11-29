@@ -14,7 +14,7 @@ from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import Identity
 from hearth.resident.threads import ProposedThread, Threads
-from hearth.site.pages import GAUGES, esc, load_page_context
+from hearth.site.pages import GAUGES, esc, load_page_context, weather_line
 from hearth.site.panels import town_cards, town_panels
 from hearth.site.when import real_time_html, town_time
 from hearth.site.words import load_words
@@ -105,6 +105,21 @@ def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
     top = panels(database)["top"]
     assert "Rain, 6 degrees" in top
     assert '<a href="https://open-meteo.com/">Open-Meteo</a>' in top
+
+
+@pytest.mark.parametrize(
+    ("weather", "daylight", "words"),
+    [
+        (("rain", 5.4, 45.0, 70.0), True, "Rain, 5 degrees, strong wind"),
+        (("clear", 21.0, 10.0, 15.0), True, "Sunny, 21 degrees"),
+        (("clear", 3.0, 10.0, 15.0), False, "Clear, 3 degrees"),
+        (("partly cloudy", 9.0, 12.0, 25.0), True, "Partly cloudy, 9 degrees, breezy"),
+        (("storm", -0.4, 10.0, 15.0), True, "Storm, 0 degrees, strong wind"),
+    ],
+)
+def test_the_weather_in_a_few_words(weather, daylight, words):
+    shown = weather_line(ENGLISH, Weather(NOW, *weather), daylight)
+    assert shown.startswith(f'<p class="weather">{words} <span class="status">')
 
 
 def test_the_weather_and_the_part_of_the_day_in_japanese(database):
@@ -471,3 +486,58 @@ def test_everything_juniper_or_you_wrote_is_escaped_in_the_cards(database, tmp_p
         assert "<script>" not in html
     for name in ("board", "mail", "diary"):
         assert "&lt;script&gt;" in shown[name]
+
+
+# --- The town's own words in Japanese -----------------------------------------------
+
+
+def test_under_the_town_in_japanese_tells_the_place_and_activity_in_japanese(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    context = japanese(database)
+    words, town_words = context.words, context.town_words
+    tidy = next(a for a in TOWN.places["home"].activities if a.label == "tidy the den")
+    said = words.say(
+        "under.doing_at",
+        name=JUNIPER_IN_JAPANESE,
+        where=town_words.where("home"),
+        doing=town_words.doing(tidy),
+    )
+    under = town_panels(context)["under"]
+    assert under.startswith(f'<p class="doing">{esc(said)}</p>')
+    assert town_words.doing(tidy) != tidy.doing
+
+
+def test_a_walk_under_the_town_in_japanese_reads_as_the_walk_there(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("go to the garden")).step()
+    context = japanese(database)
+    going = context.town_words.places["garden"].going
+    said = context.words.say("under.doing", name=JUNIPER_IN_JAPANESE, doing=going)
+    assert town_panels(context)["under"].startswith(f'<p class="doing">{esc(said)}</p>')
+
+
+def test_a_thought_s_moves_in_japanese(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    think(conn, 1, "That loose spring again.")
+    context = japanese(database)
+    move = context.town_words.move("tinker at the workbench")
+    chose = context.words.say("thoughts.chose", moves=move)
+    assert esc(chose) in town_panels(context)["right"]
+    assert move != "tinker at the workbench"
+
+
+def test_the_shelf_card_in_japanese_names_what_it_kept_in_japanese(database):
+    _, conn = database
+    finds = Finds(conn, [Find("a rusty key", "stream", "object", "a rusty key")])
+    finds.come_across("stream", NOW, random.Random(1))
+    finds.keep_held(NOW)
+    context = japanese(database)
+    town_words = context.town_words
+    kept = context.words.say(
+        "found.at",
+        name=town_words.find("a rusty key"),
+        where=town_words.where("stream"),
+    )
+    assert f"<li>{esc(kept)} " in town_cards(context)["finds"]

@@ -43,13 +43,12 @@ from hearth.thinking.reflection import ClaudeReflector, Reflector, ScriptedRefle
 from hearth.thinking.writer import ClaudeWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
 from hearth.town.clock import SystemClock, TownClock, paces_from_json, paces_to_json
-from hearth.town.finds import Finds, FindsError, load_finds
+from hearth.town.finds import FINDS_FILE, Finds, FindsError, load_finds
 from hearth.town.happenings import HappeningsError, load_happenings
 from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
 from hearth.town.world import WorldError, load_town
 
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
-FINDS_FILE = PROJECT_ROOT / "content" / "finds.toml"
 HAPPENINGS_FILE = PROJECT_ROOT / "content" / "happenings.toml"
 
 DEFAULT_PORT = 8765

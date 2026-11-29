@@ -52,7 +52,7 @@ days = "{name}の毎日と日記"
 [under]
 at = "{name}は{where}にいます。"
 doing = "{name}は{doing}。"
-doing_at = "{name}は{where}で{doing}。"
+doing_at = "{name}は{where}で、{doing}。"
 somewhere = "どこか"
 span = "{start}から{end}まで"
 along = "どれくらい進んだか"

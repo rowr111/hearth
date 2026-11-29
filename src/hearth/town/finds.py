@@ -19,10 +19,14 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from hearth.config import PROJECT_ROOT
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.clock import part_of_day, reflection_day, reflection_span, to_local
 from hearth.town.content import load_toml, parts_of_day, text
 from hearth.town.world import Town
+
+# The town's things to find.
+FINDS_FILE = PROJECT_ROOT / "content" / "finds.toml"
 
 type Kind = Literal["object", "sight"]
 KINDS: tuple[Kind, ...] = ("object", "sight")

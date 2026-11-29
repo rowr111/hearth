@@ -1,0 +1,93 @@
+# The town's own words in Japanese: how its places are named and where being in
+# them reads, how its activities are offered and read while under way, and what its
+# finds are called. English needs no file of its own: it comes from places.toml and
+# finds.toml themselves. hearth checks this file against them when it starts: every
+# place, activity and find is here, with all its words, and nothing else.
+#
+# The words are made to fit the Japanese sentences of web/words/ja.toml:
+#   where   a place's bare name, since the sentences add their own particles
+#           ("{where}ni imasu", "{where}de ...")
+#   go      the move that goes there, as a verb in its plain form
+#   going   how the walk there reads while under way, a whole polite phrase
+#   label   an activity as a verb in its plain form, so "{moves}koto ni shimashita"
+#           (chose to ...) reads naturally
+#   doing   how it reads while under way, a whole polite phrase
+#
+# Activities are keyed by their label in places.toml, and finds by their name in
+# finds.toml. This file, with the pages' Japanese wording, is not plain ASCII.
+
+[places.home]
+name = "おうち"
+where = "おうち"
+go = "おうちに帰る"
+going = "おうちに帰っています"
+
+[places.workshop]
+name = "作業場"
+where = "作業場"
+go = "作業場へ行く"
+going = "作業場へ歩いています"
+
+[places.garden]
+name = "庭"
+where = "庭"
+go = "庭へ行く"
+going = "庭へ歩いています"
+
+[places.stream]
+name = "小川沿いの小道"
+where = "小川沿いの小道"
+go = "小川沿いの小道へ行く"
+going = "小川沿いの小道へ歩いています"
+
+[activities]
+"sleep" = { label = "眠る", doing = "眠っています" }
+"take a nap" = { label = "昼寝する", doing = "昼寝しています" }
+"curl up by the lamp" = { label = "ランプのそばで丸くなる", doing = "ランプのそばで丸くなっています" }
+"fill the lamp" = { label = "ランプに油を足す", doing = "ランプに油を足しています" }
+"wind the clock" = { label = "時計のねじを巻く", doing = "時計のねじを巻いています" }
+"tidy the den" = { label = "巣を片づける", doing = "巣を片づけています" }
+"write in the diary" = { label = "日記を書く", doing = "日記を書いています" }
+"read the old diary" = { label = "古い日記を読む", doing = "古い日記を読んでいます" }
+"look over your finds" = { label = "見つけたものを眺める", doing = "見つけたものを眺めています" }
+"check the mailbox" = { label = "郵便受けを見る", doing = "郵便受けを見ています" }
+"reread your old notes" = { label = "古い手紙を読み返す", doing = "古い手紙を読み返しています" }
+"write a reply" = { label = "返事を書く", doing = "返事を書いています" }
+"tinker at the workbench" = { label = "作業台で何かをいじる", doing = "作業台で何かをいじっています" }
+"sort the jars of parts" = { label = "部品の瓶を整理する", doing = "部品の瓶を整理しています" }
+"look over the half-mended things" = { label = "直しかけのものを眺める", doing = "直しかけのものを眺めています" }
+"look something up at the old terminal" = { label = "古い端末で調べものをする", doing = "古い端末で調べものをしています" }
+"pin something on the noticeboard" = { label = "掲示板に何かを貼る", doing = "掲示板に何かを貼っています" }
+"take something down from the noticeboard" = { label = "掲示板から何かをはがす", doing = "掲示板から何かをはがしています" }
+"sit on the bench and watch" = { label = "ベンチに座って眺める", doing = "ベンチに座って眺めています" }
+"look around the garden" = { label = "庭を見て回る", doing = "庭を見て回っています" }
+"water the herbs" = { label = "ハーブに水をやる", doing = "ハーブに水をやっています" }
+"watch the stars" = { label = "星を眺める", doing = "星を眺めています" }
+"walk along the stream" = { label = "小川に沿って歩く", doing = "小川に沿って歩いています" }
+"skip stones" = { label = "水切りをする", doing = "水切りをしています" }
+"sit on a stepping stone and listen" = { label = "飛び石に座って耳をすます", doing = "飛び石に座って耳をすましています" }
+"keep what you found" = { label = "見つけたものをしまう", doing = "見つけたものをしまっています" }
+"put back what you found" = { label = "見つけたものを元に戻す", doing = "見つけたものを元に戻しています" }
+
+[finds]
+"a brass button" = "真鍮のボタン"
+"a wooden spool" = "木の糸巻き"
+"a tiny bell" = "小さな鈴"
+"a moth on the lamp" = "ランプにとまった蛾"
+"a web in the corner" = "すみっこのクモの巣"
+"a brass gear" = "真鍮の歯車"
+"a cracked pocket watch" = "ひびの入った懐中時計"
+"a coil of copper wire" = "ひと巻きの銅線"
+"a mouse by the jars" = "瓶のそばのネズミ"
+"a blue feather" = "青い羽根"
+"an old glass marble" = "古いビー玉"
+"a striped snail shell" = "しま模様のカタツムリの殻"
+"a robin on the noticeboard" = "掲示板にとまったコマドリ"
+"a hedgehog in the herbs" = "ハーブの中のハリネズミ"
+"a shooting star" = "流れ星"
+"the moon over the oak" = "樫の木の上の月"
+"a rusty key" = "さびた鍵"
+"a stone with a hole" = "穴のあいた石"
+"a little glass bottle" = "小さなガラス瓶"
+"a heron in the shallows" = "浅瀬のサギ"
+"a dragonfly" = "トンボ"

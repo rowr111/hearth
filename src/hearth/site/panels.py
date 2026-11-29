@@ -174,21 +174,24 @@ def _under(context: PageContext, world_state: WorldState, now: datetime) -> str:
     when it began and when it ends, in town time (the end only as a time of day if
     it ends the day it began), and a bar for how far along it is."""
     words, name = context.words, context.names.name
+    town_words = context.town_words
     place = context.town.places.get(world_state.location)
-    where = place.where if place is not None else words.say("under.somewhere")
+    where = town_words.where(world_state.location) or words.say("under.somewhere")
     underway = world_state.underway
     if underway is None:
         return (
             f'<p class="doing">{esc(words.say("under.at", name=name, where=where))}</p>'
         )
     move = underway.move
+    doing = town_words.doing(move)
     # Where it is goes without saying for a walk, and for what names the place
-    # already ("looking around the garden").
+    # already ("looking around the garden"), as the town's own words tell, in any
+    # language.
     named = place is not None and content_words(place.name) & content_words(move.doing)
     if isinstance(move, Go) or named:
-        text = words.say("under.doing", name=name, doing=move.doing)
+        text = words.say("under.doing", name=name, doing=doing)
     else:
-        text = words.say("under.doing_at", name=name, doing=move.doing, where=where)
+        text = words.say("under.doing_at", name=name, doing=doing, where=where)
     same_day = day_number(underway.started_at) == day_number(underway.ends_at)
     when = words.html(
         "under.span",

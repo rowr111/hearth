@@ -54,7 +54,6 @@ from hearth.site.pages import (
     in_layout,
     render_page,
     render_town_page,
-    where_words,
 )
 from hearth.site.panels import town_cards, town_panels
 from hearth.site.townstate import town_state
@@ -192,7 +191,7 @@ def _ask(context: PageContext, craft: Craft | None, answered: bool) -> str:
         given = esc(words.say("note.answer_given", name=name))
         parts.append(f'<p class="sent">{given}</p>')
     if craft is not None:
-        where = where_words(context.town, craft.place)
+        where = context.town_words.where(craft.place)
         if where:
             like = words.say(
                 "note.would_like_at", name=name, craft=craft.name, where=where
