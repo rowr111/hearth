@@ -129,6 +129,8 @@ def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
         "crates": (2, 1),
         "stool": (1, 1),
         "pegboard": (2, 1),
+        "armchair": (2, 2),
+        "armchair asleep": (2, 2),
         "noticeboard": (1, 1),
         "noticeboard 1 pin": (1, 1),
         "noticeboard 2 pins": (1, 1),

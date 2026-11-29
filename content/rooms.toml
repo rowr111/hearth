@@ -18,6 +18,9 @@
 #   in_bed      optional: the place's activities that happen in its bed (the object
 #               named "bed"), which shows as "bed asleep" while one is under way,
 #               with z's over it; these need no spot
+#   bed         optional: the object in_bed happen in, if not "bed" (the
+#               workshop's "armchair", shown as "armchair asleep"); its picture in
+#               use is in the resident's look (see art/creatures/)
 #   spots       where the resident stands: "door" where it comes in, one for each of
 #               the place's activities in places.toml (but those in the bed), by its
 #               label, and "middle" for anything else (what can be done anywhere, a
@@ -116,12 +119,14 @@ rows = """
 |..._..........|
 |..............|
 |..............|
-|............._|
-|..............|
+|..__........._|
+|..__..........|
 |............__|
 |..............|
 |||||||d||||||||
 """
+in_bed = ["nap in the old armchair"]
+bed = "armchair"
 
 [[rooms.workshop.objects]]
 name = "jars"
@@ -150,6 +155,10 @@ at = [14, 5]
 [[rooms.workshop.objects]]
 name = "crates"
 at = [13, 7]
+
+[[rooms.workshop.objects]]
+name = "armchair"
+at = [3, 5]
 
 [rooms.workshop.spots]
 door = [7, 8]

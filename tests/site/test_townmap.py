@@ -496,6 +496,64 @@ def test_a_bed_needs_its_picture_in_use():
         parse_rooms(with_bed(), no_sleeper, ROOM_TOWN)
 
 
+CHAIR_ART = replace(
+    ART,
+    objects={
+        **ART.objects,
+        "chair": Sprite(1, 1, GRID),
+        "chair asleep": Sprite(1, 1, GRID),
+    },
+)
+
+
+def with_chair(change=lambda d: None):
+    """The rooms with the den's nap done in a chair, the room naming it its bed."""
+
+    def chaired(d):
+        den = d["rooms"]["den"]
+        den["in_bed"] = ["nap"]
+        den["bed"] = "chair"
+        den["objects"].append({"name": "chair", "at": [3, 0]})
+        den["spots"].pop("nap")
+        change(d)
+
+    return broken_rooms(chaired)
+
+
+def test_a_room_may_name_something_else_its_bed():
+    room = parse_rooms(with_chair(), CHAIR_ART, ROOM_TOWN)["den"]
+    assert (room.in_bed, room.bed) == (("nap",), "chair")
+    assert room.as_data()["bed"] == "chair"
+    # Without saying, a room's bed is its "bed".
+    assert parse_rooms(with_bed(), BED_ART, ROOM_TOWN)["den"].bed == "bed"
+
+
+@pytest.mark.parametrize(
+    ("change", "art", "problem"),
+    [
+        (lambda d: d["rooms"]["den"]["objects"].pop(), CHAIR_ART, "needs a 'chair'"),
+        (lambda d: d["rooms"]["den"].update({"bed": 3}), CHAIR_ART, "name of the"),
+        (lambda d: None, BED_ART, "'chair' is not drawn"),
+    ],
+)
+def test_a_broken_room_bed_is_refused(change, art, problem):
+    with pytest.raises(MapError, match=problem):
+        parse_rooms(with_chair(change), art, ROOM_TOWN)
+
+
+def test_a_named_bed_needs_its_picture_in_use():
+    no_sleeper = replace(ART, objects={**ART.objects, "chair": Sprite(1, 1, GRID)})
+    with pytest.raises(MapError, match="'chair asleep' drawn in the art"):
+        parse_rooms(with_chair(), no_sleeper, ROOM_TOWN)
+
+
+def test_the_real_workshop_naps_in_its_armchair():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    workshop = load_map(load_art(RACCOON), town).rooms["workshop"]
+    assert (workshop.bed, workshop.in_bed) == ("armchair", ("nap in the old armchair",))
+    assert "armchair" in {placed.name for placed in workshop.objects}
+
+
 # --- Activity spots and poses -----------------------------------------------------
 
 POSE_ART = replace(

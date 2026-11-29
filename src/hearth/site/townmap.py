@@ -20,7 +20,8 @@ same way, with the same code: every indoor place has a room and only they do, an
 in each room the resident has a spot for every activity of the place, one by the
 door, and one in the middle for anything else, each on a walkable tile, but for the
 activities done in the room's bed (sleeping, napping), which happen in the bed
-instead. They go to the Town page with the town's map.
+instead; a room may name something else as its bed, as the workshop does its old
+armchair. They go to the Town page with the town's map.
 
 The map may also give an outdoor activity a spot of its own, anywhere on the map,
 and any activity, indoors or out, a pose, whose frames must be in the art.
@@ -34,7 +35,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hearth.config import PROJECT_ROOT
-from hearth.site.art import Art
+from hearth.site.art import IN_USE, Art
 from hearth.town.world import Town
 
 MAP_FILE = PROJECT_ROOT / "content" / "map.toml"
@@ -43,9 +44,9 @@ ROOMS_FILE = PROJECT_ROOT / "content" / "rooms.toml"
 # resident comes in, and where it stands for anything without a spot of its own.
 DOOR = "door"
 MIDDLE = "middle"
-# The object a room's in_bed activities happen in, and its picture while they do.
+# The object a room's in_bed activities happen in, unless the room names another
+# (`bed`); its picture while they do is its name and IN_USE ("bed asleep").
 BED = "bed"
-BED_IN_USE = "bed asleep"
 # The cards an object can show when it is clicked on the Town page (see panels).
 CARDS = ("mail", "board", "finds", "diary")
 # The sides of a cell, by the step to the neighbor on that side, and its corners, each
@@ -130,8 +131,9 @@ class TownMap:
     are where the resident stands at each place, by the place's key, and `routes`
     the walk along each path between two places, by "from>to". `rooms` are the
     indoor places' rooms, by the place's key, each a map of its own whose spots are
-    by activity (see parse_rooms), and `in_bed` a room's activities done in its
-    bed. `activity_spots` are where it is while doing an outdoor activity, and
+    by activity (see parse_rooms), `in_bed` a room's activities done in its bed,
+    and `bed` the object that is. `activity_spots` are where it is while doing an
+    outdoor activity, and
     `poses` how it looks doing an activity, indoors or out, each by the activity's
     label (see map.toml). `ground` says how each character's cells are drawn, its
     variants and edges; a character it does not name is just its legend's tile."""
@@ -144,6 +146,7 @@ class TownMap:
     routes: Mapping[str, tuple[Tile, ...]] = field(default_factory=dict)
     rooms: Mapping[str, TownMap] = field(default_factory=dict)
     in_bed: tuple[str, ...] = ()
+    bed: str = BED
     activity_spots: Mapping[str, Tile] = field(default_factory=dict)
     poses: Mapping[str, str] = field(default_factory=dict)
     ground: Mapping[str, Ground] = field(default_factory=dict)
@@ -235,6 +238,7 @@ class TownMap:
             },
             "rooms": {key: room.as_data() for key, room in self.rooms.items()},
             "in_bed": list(self.in_bed),
+            "bed": self.bed,
             "activity_spots": {
                 label: list(spot) for label, spot in self.activity_spots.items()
             },
@@ -301,7 +305,8 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
     """Each indoor place's room, by the place's key, from the rooms' parsed TOML:
     one [legend] for them all, then each room's rows, objects and spots, read and
     checked as the town map's are, and the activities done in its bed, if any (see
-    _in_bed), which need no spot. Its spots are by activity (see _room_spots)."""
+    _in_bed), which need no spot, and what its bed is ("bed" unless it says). Its
+    spots are by activity (see _room_spots)."""
     legend, walkable, ground = _legend(data.get("legend"), art)
     raw = data.get("rooms")
     if not isinstance(raw, dict):
@@ -325,21 +330,35 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
             objects = _objects(room.get("objects"), art, bare, town)
             furnished = TownMap(rows, legend, walkable, objects, {})
             labels = {activity.label for activity in town.places[key].activities}
-            in_bed = _in_bed(room.get("in_bed"), labels, objects, art)
+            bed = room.get("bed", BED)
+            if not isinstance(bed, str) or not bed:
+                raise MapError("bed is the name of the object its in_bed happen in.")
+            in_bed = _in_bed(room.get("in_bed"), labels, objects, art, bed)
             spots = _room_spots(room.get("spots"), labels - set(in_bed), furnished)
         except MapError as error:
             raise MapError(f"In the room for {key!r}: {error}") from None
         rooms[key] = TownMap(
-            rows, legend, walkable, objects, spots, in_bed=in_bed, ground=ground
+            rows,
+            legend,
+            walkable,
+            objects,
+            spots,
+            in_bed=in_bed,
+            bed=bed,
+            ground=ground,
         )
     return rooms
 
 
 def _in_bed(
-    value: object, labels: set[str], objects: Sequence[Placed], art: Art
+    value: object,
+    labels: set[str],
+    objects: Sequence[Placed],
+    art: Art,
+    bed: str = BED,
 ) -> tuple[str, ...]:
     """The activities done in a room's bed: each one of the place's (`labels`), with
-    a bed in the room to do them in, and its picture in use in the art."""
+    its bed (`bed`) in the room to do them in, and its picture in use in the art."""
     if value is None:
         return ()
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
@@ -347,10 +366,10 @@ def _in_bed(
     unknown = sorted(set(value) - labels)
     if unknown:
         raise MapError(f"in_bed names activities the place does not have: {unknown}.")
-    if value and not any(placed.name == BED for placed in objects):
-        raise MapError(f"in_bed needs a {BED!r} in the room to do them in.")
-    if value and BED_IN_USE not in art.objects:
-        raise MapError(f"in_bed needs {BED_IN_USE!r} drawn in the art.")
+    if value and not any(placed.name == bed for placed in objects):
+        raise MapError(f"in_bed needs a {bed!r} in the room to do them in.")
+    if value and bed + IN_USE not in art.objects:
+        raise MapError(f"in_bed needs {bed + IN_USE!r} drawn in the art.")
     return tuple(value)
 
 

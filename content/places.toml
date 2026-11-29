@@ -237,6 +237,7 @@ things = [
   "a pegboard of tools on the wall",
   "a three-legged stool",
   "a stack of crates full of odds and ends",
+  "an old, half-mended armchair",
 ]
 exits = { home = 3, garden = 2 }
 
@@ -268,6 +269,13 @@ minutes = 30
 satisfies = { curiosity = 0.4 }
 reads = "web"
 only_when = "something to look up"
+
+[[places.workshop.activities]]
+label = "nap in the old armchair"
+doing = "napping in the old armchair"
+minutes = 40
+when = ["early morning", "morning", "afternoon", "evening"]
+satisfies = { rest = 0.25 }
 
 # --- Garden -----------------------------------------------------------------------
 

@@ -30,7 +30,8 @@
 // place's room (see rooms.toml), and back when it leaves: the resident stands at the
 // spot of what it is doing, by the door when nothing is under way, in the middle for
 // anything without a spot of its own, or, sleeping or napping, lies in the bed with
-// z's above it (the room's in_bed; elsewhere, z's above its spot). The room
+// z's above it (the room's in_bed, in what the room names its bed: the den's bed, the
+// workshop's old armchair; elsewhere, z's above its spot). The room
 // shows what is true: the lamp lit while it has oil, glowing warm at night, and the
 // shelf with finds on it once something is kept. Its windows show the sky's light,
 // the weather and a storm's lightning, kept to their glass, and the hour's light
@@ -240,15 +241,16 @@ function background(town, view, scale, shown) {
 // Which other picture stands in for an object while something is true: the mailbox
 // with its flag up while mail is waiting, the noticeboard with a slip for each thing
 // pinned on it (up to three), the lamp lit while it has oil, the shelf
-// with finds on it once something is kept, the bed with it asleep in it while it
-// sleeps or naps there (see inBed), and a building of the `view` lit when the light
+// with finds on it once something is kept, the room's bed (the bed, the armchair)
+// with it asleep in it while it sleeps or naps there (see inBed), and a building of
+// the `view` lit when the light
 // is low: one lit by a chore (as the den by its lamp) while that chore is going,
 // whether or not it is home or awake, since a lamp left burning lights the window;
 // any other while it is inside the place the building is, awake.
 function shownAs(state, room, view) {
   const shown = {};
   if (inBed(room)) {
-    shown.bed = "bed asleep";
+    shown[room.bed] = `${room.bed} asleep`;
   }
   const dark = lightAt(state.hour)[3] >= LOW_LIGHT;
   for (const placed of view.objects) {
@@ -769,7 +771,7 @@ function lookOf() {
 // map does not know (the page loads again when the map changes, see ask).
 function figureAt(room, time) {
   const size = town.size;
-  const bed = inBed(room) && room.objects.find((placed) => placed.name === "bed");
+  const bed = inBed(room) && room.objects.find((placed) => placed.name === room.bed);
   if (bed) {
     // In the bed (drawn with it asleep in it, see shownAs), its z's float above it.
     const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
