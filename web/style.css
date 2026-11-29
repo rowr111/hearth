@@ -446,10 +446,13 @@ h3 {
   white-space: pre-wrap;
 }
 
-/* The header's top right corner: on the Town page, the speaker that turns its
-   sounds on and off, an emoji in a small square box like the frame's button (and,
-   in time, the language picker beside it on every page). While the sound is on but
-   the browser is not yet letting the page play it, the speaker is dimmed. */
+/* The header's top right corner: on every page, the language picker, a small
+   dropdown boxed like the speaker, showing the language the page is in (ENG, or
+   Japanese written in Japanese) and opening, with no script, to a short list of
+   the two just under it;
+   and beside it, on the Town page, the speaker that turns its sounds on and off,
+   an emoji in a small square box like the frame's button. While the sound is on
+   but the browser is not yet letting the page play it, the speaker is dimmed. */
 
 header {
   position: relative;
@@ -481,6 +484,80 @@ header {
 
 .sound-toggle.waiting {
   opacity: 0.5;
+}
+
+/* Its labels never wrap: the list hangs from the closed box, and would otherwise
+   be kept to its width, breaking "Japanese" written in Japanese. */
+.languages {
+  position: relative;
+  font-size: 0.7rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.languages summary {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0.35rem;
+  color: #2f2a35; /* ink */
+  background: #efe6d2; /* warm white */
+  border: 2px solid #2f2a35; /* ink */
+  cursor: pointer;
+  list-style: none;
+}
+
+.languages summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Its arrow: a small triangle, pointing down while it is closed and up while it is
+   open. */
+.languages summary::after {
+  content: "";
+  border-right: 0.25rem solid transparent;
+  border-left: 0.25rem solid transparent;
+  border-top: 0.3rem solid currentColor;
+}
+
+.languages[open] summary::after {
+  border-top: 0;
+  border-bottom: 0.3rem solid currentColor;
+}
+
+.languages summary:hover,
+.languages summary:focus-visible {
+  background: #d9c9a8; /* cream */
+}
+
+.languages ul {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 10;
+  background: #efe6d2; /* warm white */
+  border: 2px solid #2f2a35; /* ink */
+}
+
+.languages li {
+  padding: 0;
+  border-bottom: none;
+}
+
+.languages a {
+  display: block;
+  padding: 0.3rem 0.6rem;
+  color: #2f2a35; /* ink */
+  text-decoration: none;
+}
+
+.languages a:hover,
+.languages a:focus-visible {
+  background: #d9c9a8; /* cream */
+}
+
+.languages a[aria-current] {
+  font-weight: bold;
 }
 
 /* The Town page, the home page: the day and the weather along the top; the town in

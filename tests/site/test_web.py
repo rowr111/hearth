@@ -18,6 +18,7 @@ from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import Identity
+from hearth.site.language import COOKIE, language_cookie
 from hearth.site.pages import PAGES, load_page_context, render_page
 from hearth.site.web import HOST, render_note_page, start_page_server
 from hearth.thinking.mind import ScriptedMind
@@ -53,10 +54,10 @@ def server(setup):
     page_server.server_close()
 
 
-def get(server, path, method="GET"):
+def get(server, path, method="GET", headers=None):
     connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
     try:
-        connection.request(method, path)
+        connection.request(method, path, headers=headers or {})
         response = connection.getresponse()
         return response.status, dict(response.getheaders()), response.read()
     finally:
@@ -160,6 +161,70 @@ def test_the_town_page_s_old_address_sends_the_browser_home(server):
     assert status == 301
     assert headers["Location"] == "/"
     assert body == b""
+
+
+# --- The language ------------------------------------------------------------------
+
+
+def choose(server, to, back="/days", browser="en-US,en;q=0.9"):
+    query = urlencode({"to": to, "back": back})
+    return get(server, f"/language?{query}", headers={"Accept-Language": browser})
+
+
+def test_a_language_chosen_on_the_picker_is_kept_and_the_page_shown_again(server):
+    status, headers, body = choose(server, "ja", back="/days")
+    assert status == 303
+    assert headers["Location"] == "/days"
+    assert headers["Set-Cookie"] == language_cookie("ja", "en-US,en;q=0.9")
+    assert headers["Set-Cookie"].startswith(f"{COOKIE}=ja; Max-Age=")
+    assert body == b""
+
+
+def test_choosing_the_browser_s_own_language_clears_the_choice(server):
+    _, headers, _ = choose(server, "ja", browser="ja-JP")
+    assert headers["Set-Cookie"].startswith(f"{COOKIE}=; Max-Age=0;")
+
+
+@pytest.mark.parametrize(
+    "back",
+    ["https://example.com/", "//example.com/", "/../.env", "/days?x=1", "", "town"],
+)
+def test_the_picker_only_ever_sends_the_browser_back_to_hearth_s_own_pages(
+    server, back
+):
+    status, headers, _ = choose(server, "ja", back=back)
+    assert status == 303
+    assert headers["Location"] == "/"
+
+
+@pytest.mark.parametrize("path", ["/", "/note", "/details", "/memories"])
+def test_the_picker_sends_the_browser_back_to_any_page(server, path):
+    _, headers, _ = choose(server, "ja", back=path)
+    assert headers["Location"] == path
+
+
+@pytest.mark.parametrize("to", ["fr", "de", "", "JA"])
+def test_a_language_hearth_does_not_have_is_refused(server, to):
+    status, headers, _ = choose(server, to)
+    assert status == 400
+    assert "Set-Cookie" not in headers
+
+
+@pytest.mark.parametrize("path", ["/", "/self", "/note"])
+def test_a_page_comes_in_the_browser_s_language(server, path):
+    _, _, body = get(server, path, headers={"Accept-Language": "ja-JP,ja;q=0.9"})
+    assert b'<html lang="ja">' in body
+    _, _, body = get(server, path, headers={"Accept-Language": "fr-FR"})
+    assert b'<html lang="en">' in body
+
+
+def test_the_picker_s_choice_wins_over_the_browser_s(server):
+    _, _, body = get(
+        server,
+        "/self",
+        headers={"Accept-Language": "en-US", "Cookie": f"{COOKIE}=ja"},
+    )
+    assert b'<html lang="ja">' in body
 
 
 def test_the_town_s_script_and_art_are_served(server):

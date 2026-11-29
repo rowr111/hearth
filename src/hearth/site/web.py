@@ -5,7 +5,9 @@ never affects the resident. The only things that write are the note page's two f
 one leaves a letter in the mailbox, and one answers the resident's ask to learn a
 craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
 the Town page's scripts, art, map, state, panels and cards; the Town page is the
-home page), and no file is ever opened from a name in a request.
+home page), and no file is ever opened from a name in a request. The language
+picker's address keeps a choice of language in a cookie (see language) and sends
+the browser back to the page it was on, only ever one of hearth's own.
 Every value is escaped. No page needs JavaScript but the Town page, whose own scripts
 draw the town, keep its panels up to date and make its sounds; only that page may
 run a script, and only its own.
@@ -22,6 +24,7 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -36,6 +39,7 @@ from hearth.mail.letters import (
     Letters,
 )
 from hearth.resident.crafts import Craft, Crafts
+from hearth.site.language import LANGUAGES, PICKER_PATH, chosen, language_cookie
 from hearth.site.pages import (
     PAGES,
     PageContext,
@@ -62,6 +66,9 @@ MAX_DISCARD_BYTES = 1024 * 1024
 
 # The answers the owner can give an ask to learn a craft.
 ANSWERS = {"yes": True, "no": False}
+
+# hearth's own pages, which the language picker may send a browser back to.
+PAGE_PATHS = frozenset({"/", "/note", *PAGES})
 
 # What saving a note or an answer can fail with for now: the database locked past its
 # busy timeout, or not opening.
@@ -271,7 +278,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return
         url = urlsplit(self.path)
-        context = self.server.context
+        context = self._context()
         if url.path in PAGES:
             self._send_fresh(
                 lambda: render_page(
@@ -303,6 +310,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif url.path == "/town":
             # Where the Town page was before it became the home page.
             self._moved_to("/")
+        elif url.path == PICKER_PATH:
+            self._choose_language(parse_qs(url.query))
         elif url.path == "/town.js":
             self._send(context.script, "text/javascript; charset=utf-8")
         elif url.path == "/panels.js":
@@ -408,6 +417,28 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._see_other("/note?sent=1")
 
+    def _context(self) -> PageContext:
+        """The server's context, in the language this request is to be answered in:
+        the picker's choice, or else the browser's (see language)."""
+        language = chosen(
+            self.headers.get("Cookie"), self.headers.get("Accept-Language")
+        )
+        return replace(self.server.context, language=language)
+
+    def _choose_language(self, query: dict[str, list[str]]) -> None:
+        """Keep the language chosen on the picker (see language_cookie), and send
+        the browser back to the page it was on, if that is one of hearth's own, or
+        else to the Town page."""
+        choice = query.get("to", [""])[0]
+        if choice not in LANGUAGES:
+            self.send_error(HTTPStatus.BAD_REQUEST, "Not a language hearth has")
+            return
+        back = query.get("back", [""])[0]
+        self._see_other(
+            back if back in PAGE_PATHS else "/",
+            language_cookie(choice, self.headers.get("Accept-Language")),
+        )
+
     def _unavailable(self, what: str) -> None:
         """Answer that saving, or reading, failed for now (the database was locked or
         could not be opened), so the sender can try again; nothing was saved."""
@@ -438,11 +469,14 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _see_other(self, location: str) -> None:
+    def _see_other(self, location: str, cookie: str | None = None) -> None:
         """Send the browser back to a page after a form, so reloading it does not
-        send the form again."""
+        send the form again, or after a choice on the language picker. `cookie`,
+        if given, is a Set-Cookie header to send with it."""
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", location)
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", "0")
         self.end_headers()
 

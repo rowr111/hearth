@@ -1,6 +1,7 @@
 """What each page shows, from a database seeded through the real stores."""
 
 import random
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -23,6 +24,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.resident.views import ProposedView, Views
+from hearth.site.language import LANGUAGES, picker
 from hearth.site.pages import (
     GAUGES,
     THOUGHTS_SHOWN,
@@ -132,21 +134,37 @@ def test_the_town_page_has_its_speaker_in_the_header_s_corner_off_at_first(world
     _, context = world
     text = render_town_page(context, town_panels(context))
     speaker = (
-        '<div class="corner"><button type="button" class="sound-toggle" '
+        '<button type="button" class="sound-toggle" '
         'id="sound-toggle" aria-label="Sound" aria-pressed="false" '
         'title="Sound off">&#x1F507;</button></div>'
     )
     assert speaker in text
+    # The language picker comes first, beside it.
+    assert f'<div class="corner">{picker("en", "/")}{speaker}' in text
     assert text.index(speaker) < text.index("</header>") < text.index("<main>")
     assert text.isascii()  # the emoji is written as its code point
 
 
-def test_the_other_pages_have_nothing_in_the_corner(world):
+def test_the_other_pages_have_the_language_picker_in_the_corner(world):
     _, context = world
     for path in ("/details", "/self", "/days", "/memories"):
         text = page(context, path)
-        assert '<div class="corner"></div>' in text
+        assert f'<div class="corner">{picker("en", path)}</div>' in text
         assert "sound-toggle" not in text
+
+
+@pytest.mark.parametrize("language", ["en", "ja"])
+def test_each_page_says_its_language_and_marks_it_on_the_picker(world, language):
+    _, context = world
+    in_language = replace(context, language=language)
+    pages = [page(in_language, path) for path in ("/details", "/self", "/days")]
+    pages.append(render_town_page(in_language, town_panels(in_language)))
+    for text in pages:
+        assert f'<html lang="{language}">' in text
+        assert f">{LANGUAGES[language].label}</summary>" in text
+        assert f'hreflang="{language}" ' in text
+        [marked] = [link for link in text.split("<a ") if 'aria-current="true"' in link]
+        assert f'hreflang="{language}"' in marked
 
 
 def test_what_it_notices_where_it_is_shows_on_the_page_too(world):

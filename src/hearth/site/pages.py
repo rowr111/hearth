@@ -56,6 +56,7 @@ from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads, describe
 from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
+from hearth.site.language import ENGLISH, picker
 from hearth.site.townmap import load_map
 from hearth.situation import (
     conditions_now,
@@ -149,7 +150,8 @@ class PageContext:
     that makes its sounds, `art` the town's art
     as JSON (see art), `town_map` its map as JSON (see townmap), and `version` a
     fingerprint of them all, with the stylesheet and the Town page's templates (see
-    page_version)."""
+    page_version). `language` is the one a page is shown in (see language): the
+    server keeps one context, and each request gets a copy in its own language."""
 
     database: Path
     town: Town
@@ -166,6 +168,7 @@ class PageContext:
     art: bytes = b"{}"
     town_map: bytes = b"{}"
     version: str = ""
+    language: str = ENGLISH
 
 
 def load_page_context(
@@ -276,20 +279,22 @@ def in_layout(
     `refresh` is how often it reloads itself, in seconds, or None for never (the note
     page, so nothing interrupts typing, and the Town page, which keeps itself up to
     date with its script). `corner` is what goes at the header's top right (the
-    Town page's speaker), as HTML."""
+    Town page's speaker), as HTML, after the language picker, which every page has.
+    The page says which language it is in."""
     name = context.resident.name
     reload_tag, reload_note = "", ""
     if refresh is not None:
         reload_tag = f'<meta http-equiv="refresh" content="{refresh}">'
         reload_note = f" This page reloads every {refresh} seconds."
     return context.templates["layout"].substitute(
+        lang=context.language,
         name=esc(name),
         species=esc(context.resident.species),
         title=esc(name),
         reload_tag=reload_tag,
         reload_note=reload_note,
         menu=_menu(name, path),
-        corner=corner,
+        corner=picker(context.language, path) + corner,
         content=content,
         # When the page was made, in real time, not the town's.
         updated=esc(f"{to_local(real_clock(context.clock).now()):%H:%M:%S}"),
