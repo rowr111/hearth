@@ -38,7 +38,7 @@ from hearth.site.panels import town_panels
 from hearth.site.when import day_in_sentence, real_when, town_time
 from hearth.state import load_state, world_to_json
 from hearth.storage import save_state
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Budget, Prices, Rates, Usage
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.chores import Chores
 from hearth.town.clock import (
@@ -56,6 +56,9 @@ from hearth.translations import Translations
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 NOW = datetime(2026, 11, 27, 15).astimezone()
+# A model with prices of its own, for the spending the pages show.
+SMALL = "small-model"
+PRICES = Prices({SMALL: Rates(input=0.10, output=0.50)})
 RESIDENT = Identity(
     "Juniper",
     "raccoon",
@@ -535,8 +538,8 @@ def test_practice_and_today_s_spending(world):
     practice = Practice(conn)
     for hours in (2, 1):
         practice.go("tinkering", NOW - timedelta(hours=hours))
-    Budget(conn, ManualClock(NOW), 3.0).record(
-        "claude-haiku-5-5", Usage(input_tokens=1_000_000, output_tokens=0)
+    Budget(conn, ManualClock(NOW), 3.0, PRICES).record(
+        SMALL, Usage(input_tokens=1_000_000, output_tokens=0)
     )
     text = page(context, "/self")
     assert 'tinkering <span class="status">2 goes, new to it</span>' in text
@@ -546,8 +549,8 @@ def test_practice_and_today_s_spending(world):
 
 def test_what_translating_the_pages_has_cost_today(world):
     conn, context = world
-    Budget(conn, ManualClock(NOW), 3.0).record(
-        "claude-haiku-5-5", Usage(input_tokens=0, output_tokens=100_000), True
+    Budget(conn, ManualClock(NOW), 3.0, PRICES).record(
+        SMALL, Usage(input_tokens=0, output_tokens=100_000), True
     )
     text = page(context, "/self")
     said = "Translating the pages: $0.05 of at most $0.30 today."

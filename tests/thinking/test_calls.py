@@ -5,12 +5,11 @@ import logging
 from datetime import datetime
 
 import pytest
-from fakes import FakeProvider
+from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeProvider
 
 from hearth import storage
-from hearth.thinking.budget import Budget, Usage, cost
+from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.calls import ask, call, writing_model
-from hearth.thinking.providers.claude import ROUTINE_MODEL, WRITING_MODEL
 from hearth.thinking.providers.request import Answer, Request, Unreachable
 from hearth.town.clock import ManualClock
 
@@ -22,7 +21,7 @@ USED = Usage(input_tokens=1000, output_tokens=200)
 @pytest.fixture
 def budget(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), 3.0)
+    yield Budget(conn, ManualClock(NOW), 3.0, PRICES)
     conn.close()
 
 
@@ -33,15 +32,22 @@ def test_a_good_answer_is_its_text_and_each_attempt_is_paid_for(budget):
     assert provider.requests == [REQUEST]
     assert budget.calls_today() == 2
     assert budget.spent_today() == pytest.approx(
-        cost(WRITING_MODEL, USED) + cost(ROUTINE_MODEL, USED)
+        PRICES.cost(WRITING_MODEL, USED) + PRICES.cost(ROUTINE_MODEL, USED)
     )
+
+
+def test_a_model_whose_price_is_not_known_is_priced_as_the_one_asked_for(budget):
+    answer = Answer("Hello.", "done", "end")
+    provider = FakeProvider(answer, billed=(("somewhere-9", USED),))
+    ask(provider, budget, REQUEST, "write")
+    assert budget.spent_today() == pytest.approx(PRICES.cost(ROUTINE_MODEL, USED))
 
 
 def test_translating_is_paid_for_as_translating(budget):
     answer = Answer("Done.", "done", "end")
     provider = FakeProvider(answer, billed=((ROUTINE_MODEL, USED),))
     ask(provider, budget, REQUEST, "translate", translating=True)
-    assert budget.translating_today() == pytest.approx(cost(ROUTINE_MODEL, USED))
+    assert budget.translating_today() == pytest.approx(PRICES.cost(ROUTINE_MODEL, USED))
 
 
 @pytest.mark.parametrize("stopped", ["refused", "cut short"])

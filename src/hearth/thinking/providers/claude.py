@@ -19,7 +19,7 @@ from typing import Any
 
 import anthropic
 
-from hearth.thinking.budget import RATES, Usage
+from hearth.thinking.budget import Usage
 from hearth.thinking.providers.request import (
     Answer,
     Bill,
@@ -32,8 +32,6 @@ from hearth.thinking.providers.request import (
 
 log = logging.getLogger(__name__)
 
-WRITING_MODEL = "claude-opus-5-5"
-ROUTINE_MODEL = "claude-haiku-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # How long a repeated system prompt is kept in Anthropic's cache.
 CACHED = {"type": "ephemeral", "ttl": "1h"}
@@ -67,13 +65,15 @@ def fetch_tool(look_up: LookUp) -> dict[str, Any]:
 
 class ClaudeProvider:
     """Claude, through an Anthropic client (which holds the key, and how long to
-    wait and how often to try again)."""
+    wait and how often to try again), with its big model for writing and its small
+    one for the rest (see models)."""
 
-    writing_model = WRITING_MODEL
-    routine_model = ROUTINE_MODEL
-
-    def __init__(self, client: anthropic.Anthropic) -> None:
+    def __init__(
+        self, client: anthropic.Anthropic, writing_model: str, routine_model: str
+    ) -> None:
         self.client = client
+        self.writing_model = writing_model
+        self.routine_model = routine_model
 
     def send(self, request: Request, doing: str, bill: Bill) -> Answer:
         params = anthropic_request(request)
@@ -106,7 +106,7 @@ class ClaudeProvider:
 
     def _create(self, params: dict[str, Any], doing: str) -> Any:
         try:
-            if params["model"] == WRITING_MODEL:
+            if params["model"] == self.writing_model:
                 # Anthropic's own fallback: a refused request is re-run on another
                 # model within the same call, with the same answer shape, instead of
                 # simply stopping.
@@ -163,8 +163,8 @@ def attempts(response: Any, requested: str) -> list[tuple[str, Usage]]:
     refused request fell back, its usage lists every attempt, each billed at its own
     model's rates (one declined before any output may not really be billed: counting
     it anyway errs on the side of spending less); otherwise there was one. A model
-    whose rates are not known is priced as the one asked for. Web searches are
-    counted once, for the whole response, with its last attempt."""
+    whose rates are not known is priced as the one asked for (see calls). Web
+    searches are counted once, for the whole response, with its last attempt."""
     listed = [
         entry
         for entry in getattr(response.usage, "iterations", None) or []
@@ -178,15 +178,8 @@ def attempts(response: Any, requested: str) -> list[tuple[str, Usage]]:
         searches = usage_of(response.usage).web_searches
         last_model, last_usage = made[-1]
         made[-1] = (last_model, replace(last_usage, web_searches=searches))
-    else:
-        made = [(getattr(response, "model", requested), usage_of(response.usage))]
-    priced = []
-    for model, usage in made:
-        if model not in RATES:
-            log.info("Answered by %s; priced at %s rates.", model, requested)
-            model = requested
-        priced.append((model, usage))
-    return priced
+        return made
+    return [(getattr(response, "model", requested), usage_of(response.usage))]
 
 
 def usage_of(usage: Any) -> Usage:

@@ -1,14 +1,21 @@
 """Fakes the tests share: a model client that never calls the real API, the
 answers it gives, a provider that answers as it is told, and a mind that always
-makes the same choice."""
+makes the same choice; and Claude's own models and every model's prices, as
+models/models.toml lists them."""
 
 from types import SimpleNamespace
 from typing import Any
 
 from hearth.thinking.budget import Usage
 from hearth.thinking.mind import Decision
-from hearth.thinking.providers.claude import ROUTINE_MODEL, WRITING_MODEL
+from hearth.thinking.models import load_models
+from hearth.thinking.providers.claude import ClaudeProvider
 from hearth.thinking.providers.request import Answer, Bill, Request
+
+MODELS = load_models()
+CLAUDE = MODELS.choose("claude")
+WRITING_MODEL, ROUTINE_MODEL = CLAUDE.writing, CLAUDE.routine
+PRICES = MODELS.prices(CLAUDE)
 
 
 class FakeEndpoint:
@@ -72,10 +79,15 @@ def reply(
     return answer
 
 
+def claude(client: Any) -> ClaudeProvider:
+    """Claude, with its own models, through `client` (a FakeClient)."""
+    return ClaudeProvider(client, WRITING_MODEL, ROUTINE_MODEL)
+
+
 class FakeProvider:
     """A provider answering with `answers`, in order, raising any that is an
     exception; it keeps every request sent, and bills each of `billed` (a model and
-    what it used) before each answer. Its models are Claude's, whose rates are
+    what it used) before each answer. Its models are Claude's, whose prices are
     known."""
 
     writing_model = WRITING_MODEL

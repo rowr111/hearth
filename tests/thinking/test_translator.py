@@ -6,12 +6,11 @@ from datetime import datetime
 import anthropic
 import httpx2
 import pytest
-from fakes import FakeClient
+from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import reply as fake_reply
 
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.providers.claude import ROUTINE_MODEL, ClaudeProvider
 from hearth.thinking.translator import (
     ANSWER_SCHEMA,
     SAN,
@@ -57,13 +56,13 @@ ANSWER = {
 @pytest.fixture
 def budget(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), allowance_usd=10.0)
+    yield Budget(conn, ManualClock(NOW), allowance_usd=10.0, prices=PRICES)
     conn.close()
 
 
 def translator(budget, answer=ANSWER, stop_reason="end_turn"):
     client = FakeClient(reply(answer, stop_reason))
-    return ClaudeTranslator(ClaudeProvider(client), budget, GLOSSARY), client
+    return ClaudeTranslator(claude(client), budget, GLOSSARY), client
 
 
 def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
@@ -129,7 +128,7 @@ def test_a_model_that_cannot_be_reached_is_no_fault_of_the_texts(budget):
     down = anthropic.APIConnectionError(
         request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     )
-    translate = ClaudeTranslator(ClaudeProvider(FakeClient(down)), budget, GLOSSARY)
+    translate = ClaudeTranslator(claude(FakeClient(down)), budget, GLOSSARY)
     assert translate.translate(TEXTS) is None
 
 

@@ -21,6 +21,19 @@ def test_empty_settings_use_defaults():
     assert config.daily_allowance_usd == DEFAULT_DAILY_ALLOWANCE_USD
 
 
+def test_no_models_chosen_means_the_provider_s_own():
+    for environ in ({}, {"HEARTH_WRITING_MODEL": " ", "HEARTH_ROUTINE_MODEL": ""}):
+        config = load_config(environ)
+        assert (config.writing_model, config.routine_model) == (None, None)
+
+
+def test_the_models_chosen_are_read():
+    config = load_config(
+        {"HEARTH_WRITING_MODEL": " big-model ", "HEARTH_ROUTINE_MODEL": "small-model"}
+    )
+    assert (config.writing_model, config.routine_model) == ("big-model", "small-model")
+
+
 def test_relative_data_dir_is_inside_the_project():
     config = load_config({"HEARTH_DATA_DIR": "elsewhere/data"})
     assert config.paths.root == PROJECT_ROOT / "elsewhere" / "data"

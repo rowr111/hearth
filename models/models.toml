@@ -1,0 +1,50 @@
+# The models hearth knows: each provider's two models, used unless .env chooses
+# others (HEARTH_WRITING_MODEL, HEARTH_ROUTINE_MODEL), and what every model costs.
+# When a model or a price changes, change it here, not in the code. A model chosen
+# in .env needs its prices here too: hearth will not start without them, since the
+# daily allowance counts every call.
+#
+# Each provider has:
+#   writing  its big model, for the diary, letters and the night's look back
+#   routine  its small model, for choosing moves, pins, notes, translating and
+#            looking things up
+#   search   optional: what one web search costs, in US dollars, for a provider
+#            that searches the web while answering
+#
+# Each model's prices are in US dollars per million tokens:
+#   input, output  the prompt and the answer
+#   cache_read     optional: a repeated prompt read back from the provider's cache
+#   cache_write    optional: a prompt written to the provider's cache
+
+[providers.claude]
+writing = "claude-opus-5-5"
+routine = "claude-haiku-5-5"
+# What each web search costs on top of the tokens ($10 per 1,000).
+search = 0.01
+
+# Rates for prompts of up to 100K tokens, which every prompt here is far below. Cache
+# writes are priced for the one-hour cache lifetime the mind asks for.
+[prices."claude-haiku-5-5"]
+input = 0.10
+output = 0.50
+cache_read = 0.01
+cache_write = 0.20
+
+[prices."claude-opus-5-5"]
+input = 4.00
+output = 20.00
+cache_read = 0.20
+cache_write = 8.00
+
+# Anthropic's default fallbacks when the big model refuses (see providers.claude).
+[prices."claude-opus-5"]
+input = 5.00
+output = 25.00
+cache_read = 0.50
+cache_write = 10.00
+
+[prices."claude-opus-4-8"]
+input = 5.00
+output = 25.00
+cache_read = 0.50
+cache_write = 10.00

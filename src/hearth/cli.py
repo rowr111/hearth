@@ -41,6 +41,7 @@ from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.looking import ClaudeLooker, Looker, ScriptedLooker
 from hearth.thinking.mind import ClaudeMind, Mind, ScriptedMind
+from hearth.thinking.models import ModelsError, load_models
 from hearth.thinking.providers.claude import ClaudeProvider
 from hearth.thinking.reflection import ClaudeReflector, Reflector, ScriptedReflector
 from hearth.thinking.translator import ClaudeTranslator, Glossary, Translator
@@ -83,6 +84,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         HappeningsError,
         IdentityError,
         MapError,
+        ModelsError,
         StorageError,
         WorldError,
     ) as error:
@@ -134,6 +136,7 @@ def _run(args: argparse.Namespace) -> int:
     town = load_town(TOWN_FILE)
     finds_list = load_finds(FINDS_FILE, town)
     happenings = load_happenings(HAPPENINGS_FILE, town)
+    models = load_models()
     conn = storage.connect(config.paths.database)
     try:
         log.info(
@@ -178,10 +181,13 @@ def _run(args: argparse.Namespace) -> int:
         # language things were written in.
         translator: Translator | None = None
         if args.mind == "claude":
-            budget = Budget(conn, real, config.daily_allowance_usd)
+            chosen = models.choose("claude", config.writing_model, config.routine_model)
+            budget = Budget(
+                conn, real, config.daily_allowance_usd, models.prices(chosen)
+            )
             client = anthropic.Anthropic(timeout=API_TIMEOUT, max_retries=API_RETRIES)
             mind = ClaudeMind(
-                ClaudeProvider(client),
+                ClaudeProvider(client, chosen.writing, chosen.routine),
                 resident,
                 Memory(conn, names=(resident.name, resident.keeper)),
                 budget,
@@ -209,7 +215,9 @@ def _run(args: argparse.Namespace) -> int:
             writing = ClaudeProvider(
                 client.with_options(
                     timeout=WRITING_TIMEOUT, max_retries=WRITING_RETRIES
-                )
+                ),
+                chosen.writing,
+                chosen.routine,
             )
             writer = ClaudeWriter(writing, resident, budget, character=character)
             reflector = ClaudeReflector(writing, resident, budget)
@@ -224,6 +232,11 @@ def _run(args: argparse.Namespace) -> int:
                 config.daily_allowance_usd,
                 budget.spent_today(),
                 budget.calls_today(),
+            )
+            log.info(
+                "Models: %s for writing, %s for the rest.",
+                chosen.writing,
+                chosen.routine,
             )
         weather = None
         asking: ThreadPoolExecutor | None = None

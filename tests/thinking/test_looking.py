@@ -6,12 +6,12 @@ from types import SimpleNamespace
 import anthropic
 import httpx2
 import pytest
-from fakes import FakeClient, usage
+from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude, usage
 
 from hearth import storage
 from hearth.remembering.lookups import Source, Topic
 from hearth.resident.identity import CharacterLine, Identity
-from hearth.thinking.budget import SEARCH_PRICE, Budget, Usage, cost
+from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.looking import (
     DECLINED,
     FIRST_RESULTS,
@@ -30,8 +30,6 @@ from hearth.thinking.looking import (
 )
 from hearth.thinking.providers.claude import (
     MAX_CONTINUATIONS,
-    ROUTINE_MODEL,
-    ClaudeProvider,
     fetch_tool,
     pages_in,
     search_tool,
@@ -79,12 +77,12 @@ def response(content, stop_reason="end_turn", searches=0, pages=0):
 @pytest.fixture
 def budget(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), 3.0)
+    yield Budget(conn, ManualClock(NOW), 3.0, PRICES)
     conn.close()
 
 
 def look_up(client, budget, topic=MOSS, before=()):
-    looker = ClaudeLooker(ClaudeProvider(client), IDENTITY, budget)
+    looker = ClaudeLooker(claude(client), IDENTITY, budget)
     return looker.look_up(LookupContext(topic, list(before), "the Keeper"))
 
 
@@ -234,7 +232,7 @@ def test_searches_and_pages_are_counted_and_paid_for(budget):
     found = look_up(FakeClient(response(SEARCHED, searches=3, pages=2)), budget)
     assert (found.searches, found.pages) == (3, 2)
     assert budget.spent_today() == pytest.approx(
-        cost(ROUTINE_MODEL, Usage(1000, 200)) + 3 * SEARCH_PRICE
+        PRICES.cost(ROUTINE_MODEL, Usage(1000, 200)) + 3 * PRICES.search
     )
 
 

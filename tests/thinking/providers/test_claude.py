@@ -8,17 +8,15 @@ from types import SimpleNamespace
 import anthropic
 import httpx2
 import pytest
-from fakes import FakeClient, usage
+from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeClient, usage
 from fakes import reply as fake_reply
 
 from hearth import storage
-from hearth.thinking.budget import SEARCH_PRICE, Budget, Usage, cost
+from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.calls import ask, call
 from hearth.thinking.providers.claude import (
     CACHED,
     FALLBACK_BETA,
-    ROUTINE_MODEL,
-    WRITING_MODEL,
     ClaudeProvider,
     answer_text,
     anthropic_request,
@@ -55,7 +53,7 @@ def request(model=ROUTINE_MODEL, **more):
 
 def claude(*replies):
     client = FakeClient(*replies)
-    return ClaudeProvider(client), client
+    return ClaudeProvider(client, WRITING_MODEL, ROUTINE_MODEL), client
 
 
 def status_error(cls, status):
@@ -77,7 +75,7 @@ def searched(*results):
 @pytest.fixture
 def budget(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), 3.0)
+    yield Budget(conn, ManualClock(NOW), 3.0, PRICES)
     conn.close()
 
 
@@ -136,9 +134,26 @@ def test_a_good_answer_is_its_text_and_is_paid_for(budget):
     assert ask(provider, budget, request(), "write") == "Hello there."
     assert budget.calls_today() == 1
     assert budget.spent_today() == pytest.approx(
-        cost(ROUTINE_MODEL, Usage(input_tokens=1000, output_tokens=200))
+        PRICES.cost(ROUTINE_MODEL, Usage(input_tokens=1000, output_tokens=200))
     )
     assert "betas" not in client.messages.calls[0]
+
+
+def test_its_models_are_the_ones_it_is_given():
+    provider = ClaudeProvider(FakeClient(), "big-model", "small-model")
+    assert (provider.writing_model, provider.routine_model) == (
+        "big-model",
+        "small-model",
+    )
+
+
+def test_only_its_writing_model_falls_back_if_it_refuses(budget):
+    provider = ClaudeProvider(FakeClient(reply(), reply()), ROUTINE_MODEL, "other")
+    ask(provider, budget, request(ROUTINE_MODEL), "write")  # its writing model now
+    ask(provider, budget, request(WRITING_MODEL), "write")  # not one of its own
+    client = provider.client
+    assert len(client.beta.messages.calls) == len(client.messages.calls) == 1
+    assert client.beta.messages.calls[0]["model"] == ROUTINE_MODEL
 
 
 def test_the_big_model_falls_back_within_the_call_if_it_refuses(budget):
@@ -155,8 +170,8 @@ def test_each_attempt_is_paid_at_its_own_model_s_rates(budget):
     ask(provider, budget, request(WRITING_MODEL), "write")
     assert budget.calls_today() == 2
     assert budget.spent_today() == pytest.approx(
-        cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
-        + cost("claude-opus-4-8", Usage(input_tokens=1000, output_tokens=300))
+        PRICES.cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
+        + PRICES.cost("claude-opus-4-8", Usage(input_tokens=1000, output_tokens=300))
     )
 
 
@@ -164,7 +179,7 @@ def test_a_model_whose_rates_are_not_known_is_priced_as_the_one_asked_for(budget
     provider, _ = claude(reply(model="claude-somewhere-9"))
     ask(provider, budget, request(WRITING_MODEL), "write")
     assert budget.spent_today() == pytest.approx(
-        cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=200))
+        PRICES.cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=200))
     )
 
 
@@ -178,8 +193,8 @@ def test_web_searches_are_paid_for_once_however_many_attempts_list_them(budget):
     provider, _ = claude(answer)
     ask(provider, budget, request(WRITING_MODEL), "write")
     assert budget.spent_today() == pytest.approx(
-        cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
-        + cost(
+        PRICES.cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
+        + PRICES.cost(
             "claude-opus-4-8",
             Usage(input_tokens=1000, output_tokens=300, web_searches=2),
         )
@@ -242,16 +257,13 @@ def test_usage_is_read_from_an_api_response():
     assert usage_of(SimpleNamespace(input_tokens=5, output_tokens=7)) == Usage(5, 7)
 
 
-def test_web_searches_are_read_from_a_response_and_cost_a_cent_each():
+def test_web_searches_are_read_from_a_response():
     api = SimpleNamespace(
         input_tokens=1200,
         output_tokens=300,
         server_tool_use=SimpleNamespace(web_search_requests=3, web_fetch_requests=1),
     )
-    used = usage_of(api)
-    assert used.web_searches == 3
-    assert SEARCH_PRICE == 0.01
-    assert cost(ROUTINE_MODEL, used) == pytest.approx(0.00027 + 3 * SEARCH_PRICE)
+    assert usage_of(api).web_searches == 3
 
 
 def test_an_answer_without_any_searching_is_all_its_text():

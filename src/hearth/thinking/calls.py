@@ -59,9 +59,14 @@ def call(
 ) -> Answer:
     """Send `request` and return the whole answer, however it stopped, for a caller
     that needs more of it than its text. Every attempt it was billed for is
-    recorded as soon as it is known, as ask says. Raises Unreachable as ask does."""
+    recorded as soon as it is known, as ask says; one made by a model whose price
+    is not known (a provider's own fallback, say) is priced as the model asked for.
+    Raises Unreachable as ask does."""
 
     def bill(model: str, usage: Usage) -> None:
+        if not budget.knows(model):
+            log.info("Answered by %s; priced at %s rates.", model, request.model)
+            model = request.model
         budget.record(model, usage, translating)
 
     return provider.send(request, doing, bill)

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import anthropic
 import httpx2
 import pytest
-from fakes import FakeClient
+from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import reply as fake_reply
 
 from hearth.config import PROJECT_ROOT
@@ -25,7 +25,6 @@ from hearth.resident.practice import Practice
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.thinking.budget import Budget
 from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ClaudeMind
-from hearth.thinking.providers.claude import ROUTINE_MODEL, ClaudeProvider
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Find, Finds
 from hearth.town.moves import NEEDS, Activity
@@ -54,9 +53,9 @@ def status_error(cls, status):
 
 def make(conn, client, allowance=3.0):
     clock = ManualClock(AFTERNOON)
-    budget = Budget(conn, clock, allowance)
+    budget = Budget(conn, clock, allowance, PRICES)
     identity = Identity("Juniper", "raccoon", ())
-    mind = ClaudeMind(ClaudeProvider(client), identity, Memory(conn), budget)
+    mind = ClaudeMind(claude(client), identity, Memory(conn), budget)
     world = World(TOWN, clock)
     needs = Needs(levels=dict.fromkeys(NEEDS, 0.3), updated_at=AFTERNOON)
     return mind, world, needs, budget

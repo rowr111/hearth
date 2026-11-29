@@ -63,6 +63,8 @@ The pages come in English and Japanese. They follow your browser's language, and
 
 With Claude, hearth uses Claude Haiku for its moment-to-moment choices and Claude Opus for its diary, its letters and its nightly look back. A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with Haiku: each web search costs about a cent on top of the tokens. It never spends more than the daily allowance: past three quarters of it, it uses only Haiku, and once it is all spent it carries on with simple rules until the next day. The Who it is page shows what the day has cost so far.
 
+The models, and what each costs, are listed in `models/models.toml`, so a new model or a new price is a change there, not in the code. To use other models, set `HEARTH_WRITING_MODEL` and `HEARTH_ROUTINE_MODEL` in `.env`; a model chosen there needs its prices in the file too, or hearth will not start.
+
 ## Weather
 
 If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for the weather once an hour, sending only your location, rounded to about 10 km. Your creature is told the weather, gets wet in the rain, and can be woken by a storm. Without a location there is no weather, and the sky always counts as clear. Weather data by Open-Meteo, under CC BY 4.0.
