@@ -101,7 +101,7 @@ class ScriptedTranslator:
         }
 
 
-class ClaudeTranslator:
+class ModelTranslator:
     def __init__(self, provider: Provider, budget: Budget, glossary: Glossary) -> None:
         self.provider = provider
         self.budget = budget

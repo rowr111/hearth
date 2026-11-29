@@ -39,11 +39,20 @@ def test_a_span_s_thoughts_come_oldest_first_from_its_start_up_to_its_end(though
     assert [t.consider for t in thoughts.between(start, end)] == ["1", "2"]
 
 
-def test_only_the_three_minds_can_make_a_choice(thoughts):
-    for made_by in ("claude", "autopilot", "scripted"):
+def test_a_choice_is_made_by_a_model_by_its_name_or_a_mind_that_follows_rules(
+    thoughts,
+):
+    for made_by in ("claude-haiku-5-5", "qwen3:8b", "autopilot", "scripted"):
         thoughts.record(thought(MORNING, made_by=made_by))
+    by_model = {t.made_by: t.by_model for t in thoughts.latest(4)}
+    assert by_model == {
+        "claude-haiku-5-5": True,
+        "qwen3:8b": True,
+        "autopilot": False,
+        "scripted": False,
+    }
     with pytest.raises(sqlite3.IntegrityError):
-        thoughts.record(thought(MORNING, made_by="someone"))
+        thoughts.record(thought(MORNING, made_by=""))
 
 
 def test_a_span_s_thoughts_can_be_counted_without_reading_them(thoughts):

@@ -19,9 +19,9 @@ from hearth.thinking.looking import (
     MAX_PAGE_TOKENS,
     MAX_PAGES,
     MAX_SEARCHES,
-    ClaudeLooker,
     LookedUp,
     LookupContext,
+    ModelLooker,
     ScriptedLooker,
     declines,
     lookup_prompt,
@@ -82,7 +82,7 @@ def budget(tmp_path):
 
 
 def look_up(client, budget, topic=MOSS, before=()):
-    looker = ClaudeLooker(claude(client), IDENTITY, budget)
+    looker = ModelLooker(claude(client), IDENTITY, budget)
     return looker.look_up(LookupContext(topic, list(before), "the Keeper"))
 
 

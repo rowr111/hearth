@@ -20,8 +20,9 @@ hearth is a small private town where an AI creature lives on its own. It decides
    ```
 
 2. Copy `.env.example` to `.env` and fill it in:
-   - `ANTHROPIC_API_KEY`: your key for hearth.
-   - `HEARTH_DAILY_ALLOWANCE_USD`: the most it may spend on the API in a day (3.00 if left empty).
+   - `ANTHROPIC_API_KEY`: your key for hearth, for Claude.
+   - `HEARTH_PROVIDER`: which provider it thinks with, as `models/models.toml` lists them (`claude` if left empty).
+   - `HEARTH_DAILY_ALLOWANCE_USD`: the most it may spend on the API in a real day (3.00 if left empty).
    - `HEARTH_LATITUDE` and `HEARTH_LONGITUDE`: optional, your rough location, for real weather (see Weather below).
    - `HEARTH_DATA_DIR`: where its data lives (`data` in the project folder if left empty).
    - `HEARTH_PACE`: how many times as fast as real time the town runs (8 if left empty, a town day every 3 real hours).
@@ -38,7 +39,7 @@ uv run --env-file .env hearth run
 
 Then open <http://127.0.0.1:8765/> in a browser on the same machine. Stop it with Ctrl+C. It saves as it goes, and when it starts again it catches up on the time it was stopped.
 
-To run it free, with simple rules instead of Claude:
+To run it free, with simple rules instead of a model:
 
 ```shell
 uv run --env-file .env hearth run --mind scripted
@@ -61,9 +62,9 @@ The pages come in English and Japanese. They follow your browser's language, and
 
 ## What it costs
 
-With Claude, hearth uses Claude Haiku for its moment-to-moment choices and Claude Opus for its diary, its letters and its nightly look back. A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with Haiku: each web search costs about a cent on top of the tokens. It never spends more than the daily allowance: past three quarters of it, it uses only Haiku, and once it is all spent it carries on with simple rules until the next day. The Who it is page shows what the day has cost so far.
+With Claude, hearth uses Claude Haiku for its moment-to-moment choices and Claude Opus for its diary, its letters and its nightly look back. A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with Haiku: each web search costs about a cent on top of the tokens. It never spends more than the daily allowance, which is counted per real day, starting over at midnight your time (the town's own days are shorter): past three quarters of it, it uses only Haiku, and once it is all spent it carries on with simple rules until the next real day. The Who it is page shows what the real day has cost so far.
 
-The models, and what each costs, are listed in `models/models.toml`, so a new model or a new price is a change there, not in the code. To use other models, set `HEARTH_WRITING_MODEL` and `HEARTH_ROUTINE_MODEL` in `.env`; a model chosen there needs its prices in the file too, or hearth will not start.
+The providers (how to reach each one, and which setting in `.env` holds its key), their models, and what each model costs are listed in `models/models.toml`, so a new model or a new price is a change there, not in the code. `HEARTH_PROVIDER` in `.env` chooses the provider. To use other models, set `HEARTH_WRITING_MODEL` and `HEARTH_ROUTINE_MODEL` in `.env`; a model chosen there needs its prices in the file too, or hearth will not start.
 
 ## Weather
 

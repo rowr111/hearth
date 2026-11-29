@@ -2,8 +2,9 @@
 
 Every mind returns the same kind of decision, so the loop treats them all alike. The
 scripted mind follows simple rules and costs nothing, which makes it useful for
-watching and testing the world. The Claude mind asks Claude to choose, within the
-daily allowance, and goes on autopilot when it cannot.
+watching and testing the world. The model mind asks a model to choose (Claude, or
+another, see providers), within the daily allowance, and goes on autopilot when it
+cannot.
 """
 
 import logging
@@ -11,7 +12,7 @@ import random
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Literal, Protocol
+from typing import Protocol
 
 from hearth.mail.letters import KEEPER
 from hearth.remembering.diary import Diary, excerpt
@@ -39,10 +40,10 @@ from hearth.words import join
 
 log = logging.getLogger(__name__)
 
-# Which mind made a decision: Claude, autopilot (the Claude mind carrying on by simple
-# rules when it cannot ask Claude), or the free scripted mind, which any other mind
-# that follows rules counts as.
-MadeBy = Literal["claude", "autopilot", "scripted"]
+# Which mind made a decision: a model, by its name ("claude-haiku-5-5"), autopilot (the
+# model mind carrying on by simple rules when it cannot ask its model), or the free
+# scripted mind, which any other mind that follows rules counts as.
+type MadeBy = str
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +148,7 @@ class ScriptedMind:
         return value * self.rng.uniform(*JITTER)
 
 
-# Claude mind: routine moves use the small model, at low effort to keep its thinking
+# The model mind: routine moves use the small model, at low effort to keep its thinking
 # short. The answer is a few dozen words, so MAX_TOKENS mostly leaves room to think.
 EFFORT = "low"
 MAX_TOKENS = 2048
@@ -162,9 +163,9 @@ TIRED = "I'm too tired to think much"
 FOGGY = "My thoughts are foggy just now"
 
 
-class ClaudeMind:
-    """Asks Claude to choose from what is on offer, and goes on autopilot when it
-    cannot: when the day's allowance is spent, or the API fails or refuses."""
+class ModelMind:
+    """Asks its model to choose from what is on offer, and goes on autopilot when it
+    cannot: when the day's allowance is spent, or the model fails or refuses."""
 
     def __init__(
         self,
@@ -298,7 +299,7 @@ class ClaudeMind:
             moves=moves,
             because=answer.because,
             remember=remember,
-            made_by="claude",
+            made_by=request.model,
         )
 
     def _voice(self) -> list[str]:

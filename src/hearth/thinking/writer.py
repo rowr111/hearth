@@ -1,7 +1,7 @@
 """Writing: the resident's diary entries and letters.
 
 The scripted writer makes a plain summary of the day from the feed, at no cost. The
-Claude writer asks the big model for an entry in the resident's own voice, built from
+model writer asks the big model for an entry in the resident's own voice, built from
 what actually happened today, how it feels, what it remembers, and a few of its own
 earlier entries, so its voice builds on itself. When the big model is no longer within
 the day's allowance it uses the small one, and when nothing is, it writes nothing.
@@ -208,7 +208,7 @@ SCRIPTED_PINS = (
 )
 
 
-class ClaudeWriter:
+class ModelWriter:
     def __init__(
         self,
         provider: Provider,

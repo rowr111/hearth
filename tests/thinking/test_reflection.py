@@ -42,9 +42,9 @@ from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.providers.claude import FALLBACK_BETA
 from hearth.thinking.reflection import (
     MAX_KEPT,
-    ClaudeReflector,
     HalfRemembered,
     Keep,
+    ModelReflector,
     OnMind,
     ReflectionContext,
     ReflectionUnavailable,
@@ -126,7 +126,7 @@ def reply(beliefs, model=WRITING_MODEL, stop_reason="end_turn", keep=()):
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(NIGHT), allowance, PRICES)
-    return ClaudeReflector(claude(client), IDENTITY, budget), budget
+    return ModelReflector(claude(client), IDENTITY, budget), budget
 
 
 # --- The reflection day -----------------------------------------------------------

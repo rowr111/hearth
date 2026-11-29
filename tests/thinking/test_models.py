@@ -7,14 +7,20 @@ from hearth.thinking.models import (
     MODELS_FILE,
     Models,
     ModelsError,
-    ProviderModels,
+    ProviderSettings,
     load_models,
     parse_models,
 )
 
 LISTED = {
     "providers": {
-        "claude": {"writing": "big", "routine": "small", "search": 0.01},
+        "claude": {
+            "api": "anthropic",
+            "key": "ANTHROPIC_API_KEY",
+            "writing": "big",
+            "routine": "small",
+            "search": 0.01,
+        },
     },
     "prices": {
         "big": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write": 8.0},
@@ -28,6 +34,7 @@ def test_the_real_models_load_with_claude_s_own_priced():
     models = load_models()
     assert MODELS_FILE.name == "models.toml"
     claude = models.providers["claude"]
+    assert (claude.api, claude.key) == ("anthropic", "ANTHROPIC_API_KEY")
     assert claude.writing in models.rates
     assert claude.routine in models.rates
     assert claude.search > 0
@@ -38,11 +45,26 @@ def test_the_real_models_load_with_claude_s_own_priced():
 
 def test_a_provider_s_own_models_are_used_unless_others_are_chosen():
     models = parse_models(LISTED)
-    assert models.choose("claude") == ProviderModels("big", "small", 0.01)
-    assert models.choose("claude", routine="other") == ProviderModels(
-        "big", "other", 0.01
+    own = ProviderSettings(
+        name="claude",
+        api="anthropic",
+        writing="big",
+        routine="small",
+        search=0.01,
+        key="ANTHROPIC_API_KEY",
     )
+    assert models.choose("claude") == own
+    chosen = models.choose("claude", routine="other")
+    assert (chosen.writing, chosen.routine, chosen.key) == ("big", "other", own.key)
     assert models.choose("claude", writing="other").writing == "other"
+
+
+def test_a_provider_may_have_an_address_and_need_no_key():
+    data = copy.deepcopy(LISTED)
+    data["providers"]["claude"].pop("key")
+    data["providers"]["claude"]["address"] = "https://example.org/v1"
+    chosen = parse_models(data).choose("claude")
+    assert (chosen.address, chosen.key) == ("https://example.org/v1", None)
 
 
 @pytest.mark.parametrize(
@@ -58,7 +80,7 @@ def test_a_model_chosen_without_prices_is_refused(chosen, setting):
 
 
 def test_a_provider_not_listed_is_refused():
-    with pytest.raises(ModelsError, match="'gemini'"):
+    with pytest.raises(ModelsError, match="HEARTH_PROVIDER is 'gemini'"):
         parse_models(LISTED).choose("gemini")
 
 
@@ -84,6 +106,10 @@ def _broken(change):
         (_broken(lambda d: d["providers"].update(claude="big")), "must be a table"),
         (_broken(lambda d: d["providers"]["claude"].pop("writing")), "'writing'"),
         (_broken(lambda d: d["providers"]["claude"].update(search=-1)), "'search'"),
+        (_broken(lambda d: d["providers"]["claude"].pop("api")), "'api'"),
+        (_broken(lambda d: d["providers"]["claude"].update(api="smoke")), "'api'"),
+        (_broken(lambda d: d["providers"]["claude"].update(key="")), "'key'"),
+        (_broken(lambda d: d["providers"]["claude"].update(adress="x")), "'adress'"),
         (_broken(lambda d: d["prices"].pop("small")), "'small'.*no \\[prices\\]"),
         (_broken(lambda d: d["prices"]["big"].pop("output")), "'output' is missing"),
         (_broken(lambda d: d["prices"]["big"].update(input="4")), "'input' must"),

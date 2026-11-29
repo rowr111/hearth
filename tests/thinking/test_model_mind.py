@@ -1,4 +1,5 @@
-"""The Claude mind, with a fake client: these tests never call the real API."""
+"""The model mind, on Claude with a fake client: these tests never call the real
+API."""
 
 import json
 import random
@@ -24,7 +25,7 @@ from hearth.resident.needs import Needs
 from hearth.resident.practice import Practice
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.thinking.budget import Budget
-from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ClaudeMind
+from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ModelMind
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Find, Finds
 from hearth.town.moves import NEEDS, Activity
@@ -55,7 +56,7 @@ def make(conn, client, allowance=3.0):
     clock = ManualClock(AFTERNOON)
     budget = Budget(conn, clock, allowance, PRICES)
     identity = Identity("Juniper", "raccoon", ())
-    mind = ClaudeMind(claude(client), identity, Memory(conn), budget)
+    mind = ModelMind(claude(client), identity, Memory(conn), budget)
     world = World(TOWN, clock)
     needs = Needs(levels=dict.fromkeys(NEEDS, 0.3), updated_at=AFTERNOON)
     return mind, world, needs, budget
@@ -88,7 +89,7 @@ def test_a_good_answer_becomes_the_decision_and_is_paid_for(conn):
     decision = mind.decide(world, needs)
     assert decision.moves == ("take a nap",)
     assert decision.because == "I want to."
-    assert decision.made_by == "claude"
+    assert decision.made_by == ROUTINE_MODEL  # the model that chose, by its name
     assert budget.spent_today() > 0
     assert budget.calls_today() == 1
 
@@ -106,7 +107,7 @@ def test_a_plan_is_cut_at_the_first_move_it_could_not_follow(conn):
     mind, world, needs, _ = make(conn, FakeClient(reply))
     decision = mind.decide(world, needs)
     assert decision.moves == ("go to the workshop",)
-    assert decision.made_by == "claude"
+    assert decision.made_by == ROUTINE_MODEL
 
 
 def test_a_move_named_without_its_walk_gets_the_walk_put_in_front(conn):
@@ -116,7 +117,7 @@ def test_a_move_named_without_its_walk_gets_the_walk_put_in_front(conn):
     )
     decision = mind.decide(world, needs)
     assert decision.moves == ("go to the workshop", "tinker at the workbench")
-    assert decision.made_by == "claude"
+    assert decision.made_by == ROUTINE_MODEL
 
 
 def test_a_plan_none_of_which_can_be_followed_means_autopilot(conn, monkeypatch):

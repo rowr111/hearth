@@ -560,7 +560,7 @@ def thought_item(thought: Thought, context: PageContext, said: Translated) -> st
     place = town_words.where(thought.place)
     where = f' <span class="status">{esc(place)}</span>' if place else ""
     made_by, aside = "", ""
-    if thought.made_by != "claude":
+    if not thought.by_model:
         made_by = (
             f' <span class="kind">{esc(words.say(f"thoughts.made_by.{thought.made_by}"))}'
             "</span>"

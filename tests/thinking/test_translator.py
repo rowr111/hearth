@@ -15,8 +15,8 @@ from hearth.thinking.translator import (
     ANSWER_SCHEMA,
     SAN,
     WATASHI,
-    ClaudeTranslator,
     Glossary,
+    ModelTranslator,
     ScriptedTranslator,
     parse_translations,
     translator_prompt,
@@ -62,7 +62,7 @@ def budget(tmp_path):
 
 def translator(budget, answer=ANSWER, stop_reason="end_turn"):
     client = FakeClient(reply(answer, stop_reason))
-    return ClaudeTranslator(claude(client), budget, GLOSSARY), client
+    return ModelTranslator(claude(client), budget, GLOSSARY), client
 
 
 def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
@@ -128,7 +128,7 @@ def test_a_model_that_cannot_be_reached_is_no_fault_of_the_texts(budget):
     down = anthropic.APIConnectionError(
         request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     )
-    translate = ClaudeTranslator(claude(FakeClient(down)), budget, GLOSSARY)
+    translate = ModelTranslator(claude(FakeClient(down)), budget, GLOSSARY)
     assert translate.translate(TEXTS) is None
 
 

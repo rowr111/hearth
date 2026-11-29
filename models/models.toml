@@ -1,10 +1,15 @@
-# The models hearth knows: each provider's two models, used unless .env chooses
-# others (HEARTH_WRITING_MODEL, HEARTH_ROUTINE_MODEL), and what every model costs.
+# The models hearth knows: how to reach each provider, its two models, used unless
+# .env chooses others (HEARTH_WRITING_MODEL, HEARTH_ROUTINE_MODEL), and what every
+# model costs. .env chooses the provider too (HEARTH_PROVIDER, claude if not set).
 # When a model or a price changes, change it here, not in the code. A model chosen
 # in .env needs its prices here too: hearth will not start without them, since the
 # daily allowance counts every call.
 #
 # Each provider has:
+#   api      the kind of API it is reached through: anthropic
+#   address  optional: where, if not that API's usual address
+#   key      optional: the name of the setting in .env that holds its key (never
+#            the key itself), for a provider that needs one
 #   writing  its big model, for the diary, letters and the night's look back
 #   routine  its small model, for choosing moves, pins, notes, translating and
 #            looking things up
@@ -17,6 +22,8 @@
 #   cache_write    optional: a prompt written to the provider's cache
 
 [providers.claude]
+api = "anthropic"
+key = "ANTHROPIC_API_KEY"
 writing = "claude-opus-5-5"
 routine = "claude-haiku-5-5"
 # What each web search costs on top of the tokens ($10 per 1,000).

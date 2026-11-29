@@ -8,8 +8,6 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
-import anthropic
-
 from hearth import storage
 from hearth.config import (
     DEFAULT_PACE,
@@ -45,13 +43,13 @@ from hearth.site.townwords import load_town_words
 from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
-from hearth.thinking.looking import ClaudeLooker, Looker, ScriptedLooker
-from hearth.thinking.mind import ClaudeMind, Mind, ScriptedMind
+from hearth.thinking.looking import Looker, ModelLooker, ScriptedLooker
+from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, load_models
-from hearth.thinking.providers.claude import ClaudeProvider
-from hearth.thinking.reflection import ClaudeReflector, Reflector, ScriptedReflector
-from hearth.thinking.translator import ClaudeTranslator, Glossary, Translator
-from hearth.thinking.writer import ClaudeWriter, ScriptedWriter, Writer
+from hearth.thinking.providers.connect import connect
+from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflector
+from hearth.thinking.translator import Glossary, ModelTranslator, Translator
+from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
 from hearth.town.clock import SystemClock, TownClock, paces_from_json, paces_to_json
 from hearth.town.finds import FINDS_FILE, Find, Finds, FindsError, load_finds
@@ -107,10 +105,11 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="run the world and the local page")
     run.add_argument(
         "--mind",
-        choices=("claude", "scripted"),
-        default="claude",
+        choices=("model", "scripted"),
+        default="model",
         help=(
-            "who decides: claude spends API credit, within the daily allowance "
+            "who decides: model asks the provider .env chooses (HEARTH_PROVIDER, "
+            "Claude if not set), spending API credit within the daily allowance "
             "(default); scripted follows simple rules and costs nothing, for testing"
         ),
     )
@@ -143,6 +142,20 @@ def _run(args: argparse.Namespace) -> int:
     finds_list = load_finds(FINDS_FILE, town)
     happenings = load_happenings(HAPPENINGS_FILE, town)
     models = load_models()
+    # The provider and models the model mind thinks with, checked before anything
+    # starts: listed, priced, and with its key set if it needs one.
+    chosen = (
+        models.choose(config.provider, config.writing_model, config.routine_model)
+        if args.mind == "model"
+        else None
+    )
+    if chosen is not None and chosen.key and not os.environ.get(chosen.key):
+        print(
+            f"hearth: the {chosen.name} provider needs {chosen.key}. Put the key in "
+            ".env and run: uv run --env-file .env hearth run",
+            file=sys.stderr,
+        )
+        return 1
     conn = storage.connect(config.paths.database)
     try:
         log.info(
@@ -158,13 +171,6 @@ def _run(args: argparse.Namespace) -> int:
         )
         with conn:
             save_state(conn, "town clock", paces_to_json(clock), real.now())
-        if args.mind == "claude" and not os.environ.get("ANTHROPIC_API_KEY"):
-            print(
-                "hearth: --mind claude needs ANTHROPIC_API_KEY. Put the key in .env and "
-                "run: uv run --env-file .env hearth run --mind claude",
-                file=sys.stderr,
-            )
-            return 1
         growth = Growth(conn)
         practice = Practice(conn)
         character = Character(conn, resident)
@@ -186,14 +192,12 @@ def _run(args: argparse.Namespace) -> int:
         # With the scripted mind, nothing is translated: the pages stay in the
         # language things were written in.
         translator: Translator | None = None
-        if args.mind == "claude":
-            chosen = models.choose("claude", config.writing_model, config.routine_model)
+        if chosen is not None:
             budget = Budget(
                 conn, real, config.daily_allowance_usd, models.prices(chosen)
             )
-            client = anthropic.Anthropic(timeout=API_TIMEOUT, max_retries=API_RETRIES)
-            mind = ClaudeMind(
-                ClaudeProvider(client, chosen.writing, chosen.routine),
+            mind = ModelMind(
+                connect(chosen, API_TIMEOUT, API_RETRIES),
                 resident,
                 Memory(conn, names=(resident.name, resident.keeper)),
                 budget,
@@ -218,19 +222,13 @@ def _run(args: argparse.Namespace) -> int:
                     views=views,
                 ),
             )
-            writing = ClaudeProvider(
-                client.with_options(
-                    timeout=WRITING_TIMEOUT, max_retries=WRITING_RETRIES
-                ),
-                chosen.writing,
-                chosen.routine,
-            )
-            writer = ClaudeWriter(writing, resident, budget, character=character)
-            reflector = ClaudeReflector(writing, resident, budget)
+            writing = connect(chosen, WRITING_TIMEOUT, WRITING_RETRIES)
+            writer = ModelWriter(writing, resident, budget, character=character)
+            reflector = ModelReflector(writing, resident, budget)
             # Searching and reading pages takes a while, so a look-up waits as long
             # as writing does.
-            looker = ClaudeLooker(writing, resident, budget, character=character)
-            translator = ClaudeTranslator(
+            looker = ModelLooker(writing, resident, budget, character=character)
+            translator = ModelTranslator(
                 writing, budget, _glossary(resident, town, finds_list)
             )
             log.info(
@@ -240,7 +238,8 @@ def _run(args: argparse.Namespace) -> int:
                 budget.calls_today(),
             )
             log.info(
-                "Models: %s for writing, %s for the rest.",
+                "Provider: %s; models: %s for writing, %s for the rest.",
+                chosen.name,
                 chosen.writing,
                 chosen.routine,
             )

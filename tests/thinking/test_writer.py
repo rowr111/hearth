@@ -21,9 +21,9 @@ from hearth.resident.needs import Needs
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.providers.claude import FALLBACK_BETA
 from hearth.thinking.writer import (
-    ClaudeWriter,
     DiaryContext,
     LetterContext,
+    ModelWriter,
     PinContext,
     PinText,
     PracticeContext,
@@ -70,7 +70,7 @@ def reply(text, model=WRITING_MODEL, stop_reason="end_turn"):
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(EVENING), allowance, PRICES)
-    return ClaudeWriter(claude(client), IDENTITY, budget), budget
+    return ModelWriter(claude(client), IDENTITY, budget), budget
 
 
 # --- The scripted writer ----------------------------------------------------------
@@ -340,7 +340,7 @@ def test_its_own_lines_reach_everything_it_writes(conn):
         reply('{"kind": "wish", "text": "I wish for a pond."}', model=ROUTINE_MODEL),
     )
     budget = Budget(conn, ManualClock(EVENING), 3.0, PRICES)
-    writer = ClaudeWriter(claude(client), IDENTITY, budget, character=character)
+    writer = ModelWriter(claude(client), IDENTITY, budget, character=character)
     writer.write_diary(CONTEXT)
     writer.write_letter(LETTER_CONTEXT)
     writer.write_pin(pin_context())

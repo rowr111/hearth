@@ -14,12 +14,15 @@ from datetime import datetime
 
 from hearth.storage import db_time, parse_db_time
 
+# The minds that follow rules instead of asking a model (see mind).
+RULE_MINDS = frozenset({"autopilot", "scripted"})
+
 
 @dataclass(frozen=True, slots=True)
 class Thought:
     """A choice and the thought behind it. `place` is the internal key of where it
-    was, never shown, and `made_by` which mind made the choice: "claude",
-    "autopilot" or "scripted"."""
+    was, never shown, and `made_by` which mind made the choice: a model, by its
+    name ("claude-haiku-5-5"), or "autopilot" or "scripted"."""
 
     at: datetime
     place: str
@@ -27,6 +30,11 @@ class Thought:
     moves: tuple[str, ...]
     because: str
     made_by: str
+
+    @property
+    def by_model(self) -> bool:
+        """Whether a model made it, and not one of the minds that follow rules."""
+        return self.made_by not in RULE_MINDS
 
 
 class Thoughts:

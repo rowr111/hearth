@@ -362,7 +362,8 @@ MIGRATIONS: tuple[str, ...] = (
 
     -- Every choice of what to do next (see thoughts): what the resident considered,
     -- the moves it chose (a JSON list of their labels) and why, and which mind made
-    -- the choice. `place` is the internal key of where it was, never shown.
+    -- the choice: a model, by its name, or 'autopilot' or 'scripted'. `place` is the
+    -- internal key of where it was, never shown.
     CREATE TABLE thoughts (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -370,7 +371,7 @@ MIGRATIONS: tuple[str, ...] = (
         consider TEXT NOT NULL,
         moves TEXT NOT NULL,
         because TEXT NOT NULL,
-        made_by TEXT NOT NULL CHECK (made_by IN ('claude', 'autopilot', 'scripted'))
+        made_by TEXT NOT NULL CHECK (made_by <> '')
     ) STRICT;
     CREATE INDEX thoughts_by_time ON thoughts (at);
 

@@ -1,4 +1,4 @@
-"""What the Claude mind is shown, and the shape of the answer it gives back.
+"""What the model mind is shown, and the shape of the answer it gives back.
 
 The prompt has a stable part (who the resident is and how choosing works), which is
 marked for caching, and a changing part (what is true now). Neither contains internal

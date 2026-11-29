@@ -17,7 +17,7 @@ lately (see views). Last, it sums up its day in its own words and leaves itself 
 notes for the next day (see nights).
 
 The scripted reflection forms beliefs straight from the measurements, at no cost. The
-Claude reflection uses the big model while the day's allowance allows it, the small
+model reflection uses the big model while the day's allowance allows it, the small
 one after that, and skips the night when nothing is allowed.
 """
 
@@ -328,7 +328,7 @@ class ScriptedReflector:
         )
 
 
-class ClaudeReflector:
+class ModelReflector:
     def __init__(self, provider: Provider, identity: Identity, budget: Budget) -> None:
         self.provider = provider
         self.identity = identity

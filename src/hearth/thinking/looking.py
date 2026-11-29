@@ -14,7 +14,7 @@ not to, and a request the model refuses counts the same: it thought better of it
 
 One look-up makes at most MAX_SEARCHES searches and reads at most MAX_PAGES pages,
 each cut to MAX_PAGE_TOKENS; how often it looks things up is up to lookups. The
-scripted looker, for running without Claude, reads nothing and costs nothing.
+scripted looker, for running without a model, reads nothing and costs nothing.
 """
 
 import logging
@@ -91,13 +91,13 @@ class Looker(Protocol):
 
 
 class ScriptedLooker:
-    """Without Claude the terminal never wakes: nothing is read, at no cost."""
+    """Without a model the terminal never wakes: nothing is read, at no cost."""
 
     def look_up(self, context: LookupContext) -> LookedUp | None:
         return None
 
 
-class ClaudeLooker:
+class ModelLooker:
     def __init__(
         self,
         provider: Provider,

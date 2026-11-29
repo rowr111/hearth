@@ -158,7 +158,7 @@ used_to_separator = ", "
 fed_on = "fed on {fed} of the last {nights} nights"
 practices = "What {name} practices"
 no_practice = "No practice yet."
-spending = "Today's spending"
+spending = "Today's spending (real time)"
 spent = { one = "{spent} so far today, over {count} call.", other = "{spent} so far today, over {count} calls." }
 spent_of = "{spent} of {allowance}"
 # What translating the pages has cost of it, and the most it may.

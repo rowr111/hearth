@@ -17,6 +17,9 @@ DEFAULT_DAILY_ALLOWANCE_USD = 3.00
 # every 3 real hours.
 DEFAULT_PACE = 8.0
 
+# The provider the model mind thinks with, unless .env chooses another (see models).
+DEFAULT_PROVIDER = "claude"
+
 # The owner's location, for the weather, is kept to this many decimal places (about
 # 10 km), so the weather service only learns the rough area.
 LOCATION_DECIMALS = 1
@@ -102,13 +105,15 @@ class DataPaths:
 class Config:
     """`location` is the rough latitude and longitude for the weather, or None to
     have no weather. `pace` is how many times as fast as real time the town's time
-    runs. `writing_model` and `routine_model` are the models chosen in place of the
-    provider's own, if any (see models)."""
+    runs. `provider` is the provider the model mind thinks with, and `writing_model`
+    and `routine_model` the models chosen in place of its own, if any (see
+    models)."""
 
     paths: DataPaths
     daily_allowance_usd: float
     location: tuple[float, float] | None = None
     pace: float = DEFAULT_PACE
+    provider: str = DEFAULT_PROVIDER
     writing_model: str | None = None
     routine_model: str | None = None
 
@@ -125,6 +130,7 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         daily_allowance_usd=allowance,
         location=location,
         pace=parse_pace(environ.get("HEARTH_PACE"), "HEARTH_PACE"),
+        provider=_named(environ.get("HEARTH_PROVIDER")) or DEFAULT_PROVIDER,
         writing_model=_model(environ.get("HEARTH_WRITING_MODEL")),
         routine_model=_model(environ.get("HEARTH_ROUTINE_MODEL")),
     )
@@ -132,6 +138,11 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
 
 def _model(value: str | None) -> str | None:
     """A model's name as chosen, or None for the provider's own."""
+    return _named(value)
+
+
+def _named(value: str | None) -> str | None:
+    """A name as given, trimmed, or None if none was."""
     return value.strip() if value and value.strip() else None
 
 
