@@ -234,6 +234,9 @@ things = [
   "jars of screws and springs",
   "a shelf of half-mended things",
   "the old terminal, a salvaged screen in the corner",
+  "a pegboard of tools on the wall",
+  "a three-legged stool",
+  "a stack of crates full of odds and ends",
 ]
 exits = { home = 3, garden = 2 }
 

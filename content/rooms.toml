@@ -112,37 +112,49 @@ middle = [7, 5]
 [rooms.workshop]
 rows = """
 |=====ww=======|
-|___...__..__..|
-|..............|
+|__..___..__...|
+|..._..........|
 |..............|
 |..............|
 |............._|
 |..............|
-|..............|
+|............__|
 |..............|
 |||||||d||||||||
 """
 
 [[rooms.workshop.objects]]
-name = "workbench"
+name = "jars"
 at = [1, 1]
 
 [[rooms.workshop.objects]]
-name = "jars"
-at = [7, 1]
+name = "pegboard"
+at = [2, 0]
+
+[[rooms.workshop.objects]]
+name = "workbench"
+at = [5, 1]
 
 [[rooms.workshop.objects]]
 name = "mended things"
-at = [11, 1]
+at = [10, 1]
+
+[[rooms.workshop.objects]]
+name = "stool"
+at = [4, 2]
 
 [[rooms.workshop.objects]]
 name = "terminal"
 at = [14, 5]
 
+[[rooms.workshop.objects]]
+name = "crates"
+at = [13, 7]
+
 [rooms.workshop.spots]
 door = [7, 8]
 middle = [7, 5]
-"tinker at the workbench" = [2, 2]
-"sort the jars of parts" = [7, 2]
-"look over the half-mended things" = [11, 2]
+"tinker at the workbench" = [6, 2]
+"sort the jars of parts" = [2, 2]
+"look over the half-mended things" = [10, 2]
 "look something up at the old terminal" = [13, 5]
