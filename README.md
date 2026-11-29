@@ -24,7 +24,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
    - `HEARTH_DAILY_ALLOWANCE_USD`: the most it may spend on the API in a day (3.00 if left empty).
    - `HEARTH_LATITUDE` and `HEARTH_LONGITUDE`: optional, your rough location, for real weather (see Weather below).
    - `HEARTH_DATA_DIR`: where its data lives (`data` in the project folder if left empty).
-   - `HEARTH_PACE`: how many times as fast as real time the town runs (4 if left empty, a town day every 6 real hours).
+   - `HEARTH_PACE`: how many times as fast as real time the town runs (8 if left empty, a town day every 3 real hours).
 
    `.env` is git-ignored. Never commit it.
 

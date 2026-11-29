@@ -85,7 +85,7 @@ def test_a_bad_location_is_refused(latitude, longitude, problem):
 
 
 def test_the_pace_defaults_to_four_and_is_read():
-    assert load_config({}).pace == 4.0
+    assert load_config({}).pace == 8.0
     assert load_config({"HEARTH_PACE": "24"}).pace == 24.0
 
 

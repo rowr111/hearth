@@ -13,9 +13,9 @@ from pathlib import Path
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DAILY_ALLOWANCE_USD = 3.00
 
-# How many times as fast as real time the town's time runs: at 4, a town day passes
-# every 6 real hours.
-DEFAULT_PACE = 4.0
+# How many times as fast as real time the town's time runs: at 8, a town day passes
+# every 3 real hours.
+DEFAULT_PACE = 8.0
 
 # The owner's location, for the weather, is kept to this many decimal places (about
 # 10 km), so the weather service only learns the rough area.
