@@ -27,6 +27,7 @@ from typing import Any, Protocol
 
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask
+from hearth.thinking.prompts import town_named
 from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.happenings import (
     MAX_NEEDS,
@@ -124,11 +125,13 @@ class ModelHappener:
         species: str,
         budget: Budget,
         listed: Sequence[Happening],
+        town: str | None = None,
     ) -> None:
         self.provider = provider
         self.species = species
         self.budget = budget
         self.scripted = ScriptedHappener(listed)
+        self.town = town
 
     def happen(self, context: HappeningContext, rng: random.Random) -> Happening | None:
         model = self.provider.routine_model
@@ -141,7 +144,7 @@ class ModelHappener:
     def _make_up(self, context: HappeningContext, model: str) -> Happening | None:
         request = Request(
             model=model,
-            system=happener_system_prompt(self.species),
+            system=happener_system_prompt(self.species, self.town),
             prompt=happening_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="low",
@@ -157,9 +160,10 @@ class ModelHappener:
         return parse_happening(text, context.recent, self.species)
 
 
-def happener_system_prompt(species: str) -> str:
+def happener_system_prompt(species: str, town: str | None = None) -> str:
     return (
-        "You make up the small things that happen in a quiet little town where a "
+        "You make up the small things that happen in "
+        f"{town_named(town, 'quiet little town')}, where a "
         f"{species} lives on its own. Each time you are asked, make up one: a "
         "passing moment it cannot control, such as an owl hooting in the night, a "
         "jar of screws tipping over, or a sudden smell of rain.\n\n"

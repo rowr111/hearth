@@ -27,6 +27,7 @@ from typing import Any, Protocol
 
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask
+from hearth.thinking.prompts import town_named
 from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.finds import Find, Finds, Kind
 from hearth.town.happenings import too_close
@@ -102,12 +103,18 @@ class ModelFinder:
     be asked, or its answer does not hold up, something listed instead."""
 
     def __init__(
-        self, provider: Provider, species: str, budget: Budget, finds: Finds
+        self,
+        provider: Provider,
+        species: str,
+        budget: Budget,
+        finds: Finds,
+        town: str | None = None,
     ) -> None:
         self.provider = provider
         self.species = species
         self.budget = budget
         self.scripted = ScriptedFinder(finds)
+        self.town = town
 
     def find(
         self, context: FindContext, rng: random.Random
@@ -122,7 +129,7 @@ class ModelFinder:
     def _make_up(self, context: FindContext, model: str) -> Find | None:
         request = Request(
             model=model,
-            system=finder_system_prompt(self.species),
+            system=finder_system_prompt(self.species, self.town),
             prompt=find_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="low",
@@ -138,10 +145,11 @@ class ModelFinder:
         return parse_find(text, context, self.species)
 
 
-def finder_system_prompt(species: str) -> str:
+def finder_system_prompt(species: str, town: str | None = None) -> str:
     return (
-        f"You make up the small things a {species} comes across in a quiet little "
-        "town where it lives on its own: things to pick up and keep, and sights to "
+        f"You make up the small things a {species} comes across in "
+        f"{town_named(town, 'quiet little town')}, where it lives on its own: things "
+        "to pick up and keep, and sights to "
         "stop and look at. Each time you are asked, make up one, of the kind asked "
         "for.\n\n"
         "Something to pick up is small, ordinary and found lying about: a brass "

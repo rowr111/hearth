@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from hearth import storage
 from hearth.config import (
@@ -53,7 +53,13 @@ from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflec
 from hearth.thinking.translator import Glossary, ModelTranslator, Translator
 from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
-from hearth.town.clock import SystemClock, TownClock, paces_from_json, paces_to_json
+from hearth.town.clock import (
+    SystemClock,
+    TownClock,
+    paces_from_json,
+    paces_to_json,
+    town_moment,
+)
 from hearth.town.finds import FINDS_FILE, Find, Finds, FindsError, load_finds
 from hearth.town.happenings import HappeningsError, load_happenings
 from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
@@ -171,12 +177,25 @@ def _run(args: argparse.Namespace) -> int:
             config.paths.root,
             storage.schema_version(conn),
         )
-        # The town keeps its own, faster time; the allowance keeps to real time.
+        # The town keeps its own, faster time; the allowance keeps to real time. It
+        # carries on from where it stopped: no town time passes while it is off.
         real = SystemClock()
         pace = args.pace if args.pace is not None else config.pace
+        stopped = load_state_value(conn, "town time") or {}
+        stopped_at = datetime.fromisoformat(stopped["at"]) if "at" in stopped else None
         clock = TownClock.carry_on(
-            real, pace, paces_from_json(load_state_value(conn, "town clock"))
+            real,
+            pace,
+            paces_from_json(load_state_value(conn, "town clock")),
+            stopped_at,
         )
+        if "real" in stopped:
+            off = real.now() - datetime.fromisoformat(stopped["real"])
+            log.info(
+                "The town carries on from %s, where it stopped %d real minutes ago.",
+                town_moment(clock.now()),
+                off.total_seconds() // 60,
+            )
         with conn:
             save_state(conn, "town clock", paces_to_json(clock), real.now())
         growth = Growth(conn)
@@ -210,8 +229,10 @@ def _run(args: argparse.Namespace) -> int:
             )
             quick = connect(chosen, API_TIMEOUT, API_RETRIES)
             # A happening, or a find, is made up in a moment, as a move is chosen.
-            happener = ModelHappener(quick, resident.species, budget, happenings)
-            finder = ModelFinder(quick, resident.species, budget, finds)
+            happener = ModelHappener(
+                quick, resident.species, budget, happenings, resident.town
+            )
+            finder = ModelFinder(quick, resident.species, budget, finds, resident.town)
             mind = ModelMind(
                 quick,
                 resident,
@@ -362,8 +383,9 @@ def _run(args: argparse.Namespace) -> int:
 
 def _glossary(resident: Identity, town: Town, finds: Sequence[Find]) -> Glossary:
     """The words the translator always uses: the town's places, activities and
-    finds, English to Japanese (see townwords), and the resident's and the
-    Keeper's names in Japanese (see the identity's [names.ja])."""
+    finds, English to Japanese (see townwords), the town's own name if it has one,
+    and the resident's and the Keeper's names in Japanese (see the identity's
+    [names.ja])."""
     words = load_town_words(town, finds)
     english, japanese = words[ENGLISH], words["ja"]
     terms = {
@@ -374,6 +396,8 @@ def _glossary(resident: Identity, town: Town, finds: Sequence[Find]) -> Glossary
         terms[english.activities[label].doing] = activity.doing
     terms |= dict(japanese.finds)
     names = resident.names_in("ja")
+    if resident.town and names.town:
+        terms[resident.town] = names.town
     return Glossary(resident=names.name, keeper=names.keeper, terms=terms)
 
 

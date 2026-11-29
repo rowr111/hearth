@@ -94,6 +94,14 @@ def test_asleep_it_is_said_to_be_asleep_and_nothing_else_is_needed():
     assert "lately" not in prompt
 
 
+def test_a_named_town_is_named_in_the_instructions():
+    named = happener_system_prompt("raccoon", "Scrapwood")
+    assert named.startswith(
+        "You make up the small things that happen in Scrapwood, a quiet little town"
+    )
+    assert "in a quiet little town" in happener_system_prompt("raccoon")
+
+
 def test_the_instructions_keep_it_passing_gentle_and_one_short_line():
     system = happener_system_prompt("raccoon")
     assert "a raccoon lives on its own" in system

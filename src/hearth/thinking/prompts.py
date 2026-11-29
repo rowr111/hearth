@@ -43,9 +43,16 @@ def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
     lines = "\n".join(f"- {text}" for text in texts)
     character = f"\n\nThis is who you are:\n{lines}" if lines else ""
     return (
-        f"You are {identity.name}, a {identity.species} who lives in a small town."
+        f"You are {identity.name}, a {identity.species} who lives in "
+        f"{town_named(identity.town)}."
         f"{character}"
     )
+
+
+def town_named(town: str | None, kind: str = "small town") -> str:
+    """The town as the prompts tell it: "Scrapwood, a small town", or just "a small
+    town" when the owner has not named it."""
+    return f"{town}, a {kind}" if town else f"a {kind}"
 
 
 def year_ago(night: Night | None) -> str:

@@ -5,7 +5,8 @@ and moving to another machine all stay correct. Code asks a clock for the time i
 of calling datetime.now() directly, so tests can move time along by hand.
 
 The town keeps its own time, which runs faster than real time (see TownClock), so
-anyone who looks in, wherever they are, usually finds the resident awake. Its days
+anyone who looks in, wherever they are, usually finds the resident awake; it stands
+still while hearth is stopped, so no day goes by unlived. Its days
 are numbered, not dated: day 1 is the town's first, counted from a starting date that
 is never shown. They are told in years of YEAR_DAYS days, "day 12 of year 1", the
 number underneath staying the count from day 1 (as the diary's files are named).
@@ -77,7 +78,9 @@ class Pace:
 
 class TownClock:
     """The town's time: real time run faster, at a pace set by the owner. Each change
-    of pace carries on from the town's time then, so the town's time never jumps."""
+    of pace carries on from the town's time then, so the town's time never jumps;
+    and while hearth is stopped the town's time stands still, carrying on from
+    where it stopped (see carry_on)."""
 
     def __init__(self, real: Clock, paces: Sequence[Pace]) -> None:
         if not paces:
@@ -86,14 +89,25 @@ class TownClock:
         self.paces = tuple(paces)
 
     @classmethod
-    def carry_on(cls, real: Clock, pace: float, paces: Sequence[Pace] = ()) -> Self:
+    def carry_on(
+        cls,
+        real: Clock,
+        pace: float,
+        paces: Sequence[Pace] = (),
+        stopped_at: datetime | None = None,
+    ) -> Self:
         """The town clock from its saved paces, going on at `pace` from now: starting
-        at dawn on day 1 if it never ran, and changing pace now if it was different."""
+        at dawn on day 1 if it never ran, and changing pace now if it was different.
+        `stopped_at` is the town's time when it last stopped, if it was saved: it
+        carries on from there, so no town time passes while it is stopped (nothing
+        is lived then)."""
         now = real.now()
         if not paces:
             first = datetime.combine(TOWN_FIRST_DAY, TOWN_DAWN).astimezone()
             return cls(real, [Pace(now, first.astimezone(UTC), pace)])
         clock = cls(real, paces)
+        if stopped_at is not None and stopped_at < clock.now():
+            return cls(real, [*paces, Pace(now, stopped_at, pace)])
         if paces[-1].pace != pace:
             clock = cls(real, [*paces, Pace(now, clock.now(), pace)])
         return clock

@@ -82,6 +82,17 @@ def test_the_system_prompt_says_who_the_resident_is():
     assert "locked" not in text.lower()
 
 
+def test_a_named_town_is_named_where_it_lives():
+    text = prompts.system_prompt(replace(IDENTITY, town="Scrapwood"))
+    assert text.startswith(
+        "You are Juniper, a raccoon who lives in Scrapwood, a small town."
+    )
+    assert prompts.town_named("Scrapwood", "quiet little town") == (
+        "Scrapwood, a quiet little town"
+    )
+    assert prompts.town_named(None) == "a small town"
+
+
 def test_the_system_prompt_never_frames_the_resident_as_serving_anyone():
     text = prompts.system_prompt(IDENTITY).lower()
     for word in ("assistant", "help", "user"):

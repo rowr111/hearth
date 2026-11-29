@@ -139,6 +139,17 @@ def test_the_state_is_saved_as_it_changes(conn):
     assert needs == loop.needs
 
 
+def test_the_town_s_time_is_saved_for_carrying_on_from_after_a_stop(conn):
+    real = ManualClock(MORNING)
+    town = TownClock.carry_on(real, 8)
+    loop = Loop(conn, TOWN, town, ScriptedMind(random.Random(1)))
+    real.advance(timedelta(minutes=30))
+    loop.save()
+    saved = load_state_value(conn, "town time")
+    assert datetime.fromisoformat(saved["at"]) == town.now()
+    assert datetime.fromisoformat(saved["real"]) == real.now()
+
+
 def test_a_restart_carries_on_where_it_left_off(conn):
     clock = ManualClock(MORNING)
     first = make_loop(conn, clock)

@@ -68,6 +68,48 @@ def test_a_change_of_pace_carries_on_from_where_the_town_is():
     assert second.real_of(first.paces[0].town) == REAL
 
 
+def test_the_town_carries_on_from_where_it_stopped():
+    real = ManualClock(REAL)
+    first = TownClock.carry_on(real, 8)
+    real.advance(timedelta(hours=1))
+    stopped = first.now()
+    real.advance(timedelta(hours=10))  # hearth is off
+    again = TownClock.carry_on(real, 8, first.paces, stopped)
+    assert again.now() == stopped  # no town time passed
+    restarted = real.now()
+    real.advance(timedelta(minutes=30))
+    assert again.now() == stopped + timedelta(hours=4)
+    # Town moments since the restart are real moments since it, and before the stop,
+    # real moments before it.
+    assert again.real_of(stopped + timedelta(hours=4)) == restarted + timedelta(
+        minutes=30
+    )
+    assert again.real_of(first.paces[0].town) == REAL
+
+
+def test_carrying_on_from_a_stop_at_another_pace():
+    real = ManualClock(REAL)
+    first = TownClock.carry_on(real, 8)
+    real.advance(timedelta(hours=1))
+    stopped = first.now()
+    real.advance(timedelta(hours=3))
+    again = TownClock.carry_on(real, 24, first.paces, stopped)
+    assert again.now() == stopped
+    real.advance(timedelta(hours=1))
+    assert again.now() == stopped + timedelta(days=1)
+
+
+def test_without_a_saved_stop_the_town_s_time_ran_on_as_before():
+    real = ManualClock(REAL)
+    first = TownClock.carry_on(real, 8)
+    real.advance(timedelta(hours=3))
+    ran_on = first.now()
+    assert TownClock.carry_on(real, 8, first.paces).now() == ran_on
+    # A stop saved later than now (a clock set back) is not gone back to.
+    later = ran_on + timedelta(hours=1)
+    assert TownClock.carry_on(real, 8, first.paces, later).now() == ran_on
+
+
 def test_the_same_pace_again_just_carries_on():
     real = ManualClock(REAL)
     first = TownClock.carry_on(real, 4)

@@ -152,6 +152,32 @@ def test_without_names_in_other_languages_every_language_has_the_english(tmp_pat
     assert identity.names_in("ja") == Names("Juniper", "raccoon", "the Keeper")
 
 
+def test_the_town_can_be_named_and_named_in_another_language(tmp_path):
+    town = 'town = "Scrapwood"\n'
+    ja = '\n[names.ja]\ntown = "Sukurappuuddo"\n'
+    write(tmp_path, "juniper.toml", town + VALID + ja)
+    identity = load_resident(tmp_path)
+    assert identity.town == "Scrapwood"
+    assert identity.names_in("en").town == "Scrapwood"
+    assert identity.names_in("ja").town == "Sukurappuuddo"
+
+
+def test_a_town_not_named_in_a_language_is_as_in_english_or_unnamed(tmp_path):
+    write(tmp_path, "juniper.toml", 'town = "Scrapwood"\n' + VALID)
+    assert load_resident(tmp_path).names_in("ja").town == "Scrapwood"
+    write(tmp_path, "juniper.toml", VALID + '\n[names.ja]\ntown = "Sukurappuuddo"\n')
+    unnamed = load_resident(tmp_path)
+    # Without an English name, the town is unnamed in every language.
+    assert unnamed.town is None
+    assert unnamed.names_in("ja").town is None
+
+
+def test_an_empty_town_name_is_refused(tmp_path):
+    write(tmp_path, "juniper.toml", 'town = " "\n' + VALID)
+    with pytest.raises(IdentityError, match="'town' must be some text"):
+        load_resident(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("names", "problem"),
     [

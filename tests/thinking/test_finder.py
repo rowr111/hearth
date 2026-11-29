@@ -86,6 +86,12 @@ def test_it_asks_the_small_model_for_the_kind_chosen_where_it_is(conn):
     )
 
 
+def test_a_named_town_is_named_in_the_instructions():
+    named = finder_system_prompt("raccoon", "Scrapwood")
+    assert "comes across in Scrapwood, a quiet little town" in named
+    assert "comes across in a quiet little town" in finder_system_prompt("raccoon")
+
+
 def test_the_instructions_keep_finds_small_ordinary_and_of_the_place():
     system = finder_system_prompt("raccoon")
     assert "small enough for a raccoon to carry" in system

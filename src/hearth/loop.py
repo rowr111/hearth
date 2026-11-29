@@ -456,10 +456,14 @@ class Loop:
         # Stopping (Ctrl+C) can come in the middle of a model call, inside a read.
         self._end_read()
         now = self.clock.now()
+        real = real_clock(self.clock).now()
         saved = [
             ("world", world_to_json(self.world.state)),
             ("needs", needs_to_json(self.needs)),
             ("measuring", snapshot_to_json(self._measuring)),
+            # The town's time, and the real moment, as it was last saved: the town
+            # carries on from there when hearth starts again (see carry_on).
+            ("town time", {"at": now.isoformat(), "real": real.isoformat()}),
         ]
         if self._reflected_day is not None:
             saved.append(("reflection", {"day": self._reflected_day.isoformat()}))
@@ -474,7 +478,7 @@ class Loop:
         with self.conn:
             for name, value in saved:
                 save_state(self.conn, name, value, now)
-        self._saved_at = real_clock(self.clock).now()
+        self._saved_at = real
 
     def _catch_up(self) -> bool:
         """Catch the world up one step at a time, applying what each step did (mail

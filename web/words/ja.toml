@@ -9,6 +9,7 @@
 [layout]
 title = "hearth: {name}"
 subtitle = "hearthで暮らす{species}"
+subtitle_town = "{town}で暮らす{species}"
 updated = "{time}に更新しました。"
 updated_reloading = "{time}に更新しました。このページは{count}秒ごとに読み込み直します。"
 
@@ -31,6 +32,7 @@ waiting = "どこかをクリックすると音が聞こえます"
 
 [town]
 canvas = "ピクセルで描いた{name}の町。"
+canvas_town = "ピクセルで描いた{name}の町、{town}。"
 inside = "中"
 outside = "外"
 show_town = "町を見る"

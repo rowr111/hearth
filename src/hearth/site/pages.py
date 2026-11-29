@@ -287,9 +287,15 @@ def render_town_page(context: PageContext, panels: Mapping[str, str]) -> str:
     sounds on and off (see sounds.js). The words its scripts show (the button that
     shows inside or out, the speaker's titles) go on the page with them, in its
     language."""
-    words = context.words
+    words, names = context.words, context.names
+    # The town by its name, when the identity file gives it one.
+    canvas = (
+        words.say("town.canvas_town", name=names.name, town=names.town)
+        if names.town
+        else words.say("town.canvas", name=names.name)
+    )
     content = context.templates["town"].substitute(
-        canvas=esc(words.say("town.canvas", name=context.names.name)),
+        canvas=esc(canvas),
         inside=esc(words.say("town.inside")),
         outside=esc(words.say("town.outside")),
         show_town=esc(words.say("town.show_town")),
@@ -331,6 +337,11 @@ def in_layout(
     Town page's speaker), as HTML, after the language picker, which every page has.
     The page says which language it is in, and is worded in it."""
     words, names = context.words, context.names
+    subtitle = (
+        words.say("layout.subtitle_town", species=names.species, town=names.town)
+        if names.town
+        else words.say("layout.subtitle", species=names.species)
+    )
     # When the page was made, in real time, not the town's.
     updated = real_when(words, real_clock(context.clock).now(), seconds=True)
     reload_tag = ""
@@ -342,7 +353,7 @@ def in_layout(
     return context.templates["layout"].substitute(
         lang=context.language,
         name=esc(names.name),
-        subtitle=esc(words.say("layout.subtitle", species=names.species)),
+        subtitle=esc(subtitle),
         title=esc(words.say("layout.title", name=names.name)),
         reload_tag=reload_tag,
         menu=_menu(words, names.name, path),

@@ -1,8 +1,9 @@
 """The resident's identity: written by the owner in TOML, only ever read by the program.
 
 The identity folder holds one TOML file for the resident. Its name, species and the
-owner's character lines live there as data, not in code, and so do how it and the
-owner are named in the pages' other languages ([names.ja]), if the owner says.
+owner's character lines live there as data, not in code, and so do the name of the
+town it lives in, if the owner gives one, and how it, the owner and the town are
+named in the pages' other languages ([names.ja]), if the owner says.
 """
 
 import tomllib
@@ -25,24 +26,27 @@ class CharacterLine:
 # What the resident calls the owner, if the identity file does not say.
 DEFAULT_KEEPER = "the Keeper"
 # What the identity file can say of each other language: the resident's name and
-# species in it, and what it calls the owner in it.
-NAMED = ("name", "species", "keeper")
+# species in it, what it calls the owner in it, and the town's name in it.
+NAMED = ("name", "species", "keeper", "town")
 
 
 @dataclass(frozen=True, slots=True)
 class Names:
-    """How the resident and the owner are named in one language: its name and
-    species, and what it calls the owner."""
+    """How the resident, the owner and the town are named in one language: its name
+    and species, what it calls the owner, and the town's name (None for a town the
+    identity file does not name)."""
 
     name: str
     species: str
     keeper: str
+    town: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Identity:
-    """`names` are how it is named in languages other than English, by the
-    language's code ("ja"), as far as the identity file says (see names_in)."""
+    """`town` is the name of the town it lives in, if the owner gives one. `names`
+    are how it is named in languages other than English, by the language's code
+    ("ja"), as far as the identity file says (see names_in)."""
 
     name: str
     species: str
@@ -50,6 +54,7 @@ class Identity:
     keeper: str = DEFAULT_KEEPER
     interests: tuple[str, ...] = ()
     names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    town: str | None = None
 
     def names_in(self, language: str) -> Names:
         """Its names in `language` (by its code), each as the identity file gives
@@ -59,6 +64,7 @@ class Identity:
             name=given.get("name", self.name),
             species=given.get("species", self.species),
             keeper=given.get("keeper", self.keeper),
+            town=given.get("town", self.town) if self.town else None,
         )
 
 
@@ -120,13 +126,14 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
         keeper=keeper,
         interests=tuple(interest.strip() for interest in interests),
         names=_parse_names(data.get("names"), source),
+        town=_required_text(data, "town", source) if "town" in data else None,
     )
 
 
 def _parse_names(value: object, source: str) -> dict[str, dict[str, str]]:
     """How it is named in other languages: a [names.<language>] table for each,
-    giving any of its name, its species and what it calls the owner. Which
-    languages the pages have is the pages' to check."""
+    giving any of its name, its species, what it calls the owner and the town's
+    name. Which languages the pages have is the pages' to check."""
     if value is None:
         return {}
     if not isinstance(value, dict) or not all(

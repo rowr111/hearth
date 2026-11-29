@@ -219,6 +219,31 @@ def test_the_town_page_in_japanese_is_worded_in_japanese(world):
     assert f'data-waiting="{esc(words.say("speaker.waiting"))}"' in text
 
 
+def test_a_named_town_is_named_on_the_pages_in_each_language(world):
+    _, context = world
+    sukurappuuddo = "".join(
+        map(chr, (0x30B9, 0x30AF, 0x30E9, 0x30C3, 0x30D7, 0x30A6, 0x30C3, 0x30C9))
+    )
+    resident = replace(
+        context.resident, town="Scrapwood", names={"ja": {"town": sukurappuuddo}}
+    )
+    named = replace(context, resident=resident)
+    text = render_town_page(named, town_panels(named))
+    assert "the raccoon, at home in Scrapwood" in text
+    assert "Scrapwood, Juniper&#x27;s town, drawn in pixels." in text
+    japanese = replace(named, language="ja")
+    words = japanese.words
+    text = render_town_page(japanese, town_panels(japanese))
+    subtitle = words.say("layout.subtitle_town", species="raccoon", town=sukurappuuddo)
+    assert esc(subtitle) in text
+    canvas = words.say("town.canvas_town", name="Juniper", town=sukurappuuddo)
+    assert esc(canvas) in text
+    # Unnamed, it is at home in hearth.
+    plain = render_town_page(context, town_panels(context))
+    assert "the raccoon, at home in hearth" in plain
+    assert "Juniper&#x27;s town, drawn in pixels." in plain
+
+
 def test_a_page_s_footer_says_how_often_it_reloads_in_its_language(world):
     _, context = world
     japanese = in_japanese(context)

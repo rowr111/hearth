@@ -11,6 +11,8 @@
 [layout]
 title = "hearth: {name}"
 subtitle = "the {species}, at home in hearth"
+# The same, when the identity file names the town it lives in.
+subtitle_town = "the {species}, at home in {town}"
 updated = "Updated {time}."
 updated_reloading = { one = "Updated {time}. This page reloads every second.", other = "Updated {time}. This page reloads every {count} seconds." }
 
@@ -33,6 +35,7 @@ waiting = "Click anywhere to hear the sounds"
 
 [town]
 canvas = "{name}'s town, drawn in pixels."
+canvas_town = "{town}, {name}'s town, drawn in pixels."
 inside = "Inside"
 outside = "Outside"
 show_town = "Show the town"
