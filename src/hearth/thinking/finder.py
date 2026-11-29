@@ -158,8 +158,13 @@ def finder_system_prompt(species: str) -> str:
         f'Give its name, a few words beginning with "a", "an" or "some" ("a blue '
         'feather"), and how coming across it reads: one lowercase line of at most '
         f"{MAX_WORDS} words that begins with its name and says where or how it was "
-        '("a blue feather caught in the reeds"), with no full stop. Never name the '
-        f"{species} or call it the {species}."
+        '("a blue feather caught in the reeds"), with no full stop. The line is '
+        'read in its log after "found", for something picked up, or "saw", for a '
+        "sight, so it describes the thing and is not a sentence of its own: what "
+        'moves is told with -ing words ("saw a heron standing on one leg", "saw '
+        'sunlight sliding across the floor"), and anything else that happens in the '
+        'past tense ("as the breeze stirred the window"); never "a heron stands on '
+        f'one leg". Never name the {species} or call it the {species}.'
     )
 
 
@@ -175,8 +180,11 @@ def find_prompt(context: FindContext) -> str:
     if context.avoid:
         parts += ["", "What it already has or came across, not to be repeated:"]
         parts += [f"- {name}" for name in context.avoid]
-    kind = "something to pick up" if context.kind == "object" else "a sight"
-    parts += ["", f"Make up {kind}."]
+    if context.kind == "object":
+        ask = 'Make up something to pick up: it will read "found ..." in its log.'
+    else:
+        ask = 'Make up a sight: it will read "saw ..." in its log.'
+    parts += ["", ask]
     return "\n".join(parts)
 
 

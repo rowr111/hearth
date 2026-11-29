@@ -78,8 +78,12 @@ def test_it_asks_the_small_model_for_the_kind_chosen_where_it_is(conn):
     assert "Where it is: the path by the stream. Reeds and stepping stones." in prompt
     assert "It was walking along the stream." in prompt
     assert "not to be repeated:\n- a brass button\n- a smooth pebble" in prompt
-    assert prompt.endswith("Make up something to pick up.")
-    assert find_prompt(replace(CONTEXT, kind="sight")).endswith("Make up a sight.")
+    assert prompt.endswith(
+        'Make up something to pick up: it will read "found ..." in its log.'
+    )
+    assert find_prompt(replace(CONTEXT, kind="sight")).endswith(
+        'Make up a sight: it will read "saw ..." in its log.'
+    )
 
 
 def test_the_instructions_keep_finds_small_ordinary_and_of_the_place():
@@ -91,6 +95,10 @@ def test_the_instructions_keep_finds_small_ordinary_and_of_the_place():
     assert "right for anyone of any age" in system
     assert f"at most {MAX_WORDS} words" in system
     assert "call it the raccoon" in system
+    # It reads after "found" or "saw", so it describes the thing.
+    assert 'read in its log after "found"' in system
+    assert '"saw a heron standing on one leg"' in system
+    assert 'never "a heron stands on one leg"' in system
 
 
 # --- What comes back ----------------------------------------------------------------
