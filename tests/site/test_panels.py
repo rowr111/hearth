@@ -438,6 +438,8 @@ def test_a_letter_on_the_mailbox_card_opens_to_the_whole_of_it(database):
     assert "word0" in summary
     assert "word59" not in summary  # folded to its start
     assert "..." in summary
+    # The start is its own, hidden while the letter is open, so it is not twice.
+    assert '<span class="start">word0 ' in summary
     whole = esc(long)
     assert f'</summary><p class="letter">{whole}</p></details>' in card
     assert "A second line &amp; more." in card
@@ -567,7 +569,7 @@ def test_a_letter_not_yet_translated_is_marked_english_on_japanese_pages(databas
     _, conn = database
     Letters(conn).leave(KEEPER, NOW, "Hello, Juniper!")
     card = town_cards(japanese(database))["mail"]
-    assert '<span lang="en">Hello, Juniper!</span></summary>' in card
+    assert '<span class="start" lang="en">Hello, Juniper!</span></summary>' in card
     assert '<p class="letter" lang="en">Hello, Juniper!</p>' in card
 
 

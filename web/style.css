@@ -462,6 +462,12 @@ h3 {
   white-space: pre-wrap;
 }
 
+/* Opened, the whole letter shows under who and when, so its start is not shown
+   twice. */
+.town-card details[open] .start {
+  display: none;
+}
+
 /* The header's top right corner: on every page, the language picker, a small
    dropdown boxed like the speaker, showing the language the page is in (ENG, or
    Japanese written in Japanese) and opening, with no script, to a short list of

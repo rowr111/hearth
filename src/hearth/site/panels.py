@@ -285,12 +285,12 @@ def _mail_card(context: PageContext, conn: sqlite3.Connection) -> str:
         sent = real_time_html(words, real_time(context.clock, letter.at))
         status = words.html("cards.mail.status", who=esc(who), when=sent)
         text, marked = said.text(letter.text), said.marking(letter.text)
-        # Its start, shortened from what is shown, and marked as the whole is.
+        # Its start, shortened from what is shown, and marked as the whole is; it
+        # shows only while the letter is folded (see .start in style.css).
         start = esc(shorten(one_line(text), LETTER_WORDS, LETTER_CHARS))
-        begun = f"<span{marked}>{start}</span>" if marked else start
         lines.append(
             f'<li><details><summary><span class="status">{status}</span> '
-            f"{begun}</summary>"
+            f'<span class="start"{marked}>{start}</span></summary>'
             f'<p class="letter"{marked}>{esc(text)}</p></details></li>'
         )
     if lines:
