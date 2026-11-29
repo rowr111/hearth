@@ -4,9 +4,11 @@ palette's characters.
 Every color the town shows is one of the palette's, so art from anywhere else is
 recolored into it first. A tile is TILE pixels square, one character per pixel: a
 palette character, or CLEAR for a clear pixel. An object (a den, a bench) is drawn the
-same way over the tiles, a whole number of tiles wide and high. The art is read and
-checked here, so a mistake in a grid is caught when hearth starts rather than in the
-browser, and it is handed to the Town page as JSON.
+same way over the tiles, a whole number of tiles wide and high. A grid may also have
+SHADE pixels: not a color, but a see-through dark that the page lays over whatever
+is under them, for the shadows things cast. The art is read and checked here, so a
+mistake in a grid is caught when hearth starts rather than in the browser, and it is
+handed to the Town page as JSON.
 """
 
 import json
@@ -22,6 +24,7 @@ from hearth.config import PROJECT_ROOT
 ART_DIR = PROJECT_ROOT / "art"
 TILE = 32
 CLEAR = "."
+SHADE = "-"
 # An object is at most this many tiles wide or high.
 MAX_OBJECT_TILES = 8
 
@@ -104,10 +107,10 @@ def parse_palette(data: Mapping[str, object]) -> dict[str, str]:
     for char, color in colors.items():
         # "#" starts a comment and "=" a heading in the art files, so neither can
         # stand for a color.
-        if len(char) != 1 or char in (CLEAR, "#", "=") or char.isspace():
+        if len(char) != 1 or char in (CLEAR, SHADE, "#", "=") or char.isspace():
             raise ArtError(
                 f"Palette characters are single characters other than {CLEAR!r}, "
-                f"'#' and '=', not {char!r}."
+                f"{SHADE!r}, '#' and '=', not {char!r}."
             )
         hex_color = color.get("hex") if isinstance(color, dict) else None
         if not isinstance(hex_color, str) or not _HEX.fullmatch(hex_color):
@@ -118,8 +121,8 @@ def parse_palette(data: Mapping[str, object]) -> dict[str, str]:
 
 def parse_tiles(text: str, palette: Mapping[str, str]) -> dict[str, tuple[str, ...]]:
     """The tiles in a tiles file: each a "== name ==" line, then TILE rows of TILE
-    characters, each in the palette or CLEAR. Comments ("#") and blank lines are
-    skipped."""
+    characters, each in the palette, CLEAR or SHADE. Comments ("#") and blank lines
+    are skipped."""
     grids = _grids(text, palette, "tile")
     return {name: sprite.rows for name, sprite in grids.items()}
 
@@ -170,7 +173,11 @@ def _grids(
         if len(line) != pixels:
             raise ArtError(f"Line {number}: a row is {pixels} pixels, not {len(line)}.")
         strange = sorted(
-            {char for char in line if char != CLEAR and char not in palette}
+            {
+                char
+                for char in line
+                if char not in (CLEAR, SHADE) and char not in palette
+            }
         )
         if strange:
             raise ArtError(f"Line {number}: {''.join(strange)!r} not in the palette.")

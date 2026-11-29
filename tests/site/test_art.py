@@ -4,6 +4,7 @@ import pytest
 
 from hearth.site.art import (
     CLEAR,
+    SHADE,
     TILE,
     ArtError,
     load_art,
@@ -27,7 +28,7 @@ def test_the_real_art_loads_and_every_tile_is_drawn_in_the_palette():
         assert len(rows) == TILE
         for row in rows:
             assert len(row) == TILE
-            assert set(row) <= set(art.palette) | {CLEAR}
+            assert set(row) <= set(art.palette) | {CLEAR, SHADE}
 
 
 def test_the_art_goes_to_the_page_as_json():
@@ -49,6 +50,7 @@ def test_a_palette_maps_each_character_to_its_color():
         ({}, "needs a \\[colors\\] table"),
         ({"colors": {"gg": {"hex": "#000000"}}}, "single characters"),
         ({"colors": {CLEAR: {"hex": "#000000"}}}, "single characters"),
+        ({"colors": {SHADE: {"hex": "#000000"}}}, "single characters"),  # a shadow
         ({"colors": {"#": {"hex": "#000000"}}}, "single characters"),  # a comment
         ({"colors": {"=": {"hex": "#000000"}}}, "single characters"),  # a heading
         ({"colors": {"g": {"hex": "green"}}}, "needs a hex"),
@@ -66,6 +68,9 @@ def test_tiles_are_read_by_name_skipping_comments_and_blank_lines():
     assert list(tiles) == ["grass", "ink"]
     assert tiles["ink"][0] == "k" * TILE
     assert parse_tiles(tile("clear", CLEAR * TILE), PALETTE)["clear"][0] == CLEAR * TILE
+    # A shadow's pixels are not colors, but are drawn all the same.
+    shaded = parse_tiles(tile("shadow", SHADE * TILE), PALETTE)
+    assert shaded["shadow"][0] == SHADE * TILE
 
 
 @pytest.mark.parametrize(

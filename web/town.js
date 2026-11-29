@@ -99,6 +99,14 @@ const FADE_MS = 300;
 // window tile's own pixels: from [left, top] to [right, bottom], inclusive.
 const INSIDE_LIGHT = 0.6;
 const GLASS = [6, 5, 25, 23];
+// A shade pixel ("-" in the art) is not a color but a see-through dark laid over
+// whatever is under it, for shadows; this is its color and how dark it is. The
+// resident casts one too, drawn under its feet while it stands, walks or sits: an
+// oval so many town pixels from its frame's left and top, so wide and so high.
+const SHADE = "-";
+const SHADE_COLOR = [47, 42, 53];
+const SHADE_ALPHA = 0.3;
+const FOOT_SHADOW = { x: 18, y: 29, wide: 11, high: 2 };
 // A lit lamp's glow at night: how many town pixels it reaches, its warm color, how
 // strong it is where it starts, and how it fades on the way out (as [how far out,
 // share of its strength]), to nothing at its edge.
@@ -143,16 +151,21 @@ const FLASH_EVERY_MS = 12000;
 const asked = new URLSearchParams(window.location.search);
 
 // A grid of palette characters, `width` by `height` pixels, as a small canvas of
-// its pixels; "." and anything else not in the palette is left clear.
+// its pixels; a shade pixel is see-through dark, and "." and anything else not in
+// the palette is left clear.
 function picture(rows, palette, width, height) {
   const pixels = new ImageData(width, height);
   rows.forEach((row, y) => {
     [...row].forEach((char, x) => {
+      const at = (y * width + x) * 4;
+      if (char === SHADE) {
+        pixels.data.set([...SHADE_COLOR, Math.round(255 * SHADE_ALPHA)], at);
+        return;
+      }
       const color = palette[char];
       if (color === undefined) {
         return;
       }
-      const at = (y * width + x) * 4;
       pixels.data[at] = parseInt(color.slice(1, 3), 16);
       pixels.data[at + 1] = parseInt(color.slice(3, 5), 16);
       pixels.data[at + 2] = parseInt(color.slice(5, 7), 16);
@@ -466,6 +479,17 @@ function drawLitWindows(view, shown, scale) {
   }
 }
 
+// The resident's shadow under its feet, its frame's top left at (x, y) in the
+// town's pixels: an oval of shade, snapped to the town's pixels like the art.
+function drawFootShadow(x, y, scale) {
+  const { x: across, y: down, wide, high } = FOOT_SHADOW;
+  pen.fillStyle = `rgba(${SHADE_COLOR.join(", ")}, ${SHADE_ALPHA})`;
+  for (let dy = -high; dy <= high; dy += 1) {
+    const half = Math.round(wide * Math.sqrt(1 - (dy / (high + 1)) ** 2));
+    block((x + across - half) * scale, (y + down + dy) * scale, 2 * half * scale, scale, scale);
+  }
+}
+
 // A warm glow, round and fading smoothly, around a point (in the town's pixels),
 // brightening what is under it.
 function glowAround(x, y, scale) {
@@ -715,7 +739,8 @@ function lookOf() {
 }
 
 // Where the resident is to be drawn, in the town's pixels, facing which way, and
-// as which picture (`frame` names it), in the town or in `room`; null at a place the
+// as which picture (`frame` names it), in the town or in `room`, and whether it is
+// on its feet (`grounded`, so it casts a shadow), not asleep; null at a place the
 // map does not know (the page loads again when the map changes, see ask).
 function figureAt(room, time) {
   const size = town.size;
@@ -751,6 +776,7 @@ function figureAt(room, time) {
       x: x * size,
       y: y * size,
       facing,
+      grounded: true,
     };
   }
   const spot = town.map.spots[state.place];
@@ -777,6 +803,7 @@ function figureAt(room, time) {
       x: Math.round(at.x * size),
       y: Math.round(at.y * size),
       facing,
+      grounded: true,
     };
   }
   // Arrived, it does what it is doing at that activity's own spot, if it has one.
@@ -790,6 +817,7 @@ function figureAt(room, time) {
     x: Math.round(x * size),
     y: Math.round(y * size),
     facing,
+    grounded: true,
   };
 }
 
@@ -894,6 +922,9 @@ function drawFrame(time) {
   pen.drawImage(ground, 0, 0);
   if (figure) {
     const step = size * scale;
+    if (figure.grounded) {
+      drawFootShadow(figure.x, figure.y, scale);
+    }
     pen.save();
     if (figure.facing < 0) {
       pen.translate((figure.x + size) * scale, figure.y * scale);

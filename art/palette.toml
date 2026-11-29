@@ -1,6 +1,9 @@
 # The town's fixed palette: every color it shows is one of these. Each has the one
 # character that stands for it in a grid of pixels (see tiles.txt), a name, and its
 # color. "." is not a color: it is a clear pixel, and so never a palette character.
+# Nor is "-": it is a shade pixel, a see-through dark the page lays over whatever is
+# under it, for the shadows things cast (light comes from the top left, so shadows
+# fall down and to the right).
 
 [colors]
 k = { name = "ink", hex = "#2f2a35" }
