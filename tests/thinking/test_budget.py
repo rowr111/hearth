@@ -157,3 +157,45 @@ def test_recording_a_cost_after_someone_else_wrote_meanwhile_still_saves(tmp_pat
     finally:
         conn.close()
         other.close()
+
+
+# --- Translating the pages --------------------------------------------------------
+
+
+def test_translating_keeps_a_total_of_its_own_within_the_day_s(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=1.00)
+    spent = budget.record(
+        HAIKU, Usage(input_tokens=0, output_tokens=100_000), translating=True
+    )
+    budget.record(HAIKU, Usage(input_tokens=0, output_tokens=100_000))
+    assert budget.translating_today() == pytest.approx(spent)
+    assert budget.spent_today() == pytest.approx(2 * spent)
+    # It is kept with the day's spending, so it survives a restart.
+    again = Budget(conn, ManualClock(MORNING), allowance_usd=1.00)
+    assert again.translating_today() == pytest.approx(spent)
+
+
+def test_translating_may_use_only_its_share_of_the_allowance(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=1.00)
+    assert budget.translating_ceiling() == pytest.approx(0.10)
+    assert budget.allows_translating(HAIKU)
+    # $0.10 of translating: its share is used, though the allowance is not.
+    budget.record(HAIKU, Usage(input_tokens=0, output_tokens=200_000), translating=True)
+    assert not budget.allows_translating(HAIKU)
+    assert budget.allows(HAIKU)
+
+
+def test_translating_stops_with_the_allowance_too(conn):
+    budget = Budget(conn, ManualClock(MORNING), allowance_usd=1.00)
+    budget.record(HAIKU, Usage(input_tokens=0, output_tokens=2_000_000))
+    assert budget.translating_today() == 0.0
+    assert not budget.allows_translating(HAIKU)
+
+
+def test_translating_starts_again_each_day(conn):
+    clock = ManualClock(MORNING)
+    budget = Budget(conn, clock, allowance_usd=1.00)
+    budget.record(HAIKU, Usage(input_tokens=0, output_tokens=200_000), translating=True)
+    clock.advance(timedelta(days=1))
+    assert budget.translating_today() == 0.0
+    assert budget.allows_translating(HAIKU)

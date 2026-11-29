@@ -156,6 +156,8 @@ no_practice = "No practice yet."
 spending = "Today's spending"
 spent = { one = "{spent} so far today, over {count} call.", other = "{spent} so far today, over {count} calls." }
 spent_of = "{spent} of {allowance}"
+# What translating the pages has cost of it, and the most it may.
+translating = "Translating the pages: {spent} of at most {ceiling} today."
 # A sentence with a link in it: {link} is the link, worded as asking_link.
 asking = "Asking you if it can learn {craft}: {link}."
 asking_link = "answer on the note page"

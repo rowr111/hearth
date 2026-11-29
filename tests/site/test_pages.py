@@ -537,6 +537,21 @@ def test_practice_and_today_s_spending(world):
     text = page(context, "/self")
     assert 'tinkering <span class="status">2 goes, new to it</span>' in text
     assert "$0.10 of $3.00 so far today, over 1 call." in text
+    assert "Translating the pages: $0.00 of at most $0.30 today." in text
+
+
+def test_what_translating_the_pages_has_cost_today(world):
+    conn, context = world
+    Budget(conn, ManualClock(NOW), 3.0).record(
+        "claude-haiku-5-5", Usage(input_tokens=0, output_tokens=100_000), True
+    )
+    text = page(context, "/self")
+    said = "Translating the pages: $0.05 of at most $0.30 today."
+    assert f'<p class="status">{said}</p>' in text
+    assert "$0.05 of $3.00 so far today, over 1 call." in text
+    words = in_japanese(context).words
+    japanese = words.say("self.translating", spent="$0.05", ceiling="$0.30")
+    assert esc(japanese) in page(in_japanese(context), "/self")
 
 
 def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):

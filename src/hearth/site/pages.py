@@ -692,6 +692,7 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         practice=_list(_practice(conn, context, now), words.say("self.no_practice")),
         asking=_asking(conn, context),
         spending=esc(_spending(context, conn)),
+        translating=_translating(context, conn),
     )
 
 
@@ -891,6 +892,20 @@ def _spending(context: PageContext, conn: sqlite3.Connection) -> str:
             "self.spent_of", spent=spent, allowance=f"${context.allowance:.2f}"
         )
     return words.say("self.spent", count=budget.calls_today(), spent=spent)
+
+
+def _translating(context: PageContext, conn: sqlite3.Connection) -> str:
+    """What translating the pages has cost today, of the most it may, when the
+    allowance is known (see budget)."""
+    if context.allowance is None:
+        return ""
+    budget = Budget(conn, real_clock(context.clock), context.allowance)
+    said = context.words.say(
+        "self.translating",
+        spent=f"${budget.translating_today():.2f}",
+        ceiling=f"${budget.translating_ceiling():.2f}",
+    )
+    return f'<p class="status">{esc(said)}</p>'
 
 
 # --- Its days ---------------------------------------------------------------------

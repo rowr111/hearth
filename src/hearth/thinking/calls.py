@@ -41,13 +41,18 @@ def writing_model(budget: Budget) -> str | None:
 
 
 def ask(
-    client: anthropic.Anthropic, budget: Budget, request: dict[str, Any], doing: str
+    client: anthropic.Anthropic,
+    budget: Budget,
+    request: dict[str, Any],
+    doing: str,
+    translating: bool = False,
 ) -> str | None:
     """Send `request` and return the answer's text, or None if it stopped early.
-    Every attempt it was billed for is recorded first. `doing` says what the call
-    was for, in the log ("write", "reflect"). Raises Unreachable if the model could
-    not be reached or answered with an error."""
-    response = call(client, budget, request, doing)
+    Every attempt it was billed for is recorded first, as translating the pages if
+    it was (see Budget.record). `doing` says what the call was for, in the log
+    ("write", "reflect"). Raises Unreachable if the model could not be reached or
+    answered with an error."""
+    response = call(client, budget, request, doing, translating)
     if response.stop_reason != "end_turn":
         log.warning(
             "Could not %s: the answer stopped early (%s).", doing, response.stop_reason
@@ -57,11 +62,15 @@ def ask(
 
 
 def call(
-    client: anthropic.Anthropic, budget: Budget, request: dict[str, Any], doing: str
+    client: anthropic.Anthropic,
+    budget: Budget,
+    request: dict[str, Any],
+    doing: str,
+    translating: bool = False,
 ) -> Any:
     """Send `request` and return the whole response, however it stopped, for a
     caller that needs more of it than its text. Every attempt it was billed for is
-    recorded first. Raises Unreachable as ask does."""
+    recorded first, as ask says. Raises Unreachable as ask does."""
     model = request["model"]
     try:
         if model == WRITING_MODEL:
@@ -93,7 +102,7 @@ def call(
         log.warning("Could not %s: could not reach the API: %s", doing, error)
         raise Unreachable from error
     for served, usage in attempts(response, model):
-        budget.record(served, usage)
+        budget.record(served, usage, translating)
     return response
 
 

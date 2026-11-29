@@ -88,6 +88,7 @@ from hearth.thinking.reflection import (
     Written,
     memorable,
 )
+from hearth.thinking.translator import Translator
 from hearth.thinking.writer import (
     DiaryContext,
     LetterContext,
@@ -121,12 +122,17 @@ from hearth.town.weather import (
     weather_to_json,
 )
 from hearth.town.world import Event, Town, World
+from hearth.translations import Translations
 from hearth.words import join
 
 TICK_SECONDS = 1.0
 # How often the state is saved even when nothing has changed, in real time, however
 # fast the town runs.
 SAVE_EVERY = timedelta(minutes=1)
+# How often, at most, a batch of what the pages show goes to the translator, in real
+# time, and how much text goes in one, in characters.
+TRANSLATE_EVERY = timedelta(seconds=30)
+TRANSLATE_CHARS = 3000
 
 # Writing a diary entry: how far back in the feed to look for today's events, and how
 # many earlier entries to show so the resident keeps its own voice.
@@ -263,6 +269,8 @@ class Loop:
         views: Views | None = None,
         looker: Looker | None = None,
         lookups: Lookups | None = None,
+        translator: Translator | None = None,
+        translations: Translations | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -273,7 +281,9 @@ class Loop:
         interests in its life. `looker` looks things up on the web at the old
         terminal, and `lookups` keeps what it looked up there: without `lookups`
         there is nothing to look up, and without a looker the terminal never
-        wakes."""
+        wakes. `translator` translates what the pages show, between ticks, into
+        `translations`, where what the mind is told each turn is kept too; without
+        both, the pages stay in the language things were written in."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -310,6 +320,13 @@ class Loop:
         self.views = views
         self.looker = looker
         self.lookups = lookups
+        self.translator = translator
+        self.translations = translations
+        # When a batch last went to the translator, in real time, and how many to
+        # send one at a time after a batch that failed as a whole, in case one text
+        # in it was the trouble.
+        self._translated_at: datetime | None = None
+        self._one_at_a_time = 0
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -385,6 +402,7 @@ class Loop:
         changed |= self._reflect_if_due(self.clock.now())
         if changed or self._save_due():
             self.save()
+        self._translate_if_due(real_clock(self.clock).now())
 
     def run(self, sleep: Callable[[float], None] = time.sleep) -> None:
         """Tick until stopped with Ctrl+C. The state is saved however it stops.
@@ -440,6 +458,12 @@ class Loop:
         return happened
 
     def _decide(self) -> None:
+        if self.translations is not None:
+            # What it is told now, as the mind is about to be told it, for the pages
+            # to show in their other languages.
+            self.translations.keep_told(
+                self.clock.now(), self.world.observe().render(), self.needs.describe()
+            )
         decision = self.mind.decide(self.world, self.needs)
         # The mind may have taken seconds to think (a model call) inside a read begun
         # before it; end that read, so the writes that follow see what others (such
@@ -597,6 +621,41 @@ class Loop:
         how = "much better" if effect > 0 else "worse"
         text = f"felt {how} after {activity.doing}"
         self.memory.note(at, "noticed", text, place, LOOKED_BACK_STRENGTH)
+
+    def _translate_if_due(self, now: datetime) -> None:
+        """Send the next batch of what the pages show to the translator, at most
+        every TRANSLATE_EVERY (`now` is real time) while anything is waiting; the
+        translator itself keeps to translating's share of the allowance. A text
+        missing from what came back failed. A batch that failed as a whole is sent
+        again a text at a time, so only a text that fails alone is counted as
+        failing."""
+        if self.translator is None or self.translations is None:
+            return
+        if (
+            self._translated_at is not None
+            and now - self._translated_at < TRANSLATE_EVERY
+        ):
+            return
+        self._translated_at = now
+        alone = self._one_at_a_time > 0
+        waiting = self.translations.waiting(0 if alone else TRANSLATE_CHARS)
+        if not waiting:
+            return
+        if alone:
+            self._one_at_a_time -= 1
+        translated = self.translator.translate(waiting)
+        # The translator may have waited on the model inside a read begun before.
+        self._end_read()
+        if translated is None:
+            return
+        texts = [text for text, _ in waiting]
+        if not translated and len(texts) > 1:
+            self._one_at_a_time = len(texts)
+            return
+        self.translations.keep(translated, now)
+        failed = [text for text in texts if text not in translated]
+        if failed:
+            self.translations.failed(failed, now)
 
     def _reflect_if_due(self, now: datetime, falling_asleep: bool = False) -> bool:
         """Reflect once a day: on falling asleep, or at 4 am at the latest.

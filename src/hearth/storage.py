@@ -394,6 +394,26 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     CREATE INDEX lookups_by_time ON lookups (at);
     CREATE INDEX lookups_by_key ON lookups (kind, key, at);
+
+    -- What the pages show, in each of their languages (see translations): a text as
+    -- it was written (`source`), and the same text in `language`, which is the
+    -- source itself in the language it was written in. Each text, each language,
+    -- once.
+    CREATE TABLE translations (
+        source TEXT NOT NULL,
+        language TEXT NOT NULL CHECK (language IN ('en', 'ja')),
+        text TEXT NOT NULL,
+        at TEXT NOT NULL,
+        PRIMARY KEY (source, language)
+    ) STRICT;
+
+    -- Texts the translator could not translate yet, how often it has tried, and
+    -- when it last did, so a text that keeps failing is let be.
+    CREATE TABLE translation_tries (
+        source TEXT PRIMARY KEY,
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        last_at TEXT NOT NULL
+    ) STRICT;
     """,
 )
 

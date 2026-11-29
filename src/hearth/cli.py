@@ -24,7 +24,7 @@ from hearth.remembering.nights import Nights
 from hearth.resident.character import Character
 from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
-from hearth.resident.identity import IdentityError, load_resident
+from hearth.resident.identity import Identity, IdentityError, load_resident
 from hearth.resident.interests import Interests
 from hearth.resident.knowhow import KnowHow
 from hearth.resident.practice import Practice
@@ -32,21 +32,25 @@ from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads
 from hearth.resident.views import Views
 from hearth.site.art import ArtError
+from hearth.site.language import ENGLISH
 from hearth.site.pages import load_page_context
 from hearth.site.townmap import MapError
+from hearth.site.townwords import load_town_words
 from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.looking import ClaudeLooker, Looker, ScriptedLooker
 from hearth.thinking.mind import ClaudeMind, Mind, ScriptedMind
 from hearth.thinking.reflection import ClaudeReflector, Reflector, ScriptedReflector
+from hearth.thinking.translator import ClaudeTranslator, Glossary, Translator
 from hearth.thinking.writer import ClaudeWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
 from hearth.town.clock import SystemClock, TownClock, paces_from_json, paces_to_json
-from hearth.town.finds import FINDS_FILE, Finds, FindsError, load_finds
+from hearth.town.finds import FINDS_FILE, Find, Finds, FindsError, load_finds
 from hearth.town.happenings import HappeningsError, load_happenings
 from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
-from hearth.town.world import WorldError, load_town
+from hearth.town.world import Town, WorldError, load_town
+from hearth.translations import Translations
 
 TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
 HAPPENINGS_FILE = PROJECT_ROOT / "content" / "happenings.toml"
@@ -169,6 +173,9 @@ def _run(args: argparse.Namespace) -> int:
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
         looker: Looker = ScriptedLooker()
+        # With the scripted mind, nothing is translated: the pages stay in the
+        # language things were written in.
+        translator: Translator | None = None
         if args.mind == "claude":
             budget = Budget(conn, real, config.daily_allowance_usd)
             client = anthropic.Anthropic(timeout=API_TIMEOUT, max_retries=API_RETRIES)
@@ -206,6 +213,9 @@ def _run(args: argparse.Namespace) -> int:
             # Searching and reading pages takes a while, so a look-up waits as long
             # as writing does.
             looker = ClaudeLooker(writing_client, resident, budget, character=character)
+            translator = ClaudeTranslator(
+                writing_client, budget, _glossary(resident, town, finds_list)
+            )
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
                 config.daily_allowance_usd,
@@ -256,6 +266,13 @@ def _run(args: argparse.Namespace) -> int:
             views=views,
             looker=looker,
             lookups=Lookups(conn),
+            translator=translator,
+            translations=Translations(
+                conn,
+                diary=Diary(config.paths.diary, real_time=clock.real_of),
+                identity=resident,
+                crafts=crafts,
+            ),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "
@@ -298,6 +315,23 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     return 0
+
+
+def _glossary(resident: Identity, town: Town, finds: Sequence[Find]) -> Glossary:
+    """The words the translator always uses: the town's places, activities and
+    finds, English to Japanese (see townwords), and the resident's and the
+    Keeper's names in Japanese (see the identity's [names.ja])."""
+    words = load_town_words(town, finds)
+    english, japanese = words[ENGLISH], words["ja"]
+    terms = {
+        english.places[key].name: place.name for key, place in japanese.places.items()
+    }
+    for label, activity in japanese.activities.items():
+        terms[label] = activity.label
+        terms[english.activities[label].doing] = activity.doing
+    terms |= dict(japanese.finds)
+    names = resident.names_in("ja")
+    return Glossary(resident=names.name, keeper=names.keeper, terms=terms)
 
 
 def _real_span(span: timedelta) -> str:

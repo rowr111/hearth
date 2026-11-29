@@ -1,0 +1,186 @@
+from datetime import datetime, timedelta
+
+import pytest
+
+from hearth import storage
+from hearth.config import PROJECT_ROOT
+from hearth.mail.board import Board
+from hearth.mail.letters import KEEPER, Letters
+from hearth.remembering.diary import Diary
+from hearth.remembering.memory import Memory
+from hearth.remembering.nights import Nights
+from hearth.remembering.thoughts import Thought, Thoughts
+from hearth.resident.crafts import Crafts, ProposedCraft
+from hearth.resident.identity import CharacterLine, Identity
+from hearth.town.world import load_town
+from hearth.translations import (
+    DIARY_KIND,
+    FEELINGS_KIND,
+    MAX_TRIES,
+    NOTES_KIND,
+    OWNER_LINE_KIND,
+    PRACTICE_KIND,
+    SOURCES,
+    TOLD_KIND,
+    Translations,
+    told_lines,
+)
+
+TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+NOW = datetime(2026, 11, 29, 14).astimezone()
+FEED = "a line in Juniper's feed of what it did, felt and noticed"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = storage.connect(tmp_path / "hearth.sqlite3")
+    yield connection
+    connection.close()
+
+
+def at(minutes):
+    return NOW + timedelta(minutes=minutes)
+
+
+def test_every_source_can_be_read_and_a_new_town_has_nothing_waiting(conn):
+    for source in SOURCES:
+        conn.execute(source.query).fetchall()
+    assert Translations(conn).waiting(1000) == []
+
+
+def test_what_waits_is_newest_first_each_text_once_with_its_kind(conn):
+    memory = Memory(conn)
+    memory.add_feed(at(1), "did", "watered the herbs")
+    memory.add_feed(at(5), "did", "watered the herbs")
+    Letters(conn).leave(KEEPER, at(2), "Hello, Juniper!")
+    Thoughts(conn).record(
+        Thought(
+            at(3),
+            "garden",
+            "The herbs look dry.",
+            ("water the herbs",),
+            "They need it.",
+            "claude",
+        )
+    )
+    Board(conn).pin(at(4), "wish", "a new watering can")
+    assert Translations(conn).waiting(1000) == [
+        ("watered the herbs", FEED),
+        ("a new watering can", "something Juniper pinned on the noticeboard"),
+        ("The herbs look dry.", "what Juniper considered before it chose"),
+        ("They need it.", "why Juniper chose what it did"),
+        ("Hello, Juniper!", "a letter from the Keeper to Juniper"),
+    ]
+
+
+def test_a_letter_s_kind_says_who_wrote_to_whom(conn):
+    letters = Letters(conn)
+    first = letters.leave(KEEPER, at(1), "How are you?")
+    letters.mark_read([first], at(2))
+    letters.reply([first], at(3), "Dear Keeper, very well.")
+    kinds = dict(Translations(conn).waiting(1000))
+    assert kinds["How are you?"] == "a letter from the Keeper to Juniper"
+    assert kinds["Dear Keeper, very well."] == "a letter from Juniper to the Keeper"
+
+
+def test_a_night_s_notes_wait_one_by_one(conn):
+    Nights(conn).record(
+        NOW.date(), at(1), "A quiet day.", ("Water the herbs.", "Ask about the key.")
+    )
+    waiting = Translations(conn).waiting(1000)
+    assert ("Water the herbs.", NOTES_KIND) in waiting
+    assert ("Ask about the key.", NOTES_KIND) in waiting
+    assert ("A quiet day.", "Juniper looking back on its day") in waiting
+
+
+def test_what_it_was_told_waits_line_by_line_and_only_the_latest(conn):
+    translations = Translations(conn)
+    translations.keep_told(
+        at(1), "It is morning.\n\nYou are in the garden.", "a bit tired"
+    )
+    assert translations.waiting(1000) == [
+        ("It is morning.", TOLD_KIND),
+        ("You are in the garden.", TOLD_KIND),
+        ("a bit tired", FEELINGS_KIND),
+    ]
+    translations.keep_told(at(2), "It is noon.", "")
+    assert told_lines(conn) == [(at(2), "It is noon.", TOLD_KIND)]
+
+
+def test_the_diary_the_owner_s_lines_and_its_crafts_wait_too(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(at(1), "The lamp was lit early.")
+    identity = Identity(
+        "Juniper", "raccoon", (CharacterLine("Juniper mends broken things."),)
+    )
+    crafts = Crafts(conn, TOWN)
+    asked = crafts.ask(
+        ProposedCraft(
+            "whittling", "workshop", "I like shaping wood.", "a smooth stick"
+        ),
+        ["I found a smooth stick by the stream."],
+        at(2),
+    )
+    assert asked is not None
+    crafts.answer(asked.id, True, at(3))
+    waiting = Translations(conn, diary=diary, identity=identity, crafts=crafts).waiting(
+        1000
+    )
+    # The owner's lines have no time of their own, so they come first.
+    assert waiting[0] == ("Juniper mends broken things.", OWNER_LINE_KIND)
+    assert ("The lamp was lit early.", DIARY_KIND) in waiting
+    assert ("practice whittling", PRACTICE_KIND) in waiting
+    assert ("whittling", "a craft Juniper asked to learn") in waiting
+
+
+def test_a_text_in_both_languages_waits_no_more(conn):
+    memory = Memory(conn)
+    memory.add_feed(at(1), "did", "tidied the den")
+    memory.add_feed(at(2), "did", "wound the clock")
+    translations = Translations(conn)
+    translations.keep(
+        {
+            "tidied the den": {"en": "tidied the den", "ja": "su o katazuketa"},
+            # Only one language yet: it still waits.
+            "wound the clock": {"ja": "tokei no neji o maita"},
+        },
+        NOW,
+    )
+    assert translations.waiting(1000) == [("wound the clock", FEED)]
+    assert translations.in_language(
+        ["tidied the den", "wound the clock", "x"], "ja"
+    ) == {
+        "tidied the den": "su o katazuketa",
+        "wound the clock": "tokei no neji o maita",
+    }
+    assert translations.in_language(["tidied the den"], "en") == {
+        "tidied the den": "tidied the den"
+    }
+
+
+def test_a_text_that_keeps_failing_is_let_be(conn):
+    Memory(conn).add_feed(at(1), "did", "hummed")
+    translations = Translations(conn)
+    for _ in range(MAX_TRIES - 1):
+        translations.failed(["hummed"], NOW)
+    assert translations.waiting(1000) == [("hummed", FEED)]
+    translations.failed(["hummed"], NOW)
+    assert translations.waiting(1000) == []
+
+
+def test_a_text_kept_at_last_is_no_longer_counted_as_failing(conn):
+    Memory(conn).add_feed(at(1), "did", "hummed")
+    translations = Translations(conn)
+    translations.failed(["hummed"], NOW)
+    translations.keep({"hummed": {"en": "hummed", "ja": "hanauta"}}, NOW)
+    assert conn.execute("SELECT COUNT(*) FROM translation_tries").fetchone()[0] == 0
+
+
+def test_as_many_as_fit_but_always_one(conn):
+    memory = Memory(conn)
+    memory.add_feed(at(1), "did", "a" * 30)
+    memory.add_feed(at(2), "did", "b" * 30)
+    memory.add_feed(at(3), "did", "c" * 30)
+    translations = Translations(conn)
+    assert [text for text, _ in translations.waiting(65)] == ["c" * 30, "b" * 30]
+    assert [text for text, _ in translations.waiting(0)] == ["c" * 30]

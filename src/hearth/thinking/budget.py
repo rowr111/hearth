@@ -4,7 +4,9 @@ Each call's cost is worked out from the tokens it used, at the model's published
 and any web searches it made, and added to today's total (by local date). The total is saved with the resident's
 state, so it survives a restart. Once it reaches the allowance, the mind stops calling
 the API until the next day. The big model may only use the first part of the day's
-allowance, so the rest is always there for routine moves.
+allowance, so the rest is always there for routine moves. Translating the pages (see
+translator) keeps a total of its own too, and may use only a small share of the
+allowance, so it never crowds out the resident's own thinking.
 """
 
 import logging
@@ -55,6 +57,8 @@ SEARCH_PRICE = 0.01
 SHARE_OF_ALLOWANCE: dict[str, float] = {
     "claude-opus-5-5": 0.75,
 }
+# How much of the day's allowance translating the pages may use.
+TRANSLATING_SHARE = 0.10
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,9 +109,24 @@ class Budget:
         self._day = date.fromisoformat(day) if day else None
         self._spent = float(saved.get("spent_usd", 0.0))
         self._calls = int(saved.get("calls", 0))
+        self._translating = float(saved.get("translating_usd", 0.0))
 
     def spent_today(self) -> float:
         return self._spent if self._day == self._today() else 0.0
+
+    def translating_today(self) -> float:
+        """What translating the pages has cost today: part of spent_today."""
+        return self._translating if self._day == self._today() else 0.0
+
+    def translating_ceiling(self) -> float:
+        """The most translating the pages may cost in a day."""
+        return self.allowance_usd * TRANSLATING_SHARE
+
+    def allows_translating(self, model: str) -> bool:
+        """Whether a call to translate the pages is still within both its own share
+        of today's allowance and the allowance itself."""
+        under_share = self.translating_today() < self.translating_ceiling()
+        return under_share and self.allows(model)
 
     def calls_today(self) -> int:
         return self._calls if self._day == self._today() else 0
@@ -123,14 +142,18 @@ class Budget:
         share = SHARE_OF_ALLOWANCE.get(model, 1.0)
         return self.spent_today() < self.allowance_usd * share
 
-    def record(self, model: str, usage: Usage) -> float:
-        """Add one call's cost to today's total, save it, and return the cost."""
+    def record(self, model: str, usage: Usage, translating: bool = False) -> float:
+        """Add one call's cost to today's total, and to translating's too if it
+        was `translating`, save it, and return the cost."""
         spent = cost(model, usage)
         today = self._today()
         if self._day != today:
             self._day, self._spent, self._calls = today, 0.0, 0
+            self._translating = 0.0
         self._spent += spent
         self._calls += 1
+        if translating:
+            self._translating += spent
         self._save()
         log.info(
             "API call to %s: %d tokens in (%d from cache, %d written to cache), "
@@ -156,6 +179,7 @@ class Budget:
             "day": self._day.isoformat() if self._day else None,
             "spent_usd": self._spent,
             "calls": self._calls,
+            "translating_usd": self._translating,
         }
         # A call's cost, when the call went through, is the first thing saved after
         # waiting on the model, and the read left open from before the call may now

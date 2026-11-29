@@ -151,6 +151,7 @@ no_practice = "まだ練習していません。"
 spending = "今日の出費"
 spent = "今日はこれまでに{spent}、{count}回の呼び出し。"
 spent_of = "{allowance}のうち{spent}"
+translating = "ページの翻訳：今日は上限{ceiling}のうち{spent}。"
 asking = "{craft}を習ってもいいか聞いています：{link}"
 asking_link = "手紙のページで答える"
 
