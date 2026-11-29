@@ -60,6 +60,15 @@ def test_an_unknown_model_has_no_rates():
         PRICES.cost("mystery-1", Usage(1, 1))
 
 
+def test_with_a_free_provider_every_model_costs_nothing_but_is_counted(conn):
+    free = Prices({}, writing_model="local-big", free=True)
+    assert free.knows("anything-at-all")
+    assert free.cost("anything-at-all", Usage(1_000_000, 1_000_000)) == 0.0
+    budget = budget_of(conn, 1.0, prices=free)
+    budget.record("anything-at-all", Usage(1_000_000, 1_000_000))
+    assert (budget.spent_today(), budget.calls_today()) == (0.0, 1)
+
+
 def test_spending_adds_up_and_is_saved(conn):
     clock = ManualClock(MORNING)
     budget = budget_of(conn, 1.0, clock)

@@ -2,7 +2,6 @@ import pytest
 
 from hearth.config import (
     DEFAULT_DAILY_ALLOWANCE_USD,
-    DEFAULT_PROVIDER,
     PROJECT_ROOT,
     ConfigError,
     DataPaths,
@@ -22,10 +21,17 @@ def test_empty_settings_use_defaults():
     assert config.daily_allowance_usd == DEFAULT_DAILY_ALLOWANCE_USD
 
 
-def test_the_provider_is_claude_unless_another_is_chosen():
-    assert load_config({}).provider == DEFAULT_PROVIDER == "claude"
-    assert load_config({"HEARTH_PROVIDER": " "}).provider == "claude"
-    assert load_config({"HEARTH_PROVIDER": " ollama "}).provider == "ollama"
+def test_no_provider_is_assumed():
+    assert load_config({}).provider is None
+    assert load_config({"HEARTH_PROVIDER": " "}).provider is None
+    assert load_config({"HEARTH_PROVIDER": " local "}).provider == "local"
+
+
+def test_the_provider_s_address_is_its_own_unless_one_is_given():
+    assert load_config({}).provider_address is None
+    assert load_config({"HEARTH_PROVIDER_ADDRESS": ""}).provider_address is None
+    given = {"HEARTH_PROVIDER_ADDRESS": " http://localhost:1234/v1 "}
+    assert load_config(given).provider_address == "http://localhost:1234/v1"
 
 
 def test_no_models_chosen_means_the_provider_s_own():

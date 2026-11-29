@@ -108,9 +108,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("model", "scripted"),
         default="model",
         help=(
-            "who decides: model asks the provider .env chooses (HEARTH_PROVIDER, "
-            "Claude if not set), spending API credit within the daily allowance "
-            "(default); scripted follows simple rules and costs nothing, for testing"
+            "who decides: model asks the provider HEARTH_PROVIDER chooses in .env, "
+            "within the daily allowance (default); scripted follows simple rules and "
+            "costs nothing, for testing"
         ),
     )
     run.add_argument(
@@ -143,9 +143,15 @@ def _run(args: argparse.Namespace) -> int:
     happenings = load_happenings(HAPPENINGS_FILE, town)
     models = load_models()
     # The provider and models the model mind thinks with, checked before anything
-    # starts: listed, priced, and with its key set if it needs one.
+    # starts: listed, priced, reachable somewhere, and with its key set if it needs
+    # one.
     chosen = (
-        models.choose(config.provider, config.writing_model, config.routine_model)
+        models.choose(
+            config.provider,
+            config.writing_model,
+            config.routine_model,
+            config.provider_address,
+        )
         if args.mind == "model"
         else None
     )
@@ -226,8 +232,12 @@ def _run(args: argparse.Namespace) -> int:
             writer = ModelWriter(writing, resident, budget, character=character)
             reflector = ModelReflector(writing, resident, budget)
             # Searching and reading pages takes a while, so a look-up waits as long
-            # as writing does.
-            looker = ModelLooker(writing, resident, budget, character=character)
+            # as writing does. A provider that cannot search leaves the old terminal
+            # quiet, as the scripted mind does.
+            if writing.can_look_up:
+                looker = ModelLooker(writing, resident, budget, character=character)
+            else:
+                log.info("Look-ups: off (the %s provider cannot search).", chosen.name)
             translator = ModelTranslator(
                 writing, budget, _glossary(resident, town, finds_list)
             )
@@ -238,8 +248,9 @@ def _run(args: argparse.Namespace) -> int:
                 budget.calls_today(),
             )
             log.info(
-                "Provider: %s; models: %s for writing, %s for the rest.",
+                "Provider: %s%s; models: %s for writing, %s for the rest.",
                 chosen.name,
+                f" at {chosen.address}" if chosen.address else "",
                 chosen.writing,
                 chosen.routine,
             )

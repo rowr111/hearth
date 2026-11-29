@@ -9,6 +9,7 @@ requires-python = ">=3.15"
 dependencies = [
     "anthropic>=2.14.0",
     "babel>=2.19.0",
+    "openai>=3.60.0",
 ]
 
 [project.scripts]

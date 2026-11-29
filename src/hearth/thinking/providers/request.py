@@ -88,10 +88,12 @@ class Answer:
 
 class Provider(Protocol):
     """A way to reach models: its big model, for writing, and its small one, for
-    choices and the other routine work."""
+    choices and the other routine work; and whether it can look things up on the
+    web while answering (see LookUp)."""
 
     writing_model: str
     routine_model: str
+    can_look_up: bool
 
     def send(self, request: Request, doing: str, bill: Bill) -> Answer:
         """Send `request` and read back the answer, however it ended, telling

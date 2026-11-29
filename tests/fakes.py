@@ -92,6 +92,7 @@ class FakeProvider:
 
     writing_model = WRITING_MODEL
     routine_model = ROUTINE_MODEL
+    can_look_up = False
 
     def __init__(self, *answers: Any, billed: tuple[tuple[str, Usage], ...] = ()):
         self.answers = list(answers)

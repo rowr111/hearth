@@ -52,17 +52,21 @@ class Usage:
 class Prices:
     """What every model costs, by its name (`rates`), what one web search costs, and
     which model is the writing one, which may use only WRITING_SHARE of the
-    allowance (see models)."""
+    allowance (see models). With a `free` provider (one run on one's own machine),
+    every model costs nothing, listed or not."""
 
     rates: Mapping[str, Rates]
     search: float = 0.0
     writing_model: str | None = None
+    free: bool = False
 
     def knows(self, model: str) -> bool:
-        return model in self.rates
+        return self.free or model in self.rates
 
     def cost(self, model: str, usage: Usage) -> float:
         """What one call cost, in US dollars."""
+        if self.free:
+            return 0.0
         try:
             rates = self.rates[model]
         except KeyError:

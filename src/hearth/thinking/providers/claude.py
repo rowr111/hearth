@@ -66,7 +66,10 @@ def fetch_tool(look_up: LookUp) -> dict[str, Any]:
 class ClaudeProvider:
     """Claude, through an Anthropic client (which holds the key, and how long to
     wait and how often to try again), with its big model for writing and its small
-    one for the rest (see models)."""
+    one for the rest (see models). It searches the web and reads pages itself, with
+    Anthropic's tools."""
+
+    can_look_up = True
 
     def __init__(
         self, client: anthropic.Anthropic, writing_model: str, routine_model: str

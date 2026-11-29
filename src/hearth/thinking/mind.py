@@ -2,9 +2,8 @@
 
 Every mind returns the same kind of decision, so the loop treats them all alike. The
 scripted mind follows simple rules and costs nothing, which makes it useful for
-watching and testing the world. The model mind asks a model to choose (Claude, or
-another, see providers), within the daily allowance, and goes on autopilot when it
-cannot.
+watching and testing the world. The model mind asks a model to choose (see
+providers), within the daily allowance, and goes on autopilot when it cannot.
 """
 
 import logging

@@ -1,20 +1,39 @@
 # The models hearth knows: how to reach each provider, its two models, used unless
 # .env chooses others (HEARTH_WRITING_MODEL, HEARTH_ROUTINE_MODEL), and what every
-# model costs. .env chooses the provider too (HEARTH_PROVIDER, claude if not set).
+# model costs. .env chooses the provider too (HEARTH_PROVIDER, which must be set).
 # When a model or a price changes, change it here, not in the code. A model chosen
 # in .env needs its prices here too: hearth will not start without them, since the
 # daily allowance counts every call.
 #
 # Each provider has:
-#   api      the kind of API it is reached through: anthropic
-#   address  optional: where, if not that API's usual address
+#   api      the kind of API it is reached through: anthropic (Claude) or openai
+#            (any OpenAI-style server, Chat Completions)
+#   address  optional: where, if not that API's usual address; HEARTH_PROVIDER_ADDRESS
+#            in .env, if set, wins
 #   key      optional: the name of the setting in .env that holds its key (never
 #            the key itself), for a provider that needs one
 #   writing  its big model, for the diary, letters and the night's look back
 #   routine  its small model, for choosing moves, pins, notes, translating and
 #            looking things up
 #   search   optional: what one web search costs, in US dollars, for a provider
-#            that searches the web while answering
+#            that searches the web while answering (only Claude does, for now)
+#   free     optional: true for a provider run on your own machine. Every model
+#            then costs nothing, so none needs prices here; it has no usual
+#            address, so HEARTH_PROVIDER_ADDRESS must say where it listens; and it
+#            may leave its models to .env (HEARTH_WRITING_MODEL,
+#            HEARTH_ROUTINE_MODEL), spelled as its server names them
+# and, through the openai kind of API:
+#   effort   optional: false for a server that does not take how much effort to
+#            spend (reasoning_effort); true if left out
+#   length   optional: what the server calls the most an answer may be:
+#            max_completion_tokens (if left out) or max_tokens
+#   extra    optional: a table of fields the server takes with every request
+#            beyond the usual ones, sent as they are, such as one turning a
+#            model's thinking off where the server has one
+#
+# Only claude has been tried with hearth. The other providers are written from
+# their own documents and checked only with the tests: try one with a short run
+# before relying on it.
 #
 # Each model's prices are in US dollars per million tokens:
 #   input, output  the prompt and the answer
@@ -28,6 +47,37 @@ writing = "claude-opus-5-5"
 routine = "claude-haiku-5-5"
 # What each web search costs on top of the tokens ($10 per 1,000).
 search = 0.01
+
+# Untested. OpenAI's own API; its key is OPENAI_API_KEY in .env.
+[providers.openai]
+api = "openai"
+key = "OPENAI_API_KEY"
+writing = "gpt-6.2-sol"
+routine = "gpt-6-luna"
+
+# Untested. Gemini at Google's OpenAI-compatible address; its key is GEMINI_API_KEY
+# in .env.
+[providers.gemini]
+api = "openai"
+address = "https://generativelanguage.googleapis.com/v1beta/openai/"
+key = "GEMINI_API_KEY"
+writing = "gemini-4-carbon"
+routine = "gemini-3.5-flash-lite"
+length = "max_tokens"
+
+# Untested. A model run on your own machine, by any server that speaks the OpenAI
+# API: LM Studio (usually http://localhost:1234/v1), llama.cpp's llama-server
+# (http://localhost:8080/v1), vLLM (http://localhost:8000/v1) or Ollama
+# (http://localhost:11434/v1). Set HEARTH_PROVIDER_ADDRESS to where yours listens,
+# and HEARTH_WRITING_MODEL and HEARTH_ROUTINE_MODEL to its models, as it names them
+# (one model can be both). A model that thinks before answering keeps thinking, and
+# its thinking is taken out of the answer; to turn it off, add the server's own
+# field for that under extra.
+[providers.local]
+api = "openai"
+free = true
+effort = false
+length = "max_tokens"
 
 # Rates for prompts of up to 100K tokens, which every prompt here is far below. Cache
 # writes are priced for the one-hour cache lifetime the mind asks for.
@@ -55,3 +105,29 @@ input = 5.00
 output = 25.00
 cache_read = 0.50
 cache_write = 10.00
+
+# OpenAI's prices, as its pricing page listed them on 2026-11-29, for prompts of up
+# to 272K tokens (every prompt here is far below); a cached input is a cache read.
+[prices."gpt-6.2-sol"]
+input = 2.00
+output = 10.00
+cache_read = 0.10
+
+[prices."gpt-6-luna"]
+input = 0.10
+output = 0.50
+cache_read = 0.01
+
+# Gemini's prices, as its pricing page listed them on 2026-11-29. Gemini 4 Carbon's
+# go up on 2026-12-01 (input 2.00 to 4.00, output 10.00 to 20.00, cache 0.10 to
+# 0.20); the new ones are listed already, so the allowance never spends more than it
+# counts.
+[prices."gemini-4-carbon"]
+input = 4.00
+output = 20.00
+cache_read = 0.20
+
+[prices."gemini-3.5-flash-lite"]
+input = 0.30
+output = 2.50
+cache_read = 0.03
