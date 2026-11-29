@@ -67,6 +67,7 @@ const FRAME_ROOM = 24;
 const frame = canvas.parentElement;
 const UNDER_ROOM = 96;
 // The button on the frame that, while the resident is inside, shows the other view.
+// Its words, in the page's language, come with it (its data- attributes).
 const toggle = document.getElementById("view-toggle");
 // The card a clickable thing on the town shows when clicked (see town_cards).
 const card = document.getElementById("town-card");
@@ -749,10 +750,11 @@ function drawFrame(time) {
   const room = inRoom && !flipped ? inRoom : null;
   if (toggle) {
     toggle.hidden = !inRoom;
-    const label = room ? "Outside" : "Inside";
+    const words = toggle.dataset;
+    const label = room ? words.outside : words.inside;
     if (toggle.textContent !== label) {
       toggle.textContent = label;
-      toggle.title = room ? "Show the town" : "Show inside";
+      toggle.title = room ? words.showTown : words.showInside;
     }
   }
   const view = room || town.map;

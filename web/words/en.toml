@@ -1,0 +1,105 @@
+# The pages' own wording in English (American English), by where it shows. Every
+# other language's file has the same entries (see ja.toml); hearth checks them all
+# when it starts.
+#
+# Each entry is plain text: the pages escape it, so it holds no HTML. A name in
+# braces, as {name}, is a place where something goes in (the resident's name, a
+# time); another language may put it anywhere in its sentence, but uses the same
+# names. Wording that changes with a number is a table of plural forms: English
+# needs "one" and "other", and {count} is the number.
+
+[layout]
+title = "hearth: {name}"
+subtitle = "the {species}, at home in hearth"
+updated = "Updated {time}."
+updated_reloading = { one = "Updated {time}. This page reloads every second.", other = "Updated {time}. This page reloads every {count} seconds." }
+
+[menu]
+town = "Town"
+self = "Who {name} is"
+days = "{name}'s days"
+memories = "Memories"
+details = "Details"
+note = "Leave a note"
+
+[picker]
+label = "Language"
+
+[speaker]
+label = "Sound"
+on = "Sound on"
+off = "Sound off"
+waiting = "Click anywhere to hear the sounds"
+
+[town]
+canvas = "{name}'s town, drawn in pixels."
+inside = "Inside"
+outside = "Outside"
+show_town = "Show the town"
+show_inside = "Show inside"
+
+[panels]
+waking = "{name} is just waking up."
+needs = "How well each of {name}'s needs is met"
+right_now = "Right now"
+earlier = "Earlier thoughts"
+working_on = "Working on"
+wondering = "Wondering"
+mail_waiting = "The mailbox flag is up: there is mail waiting."
+on_the_board = "On the noticeboard"
+just_noticed = "Just noticed"
+days = "{name}'s days and diary"
+
+[under]
+at = "{name} is {where}."
+doing = "{name} is {doing}."
+doing_at = "{name} is {doing}, {where}."
+somewhere = "somewhere"
+until = "until {time}"
+to_go = "{minutes} to go"
+since = "Since {time}, {left}"
+along = "How far along"
+
+[cards.mail]
+title = "The mailbox"
+waiting = { one = "{count} letter waiting for {name}.", other = "{count} letters waiting for {name}." }
+nothing = "Nothing waiting."
+from_you = "from you"
+from_resident = "from {name}"
+status = "{who}, {when}"
+leave_note = "Leave a note"
+
+[cards.board]
+title = "The noticeboard"
+nothing = "Nothing pinned."
+answered = "answered"
+answer = "Answer this"
+
+[cards.board.kinds]
+wish = "wish"
+question = "question"
+
+[cards.finds]
+title = "On the shelf"
+nothing = "Nothing kept yet."
+
+[cards.diary]
+title = "Today's diary"
+nothing = "Nothing written today yet."
+days = "{name}'s days"
+
+[thoughts]
+nothing = "Nothing yet."
+chose = "Chose to {moves}."
+# How the moves it chose are listed: "a, b, then c".
+separator = ", "
+then = ", then "
+
+[thoughts.made_by]
+autopilot = "autopilot"
+scripted = "scripted"
+
+[found]
+# Something it found, and where: on the shelf, and in its paws.
+at = "{name}, found {where}"
+holding = "In its paws: {what}."

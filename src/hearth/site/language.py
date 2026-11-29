@@ -99,11 +99,11 @@ def language_cookie(choice: str, accept_language: str | None) -> str:
     return f"{COOKIE}={value}; Max-Age={age}; Path=/; SameSite=Lax; HttpOnly"
 
 
-def picker(current: str, back: str) -> str:
+def picker(current: str, back: str, label: str = "Language") -> str:
     """The picker, as HTML: a small dropdown made without scripts (a <details>),
     showing the `current` language, that opens to a link for each, the current one
     marked; each chooses its language and comes back to `back` (the page it is
-    on)."""
+    on). `label` is what it is called, in the page's language."""
     links = []
     for language in LANGUAGES.values():
         query = urlencode({"to": language.code, "back": back})
@@ -113,10 +113,10 @@ def picker(current: str, back: str) -> str:
             f'hreflang="{language.code}" title="{language.name}"{marked}>'
             f"{language.label}</a></li>"
         )
-    shown = LANGUAGES[current]
+    shown, called = LANGUAGES[current], html.escape(label)
     return (
         '<details class="languages">'
-        f'<summary title="Language" aria-label="Language: {shown.name}">'
+        f'<summary title="{called}" aria-label="{called}: {shown.name}">'
         f"{shown.label}</summary>"
         f"<ul>{''.join(links)}</ul></details>"
     )

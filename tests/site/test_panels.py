@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -262,6 +263,79 @@ def cards(database, diary=None):
     return town_cards(load_page_context(path, TOWN, RESIDENT, clock, diary=diary))
 
 
+# Juniper in katakana, as the identity file can name it in Japanese.
+JUNIPER_IN_JAPANESE = "".join(map(chr, (0x30B8, 0x30E5, 0x30CB, 0x30D1, 0x30FC)))
+
+
+def japanese(database):
+    """A page context in Japanese, the resident named in Japanese too."""
+    path, _ = database
+    resident = replace(RESIDENT, names={"ja": {"name": JUNIPER_IN_JAPANESE}})
+    context = load_page_context(path, TOWN, resident, ManualClock(NOW))
+    return replace(context, language="ja")
+
+
+def test_the_mailbox_card_counts_the_letters_waiting_in_each_language(database):
+    _, conn = database
+    letters = Letters(conn)
+    letters.leave(KEEPER, NOW - timedelta(hours=1), "One.")
+    assert "<p>1 letter waiting for Juniper.</p>" in cards(database)["mail"]
+    letters.leave(KEEPER, NOW, "Two.")
+    assert "<p>2 letters waiting for Juniper.</p>" in cards(database)["mail"]
+    context = japanese(database)
+    said = context.words.say("cards.mail.waiting", count=2, name=JUNIPER_IN_JAPANESE)
+    assert f"<p>{esc(said)}</p>" in town_cards(context)["mail"]
+
+
+def test_the_cards_in_japanese_are_worded_in_japanese(database):
+    _, conn = database
+    Board(conn).pin(NOW, "wish", "a new spring")
+    context = japanese(database)
+    english, words = context.wording["en"], context.words
+    shown = town_cards(context)
+    for card, keys in {
+        "mail": ("title", "nothing", "leave_note"),
+        "board": ("title", "answer", "kinds.wish"),
+        "finds": ("title", "nothing"),
+        "diary": ("title", "nothing"),
+    }.items():
+        # As shown text, between tags (the kind's own name is in its class).
+        for key in keys:
+            assert f">{esc(words.say(f'cards.{card}.{key}'))}<" in shown[card]
+            assert f">{esc(english.say(f'cards.{card}.{key}'))}<" not in shown[card]
+    days = words.say("cards.diary.days", name=JUNIPER_IN_JAPANESE)
+    assert f'<a href="/days">{esc(days)}</a>' in shown["diary"]
+    # The kind of pin is worded, but keeps its own name for the page's colors.
+    assert '<span class="kind kind-wish">' in shown["board"]
+
+
+def test_the_panels_in_japanese_are_worded_in_japanese(database):
+    _, conn = database
+    Letters(conn).leave(KEEPER, NOW, "Hello!")
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    context = japanese(database)
+    english, words = context.wording["en"], context.words
+    shown = town_panels(context)
+    for key in ("right_now", "mail_waiting", "earlier"):
+        assert esc(words.say(f"panels.{key}")) in shown["right"]
+        assert esc(english.say(f"panels.{key}")) not in shown["right"]
+    days = words.say("panels.days", name=JUNIPER_IN_JAPANESE)
+    assert esc(days) in shown["right"]
+    needs = words.say("panels.needs", name=JUNIPER_IN_JAPANESE)
+    assert f'aria-label="{esc(needs)}"' in shown["needs"]
+    # What it is doing is a Japanese sentence around its name, and the bar is named
+    # in Japanese.
+    assert shown["under"].startswith(f'<p class="doing">{JUNIPER_IN_JAPANESE}')
+    assert f'aria-label="{esc(words.say("under.along"))}"' in shown["under"]
+
+
+def test_before_anything_the_panels_say_it_is_waking_up_in_japanese(database):
+    shown = town_panels(japanese(database))
+    words = japanese(database).words
+    waking = f"<p>{esc(words.say('panels.waking', name=JUNIPER_IN_JAPANESE))}</p>"
+    assert shown["right"] == shown["needs"] == shown["under"] == waking
+
+
 def test_the_noticeboard_card_links_to_answer_each_unanswered_pin(database):
     _, conn = database
     board = Board(conn)
@@ -331,7 +405,7 @@ def test_the_desk_card_shows_today_s_diary(database, tmp_path):
     diary = Diary(tmp_path / "diary")
     diary.write(NOW - timedelta(hours=1), "The moss was soft today.")
     card = cards(database, diary)["diary"]
-    assert card.startswith("<h3>Today's diary</h3>")
+    assert card.startswith("<h3>Today&#x27;s diary</h3>")
     assert "The moss was soft today." in card
     assert '<a href="/days">Juniper&#x27;s days</a>' in card
 

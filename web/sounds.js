@@ -39,16 +39,18 @@ function remember(choice) {
 }
 
 // The speaker as the choice stands: on or off, and dimmed while it is on but the
-// browser is not yet letting the page play sound (until the page is clicked).
+// browser is not yet letting the page play sound (until the page is clicked). Its
+// titles, in the page's language, come with it (its data- attributes).
 function showChoice() {
   if (button) {
     const waiting = on && (ear === null || ear.state !== "running");
+    const words = button.dataset;
     button.textContent = on ? SPEAKER_ON : SPEAKER_OFF;
     button.classList.toggle("waiting", waiting);
     if (waiting) {
-      button.title = "Click anywhere to hear the sounds";
+      button.title = words.waiting;
     } else {
-      button.title = on ? "Sound on" : "Sound off";
+      button.title = on ? words.on : words.off;
     }
     button.setAttribute("aria-pressed", String(on));
   }

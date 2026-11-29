@@ -35,13 +35,13 @@ from hearth.site.pages import (
     connect_read_only,
     diary_today,
     esc,
+    found_words,
     holding_line,
     known_weather,
     need_gauges,
     thought_item,
     thought_stream,
     weather_line,
-    where_words,
 )
 from hearth.state import load_state
 from hearth.town.clock import (
@@ -56,7 +56,7 @@ from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go
 from hearth.town.weather import Weather
 from hearth.town.world import WorldState
-from hearth.words import count_of, minutes_text, one_line, shorten
+from hearth.words import minutes_text, one_line, shorten
 
 # How many of the latest lines in the feed to look through for the newest thing it
 # noticed.
@@ -72,7 +72,8 @@ def town_panels(context: PageContext) -> dict[str, str]:
         world_state, needs = load_state(conn, context.town)
         top = _top(now, known_weather(conn, real_clock(context.clock).now()))
         if world_state is None or needs is None:
-            waking = f"<p>{esc(context.resident.name)} is just waking up.</p>"
+            waking = context.words.say("panels.waking", name=context.names.name)
+            waking = f"<p>{esc(waking)}</p>"
             return {"top": top, "needs": waking, "right": waking, "under": waking}
         return {
             "top": top,
@@ -94,7 +95,7 @@ def _top(now: datetime, weather: Weather | None) -> str:
 
 def _needs(context: PageContext, needs: Needs) -> str:
     """How it is: how well its needs are met, and its mood."""
-    label = esc(f"How well each of {context.resident.name}'s needs is met")
+    label = esc(context.words.say("panels.needs", name=context.names.name))
     return (
         f'<section class="gauges" aria-label="{label}">\n'
         f"{need_gauges(needs)}\n</section>"
@@ -104,9 +105,10 @@ def _needs(context: PageContext, needs: Needs) -> str:
 def _right(context: PageContext, conn: sqlite3.Connection) -> str:
     """Right now, and under it the thoughts before its latest (the latest is the
     first thing right now shows), in a box that scrolls."""
+    earlier = esc(context.words.say("panels.earlier"))
     return (
         f'<section class="right-now">\n{_right_now(context, conn)}\n</section>\n'
-        '<section class="earlier">\n<h2>Earlier thoughts</h2>\n'
+        f'<section class="earlier">\n<h2>{earlier}</h2>\n'
         f'<div class="scroll">\n{thought_stream(context, conn, after_latest=True)}\n'
         "</div>\n</section>"
     )
@@ -116,27 +118,31 @@ def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
     """Right now: its latest thought, its open projects and questions, what it is
     holding, the mailbox and the noticeboard, the newest thing it noticed, and a
     link to its days."""
-    name = context.resident.name
-    parts = ["<h2>Right now</h2>"]
+    words = context.words
+    parts = [f"<h2>{esc(words.say('panels.right_now'))}</h2>"]
     latest = Thoughts(conn).latest(1)
     if latest:
-        parts.append(
-            f'<ol class="thoughts">{thought_item(latest[0], context.town)}</ol>'
-        )
+        parts.append(f'<ol class="thoughts">{thought_item(latest[0], context)}</ol>')
     threads = Threads(conn).open_threads()
     parts.append(
-        _titled("Working on", [t.text for t in threads if t.kind == "project"])
+        _titled(
+            words.say("panels.working_on"),
+            [t.text for t in threads if t.kind == "project"],
+        )
     )
     parts.append(
-        _titled("Wondering", [t.text for t in threads if t.kind == "question"])
+        _titled(
+            words.say("panels.wondering"),
+            [t.text for t in threads if t.kind == "question"],
+        )
     )
     parts.append(holding_line(context, conn))
     if Letters(conn).unread():
-        parts.append(
-            '<p class="mail">The mailbox flag is up: there is mail waiting.</p>'
-        )
+        parts.append(f'<p class="mail">{esc(words.say("panels.mail_waiting"))}</p>')
     parts.append(
-        _titled("On the noticeboard", [pin.text for pin in Board(conn).pinned()])
+        _titled(
+            words.say("panels.on_the_board"), [pin.text for pin in Board(conn).pinned()]
+        )
     )
     noticed = next(
         (
@@ -148,10 +154,11 @@ def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
     )
     if noticed is not None:
         parts.append(
-            '<h3>Just noticed</h3>\n<p class="noticed">'
+            f"<h3>{esc(words.say('panels.just_noticed'))}</h3>\n"
+            '<p class="noticed">'
             f"<time>{to_local(noticed.at):%H:%M}</time> {esc(noticed.text)}</p>"
         )
-    days = esc(f"{name}'s days and diary")
+    days = esc(words.say("panels.days", name=context.names.name))
     parts.append(f'<p><a href="/days">{days}</a></p>')
     return "\n".join(part for part in parts if part)
 
@@ -160,32 +167,37 @@ def _under(context: PageContext, world_state: WorldState, now: datetime) -> str:
     """What it is doing, and where, in words; and while something is under way,
     when it began, how long is left (or until when, for what lasts until dawn), and
     a bar for how far along it is."""
-    name = context.resident.name
+    words, name = context.words, context.names.name
     place = context.town.places.get(world_state.location)
-    where = place.where if place is not None else "somewhere"
+    where = place.where if place is not None else words.say("under.somewhere")
     underway = world_state.underway
     if underway is None:
-        return f'<p class="doing">{esc(f"{name} is {where}.")}</p>'
+        return (
+            f'<p class="doing">{esc(words.say("under.at", name=name, where=where))}</p>'
+        )
     move = underway.move
     # Where it is goes without saying for a walk, and for what names the place
     # already ("looking around the garden").
     named = place is not None and content_words(place.name) & content_words(move.doing)
     if isinstance(move, Go) or named:
-        text = f"{name} is {move.doing}."
+        text = words.say("under.doing", name=name, doing=move.doing)
     else:
-        text = f"{name} is {move.doing}, {where}."
+        text = words.say("under.doing_at", name=name, doing=move.doing, where=where)
     if isinstance(move, Activity) and move.until_dawn:
-        left = f"until {clock_text(to_local(underway.ends_at))}"
+        left = words.say("under.until", time=clock_text(to_local(underway.ends_at)))
     else:
-        left = f"{minutes_text((underway.ends_at - now).total_seconds() / 60)} to go"
-    since = f"Since {clock_text(to_local(underway.started_at))}, {left}"
+        minutes = minutes_text((underway.ends_at - now).total_seconds() / 60)
+        left = words.say("under.to_go", minutes=minutes)
+    started = clock_text(to_local(underway.started_at))
+    since = words.say("under.since", time=started, left=left)
     span = (underway.ends_at - underway.started_at).total_seconds()
     gone = (now - underway.started_at).total_seconds()
     along = min(1.0, max(0.0, gone / span)) if span > 0 else 1.0
     return (
         f'<p class="doing">{esc(text)}</p>\n'
         f'<p class="along">{esc(since)}</p>\n'
-        f'<progress max="1" value="{along:.2f}" aria-label="How far along">'
+        f'<progress max="1" value="{along:.2f}" '
+        f'aria-label="{esc(words.say("under.along"))}">'
         f"{round(along * 100)}%</progress>"
     )
 
@@ -217,7 +229,7 @@ def town_cards(context: PageContext) -> dict[str, str]:
     try:
         return {
             "mail": _mail_card(context, conn, now),
-            "board": _board_card(conn),
+            "board": _board_card(context, conn),
             "finds": _finds_card(context, conn, now),
             "diary": _diary_card(context, now),
         }
@@ -226,65 +238,80 @@ def town_cards(context: PageContext) -> dict[str, str]:
 
 
 def _mail_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
-    name = context.resident.name
+    words, name = context.words, context.names.name
     letters = Letters(conn)
     waiting = letters.unread()
-    parts = ["<h3>The mailbox</h3>"]
+    parts = [f"<h3>{esc(words.say('cards.mail.title'))}</h3>"]
     if waiting:
-        many = count_of(len(waiting), "letter", "letters")
-        parts.append(f"<p>{esc(f'{many} waiting for {name}.')}</p>")
+        many = words.say("cards.mail.waiting", count=len(waiting), name=name)
+        parts.append(f"<p>{esc(many)}</p>")
     else:
-        parts.append("<p>Nothing waiting.</p>")
+        parts.append(f"<p>{esc(words.say('cards.mail.nothing'))}</p>")
     lines = []
     # Each letter folded to who, when and its start, opening to the whole of it.
     for letter in reversed(letters.recent(KEEPER, LETTERS_SHOWN)):
-        who = "from you" if letter.direction == "to resident" else f"from {name}"
+        if letter.direction == "to resident":
+            who = words.say("cards.mail.from_you")
+        else:
+            who = words.say("cards.mail.from_resident", name=name)
+        status = words.say("cards.mail.status", who=who, when=when_text(letter.at, now))
         said = shorten(one_line(letter.text), LETTER_WORDS, LETTER_CHARS)
         lines.append(
-            f'<li><details><summary><span class="status">{esc(who)}, '
-            f"{esc(when_text(letter.at, now))}</span> {esc(said)}</summary>"
+            f'<li><details><summary><span class="status">{esc(status)}</span> '
+            f"{esc(said)}</summary>"
             f'<p class="letter">{esc(letter.text)}</p></details></li>'
         )
     if lines:
         parts.append("<ul>\n" + "\n".join(lines) + "\n</ul>")
-    parts.append('<p><a href="/note">Leave a note</a></p>')
+    leave = esc(words.say("cards.mail.leave_note"))
+    parts.append(f'<p><a href="/note">{leave}</a></p>')
     return "\n".join(parts)
 
 
-def _board_card(conn: sqlite3.Connection) -> str:
+def _board_card(context: PageContext, conn: sqlite3.Connection) -> str:
+    words = context.words
+    title = f"<h3>{esc(words.say('cards.board.title'))}</h3>"
     pinned = Board(conn).pinned()
     if not pinned:
-        return "<h3>The noticeboard</h3>\n<p>Nothing pinned.</p>"
+        return f"{title}\n<p>{esc(words.say('cards.board.nothing'))}</p>"
     lines = []
     for pin in pinned:
         if pin.answered_at:
-            after = ' <span class="status">answered</span>'
+            after = (
+                f' <span class="status">{esc(words.say("cards.board.answered"))}</span>'
+            )
         else:
-            after = f' <a href="/note?about={pin.id}">Answer this</a>'
+            answer = esc(words.say("cards.board.answer"))
+            after = f' <a href="/note?about={pin.id}">{answer}</a>'
+        kind = esc(words.say(f"cards.board.kinds.{pin.kind}"))
         lines.append(
-            f'<li><span class="kind kind-{esc(pin.kind)}">{esc(pin.kind)}</span> '
+            f'<li><span class="kind kind-{esc(pin.kind)}">{kind}</span> '
             f"{esc(pin.text)}{after}</li>"
         )
-    return "<h3>The noticeboard</h3>\n<ul>\n" + "\n".join(lines) + "\n</ul>"
+    return f"{title}\n<ul>\n" + "\n".join(lines) + "\n</ul>"
 
 
 def _finds_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    words = context.words
+    title = f"<h3>{esc(words.say('cards.finds.title'))}</h3>"
     kept = Finds(conn, ()).kept()
     if not kept:
-        return "<h3>On the shelf</h3>\n<p>Nothing kept yet.</p>"
+        return f"{title}\n<p>{esc(words.say('cards.finds.nothing'))}</p>"
     lines = [
-        f"<li>{esc(found.name + where_words(context.town, found.place, ', found '))}"
+        f"<li>{esc(found_words(context, found.name, found.place))}"
         f' <span class="status">{esc(when_text(found.at, now))}</span></li>'
         for found in reversed(kept)
     ]
-    return "<h3>On the shelf</h3>\n<ul>\n" + "\n".join(lines) + "\n</ul>"
+    return f"{title}\n<ul>\n" + "\n".join(lines) + "\n</ul>"
 
 
 def _diary_card(context: PageContext, now: datetime) -> str:
-    name = context.resident.name
-    today = diary_today(context, now) or "<p>Nothing written today yet.</p>"
-    days = esc(f"{name}'s days")
+    words = context.words
+    nothing = f"<p>{esc(words.say('cards.diary.nothing'))}</p>"
+    today = diary_today(context, now) or nothing
+    days = esc(words.say("cards.diary.days", name=context.names.name))
     return (
-        f'<h3>Today\'s diary</h3>\n<div class="diary">\n{today}\n</div>\n'
+        f"<h3>{esc(words.say('cards.diary.title'))}</h3>\n"
+        f'<div class="diary">\n{today}\n</div>\n'
         f'<p><a href="/days">{days}</a></p>'
     )

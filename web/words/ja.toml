@@ -1,0 +1,102 @@
+# The pages' own wording in Japanese, by where it shows: the same entries as
+# en.toml, which says how they work. Sentences end politely (desu, masu), as is
+# usual on a page; headings are short. Japanese has one plural form, so wording
+# that changes with a number is a plain entry with {count} in it.
+#
+# This file, with the other Japanese wording, is the one place in the repository
+# that is not plain ASCII.
+
+[layout]
+title = "hearth: {name}"
+subtitle = "hearthで暮らす{species}"
+updated = "{time}に更新しました。"
+updated_reloading = "{time}に更新しました。このページは{count}秒ごとに読み込み直します。"
+
+[menu]
+town = "町"
+self = "{name}のこと"
+days = "{name}の毎日"
+memories = "思い出"
+details = "くわしく"
+note = "手紙を書く"
+
+[picker]
+label = "言語"
+
+[speaker]
+label = "音"
+on = "音あり"
+off = "音なし"
+waiting = "どこかをクリックすると音が聞こえます"
+
+[town]
+canvas = "ピクセルで描いた{name}の町。"
+inside = "中"
+outside = "外"
+show_town = "町を見る"
+show_inside = "中を見る"
+
+[panels]
+waking = "{name}は目を覚ましたところです。"
+needs = "{name}の欲求がそれぞれどれくらい満たされているか"
+right_now = "いま"
+earlier = "これまでの考え"
+working_on = "取り組んでいること"
+wondering = "気になっていること"
+mail_waiting = "郵便受けの旗が上がっています。手紙が届いています。"
+on_the_board = "掲示板"
+just_noticed = "いま気づいたこと"
+days = "{name}の毎日と日記"
+
+[under]
+at = "{name}は{where}にいます。"
+doing = "{name}は{doing}。"
+doing_at = "{name}は{where}で{doing}。"
+somewhere = "どこか"
+until = "{time}まで"
+to_go = "あと{minutes}"
+since = "{time}から、{left}"
+along = "どれくらい進んだか"
+
+[cards.mail]
+title = "郵便受け"
+waiting = "{name}宛ての手紙が{count}通届いています。"
+nothing = "何も届いていません。"
+from_you = "あなたから"
+from_resident = "{name}から"
+status = "{who}、{when}"
+leave_note = "手紙を書く"
+
+[cards.board]
+title = "掲示板"
+nothing = "何も貼られていません。"
+answered = "返事ずみ"
+answer = "返事を書く"
+
+[cards.board.kinds]
+wish = "お願い"
+question = "質問"
+
+[cards.finds]
+title = "棚の上"
+nothing = "まだ何も置いていません。"
+
+[cards.diary]
+title = "今日の日記"
+nothing = "今日はまだ何も書いていません。"
+days = "{name}の毎日"
+
+[thoughts]
+nothing = "まだ何もありません。"
+chose = "{moves}ことにしました。"
+# How the moves it chose are listed.
+separator = "、"
+then = "、それから"
+
+[thoughts.made_by]
+autopilot = "自動"
+scripted = "台本"
+
+[found]
+at = "{where}で見つけた{name}"
+holding = "{what}を前足に持っています。"

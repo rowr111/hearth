@@ -25,8 +25,8 @@ import hashlib
 import html
 import secrets
 import sqlite3
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from string import Template
@@ -47,7 +47,7 @@ from hearth.resident.character import (
 )
 from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
-from hearth.resident.identity import CharacterLine, Identity
+from hearth.resident.identity import CharacterLine, Identity, IdentityError, Names
 from hearth.resident.interests import HOBBY_WITHIN, Interest, Interests
 from hearth.resident.knowhow import KnowHow, Tip
 from hearth.resident.needs import Needs
@@ -56,8 +56,9 @@ from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads, describe
 from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
-from hearth.site.language import ENGLISH, picker
+from hearth.site.language import ENGLISH, LANGUAGES, picker
 from hearth.site.townmap import load_map
+from hearth.site.words import Words, load_words, wording_files
 from hearth.situation import (
     conditions_now,
     had_enough,
@@ -84,7 +85,7 @@ from hearth.town.clock import (
 from hearth.town.finds import Finds
 from hearth.town.weather import Weather, still_counts, weather_from_json
 from hearth.town.world import Town, World
-from hearth.words import count_of, join, times
+from hearth.words import count_of, times
 
 WEB_DIR = PROJECT_ROOT / "web"
 
@@ -112,13 +113,6 @@ GAUGES = {
 # Browsers color a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
 GAUGE_LOW = 0.3
 GAUGE_HIGH = 0.7
-
-# The Town page's speaker, off at first: the muted speaker emoji, written as its code
-# point so the page's source stays plain ASCII (sounds.js turns it on and off).
-SPEAKER = (
-    '<button type="button" class="sound-toggle" id="sound-toggle" '
-    'aria-label="Sound" aria-pressed="false" title="Sound off">&#x1F507;</button>'
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +145,10 @@ class PageContext:
     as JSON (see art), `town_map` its map as JSON (see townmap), and `version` a
     fingerprint of them all, with the stylesheet and the Town page's templates (see
     page_version). `language` is the one a page is shown in (see language): the
-    server keeps one context, and each request gets a copy in its own language."""
+    server keeps one context, and each request gets a copy in its own language.
+    `wording` is the pages' own wording in every language (see words), and `words`
+    and `names` the wording, and how the resident and the owner are named, in the
+    page's."""
 
     database: Path
     town: Town
@@ -169,6 +166,15 @@ class PageContext:
     town_map: bytes = b"{}"
     version: str = ""
     language: str = ENGLISH
+    wording: Mapping[str, Words] = field(default_factory=dict)
+
+    @property
+    def words(self) -> Words:
+        return self.wording[self.language]
+
+    @property
+    def names(self) -> Names:
+        return self.resident.names_in(self.language)
 
 
 def load_page_context(
@@ -179,9 +185,19 @@ def load_page_context(
     diary: Diary | None = None,
     allowance: float | None = None,
 ) -> PageContext:
-    """Everything the pages need, the town's art and map among them, checked as they
-    load. The note form's secret token is new each run, and the version is a
-    fingerprint of what an open Town page holds on to (see page_version)."""
+    """Everything the pages need, the town's art and map and the pages' wording
+    among them, checked as they load. The note form's secret token is new each run,
+    and the version is a fingerprint of what an open Town page holds on to (see
+    page_version). Raises IdentityError if the identity names the resident in a
+    language the pages do not have."""
+    others = sorted(set(LANGUAGES) - {ENGLISH})
+    strange = sorted(set(resident.names) - set(others))
+    if strange:
+        raise IdentityError(
+            f"The identity names {resident.name} in {strange}, but the pages only "
+            f"come in English and {others}: use [names.<language>] for those."
+        )
+    wording = load_words()
     names = ["layout", "note", "town", *(page.template for page in PAGES.values())]
     templates = {
         name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
@@ -218,7 +234,9 @@ def load_page_context(
             templates["town"].template.encode("utf-8"),
             art_json,
             town_map,
+            *wording_files(),
         ),
+        wording=wording,
     )
 
 
@@ -257,15 +275,37 @@ def render_town_page(context: PageContext, panels: Mapping[str, str]) -> str:
     with its `panels` around it (see panels), as they are when the page is first
     served; its other script keeps them up to date. It never reloads itself, so the
     drawing is never interrupted. Its speaker, in the header's corner, turns its
-    sounds on and off (see sounds.js)."""
+    sounds on and off (see sounds.js). The words its scripts show (the button that
+    shows inside or out, the speaker's titles) go on the page with them, in its
+    language."""
+    words = context.words
     content = context.templates["town"].substitute(
-        name=esc(context.resident.name),
+        canvas=esc(words.say("town.canvas", name=context.names.name)),
+        inside=esc(words.say("town.inside")),
+        outside=esc(words.say("town.outside")),
+        show_town=esc(words.say("town.show_town")),
+        show_inside=esc(words.say("town.show_inside")),
         top=panels["top"],
         needs=panels["needs"],
         right=panels["right"],
         under=panels["under"],
     )
-    return in_layout(context, "/", content, refresh=None, corner=SPEAKER)
+    return in_layout(context, "/", content, refresh=None, corner=_speaker(words))
+
+
+# The Town page's speaker, off at first: the muted speaker emoji, written as its code
+# point so the page's source stays plain ASCII (sounds.js turns it on and off).
+def _speaker(words: Words) -> str:
+    """The speaker, with its titles for on, off and waiting to be heard, for
+    sounds.js to show."""
+    label, on, off, waiting = (
+        esc(words.say(f"speaker.{key}")) for key in ("label", "on", "off", "waiting")
+    )
+    return (
+        '<button type="button" class="sound-toggle" id="sound-toggle" '
+        f'aria-label="{label}" aria-pressed="false" title="{off}" data-on="{on}" '
+        f'data-off="{off}" data-waiting="{waiting}">&#x1F507;</button>'
+    )
 
 
 def in_layout(
@@ -280,24 +320,26 @@ def in_layout(
     page, so nothing interrupts typing, and the Town page, which keeps itself up to
     date with its script). `corner` is what goes at the header's top right (the
     Town page's speaker), as HTML, after the language picker, which every page has.
-    The page says which language it is in."""
-    name = context.resident.name
-    reload_tag, reload_note = "", ""
-    if refresh is not None:
+    The page says which language it is in, and is worded in it."""
+    words, names = context.words, context.names
+    # When the page was made, in real time, not the town's.
+    updated = f"{to_local(real_clock(context.clock).now()):%H:%M:%S}"
+    reload_tag = ""
+    if refresh is None:
+        footer = words.say("layout.updated", time=updated)
+    else:
         reload_tag = f'<meta http-equiv="refresh" content="{refresh}">'
-        reload_note = f" This page reloads every {refresh} seconds."
+        footer = words.say("layout.updated_reloading", count=refresh, time=updated)
     return context.templates["layout"].substitute(
         lang=context.language,
-        name=esc(name),
-        species=esc(context.resident.species),
-        title=esc(name),
+        name=esc(names.name),
+        subtitle=esc(words.say("layout.subtitle", species=names.species)),
+        title=esc(words.say("layout.title", name=names.name)),
         reload_tag=reload_tag,
-        reload_note=reload_note,
-        menu=_menu(name, path),
-        corner=picker(context.language, path) + corner,
+        menu=_menu(words, names.name, path),
+        corner=picker(context.language, path, words.say("picker.label")) + corner,
         content=content,
-        # When the page was made, in real time, not the town's.
-        updated=esc(f"{to_local(real_clock(context.clock).now()):%H:%M:%S}"),
+        footer=esc(footer),
     )
 
 
@@ -311,14 +353,14 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def _menu(name: str, current: str) -> str:
+def _menu(words: Words, name: str, current: str) -> str:
     links = [
-        ("/", "Town"),
-        ("/self", f"Who {name} is"),
-        ("/days", f"{name}'s days"),
-        ("/memories", "Memories"),
-        ("/details", "Details"),
-        ("/note", "Leave a note"),
+        ("/", words.say("menu.town")),
+        ("/self", words.say("menu.self", name=name)),
+        ("/days", words.say("menu.days", name=name)),
+        ("/memories", words.say("menu.memories")),
+        ("/details", words.say("menu.details")),
+        ("/note", words.say("menu.note")),
     ]
     return "\n".join(
         f'<a href="{path}" aria-current="page">{esc(label)}</a>'
@@ -443,8 +485,9 @@ def thought_stream(
     leaves out the very latest, for where that one is shown on its own."""
     skip = 1 if after_latest else 0
     latest = Thoughts(conn).latest(THOUGHTS_SHOWN + skip)[skip:]
-    items = [thought_item(thought, context.town) for thought in latest]
-    return f'<ol class="thoughts">\n{_list(items, "Nothing yet.")}\n</ol>'
+    items = [thought_item(thought, context) for thought in latest]
+    nothing = context.words.say("thoughts.nothing")
+    return f'<ol class="thoughts">\n{_list(items, nothing)}\n</ol>'
 
 
 def holding_line(context: PageContext, conn: sqlite3.Connection) -> str:
@@ -452,25 +495,46 @@ def holding_line(context: PageContext, conn: sqlite3.Connection) -> str:
     held = Finds(conn, ()).held()
     if held is None:
         return ""
-    where = where_words(context.town, held.place, ", found ")
-    return f'<p class="holding">In its paws: {esc(held.name + where)}.</p>'
+    what = found_words(context, held.name, held.place)
+    return (
+        f'<p class="holding">{esc(context.words.say("found.holding", what=what))}</p>'
+    )
 
 
-def thought_item(thought: Thought, town: Town) -> str:
+def found_words(context: PageContext, name: str, place: str) -> str:
+    """Something it found, by its name, and where it found it, if that place is
+    still in the town ("a marble, found in the garden")."""
+    where = where_words(context.town, place)
+    return context.words.say("found.at", name=name, where=where) if where else name
+
+
+def thought_item(thought: Thought, context: PageContext) -> str:
     """A thought: when and where, what it considered, then what it chose and why.
     Those autopilot or the scripted mind made are quieter, and labeled."""
+    words = context.words
     at = to_local(thought.at)
-    place = where_words(town, thought.place)
+    place = where_words(context.town, thought.place)
     where = f' <span class="status">{esc(place)}</span>' if place else ""
     made_by, aside = "", ""
     if thought.made_by != "claude":
-        made_by = f' <span class="kind">{esc(thought.made_by)}</span>'
+        made_by = (
+            f' <span class="kind">{esc(words.say(f"thoughts.made_by.{thought.made_by}"))}'
+            "</span>"
+        )
         aside = ' class="aside"'
-    chose = f"Chose to {join(thought.moves, last=', then ')}."
+    chose = words.say("thoughts.chose", moves=_listed(words, thought.moves))
     return (
         f"<li{aside}><time>{at:%H:%M}</time>{made_by}{where} {esc(thought.consider)}"
         f'<p class="chose">{esc(chose)} {esc(thought.because)}</p></li>'
     )
+
+
+def _listed(words: Words, moves: Sequence[str]) -> str:
+    """The moves it chose, listed in the page's language: "a, b, then c"."""
+    if len(moves) <= 1:
+        return "".join(moves)
+    between = words.say("thoughts.separator")
+    return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
 
 
 def _feed(conn: sqlite3.Connection) -> list[str]:
@@ -814,7 +878,7 @@ def _day_thoughts(
         )
         return f'<p><a href="/days?thoughts=1">{esc(words)}</a></p>'
     thoughts = Thoughts(conn).between(start, end)
-    items = "\n".join(thought_item(t, context.town) for t in reversed(thoughts))
+    items = "\n".join(thought_item(t, context) for t in reversed(thoughts))
     return (
         f'<p><a href="/days">{esc("Hide today's thoughts")}</a></p>\n'
         f'<ol class="thoughts">\n{items}\n</ol>'

@@ -1,11 +1,13 @@
 """The resident's identity: written by the owner in TOML, only ever read by the program.
 
 The identity folder holds one TOML file for the resident. Its name, species and the
-owner's character lines live there as data, not in code.
+owner's character lines live there as data, not in code, and so do how it and the
+owner are named in the pages' other languages ([names.ja]), if the owner says.
 """
 
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,15 +24,42 @@ class CharacterLine:
 
 # What the resident calls the owner, if the identity file does not say.
 DEFAULT_KEEPER = "the Keeper"
+# What the identity file can say of each other language: the resident's name and
+# species in it, and what it calls the owner in it.
+NAMED = ("name", "species", "keeper")
+
+
+@dataclass(frozen=True, slots=True)
+class Names:
+    """How the resident and the owner are named in one language: its name and
+    species, and what it calls the owner."""
+
+    name: str
+    species: str
+    keeper: str
 
 
 @dataclass(frozen=True, slots=True)
 class Identity:
+    """`names` are how it is named in languages other than English, by the
+    language's code ("ja"), as far as the identity file says (see names_in)."""
+
     name: str
     species: str
     lines: tuple[CharacterLine, ...]
     keeper: str = DEFAULT_KEEPER
     interests: tuple[str, ...] = ()
+    names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+
+    def names_in(self, language: str) -> Names:
+        """Its names in `language` (by its code), each as the identity file gives
+        it for that language, or else as in English."""
+        given = self.names.get(language, {})
+        return Names(
+            name=given.get("name", self.name),
+            species=given.get("species", self.species),
+            keeper=given.get("keeper", self.keeper),
+        )
 
 
 def load_resident(identity_dir: Path) -> Identity:
@@ -90,7 +119,32 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
         lines=lines,
         keeper=keeper,
         interests=tuple(interest.strip() for interest in interests),
+        names=_parse_names(data.get("names"), source),
     )
+
+
+def _parse_names(value: object, source: str) -> dict[str, dict[str, str]]:
+    """How it is named in other languages: a [names.<language>] table for each,
+    giving any of its name, its species and what it calls the owner. Which
+    languages the pages have is the pages' to check."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or not all(
+        isinstance(given, dict) for given in value.values()
+    ):
+        raise IdentityError(
+            f"In {source}, 'names' must be a table for each language, as [names.ja]."
+        )
+    names = {}
+    for language, given in value.items():
+        where = f"{source}, [names.{language}]"
+        unknown = sorted(set(given) - set(NAMED))
+        if unknown:
+            raise IdentityError(
+                f"In {where}: it can give {list(NAMED)}, not {unknown}."
+            )
+        names[language] = {key: _required_text(given, key, where) for key in given}
+    return names
 
 
 def _parse_line(raw: object, where: str) -> CharacterLine:

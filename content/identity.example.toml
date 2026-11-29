@@ -22,3 +22,12 @@ locked = true
 
 [[lines]]
 text = "Thistle is wary of strangers at first, then warms up quickly."
+
+# Optional: how the resident and the owner are named on the pages in another of
+# their languages (here Japanese), written in that language. Each falls back to the
+# English above.
+#
+# [names.ja]
+# name = "the resident's name in Japanese"
+# species = "its species in Japanese"
+# keeper = "what it calls the owner, in Japanese"

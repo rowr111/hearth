@@ -17,7 +17,7 @@ from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import UNSUPPORTED_FOR, Character, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, ProposedBelief, Snapshot
-from hearth.resident.identity import CharacterLine, Identity
+from hearth.resident.identity import CharacterLine, Identity, IdentityError
 from hearth.resident.interests import Interests, ProposedInterest
 from hearth.resident.knowhow import KnowHow, ProposedTip
 from hearth.resident.practice import Practice
@@ -28,6 +28,7 @@ from hearth.site.language import LANGUAGES, picker
 from hearth.site.pages import (
     GAUGES,
     THOUGHTS_SHOWN,
+    esc,
     load_page_context,
     render_page,
     render_town_page,
@@ -107,7 +108,12 @@ def test_the_town_page_is_a_canvas_its_script_draws_and_never_reloads(world):
 def test_the_town_page_has_a_button_to_see_inside_or_out_hidden_at_first(world):
     _, context = world
     text = render_town_page(context, town_panels(context))
-    button = '<button type="button" class="view-toggle" id="view-toggle" hidden>'
+    # Its words for both views come with it, for town.js to show.
+    button = (
+        '<button type="button" class="view-toggle" id="view-toggle" '
+        'data-inside="Inside" data-outside="Outside" data-show-town="Show the town" '
+        'data-show-inside="Show inside" hidden>Outside</button>'
+    )
     assert button in text
     assert text.index('<div class="frame">') < text.index(button)
 
@@ -133,10 +139,12 @@ def test_the_town_page_is_first_served_with_its_panels_in_place(world):
 def test_the_town_page_has_its_speaker_in_the_header_s_corner_off_at_first(world):
     _, context = world
     text = render_town_page(context, town_panels(context))
+    # Its titles for on, off and waiting to be heard come with it, for sounds.js.
     speaker = (
         '<button type="button" class="sound-toggle" '
         'id="sound-toggle" aria-label="Sound" aria-pressed="false" '
-        'title="Sound off">&#x1F507;</button></div>'
+        'title="Sound off" data-on="Sound on" data-off="Sound off" '
+        'data-waiting="Click anywhere to hear the sounds">&#x1F507;</button></div>'
     )
     assert speaker in text
     # The language picker comes first, beside it.
@@ -165,6 +173,66 @@ def test_each_page_says_its_language_and_marks_it_on_the_picker(world, language)
         assert f'hreflang="{language}" ' in text
         [marked] = [link for link in text.split("<a ") if 'aria-current="true"' in link]
         assert f'hreflang="{language}"' in marked
+
+
+# Juniper in katakana, as the identity file can name it in Japanese.
+JUNIPER_IN_JAPANESE = "".join(map(chr, (0x30B8, 0x30E5, 0x30CB, 0x30D1, 0x30FC)))
+
+
+def in_japanese(context):
+    """The context in Japanese, with the resident named in Japanese too."""
+    resident = replace(context.resident, names={"ja": {"name": JUNIPER_IN_JAPANESE}})
+    return replace(context, language="ja", resident=resident)
+
+
+def test_the_town_page_in_japanese_is_worded_in_japanese(world):
+    _, context = world
+    japanese = in_japanese(context)
+    english, words = context.wording["en"], context.wording["ja"]
+    text = render_town_page(japanese, town_panels(japanese))
+    for key in (
+        "menu.town",
+        "menu.memories",
+        "menu.details",
+        "menu.note",
+        "picker.label",
+        "panels.right_now",
+        "panels.earlier",
+        "town.outside",
+        "speaker.off",
+    ):
+        assert esc(words.say(key)) in text
+        assert esc(english.say(key)) not in text
+    assert esc(words.say("layout.subtitle", species="raccoon")) in text
+    assert esc(words.say("layout.updated", time="15:00:00")) in text
+    # The resident goes by its Japanese name.
+    assert esc(words.say("menu.days", name=JUNIPER_IN_JAPANESE)) in text
+    assert esc(english.say("menu.days", name="Juniper")) not in text
+    # The scripts' words come in Japanese too.
+    assert f'data-inside="{esc(words.say("town.inside"))}"' in text
+    assert f'data-show-town="{esc(words.say("town.show_town"))}"' in text
+    assert f'data-waiting="{esc(words.say("speaker.waiting"))}"' in text
+
+
+def test_a_page_s_footer_says_how_often_it_reloads_in_its_language(world):
+    _, context = world
+    japanese = in_japanese(context)
+    text = page(context, "/details")
+    assert (
+        "<footer>Updated 15:00:00. This page reloads every 2 seconds.</footer>" in text
+    )
+    said = japanese.words.say("layout.updated_reloading", count=2, time="15:00:00")
+    assert f"<footer>{esc(said)}</footer>" in page(japanese, "/details")
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_naming_the_resident_in_a_language_the_pages_lack_is_refused(
+    world, tmp_path, language
+):
+    _, context = world
+    resident = replace(RESIDENT, names={language: {"name": "Junie"}})
+    with pytest.raises(IdentityError, match=rf"in \['{language}'\]"):
+        load_page_context(context.database, TOWN, resident, ManualClock(NOW))
 
 
 def test_what_it_notices_where_it_is_shows_on_the_page_too(world):

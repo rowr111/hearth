@@ -6,6 +6,7 @@ from hearth.config import PROJECT_ROOT
 from hearth.resident.identity import (
     CharacterLine,
     IdentityError,
+    Names,
     load_identity,
     load_resident,
 )
@@ -124,3 +125,44 @@ def test_interests_must_be_a_list_of_words(tmp_path, value):
 def test_the_committed_example_gives_interests_to_start_with():
     identity = load_identity(PROJECT_ROOT / "content" / "identity.example.toml")
     assert identity.interests
+
+
+# --- Names in other languages -----------------------------------------------------
+
+
+def test_the_resident_can_be_named_in_another_language(tmp_path):
+    names = '\n[names.ja]\nname = "Junipaa"\nspecies = "araiguma"\n'
+    write(tmp_path, "juniper.toml", VALID + names)
+    identity = load_resident(tmp_path)
+    assert identity.names == {"ja": {"name": "Junipaa", "species": "araiguma"}}
+    assert identity.names_in("ja") == Names("Junipaa", "araiguma", "the Keeper")
+
+
+def test_a_name_not_given_in_a_language_is_as_in_english(tmp_path):
+    write(tmp_path, "juniper.toml", VALID + '\n[names.ja]\nkeeper = "Kiipaa"\n')
+    identity = load_resident(tmp_path)
+    assert identity.names_in("ja") == Names("Juniper", "raccoon", "Kiipaa")
+    assert identity.names_in("en") == Names("Juniper", "raccoon", "the Keeper")
+
+
+def test_without_names_in_other_languages_every_language_has_the_english(tmp_path):
+    write(tmp_path, "juniper.toml", VALID)
+    identity = load_resident(tmp_path)
+    assert identity.names == {}
+    assert identity.names_in("ja") == Names("Juniper", "raccoon", "the Keeper")
+
+
+@pytest.mark.parametrize(
+    ("names", "problem"),
+    [
+        ('names = "Junipaa"', "a table for each language"),
+        ("[names]\nja = 3", "a table for each language"),
+        ('[names.ja]\nnickname = "J"', "not ['nickname']"),
+        ('[names.ja]\nname = "  "', "[names.ja]: 'name' must be some text"),
+        ("[names.ja]\nspecies = 7", "'species' must be some text"),
+    ],
+)
+def test_bad_names_in_other_languages_are_reported(tmp_path, names, problem):
+    write(tmp_path, "juniper.toml", 'name = "J"\nspecies = "r"\n' + names + "\n")
+    with pytest.raises(IdentityError, match=re.escape(problem)):
+        load_resident(tmp_path)
