@@ -15,7 +15,7 @@ from typing import Any
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.identity import Identity
-from hearth.town.clock import to_local, when_text
+from hearth.town.clock import day_of, day_text, to_local, when_text
 from hearth.town.world import MAX_MOVES_PER_CHOICE, Observation
 from hearth.words import join, one_line
 
@@ -43,6 +43,15 @@ def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
         f"You are {identity.name}, a {identity.species} who lives in a small town."
         f"{character}"
     )
+
+
+def year_ago(night: Night | None) -> str:
+    """What the resident made of this day a year ago, as it summed it up that night,
+    for looking back on a day; or nothing if it did not."""
+    if night is None or not night.summary:
+        return ""
+    day = day_text(day_of(night.day))
+    return f"A year ago today ({day}), in brief: {night.summary}"
 
 
 def system_prompt(

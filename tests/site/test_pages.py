@@ -35,7 +35,7 @@ from hearth.site.pages import (
     render_town_page,
 )
 from hearth.site.panels import town_panels
-from hearth.site.when import real_when, town_time
+from hearth.site.when import day_in_sentence, real_when, town_time
 from hearth.state import load_state, world_to_json
 from hearth.storage import save_state
 from hearth.thinking.budget import Budget, Usage
@@ -428,7 +428,7 @@ def test_the_character_sheet_shows_yours_beside_its_own(world):
     assert "2 written, 1 added by Juniper" in text
     assert 'Juniper mends broken things. <span class="status">locked</span>' in text
     assert "I hum when I am busy." in text
-    since = f"day {day_of(date(2026, 11, 27))}"
+    since = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
     borne_out = f'"hummed the whole time": borne out on 1 night, since {since}'
     assert esc(borne_out) in text
 
@@ -486,9 +486,10 @@ def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes(world):
         NOW.date() - timedelta(days=1), NOW, "A good day.", ("Oil the hinge.",)
     )
     text = page(context, "/self")
+    since = day_in_sentence(context.words, day_of(date(2026, 11, 26)))
     assert (
         "tell the Keeper about the lamp (a promise to the Keeper) "
-        f'<span class="status">since day {day_of(date(2026, 11, 26))}</span>' in text
+        f'<span class="status">since {since}</span>' in text
     )
     assert "Notes for tomorrow" in text
     assert "<li>Oil the hinge.</li>" in text
@@ -522,7 +523,8 @@ def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
     assert 'lamps <span class="status">a spark</span>' in text
     assert 'aria-label="fed on 2 of the last 14 nights"' in text
     assert text.count('class="night fed"') == 3
-    assert f"Used to be into: the moon (until day {day_of(date(2026, 11, 27))})" in text
+    until = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
+    assert f"Used to be into: the moon (until {until})" in text
     interests.hold_to(1, day)
     text = page(context, "/self")
     assert 'lamps <span class="status">fading, too tired to keep it up</span>' in text
@@ -570,9 +572,9 @@ def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):
     crafts.add_note(NOW, "whittling", "The knife <slipped> & I nicked the bark.")
     crafts.add_note(NOW, "tinkering", "The spring held.")
     text = page(context, "/self")
+    since = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
     assert (
-        f'whittling <span class="status">1 go, new to it, its own since day '
-        f"{day_of(date(2026, 11, 27))}</span>"
+        f'whittling <span class="status">1 go, new to it, its own since {since}</span>'
         '<p class="entry">The knife &lt;slipped&gt; &amp; I nicked the bark.</p>'
     ) in text
     assert "Asking you if it can learn weaving" in text
@@ -790,9 +792,9 @@ def test_crafts_show_their_level_rust_and_when_one_was_set_aside(world):
         'tinkering <span class="status">12 goes, getting the hang of it, but rusty</span>'
         in text
     )
-    aside = day_number(NOW - timedelta(days=2))
+    aside = day_in_sentence(context.words, day_number(NOW - timedelta(days=2)))
     assert (
-        f'whittling <span class="status">not tried yet, set aside since day {aside}</span>'
+        f'whittling <span class="status">not tried yet, set aside since {aside}</span>'
         in text
     )
 
@@ -830,9 +832,10 @@ def test_what_it_has_said_about_itself_is_shown_with_what_it_is_about(world):
         NOW,
     )
     text = page(context, "/self")
+    since = day_in_sentence(context.words, day_number(NOW))
     assert (
-        '<li>I like moths. <span class="status">moths &lt;at night&gt;, since day '
-        f"{day_number(NOW)}</span></li>"
+        '<li>I like moths. <span class="status">moths &lt;at night&gt;, since '
+        f"{since}</span></li>"
     ) in text
 
 
@@ -849,14 +852,14 @@ def test_what_it_thinks_and_used_to_think_are_shown(world):
     )
     views.revise([second], said, names, reflection_day(NOW), NOW)
     text = page(context, "/self")
-    day = day_number(NOW)
+    day = day_in_sentence(context.words, day_number(NOW))
     assert (
         '<li>The garden is quiet. <span class="status">the &lt;garden&gt;, firmness '
-        f"0.15, since day {day}</span></li>"
+        f"0.15, since {day}</span></li>"
     ) in text
     assert (
         "<h3>What it used to think</h3>\n<ul>\n<li>The garden hums. "
-        '<span class="status">the &lt;garden&gt;, changed on day '
+        '<span class="status">the &lt;garden&gt;, changed on '
         f"{day}: it rained</span></li>"
     ) in text
 

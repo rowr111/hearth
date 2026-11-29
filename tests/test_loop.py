@@ -46,7 +46,14 @@ from hearth.thinking.reflection import Keep, Reflection, ReflectionUnavailable
 from hearth.thinking.translator import ScriptedTranslator
 from hearth.thinking.writer import PinText
 from hearth.town.chores import Chores
-from hearth.town.clock import ManualClock, Pace, TownClock, day_of, reflection_day
+from hearth.town.clock import (
+    YEAR_DAYS,
+    ManualClock,
+    Pace,
+    TownClock,
+    day_of,
+    reflection_day,
+)
 from hearth.town.finds import Find, Finds
 from hearth.town.happenings import Happening
 from hearth.town.moves import NEEDS, Activity
@@ -1241,6 +1248,36 @@ def test_each_night_s_summary_and_notes_are_kept_and_carried_forward(conn, tmp_p
     assert nights.latest().notes == ("Write to the Keeper.",)
     carried = 'left itself a note: "Write to the Keeper."'
     assert feed(conn, "noticed").count(carried) == 1  # carried over, not new
+
+
+def test_the_night_and_the_diary_are_given_the_same_day_a_year_before(conn, tmp_path):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    nights = Nights(conn)
+    year = timedelta(days=YEAR_DAYS)
+    then = clock.now() - year
+    # A year before the 27th, and none a year before the 26th.
+    kept = nights.record(date(2026, 11, 27) - year, then, "I met the heron.", ())
+    reflector, writer = FakeReflector(), FakeWriter()
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("write in the diary"),
+        writer=writer,
+        diary=Diary(tmp_path / "diary"),
+        growth=Growth(conn),
+        reflector=reflector,
+        nights=nights,
+    )
+    loop.step()  # looks back on the 26th, then sits down to write
+    assert reflector.contexts[-1].year_ago is None
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [diary_context] = writer.contexts
+    assert diary_context.year_ago == kept
+    clock.advance(timedelta(days=1))
+    loop.step()  # looks back on the 27th
+    assert reflector.contexts[-1].year_ago == kept
 
 
 def test_a_memory_recalled_on_different_days_is_kept_at_night(conn):

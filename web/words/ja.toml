@@ -38,6 +38,7 @@ show_inside = "中を見る"
 
 [panels]
 when = "{when}（{part}）"
+birthday = "今日は{name}の町での誕生日です。{count}年前の今日、{name}はこの町に来ました。"
 waking = "{name}は目を覚ましたところです。"
 needs = "{name}の欲求がそれぞれどれくらい満たされているか"
 right_now = "いま"
@@ -294,9 +295,9 @@ unpinned = "それはもう掲示板にありません。"
 # --- Times, the weather and how it is ---------------------------------------------
 
 [time]
-town = "{day}日目 {time}"
-day = "{day}日目"
-day_in_sentence = "{day}日目"
+town = "{year}年目 {day}日目 {time}"
+day = "{year}年目 {day}日目"
+day_in_sentence = "{year}年目の{day}日目"
 real = "現実の時間：{when}"
 
 [time.parts]

@@ -33,7 +33,7 @@ from hearth.remembering.lookups import (
     what_was_looked_up,
 )
 from hearth.remembering.memory import PERSON_STRENGTH, Memory, Recollection
-from hearth.remembering.nights import Nights
+from hearth.remembering.nights import Night, Nights
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.character import Character
 from hearth.resident.crafts import Craft, Crafts, PracticeNote
@@ -98,6 +98,7 @@ from hearth.thinking.writer import (
 )
 from hearth.town.chores import Chores
 from hearth.town.clock import (
+    YEAR_DAYS,
     Clock,
     by_the_hour,
     day_of,
@@ -737,6 +738,7 @@ class Loop:
             settled=self.settled.held() if self.settled else (),
             on_mind=self._on_mind(day, entries, written, notes),
             done=list(self.growth.time_spent(start, end)),
+            year_ago=self._year_ago(day),
         )
         try:
             reflection = self.reflector.reflect(context)
@@ -923,6 +925,12 @@ class Loop:
         if self.threads is None:
             return []
         return [describe(t, self._people()) for t in self.threads.open_threads()]
+
+    def _year_ago(self, day: date) -> Night | None:
+        """Its look back on the same day of the year before, if it had one."""
+        if self.nights is None:
+            return None
+        return self.nights.on(day - timedelta(days=YEAR_DAYS))
 
     def _people(self) -> dict[str, str]:
         """The people the resident knows, by internal key."""
@@ -1532,6 +1540,7 @@ class Loop:
             know_how=self._know_how_today(at),
             # What it noticed today, and where it is, bring up what it knows too.
             known=self.knowledge.known(Moment(text=noticed, place=place), at),
+            year_ago=self._year_ago(day),
         )
         text = self.writer.write_diary(context)
         self._end_read()

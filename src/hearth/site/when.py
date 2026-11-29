@@ -2,11 +2,11 @@
 
 There are two clocks. The town keeps its own, faster time, and everything in the
 resident's world (what it did, thought, noticed, wrote and kept) is told in it, in
-full with the town's day: "Day 3, 9:40 AM". What crosses from the reader's world
-(letters either way and when they were read, when the page was made, the diary's
-note of when it was really written) is told in real time, in full, as a browser
-would write it in the page's language: "Sun, Nov 29, 2026, 2:05 PM". Nothing is
-told relative to now. A town time carries the real moment it was, in its tooltip,
+full with the town's year and day: "Year 1, Day 3, 9:40 AM". What crosses from the
+reader's world (letters either way and when they were read, when the page was
+made, the diary's note of when it was really written) is told in real time, in
+full, as a browser would write it in the page's language: "Sun, Nov 29, 2026,
+2:05 PM". Nothing is told relative to now. A town time carries the real moment it was, in its tooltip,
 so the two can always be lined up.
 
 Dates and times are written with Babel, from the same Unicode locale data browsers
@@ -22,7 +22,14 @@ from babel.dates import format_skeleton, format_time, get_datetime_format
 
 from hearth.site.language import LANGUAGES
 from hearth.site.words import Words
-from hearth.town.clock import Clock, day_number, part_of_day, real_time, to_local
+from hearth.town.clock import (
+    Clock,
+    day_number,
+    part_of_day,
+    real_time,
+    to_local,
+    year_and_day,
+)
 
 # A date in full, as Unicode's locale data names the pattern: the year, the month
 # shortened, the weekday shortened, and the day ("Sun, Nov 29, 2026").
@@ -46,10 +53,10 @@ def real_time_html(words: Words, moment: datetime) -> str:
 
 
 def town_when(words: Words, moment: datetime) -> str:
-    """A town moment in full, with the town's day: "Day 3, 9:40 AM"."""
-    return words.say(
-        "time.town", day=day_number(moment), time=town_clock(words, moment)
-    )
+    """A town moment in full, with the town's year and day: "Year 1, Day 3,
+    9:40 AM"."""
+    year, day = year_and_day(day_number(moment))
+    return words.say("time.town", year=year, day=day, time=town_clock(words, moment))
 
 
 def town_clock(words: Words, moment: datetime) -> str:
@@ -74,13 +81,16 @@ def town_time(
 
 
 def day_label(words: Words, day: int) -> str:
-    """One of the town's days, by its number, as a label: "Day 3"."""
-    return words.say("time.day", day=day)
+    """One of the town's days, by its number, as a label: "Year 1, Day 3"."""
+    year, in_year = year_and_day(day)
+    return words.say("time.day", year=year, day=in_year)
 
 
 def day_in_sentence(words: Words, day: int) -> str:
-    """One of the town's days, by its number, within a sentence: "since day 3"."""
-    return words.say("time.day_in_sentence", day=day)
+    """One of the town's days, by its number, within a sentence: "since day 3 of
+    year 1"."""
+    year, in_year = year_and_day(day)
+    return words.say("time.day_in_sentence", year=year, day=in_year)
 
 
 def part_words(words: Words, moment: datetime) -> str:

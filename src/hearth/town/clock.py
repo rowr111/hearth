@@ -7,7 +7,9 @@ of calling datetime.now() directly, so tests can move time along by hand.
 The town keeps its own time, which runs faster than real time (see TownClock), so
 anyone who looks in, wherever they are, usually finds the resident awake. Its days
 are numbered, not dated: day 1 is the town's first, counted from a starting date that
-is never shown. A few things keep to real time: the API allowance's day, how often
+is never shown. They are told in years of YEAR_DAYS days, "day 12 of year 1", the
+number underneath staying the count from day 1 (as the diary's files are named).
+A few things keep to real time: the API allowance's day, how often
 the weather is asked for, and the times shown to the owner, such as when they left a
 note.
 """
@@ -58,6 +60,9 @@ class ManualClock:
 # itself begins at 4 am, for reflection and the diary: DAY_STARTS_AT.)
 TOWN_FIRST_DAY = date(2000, 1, 1)
 TOWN_DAWN = time(7, 30)
+# The town's year: this many of its days. Day 1 is the day the resident came to live
+# in the town, so the first day of every year after the first is its birthday there.
+YEAR_DAYS = 365
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,10 +151,36 @@ def day_of(day: date) -> int:
     return (day - TOWN_FIRST_DAY).days + 1
 
 
+def year_and_day(day: int) -> tuple[int, int]:
+    """One of the town's days, by its number, as its year and its day in that year,
+    each counted from 1: day 366 is day 1 of year 2."""
+    return (day - 1) // YEAR_DAYS + 1, (day - 1) % YEAR_DAYS + 1
+
+
+def day_text(day: int) -> str:
+    """One of the town's days, by its number, as the resident is told it: "day 12
+    of year 1"."""
+    year, in_year = year_and_day(day)
+    return f"day {in_year} of year {year}"
+
+
+def years_here(day: int) -> int:
+    """How many years the resident has lived in the town, if the day (by its number)
+    is its birthday there, the first day of a year after the first; else 0."""
+    year, in_year = year_and_day(day)
+    return year - 1 if in_year == 1 and year > 1 else 0
+
+
+def birthday_text(years: int) -> str:
+    """The resident's birthday in the town, as it is told it."""
+    ago = "A year ago today" if years == 1 else f"{years} years ago today"
+    return f"{ago} you came to live in the town: it is your birthday here."
+
+
 def town_moment(moment: datetime) -> str:
-    """A moment as the town tells it: "day 12, 9:40 am"."""
+    """A moment as the town tells it: "day 12 of year 1, 9:40 am"."""
     local = to_local(moment)
-    return f"day {day_number(moment)}, {clock_text(local)}"
+    return f"{day_text(day_number(moment))}, {clock_text(local)}"
 
 
 def clock_text(local: datetime) -> str:

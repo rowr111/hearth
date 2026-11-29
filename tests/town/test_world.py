@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from hearth.config import PROJECT_ROOT
-from hearth.town.clock import ManualClock, day_number
+from hearth.town.clock import ManualClock, day_number, day_text
 from hearth.town.moves import Activity
 from hearth.town.weather import Weather
 from hearth.town.world import World, WorldError, WorldState, load_town, parse_town
@@ -390,7 +390,8 @@ def test_choosing_none_or_too_many_is_a_mistake(labels):
 def test_the_observation_reads_plainly_and_hides_internal_ids():
     world, _ = make_world()
     text = world.observe().render()
-    assert f"It is afternoon on day {day_number(AFTERNOON)}, 2:00 pm." in text
+    day = day_text(day_number(AFTERNOON))
+    assert f"It is afternoon on {day}, 2:00 pm." in text
     assert "You are in the meadow. Long grass." in text
     assert "Around you: a gate." in text
     assert "From here you can go to the shed (4 minutes)." in text
@@ -816,13 +817,27 @@ def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
     town = load_town(PROJECT_ROOT / "content" / "places.toml")
     clock = ManualClock(local(2026, 11, 27, 14, 20))
     going = World(town, clock, chores_source=lambda: {"clock": "going"})
-    day = day_number(clock.now())
-    assert going.observe().time == f"It is afternoon on day {day}, 2:20 pm."
+    day = day_text(day_number(clock.now()))
+    assert going.observe().time == f"It is afternoon on {day}, 2:20 pm."
     stopped = World(town, clock, chores_source=lambda: {"clock": "out"})
     assert stopped.observe().time == (
-        f"It is afternoon on day {day}, but you are not sure of the time."
+        f"It is afternoon on {day}, but you are not sure of the time."
     )
     assert "The clock on the shelf has stopped." in stopped.observe().notices
+
+
+def test_on_its_birthday_in_the_town_it_is_told_so_after_the_time():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    # Day 366, the first of year 2 (2000 was a leap year: days, not dates).
+    clock = ManualClock(local(2000, 12, 31, 9))
+    assert day_number(clock.now()) == 366
+    world = World(town, clock, chores_source=lambda: {"clock": "going"})
+    assert world.observe().time == (
+        "It is morning on day 1 of year 2, 9:00 am. A year ago today you came to "
+        "live in the town: it is your birthday here."
+    )
+    clock.advance(timedelta(days=1))
+    assert "birthday" not in world.observe().time
 
 
 # --- The repetition guard -----------------------------------------------------------

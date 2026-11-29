@@ -14,11 +14,14 @@ from typing import Any, Literal
 
 from hearth.town.clock import (
     Clock,
+    birthday_text,
     clock_text,
     day_number,
+    day_text,
     next_dawn,
     part_of_day,
     to_local,
+    years_here,
 )
 from hearth.town.content import is_number, load_toml, parts_of_day, text
 from hearth.town.moves import (
@@ -696,14 +699,19 @@ class World:
 
     def _time_text(self, local: datetime, states: Mapping[str, str]) -> str:
         """The day, the part of it and the time, or no time while a chore that
-        keeps time has run out (`states` says how each chore stands)."""
-        day = f"It is {part_of_day(local)} on day {day_number(local)}"
+        keeps time has run out (`states` says how each chore stands); and, on the
+        resident's birthday in the town, that it is."""
+        number = day_number(local)
+        day = f"It is {part_of_day(local)} on {day_text(number)}"
         if any(
             chore.hides_time and states[key] == "out"
             for key, chore in self.town.chores.items()
         ):
-            return f"{day}, but you are not sure of the time."
-        return f"{day}, {clock_text(local)}."
+            told = f"{day}, but you are not sure of the time."
+        else:
+            told = f"{day}, {clock_text(local)}."
+        years = years_here(number)
+        return f"{told} {birthday_text(years)}" if years else told
 
     def _notices(self, states: Mapping[str, str]) -> list[str]:
         """What the chores running low or run out tell the resident (`states` says

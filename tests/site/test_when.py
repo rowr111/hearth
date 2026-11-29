@@ -13,7 +13,13 @@ from hearth.site.when import (
     town_when,
 )
 from hearth.site.words import load_words
-from hearth.town.clock import ManualClock, TownClock, day_number, to_local
+from hearth.town.clock import (
+    ManualClock,
+    TownClock,
+    day_number,
+    to_local,
+    year_and_day,
+)
 
 WORDS = load_words()
 ENGLISH, JAPANESE = WORDS["en"], WORDS["ja"]
@@ -24,6 +30,9 @@ NARROW = chr(0x202F)
 # Japanese, as the pages write it: year, month, day, Sunday, and "day" (of the town).
 YEAR, MONTH, DATE, SUN = chr(0x5E74), chr(0x6708), chr(0x65E5), chr(0x65E5)
 NTH_DAY = chr(0x65E5) + chr(0x76EE)
+# And the town's "year", and "of", joining a day to its year in a sentence.
+NTH_YEAR = chr(0x5E74) + chr(0x76EE)
+OF = chr(0x306E)
 
 
 def test_a_real_moment_is_written_in_full_as_a_browser_would_in_each_language():
@@ -48,10 +57,10 @@ def test_a_real_moment_as_html_says_when_it_was_for_machines_too():
     )
 
 
-def test_a_town_moment_is_written_in_full_with_the_town_s_day():
-    day = day_number(SUNDAY)
-    assert town_when(ENGLISH, SUNDAY) == f"Day {day}, 2:05{NARROW}PM"
-    assert town_when(JAPANESE, SUNDAY) == f"{day}{NTH_DAY} 14:05"
+def test_a_town_moment_is_written_in_full_with_the_town_s_year_and_day():
+    year, day = year_and_day(day_number(SUNDAY))
+    assert town_when(ENGLISH, SUNDAY) == f"Year {year}, Day {day}, 2:05{NARROW}PM"
+    assert town_when(JAPANESE, SUNDAY) == f"{year}{NTH_YEAR} {day}{NTH_DAY} 14:05"
     assert town_clock(ENGLISH, SUNDAY) == f"2:05{NARROW}PM"
 
 
@@ -75,9 +84,12 @@ def test_a_town_moment_can_be_only_its_time_of_day():
 
 
 def test_the_town_s_days_are_named_as_labels_and_within_sentences():
-    assert day_label(ENGLISH, 3) == "Day 3"
-    assert day_in_sentence(ENGLISH, 3) == "day 3"
-    assert day_label(JAPANESE, 3) == day_in_sentence(JAPANESE, 3) == f"3{NTH_DAY}"
+    assert day_label(ENGLISH, 3) == "Year 1, Day 3"
+    assert day_in_sentence(ENGLISH, 3) == "day 3 of year 1"
+    assert day_label(ENGLISH, 400) == "Year 2, Day 35"
+    assert day_in_sentence(ENGLISH, 400) == "day 35 of year 2"
+    assert day_label(JAPANESE, 3) == f"1{NTH_YEAR} 3{NTH_DAY}"
+    assert day_in_sentence(JAPANESE, 3) == f"1{NTH_YEAR}{OF}3{NTH_DAY}"
 
 
 @pytest.mark.parametrize(

@@ -64,12 +64,21 @@ class Nights:
                 limit,
             ),
         ).fetchall()
-        return [
-            Night(
-                day=date.fromisoformat(row["day"]),
-                at=parse_db_time(row["at"]),
-                summary=row["summary"],
-                notes=tuple(json.loads(row["notes"])),
-            )
-            for row in reversed(rows)
-        ]
+        return [_night(row) for row in reversed(rows)]
+
+    def on(self, day: date) -> Night | None:
+        """The night that looked back on `day`, if one did."""
+        row = self.conn.execute(
+            "SELECT day, at, summary, notes FROM nights WHERE day = ?",
+            (day.isoformat(),),
+        ).fetchone()
+        return _night(row) if row is not None else None
+
+
+def _night(row: sqlite3.Row) -> Night:
+    return Night(
+        day=date.fromisoformat(row["day"]),
+        at=parse_db_time(row["at"]),
+        summary=row["summary"],
+        notes=tuple(json.loads(row["notes"])),
+    )

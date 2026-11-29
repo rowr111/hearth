@@ -29,8 +29,16 @@ from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ROUTINE_MODEL, Unreachable, ask, writing_model
-from hearth.thinking.prompts import introduction
-from hearth.town.clock import day_number, day_of, to_local, town_moment
+from hearth.thinking.prompts import introduction, year_ago
+from hearth.town.clock import (
+    birthday_text,
+    day_number,
+    day_of,
+    day_text,
+    to_local,
+    town_moment,
+    years_here,
+)
 from hearth.words import join
 
 log = logging.getLogger(__name__)
@@ -60,7 +68,8 @@ class DiaryContext:
     `threads` are what it is in the middle of, and `interests` what it is into, each
     described. `practice_notes` are the notes it wrote itself after practicing today,
     and `know_how` the tips it has for each craft it practiced today, in words.
-    `known` are the lines of what it knows that matter most to today.
+    `known` are the lines of what it knows that matter most to today. `year_ago` is
+    its look back on this day a year ago, if there was one.
     """
 
     now: datetime
@@ -75,6 +84,7 @@ class DiaryContext:
     practice_notes: Sequence[PracticeNote] = ()
     know_how: Mapping[str, Sequence[str]] = field(default_factory=dict)
     known: Sequence[str] = ()
+    year_ago: Night | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,7 +304,10 @@ def diary_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> st
 
 
 def diary_prompt(context: DiaryContext) -> str:
-    parts = [f"It is {town_moment(context.now)}.", "", "Today so far:"]
+    parts = [f"It is {town_moment(context.now)}."]
+    if years := years_here(day_number(context.now)):
+        parts.append(birthday_text(years))
+    parts += ["", "Today so far:"]
     today = [entry for entry in context.today if not entry.text.startswith("started ")]
     parts += [
         f"- {to_local(entry.at):%H:%M} {entry.text}" for entry in today[-FEED_LINES:]
@@ -307,7 +320,11 @@ def diary_prompt(context: DiaryContext) -> str:
     summaries = [night for night in context.earlier_nights if night.summary]
     if summaries:
         parts += ["", "The last few days, in brief:"]
-        parts += [f"- day {day_of(night.day)}: {night.summary}" for night in summaries]
+        parts += [
+            f"- {day_text(day_of(night.day))}: {night.summary}" for night in summaries
+        ]
+    if looked_back := year_ago(context.year_ago):
+        parts += ["", looked_back]
     notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
     if notes:
         parts += ["", "Notes you left yourself:"]
@@ -371,7 +388,7 @@ def practice_prompt(context: PracticeContext) -> str:
     if context.earlier_notes:
         parts += ["", f"Your last notes on {context.craft}:"]
         parts += [
-            f"- day {day_number(note.at)}: {note.text}"
+            f"- {day_text(day_number(note.at))}: {note.text}"
             for note in context.earlier_notes
         ]
     else:

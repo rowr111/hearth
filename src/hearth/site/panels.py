@@ -52,6 +52,7 @@ from hearth.town.clock import (
     real_clock,
     real_time,
     to_local,
+    years_here,
 )
 from hearth.town.finds import Finds
 from hearth.town.moves import Go
@@ -90,8 +91,9 @@ def town_panels(context: PageContext) -> dict[str, str]:
 
 
 def _top(context: PageContext, now: datetime, weather: Weather | None) -> str:
-    """The town's day and time, with the part of the day ("Day 3, 9:40 AM,
-    morning"), and the weather."""
+    """The town's day and time, with the part of the day ("Year 1, Day 3, 9:40 AM,
+    morning"), and the weather; on the resident's birthday in the town, that it
+    is."""
     words = context.words
     when = words.html(
         "panels.when",
@@ -99,7 +101,12 @@ def _top(context: PageContext, now: datetime, weather: Weather | None) -> str:
         part=esc(part_words(words, now)),
     )
     daylight = part_of_day(to_local(now)) != "night"
-    return f'<p class="when">{when}</p>{weather_line(words, weather, daylight)}'
+    top = f'<p class="when">{when}</p>{weather_line(words, weather, daylight)}'
+    if years := years_here(day_number(now)):
+        name = context.names.name
+        birthday = words.say("panels.birthday", count=years, name=name)
+        top += f'<p class="birthday">{esc(birthday)}</p>'
+    return top
 
 
 def _needs(context: PageContext, needs: Needs) -> str:

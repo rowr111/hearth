@@ -37,7 +37,7 @@ from hearth.thinking.writer import (
     pin_system_prompt,
     practice_prompt,
 )
-from hearth.town.clock import ManualClock, day_of
+from hearth.town.clock import ManualClock, day_of, day_text
 from hearth.town.moves import NEEDS
 
 EVENING = datetime(2026, 11, 27, 21).astimezone()
@@ -370,13 +370,26 @@ def test_the_diary_prompt_holds_the_last_few_days_and_the_notes_it_left():
             earlier_nights=earlier,
         )
     )
-    thursday = day_of(date(2026, 11, 26))
-    assert (
-        f"The last few days, in brief:\n- day {thursday}: I found the old clock."
-        in text
-    )
+    thursday = day_text(day_of(date(2026, 11, 26)))
+    assert f"The last few days, in brief:\n- {thursday}: I found the old clock." in text
     assert "Notes you left yourself:\n- Try the clock spring." in text
     assert "brief" not in diary_prompt(CONTEXT)
+
+
+def test_the_diary_prompt_holds_this_day_a_year_ago_and_the_birthday():
+    # Day 366, the first of year 2 (2000 was a leap year: days, not dates).
+    birthday = datetime(2000, 12, 31, 20).astimezone()
+    year_ago = Night(date(2000, 1, 1), birthday, "I moved into the den.", ())
+    text = diary_prompt(replace(CONTEXT, now=birthday, year_ago=year_ago))
+    assert text.startswith(
+        "It is day 1 of year 2, 8:00 pm.\nA year ago today you came to live in the "
+        "town: it is your birthday here.\n\nToday so far:"
+    )
+    assert "A year ago today (day 1 of year 1), in brief: I moved into the den." in text
+    # A day that is no birthday, a year ago with nothing summed up: neither.
+    plain = diary_prompt(replace(CONTEXT, year_ago=replace(year_ago, summary="")))
+    assert "birthday" not in plain
+    assert "A year ago today" not in plain
 
 
 def test_the_diary_prompt_holds_what_it_is_in_the_middle_of():

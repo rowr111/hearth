@@ -39,8 +39,10 @@ show_town = "Show the town"
 show_inside = "Show inside"
 
 [panels]
-# The town's day and time, and the part of the day, along the top.
+# The town's day and time, and the part of the day, along the top; and, on the first
+# day of each year after the first, that it is the resident's birthday in the town.
 when = "{when}, {part}"
+birthday = { one = "Today is {name}'s birthday in the town: {name} came to live here a year ago today.", other = "Today is {name}'s birthday in the town: {name} came to live here {count} years ago today." }
 waking = "{name} is just waking up."
 needs = "How well each of {name}'s needs is met"
 right_now = "Right now"
@@ -307,13 +309,13 @@ unpinned = "That is no longer on the noticeboard."
 
 # --- Times, the weather and how it is ---------------------------------------------
 
-# Times in the town, told with the town's day (the time itself is written as the
-# language writes it, see when), and the real moment a town time was, in its
+# Times in the town, told with the town's year and day (the time itself is written
+# as the language writes it, see when), and the real moment a town time was, in its
 # tooltip.
 [time]
-town = "Day {day}, {time}"
-day = "Day {day}"
-day_in_sentence = "day {day}"
+town = "Year {year}, Day {day}, {time}"
+day = "Year {year}, Day {day}"
+day_in_sentence = "day {day} of year {year}"
 real = "{when} (real time)"
 
 # The parts of the day, by their names in hearth.

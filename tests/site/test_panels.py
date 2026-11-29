@@ -16,7 +16,7 @@ from hearth.resident.identity import Identity
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.site.pages import GAUGES, esc, load_page_context, weather_line
 from hearth.site.panels import town_cards, town_panels
-from hearth.site.when import real_time_html, town_time
+from hearth.site.when import day_label, real_time_html, town_time
 from hearth.site.words import load_words
 from hearth.state import world_to_json
 from hearth.storage import save_state
@@ -65,7 +65,7 @@ def test_before_anything_the_panels_say_it_is_waking_up(database):
     shown = town_panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     waking = "<p>Juniper is just waking up.</p>"
     assert (shown["needs"], shown["right"], shown["under"]) == (waking,) * 3
-    assert f"Day {day_number(NOW)}" in shown["top"]
+    assert day_label(ENGLISH, day_number(NOW)) in shown["top"]
 
 
 # --- The top ----------------------------------------------------------------------
@@ -75,8 +75,30 @@ def test_the_top_tells_the_town_s_day_and_time(database):
     # In town time in full, with the part of the day; its real moment in the tooltip.
     when = town_time(ENGLISH, NOW, ManualClock(NOW))
     assert when.startswith(f'<time datetime="{NOW.isoformat()}" title="')
-    assert f">Day {day_number(NOW)}, " in when
+    assert f">{day_label(ENGLISH, day_number(NOW))}, " in when
     assert panels(database)["top"] == f'<p class="when">{when}, afternoon</p>'
+
+
+def test_on_its_birthday_in_the_town_the_top_says_so(database):
+    path, _ = database
+    # Day 366, the first of year 2 (2000 was a leap year: days, not dates).
+    birthday = datetime(2000, 12, 31, 15).astimezone()
+    clock = ManualClock(birthday)
+    top = town_panels(load_page_context(path, TOWN, RESIDENT, clock))["top"]
+    assert top.endswith(
+        '<p class="birthday">Today is Juniper&#x27;s birthday in the town: Juniper '
+        "came to live here a year ago today.</p>"
+    )
+    clock.advance(timedelta(days=365))  # day 1 of year 3
+    top = town_panels(load_page_context(path, TOWN, RESIDENT, clock))["top"]
+    assert "came to live here 2 years ago today." in top
+    clock.advance(timedelta(days=1))
+    top = town_panels(load_page_context(path, TOWN, RESIDENT, clock))["top"]
+    assert "birthday" not in top
+    # In Japanese, with its name in Japanese.
+    context = replace(japanese(database), clock=ManualClock(birthday))
+    said = context.words.say("panels.birthday", count=1, name=JUNIPER_IN_JAPANESE)
+    assert f'<p class="birthday">{esc(said)}</p>' in town_panels(context)["top"]
 
 
 def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
@@ -259,7 +281,9 @@ def test_what_lasts_until_dawn_says_until_when_in_full_since_it_is_the_next_day(
     under = panels(database, "sleep", at=night, later=timedelta(hours=2))["under"]
     assert under.startswith('<p class="doing">Juniper is sleeping, at home.</p>')
     assert span(night, dawn, same_day=False) in under
-    assert f">Day {day_number(dawn)}, " in span(night, dawn, same_day=False)
+    assert f">{day_label(ENGLISH, day_number(dawn))}, " in span(
+        night, dawn, same_day=False
+    )
     assert '<progress max="1" value="0.25"' in under
 
 

@@ -88,12 +88,15 @@ from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
 from hearth.resident.views import Kind as SubjectKind
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import Unreachable, ask, writing_model
-from hearth.thinking.prompts import introduction
+from hearth.thinking.prompts import introduction, year_ago
 from hearth.town.clock import (
+    birthday_text,
     day_number,
     day_of,
+    day_text,
     reflection_day,
     to_local,
+    years_here,
 )
 from hearth.words import one_line, times
 
@@ -169,7 +172,8 @@ class ReflectionContext:
     said about itself before and holds to now. `on_mind` are the places, crafts and
     interests on its mind lately that it may form a view of, or change its mind
     about. `done` are the labels of the activities it finished today, any of which
-    may be what fed an interest.
+    may be what fed an interest. `year_ago` is its look back on this day a year ago,
+    if there was one.
     """
 
     day: date
@@ -195,6 +199,7 @@ class ReflectionContext:
     settled: Sequence[Statement] = ()
     on_mind: Sequence[OnMind] = ()
     done: Sequence[str] = ()
+    year_ago: Night | None = None
 
     def day_texts(self) -> list[str]:
         """What the resident is shown of its day, which evidence must quote."""
@@ -493,12 +498,20 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
 
 
 def reflection_prompt(context: ReflectionContext) -> str:
-    parts = [f"Today was day {day_of(context.day)}.", ""]
+    today = day_of(context.day)
+    parts = [f"Today was {day_text(today)}."]
+    if years := years_here(today):
+        parts.append(birthday_text(years))
+    parts.append("")
     summaries = [night for night in context.earlier_nights if night.summary]
     if summaries:
         parts.append("The days before, in brief:")
-        parts += [f"- day {day_of(night.day)}: {night.summary}" for night in summaries]
+        parts += [
+            f"- {day_text(day_of(night.day))}: {night.summary}" for night in summaries
+        ]
         parts.append("")
+    if looked_back := year_ago(context.year_ago):
+        parts += [looked_back, ""]
     if context.diary_entries:
         parts.append("Your diary today:")
         for entry in context.diary_entries:
@@ -562,8 +575,8 @@ def reflection_prompt(context: ReflectionContext) -> str:
     if context.settled:
         parts.append("What you have said about yourself before:")
         parts += [
-            f"- {statement.about}: {statement.text} (day "
-            f"{day_number(statement.said_at)})"
+            f"- {statement.about}: {statement.text} "
+            f"({day_text(day_number(statement.said_at))})"
             for statement in context.settled
         ]
     else:
@@ -597,7 +610,9 @@ def reflection_prompt(context: ReflectionContext) -> str:
         parts.append("Places, crafts and interests on your mind lately:")
         for number, item in enumerate(context.on_mind, start=1):
             parts += [f"{number}. {item.name}", "   What you said:"]
-            parts += [f'   - day {day_of(on)}: "{said}"' for on, said in item.said]
+            parts += [
+                f'   - {day_text(day_of(on))}: "{said}"' for on, said in item.said
+            ]
             about = _about(item, context, typical)
             if about:
                 parts.append(f"   {about}")
@@ -605,7 +620,8 @@ def reflection_prompt(context: ReflectionContext) -> str:
         parts.append("")
     if context.own_crafts:
         crafts = ", ".join(
-            f"{craft.name} (since day {day_number(craft.answered_at or craft.asked_at)})"
+            f"{craft.name} (since "
+            f"{day_text(day_number(craft.answered_at or craft.asked_at))})"
             for craft in context.own_crafts
         )
         parts.append(f"Crafts of your own: {crafts}.")
@@ -618,7 +634,7 @@ def reflection_prompt(context: ReflectionContext) -> str:
         parts.append("You have as many crafts of your own as you can.")
     if context.set_aside:
         aside = ", ".join(
-            f"{craft.name} (since day {day_number(craft.set_aside_at)})"
+            f"{craft.name} (since {day_text(day_number(craft.set_aside_at))})"
             for craft in context.set_aside
             if craft.set_aside_at is not None
         )
@@ -647,7 +663,7 @@ def reflection_prompt(context: ReflectionContext) -> str:
     if context.faded:
         parts.append("Memories that have faded with time:")
         parts += [
-            f"{number}. day {day_number(memory.at)}: {memory.text}"
+            f"{number}. {day_text(day_number(memory.at))}: {memory.text}"
             for number, memory in enumerate(context.faded, start=1)
         ]
         parts.append("")

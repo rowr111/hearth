@@ -650,6 +650,12 @@ body:has(.town-page) .menu {
   font-weight: 600;
 }
 
+/* On the resident's birthday in the town, a line saying so, beside the time. */
+.birthday {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 /* The stage holds the needs, the town in its frame and the line under it, and is
    as wide as the frame: the needs and the line under it fill that width but never
    widen it (no width of their own, at least all of it). */

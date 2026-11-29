@@ -60,6 +60,7 @@ from hearth.town.clock import (
     ManualClock,
     day_number,
     day_of,
+    day_text,
     reflection_day,
     to_local,
 )
@@ -503,10 +504,11 @@ EARLIER = [
 def test_the_reflection_prompt_holds_the_days_before_and_the_latest_notes():
     context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, earlier_nights=EARLIER)
     text = reflection_prompt(context)
-    wednesday, thursday = day_of(date(2026, 11, 25)), day_of(date(2026, 11, 26))
+    wednesday = day_text(day_of(date(2026, 11, 25)))
+    thursday = day_text(day_of(date(2026, 11, 26)))
     assert (
-        f"The days before, in brief:\n- day {wednesday}: Rain all day.\n"
-        f"- day {thursday}: I found the old clock." in text
+        f"The days before, in brief:\n- {wednesday}: Rain all day.\n"
+        f"- {thursday}: I found the old clock." in text
     )
     assert (
         "The notes you left yourself before tonight:\n- Try the clock spring.\n"
@@ -514,6 +516,24 @@ def test_the_reflection_prompt_holds_the_days_before_and_the_latest_notes():
     )
     assert "- Old." not in text
     assert "You had left yourself no notes." in reflection_prompt(CONTEXT)
+
+
+def test_the_reflection_prompt_holds_this_day_a_year_ago_and_the_birthday():
+    # Day 366, the first of year 2 (2000 was a leap year: days, not dates).
+    birthday = date(2000, 12, 31)
+    year_ago = Night(date(2000, 1, 1), NIGHT, "I moved into the den.", ())
+    text = reflection_prompt(replace(CONTEXT, day=birthday, year_ago=year_ago))
+    assert text.startswith(
+        "Today was day 1 of year 2.\nA year ago today you came to live in the town: "
+        "it is your birthday here.\n\n"
+    )
+    assert (
+        "A year ago today (day 1 of year 1), in brief: I moved into the den.\n\n"
+        in text
+    )
+    plain = reflection_prompt(CONTEXT)
+    assert "birthday" not in plain
+    assert "A year ago today" not in plain
 
 
 def test_the_reflection_system_prompt_asks_for_a_summary_notes_and_standouts():
@@ -837,7 +857,7 @@ def test_the_reflection_prompt_names_its_crafts_and_any_ask_waiting():
         CONTEXT.day, [], STATS, [], {}, own_crafts=[WHITTLING], asking=asking
     )
     text = reflection_prompt(context)
-    since = f"day {day_number(WHITTLING.asked_at)}"
+    since = day_text(day_number(WHITTLING.asked_at))
     assert f"Crafts of your own: whittling (since {since})." in text
     assert "You have asked if you can learn weaving; no answer yet" in text
     assert "Crafts of your own" not in reflection_prompt(CONTEXT)
@@ -939,8 +959,8 @@ def test_set_aside_crafts_can_be_taken_up_by_name():
     )
     context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, set_aside=[aside])
     text = reflection_prompt(context)
-    since = day_number(aside.set_aside_at)
-    assert f"Crafts you have set aside: weaving (since day {since})." in text
+    since = day_text(day_number(aside.set_aside_at))
+    assert f"Crafts you have set aside: weaving (since {since})." in text
     assert "You have room to take one up again." in text
     schema = reflection_schema([], set_aside=["weaving"])
     assert schema["properties"]["take_up"]["enum"] == ["weaving", ""]
@@ -1083,8 +1103,8 @@ FADED = [
 def test_the_reflection_prompt_shows_faded_memories_to_half_remember():
     context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, faded=FADED)
     text = reflection_prompt(context)
-    day = day_number(FADED[0].at)
-    assert f"Memories that have faded with time:\n1. day {day}: saw a heron" in text
+    day = day_text(day_number(FADED[0].at))
+    assert f"Memories that have faded with time:\n1. {day}: saw a heron" in text
     assert (
         "say in a few words how you half remember it now"
         in reflection_system_prompt(IDENTITY)
@@ -1141,7 +1161,7 @@ def test_the_prompt_shows_what_it_wrote_today_and_what_it_has_said_before():
     ) in text
     assert (
         "What you have said about yourself before:\n- favorite color: My favorite "
-        f"color is blue. (day {day_number(NIGHT)})"
+        f"color is blue. ({day_text(day_number(NIGHT))})"
     ) in text
     plain = reflection_prompt(CONTEXT)
     assert "besides your diary" not in plain
@@ -1202,18 +1222,19 @@ TINKERING = OnMind(
 
 def test_the_prompt_shows_what_is_on_its_mind_with_what_it_said_first():
     text = reflection_prompt(replace(CONTEXT, on_mind=[STREAM, TINKERING]))
-    day = day_of(CONTEXT.day)
+    day = day_text(day_of(CONTEXT.day))
+    earlier = day_text(day_of(date(2026, 11, 25)))
     assert (
         "Places, crafts and interests on your mind lately:\n"
         "1. the path by the stream\n"
         "   What you said:\n"
-        f'   - day {day}: "The stream was loud today."\n'
-        f'   - day {day_of(date(2026, 11, 25))}: "I sat by it."\n'
+        f'   - {day}: "The stream was loud today."\n'
+        f'   - {earlier}: "I sat by it."\n'
         "   What you do there: skip stones, a much bigger lift than most\n"
         "   What you think of it: nothing yet\n"
         "2. tinkering\n"
         "   What you said:\n"
-        f'   - day {day}: "The spring slipped."\n'
+        f'   - {day}: "The spring slipped."\n'
         "   At it, you are learning.\n"
         '   What you think of it: you think so: "Tinkering calms me."'
     ) in text

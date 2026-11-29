@@ -384,12 +384,13 @@ def _list(items: list[str], empty: str) -> str:
 
 
 def _day(words: Words, at: datetime) -> str:
-    """The town's day a moment fell on, within a sentence: "since day 3"."""
+    """The town's day a moment fell on, within a sentence: "since day 3 of year
+    1"."""
     return day_in_sentence(words, day_number(at))
 
 
 def _day_label(words: Words, at: datetime) -> str:
-    """The town's day a moment fell on, as a label: "Day 3"."""
+    """The town's day a moment fell on, as a label: "Year 1, Day 3"."""
     return day_label(words, day_number(at))
 
 

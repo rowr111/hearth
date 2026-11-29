@@ -4,11 +4,14 @@ import pytest
 
 from hearth.town.clock import (
     TOWN_FIRST_DAY,
+    YEAR_DAYS,
     ManualClock,
     TownClock,
+    birthday_text,
     by_the_hour,
     day_number,
     day_of,
+    day_text,
     next_dawn,
     paces_from_json,
     paces_to_json,
@@ -18,6 +21,8 @@ from hearth.town.clock import (
     reflection_span,
     to_local,
     town_moment,
+    year_and_day,
+    years_here,
 )
 
 REAL = datetime(2026, 11, 28, 12, tzinfo=UTC)
@@ -107,9 +112,32 @@ def test_the_town_s_dawn_is_at_half_past_seven_its_time():
     assert next_dawn(local(2026, 11, 29, 7, 30)) == local(2026, 11, 30, 7, 30)
 
 
-def test_a_town_moment_reads_as_a_day_and_a_time():
-    assert town_moment(local(2000, 1, 12, 9, 40)) == "day 12, 9:40 am"
-    assert town_moment(local(2000, 1, 12, 21, 5)) == "day 12, 9:05 pm"
+def test_a_town_moment_reads_as_a_day_of_a_year_and_a_time():
+    assert town_moment(local(2000, 1, 12, 9, 40)) == "day 12 of year 1, 9:40 am"
+    assert town_moment(local(2000, 1, 12, 21, 5)) == "day 12 of year 1, 9:05 pm"
+    # Day 367, a year and two days in (2000 was a leap year: days, not dates).
+    assert town_moment(local(2001, 1, 1, 9, 40)) == "day 2 of year 2, 9:40 am"
+
+
+def test_the_town_s_days_are_told_in_years_of_365_days():
+    assert YEAR_DAYS == 365
+    assert year_and_day(1) == (1, 1)
+    assert year_and_day(365) == (1, 365)
+    assert year_and_day(366) == (2, 1)
+    assert year_and_day(731) == (3, 1)
+    assert day_text(12) == "day 12 of year 1"
+    assert day_text(400) == "day 35 of year 2"
+
+
+def test_the_first_day_of_each_year_after_the_first_is_its_birthday():
+    assert [years_here(day) for day in (1, 2, 365)] == [0, 0, 0]
+    assert years_here(366) == 1
+    assert years_here(367) == 0
+    assert years_here(731) == 2
+    assert birthday_text(1) == (
+        "A year ago today you came to live in the town: it is your birthday here."
+    )
+    assert birthday_text(2).startswith("2 years ago today you came to live")
 
 
 def test_time_is_cut_at_each_whole_hour_local_time():
