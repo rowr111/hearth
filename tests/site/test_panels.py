@@ -16,16 +16,19 @@ from hearth.resident.identity import Identity
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.site.pages import GAUGES, esc, load_page_context
 from hearth.site.panels import town_cards, town_panels
+from hearth.site.when import real_time_html, town_time
+from hearth.site.words import load_words
 from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.thinking.mind import Decision
-from hearth.town.clock import ManualClock, clock_text, day_number, to_local
+from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
 from hearth.town.weather import Weather, weather_to_json
 from hearth.town.world import Underway, WorldState, load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity("Juniper", "raccoon", ())
+ENGLISH = load_words()["en"]
 NOW = datetime(2026, 11, 27, 15).astimezone()
 RISKY = "<script>x</script>"
 
@@ -87,8 +90,11 @@ def test_before_anything_the_panels_say_it_is_waking_up(database):
 
 
 def test_the_top_tells_the_town_s_day_and_time(database):
-    when = f"Day {day_number(NOW)}, {clock_text(to_local(NOW))}, afternoon"
-    assert panels(database)["top"] == f'<p class="when">{when}</p>'
+    # In town time in full, with the part of the day; its real moment in the tooltip.
+    when = town_time(ENGLISH, NOW, ManualClock(NOW))
+    assert when.startswith(f'<time datetime="{NOW.isoformat()}" title="')
+    assert f">Day {day_number(NOW)}, " in when
+    assert panels(database)["top"] == f'<p class="when">{when}, afternoon</p>'
 
 
 def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
@@ -101,14 +107,37 @@ def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
     assert '<a href="https://open-meteo.com/">Open-Meteo</a>' in top
 
 
+def test_the_weather_and_the_part_of_the_day_in_japanese(database):
+    _, conn = database
+    windy = Weather(NOW - timedelta(minutes=20), "clear", 13.0, 25.0, 30.0)
+    with conn:
+        save_state(conn, "weather", weather_to_json(windy), NOW)
+    context = japanese(database)
+    words = context.words
+    top = town_panels(context)["top"]
+    sky = words.say("weather.separator").join(
+        [
+            words.say("weather.sky.sunny"),
+            words.say("weather.degrees", degrees=13),
+            words.say("weather.wind.breeze"),
+        ]
+    )
+    assert f'<p class="weather">{esc(sky)} ' in top
+    link = '<a href="https://open-meteo.com/">Open-Meteo</a>'
+    assert words.html("weather.credit", source=link) in top
+    assert esc(words.say("time.parts.afternoon")) in top
+
+
 # --- The needs --------------------------------------------------------------------
 
 
 def test_the_needs_are_the_gauges(database):
     needs = panels(database)["needs"]
     assert needs.startswith('<section class="gauges"')
-    for label in [*GAUGES.values(), "Mood"]:
+    for gauge in [*GAUGES, "mood"]:
+        label = ENGLISH.say(f"gauges.{gauge}")
         assert f'<label class="gauge">{label} <meter' in needs
+    assert '<label class="gauge">Mood <meter' in needs
 
 
 def test_the_earlier_thoughts_are_under_right_now_in_a_box_that_scrolls(database):
@@ -204,25 +233,36 @@ def test_where_it_is_goes_unsaid_when_what_it_is_doing_names_it(database, label,
     assert shown["under"].startswith(f'<p class="doing">{doing}</p>')
 
 
-def test_under_the_town_it_says_since_when_how_long_is_left_and_how_far_along(
-    database,
-):
+def span(start, end, same_day=True):
+    """When something under way began and ends, as the line under the town says it:
+    in town time, the end only as a time of day when it ends the day it began."""
+    clock = ManualClock(start)
+    began = town_time(ENGLISH, start, clock)
+    ends = town_time(ENGLISH, end, clock, time_only=same_day)
+    return f'<p class="along">{began} to {ends}</p>'
+
+
+def test_under_the_town_it_says_when_it_began_and_ends_and_how_far_along(database):
     under = panels(database, "tidy the den", later=timedelta(minutes=5))["under"]
-    assert '<p class="along">Since 3:00 pm, 15 minutes to go</p>' in under
+    assert span(NOW, NOW + timedelta(minutes=20)) in under
     assert '<progress max="1" value="0.25" aria-label="How far along">25%' in under
 
 
 def test_a_walk_has_its_bar_too(database):
     under = panels(database, "go to the garden")["under"]
-    assert '<p class="along">Since 3:00 pm, 2 minutes to go</p>' in under
+    assert span(NOW, NOW + timedelta(minutes=2)) in under
     assert '<progress max="1" value="0.00"' in under
 
 
-def test_what_lasts_until_dawn_says_until_when(database):
+def test_what_lasts_until_dawn_says_until_when_in_full_since_it_is_the_next_day(
+    database,
+):
     night = datetime(2026, 11, 27, 23).astimezone()
+    dawn = datetime(2026, 11, 28, 7).astimezone()
     under = panels(database, "sleep", at=night, later=timedelta(hours=2))["under"]
     assert under.startswith('<p class="doing">Juniper is sleeping, at home.</p>')
-    assert '<p class="along">Since 11:00 pm, until 7:00 am</p>' in under
+    assert span(night, dawn, same_day=False) in under
+    assert f">Day {day_number(dawn)}, " in span(night, dawn, same_day=False)
     assert '<progress max="1" value="0.25"' in under
 
 
@@ -362,8 +402,9 @@ def test_the_mailbox_card_says_what_is_waiting_and_the_latest_letters(database):
     assert "<p>1 letter waiting for Juniper.</p>" in card
     newest, oldest = card.index("How is the moss?"), card.index("Hello, Juniper!")
     assert newest < card.index("the moss is soft") < oldest
-    assert "from you, earlier today" in card
-    assert "from Juniper, yesterday" in card
+    # A letter crosses from the reader's world: in real time, in full.
+    assert f"from you, {real_time_html(ENGLISH, NOW)}" in card
+    assert f"from Juniper, {real_time_html(ENGLISH, NOW - timedelta(hours=19))}" in card
     assert '<a href="/note">Leave a note</a>' in card
 
 
@@ -398,7 +439,8 @@ def test_the_shelf_card_shows_what_it_kept_newest_first(database):
     key = card.index("a rusty key, found on the path by the stream")
     bead = card.index("a blue bead, found in the garden")
     assert bead < key
-    assert '<span class="status">3 days ago</span>' in card
+    found = town_time(ENGLISH, NOW - timedelta(days=3), ManualClock(NOW))
+    assert f'<span class="status">{found}</span>' in card
 
 
 def test_the_desk_card_shows_today_s_diary(database, tmp_path):

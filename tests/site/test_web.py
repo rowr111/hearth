@@ -22,8 +22,9 @@ from hearth.resident.identity import Identity
 from hearth.site.language import COOKIE, language_cookie
 from hearth.site.pages import PAGES, esc, load_page_context, render_page
 from hearth.site.web import HOST, render_note_page, start_page_server
+from hearth.site.when import real_time_html, real_when
 from hearth.thinking.mind import ScriptedMind
-from hearth.town.clock import ManualClock, TownClock, to_local
+from hearth.town.clock import ManualClock, TownClock
 from hearth.town.world import load_town
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
@@ -825,9 +826,9 @@ def test_your_notes_show_at_the_real_time_you_left_them(tmp_path):
     conn.close()
     context = load_page_context(path, TOWN, RESIDENT, town)
     page = render_note_page(context)
-    real_left = to_local(real.now())
-    assert f"<time>{real_left:%a %H:%M}</time>" in page
-    assert f"<time>{to_local(town.now()):%a %H:%M}</time>" not in page
+    # In full, as the browser would write it, at the real moment, not the town's.
+    assert real_time_html(context.words, real.now()) in page
+    assert real_when(context.words, town.now()) not in page
 
 
 # --- The note page in Japanese ----------------------------------------------------

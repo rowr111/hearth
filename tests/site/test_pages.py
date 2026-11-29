@@ -34,6 +34,7 @@ from hearth.site.pages import (
     render_town_page,
 )
 from hearth.site.panels import town_panels
+from hearth.site.when import real_when, town_time
 from hearth.state import load_state, world_to_json
 from hearth.storage import save_state
 from hearth.thinking.budget import Budget, Usage
@@ -42,11 +43,9 @@ from hearth.town.chores import Chores
 from hearth.town.clock import (
     ManualClock,
     TownClock,
-    clock_text,
     day_number,
     day_of,
     reflection_day,
-    to_local,
 )
 from hearth.town.finds import Find, Finds
 from hearth.town.moves import NEEDS, Activity
@@ -150,7 +149,7 @@ def test_the_town_page_has_its_speaker_in_the_header_s_corner_off_at_first(world
     # The language picker comes first, beside it.
     assert f'<div class="corner">{picker("en", "/")}{speaker}' in text
     assert text.index(speaker) < text.index("</header>") < text.index("<main>")
-    assert text.isascii()  # the emoji is written as its code point
+    assert chr(0x1F507) not in text  # the emoji is written as its code point
 
 
 def test_the_other_pages_have_the_language_picker_in_the_corner(world):
@@ -204,7 +203,8 @@ def test_the_town_page_in_japanese_is_worded_in_japanese(world):
         assert esc(words.say(key)) in text
         assert esc(english.say(key)) not in text
     assert esc(words.say("layout.subtitle", species="raccoon")) in text
-    assert esc(words.say("layout.updated", time="15:00:00")) in text
+    made = real_when(words, NOW, seconds=True)
+    assert f"<footer>{esc(words.say('layout.updated', time=made))}</footer>" in text
     # The resident goes by its Japanese name.
     assert esc(words.say("menu.days", name=JUNIPER_IN_JAPANESE)) in text
     assert esc(english.say("menu.days", name="Juniper")) not in text
@@ -218,10 +218,13 @@ def test_a_page_s_footer_says_how_often_it_reloads_in_its_language(world):
     _, context = world
     japanese = in_japanese(context)
     text = page(context, "/details")
+    # When it was made is real time, in full, to the second.
+    made = real_when(context.words, NOW, seconds=True)
     assert (
-        "<footer>Updated 15:00:00. This page reloads every 2 seconds.</footer>" in text
+        f"<footer>Updated {made}. This page reloads every 2 seconds.</footer>" in text
     )
-    said = japanese.words.say("layout.updated_reloading", count=2, time="15:00:00")
+    made = real_when(japanese.words, NOW, seconds=True)
+    said = japanese.words.say("layout.updated_reloading", count=2, time=made)
     assert f"<footer>{esc(said)}</footer>" in page(japanese, "/details")
 
 
@@ -333,8 +336,10 @@ def test_each_need_is_a_gauge_of_how_well_it_is_met(world):
     _, context = world
     assert set(GAUGES) == set(NEEDS)
     text = page(context, "/details")
-    for label in [*GAUGES.values(), "Mood"]:
+    for gauge in [*GAUGES, "mood"]:
+        label = context.words.say(f"gauges.{gauge}")
         assert f'<label class="gauge">{label} <meter' in text
+    assert '<label class="gauge">Energy <meter' in text
     assert 'optimum="1"' in text
 
 
@@ -381,9 +386,13 @@ def test_its_latest_thoughts_run_newest_first(world):
 
 def test_a_thought_shows_when_where_and_what_it_chose_and_why(world):
     conn, context = world
-    think(conn, NOW + timedelta(minutes=1), "That loose spring again.")
+    at = NOW + timedelta(minutes=1)
+    think(conn, at, "That loose spring again.")
+    # When, in town time in full, with its real moment.
+    when = town_time(context.words, at, context.clock)
+    assert "Day " in when
     assert (
-        '<li><time>15:01</time> <span class="status">in the workshop</span> That '
+        f'<li>{when} <span class="status">in the workshop</span> That '
         'loose spring again.<p class="chose">Chose to tinker at the workbench. I like '
         "taking things apart.</p></li>"
     ) in page(context, "/details")
@@ -392,10 +401,12 @@ def test_a_thought_shows_when_where_and_what_it_chose_and_why(world):
 def test_thoughts_not_claude_s_are_quieter_and_say_which_mind_made_them(world):
     conn, context = world
     moves = ("go to the garden", "water the herbs")
-    think(conn, NOW + timedelta(minutes=1), "Foggy.", made_by="autopilot", moves=moves)
+    at = NOW + timedelta(minutes=1)
+    think(conn, at, "Foggy.", made_by="autopilot", moves=moves)
     text = page(context, "/details")
+    when = town_time(context.words, at, context.clock)
     assert (
-        '<li class="aside"><time>15:01</time> <span class="kind">autopilot</span> '
+        f'<li class="aside">{when} <span class="kind">autopilot</span> '
         '<span class="status">in the workshop</span> Foggy.'
     ) in text
     assert "Chose to go to the garden, then water the herbs." in text
@@ -715,11 +726,15 @@ def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(tmp_pa
     conn.close()
     context = load_page_context(path, TOWN, RESIDENT, town, diary=diary)
     text = page(context, "/days")
-    assert f"<time>{clock_text(to_local(town.now()))}</time>" in text
-    assert f"(written {to_local(real.now()):%a %d %b, %H:%M})" in text
+    words = context.words
+    # Town time in full, its real moment in the tooltip; then when it was really
+    # written, in full.
+    when = town_time(words, town.now(), town)
+    assert f"<article>{when}" in text
+    assert esc(real_when(words, real.now())) in when
+    assert f"(written {real_when(words, real.now())})" in text
     assert "Day one, and the lamp is lit." in text
-    updated = f"Updated {to_local(real.now()):%H:%M:%S}."
-    assert updated in text
+    assert f"Updated {real_when(words, real.now(), seconds=True)}." in text
 
 
 def test_the_now_page_tells_what_feels_stale_today(world):

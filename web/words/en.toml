@@ -39,6 +39,8 @@ show_town = "Show the town"
 show_inside = "Show inside"
 
 [panels]
+# The town's day and time, and the part of the day, along the top.
+when = "{when}, {part}"
 waking = "{name} is just waking up."
 needs = "How well each of {name}'s needs is met"
 right_now = "Right now"
@@ -55,9 +57,8 @@ at = "{name} is {where}."
 doing = "{name} is {doing}."
 doing_at = "{name} is {doing}, {where}."
 somewhere = "somewhere"
-until = "until {time}"
-to_go = "{minutes} to go"
-since = "Since {time}, {left}"
+# When what it is doing began and ends, each a town time (as HTML, see when).
+span = "{start} to {end}"
 along = "How far along"
 
 [cards.mail]
@@ -298,3 +299,54 @@ unpinned = "That is no longer on the noticeboard."
 404 = "There is nothing here."
 415 = "That was not sent as a form."
 421 = "That is not the address hearth is at."
+
+# --- Times, the weather and how it is ---------------------------------------------
+
+# Times in the town, told with the town's day (the time itself is written as the
+# language writes it, see when), and the real moment a town time was, in its
+# tooltip.
+[time]
+town = "Day {day}, {time}"
+day = "Day {day}"
+day_in_sentence = "day {day}"
+real = "{when} (real time)"
+
+# The parts of the day, by their names in hearth.
+[time.parts]
+night = "night"
+"early morning" = "early morning"
+morning = "morning"
+afternoon = "afternoon"
+evening = "evening"
+
+[weather]
+degrees = "{degrees} degrees"
+separator = ", "
+# Open-Meteo's credit: {source} is its link.
+credit = "(weather from {source})"
+
+# The sky, by the weather's kind in hearth, and "sunny" for clear in daylight.
+[weather.sky]
+sunny = "Sunny"
+clear = "Clear"
+"partly cloudy" = "Partly cloudy"
+overcast = "Overcast"
+fog = "Fog"
+drizzle = "Drizzle"
+rain = "Rain"
+snow = "Snow"
+storm = "Storm"
+
+[weather.wind]
+strong = "strong wind"
+breeze = "breezy"
+
+# Each need's gauge, named for what fills it, and the mood's.
+[gauges]
+rest = "Energy"
+curiosity = "Wonder"
+company = "Company"
+expression = "Expression"
+quiet = "Calm"
+novelty = "Freshness"
+mood = "Mood"

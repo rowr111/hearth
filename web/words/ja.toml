@@ -37,6 +37,7 @@ show_town = "町を見る"
 show_inside = "中を見る"
 
 [panels]
+when = "{when}（{part}）"
 waking = "{name}は目を覚ましたところです。"
 needs = "{name}の欲求がそれぞれどれくらい満たされているか"
 right_now = "いま"
@@ -53,9 +54,7 @@ at = "{name}は{where}にいます。"
 doing = "{name}は{doing}。"
 doing_at = "{name}は{where}で{doing}。"
 somewhere = "どこか"
-until = "{time}まで"
-to_go = "あと{minutes}"
-since = "{time}から、{left}"
+span = "{start}から{end}まで"
 along = "どれくらい進んだか"
 
 [cards.mail]
@@ -289,3 +288,47 @@ unpinned = "それはもう掲示板にありません。"
 404 = "ここには何もありません。"
 415 = "フォームとして送られていません。"
 421 = "ここはhearthのアドレスではありません。"
+
+# --- Times, the weather and how it is ---------------------------------------------
+
+[time]
+town = "{day}日目 {time}"
+day = "{day}日目"
+day_in_sentence = "{day}日目"
+real = "現実の時間：{when}"
+
+[time.parts]
+night = "夜"
+"early morning" = "早朝"
+morning = "朝"
+afternoon = "午後"
+evening = "夕方"
+
+[weather]
+degrees = "{degrees}度"
+separator = "、"
+credit = "（天気：{source}）"
+
+[weather.sky]
+sunny = "晴れ"
+clear = "晴れ"
+"partly cloudy" = "晴れ時々くもり"
+overcast = "くもり"
+fog = "霧"
+drizzle = "霧雨"
+rain = "雨"
+snow = "雪"
+storm = "嵐"
+
+[weather.wind]
+strong = "強い風"
+breeze = "そよ風"
+
+[gauges]
+rest = "元気"
+curiosity = "わくわく"
+company = "ふれあい"
+expression = "表現"
+quiet = "落ち着き"
+novelty = "新鮮さ"
+mood = "気分"

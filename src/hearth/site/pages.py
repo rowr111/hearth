@@ -58,6 +58,12 @@ from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
 from hearth.site.language import ENGLISH, LANGUAGES, picker
 from hearth.site.townmap import load_map
+from hearth.site.when import (
+    day_in_sentence,
+    day_label,
+    real_when,
+    town_time,
+)
 from hearth.site.words import Words, load_words, wording_files
 from hearth.situation import (
     conditions_now,
@@ -72,7 +78,6 @@ from hearth.thinking.budget import Budget
 from hearth.town.chores import Chores
 from hearth.town.clock import (
     Clock,
-    clock_text,
     day_number,
     day_of,
     part_of_day,
@@ -80,7 +85,6 @@ from hearth.town.clock import (
     reflection_day,
     reflection_span,
     to_local,
-    when_text,
 )
 from hearth.town.finds import Finds
 from hearth.town.weather import Weather, still_counts, weather_from_json
@@ -100,15 +104,9 @@ FORMER_SHOWN = 10
 FORMER_VIEWS_SHOWN = 5
 
 # Each need as a gauge, named for what fills it: a full gauge means the need is well
-# met. Mood has a gauge of its own.
-GAUGES = {
-    "rest": "Energy",
-    "curiosity": "Wonder",
-    "company": "Company",
-    "expression": "Expression",
-    "quiet": "Calm",
-    "novelty": "Freshness",
-}
+# met. Mood has a gauge of its own. In this order; their names are in the wording
+# files ([gauges]).
+GAUGES = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 # Browsers color a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
 GAUGE_LOW = 0.3
 GAUGE_HIGH = 0.7
@@ -322,7 +320,7 @@ def in_layout(
     The page says which language it is in, and is worded in it."""
     words, names = context.words, context.names
     # When the page was made, in real time, not the town's.
-    updated = f"{to_local(real_clock(context.clock).now()):%H:%M:%S}"
+    updated = real_when(words, real_clock(context.clock).now(), seconds=True)
     reload_tag = ""
     if refresh is None:
         footer = words.say("layout.updated", time=updated)
@@ -380,8 +378,14 @@ def where_words(town: Town, key: str, before: str = "") -> str:
     return f"{before}{place.where}" if place is not None else ""
 
 
-def _day(at: datetime) -> str:
-    return f"day {day_number(at)}"
+def _day(words: Words, at: datetime) -> str:
+    """The town's day a moment fell on, within a sentence: "since day 3"."""
+    return day_in_sentence(words, day_number(at))
+
+
+def _day_label(words: Words, at: datetime) -> str:
+    """The town's day a moment fell on, as a label: "Day 3"."""
+    return day_label(words, day_number(at))
 
 
 def _headings(
@@ -445,17 +449,17 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         )
         observation = world.observe().render()
         feelings = needs.describe()
-        gauges = need_gauges(needs)
+        gauges = need_gauges(words, needs)
     return context.templates["now"].substitute(
         _headings(words, "details", ("told", "thinking", "feed"), name=name),
         needs_label=esc(words.say("panels.needs", name=name)),
         gauges=gauges or f"<p>{esc(waking)}</p>",
         observation=esc(observation),
-        weather=weather_line(weather, part_of_day(to_local(now)) != "night"),
+        weather=weather_line(words, weather, part_of_day(to_local(now)) != "night"),
         feelings=esc(feelings),
         thoughts=thought_stream(context, conn),
         holding=holding_line(context, conn),
-        feed=_list(_feed(words, conn), words.say("details.nothing")),
+        feed=_list(_feed(context, conn), words.say("details.nothing")),
     )
 
 
@@ -465,21 +469,30 @@ def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
 
 
-def weather_line(weather: Weather | None, daylight: bool) -> str:
-    """The weather in a few words, kept at the top of the page while it is known."""
+def weather_line(words: Words, weather: Weather | None, daylight: bool) -> str:
+    """The weather in a few words, kept at the top of the page while it is known:
+    the sky (sunny, for clear in daylight), how warm, and the wind if there is
+    one, as the weather itself tells them."""
     if weather is None:
         return ""
+    sky = "sunny" if weather.kind == "clear" and daylight else weather.kind
+    parts = [
+        words.say(f"weather.sky.{sky}"),
+        words.say("weather.degrees", degrees=round(weather.temperature)),
+    ]
+    if weather.windiness is not None:
+        parts.append(words.say(f"weather.wind.{weather.windiness}"))
+    brief = words.say("weather.separator").join(parts)
     # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
-    return (
-        f'<p class="weather">{esc(weather.brief(daylight))} <span class="status">(weather '
-        'from <a href="https://open-meteo.com/">Open-Meteo</a>)</span></p>'
-    )
+    source = '<a href="https://open-meteo.com/">Open-Meteo</a>'
+    credit = words.html("weather.credit", source=source)
+    return f'<p class="weather">{esc(brief)} <span class="status">{credit}</span></p>'
 
 
-def need_gauges(needs: Needs) -> str:
+def need_gauges(words: Words, needs: Needs) -> str:
     """How well each need is met, and the mood, as gauges."""
-    gauges = [(label, 1 - needs.levels[need]) for need, label in GAUGES.items()]
-    gauges.append(("Mood", needs.mood))
+    gauges = [(words.say(f"gauges.{need}"), 1 - needs.levels[need]) for need in GAUGES]
+    gauges.append((words.say("gauges.mood"), needs.mood))
     return "\n".join(
         f'<label class="gauge">{esc(label)} '
         f'<meter min="0" max="1" low="{GAUGE_LOW}" high="{GAUGE_HIGH}" optimum="1" '
@@ -522,7 +535,7 @@ def thought_item(thought: Thought, context: PageContext) -> str:
     """A thought: when and where, what it considered, then what it chose and why.
     Those autopilot or the scripted mind made are quieter, and labeled."""
     words = context.words
-    at = to_local(thought.at)
+    at = town_time(words, thought.at, context.clock)
     place = where_words(context.town, thought.place)
     where = f' <span class="status">{esc(place)}</span>' if place else ""
     made_by, aside = "", ""
@@ -534,7 +547,7 @@ def thought_item(thought: Thought, context: PageContext) -> str:
         aside = ' class="aside"'
     chose = words.say("thoughts.chose", moves=_listed(words, thought.moves))
     return (
-        f"<li{aside}><time>{at:%H:%M}</time>{made_by}{where} {esc(thought.consider)}"
+        f"<li{aside}>{at}{made_by}{where} {esc(thought.consider)}"
         f'<p class="chose">{esc(chose)} {esc(thought.because)}</p></li>'
     )
 
@@ -547,17 +560,18 @@ def _listed(words: Words, moves: Sequence[str]) -> str:
     return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
 
 
-def _feed(words: Words, conn: sqlite3.Connection) -> list[str]:
+def _feed(context: PageContext, conn: sqlite3.Connection) -> list[str]:
+    words = context.words
     rows = conn.execute(
         "SELECT at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (FEED_LIMIT,)
     ).fetchall()
     items = []
     for row in rows:
-        at = to_local(parse_db_time(row["at"]))
+        at = town_time(words, parse_db_time(row["at"]), context.clock)
         kind = esc(row["kind"])
         shown = esc(words.say(f"details.kinds.{row['kind']}"))
         items.append(
-            f'<li><time>{at:%H:%M}</time> <span class="kind kind-{kind}">{shown}</span> '
+            f'<li>{at} <span class="kind kind-{kind}">{shown}</span> '
             f"{esc(row['text'])}</li>"
         )
     return items
@@ -593,7 +607,7 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     used_to = ""
     if former:
         listed = words.say("self.used_to_separator").join(
-            words.say("self.used_to_item", name=f.name, day=_day(f.dropped_at))
+            words.say("self.used_to_item", name=f.name, day=_day(words, f.dropped_at))
             for f in former
         )
         used_to = words.say("self.used_to_be_into", interests=listed)
@@ -619,7 +633,7 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             [
                 f"<li>{esc(_thread(words, t, people))} "
                 f'<span class="status">'
-                f"{esc(words.say('self.threads.since', day=_day(t.opened_at)))}"
+                f"{esc(words.say('self.threads.since', day=_day(words, t.opened_at)))}"
                 "</span></li>"
                 for t in open_threads
             ],
@@ -650,8 +664,12 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             [
                 f"<li>{esc(s.text)} "
                 f'<span class="status">'
-                f"{esc(words.say('self.said_status', about=s.about, day=_day(s.said_at)))}"
-                "</span></li>"
+                + esc(
+                    words.say(
+                        "self.said_status", about=s.about, day=_day(words, s.said_at)
+                    )
+                )
+                + "</span></li>"
                 for s in Settled(conn).held()
             ],
             words.say("self.nothing_settled"),
@@ -698,13 +716,13 @@ def _practice(
         if craft in own:
             since = own[craft].answered_at or own[craft].asked_at
             status = words.say(
-                "self.practice.own_since", status=status, day=_day(since)
+                "self.practice.own_since", status=status, day=_day(words, since)
             )
         elif craft in aside and aside[craft].set_aside_at is not None:
             status = words.say(
                 "self.practice.set_aside_since",
                 status=status,
-                day=_day(aside[craft].set_aside_at),
+                day=_day(words, aside[craft].set_aside_at),
             )
         latest = crafts.notes(craft, 1)
         note = f'<p class="entry">{esc(latest[0].text)}</p>' if latest else ""
@@ -754,7 +772,7 @@ def _own_line(words: Words, line: OwnLine) -> str:
         "self.borne_out_on",
         count=line.nights,
         evidence=line.evidence,
-        day=_day(line.formed_at),
+        day=_day(words, line.formed_at),
     )
     return f'<li>{esc(line.text)}<p class="evidence">{esc(borne_out)}</p></li>'
 
@@ -796,7 +814,7 @@ def _changes(words: Words, character: Character, growth: Growth) -> list[str]:
             events.append((belief.dropped_at, "stopped_believing", belief.text, ""))
     events.sort(key=lambda event: event[0], reverse=True)
     return [
-        f"<li><time>{esc(_day(at))}</time> "
+        f"<li><time>{esc(_day_label(words, at))}</time> "
         f'<span class="kind">{esc(words.say(f"self.changes.{kind}"))}</span> '
         f"{esc(text)}"
         + (f'<p class="evidence">{esc(detail)}</p>' if detail else "")
@@ -811,7 +829,7 @@ def _view(words: Words, view: View, day: date) -> str:
         "self.view_status",
         name=view.name,
         firmness=f"{view.firmness_on(day):.2f}",
-        day=_day(view.formed_at),
+        day=_day(words, view.formed_at),
     )
     return f'<li>{esc(view.text)} <span class="status">{esc(status)}</span></li>'
 
@@ -822,7 +840,7 @@ def _used_to_think(words: Words, former: list[FormerView]) -> str:
         return ""
     items = []
     for view in former:
-        day = _day(view.ended_at)
+        day = _day(words, view.ended_at)
         if view.ended == "changed":
             how = words.say("self.changed_on", day=day, why=view.why)
         else:
@@ -849,7 +867,7 @@ def _interest(words: Words, interests: Interests, interest: Interest, day: date)
     nights = [first + timedelta(days=n) for n in range(HOBBY_WITHIN.days)]
     strip = "".join(
         f'<span class="night{" fed" if night in fed else ""}" '
-        f'title="day {day_of(night)}"></span>'
+        f'title="{esc(day_label(words, day_of(night)))}"></span>'
         for night in nights
     )
     label = words.say("self.fed_on", fed=len(fed), nights=HOBBY_WITHIN.days)
@@ -884,13 +902,14 @@ def _days(
     last = nights[-1] if nights else None
     if last is not None and last.summary:
         last_night = (
-            f"<p><time>Day {day_of(last.day)}</time></p>"
+            f"<p><time>{esc(day_label(words, day_of(last.day)))}</time></p>"
             f'<p class="entry">{esc(last.summary)}</p>'
         )
     else:
         last_night = f"<p>{esc(words.say('days.not_looked_back', name=name))}</p>"
     week = [
-        f"<li><time>Day {day_of(night.day)}</time> {esc(night.summary)}</li>"
+        f"<li><time>{esc(day_label(words, day_of(night.day)))}</time> "
+        f"{esc(night.summary)}</li>"
         for night in reversed(nights[:-1])
         if night.summary
     ]
@@ -903,13 +922,14 @@ def _days(
             if where
             else found.name
         )
-        finds.append(f"<li><time>{esc(_day(found.at))}</time> {esc(shown)}</li>")
+        label = esc(_day_label(words, found.at))
+        finds.append(f"<li><time>{label}</time> {esc(shown)}</li>")
     closed = []
     for t in Threads(conn).closed(CLOSED_SHOWN):
         if t.closed_at is not None:
             outcome = words.say(f"days.outcomes.{t.outcome}") if t.outcome else ""
             closed.append(
-                f"<li><time>{esc(_day(t.closed_at))}</time> "
+                f"<li><time>{esc(_day_label(words, t.closed_at))}</time> "
                 f'<span class="kind">{esc(outcome)}</span> {esc(t.text)}</li>'
             )
     nothing_written = f"<p>{esc(words.say('days.nothing_written'))}</p>"
@@ -940,7 +960,7 @@ def diary_today(context: PageContext, now: datetime) -> str:
         return ""
     entries = context.diary.entries_on(reflection_day(now))
     return "\n".join(
-        f"<article><time>{clock_text(to_local(entry.at))}</time>"
+        f"<article>{town_time(context.words, entry.at, context.clock)}"
         f"{_written(context.words, entry)}"
         f'<p class="entry">{esc(entry.text)}</p></article>'
         for entry in reversed(entries)
@@ -972,7 +992,7 @@ def _written(words: Words, entry: Entry) -> str:
     """When an entry was really written, in local time, if the diary knows."""
     if entry.written is None:
         return ""
-    when = f"{to_local(entry.written):%a %d %b, %H:%M}"
+    when = real_when(words, entry.written)
     return f' <span class="status">{esc(words.say("days.written", when=when))}</span>'
 
 
@@ -995,18 +1015,19 @@ def _memories(context: PageContext, conn: sqlite3.Connection, now: datetime) -> 
     return context.templates["memories"].substitute(
         _headings(words, "memories", ("kept", "strongest")),
         kept=_list(
-            [_memory(words, m, now) for m in kept], words.say("memories.nothing_kept")
+            [_memory(context, m) for m in kept], words.say("memories.nothing_kept")
         ),
         recent=_list(
-            [_memory(words, m, now) for m in memory.strongest(now, RECENT_SHOWN)],
+            [_memory(context, m) for m in memory.strongest(now, RECENT_SHOWN)],
             words.say("memories.no_memories"),
         ),
     )
 
 
-def _memory(words: Words, memory: StoredMemory, now: datetime) -> str:
+def _memory(context: PageContext, memory: StoredMemory) -> str:
     """A memory at the last time it happened, with how often it has and how it
     felt, if strongly, and the few words it is half remembered as, if it is."""
+    words = context.words
     notes = (
         [words.say("memories.times", count=memory.times)] if memory.times > 1 else []
     )
@@ -1020,11 +1041,9 @@ def _memory(words: Words, memory: StoredMemory, now: datetime) -> str:
     if memory.gist:
         gist = words.say("memories.half_remembered", gist=memory.gist)
         extra += f' <span class="status">{esc(gist)}</span>'
-    said = words.say("memories.item", when=when_text(memory.at, now), text=memory.text)
-    return (
-        f'<li><span class="strength">{memory.strength:.2f}</span> '
-        f"{esc(said)}{extra}</li>"
-    )
+    when = town_time(words, memory.at, context.clock)
+    said = words.html("memories.item", when=when, text=esc(memory.text))
+    return f'<li><span class="strength">{memory.strength:.2f}</span> {said}{extra}</li>'
 
 
 _CONTENT: dict[str, Callable[[PageContext, sqlite3.Connection, datetime], str]] = {

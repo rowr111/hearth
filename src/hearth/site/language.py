@@ -26,18 +26,20 @@ PICKER_PATH = "/language"
 class Language:
     """A language the pages can be in: its code (as in <html lang>), its label on
     the picker, and its name in itself, both as HTML (Japanese written as character
-    references, so this file stays plain ASCII)."""
+    references, so this file stays plain ASCII), and the locale its dates and times
+    are written in (see when)."""
 
     code: str
     label: str
     name: str
+    locale: str
 
 
 LANGUAGES = {
     language.code: language
     for language in (
-        Language("en", "ENG", "English"),
-        Language("ja", "&#x65E5;&#x672C;&#x8A9E;", "&#x65E5;&#x672C;&#x8A9E;"),
+        Language("en", "ENG", "English", "en_US"),
+        Language("ja", "&#x65E5;&#x672C;&#x8A9E;", "&#x65E5;&#x672C;&#x8A9E;", "ja_JP"),
     )
 }
 

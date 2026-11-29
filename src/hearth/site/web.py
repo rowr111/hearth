@@ -58,8 +58,9 @@ from hearth.site.pages import (
 )
 from hearth.site.panels import town_cards, town_panels
 from hearth.site.townstate import town_state
+from hearth.site.when import real_time_html, real_when
 from hearth.site.words import Words
-from hearth.town.clock import Clock, real_time, to_local
+from hearth.town.clock import Clock, real_time
 
 HOST = "127.0.0.1"
 NOTES_SHOWN = 10
@@ -290,17 +291,17 @@ def _note_item(
 ) -> str:
     """A note or reply, at the real time it was written, not the town's: the owner
     lives in real time."""
-    at = to_local(real_time(clock, letter.at))
+    at = real_time_html(words, real_time(clock, letter.at))
     if letter.direction == "from resident":
         return (
-            f'<li class="reply"><time>{at:%a %H:%M}</time> '
+            f'<li class="reply">{at} '
             f'<span class="status">{esc(words.say("note.wrote_back", name=name))}</span>'
             f'<p class="entry">{esc(letter.text)}</p></li>'
         )
     if letter.answered_at:
         status = words.say("note.answered")
     elif letter.read_at:
-        read = f"{to_local(real_time(clock, letter.read_at)):%a %H:%M}"
+        read = real_when(words, real_time(clock, letter.read_at))
         status = words.say("note.read", when=read)
     else:
         status = words.say("note.in_the_mailbox")
@@ -311,7 +312,7 @@ def _note_item(
             f'<p class="about">{esc(words.say("note.answering", pin=pin.text))}</p>'
         )
     return (
-        f'<li><time>{at:%a %H:%M}</time> <span class="status">{esc(status)}</span>'
+        f'<li>{at} <span class="status">{esc(status)}</span>'
         f'{answering}<p class="entry">{esc(letter.text)}</p></li>'
     )
 

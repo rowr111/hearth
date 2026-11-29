@@ -43,20 +43,20 @@ from hearth.site.pages import (
     thought_stream,
     weather_line,
 )
+from hearth.site.when import part_words, real_time_html, town_time
 from hearth.state import load_state
 from hearth.town.clock import (
-    clock_text,
     day_number,
     part_of_day,
     real_clock,
+    real_time,
     to_local,
-    when_text,
 )
 from hearth.town.finds import Finds
-from hearth.town.moves import Activity, Go
+from hearth.town.moves import Go
 from hearth.town.weather import Weather
 from hearth.town.world import WorldState
-from hearth.words import minutes_text, one_line, shorten
+from hearth.words import one_line, shorten
 
 # How many of the latest lines in the feed to look through for the newest thing it
 # noticed.
@@ -70,7 +70,8 @@ def town_panels(context: PageContext) -> dict[str, str]:
     conn = connect_read_only(context.database)
     try:
         world_state, needs = load_state(conn, context.town)
-        top = _top(now, known_weather(conn, real_clock(context.clock).now()))
+        weather = known_weather(conn, real_clock(context.clock).now())
+        top = _top(context, now, weather)
         if world_state is None or needs is None:
             waking = context.words.say("panels.waking", name=context.names.name)
             waking = f"<p>{esc(waking)}</p>"
@@ -85,12 +86,17 @@ def town_panels(context: PageContext) -> dict[str, str]:
         conn.close()
 
 
-def _top(now: datetime, weather: Weather | None) -> str:
-    """The town's day and time ("Day 3, 9:40 am, morning"), and the weather."""
-    local = to_local(now)
-    part = part_of_day(local)
-    when = f"Day {day_number(now)}, {clock_text(local)}, {part}"
-    return f'<p class="when">{esc(when)}</p>{weather_line(weather, part != "night")}'
+def _top(context: PageContext, now: datetime, weather: Weather | None) -> str:
+    """The town's day and time, with the part of the day ("Day 3, 9:40 AM,
+    morning"), and the weather."""
+    words = context.words
+    when = words.html(
+        "panels.when",
+        when=town_time(words, now, context.clock),
+        part=esc(part_words(words, now)),
+    )
+    daylight = part_of_day(to_local(now)) != "night"
+    return f'<p class="when">{when}</p>{weather_line(words, weather, daylight)}'
 
 
 def _needs(context: PageContext, needs: Needs) -> str:
@@ -98,7 +104,7 @@ def _needs(context: PageContext, needs: Needs) -> str:
     label = esc(context.words.say("panels.needs", name=context.names.name))
     return (
         f'<section class="gauges" aria-label="{label}">\n'
-        f"{need_gauges(needs)}\n</section>"
+        f"{need_gauges(context.words, needs)}\n</section>"
     )
 
 
@@ -156,7 +162,7 @@ def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
         parts.append(
             f"<h3>{esc(words.say('panels.just_noticed'))}</h3>\n"
             '<p class="noticed">'
-            f"<time>{to_local(noticed.at):%H:%M}</time> {esc(noticed.text)}</p>"
+            f"{town_time(words, noticed.at, context.clock)} {esc(noticed.text)}</p>"
         )
     days = esc(words.say("panels.days", name=context.names.name))
     parts.append(f'<p><a href="/days">{days}</a></p>')
@@ -165,8 +171,8 @@ def _right_now(context: PageContext, conn: sqlite3.Connection) -> str:
 
 def _under(context: PageContext, world_state: WorldState, now: datetime) -> str:
     """What it is doing, and where, in words; and while something is under way,
-    when it began, how long is left (or until when, for what lasts until dawn), and
-    a bar for how far along it is."""
+    when it began and when it ends, in town time (the end only as a time of day if
+    it ends the day it began), and a bar for how far along it is."""
     words, name = context.words, context.names.name
     place = context.town.places.get(world_state.location)
     where = place.where if place is not None else words.say("under.somewhere")
@@ -183,19 +189,18 @@ def _under(context: PageContext, world_state: WorldState, now: datetime) -> str:
         text = words.say("under.doing", name=name, doing=move.doing)
     else:
         text = words.say("under.doing_at", name=name, doing=move.doing, where=where)
-    if isinstance(move, Activity) and move.until_dawn:
-        left = words.say("under.until", time=clock_text(to_local(underway.ends_at)))
-    else:
-        minutes = minutes_text((underway.ends_at - now).total_seconds() / 60)
-        left = words.say("under.to_go", minutes=minutes)
-    started = clock_text(to_local(underway.started_at))
-    since = words.say("under.since", time=started, left=left)
+    same_day = day_number(underway.started_at) == day_number(underway.ends_at)
+    when = words.html(
+        "under.span",
+        start=town_time(words, underway.started_at, context.clock),
+        end=town_time(words, underway.ends_at, context.clock, time_only=same_day),
+    )
     span = (underway.ends_at - underway.started_at).total_seconds()
     gone = (now - underway.started_at).total_seconds()
     along = min(1.0, max(0.0, gone / span)) if span > 0 else 1.0
     return (
         f'<p class="doing">{esc(text)}</p>\n'
-        f'<p class="along">{esc(since)}</p>\n'
+        f'<p class="along">{when}</p>\n'
         f'<progress max="1" value="{along:.2f}" '
         f'aria-label="{esc(words.say("under.along"))}">'
         f"{round(along * 100)}%</progress>"
@@ -228,16 +233,16 @@ def town_cards(context: PageContext) -> dict[str, str]:
     conn = connect_read_only(context.database)
     try:
         return {
-            "mail": _mail_card(context, conn, now),
+            "mail": _mail_card(context, conn),
             "board": _board_card(context, conn),
-            "finds": _finds_card(context, conn, now),
+            "finds": _finds_card(context, conn),
             "diary": _diary_card(context, now),
         }
     finally:
         conn.close()
 
 
-def _mail_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+def _mail_card(context: PageContext, conn: sqlite3.Connection) -> str:
     words, name = context.words, context.names.name
     letters = Letters(conn)
     waiting = letters.unread()
@@ -254,10 +259,12 @@ def _mail_card(context: PageContext, conn: sqlite3.Connection, now: datetime) ->
             who = words.say("cards.mail.from_you")
         else:
             who = words.say("cards.mail.from_resident", name=name)
-        status = words.say("cards.mail.status", who=who, when=when_text(letter.at, now))
+        # A letter crosses from the reader's world, so it is told in real time.
+        sent = real_time_html(words, real_time(context.clock, letter.at))
+        status = words.html("cards.mail.status", who=esc(who), when=sent)
         said = shorten(one_line(letter.text), LETTER_WORDS, LETTER_CHARS)
         lines.append(
-            f'<li><details><summary><span class="status">{esc(status)}</span> '
+            f'<li><details><summary><span class="status">{status}</span> '
             f"{esc(said)}</summary>"
             f'<p class="letter">{esc(letter.text)}</p></details></li>'
         )
@@ -291,7 +298,7 @@ def _board_card(context: PageContext, conn: sqlite3.Connection) -> str:
     return f"{title}\n<ul>\n" + "\n".join(lines) + "\n</ul>"
 
 
-def _finds_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+def _finds_card(context: PageContext, conn: sqlite3.Connection) -> str:
     words = context.words
     title = f"<h3>{esc(words.say('cards.finds.title'))}</h3>"
     kept = Finds(conn, ()).kept()
@@ -299,7 +306,7 @@ def _finds_card(context: PageContext, conn: sqlite3.Connection, now: datetime) -
         return f"{title}\n<p>{esc(words.say('cards.finds.nothing'))}</p>"
     lines = [
         f"<li>{esc(found_words(context, found.name, found.place))}"
-        f' <span class="status">{esc(when_text(found.at, now))}</span></li>'
+        f' <span class="status">{town_time(words, found.at, context.clock)}</span></li>'
         for found in reversed(kept)
     ]
     return f"{title}\n<ul>\n" + "\n".join(lines) + "\n</ul>"
