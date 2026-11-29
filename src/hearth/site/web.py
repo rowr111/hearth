@@ -39,7 +39,13 @@ from hearth.mail.letters import (
     Letters,
 )
 from hearth.resident.crafts import Craft, Crafts
-from hearth.site.language import LANGUAGES, PICKER_PATH, chosen, language_cookie
+from hearth.site.language import (
+    ENGLISH,
+    LANGUAGES,
+    PICKER_PATH,
+    chosen,
+    language_cookie,
+)
 from hearth.site.pages import (
     PAGES,
     PageContext,
@@ -52,6 +58,7 @@ from hearth.site.pages import (
 )
 from hearth.site.panels import town_cards, town_panels
 from hearth.site.townstate import town_state
+from hearth.site.words import Words
 from hearth.town.clock import Clock, real_time, to_local
 
 HOST = "127.0.0.1"
@@ -96,6 +103,40 @@ TOWN_POLICY = (
 
 log = logging.getLogger(__name__)
 
+# Every error page: what went wrong under a heading, with a link back to the town, in
+# the reader's language. It loads nothing but the stylesheet.
+ERROR_PAGE = """<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+<h1>{title}</h1>
+<p>{message}</p>
+<p><a href="/">{home}</a></p>
+</main>
+</body>
+</html>
+"""
+# The answers that carry no page.
+NO_BODY = frozenset(
+    {HTTPStatus.NO_CONTENT, HTTPStatus.RESET_CONTENT, HTTPStatus.NOT_MODIFIED}
+)
+
+
+def error_page(words: Words, code: int, message: str) -> str:
+    """The error page in `words` for an error numbered `code`, saying `message`."""
+    return ERROR_PAGE.format(
+        lang=words.language,
+        title=esc(words.say("errors.title", code=code)),
+        message=esc(message),
+        home=esc(words.say("errors.home")),
+    )
+
 
 def render_note_page(
     context: PageContext,
@@ -119,19 +160,23 @@ def render_note_page(
         }
     finally:
         conn.close()
-    name = context.resident.name
+    words, names = context.words, context.names
     items = "\n".join(
-        _note_item(letter, name, about, context.clock) for letter in reversed(notes)
+        _note_item(words, letter, names.name, about, context.clock)
+        for letter in reversed(notes)
     )
     content = context.templates["note"].substitute(
-        name=esc(context.resident.name),
-        keeper=esc(context.resident.keeper),
+        h_note=esc(words.say("note.title", name=names.name)),
+        will_find=esc(words.say("note.will_find", name=names.name)),
+        from_label=esc(words.say("note.from", keeper=names.keeper)),
+        send=esc(words.say("note.send")),
+        h_between=esc(words.say("note.between", name=names.name)),
         token=esc(context.token),
         max=MAX_LETTER_CHARS,
-        sent='<p class="sent">Your note is in the mailbox.</p>' if sent else "",
+        sent=f'<p class="sent">{esc(words.say("note.sent"))}</p>' if sent else "",
         ask=_ask(context, asking, answered),
-        about=_about_choice(pinned, chosen_pin),
-        notes=items or "<li>No notes yet.</li>",
+        about=_about_choice(words, pinned, chosen_pin),
+        notes=items or f"<li>{esc(words.say('note.no_notes'))}</li>",
     )
     # The note page never reloads itself, so nothing interrupts typing.
     return in_layout(context, "/note", content, refresh=None)
@@ -140,24 +185,36 @@ def render_note_page(
 def _ask(context: PageContext, craft: Craft | None, answered: bool) -> str:
     """The resident's ask to learn a craft, if one is waiting, with a form to answer
     it; and word that an answer was given, if one just was."""
-    name = esc(context.resident.name)
+    words, name = context.words, context.names.name
     parts = []
     if answered:
-        parts.append(
-            f'<p class="sent">Your answer is given. {name} will hear it in a moment.</p>'
-        )
+        given = esc(words.say("note.answer_given", name=name))
+        parts.append(f'<p class="sent">{given}</p>')
     if craft is not None:
-        where = where_words(context.town, craft.place, ", practicing it ")
+        where = where_words(context.town, craft.place)
+        if where:
+            like = words.say(
+                "note.would_like_at", name=name, craft=craft.name, where=where
+            )
+        else:
+            like = words.say("note.would_like", name=name, craft=craft.name)
+        from_its_day = words.say("note.from_its_day", evidence=craft.evidence)
         parts += [
-            f"<h2>{name} is asking</h2>",
-            f"<p>{name} would like to learn {esc(craft.name)}{esc(where)}.</p>",
+            f"<h2>{esc(words.say('note.asking', name=name))}</h2>",
+            f"<p>{esc(like)}</p>",
             f'<p class="entry">{esc(craft.reason)}</p>',
-            f'<p class="evidence">From its day: "{esc(craft.evidence)}"</p>',
+            f'<p class="evidence">{esc(from_its_day)}</p>',
             '<form method="post" action="/craft" class="answer">',
             f'<input type="hidden" name="token" value="{esc(context.token)}">',
             f'<input type="hidden" name="craft" value="{craft.id}">',
-            '<button type="submit" name="answer" value="yes">Yes</button>',
-            '<button type="submit" name="answer" value="no">Not now</button>',
+            (
+                '<button type="submit" name="answer" value="yes">'
+                f"{esc(words.say('note.yes'))}</button>"
+            ),
+            (
+                '<button type="submit" name="answer" value="no">'
+                f"{esc(words.say('note.not_now'))}</button>"
+            ),
             "</form>",
         ]
     if not parts:
@@ -181,20 +238,27 @@ def answer_craft(context: PageContext, craft: str, answer: str) -> Craft | None:
         conn.close()
 
 
-def _about_choice(pinned: list[Pin], chosen: str = "") -> str:
+def _about_choice(words: Words, pinned: list[Pin], chosen: str = "") -> str:
     """A choice of which pin on the noticeboard a note answers, if anything is
     pinned, with the pin whose id is `chosen` already chosen."""
     if not pinned:
         return ""
     options = "\n".join(
         f'<option value="{pin.id}"{" selected" if str(pin.id) == chosen else ""}>'
-        f"({esc(pin.kind)}) {esc(pin.text)}</option>"
+        + esc(
+            words.say(
+                "note.pin_option",
+                kind=words.say(f"cards.board.kinds.{pin.kind}"),
+                text=pin.text,
+            )
+        )
+        + "</option>"
         for pin in pinned
     )
     return (
-        '<label for="about">Answering something on the noticeboard?</label>\n'
+        f'<label for="about">{esc(words.say("note.about"))}</label>\n'
         '<select id="about" name="about">\n'
-        '<option value="">No, just a note</option>\n'
+        f'<option value="">{esc(words.say("note.just_a_note"))}</option>\n'
         f"{options}\n</select>"
     )
 
@@ -208,7 +272,9 @@ def leave_note(context: PageContext, text: str, about: str = "") -> Letter:
         if about:
             pinned = {str(pin.id): pin.id for pin in Board(conn).pinned()}
             if about not in pinned:
-                raise LetterError("That is no longer on the noticeboard.")
+                raise LetterError(
+                    "That is no longer on the noticeboard.", reason="unpinned"
+                )
             about_wish = pinned[about]
         return Letters(conn).leave(KEEPER, context.clock.now(), text, about_wish)
     finally:
@@ -216,7 +282,11 @@ def leave_note(context: PageContext, text: str, about: str = "") -> Letter:
 
 
 def _note_item(
-    letter: Letter, name: str, about: dict[int, Pin | None], clock: Clock
+    words: Words,
+    letter: Letter,
+    name: str,
+    about: dict[int, Pin | None],
+    clock: Clock,
 ) -> str:
     """A note or reply, at the real time it was written, not the town's: the owner
     lives in real time."""
@@ -224,19 +294,22 @@ def _note_item(
     if letter.direction == "from resident":
         return (
             f'<li class="reply"><time>{at:%a %H:%M}</time> '
-            f'<span class="status">{esc(name)} wrote back</span>'
+            f'<span class="status">{esc(words.say("note.wrote_back", name=name))}</span>'
             f'<p class="entry">{esc(letter.text)}</p></li>'
         )
     if letter.answered_at:
-        status = "answered"
+        status = words.say("note.answered")
     elif letter.read_at:
-        status = f"read {to_local(real_time(clock, letter.read_at)):%a %H:%M}"
+        read = f"{to_local(real_time(clock, letter.read_at)):%a %H:%M}"
+        status = words.say("note.read", when=read)
     else:
-        status = "in the mailbox"
+        status = words.say("note.in_the_mailbox")
     pin = about.get(letter.about_wish) if letter.about_wish is not None else None
-    answering = (
-        f'<p class="about">Answering: {esc(pin.text)}</p>' if pin is not None else ""
-    )
+    answering = ""
+    if pin is not None:
+        answering = (
+            f'<p class="about">{esc(words.say("note.answering", pin=pin.text))}</p>'
+        )
     return (
         f'<li><time>{at:%a %H:%M}</time> <span class="status">{esc(status)}</span>'
         f'{answering}<p class="entry">{esc(letter.text)}</p></li>'
@@ -341,7 +414,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "the town's cards",
             )
         else:
-            self.send_error(HTTPStatus.NOT_FOUND)
+            self._refuse(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
         # Read the body before answering anything: closing a connection with unread
@@ -350,11 +423,11 @@ class _Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             self.close_connection = True
-            self.send_error(HTTPStatus.BAD_REQUEST)
+            self._refuse(HTTPStatus.BAD_REQUEST)
             return
         if not 0 <= length <= MAX_BODY_BYTES:
             self._discard(length)
-            self.send_error(HTTPStatus.CONTENT_TOO_LARGE, "That note is far too long")
+            self._refuse(HTTPStatus.CONTENT_TOO_LARGE, "far_too_long")
             return
         raw = self.rfile.read(length)
 
@@ -362,29 +435,24 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         if path not in ("/note", "/craft"):
-            self.send_error(HTTPStatus.NOT_FOUND)
+            self._refuse(HTTPStatus.NOT_FOUND)
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):
-            self.send_error(
-                HTTPStatus.FORBIDDEN, "This can only be sent from the hearth page"
-            )
+            self._refuse(HTTPStatus.FORBIDDEN, "elsewhere")
             return
         content_type = self.headers.get("Content-Type", "")
         if not content_type.startswith("application/x-www-form-urlencoded"):
-            self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+            self._refuse(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
             return
         body = raw.decode("utf-8", errors="replace")
         try:
             fields = parse_qs(body, max_num_fields=5)
         except ValueError:
-            self.send_error(HTTPStatus.BAD_REQUEST)
+            self._refuse(HTTPStatus.BAD_REQUEST)
             return
         token = fields.get("token", [""])[0]
         if not hmac.compare_digest(token.encode(), self.server.context.token.encode()):
-            self.send_error(
-                HTTPStatus.FORBIDDEN,
-                "This form has expired. Reload the note page and try again",
-            )
+            self._refuse(HTTPStatus.FORBIDDEN, "expired")
             return
         if path == "/craft":
             try:
@@ -397,9 +465,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._unavailable("save the answer")
                 return
             if answered is None:
-                self.send_error(
-                    HTTPStatus.CONFLICT, "That ask is no longer waiting for an answer"
-                )
+                self._refuse(HTTPStatus.CONFLICT, "ask_gone")
                 return
             self._see_other("/note?answered=1")
             return
@@ -410,7 +476,8 @@ class _Handler(BaseHTTPRequestHandler):
                 fields.get("about", [""])[0],
             )
         except LetterError as error:
-            self.send_error(HTTPStatus.BAD_REQUEST, str(error).rstrip("."))
+            reason = f"letter.{error.reason}" if error.reason else None
+            self._refuse(HTTPStatus.BAD_REQUEST, reason, max=MAX_LETTER_CHARS)
             return
         except DATABASE_ERRORS:
             self._unavailable("save the note")
@@ -418,12 +485,56 @@ class _Handler(BaseHTTPRequestHandler):
         self._see_other("/note?sent=1")
 
     def _context(self) -> PageContext:
-        """The server's context, in the language this request is to be answered in:
-        the picker's choice, or else the browser's (see language)."""
-        language = chosen(
-            self.headers.get("Cookie"), self.headers.get("Accept-Language")
-        )
-        return replace(self.server.context, language=language)
+        """The server's context, in the language this request is to be answered in
+        (see _language)."""
+        return replace(self.server.context, language=self._language())
+
+    def _language(self) -> str:
+        """The language to answer this request in: the picker's choice, or else the
+        browser's (see language); English for a request whose headers could not be
+        read."""
+        headers = getattr(self, "headers", None)
+        if headers is None:
+            return ENGLISH
+        return chosen(headers.get("Cookie"), headers.get("Accept-Language"))
+
+    def _refuse(
+        self, status: HTTPStatus, key: str | None = None, **values: object
+    ) -> None:
+        """Answer that hearth cannot do what was asked, in the reader's language:
+        with the wording at "errors.<key>", filled from `values`, or, without a
+        key, with what the status itself says (see send_error)."""
+        words = self.server.context.wording[self._language()]
+        self.send_error(status, words.say(f"errors.{key}", **values) if key else None)
+
+    def send_error(
+        self, code: int, message: str | None = None, explain: str | None = None
+    ) -> None:
+        """Every error page is hearth's own (see error_page), in the reader's
+        language: `message`, or, without one, what the status says, from the
+        wording if it has a line for it, or else its English name. The server's own
+        errors, for a request it could not read, come here too, in English. The
+        status line keeps the status's own name: it must be plain ASCII, so the
+        message, which may be Japanese, goes only on the page."""
+        words = self.server.context.wording[self._language()]
+        if message is None:
+            key = f"errors.status.{int(code)}"
+            message = (
+                words.say(key)
+                if key in words.entries
+                else f"{HTTPStatus(code).phrase}."
+            )
+        self.log_error("code %d, message %s", code, message)
+        self.send_response(code)
+        self.send_header("Connection", "close")
+        body = b""
+        if code >= HTTPStatus.OK and code not in NO_BODY:
+            body = error_page(words, int(code), message).encode("utf-8")
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if getattr(self, "command", None) != "HEAD" and body:
+            self.wfile.write(body)
 
     def _choose_language(self, query: dict[str, list[str]]) -> None:
         """Keep the language chosen on the picker (see language_cookie), and send
@@ -431,7 +542,7 @@ class _Handler(BaseHTTPRequestHandler):
         else to the Town page."""
         choice = query.get("to", [""])[0]
         if choice not in LANGUAGES:
-            self.send_error(HTTPStatus.BAD_REQUEST, "Not a language hearth has")
+            self._refuse(HTTPStatus.BAD_REQUEST, "no_language")
             return
         back = query.get("back", [""])[0]
         self._see_other(
@@ -443,7 +554,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Answer that saving, or reading, failed for now (the database was locked or
         could not be opened), so the sender can try again; nothing was saved."""
         log.exception("Could not %s.", what)
-        self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Try again in a moment")
+        self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "try_again")
 
     def _send_fresh(
         self,
@@ -494,7 +605,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Only answer requests addressed to this machine by its own name."""
         if self.headers.get("Host") in self._own_addresses(""):
             return True
-        self.send_error(HTTPStatus.MISDIRECTED_REQUEST)
+        self._refuse(HTTPStatus.MISDIRECTED_REQUEST)
         return False
 
     def _own_addresses(self, scheme: str) -> set[str]:

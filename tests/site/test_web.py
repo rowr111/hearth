@@ -1,6 +1,7 @@
 import http.client
 import json
 import random
+import socket
 import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -19,7 +20,7 @@ from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import Identity
 from hearth.site.language import COOKIE, language_cookie
-from hearth.site.pages import PAGES, load_page_context, render_page
+from hearth.site.pages import PAGES, esc, load_page_context, render_page
 from hearth.site.web import HOST, render_note_page, start_page_server
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock, TownClock, to_local
@@ -227,6 +228,67 @@ def test_the_picker_s_choice_wins_over_the_browser_s(server):
     assert b'<html lang="ja">' in body
 
 
+# --- Error pages -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
+def test_an_error_page_is_hearth_s_own_in_the_reader_s_language(
+    server, setup, browser, language
+):
+    _, _, context = setup
+    words = context.wording[language]
+    status, headers, body = get(
+        server, "/nowhere", headers={"Accept-Language": browser}
+    )
+    assert status == 404
+    page = body.decode("utf-8")
+    assert page.startswith("<!doctype html>")
+    assert f'<html lang="{language}">' in page
+    assert f"<title>{esc(words.say('errors.title', code=404))}</title>" in page
+    assert f"<p>{esc(words.say('errors.status.404'))}</p>" in page
+    assert f'<a href="/">{esc(words.say("errors.home"))}</a>' in page
+    # It may load its stylesheet, and nothing else.
+    assert '<link rel="stylesheet" href="/style.css">' in page
+    assert headers["Content-Security-Policy"].startswith("default-src 'none'")
+
+
+@pytest.mark.parametrize(
+    ("note", "key"),
+    [
+        ("   ", "errors.letter.empty"),
+        ("x" * (MAX_LETTER_CHARS + 1), "errors.letter.too_long"),
+    ],
+)
+def test_a_note_refused_says_why_in_the_reader_s_language(server, setup, note, key):
+    _, _, context = setup
+    words = context.wording["ja"]
+    fields = {"token": context.token, "note": note}
+    status, _, body = post_note(server, fields, language="ja-JP")
+    assert status == 400
+    assert esc(words.say(key, max=MAX_LETTER_CHARS)) in body.decode("utf-8")
+    assert waiting(setup) == []
+
+
+def test_an_expired_form_says_so_in_the_reader_s_language(server, setup):
+    _, _, context = setup
+    words = context.wording["ja"]
+    status, _, body = post_note(server, {"token": "old", "note": "Hi"}, language="ja")
+    assert status == 403
+    assert esc(words.say("errors.expired")) in body.decode("utf-8")
+
+
+def test_a_request_too_broken_to_read_still_gets_an_error_page_in_english(server):
+    with socket.create_connection((HOST, server.server_port), timeout=5) as sock:
+        sock.sendall(b"NONSENSE\r\n\r\n")
+        # Read until the server closes, since the page comes after the headers.
+        received = b"".join(iter(lambda: sock.recv(65536), b""))
+    answer = received.decode("utf-8", "replace")
+    head, _, page = answer.partition("\r\n\r\n")
+    assert " 400 " in head.splitlines()[0]
+    assert '<html lang="en">' in page
+    assert "Bad request syntax" in page
+
+
 def test_the_town_s_script_and_art_are_served(server):
     status, headers, body = get(server, "/town.js")
     assert status == 200
@@ -366,9 +428,18 @@ def test_no_diary_yet(setup):
 
 
 def post_note(
-    server, fields, origin="own", content_type=None, host=None, body=None, path="/note"
+    server,
+    fields,
+    origin="own",
+    content_type=None,
+    host=None,
+    body=None,
+    path="/note",
+    language=None,
 ):
     headers = {"Content-Type": content_type or "application/x-www-form-urlencoded"}
+    if language is not None:
+        headers["Accept-Language"] = language
     if origin == "own":
         headers["Origin"] = f"http://{HOST}:{server.server_port}"
     elif origin is not None:
@@ -690,7 +761,7 @@ def test_the_note_page_shows_an_ask_waiting_with_a_form_to_answer_it(server, set
         b"Juniper would like to learn whittling, practicing it in the workshop." in body
     )
     assert b"I want to shape &lt;driftwood&gt; &amp; sticks." in body
-    assert b'From its day: "a smooth piece of"' in body
+    assert b"From its day: &quot;a smooth piece of&quot;" in body
     assert b'<form method="post" action="/craft" class="answer">' in body
     assert f'name="craft" value="{craft.id}"'.encode() in body
     assert body.count(f'name="token" value="{context.token}"'.encode()) == 2
@@ -757,3 +828,53 @@ def test_your_notes_show_at_the_real_time_you_left_them(tmp_path):
     real_left = to_local(real.now())
     assert f"<time>{real_left:%a %H:%M}</time>" in page
     assert f"<time>{to_local(town.now()):%a %H:%M}</time>" not in page
+
+
+# --- The note page in Japanese ----------------------------------------------------
+
+# What Juniper calls you, in katakana, as the identity file can say in Japanese.
+KEEPER_IN_JAPANESE = "".join(map(chr, (0x30AD, 0x30FC, 0x30D1, 0x30FC)))
+
+
+def test_the_note_page_in_japanese_is_worded_in_japanese(setup):
+    _, _, context = setup
+    resident = replace(context.resident, names={"ja": {"keeper": KEEPER_IN_JAPANESE}})
+    japanese = replace(context, language="ja", resident=resident)
+    english, words = context.wording["en"], japanese.words
+    page = render_note_page(japanese, sent=True)
+    for key in ("note.title", "note.will_find", "note.send", "note.sent"):
+        assert esc(words.say(key, name="Juniper")) in page, key
+        assert esc(english.say(key, name="Juniper")) not in page, key
+    assert (
+        f'<label for="note">{esc(words.say("note.from", keeper=KEEPER_IN_JAPANESE))}'
+        in page
+    )
+    assert esc(english.say("note.from", keeper="the Keeper")) not in page
+
+
+def test_an_ask_on_the_note_page_in_japanese(setup):
+    ask(setup)
+    _, _, context = setup
+    japanese = replace(context, language="ja")
+    words = japanese.words
+    page = render_note_page(japanese, answered=True)
+    assert f'value="yes">{esc(words.say("note.yes"))}</button>' in page
+    assert f'value="no">{esc(words.say("note.not_now"))}</button>' in page
+    assert esc(words.say("note.answer_given", name="Juniper")) in page
+    assert f"<h2>{esc(words.say('note.asking', name='Juniper'))}</h2>" in page
+    evidence = words.say("note.from_its_day", evidence="a smooth piece of")
+    assert f'<p class="evidence">{esc(evidence)}</p>' in page
+
+
+def test_the_noticeboard_choice_on_the_note_page_in_japanese(setup):
+    conn, _, context = setup
+    pin = Board(conn).pin(context.clock.now(), "wish", "I wish for a pond.")
+    words = replace(context, language="ja").words
+    page = render_note_page(replace(context, language="ja"))
+    option = words.say(
+        "note.pin_option",
+        kind=words.say("cards.board.kinds.wish"),
+        text="I wish for a pond.",
+    )
+    assert f'<option value="{pin.id}">{esc(option)}</option>' in page
+    assert esc(words.say("note.about")) in page

@@ -225,6 +225,82 @@ def test_a_page_s_footer_says_how_often_it_reloads_in_its_language(world):
     assert f"<footer>{esc(said)}</footer>" in page(japanese, "/details")
 
 
+@pytest.mark.parametrize(
+    ("path", "keys"),
+    [
+        ("/details", ("details.told", "details.thinking", "details.feed")),
+        (
+            "/self",
+            (
+                "self.on_mind",
+                "self.sheet",
+                "self.written_for",
+                "self.added_by",
+                "self.changed",
+                "self.decided",
+                "self.said",
+                "self.thinks",
+                "self.into",
+                "self.practices",
+                "self.spending",
+                "self.nothing_open",
+                "self.still_you_wrote",
+                "self.no_changes",
+                "self.nothing_decided",
+                "self.nothing_settled",
+                "self.no_views",
+                "self.nothing_in_particular",
+                "self.no_practice",
+            ),
+        ),
+        (
+            "/days",
+            (
+                "days.last_night",
+                "days.not_looked_back",
+                "days.days_before",
+                "days.diary",
+                "days.thoughts",
+                "days.found",
+                "days.closed",
+                "days.board",
+                "days.nothing_kept",
+                "days.nothing_closed",
+                "days.nothing_pinned",
+            ),
+        ),
+        (
+            "/memories",
+            ("memories.kept", "memories.strongest", "memories.nothing_kept"),
+        ),
+    ],
+)
+def test_each_page_in_japanese_is_worded_in_japanese(world, path, keys):
+    _, context = world
+    english, words = context.wording["en"], context.wording["ja"]
+    text = page(in_japanese(context), path)
+    for key in keys:
+        assert esc(words.say(key, name=JUNIPER_IN_JAPANESE)) in text, key
+        assert esc(english.say(key, name="Juniper")) not in text, key
+
+
+def test_the_self_page_s_counts_and_spending_in_japanese(world):
+    _, context = world
+    japanese = in_japanese(context)
+    words = japanese.words
+    text = page(japanese, "/self")
+    lines = esc(words.say("self.tiles.written", count=2))
+    assert f'<span class="number">2</span> {lines}</p>' in text
+    counted = words.say(
+        "self.sheet_count", written=2, added=0, name=JUNIPER_IN_JAPANESE
+    )
+    assert esc(counted) in text
+    spent = words.say("self.spent_of", spent="$0.00", allowance="$3.00")
+    assert f"<p>{esc(words.say('self.spent', count=0, spent=spent))}</p>" in text
+    locked = f'<span class="status">{esc(words.say("self.locked"))}</span>'
+    assert locked in text
+
+
 @pytest.mark.parametrize("language", ["de", "en"])
 def test_naming_the_resident_in_a_language_the_pages_lack_is_refused(
     world, tmp_path, language
@@ -340,7 +416,8 @@ def test_the_character_sheet_shows_yours_beside_its_own(world):
     assert 'Juniper mends broken things. <span class="status">locked</span>' in text
     assert "I hum when I am busy." in text
     since = f"day {day_of(date(2026, 11, 27))}"
-    assert f'"hummed the whole time": borne out on 1 night, since {since}' in text
+    borne_out = f'"hummed the whole time": borne out on 1 night, since {since}'
+    assert esc(borne_out) in text
 
 
 def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):

@@ -3,7 +3,8 @@
 The wording lives in web/words/, one TOML file per language (en.toml, ja.toml), by
 key: tables group it by where it shows, so "panels.right_now" is `right_now` in the
 [panels] table. Each entry is plain text, which the pages escape, with named places
-for what goes in ("{name}'s days"); a whole sentence is one entry, so each language
+for what goes in ("{name}'s days"; a link goes into a sentence the same way, see
+Words.html); a whole sentence is one entry, so each language
 puts its words in its own order. Wording that changes with a number is a table of
 its plural forms, as many as the language has: English two ("one" and "other"),
 Japanese one ("other"), which may then be a plain entry.
@@ -15,6 +16,7 @@ never "{name.x}", "{0}" or "{count:>3}"); and each language has the plural forms
 needs.
 """
 
+import html
 import string
 import tomllib
 from collections.abc import Callable, Mapping
@@ -53,19 +55,29 @@ class Words:
         """The wording at `key`, its named places filled from `values`; for
         wording that changes with a number, the form for `count`, which also fills
         {count}. Plain text: the page escapes it."""
-        entry = self.entries[key]
-        if isinstance(entry, str):
-            text = entry
-        else:
-            if count is None:
-                raise TypeError(
-                    f"The wording {key!r} changes with a number: give it one."
-                )
-            form, _ = PLURALS[self.language]
-            text = entry[form(count)]
         if count is not None:
             values["count"] = count
-        return text.format_map(values)
+        return self._text(key, count).format_map(values)
+
+    def html(self, key: str, /, count: int | None = None, **parts: object) -> str:
+        """The wording at `key` as HTML, for a sentence with something like a link
+        in it: its own text escaped, and its named places filled with `parts`,
+        which are HTML already (so any text among them is escaped first). `count`
+        is as for say."""
+        if count is not None:
+            parts["count"] = count
+        return html.escape(self._text(key, count), quote=True).format_map(parts)
+
+    def _text(self, key: str, count: int | None) -> str:
+        """The wording at `key`, in its form for `count` if it changes with a
+        number."""
+        entry = self.entries[key]
+        if isinstance(entry, str):
+            return entry
+        if count is None:
+            raise TypeError(f"The wording {key!r} changes with a number: give it one.")
+        form, _ = PLURALS[self.language]
+        return entry[form(count)]
 
 
 def load_words(directory: Path = WORDS_DIR) -> dict[str, Words]:

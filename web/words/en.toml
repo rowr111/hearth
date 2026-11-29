@@ -103,3 +103,198 @@ scripted = "scripted"
 # Something it found, and where: on the shelf, and in its paws.
 at = "{name}, found {where}"
 holding = "In its paws: {what}."
+
+# --- The other pages -------------------------------------------------------------
+
+[details]
+told = "What {name} is told"
+thinking = "Thinking"
+feed = "Feed"
+nothing = "Nothing yet."
+
+[details.kinds]
+did = "did"
+noticed = "noticed"
+felt = "felt"
+
+[self]
+on_mind = "On {name}'s mind"
+nothing_open = "Nothing open just now."
+notes_for_tomorrow = "Notes for tomorrow"
+sheet = "Character sheet"
+sheet_count = "{written} written, {added} added by {name}"
+written_for = "Written for {name}"
+added_by = "Added by {name}"
+none_written = "None written."
+still_you_wrote = "Nothing yet: {name} is still who you wrote."
+locked = "locked"
+borne_out_on = { one = '"{evidence}": borne out on {count} night, since {day}', other = '"{evidence}": borne out on {count} nights, since {day}' }
+changed = "How it changed"
+no_changes = "No changes yet."
+decided = "What {name} has decided"
+nothing_decided = "Nothing decided yet."
+borne_out = { one = "borne out once", other = "borne out {count} times" }
+said = "What {name} has said about itself"
+nothing_settled = "Nothing settled yet."
+said_status = "{about}, since {day}"
+thinks = "What {name} thinks"
+no_views = "No views yet."
+view_status = "{name}, firmness {firmness}, since {day}"
+used_to_think = "What it used to think"
+changed_on = "changed on {day}: {why}"
+let_go_on = "let go on {day}"
+view_ended = "{name}, {how}"
+into = "What {name} is into"
+nothing_in_particular = "Nothing in particular yet."
+used_to_be_into = "Used to be into: {interests}"
+used_to_item = "{name} (until {day})"
+used_to_separator = ", "
+fed_on = "fed on {fed} of the last {nights} nights"
+practices = "What {name} practices"
+no_practice = "No practice yet."
+spending = "Today's spending"
+spent = { one = "{spent} so far today, over {count} call.", other = "{spent} so far today, over {count} calls." }
+spent_of = "{spent} of {allowance}"
+# A sentence with a link in it: {link} is the link, worded as asking_link.
+asking = "Asking you if it can learn {craft}: {link}."
+asking_link = "answer on the note page"
+
+[self.tiles]
+written = { one = "line you wrote", other = "lines you wrote" }
+added = { one = "line {name} added", other = "lines {name} added" }
+on_mind = { one = "thing on its mind", other = "things on its mind" }
+into = { one = "thing it is into", other = "things it is into" }
+
+[self.threads]
+item = "{text} ({kind})"
+project = "a project"
+craft_project = "a {craft} project"
+question = "a question"
+promise_to_self = "a promise to yourself"
+promise_to = "a promise to {person}"
+someone = "someone"
+since = "since {day}"
+
+[self.changes]
+added = "added"
+faded = "faded"
+let_go = "let go"
+came_to_believe = "came to believe"
+stopped_believing = "stopped believing"
+borne_out_by = 'borne out by "{evidence}"'
+nothing_bore_it_out = { one = "nothing bore it out for {count} night", other = "nothing bore it out for {count} nights" }
+
+[self.interests]
+spark = "a spark"
+hobby = "a hobby"
+fading = "fading"
+curious = "curious"
+given = "given to start with"
+too_tired = "fading, too tired to keep it up"
+not_lifting = "{stage}, no longer lifting it"
+
+[self.practice]
+not_tried = "not tried yet"
+status = "{goes}, {level}"
+goes = { one = "{count} go", other = "{count} goes" }
+rusty = "{level}, but rusty"
+own_since = "{status}, its own since {day}"
+set_aside_since = "{status}, set aside since {day}"
+hazy = "(hazy)"
+
+# Its level at a craft, by the level's name in hearth.
+[self.practice.levels]
+"new to it" = "new to it"
+learning = "learning"
+"getting the hang of it" = "getting the hang of it"
+practiced = "practiced"
+skilled = "skilled"
+expert = "expert"
+
+[days]
+last_night = "Last night, looking back"
+not_looked_back = "{name} has not looked back on a day yet."
+days_before = "The days before"
+nothing = "Nothing yet."
+diary = "Today's diary"
+nothing_written = "Nothing written today yet."
+thoughts = "Today's thoughts"
+no_thoughts = "No thoughts yet today."
+show_thoughts = { one = "Show today's thought", other = "Show all {count} of today's thoughts" }
+hide_thoughts = "Hide today's thoughts"
+found = "Found and kept"
+found_at = "{name}, {where}"
+nothing_kept = "Nothing kept yet."
+closed = "Finished, given up or drifted"
+nothing_closed = "Nothing closed yet."
+board = "Noticeboard"
+nothing_pinned = "Nothing pinned yet."
+written = "(written {when})"
+
+# How a thread ended, by the outcome's name in hearth.
+[days.outcomes]
+done = "done"
+"given up" = "given up"
+drifted = "drifted"
+
+[memories]
+kept = "Kept for good"
+nothing_kept = "Nothing kept for good yet."
+strongest = "Strongest lately"
+no_memories = "No memories yet."
+item = "{when}: {text}"
+times = { one = "once", other = "{count} times" }
+half_remembered = "(half remembered as: {gist})"
+separator = ", "
+
+[memories.felt]
+cheerful = "cheerful"
+grumpy = "grumpy"
+
+[note]
+title = "A note for {name}"
+will_find = "{name} will find it in the mailbox by the round door, the next time it looks."
+from = "Your note, from {keeper}"
+send = "Leave it in the mailbox"
+between = "Between you and {name}"
+sent = "Your note is in the mailbox."
+no_notes = "No notes yet."
+answer_given = "Your answer is given. {name} will hear it in a moment."
+asking = "{name} is asking"
+would_like = "{name} would like to learn {craft}."
+would_like_at = "{name} would like to learn {craft}, practicing it {where}."
+from_its_day = 'From its day: "{evidence}"'
+yes = "Yes"
+not_now = "Not now"
+about = "Answering something on the noticeboard?"
+just_a_note = "No, just a note"
+pin_option = "({kind}) {text}"
+wrote_back = "{name} wrote back"
+answered = "answered"
+read = "read {when}"
+in_the_mailbox = "in the mailbox"
+answering = "Answering: {pin}"
+
+# The pages hearth shows when it cannot do what was asked.
+[errors]
+title = "Something went wrong (error {code})"
+home = "Back to the town"
+far_too_long = "That note is far too long."
+elsewhere = "This can only be sent from the hearth page."
+expired = "This form has expired. Reload the note page and try again."
+ask_gone = "That ask is no longer waiting for an answer."
+try_again = "Try again in a moment."
+no_language = "Not a language hearth has."
+
+# Why a note could not be left, by the reason hearth gives.
+[errors.letter]
+empty = "A letter needs some words in it."
+too_long = "A letter can be at most {max} characters."
+unpinned = "That is no longer on the noticeboard."
+
+# What went wrong, by the error's number, when there is nothing more to say.
+[errors.status]
+400 = "That request could not be read."
+404 = "There is nothing here."
+415 = "That was not sent as a form."
+421 = "That is not the address hearth is at."

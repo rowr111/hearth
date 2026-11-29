@@ -20,7 +20,13 @@ type Direction = Literal["to resident", "from resident"]
 
 
 class LetterError(ValueError):
-    """A letter cannot be kept as it is."""
+    """A letter cannot be kept as it is. `reason`, where it is one a person sending
+    a note could meet ("empty", "too_long", "unpinned"), lets the note page say
+    why in its own language; the message is for the log."""
+
+    def __init__(self, message: str, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 def name_of(person: str, keeper: str) -> str:
@@ -53,9 +59,12 @@ def clean_letter_text(text: str) -> str:
         if ch in "\n\t" or ch.isprintable() or unicodedata.category(ch) == "Zs"
     ).strip()
     if not kept:
-        raise LetterError("A letter needs some words in it.")
+        raise LetterError("A letter needs some words in it.", reason="empty")
     if len(kept) > MAX_LETTER_CHARS:
-        raise LetterError(f"A letter can be at most {MAX_LETTER_CHARS} characters.")
+        raise LetterError(
+            f"A letter can be at most {MAX_LETTER_CHARS} characters.",
+            reason="too_long",
+        )
     return kept
 
 

@@ -53,7 +53,7 @@ from hearth.resident.knowhow import KnowHow, Tip
 from hearth.resident.needs import Needs
 from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
-from hearth.resident.threads import Threads, describe
+from hearth.resident.threads import Thread, Threads
 from hearth.resident.views import FormerView, View, Views
 from hearth.site.art import load_art
 from hearth.site.language import ENGLISH, LANGUAGES, picker
@@ -85,7 +85,6 @@ from hearth.town.clock import (
 from hearth.town.finds import Finds
 from hearth.town.weather import Weather, still_counts, weather_from_json
 from hearth.town.world import Town, World
-from hearth.words import count_of, times
 
 WEB_DIR = PROJECT_ROOT / "web"
 
@@ -382,18 +381,28 @@ def where_words(town: Town, key: str, before: str = "") -> str:
 
 
 def _day(at: datetime) -> str:
-    return esc(f"day {day_number(at)}")
+    return f"day {day_number(at)}"
+
+
+def _headings(
+    words: Words, section: str, keys: Sequence[str], **values: object
+) -> dict[str, str]:
+    """A page's fixed headings and lines, escaped, for its template's places named
+    "h_" and the key: each the wording at "<section>.<key>", filled from
+    `values`."""
+    return {f"h_{key}": esc(words.say(f"{section}.{key}", **values)) for key in keys}
 
 
 # --- Now --------------------------------------------------------------------------
 
 
 def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
-    name = context.resident.name
+    words, name = context.words, context.names.name
     world_state, needs = load_state(conn, context.town)
     weather = known_weather(conn, real_clock(context.clock).now())
+    waking = words.say("panels.waking", name=name)
     if world_state is None or needs is None:
-        observation, feelings, gauges = f"{name} is just waking up.", "", ""
+        observation, feelings, gauges = waking, "", ""
     else:
         # Built as the loop builds its own, so what it is told here is what it is
         # told there.
@@ -438,14 +447,15 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         feelings = needs.describe()
         gauges = need_gauges(needs)
     return context.templates["now"].substitute(
-        name=esc(name),
-        gauges=gauges or f"<p>{esc(name)} is just waking up.</p>",
+        _headings(words, "details", ("told", "thinking", "feed"), name=name),
+        needs_label=esc(words.say("panels.needs", name=name)),
+        gauges=gauges or f"<p>{esc(waking)}</p>",
         observation=esc(observation),
         weather=weather_line(weather, part_of_day(to_local(now)) != "night"),
         feelings=esc(feelings),
         thoughts=thought_stream(context, conn),
         holding=holding_line(context, conn),
-        feed=_list(_feed(conn), "Nothing yet."),
+        feed=_list(_feed(words, conn), words.say("details.nothing")),
     )
 
 
@@ -537,7 +547,7 @@ def _listed(words: Words, moves: Sequence[str]) -> str:
     return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
 
 
-def _feed(conn: sqlite3.Connection) -> list[str]:
+def _feed(words: Words, conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute(
         "SELECT at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (FEED_LIMIT,)
     ).fetchall()
@@ -545,8 +555,9 @@ def _feed(conn: sqlite3.Connection) -> list[str]:
     for row in rows:
         at = to_local(parse_db_time(row["at"]))
         kind = esc(row["kind"])
+        shown = esc(words.say(f"details.kinds.{row['kind']}"))
         items.append(
-            f'<li><time>{at:%H:%M}</time> <span class="kind kind-{kind}">{kind}</span> '
+            f'<li><time>{at:%H:%M}</time> <span class="kind kind-{kind}">{shown}</span> '
             f"{esc(row['text'])}</li>"
         )
     return items
@@ -556,9 +567,9 @@ def _feed(conn: sqlite3.Connection) -> list[str]:
 
 
 def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
-    name = context.resident.name
+    words, name = context.words, context.names.name
     day = reflection_day(now)
-    people = {KEEPER: context.resident.keeper}
+    people = {KEEPER: context.names.keeper}
     character = Character(conn, context.resident)
     owner, own = context.resident.lines, character.own_lines()
     open_threads = Threads(conn).open_threads()
@@ -568,70 +579,94 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     night = Nights(conn).latest()
     views = Views(conn)
     tiles = [
-        _tile(len(owner), "line you wrote", "lines you wrote"),
-        _tile(len(own), f"line {name} added", f"lines {name} added"),
-        _tile(len(open_threads), "thing on its mind", "things on its mind"),
-        _tile(len(active), "thing it is into", "things it is into"),
+        _tile(words, "written", len(owner), name),
+        _tile(words, "added", len(own), name),
+        _tile(words, "on_mind", len(open_threads), name),
+        _tile(words, "into", len(active), name),
     ]
     notes = ""
     if night is not None and night.notes:
-        notes = "<h3>Notes for tomorrow</h3>\n<ul>\n" + "\n".join(
-            f"<li>{esc(note)}</li>" for note in night.notes
-        )
+        notes = f"<h3>{esc(words.say('self.notes_for_tomorrow'))}</h3>\n<ul>\n"
+        notes += "\n".join(f"<li>{esc(note)}</li>" for note in night.notes)
         notes += "\n</ul>"
     former = interests.former(FORMER_SHOWN)
     used_to = ""
     if former:
-        used_to = '<p class="status">Used to be into: ' + esc(
-            ", ".join(
-                f"{f.name} (until day {day_number(f.dropped_at)})" for f in former
-            )
+        listed = words.say("self.used_to_separator").join(
+            words.say("self.used_to_item", name=f.name, day=_day(f.dropped_at))
+            for f in former
         )
-        used_to += "</p>"
+        used_to = words.say("self.used_to_be_into", interests=listed)
+        used_to = f'<p class="status">{esc(used_to)}</p>'
     beliefs = sorted(growth.beliefs(), key=lambda b: b.evidence, reverse=True)
+    headings = (
+        "on_mind",
+        "sheet",
+        "written_for",
+        "added_by",
+        "changed",
+        "decided",
+        "said",
+        "thinks",
+        "into",
+        "practices",
+        "spending",
+    )
     return context.templates["self"].substitute(
-        name=esc(name),
+        _headings(words, "self", headings, name=name),
         tiles="\n".join(tiles),
         threads=_list(
             [
-                f"<li>{esc(describe(t, people))} "
-                f'<span class="status">since {_day(t.opened_at)}</span></li>'
+                f"<li>{esc(_thread(words, t, people))} "
+                f'<span class="status">'
+                f"{esc(words.say('self.threads.since', day=_day(t.opened_at)))}"
+                "</span></li>"
                 for t in open_threads
             ],
-            "Nothing open just now.",
+            words.say("self.nothing_open"),
         ),
         notes=notes,
-        sheet_count=esc(f"{len(owner)} written, {len(own)} added by {name}"),
-        owner_lines=_list([_owner_line(line) for line in owner], "None written."),
-        own_lines=_list(
-            [_own_line(line) for line in own],
-            f"Nothing yet: {name} is still who you wrote.",
+        sheet_count=esc(
+            words.say("self.sheet_count", written=len(owner), added=len(own), name=name)
         ),
-        changes=_list(_changes(character, growth), "No changes yet."),
+        owner_lines=_list(
+            [_owner_line(words, line) for line in owner], words.say("self.none_written")
+        ),
+        own_lines=_list(
+            [_own_line(words, line) for line in own],
+            words.say("self.still_you_wrote", name=name),
+        ),
+        changes=_list(_changes(words, character, growth), words.say("self.no_changes")),
         beliefs=_list(
             [
                 f"<li>{esc(b.text)} "
-                f'<span class="status">borne out {times(b.evidence)}</span></li>'
+                f'<span class="status">'
+                f"{esc(words.say('self.borne_out', count=b.evidence))}</span></li>"
                 for b in beliefs
             ],
-            "Nothing decided yet.",
+            words.say("self.nothing_decided"),
         ),
         said=_list(
             [
                 f"<li>{esc(s.text)} "
-                f'<span class="status">{esc(s.about)}, since {_day(s.said_at)}</span>'
-                "</li>"
+                f'<span class="status">'
+                f"{esc(words.say('self.said_status', about=s.about, day=_day(s.said_at)))}"
+                "</span></li>"
                 for s in Settled(conn).held()
             ],
-            "Nothing settled yet.",
+            words.say("self.nothing_settled"),
         ),
-        views=_list([_view(view, day) for view in views.current()], "No views yet."),
-        used_to_think=_used_to_think(views.former(FORMER_VIEWS_SHOWN)),
+        views=_list(
+            [_view(words, view, day) for view in views.current()],
+            words.say("self.no_views"),
+        ),
+        used_to_think=_used_to_think(words, views.former(FORMER_VIEWS_SHOWN)),
         interests=_list(
-            [_interest(interests, i, day) for i in active], "Nothing in particular yet."
+            [_interest(words, interests, i, day) for i in active],
+            words.say("self.nothing_in_particular"),
         ),
         former=used_to,
-        practice=_list(_practice(conn, context, now), "No practice yet."),
+        practice=_list(_practice(conn, context, now), words.say("self.no_practice")),
         asking=_asking(conn, context),
         spending=esc(_spending(context, conn)),
     )
@@ -643,6 +678,7 @@ def _practice(
     """Each craft it has practiced, and each of its own not yet tried: how many goes,
     its level and whether it is rusty, since when it is its own or set aside, its
     latest note on it, and what it has worked out about it."""
+    words = context.words
     crafts = Crafts(conn, context.town)
     own = {craft.name: craft for craft in crafts.own()}
     aside = {craft.name: craft for craft in crafts.set_aside()}
@@ -652,32 +688,40 @@ def _practice(
     for craft in dict.fromkeys([*standings, *own, *aside]):
         standing = standings.get(craft)
         if standing is None:
-            status = "not tried yet"
+            status = words.say("self.practice.not_tried")
         else:
-            goes = count_of(standing.goes, "go", "goes")
-            status = f"{goes}, {standing.describe(now)}"
+            goes = words.say("self.practice.goes", count=standing.goes)
+            level = words.say(f"self.practice.levels.{standing.level}")
+            if standing.rusty(now):
+                level = words.say("self.practice.rusty", level=level)
+            status = words.say("self.practice.status", goes=goes, level=level)
         if craft in own:
             since = own[craft].answered_at or own[craft].asked_at
-            status += f", its own since day {day_number(since)}"
+            status = words.say(
+                "self.practice.own_since", status=status, day=_day(since)
+            )
         elif craft in aside and aside[craft].set_aside_at is not None:
-            status += f", set aside since day {day_number(aside[craft].set_aside_at)}"
+            status = words.say(
+                "self.practice.set_aside_since",
+                status=status,
+                day=_day(aside[craft].set_aside_at),
+            )
         latest = crafts.notes(craft, 1)
         note = f'<p class="entry">{esc(latest[0].text)}</p>' if latest else ""
         items.append(
             f'<li>{esc(craft)} <span class="status">{esc(status)}</span>{note}'
-            f"{_tips(know_how.tips(craft))}</li>"
+            f"{_tips(words, know_how.tips(craft))}</li>"
         )
     return items
 
 
-def _tips(tips: list[Tip]) -> str:
+def _tips(words: Words, tips: list[Tip]) -> str:
     """What it has worked out about a craft, hazy tips marked."""
     if not tips:
         return ""
+    hazy = f' <span class="status">{esc(words.say("self.practice.hazy"))}</span>'
     items = "".join(
-        f"<li>{esc(tip.text)}"
-        f"{' <span class="status">(hazy)</span>' if tip.hazy else ''}</li>"
-        for tip in tips
+        f"<li>{esc(tip.text)}{hazy if tip.hazy else ''}</li>" for tip in tips
     )
     return f'<ul class="tips">{items}</ul>'
 
@@ -687,51 +731,73 @@ def _asking(conn: sqlite3.Connection, context: PageContext) -> str:
     waiting = Crafts(conn, context.town).waiting()
     if waiting is None:
         return ""
-    return (
-        f'<p class="status">Asking you if it can learn {esc(waiting.name)}: '
-        '<a href="/note">answer on the note page</a>.</p>'
-    )
+    words = context.words
+    link = f'<a href="/note">{esc(words.say("self.asking_link"))}</a>'
+    asking = words.html("self.asking", craft=esc(waiting.name), link=link)
+    return f'<p class="status">{asking}</p>'
 
 
-def _tile(number: int, one: str, many: str) -> str:
-    words = one if number == 1 else many
-    return f'<p class="tile"><span class="number">{number}</span> {esc(words)}</p>'
+def _tile(words: Words, key: str, number: int, name: str) -> str:
+    said = words.say(f"self.tiles.{key}", count=number, name=name)
+    return f'<p class="tile"><span class="number">{number}</span> {esc(said)}</p>'
 
 
-def _owner_line(line: CharacterLine) -> str:
-    locked = ' <span class="status">locked</span>' if line.locked else ""
+def _owner_line(words: Words, line: CharacterLine) -> str:
+    locked = ""
+    if line.locked:
+        locked = f' <span class="status">{esc(words.say("self.locked"))}</span>'
     return f"<li>{esc(line.text)}{locked}</li>"
 
 
-def _own_line(line: OwnLine) -> str:
-    return (
-        f"<li>{esc(line.text)}"
-        f'<p class="evidence">"{esc(line.evidence)}": borne out on '
-        f"{count_of(line.nights, 'night', 'nights')}, since "
-        f"{_day(line.formed_at)}</p></li>"
+def _own_line(words: Words, line: OwnLine) -> str:
+    borne_out = words.say(
+        "self.borne_out_on",
+        count=line.nights,
+        evidence=line.evidence,
+        day=_day(line.formed_at),
     )
+    return f'<li>{esc(line.text)}<p class="evidence">{esc(borne_out)}</p></li>'
 
 
-def _changes(character: Character, growth: Growth) -> list[str]:
+def _thread(words: Words, thread: Thread, people: Mapping[str, str]) -> str:
+    """A thread on its mind, in the page's words: its own words, and what kind of
+    thread it is ("a promise to the Keeper"). `people` names the people it knows
+    by their internal keys. (The mind has its own, see threads.describe.)"""
+    if thread.kind == "project" and thread.craft:
+        kind = words.say("self.threads.craft_project", craft=thread.craft)
+    elif thread.kind in ("project", "question"):
+        kind = words.say(f"self.threads.{thread.kind}")
+    elif thread.person is None:
+        kind = words.say("self.threads.promise_to_self")
+    else:
+        someone = words.say("self.threads.someone")
+        person = people.get(thread.person, someone)
+        kind = words.say("self.threads.promise_to", person=person)
+    return words.say("self.threads.item", text=thread.text, kind=kind)
+
+
+def _changes(words: Words, character: Character, growth: Growth) -> list[str]:
     """Every change to its own lines and its beliefs, newest first."""
     events: list[tuple[datetime, str, str, str]] = []
     for line in character.history():
-        events.append(
-            (line.formed_at, "added", line.text, f'borne out by "{line.evidence}"')
-        )
+        borne_out = words.say("self.changes.borne_out_by", evidence=line.evidence)
+        events.append((line.formed_at, "added", line.text, borne_out))
         ended = how_it_ended(line)
         if line.dropped_at is not None and ended == "faded":
-            detail = f"nothing bore it out for {UNSUPPORTED_FOR.days} nights"
+            detail = words.say(
+                "self.changes.nothing_bore_it_out", count=UNSUPPORTED_FOR.days
+            )
             events.append((line.dropped_at, "faded", line.text, detail))
         elif line.dropped_at is not None and ended == "let go":
-            events.append((line.dropped_at, "let go", line.text, ""))
+            events.append((line.dropped_at, "let_go", line.text, ""))
     for belief in growth.belief_history():
-        events.append((belief.formed_at, "came to believe", belief.text, ""))
+        events.append((belief.formed_at, "came_to_believe", belief.text, ""))
         if belief.dropped_at is not None:
-            events.append((belief.dropped_at, "stopped believing", belief.text, ""))
+            events.append((belief.dropped_at, "stopped_believing", belief.text, ""))
     events.sort(key=lambda event: event[0], reverse=True)
     return [
-        f'<li><time>{_day(at)}</time> <span class="kind">{esc(kind)}</span> '
+        f"<li><time>{esc(_day(at))}</time> "
+        f'<span class="kind">{esc(words.say(f"self.changes.{kind}"))}</span> '
         f"{esc(text)}"
         + (f'<p class="evidence">{esc(detail)}</p>' if detail else "")
         + "</li>"
@@ -739,44 +805,45 @@ def _changes(character: Character, growth: Growth) -> list[str]:
     ]
 
 
-def _view(view: View, day: date) -> str:
+def _view(words: Words, view: View, day: date) -> str:
     """A view, with what it is of, how firm it is (0 to 1) and since when."""
-    status = (
-        f"{view.name}, firmness {view.firmness_on(day):.2f}, since day "
-        f"{day_number(view.formed_at)}"
+    status = words.say(
+        "self.view_status",
+        name=view.name,
+        firmness=f"{view.firmness_on(day):.2f}",
+        day=_day(view.formed_at),
     )
     return f'<li>{esc(view.text)} <span class="status">{esc(status)}</span></li>'
 
 
-def _used_to_think(former: list[FormerView]) -> str:
+def _used_to_think(words: Words, former: list[FormerView]) -> str:
     """The latest views it gave up, with why, or let lapse."""
     if not former:
         return ""
     items = []
     for view in former:
-        day = day_number(view.ended_at)
-        how = (
-            f"changed on day {day}: {view.why}"
-            if view.ended == "changed"
-            else f"let go on day {day}"
-        )
+        day = _day(view.ended_at)
+        if view.ended == "changed":
+            how = words.say("self.changed_on", day=day, why=view.why)
+        else:
+            how = words.say("self.let_go_on", day=day)
+        status = words.say("self.view_ended", name=view.name, how=how)
         items.append(
-            f'<li>{esc(view.text)} <span class="status">{esc(view.name)}, '
-            f"{esc(how)}</span></li>"
+            f'<li>{esc(view.text)} <span class="status">{esc(status)}</span></li>'
         )
-    return "<h3>What it used to think</h3>\n<ul>\n" + "\n".join(items) + "\n</ul>"
+    heading = esc(words.say("self.used_to_think"))
+    return f"<h3>{heading}</h3>\n<ul>\n" + "\n".join(items) + "\n</ul>"
 
 
-def _interest(interests: Interests, interest: Interest, day: date) -> str:
-    stage = {"spark": "a spark", "hobby": "a hobby", "fading": "fading"}.get(
-        interest.stage, "curious"
-    )
+def _interest(words: Words, interests: Interests, interest: Interest, day: date) -> str:
+    named = interest.stage if interest.stage in ("spark", "hobby", "fading") else None
+    stage = words.say(f"self.interests.{named or 'curious'}")
     if interest.last_fed is None and interest.given:
-        stage = "given to start with"
+        stage = words.say("self.interests.given")
     if interest.stage == "fading" and interest.faded_on is not None:
-        stage = "fading, too tired to keep it up"
+        stage = words.say("self.interests.too_tired")
     elif interest.unfulfilling:
-        stage += ", no longer lifting it"
+        stage = words.say("self.interests.not_lifting", stage=stage)
     first = day - HOBBY_WITHIN + timedelta(days=1)
     fed = interests.nights_fed(interest.id, first, day)
     nights = [first + timedelta(days=n) for n in range(HOBBY_WITHIN.days)]
@@ -785,7 +852,7 @@ def _interest(interests: Interests, interest: Interest, day: date) -> str:
         f'title="day {day_of(night)}"></span>'
         for night in nights
     )
-    label = f"fed on {len(fed)} of the last {HOBBY_WITHIN.days} nights"
+    label = words.say("self.fed_on", fed=len(fed), nights=HOBBY_WITHIN.days)
     return (
         f'<li>{esc(interest.name)} <span class="status">{esc(stage)}</span>'
         f'<span class="nights" role="img" aria-label="{esc(label)}">{strip}</span></li>'
@@ -793,12 +860,14 @@ def _interest(interests: Interests, interest: Interest, day: date) -> str:
 
 
 def _spending(context: PageContext, conn: sqlite3.Connection) -> str:
+    words = context.words
     budget = Budget(conn, real_clock(context.clock), context.allowance or 0.0)
     spent = f"${budget.spent_today():.2f}"
     if context.allowance is not None:
-        spent += f" of ${context.allowance:.2f}"
-    calls = budget.calls_today()
-    return f"{spent} so far today, over {count_of(calls, 'call', 'calls')}."
+        spent = words.say(
+            "self.spent_of", spent=spent, allowance=f"${context.allowance:.2f}"
+        )
+    return words.say("self.spent", count=budget.calls_today(), spent=spent)
 
 
 # --- Its days ---------------------------------------------------------------------
@@ -810,7 +879,7 @@ def _days(
     now: datetime,
     open_thoughts: bool = False,
 ) -> str:
-    name = context.resident.name
+    words, name = context.words, context.names.name
     nights = Nights(conn).recent(NIGHTS_SHOWN + 1)
     last = nights[-1] if nights else None
     if last is not None and last.summary:
@@ -819,7 +888,7 @@ def _days(
             f'<p class="entry">{esc(last.summary)}</p>'
         )
     else:
-        last_night = f"<p>{esc(name)} has not looked back on a day yet.</p>"
+        last_night = f"<p>{esc(words.say('days.not_looked_back', name=name))}</p>"
     week = [
         f"<li><time>Day {day_of(night.day)}</time> {esc(night.summary)}</li>"
         for night in reversed(nights[:-1])
@@ -828,24 +897,40 @@ def _days(
     kept = list(reversed(Finds(conn, ()).kept()))[:FINDS_SHOWN]
     finds = []
     for found in kept:
-        where = where_words(context.town, found.place, ", ")
-        finds.append(
-            f"<li><time>{_day(found.at)}</time> {esc(found.name + where)}</li>"
+        where = where_words(context.town, found.place)
+        shown = (
+            words.say("days.found_at", name=found.name, where=where)
+            if where
+            else found.name
         )
-    closed = [
-        f"<li><time>{_day(t.closed_at)}</time> "
-        f'<span class="kind">{esc(t.outcome or "")}</span> {esc(t.text)}</li>'
-        for t in Threads(conn).closed(CLOSED_SHOWN)
-        if t.closed_at is not None
-    ]
+        finds.append(f"<li><time>{esc(_day(found.at))}</time> {esc(shown)}</li>")
+    closed = []
+    for t in Threads(conn).closed(CLOSED_SHOWN):
+        if t.closed_at is not None:
+            outcome = words.say(f"days.outcomes.{t.outcome}") if t.outcome else ""
+            closed.append(
+                f"<li><time>{esc(_day(t.closed_at))}</time> "
+                f'<span class="kind">{esc(outcome)}</span> {esc(t.text)}</li>'
+            )
+    nothing_written = f"<p>{esc(words.say('days.nothing_written'))}</p>"
+    headings = (
+        "last_night",
+        "days_before",
+        "diary",
+        "thoughts",
+        "found",
+        "closed",
+        "board",
+    )
     return context.templates["days"].substitute(
+        _headings(words, "days", headings, name=name),
         last_night=last_night,
-        week=_list(week, "Nothing yet."),
-        diary=diary_today(context, now) or "<p>Nothing written today yet.</p>",
+        week=_list(week, words.say("days.nothing")),
+        diary=diary_today(context, now) or nothing_written,
         thoughts=_day_thoughts(context, conn, now, open_thoughts),
-        finds=_list(finds, "Nothing kept yet."),
-        closed=_list(closed, "Nothing closed yet."),
-        board=_list(_board(conn), "Nothing pinned yet."),
+        finds=_list(finds, words.say("days.nothing_kept")),
+        closed=_list(closed, words.say("days.nothing_closed")),
+        board=_list(_board(words, conn), words.say("days.nothing_pinned")),
     )
 
 
@@ -855,7 +940,8 @@ def diary_today(context: PageContext, now: datetime) -> str:
         return ""
     entries = context.diary.entries_on(reflection_day(now))
     return "\n".join(
-        f"<article><time>{clock_text(to_local(entry.at))}</time>{_written(entry)}"
+        f"<article><time>{clock_text(to_local(entry.at))}</time>"
+        f"{_written(context.words, entry)}"
         f'<p class="entry">{esc(entry.text)}</p></article>'
         for entry in reversed(entries)
     )
@@ -866,40 +952,36 @@ def _day_thoughts(
 ) -> str:
     """Today's thoughts, newest first, when `shown`; otherwise a link that shows
     them, since there can be a few hundred."""
+    words = context.words
     start, end = reflection_span(reflection_day(now))
     count = Thoughts(conn).count_between(start, end)
     if not count:
-        return "<p>No thoughts yet today.</p>"
+        return f"<p>{esc(words.say('days.no_thoughts'))}</p>"
     if not shown:
-        words = (
-            "Show today's thought"
-            if count == 1
-            else f"Show all {count} of today's thoughts"
-        )
-        return f'<p><a href="/days?thoughts=1">{esc(words)}</a></p>'
+        show = esc(words.say("days.show_thoughts", count=count))
+        return f'<p><a href="/days?thoughts=1">{show}</a></p>'
     thoughts = Thoughts(conn).between(start, end)
     items = "\n".join(thought_item(t, context) for t in reversed(thoughts))
     return (
-        f'<p><a href="/days">{esc("Hide today's thoughts")}</a></p>\n'
+        f'<p><a href="/days">{esc(words.say("days.hide_thoughts"))}</a></p>\n'
         f'<ol class="thoughts">\n{items}\n</ol>'
     )
 
 
-def _written(entry: Entry) -> str:
+def _written(words: Words, entry: Entry) -> str:
     """When an entry was really written, in local time, if the diary knows."""
     if entry.written is None:
         return ""
-    return (
-        f' <span class="status">(written '
-        f"{esc(f'{to_local(entry.written):%a %d %b, %H:%M}')})</span>"
-    )
+    when = f"{to_local(entry.written):%a %d %b, %H:%M}"
+    return f' <span class="status">{esc(words.say("days.written", when=when))}</span>'
 
 
-def _board(conn: sqlite3.Connection) -> list[str]:
+def _board(words: Words, conn: sqlite3.Connection) -> list[str]:
+    answered = f' <span class="status">{esc(words.say("cards.board.answered"))}</span>'
     return [
-        f'<li><span class="kind kind-{esc(pin.kind)}">{esc(pin.kind)}</span> '
-        f"{esc(pin.text)}"
-        f"{' <span class="status">answered</span>' if pin.answered_at else ''}</li>"
+        f'<li><span class="kind kind-{esc(pin.kind)}">'
+        f"{esc(words.say(f'cards.board.kinds.{pin.kind}'))}</span> "
+        f"{esc(pin.text)}{answered if pin.answered_at else ''}</li>"
         for pin in Board(conn).pinned()
     ]
 
@@ -908,34 +990,40 @@ def _board(conn: sqlite3.Connection) -> list[str]:
 
 
 def _memories(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
-    memory = Memory(conn)
+    words, memory = context.words, Memory(conn)
+    kept = memory.strongest(now, KEPT_SHOWN, kept=True)
     return context.templates["memories"].substitute(
+        _headings(words, "memories", ("kept", "strongest")),
         kept=_list(
-            [_memory(m, now) for m in memory.strongest(now, KEPT_SHOWN, kept=True)],
-            "Nothing kept for good yet.",
+            [_memory(words, m, now) for m in kept], words.say("memories.nothing_kept")
         ),
         recent=_list(
-            [_memory(m, now) for m in memory.strongest(now, RECENT_SHOWN)],
-            "No memories yet.",
+            [_memory(words, m, now) for m in memory.strongest(now, RECENT_SHOWN)],
+            words.say("memories.no_memories"),
         ),
     )
 
 
-def _memory(memory: StoredMemory, now: datetime) -> str:
+def _memory(words: Words, memory: StoredMemory, now: datetime) -> str:
     """A memory at the last time it happened, with how often it has and how it
     felt, if strongly, and the few words it is half remembered as, if it is."""
-    notes = [times(memory.times)] if memory.times > 1 else []
+    notes = (
+        [words.say("memories.times", count=memory.times)] if memory.times > 1 else []
+    )
     felt = feeling(memory.mood)
     if felt is not None:
-        notes.append(felt)
-    extra = f' <span class="status">{esc(", ".join(notes))}</span>' if notes else ""
+        notes.append(words.say(f"memories.felt.{felt}"))
+    extra = ""
+    if notes:
+        extra = words.say("memories.separator").join(notes)
+        extra = f' <span class="status">{esc(extra)}</span>'
     if memory.gist:
-        extra += (
-            f' <span class="status">(half remembered as: {esc(memory.gist)})</span>'
-        )
+        gist = words.say("memories.half_remembered", gist=memory.gist)
+        extra += f' <span class="status">{esc(gist)}</span>'
+    said = words.say("memories.item", when=when_text(memory.at, now), text=memory.text)
     return (
         f'<li><span class="strength">{memory.strength:.2f}</span> '
-        f"{esc(when_text(memory.at, now))}: {esc(memory.text)}{extra}</li>"
+        f"{esc(said)}{extra}</li>"
     )
 
 

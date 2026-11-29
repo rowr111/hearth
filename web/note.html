@@ -1,18 +1,18 @@
   $ask
   <section class="write">
-    <h2>A note for $name</h2>
-    <p class="status">$name will find it in the mailbox by the round door, the next time it looks.</p>
+    <h2>$h_note</h2>
+    <p class="status">$will_find</p>
     $sent
     <form method="post" action="/note">
       <input type="hidden" name="token" value="$token">
       $about
-      <label for="note">Your note, from $keeper</label>
+      <label for="note">$from_label</label>
       <textarea id="note" name="note" rows="6" maxlength="$max" required></textarea>
-      <button type="submit">Leave it in the mailbox</button>
+      <button type="submit">$send</button>
     </form>
   </section>
   <section class="notes">
-    <h2>Between you and $name</h2>
+    <h2>$h_between</h2>
     <ul>
 $notes
     </ul>

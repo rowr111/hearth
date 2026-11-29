@@ -77,13 +77,16 @@ def test_recent_letters_are_the_latest_few_oldest_first(letters):
 
 @pytest.mark.parametrize("text", ["", "   \n\t  ", "\x00\x07"])
 def test_an_empty_note_is_refused(letters, text):
-    with pytest.raises(LetterError, match="some words"):
+    with pytest.raises(LetterError, match="some words") as refused:
         letters.leave(KEEPER, MORNING, text)
+    # Its reason, for the note page to say in its own language.
+    assert refused.value.reason == "empty"
 
 
 def test_a_note_that_is_too_long_is_refused(letters):
-    with pytest.raises(LetterError, match=str(MAX_LETTER_CHARS)):
+    with pytest.raises(LetterError, match=str(MAX_LETTER_CHARS)) as refused:
         letters.leave(KEEPER, MORNING, "x" * (MAX_LETTER_CHARS + 1))
+    assert refused.value.reason == "too_long"
 
 
 def test_control_characters_are_removed_but_lines_are_kept():

@@ -69,6 +69,19 @@ def test_a_language_s_one_plural_form_may_be_written_as_a_table(tmp_path):
     assert words["ja"].say("mail.waiting", count=2, name="J") == "J ni 2"
 
 
+def test_wording_as_html_escapes_its_own_text_but_not_what_goes_in(tmp_path):
+    en = EN.replace('town = "Town"', 'town = "Tea & {link} <now>"')
+    ja = JA.replace('town = "machi"', 'town = "machi {link}"')
+    words = wording(tmp_path, en=en, ja=ja)["en"]
+    link = '<a href="/note">a note</a>'
+    assert words.html("menu.town", link=link) == (
+        'Tea &amp; <a href="/note">a note</a> &lt;now&gt;'
+    )
+    assert words.html("mail.waiting", count=2, name="<b>J</b>") == (
+        "2 letters for <b>J</b>."
+    )
+
+
 def test_braces_written_twice_are_braces(tmp_path):
     en = EN.replace('town = "Town"', 'town = "Town {{x}}"')
     ja = JA.replace('town = "machi"', 'town = "machi {{x}}"')
