@@ -43,7 +43,10 @@
 // Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
 // see map.toml): the pointer becomes a hand over them, and a click shows a card
 // beside one with what is in it, asked of hearth fresh. A click elsewhere, Escape,
-// or a change of view closes it.
+// or a change of view closes it. The noticeboard shows as many slips as there are
+// things pinned on it, up to three, and while something pinned is new to this
+// browser (not yet seen on the board's card, which it remembers), a "!" bobs over
+// the board.
 //
 // The scale is counted in the screen's own pixels, so on a screen that scales the
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
@@ -85,6 +88,11 @@ const RETRY_MS = 2000;
 // resident it sits, in the town's pixels (it sits a tile above it).
 const BUBBLE_MS = 3000;
 const BUBBLE_SHIFT = 8;
+// The noticeboard's pictures with one, two and three things pinned on it (more than
+// three show as three), and where this browser remembers which pins it has seen on
+// the board's card.
+const PINNED = ["noticeboard 1 pin", "noticeboard 2 pins", "noticeboard 3 pins"];
+const SEEN_PINS = "hearth seen pins";
 // How long the view takes to fade from the town into a room, or back.
 const FADE_MS = 300;
 // How much of the hour's light reaches inside, and the glass of a window, in the
@@ -204,7 +212,8 @@ function background(town, view, scale, shown) {
 }
 
 // Which other picture stands in for an object while something is true: the mailbox
-// with its flag up while mail is waiting, the lamp lit while it has oil, the shelf
+// with its flag up while mail is waiting, the noticeboard with a slip for each thing
+// pinned on it (up to three), the lamp lit while it has oil, the shelf
 // with finds on it once something is kept, the bed with it asleep in it while it
 // sleeps or naps there (see inBed), and a building of the `view` lit while it is
 // inside the place the building is, awake, when the light is low, and (for a
@@ -229,6 +238,11 @@ function shownAs(state, room, view) {
   }
   if (state.mail) {
     shown.mailbox = "mailbox with mail";
+  }
+  // As many slips on the noticeboard as there are things pinned, up to three.
+  const pinned = state.pins ? state.pins.length : 0;
+  if (pinned > 0) {
+    shown.noticeboard = PINNED[Math.min(pinned, PINNED.length) - 1];
   }
   if (state.chores && state.chores.lamp !== "out") {
     shown.lamp = "lamp lit";
@@ -539,6 +553,34 @@ let flippedFor = null;
 let drawnView = null;
 let drawnScale = 1;
 let drawnRatio = 1;
+// The ids of the pins this browser has seen on the noticeboard's card.
+let seenPins = rememberedPins();
+
+// The pins seen on the noticeboard's card, as this browser remembers them.
+function rememberedPins() {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(SEEN_PINS));
+    return new Set(Array.isArray(kept) ? kept : []);
+  } catch (error) {
+    return new Set(); // a browser that keeps nothing, or something unreadable kept
+  }
+}
+
+// Remember what is pinned now as seen (only those, so the list is never longer than
+// the board).
+function seePins(pins) {
+  seenPins = new Set(pins);
+  try {
+    window.localStorage.setItem(SEEN_PINS, JSON.stringify(pins));
+  } catch (error) {
+    // a browser that keeps nothing: they stay seen until the page is left
+  }
+}
+
+// Whether anything pinned on the noticeboard is new to this browser.
+function newPins(state) {
+  return Boolean(state.pins && state.pins.some((pin) => !seenPins.has(pin)));
+}
 
 // The clickable thing (an object with a card) under a point on the canvas, in the
 // page's pixels, in the view last drawn, or null.
@@ -584,6 +626,10 @@ async function showCard(placed) {
     return; // hearth may be restarting: nothing to show
   }
   card.hidden = false;
+  // The noticeboard's card shows what is pinned: none of it is new any more.
+  if (placed.name === "noticeboard" && state && state.pins) {
+    seePins(state.pins);
+  }
   const tile = (town.size * drawnScale) / drawnRatio;
   const wide = town.objects[placed.name].width / town.size;
   let left = canvas.offsetLeft + (placed.x + wide) * tile + 4;
@@ -799,6 +845,17 @@ function drawFrame(time) {
           y: (spot[1] - 2) * size - (Math.floor(time / SLEEP_BOB_MS) % 2),
         }
       : null;
+  // On the town, a "!" bobs over the noticeboard while something pinned is new.
+  const board = room
+    ? null
+    : view.objects.find((placed) => placed.name === "noticeboard");
+  const news =
+    board && town.newMark && newPins(state)
+      ? {
+          x: board.x * size,
+          y: (board.y - 1) * size - (Math.floor(time / SLEEP_BOB_MS) % 2),
+        }
+      : null;
   const bubble = Boolean(
     figure && town.thinking && !state.asleep && !inBed(room) && time < bubbleUntil,
   );
@@ -810,6 +867,7 @@ function drawFrame(time) {
     groundKey,
     figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
     marker ? `inside ${marker.y}` : "",
+    news ? `new ${news.y}` : "",
     bubble ? "thinking" : "",
     state.hour.toFixed(2),
     moving ? weatherTime : "",
@@ -840,6 +898,10 @@ function drawFrame(time) {
   if (marker) {
     const step = size * scale;
     pen.drawImage(town.inside, marker.x * scale, marker.y * scale, step, step);
+  }
+  if (news) {
+    const step = size * scale;
+    pen.drawImage(town.newMark, news.x * scale, news.y * scale, step, step);
   }
   if (room) {
     // Inside, the weather shows only through the windows, the hour's light is
@@ -949,6 +1011,7 @@ async function main() {
     sleeping: sprites.sleeping,
     thinking: sprites.thinking,
     inside: sprites.inside,
+    newMark: sprites.new,
     litAt: litWindows(art.objects),
   };
   ask();

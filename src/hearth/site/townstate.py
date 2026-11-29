@@ -4,7 +4,8 @@ hour, the weather, when it last chose what to do next (for the thought bubble), 
 the version of the page's files, so a page left open across a change to them loads
 itself again. While it is in an indoor place it is told which, and what it is doing
 there, so the page can show the room with it at that activity's spot; and how the
-chores stand and how many finds it has kept, which the room shows.
+chores stand and how many finds it has kept, which the room shows; and what is
+pinned on the noticeboard, which the town shows.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
@@ -17,6 +18,7 @@ weather is the real weather it last heard, while that still counts.
 from datetime import datetime
 from typing import Any
 
+from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.remembering.thoughts import Thoughts
 from hearth.site.pages import PageContext, connect_read_only, known_weather
@@ -42,13 +44,15 @@ def town_state(context: PageContext) -> dict[str, Any]:
     `inside` is the key of the indoor place it is in, or None while it is outdoors
     or walking (a walk always shows on the town), and `activity` the label of what
     it is doing, or None when nothing is under way or it is walking. `chores` says
-    how each chore stands ("going", "low" or "out", see chores), and `finds` how
-    many things it has kept."""
+    how each chore stands ("going", "low" or "out", see chores), `finds` how
+    many things it has kept, and `pins` the ids of what is pinned on the
+    noticeboard, for the page to show them, and to tell what is new to it."""
     now = context.clock.now()
     conn = connect_read_only(context.database)
     try:
         world_state, _ = load_state(conn, context.town)
         mail = bool(Letters(conn).unread())
+        pins = [pin.id for pin in Board(conn).pinned()]
         weather = known_weather(conn, real_clock(context.clock).now())
         latest = Thoughts(conn).latest(1)
         chores = Chores(conn, context.town).states(now)
@@ -59,6 +63,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
     around = {
         "chores": chores,
         "finds": finds,
+        "pins": pins,
         "thought": _real_ms(context.clock, latest[0].at) if latest else None,
         "version": context.version,
         "hour": local.hour + local.minute / 60 + local.second / 3600,

@@ -6,6 +6,7 @@ from fakes import Choose
 
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
+from hearth.mail.board import Board
 from hearth.mail.letters import KEEPER, Letters
 from hearth.resident.identity import Identity
 from hearth.site.pages import load_page_context, page_version
@@ -48,6 +49,7 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
         "mail": False,
         "chores": {"lamp": "going", "clock": "going"},
         "finds": 0,
+        "pins": [],
         "thought": None,
         "version": context.version,
         "hour": 14.0,
@@ -152,6 +154,18 @@ def test_it_says_when_mail_is_waiting(database):
     Letters(conn).leave(KEEPER, AFTERNOON, "Hello, Juniper!")
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
     assert town_state(context)["mail"] is True
+
+
+def test_it_gives_the_ids_of_what_is_pinned_on_the_noticeboard(database):
+    path, conn = database
+    board = Board(conn)
+    first = board.pin(AFTERNOON - timedelta(hours=3), "wish", "A new kettle.")
+    second = board.pin(AFTERNOON - timedelta(hours=2), "question", "Why is it cold?")
+    third = board.pin(AFTERNOON - timedelta(hours=1), "wish", "Snow, please.")
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
+    assert town_state(context)["pins"] == [first.id, second.id, third.id]
+    board.take_down(AFTERNOON)  # the oldest comes down
+    assert town_state(context)["pins"] == [second.id, third.id]
 
 
 def test_the_hour_is_the_town_s_with_its_fraction(database):

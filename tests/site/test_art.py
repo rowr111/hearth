@@ -112,6 +112,10 @@ def test_the_rooms_tiles_and_furniture_are_drawn_at_their_sizes():
         "jars": (2, 1),
         "mended things": (2, 1),
         "terminal": (1, 1),
+        "noticeboard": (1, 1),
+        "noticeboard 1 pin": (1, 1),
+        "noticeboard 2 pins": (1, 1),
+        "noticeboard 3 pins": (1, 1),
     }
     for name, size in sizes.items():
         drawn = art.objects[name]
@@ -124,7 +128,7 @@ def test_the_resident_s_frames_and_the_mailbox_with_mail_are_drawn():
     art = load_art()
     names = set(art.sprites)
     assert {"resident idle 1", "resident idle 2", "sleeping", "thinking"} <= names
-    assert "inside" in names
+    assert {"inside", "new"} <= names
     for pose in ("sit", "water", "tinker", "write", "read", "throw"):
         assert {f"resident {pose} 1", f"resident {pose} 2"} <= names
     assert len([name for name in names if name.startswith("resident walk")]) >= 2
