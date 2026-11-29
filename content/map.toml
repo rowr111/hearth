@@ -37,7 +37,8 @@
 #
 # [poses] say how it looks while doing an activity, indoors or out, by the
 # activity's label: a pose whose frames ("resident <pose> 1", "resident <pose> 2",
-# ...) are in art/sprites.txt. Anything without one, it does standing.
+# ...) are in the resident's look (art/creatures/). Anything without one, it does
+# standing. "perch" is sitting raised up, on something with a seat, as the bench.
 
 [legend]
 "." = { tile = "grass", variants = ["grass", "grass 2", "grass", "grass 3"] }
@@ -47,7 +48,7 @@
 # does not go, so the garden's low wall runs on and ends in a post by the gate.
 "#" = { tile = "wall", edges = "wall" }
 "h" = { tile = "herbs", edges = "bed" }
-'"' = { tile = "reeds" }
+'"' = { tile = "reeds", variants = ["reeds 2"] }
 "~" = { tile = "water", variants = ["water 2"], edges = "bank" }
 "o" = { tile = "stones", walk = true, edges = "bank" }
 
@@ -121,7 +122,7 @@ stream = [3, 8]
 "sit on a stepping stone and listen" = [3, 9]
 
 [poses]
-"sit on the bench and watch" = "sit"
+"sit on the bench and watch" = "perch"
 "sit on a stepping stone and listen" = "sit"
 "curl up by the lamp" = "sit"
 "watch the stars" = "sit"

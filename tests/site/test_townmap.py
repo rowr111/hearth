@@ -582,7 +582,8 @@ def test_the_real_activities_have_their_spots_and_poses():
     town_map = load_map(art, load_town(PROJECT_ROOT / "content" / "places.toml"))
     bench = next(placed for placed in town_map.objects if placed.name == "bench")
     assert town_map.activity_spots["sit on the bench and watch"] == (bench.x, bench.y)
-    assert town_map.poses["sit on the bench and watch"] == "sit"
+    # On the bench it perches, raised onto the seat, not sitting on the ground.
+    assert town_map.poses["sit on the bench and watch"] == "perch"
     assert town_map.poses["water the herbs"] == "water"
     for pose in town_map.poses.values():
         assert {f"resident {pose} 1", f"resident {pose} 2"} <= set(art.sprites)
