@@ -9,6 +9,7 @@ from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import CharacterLine, Identity
+from hearth.town.finds import Find, Finds
 from hearth.town.world import load_town
 from hearth.translations import (
     DIARY_KIND,
@@ -95,6 +96,17 @@ def test_what_it_was_told_waits_line_by_line_and_only_the_latest(conn):
     ]
     translations.keep_told(at(2), "It is noon.", "")
     assert told_lines(conn) == [(at(2), "It is noon.", TOLD_KIND)]
+
+
+def test_a_made_up_find_s_name_waits_but_a_listed_one_s_does_not(conn):
+    finds = Finds(conn, [])
+    feather = Find("a blue feather", "stream", "object", "a blue feather in the reeds")
+    finds.record(feather, at(1), made_up=True)
+    key = Find("a rusty key", "stream", "object", "a rusty key in the mud")
+    finds.record(key, at(2))
+    waiting = Translations(conn).waiting(1000)
+    assert ("a blue feather", "the name of something Juniper came across") in waiting
+    assert all(text != "a rusty key" for text, _ in waiting)
 
 
 def test_the_diary_the_owner_s_lines_and_its_crafts_wait_too(conn, tmp_path):

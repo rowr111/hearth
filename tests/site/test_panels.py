@@ -551,6 +551,25 @@ def test_the_shelf_card_in_japanese_names_what_it_kept_in_japanese(database):
     assert f"<li>{esc(kept)} " in town_cards(context)["finds"]
 
 
+def test_a_made_up_find_on_the_shelf_is_named_as_the_translations_have_it(database):
+    _, conn = database
+    finds = Finds(conn, [])
+    feather = Find("a blue feather", "stream", "object", "a blue feather in the reeds")
+    finds.record(feather, NOW, made_up=True)
+    finds.keep_held(NOW)
+    hane = "".join(map(chr, (0x9752, 0x3044, 0x7FBD)))
+    Translations(conn).keep(
+        {"a blue feather": {"en": "a blue feather", "ja": hane}}, NOW
+    )
+    context = japanese(database)
+    kept = context.words.say(
+        "found.at", name=hane, where=context.town_words.where("stream")
+    )
+    assert f"<li>{esc(kept)} " in town_cards(context)["finds"]
+    english = cards(database)["finds"]
+    assert "<li>a blue feather, found on the path by the stream " in english
+
+
 # --- What was written, translated ---------------------------------------------------
 
 

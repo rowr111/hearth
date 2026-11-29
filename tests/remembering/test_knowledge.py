@@ -103,6 +103,17 @@ def test_a_kept_find_is_known_with_when_and_where_it_was_found(conn):
     assert place_key("stream") in found.links
 
 
+def test_a_made_up_find_is_known_by_how_coming_across_it_read(conn):
+    knowledge, _, _ = knowing(conn)
+    finds = knowledge.finds
+    feather = Find("a blue feather", "stream", "object", "a blue feather in the reeds")
+    finds.record(feather, NOW - timedelta(hours=2), made_up=True)
+    finds.keep_held(NOW - timedelta(hours=1))
+    [found] = [t for t in knowledge.things(NOW) if t.key.startswith("find:")]
+    assert found.text.startswith("a blue feather, which you found")
+    assert "reed" in found.words  # from how it read, kept with it
+
+
 def test_a_place_is_linked_to_the_crafts_practiced_there_and_back(conn):
     knowledge, _, _ = knowing(conn, practiced=["tinkering"])
     things = {thing.key: thing for thing in knowledge.things(NOW)}

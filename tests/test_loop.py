@@ -1,6 +1,7 @@
 import logging
 import random
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 
@@ -55,7 +56,7 @@ from hearth.town.clock import (
     day_of,
     reflection_day,
 )
-from hearth.town.finds import Find, Finds
+from hearth.town.finds import SHELF_SIZE, Find, Finds
 from hearth.town.happenings import MIN_GAP, Happening
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.weather import KEEP_FOR, WET_RISES, Weather
@@ -1387,6 +1388,110 @@ def test_what_is_still_held_at_bedtime_is_kept(conn):
     loop.step()
     assert [found.name for found in finds.kept()] == ["a brass button"]
     assert "carried a brass button home and kept it" in feed(conn, "noticed")
+
+
+def fill_shelf(finds, before):
+    """Twelve made-up pebbles on the shelf, kept a minute apart, before `before`."""
+    for n in range(SHELF_SIZE):
+        at = before - timedelta(days=2) + timedelta(minutes=n)
+        pebble = Find(f"a pebble {n}", "stream", "object", f"a pebble {n} by the water")
+        finds.record(pebble, at, made_up=True)
+        finds.keep_held(at + timedelta(seconds=30))
+
+
+class LetGo(Prefer):
+    """A mind that prefers its moves, and says what it would let go."""
+
+    def __init__(self, let_go, *labels):
+        super().__init__(*labels)
+        self.let_go = let_go
+
+    def decide(self, world, needs):
+        return replace(super().decide(world, needs), let_go=self.let_go)
+
+
+def test_keeping_with_a_full_shelf_lets_go_what_it_said(conn):
+    clock = ManualClock(AFTERNOON)
+    mind = LetGo("a pebble 5", "keep what you found", "tidy the den")
+    loop, finds = finds_loop(conn, clock, mind)
+    fill_shelf(finds, AFTERNOON)
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()  # finds the button, then chooses to keep it
+    clock.advance(timedelta(minutes=2))
+    loop.step()
+    kept = [found.name for found in finds.kept()]
+    assert len(kept) == SHELF_SIZE
+    assert "a brass button" in kept and "a pebble 5" not in kept
+    assert "let a pebble 5 go to make room for a brass button" in feed(conn, "noticed")
+
+
+def test_without_a_say_it_lets_go_what_it_paid_least_mind_to(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, finds = finds_loop(conn, clock, Prefer("keep what you found", "tidy the den"))
+    fill_shelf(finds, AFTERNOON)
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    clock.advance(timedelta(minutes=2))
+    loop.step()
+    kept = [found.name for found in finds.kept()]
+    assert "a pebble 0" not in kept and "a brass button" in kept
+
+
+def test_at_bedtime_with_a_full_shelf_what_it_holds_goes_back_instead(conn):
+    night = local(2026, 11, 27, 23)
+    clock = ManualClock(night)
+    loop, finds = finds_loop(conn, clock, Prefer("sleep"))
+    fill_shelf(finds, night)
+    finds.come_across("home", night - timedelta(hours=1), random.Random(1))
+    loop.step()
+    assert "a brass button" not in [found.name for found in finds.kept()]
+    assert len(finds.kept()) == SHELF_SIZE
+    assert "put a brass button back where it was found: the shelf was full" in feed(
+        conn, "noticed"
+    )
+
+
+class Making:
+    """A finder that makes up `find`, and keeps what it was told."""
+
+    def __init__(self, find):
+        self.made = find
+        self.contexts = []
+
+    def find(self, context, rng):
+        self.contexts.append(context)
+        return self.made, True
+
+
+def test_what_the_finder_makes_up_is_kept_as_made_up_with_where_it_was(conn):
+    clock = ManualClock(AFTERNOON)
+    feather = Find("a blue feather", "home", "object", "a blue feather under the door")
+    finder = Making(feather)
+    finds = Finds(conn, [BUTTON])
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        rng=Lucky(1),
+        finds=finds,
+        finder=finder,
+    )
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    assert "found a blue feather under the door" in feed(conn, "noticed")
+    held = finds.held()
+    assert (held.name, held.made_up) == ("a blue feather", True)
+    [context] = finder.contexts
+    assert (context.place, context.kind, context.doing) == (
+        "home",
+        "object",
+        "tidying the den",
+    )
+    assert "a brass button" in context.avoid  # the listed ones too
 
 
 def test_what_is_still_held_from_an_earlier_day_is_kept_at_4_am(conn):

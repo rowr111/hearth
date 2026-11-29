@@ -25,12 +25,15 @@ MAX_REMEMBER_CHARS = 240
 
 @dataclass(frozen=True, slots=True)
 class Answer:
-    """`remember` is a moment it wants to remember, in its own words, if any."""
+    """`remember` is a moment it wants to remember, in its own words, if any, and
+    `let_go` what it would let go from its full shelf to keep what it is holding,
+    by name, if it was asked and said."""
 
     consider: str
     moves: tuple[str, ...]
     because: str
     remember: str | None = None
+    let_go: str | None = None
 
 
 def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
@@ -97,7 +100,10 @@ def system_prompt(
         "- because: a few plain words saying why.\n"
         "- remember: when something has just stood out, such as a note, a find or "
         "something you saw, and you want to remember it for a long time, a few words "
-        "of your own naming it; otherwise leave it empty."
+        "of your own naming it; otherwise leave it empty.\n"
+        "- let_go: only asked for when your shelf is full and you are holding "
+        "something: which of the things on it you would let go to make room, if you "
+        "keep what you are holding; empty if you would not keep it."
     )
 
 
@@ -126,12 +132,14 @@ def situation_prompt(
     holding: str | None = None,
     kept: Sequence[str] = (),
     known: Sequence[str] = (),
+    shelf_full: bool = False,
 ) -> str:
     """The changing part: what is true right now. `voice` holds a few lines from the
     resident's own diary, so its thoughts sound like it. `holding` is what it has
     just found and is holding, said in full ("a rusty key, found on the path by the
-    stream"), and `kept` the names of the things it has found and kept. `known` are
-    the lines of what it knows that matter most right now."""
+    stream"), and `kept` the names of the things it has found and kept, on its
+    shelf, which may be `shelf_full`. `known` are the lines of what it knows that
+    matter most right now."""
     parts = []
     if voice:
         parts.append("Lines from your own diary, to remind you how you sound:")
@@ -146,6 +154,12 @@ def situation_prompt(
         parts.append(f"In your paws: {holding}.")
     if kept:
         parts.append(f"Things you have found and kept: {join(kept)}.")
+    if holding and shelf_full:
+        parts.append(
+            "Your shelf is full. To keep what is in your paws, you would let one of "
+            "the things on it go, put back where you found it: say which in "
+            "let_go, or put back what you are holding instead."
+        )
     if practice:
         crafts = ", ".join(
             f"{skill} ({standing})" for skill, standing in practice.items()
@@ -168,26 +182,34 @@ def situation_prompt(
     return "\n".join(parts)
 
 
-def answer_schema(labels: Sequence[str]) -> dict[str, Any]:
-    """The JSON shape of an answer, with moves limited to the labels on offer."""
+def answer_schema(labels: Sequence[str], let_go: Sequence[str] = ()) -> dict[str, Any]:
+    """The JSON shape of an answer, with moves limited to the labels on offer; and,
+    when there are things it could `let_go` from its full shelf, which of them (or
+    none, empty)."""
+    properties: dict[str, Any] = {
+        "consider": {"type": "string"},
+        "moves": {
+            "type": "array",
+            "items": {"type": "string", "enum": list(labels)},
+        },
+        "because": {"type": "string"},
+        "remember": {"type": "string"},
+    }
+    if let_go:
+        properties["let_go"] = {"type": "string", "enum": [*let_go, ""]}
     return {
         "type": "object",
-        "properties": {
-            "consider": {"type": "string"},
-            "moves": {
-                "type": "array",
-                "items": {"type": "string", "enum": list(labels)},
-            },
-            "because": {"type": "string"},
-            "remember": {"type": "string"},
-        },
-        "required": ["consider", "moves", "because", "remember"],
+        "properties": properties,
+        "required": list(properties),
         "additionalProperties": False,
     }
 
 
-def parse_answer(text: str, labels: Sequence[str]) -> Answer | None:
-    """Read an answer, keeping only moves on offer (at most three).
+def parse_answer(
+    text: str, labels: Sequence[str], let_go: Sequence[str] = ()
+) -> Answer | None:
+    """Read an answer, keeping only moves on offer (at most three), and what it
+    would let go from its shelf only if that was one of `let_go`.
 
     Returns None if the answer cannot be used, so the caller can fall back.
     """
@@ -214,9 +236,11 @@ def parse_answer(text: str, labels: Sequence[str]) -> Answer | None:
         return None
     remember = data.get("remember")
     words = one_line(remember) if isinstance(remember, str) else ""
+    chosen = data.get("let_go")
     return Answer(
         consider.strip(),
         kept[:MAX_MOVES_PER_CHOICE],
         because.strip(),
         words if 0 < len(words) <= MAX_REMEMBER_CHARS else None,
+        chosen if isinstance(chosen, str) and chosen in let_go else None,
     )

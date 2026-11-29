@@ -1,0 +1,153 @@
+"""Making up what it comes across, with a fake provider: these tests never call a
+model."""
+
+import json
+import random
+from dataclasses import replace
+from datetime import datetime
+
+import pytest
+from fakes import PRICES, ROUTINE_MODEL, FakeProvider
+
+from hearth import storage
+from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.finder import (
+    FIND_SCHEMA,
+    MAX_WORDS,
+    FindContext,
+    ModelFinder,
+    ScriptedFinder,
+    find_prompt,
+    finder_system_prompt,
+    parse_find,
+)
+from hearth.thinking.providers.request import Answer, Unreachable
+from hearth.town.clock import ManualClock
+from hearth.town.finds import Find, Finds
+
+NOW = datetime(2026, 11, 29, 14).astimezone()
+PEBBLE = Find("a smooth pebble", "stream", "object", "a smooth pebble by the water")
+CONTEXT = FindContext(
+    place="stream",
+    place_name="the path by the stream",
+    description="Reeds and stepping stones.",
+    things=("stepping stones", "reeds"),
+    at=NOW,
+    part="afternoon",
+    time="2:20 pm",
+    weather="Outside it is cloudy and mild (15 degrees Celsius).",
+    doing="walking along the stream",
+    kind="object",
+    avoid=("a brass button", "a smooth pebble"),
+)
+
+
+def made(name="a blue feather", text="a blue feather caught in the reeds"):
+    return json.dumps({"name": name, "text": text})
+
+
+def answer(text, stopped="done"):
+    return Answer(text, stopped, "end")
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = storage.connect(tmp_path / "hearth.sqlite3")
+    yield connection
+    connection.close()
+
+
+def finder(conn, *answers, allowance=3.0):
+    budget = Budget(conn, ManualClock(NOW), allowance, PRICES)
+    provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, Usage(500, 50)),))
+    return ModelFinder(provider, "raccoon", budget, Finds(conn, [PEBBLE])), provider
+
+
+# --- What it is asked ---------------------------------------------------------------
+
+
+def test_it_asks_the_small_model_for_the_kind_chosen_where_it_is(conn):
+    finding, provider = finder(conn, answer(made()))
+    finding.find(CONTEXT, random.Random(1))
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema == FIND_SCHEMA
+    assert request.repeated
+    assert request.system == finder_system_prompt("raccoon")
+    prompt = request.prompt
+    assert "Where it is: the path by the stream. Reeds and stepping stones." in prompt
+    assert "It was walking along the stream." in prompt
+    assert "not to be repeated:\n- a brass button\n- a smooth pebble" in prompt
+    assert prompt.endswith("Make up something to pick up.")
+    assert find_prompt(replace(CONTEXT, kind="sight")).endswith("Make up a sight.")
+
+
+def test_the_instructions_keep_finds_small_ordinary_and_of_the_place():
+    system = finder_system_prompt("raccoon")
+    assert "small enough for a raccoon to carry" in system
+    assert "Nothing alive, valuable, sharp or dangerous" in system
+    assert "nothing that belongs to anyone" in system
+    assert "It belongs to the place" in system
+    assert "right for anyone of any age" in system
+    assert f"at most {MAX_WORDS} words" in system
+    assert "call it the raccoon" in system
+
+
+# --- What comes back ----------------------------------------------------------------
+
+
+def test_a_good_answer_is_a_made_up_find_of_the_kind_and_place(conn):
+    finding, _ = finder(conn, answer(made()))
+    found = finding.find(CONTEXT, random.Random(1))
+    assert found == (
+        Find(
+            "a blue feather", "stream", "object", "a blue feather caught in the reeds"
+        ),
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "not json",
+        made(name="blue feather"),  # no "a", "an" or "some"
+        made(name="a very long name for a little blue feather"),
+        made(text="caught in the reeds, a blue feather"),  # not begun with its name
+        made(text="a blue feather " + "and more " * MAX_WORDS),
+        made(text="a blue feather\ncaught in the reeds"),
+        made(text="a blue feather by the raccoon's paw"),
+        made(name="a brass button", text="a brass button in the mud"),  # it has one
+    ],
+)
+def test_an_answer_that_does_not_hold_up_is_not_used(reply):
+    assert parse_find(reply, CONTEXT, "raccoon") is None
+
+
+def test_the_full_stop_and_spare_space_are_taken_off():
+    found = parse_find(made(text=" a blue feather caught in the reeds. "), CONTEXT)
+    assert found.text == "a blue feather caught in the reeds"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [answer(made(name="feather")), answer("", "refused"), Unreachable()],
+)
+def test_when_the_model_gives_nothing_usable_a_listed_one_is_found(conn, reply):
+    finding, _ = finder(conn, reply)
+    assert finding.find(CONTEXT, random.Random(1)) == (PEBBLE, False)
+
+
+def test_with_the_allowance_spent_a_listed_one_is_found_without_asking(conn):
+    finding, provider = finder(conn, allowance=0.0)
+    assert finding.find(CONTEXT, random.Random(1)) == (PEBBLE, False)
+    assert provider.requests == []
+
+
+def test_with_simple_rules_a_listed_one_is_found_or_nothing(conn):
+    assert ScriptedFinder(Finds(conn, [PEBBLE])).find(CONTEXT, random.Random(1)) == (
+        PEBBLE,
+        False,
+    )
+    garden = replace(CONTEXT, place="garden")
+    assert ScriptedFinder(Finds(conn, [PEBBLE])).find(garden, random.Random(1)) is None

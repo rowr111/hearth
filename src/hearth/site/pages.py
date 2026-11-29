@@ -88,7 +88,7 @@ from hearth.town.clock import (
     reflection_span,
     to_local,
 )
-from hearth.town.finds import FINDS_FILE, Finds, load_finds
+from hearth.town.finds import FINDS_FILE, Finds, Found, load_finds
 from hearth.town.weather import Weather, still_counts, weather_from_json
 from hearth.town.world import Town, World
 from hearth.translations import TOLD
@@ -537,18 +537,26 @@ def holding_line(context: PageContext, conn: sqlite3.Connection) -> str:
     held = Finds(conn, ()).held()
     if held is None:
         return ""
-    what = found_words(context, held.name, held.place)
+    what = found_words(context, held, Translated(conn, context.language))
     return (
         f'<p class="holding">{esc(context.words.say("found.holding", what=what))}</p>'
     )
 
 
-def found_words(context: PageContext, name: str, place: str) -> str:
+def found_words(context: PageContext, found: Found, said: Translated) -> str:
     """Something it found, by its name, and where it found it, if that place is
     still in the town ("a marble, found in the garden"), in the town's words in
-    the page's language."""
-    found, where = context.town_words.find(name), context.town_words.where(place)
-    return context.words.say("found.at", name=found, where=where) if where else found
+    the page's language (see find_name)."""
+    name, where = find_name(context, found, said), context.town_words.where(found.place)
+    return context.words.say("found.at", name=name, where=where) if where else name
+
+
+def find_name(context: PageContext, found: Found, said: Translated) -> str:
+    """A find's name in the page's language: a listed one's in the town's words,
+    and one the model made up as the translations have it."""
+    return (
+        said.text(found.name) if found.made_up else context.town_words.find(found.name)
+    )
 
 
 def thought_item(thought: Thought, context: PageContext, said: Translated) -> str:
@@ -977,7 +985,7 @@ def _days(
     kept = list(reversed(Finds(conn, ()).kept()))[:FINDS_SHOWN]
     finds = []
     for found in kept:
-        thing = context.town_words.find(found.name)
+        thing = find_name(context, found, said)
         where = context.town_words.where(found.place)
         shown = words.say("days.found_at", name=thing, where=where) if where else thing
         label = esc(_day_label(words, found.at))

@@ -27,7 +27,7 @@ from hearth.resident.threads import ProposedThread, Threads
 from hearth.thinking.budget import Budget
 from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ModelMind
 from hearth.town.clock import ManualClock
-from hearth.town.finds import Find, Finds
+from hearth.town.finds import SHELF_SIZE, Find, Finds
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.world import World, load_town
 
@@ -288,6 +288,42 @@ def test_what_it_holds_and_has_kept_reach_the_prompt(conn):
     content = call["messages"][0]["content"]
     assert "In your paws: a rusty key, found on the path by the stream." in content
     assert f"Things you have found and kept: {first.name}." in content
+
+
+def test_holding_something_with_a_full_shelf_it_says_what_it_would_let_go(conn):
+    finds = Finds(conn, [])
+    for n in range(SHELF_SIZE):
+        at = AFTERNOON - timedelta(days=1, minutes=-n)
+        finds.record(
+            Find(f"a pebble {n}", "stream", "object", f"a pebble {n}"), at, True
+        )
+        finds.keep_held(at)
+    feather = Find("a blue feather", "garden", "object", "a blue feather in the mint")
+    finds.record(feather, AFTERNOON - timedelta(minutes=5), made_up=True)
+    answer = {
+        "consider": "Hmm.",
+        "moves": ["take a nap"],
+        "because": "I want to.",
+        "let_go": "a pebble 3",
+    }
+    client = FakeClient(reply(json.dumps(answer)))
+    mind, world, needs, _ = make(conn, client)
+    mind.finds = finds
+    decision = mind.decide(world, needs)
+    assert decision.let_go == "a pebble 3"
+    [call] = client.messages.calls
+    schema = call["output_config"]["format"]["schema"]
+    assert schema["properties"]["let_go"]["enum"][:2] == ["a pebble 0", "a pebble 1"]
+    assert "Your shelf is full." in call["messages"][0]["content"]
+
+
+def test_with_room_on_the_shelf_it_is_not_asked(conn):
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.finds = Finds(conn, [])
+    assert mind.decide(world, needs).let_go is None
+    [call] = client.messages.calls
+    assert "let_go" not in call["output_config"]["format"]["schema"]["properties"]
 
 
 def test_what_comes_to_mind_reaches_the_prompt_but_not_where_it_already_is(conn):

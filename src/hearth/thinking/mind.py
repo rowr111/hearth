@@ -32,7 +32,7 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask
 from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.clock import reflection_day
-from hearth.town.finds import Finds
+from hearth.town.finds import SHELF_SIZE, Finds
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.world import MAX_MOVES_PER_CHOICE, World
 from hearth.words import join
@@ -48,13 +48,16 @@ type MadeBy = str
 @dataclass(frozen=True, slots=True)
 class Decision:
     """What the mind considered, the moves it chose (by label), and why, a moment it
-    wants to remember, in its own words, if any, and which mind made it."""
+    wants to remember, in its own words, if any, which mind made it, and what it
+    would let go from its full shelf to keep what it is holding, by name, if it
+    said (a mind that follows rules never does: see Finds.least_cared_for)."""
 
     consider: str
     moves: tuple[str, ...]
     because: str
     remember: str | None = None
     made_by: MadeBy = "scripted"
+    let_go: str | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.moves) <= MAX_MOVES_PER_CHOICE:
@@ -155,8 +158,9 @@ RECENT_FEED = 8
 # How many of its own recent diary entries lend a line each, so its thoughts sound
 # like it.
 VOICE_LINES = 2
-# How many of the things it has kept are named: the latest ones.
-KEPT_SHOWN = 12
+# How many of the things it has kept are named: the latest ones, as many as the shelf
+# holds, so it can say which to let go when it is full.
+KEPT_SHOWN = SHELF_SIZE
 
 TIRED = "I'm too tired to think much"
 FOGGY = "My thoughts are foggy just now"
@@ -234,6 +238,12 @@ class ModelMind:
             [holding or "", *(e.text for e in recent if e.kind == "noticed")]
         )
         practice = self.practice.described(now) if self.practice else None
+        # Holding something with its shelf full, it says what it would let go to
+        # keep it, from what is on the shelf.
+        shelf_full = (
+            bool(holding) and self.finds is not None and self.finds.shelf_full()
+        )
+        let_go = self._kept() if shelf_full else []
         situation = prompts.situation_prompt(
             observation,
             needs.describe(),
@@ -245,6 +255,7 @@ class ModelMind:
             holding=holding,
             kept=self._kept(),
             known=self._known(world, cue, practice or {}),
+            shelf_full=shelf_full,
         )
         request = Request(
             model=self.provider.routine_model,
@@ -252,7 +263,7 @@ class ModelMind:
             prompt=situation,
             max_tokens=MAX_TOKENS,
             effort=EFFORT,
-            schema=prompts.answer_schema(labels),
+            schema=prompts.answer_schema(labels, let_go),
             repeated=True,
         )
         try:
@@ -261,7 +272,7 @@ class ModelMind:
             return self._carry_on(world, needs, FOGGY)
         if text is None:
             return self._carry_on(world, needs, FOGGY)
-        answer = prompts.parse_answer(text, labels)
+        answer = prompts.parse_answer(text, labels, let_go)
         if answer is None:
             log.warning("The answer could not be used.")
             return self._carry_on(world, needs, FOGGY)
@@ -299,6 +310,7 @@ class ModelMind:
             because=answer.because,
             remember=remember,
             made_by=request.model,
+            let_go=answer.let_go,
         )
 
     def _voice(self) -> list[str]:

@@ -43,6 +43,7 @@ from hearth.site.townwords import load_town_words
 from hearth.site.web import HOST, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
+from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
 from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
 from hearth.thinking.looking import Looker, ModelLooker, ScriptedLooker
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
@@ -196,8 +197,10 @@ def _run(args: argparse.Namespace) -> int:
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
         looker: Looker = ScriptedLooker()
-        # With the scripted mind, what happens comes from the list.
+        # With the scripted mind, what happens and what it comes across come from
+        # the lists.
         happener: Happener = ScriptedHappener(happenings)
+        finder: Finder = ScriptedFinder(finds)
         # With the scripted mind, nothing is translated: the pages stay in the
         # language things were written in.
         translator: Translator | None = None
@@ -206,8 +209,9 @@ def _run(args: argparse.Namespace) -> int:
                 conn, real, config.daily_allowance_usd, models.prices(chosen)
             )
             quick = connect(chosen, API_TIMEOUT, API_RETRIES)
-            # A happening is made up in a moment, as a move is chosen.
+            # A happening, or a find, is made up in a moment, as a move is chosen.
             happener = ModelHappener(quick, resident.species, budget, happenings)
+            finder = ModelFinder(quick, resident.species, budget, finds)
             mind = ModelMind(
                 quick,
                 resident,
@@ -292,6 +296,7 @@ def _run(args: argparse.Namespace) -> int:
             character=character,
             nights=nights,
             finds=finds,
+            finder=finder,
             threads=threads,
             interests=interests,
             crafts=crafts,

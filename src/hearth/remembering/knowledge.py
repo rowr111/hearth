@@ -202,8 +202,8 @@ class Knowledge:
         for found in self.finds.kept():
             place = self.town.places.get(found.place)
             where = f" {place.where}" if place is not None else ""
-            listed = self.finds.find(found.name)
-            told = listed.text if listed is not None else ""
+            # How coming across it read, as it was kept, listed or made up.
+            told = found.text
             things.append(
                 Thing(
                     key=f"find:{found.id}",

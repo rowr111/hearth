@@ -175,16 +175,20 @@ MIGRATIONS: tuple[str, ...] = (
         notes TEXT NOT NULL
     ) STRICT;
 
-    -- Things the resident has come across (see content/finds.toml): `name` names the
-    -- find in that file, and `place` is the internal key of where it was found, never
-    -- shown. An object is 'held' until the resident keeps it ('kept') or puts it back
-    -- ('left'), at `decided_at`; a sight is only 'seen'. `looked_at` is when it last
-    -- looked over something it kept.
+    -- Things the resident has come across (see finds): `name` names the find and
+    -- `text` is how coming across it reads, as listed in content/finds.toml or, when
+    -- `made_up`, as the model made it up; `place` is the internal key of where it was
+    -- found, never shown. An object is 'held' until the resident keeps it ('kept') or
+    -- puts it back ('left'), at `decided_at`; one let go from the shelf to make room
+    -- is put back too. A sight is only 'seen'. `looked_at` is when it last looked
+    -- over something it kept.
     CREATE TABLE finds (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         place TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('object', 'sight')),
+        text TEXT NOT NULL,
+        made_up INTEGER NOT NULL CHECK (made_up IN (0, 1)),
         at TEXT NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('held', 'kept', 'left', 'seen')),
         decided_at TEXT,

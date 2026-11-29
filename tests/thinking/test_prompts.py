@@ -180,6 +180,41 @@ def test_the_schema_limits_moves_to_what_is_on_offer():
     assert schema["additionalProperties"] is False
 
 
+def test_with_a_full_shelf_the_schema_asks_what_to_let_go_from_it():
+    shelf = ["a brass button", "a blue feather"]
+    schema = prompts.answer_schema(LABELS, shelf)
+    assert schema["properties"]["let_go"] == {
+        "type": "string",
+        "enum": ["a brass button", "a blue feather", ""],
+    }
+    assert "let_go" in schema["required"]
+    assert "let_go" not in prompts.answer_schema(LABELS)["properties"]
+
+
+def test_what_to_let_go_is_read_only_from_the_shelf():
+    shelf = ["a brass button", "a blue feather"]
+    chosen = prompts.parse_answer(answer(let_go="a blue feather"), LABELS, shelf)
+    assert chosen.let_go == "a blue feather"
+    for given in ("", "a gold crown"):
+        assert prompts.parse_answer(answer(let_go=given), LABELS, shelf).let_go is None
+    # Not asked, it is not read, whatever it says.
+    assert prompts.parse_answer(answer(let_go="a blue feather"), LABELS).let_go is None
+
+
+def test_with_a_full_shelf_and_something_in_its_paws_it_is_told_to_choose():
+    asked = situation(
+        holding="a blue feather, found in the garden",
+        kept=["a brass button"],
+        shelf_full=True,
+    )
+    assert "Your shelf is full." in asked
+    assert "say which in let_go" in asked
+    assert "Your shelf is full" not in situation(kept=["a button"], shelf_full=True)
+    assert "- let_go: only asked for when your shelf is full" in prompts.system_prompt(
+        Identity("Juniper", "raccoon", ())
+    )
+
+
 def answer(**fields):
     values = {
         "consider": " Hmm. ",

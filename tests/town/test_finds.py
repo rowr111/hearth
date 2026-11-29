@@ -7,10 +7,14 @@ from hearth.config import PROJECT_ROOT
 from hearth.town.finds import (
     LEFT_RETURNS_AFTER,
     MAX_FINDS_PER_DAY,
+    OBJECT_SHARE,
+    RECENT_WITHIN,
+    SHELF_SIZE,
     SIGHT_AGAIN_AFTER,
     Find,
     Finds,
     FindsError,
+    kind_to_find,
     load_finds,
     parse_finds,
 )
@@ -158,6 +162,89 @@ def test_nothing_held_means_nothing_to_keep_or_put_back(conn):
     finds = store(conn, KEY)
     assert finds.keep_held(MORNING) is None
     assert finds.leave_held(MORNING) is None
+
+
+def test_a_made_up_find_is_kept_with_how_coming_across_it_read(conn):
+    finds = store(conn, KEY)
+    feather = Find("a blue feather", "stream", "object", "a blue feather in the reeds")
+    held = finds.record(feather, MORNING, made_up=True)
+    assert (held.name, held.text, held.made_up, held.status) == (
+        "a blue feather",
+        "a blue feather in the reeds",
+        True,
+        "held",
+    )
+    seen = finds.record(HERON, MORNING)
+    assert (seen.made_up, seen.status, seen.text) == (False, "seen", HERON.text)
+
+
+def test_made_up_and_listed_finds_share_the_day_s_limit(conn):
+    finds = store(conn, KEY, HERON)
+    for _ in range(MAX_FINDS_PER_DAY):
+        assert finds.may_find(MORNING)
+        finds.record(Find("a pebble", "stream", "sight", "a pebble"), MORNING, True)
+    assert not finds.may_find(MORNING)
+    assert finds.come_across("stream", MORNING, random.Random(1)) is None
+
+
+def test_the_list_gives_the_kind_asked_for_when_it_can(conn):
+    finds = store(conn, KEY, HERON)
+    rng = random.Random(1)
+    assert finds.pick_listed("stream", MORNING, rng, "sight") == HERON
+    assert finds.pick_listed("stream", MORNING, rng, "object") == KEY
+    only_heron = store(conn, HERON)
+    assert only_heron.pick_listed("stream", MORNING, rng, "object") == HERON
+
+
+def test_which_kind_is_mostly_even_and_only_sights_while_holding_something():
+    rng = random.Random(2)
+    kinds = [kind_to_find(False, rng) for _ in range(4000)]
+    assert kinds.count("object") / len(kinds) == pytest.approx(OBJECT_SHARE, abs=0.03)
+    assert {kind_to_find(True, rng) for _ in range(100)} == {"sight"}
+
+
+def kept_shelf(conn, count, start=MORNING):
+    finds = store(conn)
+    for n in range(count):
+        thing = Find(f"a pebble {n}", "stream", "object", f"a pebble {n}")
+        finds.record(thing, start + timedelta(minutes=n), made_up=True)
+        finds.keep_held(start + timedelta(minutes=n, seconds=30))
+    return finds
+
+
+def test_the_shelf_holds_twelve_things(conn):
+    assert SHELF_SIZE == 12
+    finds = kept_shelf(conn, SHELF_SIZE - 1)
+    assert not finds.shelf_full()
+    kept_shelf(conn, 1, MORNING + timedelta(hours=1))
+    assert finds.shelf_full()
+
+
+def test_letting_something_go_puts_it_back_where_it_was_found(conn):
+    finds = kept_shelf(conn, 3)
+    first = finds.kept()[0]
+    finds.let_go(first, MORNING + timedelta(hours=2))
+    assert first.name not in [f.name for f in finds.kept()]
+    assert finds._select("id = ?", (first.id,))[0].status == "left"
+
+
+def test_the_one_it_has_paid_least_mind_to_is_the_one_it_kept_or_looked_at_longest_ago(
+    conn,
+):
+    finds = kept_shelf(conn, 3)
+    oldest, middle, _ = finds.kept()
+    assert finds.least_cared_for() == oldest
+    finds.looked_over(oldest, MORNING + timedelta(hours=1))
+    assert finds.least_cared_for().id == middle.id
+
+
+def test_a_made_up_find_must_not_be_like_the_shelf_what_came_lately_or_the_list(conn):
+    finds = kept_shelf(conn, 1)
+    finds.record(HERON, MORNING + timedelta(hours=1))
+    long_ago = Find("a snail", "stream", "sight", "a snail")
+    finds.record(long_ago, MORNING - RECENT_WITHIN - timedelta(days=1), made_up=True)
+    avoid = store(conn, KEY).to_avoid(MORNING + timedelta(hours=2))
+    assert avoid == ["a pebble 0", "a heron", "a rusty key"]
 
 
 def test_the_kept_find_looked_over_longest_ago_comes_next(conn):

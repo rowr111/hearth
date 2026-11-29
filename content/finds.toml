@@ -1,7 +1,8 @@
-# Things to find in the town. The resident comes across them now and then, when it
-# finishes an activity that explores (one with `may_find` in places.toml), in the
-# place each one is listed for. When the list runs out, finds stop until more are
-# added here.
+# Things to find in the town. The resident comes across something now and then, when
+# it finishes an activity that explores (one with `may_find` in places.toml). With a
+# model, the model makes up what it is, for that place; with simple rules, or when the
+# model cannot be asked, it is one of these, in the place each one is listed for.
+# When this list runs out, listed finds stop until more are added here.
 #
 # Each find has:
 #   name   how it is named in a list ("a rusty key")

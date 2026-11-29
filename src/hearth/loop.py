@@ -77,6 +77,7 @@ from hearth.state import (
     world_to_json,
 )
 from hearth.storage import db_time, load_state_value, save_state
+from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
 from hearth.thinking.happener import Happener, HappeningContext
 from hearth.thinking.looking import Looker, LookupContext
 from hearth.thinking.mind import Decision, Mind
@@ -111,7 +112,7 @@ from hearth.town.clock import (
     to_local,
     when_text,
 )
-from hearth.town.finds import Finds, Found
+from hearth.town.finds import Finds, Found, Kind, kind_to_find
 from hearth.town.happenings import REPEAT_WITHIN, next_moment
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.weather import (
@@ -260,6 +261,7 @@ class Loop:
         nights: Nights | None = None,
         resident_name: str = "",
         finds: Finds | None = None,
+        finder: Finder | None = None,
         threads: Threads | None = None,
         interests: Interests | None = None,
         crafts: Crafts | None = None,
@@ -278,7 +280,8 @@ class Loop:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
         from, if anywhere. `happener` makes up or picks the small things that happen
-        to it now and then, if anything does,
+        to it now and then, if anything does, and `finder` what it comes across,
+        the listed finds if not given,
         `chores` how the town's chores stand, `practice` how it stands at its
         crafts, `know_how` what it has worked out about them, `settled` what it has
         settled about itself, and `views` what it thinks of the places, crafts and
@@ -302,6 +305,17 @@ class Loop:
         self.character = character
         self.nights = nights
         self.finds = finds
+        # What it comes across: the list's, with nothing else to ask.
+        self.finder = (
+            finder
+            if finder is not None
+            else ScriptedFinder(finds)
+            if finds is not None
+            else None
+        )
+        # What it said it would let go from its full shelf, until it keeps what it
+        # holds (see _make_room).
+        self._let_go: str | None = None
         self.threads = threads
         self.interests = interests
         self.crafts = crafts
@@ -510,6 +524,8 @@ class Loop:
         )
         if decision.remember is not None:
             self._remember_this(at, place, decision.remember)
+        # What it would let go from its full shelf, kept until it keeps what it holds.
+        self._let_go = decision.let_go
         current, place = self._apply(self.world.choose(decision.moves), None, place)
         self._advance_to_now(current, place)
 
@@ -1219,12 +1235,21 @@ class Loop:
     # --- Finds ----------------------------------------------------------------------
 
     def _look_for_finds(self, at: datetime, place: str, activity: Activity) -> None:
-        """Maybe come across something, after an activity that explores."""
-        if self.finds is None or self.rng.random() >= activity.may_find:
+        """Maybe come across something, after an activity that explores: plain code
+        decides whether, and which kind; the finder what (see finder)."""
+        if self.finds is None or self.finder is None:
             return
-        find = self.finds.come_across(place, at, self.rng)
-        if find is None:
+        if self.rng.random() >= activity.may_find or not self.finds.may_find(at):
             return
+        kind = kind_to_find(self.finds.held() is not None, self.rng)
+        context = self._find_context(at, place, activity, kind)
+        found = self.finder.find(context, self.rng)
+        if found is None:
+            return
+        find, made_up = found
+        self.finds.record(find, at, made_up)
+        if made_up:
+            log.info("Came across something made up: %s.", find.text)
         if find.kind == "object":
             text, strength = f"found {find.text}", FIND_MEMORY_STRENGTH
         else:
@@ -1236,6 +1261,15 @@ class Loop:
         still in its paws at bedtime."""
         if self.finds is None:
             return
+        held = self.finds.held()
+        if held is None:
+            return
+        if self.finds.shelf_full():
+            if at_bedtime:
+                # It never chose to trade: what it carried home goes back instead.
+                self._put_back(at, shelf_full=True)
+                return
+            self._make_room(at, held)
         first = not self.finds.kept()  # the first find it ever keeps is a big moment
         kept = self.finds.keep_held(at)
         if kept is None:
@@ -1264,14 +1298,53 @@ class Loop:
         self._keep_held(now, at_bedtime=True)
         return True
 
-    def _put_back(self, at: datetime) -> None:
+    def _make_room(self, at: datetime, held: Found) -> None:
+        """Let one thing on the full shelf go, to keep what it holds: the one it
+        said, when it chose to keep it, else the one it has paid least mind to."""
+        if self.finds is None:
+            return
+        named = [f for f in self.finds.kept() if f.name == self._let_go]
+        going = named[-1] if named else self.finds.least_cared_for()
+        self._let_go = None
+        if going is None:
+            return
+        self.finds.let_go(going, at)
+        text = f"let {going.name} go to make room for {held.name}"
+        self.memory.note(at, "noticed", text, going.place, SIGHT_MEMORY_STRENGTH)
+        log.info("Made room on the shelf: let %s go for %s.", going.name, held.name)
+
+    def _put_back(self, at: datetime, shelf_full: bool = False) -> None:
         if self.finds is None:
             return
         left = self.finds.leave_held(at)
         if left is None:
             return
         text = f"put {left.name} back where it was found"
+        if shelf_full:
+            text += ": the shelf was full"
         self.memory.note(at, "noticed", text, left.place, SIGHT_MEMORY_STRENGTH)
+
+    def _find_context(
+        self, at: datetime, key: str, activity: Activity, kind: Kind
+    ) -> FindContext:
+        """Where it is and how things stand, for what it comes across now."""
+        place = self.world.town.places[key]
+        local = to_local(at)
+        part = part_of_day(local)
+        weather = self.world.weather
+        return FindContext(
+            place=key,
+            place_name=place.name,
+            description=place.description,
+            things=tuple(place.things),
+            at=at,
+            part=part,
+            time=clock_text(local),
+            weather=weather.describe(daylight=part != "night") if weather else "",
+            doing=activity.doing,
+            kind=kind,
+            avoid=tuple(self.finds.to_avoid(at)) if self.finds else (),
+        )
 
     def _look_over_finds(self, at: datetime, place: str) -> None:
         """Turn over the kept find it has looked at longest ago."""

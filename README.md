@@ -82,7 +82,7 @@ If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for 
 
 Everything your creature lives through is in the data folder (`data/` by default): its database, its diary, its identity and the logs. The data folder is git-ignored. Never commit it, or `.env`.
 
-The town itself is in `content/`: `places.toml` holds the places, what can be done in each and how they connect, `finds.toml` the things it can come across, and `happenings.toml` the small things that can happen to it now and then when it runs on simple rules (with a model, the model makes them up as they happen, from where it is, the time and the weather, and the list fills in when the model cannot be asked). Each explains its fields at the top, and you can change them. The models it can think with, and their prices, are in `models/models.toml` (see Models and providers above).
+The town itself is in `content/`: `places.toml` holds the places, what can be done in each and how they connect, `finds.toml` the things it can come across, and `happenings.toml` the small things that can happen to it now and then. Those last two are what it finds, and what happens, when it runs on simple rules: with a model, the model makes them up as they come, from where it is, the time and the weather, and the lists fill in when the model cannot be asked. What it keeps goes on the shelf in its home, which holds twelve things: to keep a thirteenth, it chooses one to put back. Each file explains its fields at the top, and you can change them. The models it can think with, and their prices, are in `models/models.toml` (see Models and providers above).
 
 ## Development
 

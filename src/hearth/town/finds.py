@@ -1,14 +1,20 @@
 """Things to find in the town.
 
-content/finds.toml lists what the resident can come across, each in one place. There
-are two kinds. An object is found once: the resident holds it until it decides whether
-to keep it or put it back, and one put back can turn up again later. A sight is only
-noticed, and can come again after a few days.
+There are two kinds. An object is picked up: the resident holds it until it decides
+whether to keep it or put it back. A sight is only noticed. Exploring activities have
+a chance of coming across something when they finish (their `may_find`), at most
+MAX_FINDS_PER_DAY times a day, so finds stay rare. Plain code decides which kind,
+about OBJECT_SHARE of them objects, and only sights while the resident is holding
+something; then the model makes up what it is, for that place (see thinking.finder),
+and it is kept here with its name and how coming across it read.
 
-Exploring activities have a chance of coming across something when they finish (their
-`may_find`). Plain code picks what, from what is possible in that place at that time
-of day, and at most MAX_FINDS_PER_DAY times a day, so finds stay rare and the list
-lasts. While the resident is holding something, it only notices sights.
+content/finds.toml lists finds too, each in one place, for simple rules and for when
+the model cannot be asked. A listed object is found once, and one put back can turn
+up again later; a listed sight can come again after a few days.
+
+What it keeps goes on the den's shelf, which holds at most SHELF_SIZE things. When it
+is full, keeping something new means letting one of them go: put back where it was
+found, as anything put back is.
 """
 
 import random
@@ -39,6 +45,13 @@ MAX_FINDS_PER_DAY = 2
 # LEFT_RETURNS_AFTER.
 SIGHT_AGAIN_AFTER = timedelta(days=3)
 LEFT_RETURNS_AFTER = timedelta(days=7)
+# How many things the shelf holds.
+SHELF_SIZE = 12
+# About how many of the finds are objects, the rest sights (the list has 12 of 21).
+OBJECT_SHARE = 0.55
+# How long a made-up find is not made up again, nor one much like it, besides what
+# is on the shelf.
+RECENT_WITHIN = timedelta(days=7)
 
 
 class FindsError(Exception):
@@ -63,16 +76,28 @@ class Find:
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """Something the resident came across. `id` is internal and never shown."""
+    """Something the resident came across, with how coming across it read (`text`),
+    and whether the model `made_up` it (else it is listed). `id` is internal and
+    never shown."""
 
     id: int
     name: str
     place: str
     kind: Kind
+    text: str
+    made_up: bool
     at: datetime
     status: Status
     decided_at: datetime | None
     looked_at: datetime | None
+
+
+def kind_to_find(holding: bool, rng: random.Random) -> Kind:
+    """Which kind of thing to come across: only a sight while something is held,
+    else an object about OBJECT_SHARE of the time."""
+    if holding or rng.random() >= OBJECT_SHARE:
+        return "sight"
+    return "object"
 
 
 def load_finds(path: Path, town: Town) -> tuple[Find, ...]:
@@ -125,13 +150,29 @@ class Finds:
         """A find in the list by name, if it is still there."""
         return self._by_name.get(name)
 
+    def may_find(self, at: datetime) -> bool:
+        """Whether anything more can be come across today (days begin at 4 am)."""
+        return self._found_on(reflection_day(at)) < MAX_FINDS_PER_DAY
+
     def come_across(self, place: str, at: datetime, rng: random.Random) -> Find | None:
-        """Come across something in a place, if anything is left to find there now.
+        """Come across something listed in a place, if anything is left to find
+        there now and today has room for it.
 
         An object is then held; a sight is only seen.
         """
-        if self._found_on(reflection_day(at)) >= MAX_FINDS_PER_DAY:
+        if not self.may_find(at):
             return None
+        find = self.pick_listed(place, at, rng)
+        if find is not None:
+            self.record(find, at)
+        return find
+
+    def pick_listed(
+        self, place: str, at: datetime, rng: random.Random, kind: Kind | None = None
+    ) -> Find | None:
+        """Something listed that could be come across in a place now, of `kind`
+        when one can be, else of any kind that can (never an object while one is
+        held); or None if nothing listed is left to find there now."""
         part = part_of_day(to_local(at))
         holding = self.held() is not None
         possible = [
@@ -142,19 +183,64 @@ class Finds:
             and not (holding and find.kind == "object")
             and self._findable(find, at)
         ]
-        if not possible:
-            return None
-        find = rng.choice(possible)
+        wanted = [find for find in possible if find.kind == kind]
+        if wanted or possible:
+            return rng.choice(wanted or possible)
+        return None
+
+    def record(self, find: Find, at: datetime, made_up: bool = False) -> Found:
+        """Keep what it came across: an object is then held; a sight is only
+        seen."""
         status: Status = "held" if find.kind == "object" else "seen"
         with self.conn:
-            self.conn.execute(
+            cursor = self.conn.execute(
                 """
-                INSERT INTO finds (name, place, kind, at, status)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO finds (name, place, kind, text, made_up, at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (find.name, find.place, find.kind, db_time(at), status),
+                (
+                    find.name,
+                    find.place,
+                    find.kind,
+                    find.text,
+                    int(made_up),
+                    db_time(at),
+                    status,
+                ),
             )
-        return find
+        [found] = self._select("id = ?", (cursor.lastrowid,))
+        return found
+
+    def shelf_full(self) -> bool:
+        """Whether the shelf holds all it can, so keeping more means letting one go."""
+        return len(self.kept()) >= SHELF_SIZE
+
+    def let_go(self, found: Found, at: datetime) -> None:
+        """Let something kept go, to make room: it is put back where it was found."""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE finds SET status = 'left', decided_at = ? WHERE id = ?",
+                (db_time(at), found.id),
+            )
+
+    def least_cared_for(self) -> Found | None:
+        """The kept thing it has paid least mind to lately: the one it kept or last
+        looked over longest ago."""
+        kept = self.kept()
+        if not kept:
+            return None
+        return min(kept, key=lambda f: f.looked_at or f.decided_at or f.at)
+
+    def to_avoid(self, at: datetime) -> list[str]:
+        """The names a made-up find must not be like: what is on the shelf, what it
+        came across lately, and the listed finds."""
+        lately = [
+            f.name
+            for f in self._select("at >= ?", (db_time(at - RECENT_WITHIN),))
+            if f.status != "kept"
+        ]
+        names = [f.name for f in self.kept()] + lately + [f.name for f in self.finds]
+        return list(dict.fromkeys(names))
 
     def held(self) -> Found | None:
         """What the resident is holding, if anything."""
@@ -224,7 +310,8 @@ class Finds:
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[Found]:
         rows = self.conn.execute(
             f"""
-            SELECT id, name, place, kind, at, status, decided_at, looked_at
+            SELECT id, name, place, kind, text, made_up, at, status, decided_at,
+                looked_at
             FROM finds WHERE {where} ORDER BY at, id
             """,
             values,
@@ -235,6 +322,8 @@ class Finds:
                 name=row["name"],
                 place=row["place"],
                 kind=row["kind"],
+                text=row["text"],
+                made_up=bool(row["made_up"]),
                 at=parse_db_time(row["at"]),
                 status=row["status"],
                 decided_at=parse_db_time_or_none(row["decided_at"]),

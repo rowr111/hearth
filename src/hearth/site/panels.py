@@ -329,8 +329,9 @@ def _finds_card(context: PageContext, conn: sqlite3.Connection) -> str:
     kept = Finds(conn, ()).kept()
     if not kept:
         return f"{title}\n<p>{esc(words.say('cards.finds.nothing'))}</p>"
+    said = Translated(conn, context.language)
     lines = [
-        f"<li>{esc(found_words(context, found.name, found.place))}"
+        f"<li>{esc(found_words(context, found, said))}"
         f' <span class="status">{town_time(words, found.at, context.clock)}</span></li>'
         for found in reversed(kept)
     ]

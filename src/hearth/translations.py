@@ -67,6 +67,10 @@ SOURCES = (
     ),
     Source("one of Juniper's memories", "SELECT last_at, text FROM memories"),
     Source(
+        "the name of something Juniper came across",
+        "SELECT at, name FROM finds WHERE made_up = 1",
+    ),
+    Source(
         "the few words Juniper half remembers a memory as",
         "SELECT last_at, gist FROM memories WHERE gist IS NOT NULL",
     ),
