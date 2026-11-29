@@ -652,6 +652,35 @@ def test_a_place_may_be_outdoors():
         parse_town(_broken(lambda d: d["places"]["place_one"].update(outdoors=1)))
 
 
+def test_a_place_may_have_other_places_in_sight():
+    data = _broken(lambda d: d["places"]["place_one"].update(in_sight=["place_two"]))
+    town = parse_town(data)
+    assert town.places["place_one"].in_sight == ("place_two",)
+    assert town.places["place_two"].in_sight == ()
+
+
+@pytest.mark.parametrize(
+    "in_sight, problem",
+    [
+        ("place_two", "'in_sight' must be a list of places"),
+        ([""], "'in_sight' must be a list of places"),
+        (["nowhere"], "'in_sight' must name other places, not 'nowhere'"),
+        (["place_one"], "'in_sight' must name other places, not 'place_one'"),
+    ],
+)
+def test_mistakes_in_what_is_in_sight_are_reported(in_sight, problem):
+    with pytest.raises(WorldError, match=problem):
+        parse_town(
+            _broken(lambda d: d["places"]["place_one"].update(in_sight=in_sight))
+        )
+
+
+def test_the_real_town_has_the_den_in_sight_of_the_garden_only():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    seen = {key: place.in_sight for key, place in town.places.items() if place.in_sight}
+    assert seen == {"garden": ("home",)}
+
+
 def test_the_real_town_has_the_garden_and_stream_outdoors_and_sleep_ends_at_dawn():
     town = load_town(PROJECT_ROOT / "content" / "places.toml")
     assert {key for key, place in town.places.items() if place.outdoors} == {

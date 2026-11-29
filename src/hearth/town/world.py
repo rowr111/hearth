@@ -52,7 +52,8 @@ class WorldError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Place:
-    """`outdoors` places are out in the weather."""
+    """`outdoors` places are out in the weather. `in_sight` are the keys of the
+    other places that can be seen from it."""
 
     key: str
     name: str
@@ -64,6 +65,7 @@ class Place:
     exits: Mapping[str, float]
     activities: tuple[Activity, ...]
     outdoors: bool = False
+    in_sight: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +149,12 @@ def parse_town(data: Mapping[str, Any]) -> Town:
                 raise WorldError(
                     f"The path between {place.key} and {neighbor} takes a different "
                     "number of minutes in each direction."
+                )
+        for seen in place.in_sight:
+            if seen not in places or seen == place.key:
+                raise WorldError(
+                    f"In place {place.key!r}, 'in_sight' must name other places, "
+                    f"not {seen!r}."
                 )
 
     raw_anywhere = data.get("anywhere", [])
@@ -232,6 +240,11 @@ def _parse_place(
     outdoors = raw.get("outdoors", False)
     if not isinstance(outdoors, bool):
         raise WorldError(f"In {where}, 'outdoors' must be true or false.")
+    in_sight = raw.get("in_sight", [])
+    if not isinstance(in_sight, list) or not all(
+        isinstance(seen, str) and seen for seen in in_sight
+    ):
+        raise WorldError(f"In {where}, 'in_sight' must be a list of places.")
     return Place(
         key=key,
         name=name,
@@ -246,6 +259,7 @@ def _parse_place(
             for number, item in enumerate(activities, start=1)
         ),
         outdoors=outdoors,
+        in_sight=tuple(in_sight),
     )
 
 

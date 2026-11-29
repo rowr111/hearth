@@ -317,7 +317,12 @@ section.gauges {
 }
 
 /* Its thoughts, on Details, the Town page and Its days: each choice, the thought
-   behind it first. Those autopilot or the scripted mind made are quieter. */
+   behind it first. Those autopilot or the scripted mind made are quieter. The
+   thought sits on a line of its own under when and where it was had. */
+
+.thoughts .considered {
+  margin: 0;
+}
 
 .thoughts .chose {
   margin: 0.1rem 0 0;

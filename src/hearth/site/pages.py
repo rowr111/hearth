@@ -569,9 +569,10 @@ def find_name(context: PageContext, found: Found, said: Translated) -> str:
 
 
 def thought_item(thought: Thought, context: PageContext, said: Translated) -> str:
-    """A thought: when and where, what it considered, then what it chose and why,
-    in the page's language as far as the translations go (`said`). Those
-    autopilot or the scripted mind made are quieter, and labeled."""
+    """A thought: when and where, what it considered in a paragraph of its own under
+    them, then what it chose and why, in the page's language as far as the
+    translations go (`said`). Those autopilot or the scripted mind made are quieter,
+    and labeled."""
     words, town_words = context.words, context.town_words
     at = town_time(words, thought.at, context.clock)
     place = town_words.where(thought.place)
@@ -588,7 +589,8 @@ def thought_item(thought: Thought, context: PageContext, said: Translated) -> st
     moves = [said.text(town_words.move(move)) for move in thought.moves]
     chose = words.say("thoughts.chose", moves=_listed(words, moves))
     return (
-        f"<li{aside}>{at}{made_by}{where} {said.block(thought.consider)}"
+        f"<li{aside}>{at}{made_by}{where}"
+        f'<p class="considered">{said.block(thought.consider)}</p>'
         f'<p class="chose">{esc(chose)} {said.block(thought.because)}</p></li>'
     )
 

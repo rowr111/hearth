@@ -174,6 +174,8 @@ def test_the_thinking_box_shows_only_the_newest_thought_and_links_to_them_all(
     assert "thought." not in shown["needs"]
     assert right.startswith('<section class="thinking">\n<h2>Thinking</h2>')
     assert right.count("The newest thought.") == 1
+    # The thought on a line of its own, under when and where.
+    assert '<p class="considered">The newest thought.</p>' in right
     assert "The first thought." not in right
     assert '<a href="/details#thinking">All of Juniper&#x27;s thoughts</a>' in right
 

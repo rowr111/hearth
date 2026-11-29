@@ -120,18 +120,25 @@ def place_notices(
 ) -> list[str]:
     """What it notices at a place besides its chores, so it can see without doing
     anything: where the mailbox is (where it reads its mail), that mail is waiting,
-    if it is; where the noticeboard is (where it can pin things), what is pinned on
-    it, each with when and whether it has been answered; and where the old terminal
-    is, what it could look up there, if anything (`to_look_up`, see
+    if it is, and from a place with the mailbox's place in sight, that its flag is
+    up there; where the noticeboard is (where it can pin things), what is pinned on
+    it, each with when and whether it has read an answer to it; and where the old
+    terminal is, what it could look up there, if anything (`to_look_up`, see
     what_to_look_up)."""
     activities = town.activities_in(town.places[place])
     notices = []
-    if (
-        letters is not None
-        and any(activity.reads == "mail" for activity in activities)
-        and letters.unread()
-    ):
-        notices.append("The mailbox flag is up: there is mail waiting.")
+    if letters is not None and letters.unread():
+        if _has_mailbox(town, place):
+            notices.append("The mailbox flag is up: there is mail waiting.")
+        else:
+            seen = [
+                key for key in town.places[place].in_sight if _has_mailbox(town, key)
+            ]
+            notices.extend(
+                f"From here you can see the mailbox flag is up "
+                f"{town.places[key].where}: there is mail waiting."
+                for key in seen
+            )
     if board is not None and any(activity.writes == "pin" for activity in activities):
         pinned = board.pinned()
         if not pinned:
@@ -139,7 +146,7 @@ def place_notices(
         else:
             items = [
                 f'your {pin.kind} "{pin.text}" (pinned {when_text(pin.at, now)}, '
-                f"{'answered' if pin.answered_at else 'no answer yet'})"
+                f"{'answered' if pin.answered_at else 'no answer read yet'})"
                 for pin in pinned
             ]
             notices.append(f"On the noticeboard: {'; '.join(items)}.")
@@ -148,3 +155,9 @@ def place_notices(
     ):
         notices.append(f"At the old terminal you could {to_look_up}.")
     return notices
+
+
+def _has_mailbox(town: Town, place: str) -> bool:
+    """Whether its mail can be read at a place: where the mailbox is."""
+    activities = town.activities_in(town.places[place])
+    return any(activity.reads == "mail" for activity in activities)

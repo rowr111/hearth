@@ -419,10 +419,11 @@ def test_a_thought_shows_when_where_and_what_it_chose_and_why(world):
     # When, in town time in full, with its real moment.
     when = town_time(context.words, at, context.clock)
     assert "Day " in when
+    # The thought on a line of its own, under when and where.
     assert (
-        f'<li>{when} <span class="status">in the workshop</span> That '
-        'loose spring again.<p class="chose">Chose to tinker at the workbench. I like '
-        "taking things apart.</p></li>"
+        f'<li>{when} <span class="status">in the workshop</span><p class="considered">'
+        'That loose spring again.</p><p class="chose">Chose to tinker at the '
+        "workbench. I like taking things apart.</p></li>"
     ) in page(context, "/details")
 
 
@@ -435,7 +436,7 @@ def test_thoughts_not_claude_s_are_quieter_and_say_which_mind_made_them(world):
     when = town_time(context.words, at, context.clock)
     assert (
         f'<li class="aside">{when} <span class="kind">autopilot</span> '
-        '<span class="status">in the workshop</span> Foggy.'
+        '<span class="status">in the workshop</span><p class="considered">Foggy.</p>'
     ) in text
     assert "Chose to go to the garden, then water the herbs." in text
     # The fixture's step was the scripted mind's.
@@ -921,7 +922,7 @@ def test_a_thought_in_japanese_shows_its_translation_or_is_marked_english(world)
         conn, "That loose spring again.", en="That loose spring again.", ja="mata bane"
     )
     text = page(in_japanese(context), "/details")
-    assert " mata bane<p" in text
+    assert '<p class="considered">mata bane</p>' in text
     # Its reason has no translation yet: as it was written, marked as English.
     assert '<span lang="en">I like taking things apart.</span>' in text
     # In English, nothing is marked.

@@ -777,7 +777,7 @@ def test_at_the_noticeboard_it_sees_what_is_pinned_and_whether_it_was_answered(c
     assert notice == (
         'On the noticeboard: your question "Why is moss green?" (pinned yesterday, '
         'answered); your wish "I wish for a pond." (pinned earlier today, no answer '
-        "yet)."
+        "read yet)."
     )
     loop.world.state.location = "home"
     assert not [n for n in loop.world.observe().notices if "noticeboard" in n]
@@ -786,15 +786,25 @@ def test_at_the_noticeboard_it_sees_what_is_pinned_and_whether_it_was_answered(c
 def test_at_home_it_sees_the_mailbox_flag_up_while_mail_is_waiting(conn):
     loop, _, _, letters = board_loop(conn, PinWriter(), "tidy the den")
     flag = "The mailbox flag is up: there is mail waiting."
+    from_afar = (
+        "From here you can see the mailbox flag is up at home: there is mail waiting."
+    )
     loop.world.state.location = "home"
     assert flag not in loop.world.observe().notices
     note = letters.leave(KEEPER, AFTERNOON - timedelta(hours=1), "Hello, Juniper!")
     assert flag in loop.world.observe().notices
+    assert from_afar not in loop.world.observe().notices
+    # The garden has the den in sight, so it sees the flag from there too; the
+    # workshop does not.
     loop.world.state.location = "garden"
+    assert from_afar in loop.world.observe().notices
     assert flag not in loop.world.observe().notices
+    loop.world.state.location = "workshop"
+    assert not [n for n in loop.world.observe().notices if "mailbox" in n]
     letters.mark_read([note], AFTERNOON)
-    loop.world.state.location = "home"
-    assert flag not in loop.world.observe().notices
+    for place in ("home", "garden"):
+        loop.world.state.location = place
+        assert not [n for n in loop.world.observe().notices if "mailbox" in n]
 
 
 def test_an_empty_noticeboard_says_so(conn):
