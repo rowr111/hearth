@@ -26,11 +26,11 @@ from hearth.site.api.details import details
 from hearth.site.api.frame import frame
 from hearth.site.api.memories import memories
 from hearth.site.language import COOKIE, language_cookie
-from hearth.site.pages import esc, load_page_context, render_town_page
-from hearth.site.panels import town_panels
+from hearth.site.pages import esc, load_page_context
 from hearth.site.web import (
     HOST,
     load_built_app,
+    render_letters_page,
     render_note_page,
     start_page_server,
 )
@@ -95,14 +95,14 @@ def test_the_details_show_what_juniper_is_told_thinking_and_doing(setup):
 
 def test_everything_on_the_pages_made_here_is_escaped(setup):
     conn, _, context = setup
-    Memory(conn).add_feed(MORNING, "did", "<script>alert('hi')</script> & more")
+    Letters(conn).leave(KEEPER, MORNING, "<script>alert('hi')</script> & more")
     risky = load_page_context(
         context.database,
         TOWN,
         Identity(name="<b>Juniper</b>", species="raccoon", lines=()),
         context.clock,
     )
-    page = render_town_page(risky, town_panels(risky))
+    page = render_note_page(risky)
     assert "<script>alert" not in page
     assert "&lt;script&gt;alert(&#x27;hi&#x27;)&lt;/script&gt; &amp; more" in page
     assert "<b>Juniper</b>" not in page
@@ -142,17 +142,8 @@ def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
     assert body == (PROJECT_ROOT / "web" / "style.css").read_bytes()
 
 
-def test_only_the_town_page_may_run_a_script_and_only_its_own(server):
-    status, headers, body = get(server, "/")
-    assert status == 200
-    assert headers["Content-Security-Policy"] == (
-        "default-src 'none'; style-src 'self'; script-src 'self'; "
-        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
-    )
-    assert b'<canvas id="town"' in body
-    assert b'<script src="/town.js"></script>' in body
-    assert b'<script type="module" src="/panels.js"></script>' in body
-    assert b'http-equiv="refresh"' not in body
+def test_no_page_made_here_may_run_a_script(server):
+    # Only the app's pages may run scripts, and only its own (see test_the_app_s).
     for path in ("/note", "/letters", "/friends"):
         _, headers, _ = get(server, path)
         assert "script-src" not in headers["Content-Security-Policy"]
@@ -215,7 +206,7 @@ def test_a_language_hearth_does_not_have_is_refused(server, to):
     assert "Set-Cookie" not in headers
 
 
-@pytest.mark.parametrize("path", ["/", "/letters", "/note"])
+@pytest.mark.parametrize("path", ["/letters", "/note", "/friends"])
 def test_a_page_comes_in_the_browser_s_language(server, path):
     _, _, body = get(server, path, headers={"Accept-Language": "ja-JP,ja;q=0.9"})
     assert b'<html lang="ja">' in body
@@ -318,20 +309,8 @@ def test_a_request_too_broken_to_read_still_gets_an_error_page_in_english(server
     assert "Bad request syntax" in page
 
 
-def test_the_town_s_script_and_art_are_served(server):
-    status, headers, body = get(server, "/town.js")
-    assert status == 200
-    assert headers["Content-Type"] == "text/javascript; charset=utf-8"
-    assert body == (PROJECT_ROOT / "web" / "town.js").read_bytes()
-    status, headers, body = get(server, "/panels.js")
-    assert status == 200
-    assert headers["Content-Type"] == "text/javascript; charset=utf-8"
-    assert body == (PROJECT_ROOT / "web" / "panels.js").read_bytes()
-    status, headers, body = get(server, "/sounds.js")
-    assert status == 200
-    assert headers["Content-Type"] == "text/javascript; charset=utf-8"
-    assert body == (PROJECT_ROOT / "web" / "sounds.js").read_bytes()
-    status, headers, body = get(server, "/town/art.json")
+def test_the_town_s_art_and_map_are_served(server):
+    status, headers, body = get(server, "/api/town/art")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     art = json.loads(body)
@@ -339,7 +318,7 @@ def test_the_town_s_script_and_art_are_served(server):
     assert "grass" in art["tiles"]
     assert all(len(row) == 32 for rows in art["tiles"].values() for row in rows)
     assert "den" in art["objects"]
-    status, headers, body = get(server, "/town/map.json")
+    status, headers, body = get(server, "/api/town/map")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     town_map = json.loads(body)
@@ -348,7 +327,7 @@ def test_the_town_s_script_and_art_are_served(server):
 
 
 def test_the_town_s_state_is_served_fresh_each_time(server):
-    status, headers, body = get(server, "/town/state.json")
+    status, headers, body = get(server, "/api/town/state")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
@@ -365,7 +344,6 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
         "finds",
         "pins",
         "thought",
-        "version",
         "hour",
         "weather",
     }
@@ -374,22 +352,37 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
 
 
 def test_the_town_s_panels_are_served_fresh_each_time(server):
-    status, headers, body = get(server, "/town/panels.json")
+    status, headers, body = get(server, "/api/town")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
     assert headers["Content-Security-Policy"].startswith("default-src 'none'")
     panels = json.loads(body)
-    assert set(panels) == {"top", "needs", "right", "under"}
-    assert panels["right"].startswith('<section class="thinking">\n<h2>Thinking</h2>')
+    assert set(panels) == {
+        "updated",
+        "words",
+        "top",
+        "waking",
+        "needs",
+        "right",
+        "under",
+    }
+    assert panels["right"]["thinking"]["heading"] == "Thinking"
 
 
 def test_the_town_s_cards_are_served_fresh_each_time(server):
-    status, headers, body = get(server, "/town/cards.json")
+    status, headers, body = get(server, "/api/town/cards")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
-    assert set(json.loads(body)) == {"mail", "board", "finds", "diary", "terminal"}
+    assert set(json.loads(body)) == {
+        "updated",
+        "mail",
+        "board",
+        "finds",
+        "diary",
+        "terminal",
+    }
 
 
 # --- The app ------------------------------------------------------------------------
@@ -419,7 +412,7 @@ def test_the_app_s_build_is_read_with_only_the_files_hearth_serves(built, tmp_pa
     assert load_built_app(tmp_path / "nowhere") is None
 
 
-@pytest.mark.parametrize("path", ["/details", "/self", "/days", "/memories"])
+@pytest.mark.parametrize("path", ["/", "/details", "/self", "/days", "/memories"])
 def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server, path):
     status, headers, body = get(app_server, path)
     assert status == 200
@@ -440,7 +433,7 @@ def test_the_pages_not_in_the_app_are_hearth_s_own_with_no_scripts(app_server):
 
 
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
-@pytest.mark.parametrize("path", ["/details", "/self", "/days", "/memories"])
+@pytest.mark.parametrize("path", ["/", "/details", "/self", "/days", "/memories"])
 def test_the_app_s_pages_say_how_to_build_it_until_it_is_built(
     server, setup, path, browser, language
 ):
@@ -555,6 +548,13 @@ def test_the_app_s_data_comes_in_the_reader_s_language(server, setup):
         "/page.html",
         "/town/panels.html",
         "/town/../style.css",
+        # Where the old Town page's scripts and data were.
+        "/town.js",
+        "/panels.js",
+        "/sounds.js",
+        "/town/art.json",
+        "/town/state.json",
+        "/town/panels.json",
         "/../pyproject.toml",
         "/data/hearth.sqlite3",
         "/%2e%2e/.env",
@@ -648,7 +648,7 @@ def waiting(setup):
 def test_the_note_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
     assert {"path": "/note", "label": "Leave a note"} in frame(context)["menu"]
-    page = render_town_page(context, town_panels(context))
+    page = render_letters_page(context)
     assert '<a href="/note">Leave a note</a>' in page
 
 
@@ -793,7 +793,7 @@ def friend(setup, username="Mossy"):
 def test_the_friends_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
     assert {"path": "/friends", "label": "Friends"} in frame(context)["menu"]
-    page = render_town_page(context, town_panels(context))
+    page = render_letters_page(context)
     assert '<a href="/friends">Friends</a>' in page
 
 
@@ -1410,13 +1410,12 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
 @pytest.mark.parametrize(
     "path",
     [
-        "/",
         "/api/details",
         "/api/days",
         "/note",
-        "/town/state.json",
-        "/town/panels.json",
-        "/town/cards.json",
+        "/api/town",
+        "/api/town/state",
+        "/api/town/cards",
     ],
 )
 def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):

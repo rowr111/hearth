@@ -21,19 +21,23 @@ from hearth.remembering.memory import Memory
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.site.api.shared import real_moment, town_moment
 from hearth.site.api.town import (
+    GAUGE_HIGH,
+    GAUGE_LOW,
+    GAUGES,
     LOOKUPS_SHOWN,
     OPEN_METEO,
     cards,
     panels,
     weather_shown,
 )
-from hearth.site.pages import GAUGE_HIGH, GAUGE_LOW, GAUGES, load_page_context
+from hearth.site.pages import load_page_context
 from hearth.site.when import day_label
 from hearth.site.words import load_words
 from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
+from hearth.town.moves import NEEDS
 from hearth.town.weather import Weather, weather_to_json
 from hearth.town.world import Underway, WorldState
 from hearth.translations import Translations
@@ -195,7 +199,64 @@ def test_the_weather_and_the_part_of_the_day_in_japanese(database):
     assert any(afternoon in part for part in top["when"] if isinstance(part, str))
 
 
+# --- The town's own words ------------------------------------------------------------
+
+
+def test_the_town_s_own_parts_say_what_they_are(database):
+    words = now_panels(database)["words"]
+    assert words == {
+        "canvas": "Juniper's town, drawn in pixels.",
+        "inside": "Inside",
+        "outside": "Outside",
+        "showTown": "Show the town",
+        "showInside": "Show inside",
+        "speaker": {
+            "label": "Sound",
+            "on": "Sound on",
+            "off": "Sound off",
+            "waiting": "Click anywhere to hear the sounds",
+        },
+    }
+
+
+def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
+    context = japanese(database)
+    english, words = context.wording["en"], context.words
+    said = panels(context)["words"]
+    for key, shown in [
+        ("town.inside", said["inside"]),
+        ("town.outside", said["outside"]),
+        ("town.show_town", said["showTown"]),
+        ("town.show_inside", said["showInside"]),
+        ("speaker.off", said["speaker"]["off"]),
+        ("speaker.waiting", said["speaker"]["waiting"]),
+    ]:
+        assert shown == words.say(key)
+        assert shown != english.say(key)
+    assert said["canvas"] == words.say("town.canvas", name=JUNIPER_IN_JAPANESE)
+
+
+def test_a_named_town_is_named_by_its_drawing_in_each_language(database):
+    path, _ = database
+    sukurappuuddo = "".join(
+        map(chr, (0x30B9, 0x30AF, 0x30E9, 0x30C3, 0x30D7, 0x30A6, 0x30C3, 0x30C9))
+    )
+    resident = replace(
+        RESIDENT, town="Scrapwood", names={"ja": {"town": sukurappuuddo}}
+    )
+    context = load_page_context(path, TOWN, resident, ManualClock(NOW))
+    canvas = panels(context)["words"]["canvas"]
+    assert canvas == "Scrapwood, Juniper's town, drawn in pixels."
+    japanese = replace(context, language="ja")
+    said = japanese.words.say("town.canvas_town", name="Juniper", town=sukurappuuddo)
+    assert panels(japanese)["words"]["canvas"] == said
+
+
 # --- The needs ---------------------------------------------------------------------
+
+
+def test_each_need_has_a_gauge():
+    assert set(GAUGES) == set(NEEDS)
 
 
 def test_the_needs_are_gauges_from_nothing_to_full(database):

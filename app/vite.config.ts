@@ -8,16 +8,11 @@ const hearth = process.env.HEARTH_URL ?? "http://127.0.0.1:8765";
 const toHearth = { target: hearth, changeOrigin: true };
 
 // What hearth serves itself rather than the app: its data, its language picker, and
-// the pages not yet in the app, with what they load. "^/$" is the Town page alone,
-// since a plain "/" would take in every path.
+// the pages not yet in the app, with what they load.
 const HEARTH_PATHS = [
   "/api",
   "/language",
   "/style.css",
-  "^/$",
-  "/town",
-  "/panels.js",
-  "/sounds.js",
   "/note",
   "/letters",
   "/friends",

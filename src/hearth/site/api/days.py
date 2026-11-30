@@ -12,13 +12,14 @@ from hearth.resident.threads import Threads
 from hearth.site.api.shared import (
     Data,
     diary_today,
+    find_name,
     label_day,
     listed,
     page,
     thought,
     written,
 )
-from hearth.site.pages import PageContext, find_name
+from hearth.site.pages import PageContext
 from hearth.site.translated import Translated
 from hearth.site.when import day_label
 from hearth.site.words import Words

@@ -2,7 +2,7 @@
 sits around the town, and its cards, what a clickable thing on the town shows when
 clicked.
 
-The panels (see panels):
+The panels (see panels), with what the town's own parts say (see _words):
 - top: the town's day and time, with the part of the day, and the weather; on the
   resident's birthday in the town, that it is;
 - needs: how well its needs are met, and its mood, as gauges;
@@ -31,21 +31,16 @@ from hearth.site.api.shared import (
     Data,
     diary_today,
     feed_line,
+    feed_rows,
+    found_words,
+    known_weather,
     page,
     real_moment,
     thought,
     town_moment,
     written,
 )
-from hearth.site.pages import (
-    GAUGE_HIGH,
-    GAUGE_LOW,
-    GAUGES,
-    PageContext,
-    feed_rows,
-    found_words,
-    known_weather,
-)
+from hearth.site.pages import PageContext
 from hearth.site.translated import Translated
 from hearth.site.when import part_words
 from hearth.site.words import Words
@@ -75,6 +70,13 @@ LETTER_CHARS = 140
 LOOKUPS_SHOWN = 5
 # Where the weather comes from, credited wherever it is shown.
 OPEN_METEO = "https://open-meteo.com/"
+# Each need as a gauge, named for what fills it: a full gauge means the need is well
+# met. Mood has a gauge of its own. In this order; their names are in the wording
+# files ([gauges]).
+GAUGES = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
+# Browsers color a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
+GAUGE_LOW = 0.3
+GAUGE_HIGH = 0.7
 
 
 def panels(context: PageContext) -> Data:
@@ -108,10 +110,11 @@ def _panels(
 ) -> Data:
     world_state, needs = load_state(conn, context.town)
     weather = known_weather(conn, real_clock(context.clock).now())
-    top = _top(context, now, weather)
+    top, words = _top(context, now, weather), _words(context)
     if world_state is None or needs is None:
         waking = context.words.say("panels.waking", name=context.names.name)
         return {
+            "words": words,
             "top": top,
             "waking": waking,
             "needs": None,
@@ -119,11 +122,35 @@ def _panels(
             "under": None,
         }
     return {
+        "words": words,
         "top": top,
         "waking": None,
         "needs": _needs(context, needs),
         "right": _right(context, conn, said, world_state),
         "under": _under(context, said, world_state, now),
+    }
+
+
+def _words(context: PageContext) -> Data:
+    """What the town's own parts say, in the page's language: what the drawing is,
+    for whoever cannot see it (the town by its name, when the identity file gives it
+    one); the button on the frame that shows inside or out; and the speaker in the
+    header's corner, on, off, or waiting to be heard."""
+    words, names = context.words, context.names
+    if names.town:
+        canvas = words.say("town.canvas_town", name=names.name, town=names.town)
+    else:
+        canvas = words.say("town.canvas", name=names.name)
+    return {
+        "canvas": canvas,
+        "inside": words.say("town.inside"),
+        "outside": words.say("town.outside"),
+        "showTown": words.say("town.show_town"),
+        "showInside": words.say("town.show_inside"),
+        "speaker": {
+            key: words.say(f"speaker.{key}")
+            for key in ("label", "on", "off", "waiting")
+        },
     }
 
 

@@ -1,8 +1,8 @@
 """What the Town page is told every second or so: where the resident is and what it
 is doing, in plain words, whether it is asleep, whether mail is waiting, the town's
-hour, the weather, when it last chose what to do next (for the thought bubble), and
-the version of the page's files, so a page left open across a change to them loads
-itself again. While it is in an indoor place it is told which, and what it is doing
+hour, the weather, and when it last chose what to do next (for the thought bubble).
+(A page left open across a change to hearth's files loads itself again by the
+frame's version, see frame.) While it is in an indoor place it is told which, and what it is doing
 there, so the page can show the room with it at that activity's spot; and how the
 chores stand and how many finds it has kept, which the room shows; and what is
 pinned on the noticeboard, which the town shows.
@@ -21,7 +21,8 @@ from typing import Any
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.remembering.thoughts import Thoughts
-from hearth.site.pages import PageContext, connect_read_only, known_weather
+from hearth.site.api.shared import known_weather
+from hearth.site.pages import PageContext, connect_read_only
 from hearth.state import load_state
 from hearth.town.chores import Chores
 from hearth.town.clock import Clock, real_clock, real_time, to_local
@@ -36,8 +37,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
     is the walk under way, if any, with its start and end in real time, and `mail`
     says whether mail is waiting. `hour` is the town's local hour, with its
     fraction, and `weather` the kind of weather and how windy it is, or None while
-    the weather is not known. `version` is the page's own (see page_version): an
-    open page that was given another one loads itself again. `thought` is when it
+    the weather is not known. `thought` is when it
     last chose what to do next, in real time, or None before it ever has: the page
     shows a thought bubble over it for a moment when that is new.
 
@@ -65,7 +65,6 @@ def town_state(context: PageContext) -> dict[str, Any]:
         "finds": finds,
         "pins": pins,
         "thought": _real_ms(context.clock, latest[0].at) if latest else None,
-        "version": context.version,
         "hour": local.hour + local.minute / 60 + local.second / 3600,
         "weather": (
             {"kind": weather.kind, "wind": weather.windiness}

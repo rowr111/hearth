@@ -9,8 +9,8 @@ import { useEffect, useState } from "react";
 export type Said = { text: string; lang?: string };
 
 // A moment, as shown, with the moment itself for machines and, in its tooltip, the
-// real time it was (for a town time).
-export type Time = { shown: string; datetime: string; title: string };
+// real time it was (for a town time; a real time has none).
+export type Time = { shown: string; datetime: string; title?: string };
 
 // A link to one of hearth's pages.
 export type PageLink = { href: string; text: string };
@@ -32,8 +32,9 @@ export type Noted = { said: Said; status: string };
 export type MenuLink = { path: string; label: string };
 export type LanguageChoice = { code: string; label: string; name: string };
 
-// What every page has around it.
+// What every page has around it, and the version of what hearth serves.
 export type Frame = {
+  version: string;
   lang: string;
   title: string;
   name: string;
@@ -127,6 +128,10 @@ export type WhoItIs = {
   } | null;
 };
 
+// A diary entry: its town time, when it was really written, if the diary knows, and
+// what it says.
+export type DiaryEntry = { at: Time; written: string | null; said: Said };
+
 export type Days = {
   updated: string;
   lastNight: {
@@ -136,7 +141,7 @@ export type Days = {
     nothing: string;
   };
   week: Listed<{ day: string; said: Said }>;
-  diary: Listed<{ at: Time; written: string | null; said: Said }>;
+  diary: Listed<DiaryEntry>;
   // Today's thoughts themselves only when asked for (`?thoughts=1`).
   thoughts: {
     heading: string;
@@ -172,6 +177,132 @@ export type Memories = {
   kept: Listed<MemoryItem>;
   strongest: Listed<MemoryItem>;
 };
+
+// What the town's own parts say: what the drawing is, for whoever cannot see it; the
+// button on the frame that shows inside or out; and the speaker.
+export type TownWords = {
+  canvas: string;
+  inside: string;
+  outside: string;
+  showTown: string;
+  showInside: string;
+  speaker: { label: string; on: string; off: string; waiting: string };
+};
+
+// The Town page's panels: the day and the weather on top; then, once the resident
+// has a state (until then, `waking` says it is waking up), how its needs are met, its
+// newest thought and feed, and what it is doing.
+export type TownPanels = {
+  updated: string;
+  words: TownWords;
+  top: {
+    when: Part[];
+    weather: { brief: string; credit: Part[] } | null;
+    birthday: string | null;
+  };
+  waking: string | null;
+  needs: {
+    label: string;
+    gauges: { label: string; value: number }[];
+    low: number;
+    high: number;
+  } | null;
+  right: {
+    thinking: {
+      heading: string;
+      thought: Thought | null;
+      nothing: string;
+      more: PageLink;
+    };
+    lately: {
+      heading: string;
+      lines: FeedLine[];
+      nothing: string;
+      more: PageLink;
+    };
+  } | null;
+  under: {
+    doing: string;
+    along: { span: Part[]; value: number; label: string } | null;
+  } | null;
+};
+
+// What each clickable thing on the town shows, by card.
+export type TownCards = {
+  mail: {
+    title: string;
+    waiting: string;
+    letters: { status: Part[]; start: Said; said: Said }[];
+    link: PageLink;
+  };
+  board: {
+    title: string;
+    items: {
+      kind: string;
+      kindShown: string;
+      said: Said;
+      answered: string | null;
+      answer: PageLink | null;
+    }[];
+    nothing: string;
+  };
+  finds: {
+    title: string;
+    items: { text: string; at: Time }[];
+    nothing: string;
+  };
+  diary: {
+    title: string;
+    items: DiaryEntry[];
+    nothing: string;
+    link: PageLink;
+  };
+  terminal: {
+    title: string;
+    items: {
+      at: Time;
+      topic: Said;
+      outcome: string | null;
+      found: Said | null;
+      read: string[];
+    }[];
+    nothing: string;
+    readHeading: string;
+  };
+};
+
+// What hearth says at `path`, which does not change while it runs (the town's art
+// and map), asked for once; if hearth cannot answer (it may be restarting), asked
+// again after `retryMs`. Until then, nothing.
+export function useLoaded<T>(path: string, retryMs: number): T | undefined {
+  const [loaded, setLoaded] = useState<T>();
+  useEffect(() => {
+    const stop = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    async function load() {
+      try {
+        const response = await fetch(path, { signal: stop.signal });
+        if (!response.ok) {
+          throw new Error(`hearth answered ${response.status}`);
+        }
+        const said = (await response.json()) as T;
+        if (!stop.signal.aborted) {
+          setLoaded(said);
+        }
+      } catch {
+        if (!stop.signal.aborted) {
+          retry = setTimeout(load, retryMs);
+        }
+      }
+    }
+    void load();
+    return () => {
+      stop.abort();
+      clearTimeout(retry);
+    };
+  }, [path, retryMs]);
+  return loaded;
+}
 
 // How often a page asks for what it shows, in milliseconds.
 export const ASK_EVERY_MS = 2000;

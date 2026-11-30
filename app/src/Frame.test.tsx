@@ -1,13 +1,35 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
+import { useEffect } from "react";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useOutletContext,
+} from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { type Frame as FrameData, forgetAnswers } from "./data";
-import { Frame } from "./Frame";
+import { Frame, type FrameSlots, useReloadWhenChanged } from "./Frame";
+
+// A page that puts the speaker in the frame's corner, as the Town page does.
+function WithSpeaker() {
+  const { showSpeaker } = useOutletContext<FrameSlots>();
+  useEffect(() => {
+    showSpeaker({ label: "Sound", on: "On", off: "Off", waiting: "Wait" });
+    return () => showSpeaker(null);
+  }, [showSpeaker]);
+  return <main>The town</main>;
+}
 
 // "Japanese", written in Japanese, as the picker shows it.
 const JAPANESE = String.fromCodePoint(0x65e5, 0x672c, 0x8a9e);
 
 const FRAME: FrameData = {
+  version: "first",
   lang: "en",
   title: "hearth: Juniper",
   name: "Juniper",
@@ -40,6 +62,7 @@ function showAt(path: string) {
       {
         Component: Frame,
         children: [
+          { path: "/", Component: WithSpeaker },
           { path: "/details", element: <main>The page</main> },
           { path: "/self", element: <main>Who it is</main> },
         ],
@@ -98,4 +121,34 @@ it("goes to another of the app's pages without loading anything", async () => {
   expect(self.getAttribute("aria-current")).toBe("page");
   // The frame stays as it is: asked for once.
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("shows the speaker in the corner only while a page puts it there", async () => {
+  showAt("/");
+  const speaker = await screen.findByRole("button", { name: "Sound" });
+  expect(speaker.closest(".corner")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("link", { name: "Details" }));
+  await screen.findByText("The page");
+  expect(screen.queryByRole("button", { name: "Sound" })).toBeNull();
+});
+
+it("marks only the page shown, the Town page's address too", async () => {
+  showAt("/");
+  const town = await screen.findByRole("link", { name: "Town" });
+  expect(town.getAttribute("aria-current")).toBe("page");
+  const details = screen.getByRole("link", { name: "Details" });
+  expect(details.getAttribute("aria-current")).toBeNull();
+});
+
+it("loads the page again once hearth gives another version", () => {
+  const reload = vi.fn();
+  const { rerender } = renderHook(
+    ({ version }) => useReloadWhenChanged(version, reload),
+    { initialProps: { version: undefined as string | undefined } },
+  );
+  rerender({ version: "first" });
+  rerender({ version: "first" });
+  expect(reload).not.toHaveBeenCalled();
+  rerender({ version: "second" });
+  expect(reload).toHaveBeenCalledTimes(1);
 });

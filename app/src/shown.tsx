@@ -1,10 +1,19 @@
 // How the app shows hearth's values (see data): what was written, times, sentences
-// with something in them, links to hearth's pages, lists, thoughts, and a page's
-// body under the frame.
+// with something in them, links to hearth's pages, lists, thoughts, lines of the
+// feed, diary entries, and a page's body under the frame.
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router";
-import type { Listed, PageLink, Part, Said, Thought, Time } from "./data";
+import type {
+  DiaryEntry,
+  FeedLine,
+  Listed,
+  PageLink,
+  Part,
+  Said,
+  Thought,
+  Time,
+} from "./data";
 import { APP_PAGES } from "./paths";
 
 // What was written, marked English while it has no translation yet, so a page in
@@ -22,10 +31,12 @@ export function When({ time }: { time: Time }) {
   );
 }
 
-// A link to one of hearth's pages: one of the app's own is shown without loading
+// A link to one of hearth's pages: one of the app's own (whatever follows its path,
+// as a place on it, "#feed", or what it asks, "?about=3") is shown without loading
 // anything; any other loads as a page.
 export function ToPage({ link }: { link: PageLink }) {
-  if (APP_PAGES.has(link.href)) {
+  const path = link.href.split(/[?#]/)[0] ?? "";
+  if (APP_PAGES.has(path)) {
     return <Link to={link.href}>{link.text}</Link>;
   }
   return <a href={link.href}>{link.text}</a>;
@@ -128,8 +139,36 @@ export function ThoughtItem({ thought }: { thought: Thought }) {
   );
 }
 
+// A line of its feed: its town time and kind, and what happened under them.
+export function FeedItem({ line }: { line: FeedLine }) {
+  return (
+    <li>
+      <When time={line.at} />{" "}
+      <span className={`kind kind-${line.kind}`}>{line.kindShown}</span>
+      <p className="what">
+        <SaidText said={line.what} />
+      </p>
+    </li>
+  );
+}
+
+// A diary entry: its town time, when it was really written, if the diary knows,
+// and what it says.
+export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
+  return (
+    <article>
+      <When time={entry.at} />
+      <Status text={entry.written} />
+      <p className="entry">
+        <SaidText said={entry.said} />
+      </p>
+    </article>
+  );
+}
+
 // A page's own part, under the frame: what it shows, and when hearth made it, at
-// its foot. Until hearth has answered, empty.
+// its foot. Until hearth has answered, empty. Once it has, a place on the page that
+// the address names ("#feed") is scrolled to, once for each address.
 export function Page({
   updated,
   children,
@@ -137,6 +176,17 @@ export function Page({
   updated?: string;
   children?: ReactNode;
 }) {
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    const { hash, href } = window.location;
+    if (updated === undefined || !hash || scrolledFor.current === href) {
+      return;
+    }
+    scrolledFor.current = href;
+    document
+      .getElementById(decodeURIComponent(hash.slice(1)))
+      ?.scrollIntoView();
+  }, [updated]);
   return (
     <>
       <main>{children}</main>

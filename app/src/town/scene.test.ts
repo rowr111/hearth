@@ -1,0 +1,275 @@
+import { expect, it } from "vitest";
+import { lightAt, lowLight } from "./light";
+import type { Picture, Pictures } from "./pictures";
+import {
+  cardPlace,
+  clickableAt,
+  figureAt,
+  inBed,
+  shownAs,
+  spotIn,
+  viewOf,
+  whereNow,
+  withAsked,
+} from "./scene";
+import type { TownMap, TownState } from "./types";
+
+// A picture as the scene sees it: only its size counts.
+function sized(width: number, height: number): Picture {
+  return { width, height } as Picture;
+}
+
+function view(more: Partial<TownMap> = {}): TownMap {
+  return {
+    width: 10,
+    height: 8,
+    rows: [],
+    legend: {},
+    cells: [],
+    objects: [],
+    spots: {},
+    routes: {},
+    rooms: {},
+    in_bed: [],
+    bed: "bed",
+    activity_spots: {},
+    poses: {},
+    ...more,
+  };
+}
+
+const DEN = view({
+  objects: [{ name: "bed", x: 1, y: 1 }],
+  spots: { door: [4, 6], middle: [5, 4], "tidy the den": [2, 3] },
+  in_bed: ["sleep"],
+});
+
+const MAP = view({
+  objects: [
+    { name: "den", x: 1, y: 1, place: "home", lit_by: "lamp" },
+    { name: "shed", x: 6, y: 1, place: "workshop" },
+    { name: "mailbox", x: 4, y: 3, card: "mail" },
+    { name: "bench", x: 2, y: 6 },
+  ],
+  spots: { home: [2, 3], garden: [7, 6] },
+  routes: {
+    "home>garden": [
+      [2, 3],
+      [2, 6],
+      [7, 6],
+    ],
+  },
+  rooms: { home: DEN },
+  activity_spots: { "sit on the bench and watch": [3, 6] },
+  poses: { "sit on the bench and watch": "sitting" },
+});
+
+const TOWN: Pictures = {
+  map: MAP,
+  size: 32,
+  tiles: {},
+  objects: {
+    den: sized(64, 64),
+    "den lit": sized(64, 64),
+    shed: sized(64, 64),
+    "shed lit": sized(64, 64),
+    mailbox: sized(32, 32),
+    bench: sized(64, 32),
+  },
+  idle: [sized(32, 32), sized(32, 32)],
+  walk: [sized(32, 32), sized(32, 32), sized(32, 32)],
+  poses: { sitting: [sized(32, 32)] },
+  sleeping: sized(32, 32),
+  litAt: { den: [20, 30] },
+};
+
+function state(more: Partial<TownState> = {}): TownState {
+  return {
+    place: "home",
+    doing: "Juniper is at home.",
+    asleep: false,
+    walk: null,
+    inside: null,
+    activity: null,
+    mail: false,
+    chores: { lamp: "going", clock: "going" },
+    finds: 0,
+    pins: [],
+    thought: null,
+    hour: 12,
+    weather: null,
+    ...more,
+  };
+}
+
+it("lets the address ask for a weather and hour, changing only the page", () => {
+  const asked = new URLSearchParams("weather=snow&hour=22&wind=strong");
+  const told = state();
+  expect(withAsked(told, asked)).toMatchObject({
+    weather: { kind: "snow", wind: "strong" },
+    hour: 22,
+  });
+  expect(told.weather).toBeNull();
+  expect(withAsked(told, new URLSearchParams())).toEqual(told);
+});
+
+it("shows the room it is in, if the map has one, or else the town", () => {
+  expect(viewOf(MAP, state({ inside: "home" }))).toBe("home");
+  expect(viewOf(MAP, state({ inside: "workshop" }))).toBe("town");
+  expect(viewOf(MAP, state())).toBe("town");
+});
+
+it("stands at what it is doing, by the door, or in the middle", () => {
+  expect(spotIn(DEN, state({ activity: "tidy the den" }))).toEqual([2, 3]);
+  expect(spotIn(DEN, state({ activity: null }))).toEqual([4, 6]);
+  expect(spotIn(DEN, state({ activity: "read the old diary" }))).toEqual([
+    5, 4,
+  ]);
+});
+
+it("lies in the bed only in the room it is in, doing what is done there", () => {
+  const sleeping = state({ inside: "home", activity: "sleep" });
+  expect(inBed(MAP, sleeping, DEN)).toBe(true);
+  expect(
+    inBed(MAP, state({ inside: "home", activity: "tidy the den" }), DEN),
+  ).toBe(false);
+  expect(inBed(MAP, { ...sleeping, inside: null }, DEN)).toBe(false);
+  expect(inBed(MAP, sleeping, null)).toBe(false);
+});
+
+it("walks its route at the pace of the walk's real times, facing the way it goes", () => {
+  const walking = state({
+    walk: { from: "home", to: "garden", start: 1000, end: 3000 },
+  });
+  expect(whereNow(MAP, walking, 1000, 1)).toEqual({
+    x: 2,
+    y: 3,
+    walking: true,
+    facing: 1,
+  });
+  // A quarter of the way: halfway down the first leg, still facing as it was.
+  expect(whereNow(MAP, walking, 1500, -1)).toMatchObject({
+    x: 2,
+    y: 4.5,
+    facing: -1,
+  });
+  // On the second leg, going right, it turns right.
+  expect(whereNow(MAP, walking, 2500, -1)).toMatchObject({
+    x: 4.5,
+    y: 6,
+    facing: 1,
+  });
+  // Arrived, it stands at the end.
+  expect(whereNow(MAP, walking, 9000, 1)).toMatchObject({
+    x: 7,
+    y: 6,
+    walking: false,
+  });
+  // Not walking, it is at its place's spot.
+  expect(whereNow(MAP, state({ place: "garden" }), 0, 1)).toMatchObject({
+    x: 7,
+    y: 6,
+    walking: false,
+  });
+});
+
+it("is drawn at its activity's own spot, in that activity's pose", () => {
+  const sitting = state({
+    place: "garden",
+    activity: "sit on the bench and watch",
+  });
+  const { figure } = figureAt(TOWN, sitting, null, 0, 0, 1);
+  expect(figure).toMatchObject({
+    frame: "sitting 0",
+    x: 96,
+    y: 192,
+    grounded: true,
+  });
+  const asleep = figureAt(
+    TOWN,
+    state({ asleep: true }),
+    null,
+    600,
+    0,
+    1,
+  ).figure;
+  expect(asleep).toMatchObject({ frame: "asleep 1", x: 64, y: 32 - 1 });
+  // At a place the map does not know, it is not drawn.
+  expect(
+    figureAt(TOWN, state({ place: "nowhere" }), null, 0, 0, 1).figure,
+  ).toBeNull();
+});
+
+it("shows what is true: mail, pins, the lamp, finds, and lit buildings at dark", () => {
+  const day = shownAs(
+    TOWN,
+    state({ mail: true, pins: [1, 2, 3, 4], finds: 2 }),
+    null,
+    MAP,
+  );
+  expect(day).toEqual({
+    mailbox: "mailbox with mail",
+    noticeboard: "noticeboard 3 pins",
+    lamp: "lamp lit",
+    shelf: "shelf with finds",
+  });
+  // At night, the den is lit by its lamp while the lamp burns, and the shed while it
+  // is inside, awake.
+  const night = shownAs(
+    TOWN,
+    state({ hour: 22, inside: "workshop" }),
+    null,
+    MAP,
+  );
+  expect(night).toMatchObject({ den: "den lit", shed: "shed lit" });
+  const out = shownAs(
+    TOWN,
+    state({
+      hour: 22,
+      inside: "workshop",
+      asleep: true,
+      chores: { lamp: "out" },
+    }),
+    null,
+    MAP,
+  );
+  expect(out.den).toBeUndefined();
+  expect(out.shed).toBeUndefined();
+  // In the room, asleep in bed.
+  const inBedNow = state({ inside: "home", activity: "sleep" });
+  expect(shownAs(TOWN, inBedNow, DEN, DEN).bed).toBe("bed asleep");
+});
+
+it("blends the hour's light, dark enough at night for lamps to glow", () => {
+  expect(lightAt(12)).toEqual([255, 255, 255, 0]);
+  expect(lightAt(2)).toEqual([20, 24, 60, 0.5]);
+  expect(lightAt(18)[3]).toBeCloseTo(0.1);
+  expect(lowLight(22)).toBe(true);
+  expect(lowLight(12)).toBe(false);
+});
+
+it("finds what a click hits: a thing with a card, or a building with a room", () => {
+  // At scale 2 on a screen of ratio 2, a tile is 32 of the page's pixels.
+  expect(clickableAt(TOWN, MAP, 2, 2, 4 * 32 + 5, 3 * 32 + 5)?.name).toBe(
+    "mailbox",
+  );
+  expect(clickableAt(TOWN, MAP, 2, 2, 2 * 32 + 5, 2 * 32 + 5)?.name).toBe(
+    "den",
+  );
+  // The shed's place has no room, and the bench shows no card.
+  expect(clickableAt(TOWN, MAP, 2, 2, 7 * 32, 2 * 32)).toBeNull();
+  expect(clickableAt(TOWN, MAP, 2, 2, 2 * 32 + 5, 6 * 32 + 5)).toBeNull();
+});
+
+it("puts a card to the right of what was clicked, or to its left without room", () => {
+  const mailbox = { name: "mailbox", x: 4, y: 3, card: "mail" };
+  const canvas = { left: 12, top: 12 };
+  expect(cardPlace(mailbox, 1, 32, canvas, 200, 600)).toEqual({
+    left: 12 + 5 * 32 + 4,
+    top: 12 + 3 * 32,
+  });
+  expect(cardPlace(mailbox, 1, 32, canvas, 500, 600)).toEqual({
+    left: 0,
+    top: 12 + 3 * 32,
+  });
+});

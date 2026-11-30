@@ -7,12 +7,12 @@
 import { Link, useSearchParams } from "react-router";
 import { ASK_EVERY_MS, type Days as DaysData, useAsked } from "../data";
 import {
+  DiaryArticle,
   ListedSection,
   Page,
   SaidText,
   Status,
   ThoughtItem,
-  When,
 } from "../shown";
 
 export function Days() {
@@ -54,13 +54,7 @@ export function Days() {
         <h2>{diary.heading}</h2>
         {diary.items.length ? (
           diary.items.map((entry) => (
-            <article key={entry.at.datetime}>
-              <When time={entry.at} />
-              <Status text={entry.written} />
-              <p className="entry">
-                <SaidText said={entry.said} />
-              </p>
-            </article>
+            <DiaryArticle key={entry.at.datetime} entry={entry} />
           ))
         ) : (
           <p>{diary.nothing}</p>

@@ -1,11 +1,12 @@
 """What every page has around it (see api.frame), for the owner and for the public
 view, in each language."""
 
-from api_town import JUNIPER_IN_JAPANESE, NOW, in_japanese
+from api_town import JUNIPER_IN_JAPANESE, NOW, RESIDENT, TOWN, in_japanese
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.site.api.frame import frame
+from hearth.site.pages import load_page_context, page_version
 
 # "Japanese", written in Japanese, as the picker shows it.
 JAPANESE = "".join(map(chr, (0x65E5, 0x672C, 0x8A9E)))
@@ -70,3 +71,14 @@ def test_the_frame_gives_the_version_of_what_hearth_serves(town):
     _, owner, visitor = town
     assert frame(owner)["version"] == owner.version
     assert frame(visitor)["version"] == owner.version
+
+
+def test_the_version_follows_what_an_open_page_holds_on_to(town):
+    _, owner, _ = town
+    again = load_page_context(owner.database, TOWN, RESIDENT, owner.clock)
+    assert len(owner.version) == 12
+    assert again.version == owner.version  # a restart with nothing new
+    changed = page_version(owner.stylesheet + b"\n/* a change */", owner.art)
+    assert changed != page_version(owner.stylesheet, owner.art)
+    # Where one part ends and the next begins counts too.
+    assert page_version(b"ab", b"c") != page_version(b"a", b"bc")

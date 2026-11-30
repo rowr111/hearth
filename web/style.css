@@ -41,6 +41,12 @@ footer {
   margin-inline: auto;
 }
 
+/* The app's pages sit in its root element: laid out as if they were straight in the
+   body, as the pages made by hearth are, so the same rules hold for both. */
+#root {
+  display: contents;
+}
+
 /* A page in Japanese: fonts that have Japanese, as the reader's system has them,
    and lines broken between phrases rather than inside words, where the browser
    can. Anything on it still in English (see Translated) is marked so, and keeps

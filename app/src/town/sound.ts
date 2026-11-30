@@ -1,74 +1,100 @@
 // Sounds on the Town page: the door's creak and thump as the resident goes in or out
-// (town.js says when, with a "resident-door" event). This has to be JavaScript: sound
-// can only be made in the browser. It is made there too, with the Web Audio API, so
-// there are no sound files. It is off until the speaker in the header's corner is
-// pressed, which plays the door once, so it can be heard at once; the choice is
-// remembered in this browser, and a page loaded with it on stays quiet until it is
-// first clicked, since browsers let a page play sound only after that: meanwhile the
-// speaker shows dimmed, saying so. Nothing plays while the tab is hidden. It is loaded
-// as a module, so its names are its own.
+// (the town says when, see door). Sound can only be made in the browser; it is made
+// there with the Web Audio API, so there are no sound files. It is off until the
+// speaker in the header's corner is pressed, which plays the door once, so it can be
+// heard at once; the choice is remembered in this browser, and a page loaded with it
+// on stays quiet until it is first clicked, since browsers let a page play sound
+// only after that: meanwhile the speaker shows dimmed, saying so. Nothing plays
+// while the tab is hidden.
 
-const button = document.getElementById("sound-toggle");
 // Where the choice is remembered in this browser, and how loud the door is at most
 // (from 0 to 1).
 const KEPT = "hearth sound";
 const VOLUME = 0.3;
-// The speaker as it shows on and off: emoji, made from their code points so this
-// file stays plain ASCII (a speaker with sound waves, and one crossed out).
-const SPEAKER_ON = String.fromCodePoint(0x1f50a);
-const SPEAKER_OFF = String.fromCodePoint(0x1f507);
+
+// The sound as the speaker shows it: off, on, or on but waiting for a click before
+// the browser lets it play.
+export type Sound = "off" | "on" | "waiting";
 
 let on = remembered() === "on";
 // The browser's sound, made on the first click (browsers allow no sooner).
-let ear = null;
+let ear: AudioContext | null = null;
+// Who to tell when the sound's state changes (the speaker).
+const listeners = new Set<() => void>();
 
-function remembered() {
+function remembered(): string | null {
   try {
     return window.localStorage.getItem(KEPT);
-  } catch (error) {
+  } catch {
     return null; // a browser that keeps nothing: off each time
   }
 }
 
-function remember(choice) {
+function remember(choice: string) {
   try {
     window.localStorage.setItem(KEPT, choice);
-  } catch (error) {
+  } catch {
     // a browser that keeps nothing: the choice lasts until the page is left
   }
 }
 
-// The speaker as the choice stands: on or off, and dimmed while it is on but the
-// browser is not yet letting the page play sound (until the page is clicked). Its
-// titles, in the page's language, come with it (its data- attributes).
-function showChoice() {
-  if (button) {
-    const waiting = on && (ear === null || ear.state !== "running");
-    const words = button.dataset;
-    button.textContent = on ? SPEAKER_ON : SPEAKER_OFF;
-    button.classList.toggle("waiting", waiting);
-    if (waiting) {
-      button.title = words.waiting;
-    } else {
-      button.title = on ? words.on : words.off;
-    }
-    button.setAttribute("aria-pressed", String(on));
+function changed() {
+  for (const listener of listeners) {
+    listener();
   }
 }
 
+// Be told whenever the sound's state changes; returns how to stop being told.
+export function watchSound(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+// The sound as the choice stands: on or off, and waiting while it is on but the
+// browser is not yet letting the page play sound (until the page is clicked).
+export function soundNow(): Sound {
+  if (!on) {
+    return "off";
+  }
+  return ear === null || ear.state !== "running" ? "waiting" : "on";
+}
+
 // Make the browser's sound, or wake it, as only a click may; ready once the promise
-// it gives is.
-function wake() {
+// it gives is. A browser without the Web Audio API stays quiet.
+function wake(): Promise<void> {
+  if (typeof AudioContext === "undefined") {
+    return Promise.resolve();
+  }
   if (ear === null) {
     ear = new AudioContext();
-    ear.addEventListener("statechange", showChoice);
+    ear.addEventListener("statechange", changed);
   }
   return ear.state === "running" ? Promise.resolve() : ear.resume();
 }
 
+// A page loaded with the sound on wakes it at its first click anywhere.
+export function wakeIfOn() {
+  if (on) {
+    void wake();
+  }
+}
+
+// The speaker pressed: the sound on or off, remembered; turned on, the door plays
+// once, so it is heard at once.
+export function toggleSound() {
+  on = !on;
+  remember(on ? "on" : "off");
+  changed();
+  if (on) {
+    void wake().then(door);
+  }
+}
+
 // A creak: a rough tone sliding down and wavering, through a narrow filter, so it
 // sounds like old wood.
-function creak(at) {
+function creak(ear: AudioContext, at: number) {
   const tone = ear.createOscillator();
   tone.type = "sawtooth";
   tone.frequency.setValueAtTime(220, at);
@@ -94,7 +120,7 @@ function creak(at) {
 }
 
 // A thump: a short burst of noise, low and soft, as the door shuts.
-function thump(at) {
+function thump(ear: AudioContext, at: number) {
   const length = Math.floor(ear.sampleRate * 0.2);
   const noise = ear.createBuffer(1, length, ear.sampleRate);
   const samples = noise.getChannelData(0);
@@ -114,31 +140,12 @@ function thump(at) {
   burst.start(at);
 }
 
-function door() {
+// The door, as the resident goes in or out, if the sound is on and can be heard.
+export function door() {
   if (!on || ear === null || ear.state !== "running" || document.hidden) {
     return;
   }
   const at = ear.currentTime + 0.02;
-  creak(at);
-  thump(at + 0.4);
+  creak(ear, at);
+  thump(ear, at + 0.4);
 }
-
-if (button) {
-  button.addEventListener("click", () => {
-    on = !on;
-    remember(on ? "on" : "off");
-    showChoice();
-    if (on) {
-      // Turned on, the door plays once, so it is heard at once.
-      wake().then(door);
-    }
-  });
-}
-// A page loaded with the sound on wakes it at its first click anywhere.
-document.addEventListener("pointerdown", () => {
-  if (on) {
-    wake();
-  }
-});
-document.addEventListener("resident-door", door);
-showChoice();

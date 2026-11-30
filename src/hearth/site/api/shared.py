@@ -4,24 +4,20 @@ English while it has no translation; a town moment with the real moment it was,
 and a real moment; the label of the day a moment fell on; and what more than one
 page shows: a thought (Details, Its days, the Town page), a line of the feed
 (Details, the Town page) and today's diary (Its days, the Town page's diary
-card)."""
+card), with what they are made of: the weather it last heard, a find's name and
+where it was found, a thought's choice in words, and the feed's newest lines."""
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 
 from hearth.remembering.thoughts import Thought
 from hearth.site.language import ENGLISH
-from hearth.site.pages import (
-    PageContext,
-    chose_words,
-    connect_read_only,
-    made_by_words,
-)
+from hearth.site.pages import PageContext, connect_read_only
 from hearth.site.translated import Translated
 from hearth.site.when import day_label, real_when, town_clock, town_when
 from hearth.site.words import Words
-from hearth.storage import parse_db_time
+from hearth.storage import load_state_value, parse_db_time
 from hearth.town.clock import (
     Clock,
     day_number,
@@ -30,6 +26,11 @@ from hearth.town.clock import (
     reflection_day,
     to_local,
 )
+from hearth.town.finds import Found
+from hearth.town.weather import Weather, still_counts, weather_from_json
+
+# How many of the newest lines of its feed a page shows, unless it says.
+FEED_LIMIT = 40
 
 type Data = dict[str, object]
 type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
@@ -96,7 +97,8 @@ def label_day(words: Words, at: datetime) -> str:
 
 def thought(context: PageContext, said: Translated, chosen: Thought) -> Data:
     """A thought: when and where, what it considered, what it chose and why, and
-    which of the minds that follow rules made it, if one did (see thought_item)."""
+    which of the minds that follow rules made it, if one did (see made_by_words and
+    chose_words)."""
     words = context.words
     return {
         "at": town_moment(words, chosen.at, context.clock),
@@ -110,7 +112,7 @@ def thought(context: PageContext, said: Translated, chosen: Thought) -> Data:
 
 def feed_line(context: PageContext, said: Translated, row: sqlite3.Row) -> Data:
     """A line of its feed: its town time and kind, and what happened (see
-    feed_items)."""
+    feed_rows)."""
     words = context.words
     return {
         "id": row["id"],
@@ -139,3 +141,67 @@ def diary_today(context: PageContext, said: Translated, now: datetime) -> list[o
         }
         for entry in reversed(context.diary.entries_on(reflection_day(now)))
     ]
+
+
+def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
+    """The weather the resident last heard, if it still counts at `now` (real
+    time): what it is told on the Details page, and what the Town page shows and
+    draws."""
+    return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
+
+
+def found_words(context: PageContext, found: Found, said: Translated) -> str:
+    """Something it found, by its name, and where it found it, if that place is
+    still in the town ("a marble, found in the garden"), in the town's words in
+    the page's language (see find_name)."""
+    name, where = find_name(context, found, said), context.town_words.where(found.place)
+    return context.words.say("found.at", name=name, where=where) if where else name
+
+
+def find_name(context: PageContext, found: Found, said: Translated) -> str:
+    """A find's name in the page's language: a listed one's in the town's words,
+    and one the model made up as the translations have it."""
+    return (
+        said.text(found.name) if found.made_up else context.town_words.find(found.name)
+    )
+
+
+def made_by_words(words: Words, chosen: Thought) -> str | None:
+    """Which of the minds that follow rules made a thought, as its label says
+    ("autopilot"), or None for one a model made."""
+    if chosen.by_model:
+        return None
+    return words.say(f"thoughts.made_by.{chosen.made_by}")
+
+
+def chose_words(context: PageContext, said: Translated, chosen: Thought) -> str:
+    """What a thought chose to do, in a sentence: "Chose to a, b, then c."."""
+    # The town's own moves in its words; one it named itself (practicing a craft)
+    # as the translations have it.
+    moves = [said.text(context.town_words.move(move)) for move in chosen.moves]
+    return context.words.say("thoughts.chose", moves=_listed(context.words, moves))
+
+
+def _listed(words: Words, moves: Sequence[str]) -> str:
+    """The moves it chose, listed in the page's language: "a, b, then c"."""
+    if len(moves) <= 1:
+        return "".join(moves)
+    between = words.say("thoughts.separator")
+    return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
+
+
+def feed_rows(
+    conn: sqlite3.Connection, limit: int = FEED_LIMIT, skip: str | None = None
+) -> list[sqlite3.Row]:
+    """The newest `limit` lines of its feed, newest first, each with its id, town
+    time, kind and text; but for the newest line that reads `skip`, if there is one
+    among them (the Town page leaves out what it is doing now, said under the
+    town)."""
+    rows = conn.execute(
+        "SELECT id, at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit + 1,)
+    ).fetchall()
+    if skip is not None:
+        same = next((n for n, row in enumerate(rows) if row["text"] == skip), None)
+        if same is not None:
+            rows = rows[:same] + rows[same + 1 :]
+    return rows[:limit]

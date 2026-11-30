@@ -1,0 +1,157 @@
+// The Town page, the home page: the town, drawn in pixels (see TownView), with its
+// panels around it: the day and the weather above, how its needs are met, its
+// newest thought and what has happened just now beside it, and what it is doing
+// under it. The panels are asked for every few seconds and only what changed is
+// redrawn, so the town itself is never interrupted. Its speaker goes in the header's
+// corner (see Speaker).
+
+import { useEffect } from "react";
+import { useOutletContext } from "react-router";
+import { ASK_EVERY_MS, type TownPanels, useAsked } from "../data";
+import type { FrameSlots } from "../Frame";
+import { FeedItem, Page, Sentence, ThoughtItem, ToPage } from "../shown";
+import { TownView } from "../town/TownView";
+
+export function Town() {
+  const shown = useAsked<TownPanels>("/api/town", ASK_EVERY_MS);
+  const { showSpeaker } = useOutletContext<FrameSlots>();
+  const speaker = shown?.words.speaker;
+
+  useEffect(() => {
+    if (speaker) {
+      showSpeaker(speaker);
+    }
+  }, [speaker, showSpeaker]);
+  // The speaker is the Town page's alone.
+  useEffect(() => () => showSpeaker(null), [showSpeaker]);
+
+  // Until the resident has a state, all but the top say it is waking up.
+  const waking = shown?.waking && <p>{shown.waking}</p>;
+  return (
+    <Page updated={shown?.updated}>
+      <div className="town-page">
+        <div className="when-bar" id="panel-top">
+          {shown && <Top top={shown.top} />}
+        </div>
+        <section className="town">
+          <div className="stage">
+            <div className="needs" id="panel-needs">
+              {shown?.needs ? <Needs needs={shown.needs} /> : waking}
+            </div>
+            <TownView words={shown?.words} />
+            <div className="under" id="panel-under">
+              {shown?.under ? <Under under={shown.under} /> : waking}
+            </div>
+          </div>
+        </section>
+        <aside className="right" id="panel-right">
+          {shown?.right ? <Right right={shown.right} /> : waking}
+        </aside>
+      </div>
+    </Page>
+  );
+}
+
+// The town's day and time, with the part of the day, and the weather, with where it
+// is from; on its birthday in the town, that it is.
+function Top({ top }: { top: TownPanels["top"] }) {
+  return (
+    <>
+      <p className="when">
+        <Sentence parts={top.when} />
+      </p>
+      {top.weather && (
+        <p className="weather">
+          {top.weather.brief}{" "}
+          <span className="status">
+            <Sentence parts={top.weather.credit} />
+          </span>
+        </p>
+      )}
+      {top.birthday && <p className="birthday">{top.birthday}</p>}
+    </>
+  );
+}
+
+// How well each need is met, and the mood, as gauges.
+function Needs({ needs }: { needs: NonNullable<TownPanels["needs"]> }) {
+  return (
+    <section className="gauges" aria-label={needs.label}>
+      {needs.gauges.map((gauge) => (
+        <label className="gauge" key={gauge.label}>
+          {gauge.label}{" "}
+          <meter
+            min={0}
+            max={1}
+            low={needs.low}
+            high={needs.high}
+            optimum={1}
+            value={gauge.value}
+          >
+            {Math.round(gauge.value * 100)}%
+          </meter>
+        </label>
+      ))}
+    </section>
+  );
+}
+
+// Its newest thought, and what has happened just now, each with a link to the whole
+// of it on the Details page.
+function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
+  const { thinking, lately } = right;
+  return (
+    <>
+      <section className="thinking">
+        <h2>{thinking.heading}</h2>
+        {thinking.thought ? (
+          <ol className="thoughts">
+            <ThoughtItem thought={thinking.thought} />
+          </ol>
+        ) : (
+          <p>{thinking.nothing}</p>
+        )}
+        <p className="more">
+          <ToPage link={thinking.more} />
+        </p>
+      </section>
+      <section className="lately">
+        <h2>{lately.heading}</h2>
+        <ol className="feed">
+          {lately.lines.length ? (
+            lately.lines.map((line) => <FeedItem key={line.id} line={line} />)
+          ) : (
+            <li>{lately.nothing}</li>
+          )}
+        </ol>
+        <p className="more">
+          <ToPage link={lately.more} />
+        </p>
+      </section>
+    </>
+  );
+}
+
+// What it is doing, and while something is under way, when it began and ends, and
+// a bar for how far along it is.
+function Under({ under }: { under: NonNullable<TownPanels["under"]> }) {
+  return (
+    <>
+      <p className="doing">{under.doing}</p>
+      {under.along && (
+        <>
+          <p className="along">
+            <Sentence parts={under.along.span} />
+          </p>
+          <progress
+            max={1}
+            value={under.along.value}
+            aria-label={under.along.label}
+          >
+            {Math.round(under.along.value * 100)}%
+          </progress>
+        </>
+      )}
+    </>
+  );
+}

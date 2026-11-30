@@ -1,0 +1,340 @@
+// Where everything is in the town, and how it shows, worked out without drawing:
+// the view that shows where the resident is (the town, or the room it is in), where
+// it stands and how it looks, which picture stands in for an object while something
+// is true, what a click on the town hits, and where a card goes beside it.
+
+import { lowLight } from "./light";
+import type { Picture, Pictures } from "./pictures";
+import type { Placed, Tile, TownMap, TownState } from "./types";
+
+// How long each frame shows.
+export const IDLE_FRAME_MS = 700;
+export const WALK_FRAME_MS = 150;
+export const SLEEP_BOB_MS = 600;
+// The noticeboard's pictures with one, two and three things pinned on it (more than
+// three show as three).
+const PINNED = [
+  "noticeboard 1 pin",
+  "noticeboard 2 pins",
+  "noticeboard 3 pins",
+];
+
+// The resident where it is to be drawn, in the town's pixels, facing which way, and
+// as which picture (`frame` names it), and whether it is on its feet (`grounded`,
+// so it casts a shadow), not asleep.
+export type Figure = {
+  image: Picture | undefined;
+  frame: string;
+  x: number;
+  y: number;
+  facing: number;
+  grounded?: boolean;
+};
+
+// The state as hearth tells it, with the weather and hour the address asks for, if
+// it asks (as in ?weather=snow&hour=22&wind=strong): that changes only this page,
+// never hearth.
+export function withAsked(told: TownState, asked: URLSearchParams): TownState {
+  const shown = { ...told };
+  const weather = asked.get("weather");
+  if (weather !== null) {
+    shown.weather = { kind: weather, wind: asked.get("wind") };
+  }
+  const hour = asked.get("hour");
+  if (hour !== null) {
+    shown.hour = Number(hour);
+  }
+  return shown;
+}
+
+// The view that shows where the resident is, as `told` has it: the room of the
+// place it is inside, if the map has one, or else the town.
+export function viewOf(map: TownMap, told: TownState): string {
+  return told.inside && map.rooms[told.inside] ? told.inside : "town";
+}
+
+// The room shown for a view ("town", or a place), or null for the town.
+export function roomOf(map: TownMap, view: string): TownMap | null {
+  return view === "town" ? null : (map.rooms[view] ?? null);
+}
+
+// Whether a click on a placed object opens a room: a building of a place that has
+// one.
+export function opensRoom(map: TownMap, placed: Placed): boolean {
+  return Boolean(placed.place && map.rooms[placed.place]);
+}
+
+// Whether what the resident is doing happens in the room's bed (its in_bed: sleeping,
+// napping), so it lies in the bed instead of standing at a spot; only ever in the
+// room it is in.
+export function inBed(
+  map: TownMap,
+  state: TownState,
+  room: TownMap | null,
+): boolean {
+  const here = state.inside ? map.rooms[state.inside] : undefined;
+  return Boolean(
+    room &&
+      room === here &&
+      state.activity !== null &&
+      room.in_bed.includes(state.activity),
+  );
+}
+
+// Where in a room the resident stands: at the spot of what it is doing, by the door
+// when nothing is under way (as when it has just come in), and in the middle for
+// anything without a spot of its own.
+export function spotIn(room: TownMap, state: TownState): Tile {
+  const spots = room.spots;
+  if (state.activity === null) {
+    return spots.door as Tile;
+  }
+  return spots[state.activity] ?? (spots.middle as Tile);
+}
+
+// How it looks doing what it is doing: its activity's pose (the map's poses), as
+// that pose's frames, or standing, as `name` and `frames`.
+export function lookOf(
+  town: Pictures,
+  state: TownState,
+): { name: string; frames: Picture[] } {
+  const pose =
+    state.activity !== null ? town.map.poses[state.activity] : undefined;
+  const posed = pose !== undefined ? town.poses[pose] : undefined;
+  if (pose !== undefined && posed?.length) {
+    return { name: pose, frames: posed };
+  }
+  return { name: "idle", frames: town.idle };
+}
+
+// Which other picture stands in for an object while something is true: the mailbox
+// with its flag up while mail is waiting, the noticeboard with a slip for each thing
+// pinned on it (up to three), the lamp lit while it has oil, the shelf
+// with finds on it once something is kept, the room's bed (the bed, the armchair)
+// with it asleep in it while it sleeps or naps there (see inBed), and a building of
+// the `view` lit when the light
+// is low: one lit by a chore (as the den by its lamp) while that chore is going,
+// whether or not it is home or awake, since a lamp left burning lights the window;
+// any other while it is inside the place the building is, awake.
+export function shownAs(
+  town: Pictures,
+  state: TownState,
+  room: TownMap | null,
+  view: TownMap,
+): Record<string, string> {
+  const shown: Record<string, string> = {};
+  if (room && inBed(town.map, state, room)) {
+    shown[room.bed] = `${room.bed} asleep`;
+  }
+  const dark = lowLight(state.hour);
+  for (const placed of view.objects) {
+    const litBy = placed.lit_by;
+    const burning = Boolean(
+      litBy && state.chores && state.chores[litBy] !== "out",
+    );
+    const home = Boolean(
+      placed.place && placed.place === state.inside && !state.asleep,
+    );
+    const lit = dark && (litBy ? burning : home);
+    if (lit && town.objects[`${placed.name} lit`]) {
+      shown[placed.name] = `${placed.name} lit`;
+    }
+  }
+  if (state.mail) {
+    shown.mailbox = "mailbox with mail";
+  }
+  // As many slips on the noticeboard as there are things pinned, up to three.
+  const pinned = state.pins ? state.pins.length : 0;
+  if (pinned > 0) {
+    shown.noticeboard = PINNED[Math.min(pinned, PINNED.length) - 1] as string;
+  }
+  if (state.chores && state.chores.lamp !== "out") {
+    shown.lamp = "lamp lit";
+  }
+  if (state.finds > 0) {
+    shown.shelf = "shelf with finds";
+  }
+  return shown;
+}
+
+// Where the resident is at `now`, in tiles, whether it is walking, and which way it
+// faces (1 for right, -1 for left), keeping `facing` when it walks up or down.
+export function whereNow(
+  map: TownMap,
+  state: TownState,
+  now: number,
+  facing: number,
+): { x: number; y: number; walking: boolean; facing: number } {
+  const walk = state.walk;
+  const route = walk ? map.routes[`${walk.from}>${walk.to}`] : undefined;
+  if (!walk || !route || route.length < 2) {
+    const [x, y] = map.spots[state.place] ?? [0, 0];
+    return { x, y, walking: false, facing };
+  }
+  const length = Math.max(1, walk.end - walk.start);
+  const done = Math.min(1, Math.max(0, (now - walk.start) / length));
+  const along = done * (route.length - 1);
+  const leg = Math.min(route.length - 2, Math.floor(along));
+  const [fromX, fromY] = route[leg] as Tile;
+  const [toX, toY] = route[leg + 1] as Tile;
+  const part = along - leg;
+  const turned = toX < fromX ? -1 : toX > fromX ? 1 : facing;
+  return {
+    x: fromX + (toX - fromX) * part,
+    y: fromY + (toY - fromY) * part,
+    walking: done < 1,
+    facing: turned,
+  };
+}
+
+// Where the resident is to be drawn (see Figure), in the town or in `room`, at
+// `time` on the frames' clock and `now` in real time, facing which way it last
+// faced unless it turns; null at a place the map does not know (the page loads
+// again when the map changes, see the frame's version).
+export function figureAt(
+  town: Pictures,
+  state: TownState,
+  room: TownMap | null,
+  time: number,
+  now: number,
+  facing: number,
+): { figure: Figure | null; facing: number } {
+  const size = town.size;
+  const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
+  const bed =
+    room && inBed(town.map, state, room)
+      ? room.objects.find((placed) => placed.name === room.bed)
+      : undefined;
+  if (bed) {
+    // In the bed (drawn with it asleep in it, see shownAs), its z's float above it.
+    const figure = {
+      image: town.sleeping,
+      frame: `asleep ${bob}`,
+      x: (bed.x + 1) * size,
+      y: (bed.y - 1) * size - bob,
+      facing: 1,
+    };
+    return { figure, facing };
+  }
+  if (room) {
+    const [x, y] = spotIn(room, state);
+    if (state.asleep) {
+      const figure = {
+        image: town.sleeping,
+        frame: `asleep ${bob}`,
+        x: x * size,
+        y: (y - 1) * size - bob,
+        facing: 1,
+      };
+      return { figure, facing };
+    }
+    return { figure: standing(town, state, x, y, time, facing), facing };
+  }
+  const spot = town.map.spots[state.place];
+  if (!spot) {
+    return { figure: null, facing };
+  }
+  if (state.asleep) {
+    const figure = {
+      image: town.sleeping,
+      frame: `asleep ${bob}`,
+      x: spot[0] * size,
+      y: (spot[1] - 2) * size - bob,
+      facing: 1,
+    };
+    return { figure, facing };
+  }
+  const at = whereNow(town.map, state, now, facing);
+  if (at.walking) {
+    const n = Math.floor(time / WALK_FRAME_MS) % town.walk.length;
+    const figure = {
+      image: town.walk[n],
+      frame: `walk ${n}`,
+      x: Math.round(at.x * size),
+      y: Math.round(at.y * size),
+      facing: at.facing,
+      grounded: true,
+    };
+    return { figure, facing: at.facing };
+  }
+  // Arrived, it does what it is doing at that activity's own spot, if it has one.
+  const own =
+    state.activity !== null
+      ? town.map.activity_spots[state.activity]
+      : undefined;
+  const [x, y] = own ?? [at.x, at.y];
+  return {
+    figure: standing(town, state, x, y, time, at.facing),
+    facing: at.facing,
+  };
+}
+
+// The resident on its feet at (x, y), in tiles, in its pose or standing.
+function standing(
+  town: Pictures,
+  state: TownState,
+  x: number,
+  y: number,
+  time: number,
+  facing: number,
+): Figure {
+  const look = lookOf(town, state);
+  const n = Math.floor(time / IDLE_FRAME_MS) % look.frames.length;
+  return {
+    image: look.frames[n],
+    frame: `${look.name} ${n}`,
+    x: Math.round(x * town.size),
+    y: Math.round(y * town.size),
+    facing,
+    grounded: true,
+  };
+}
+
+// The clickable thing (an object with a card, or a building that opens its room)
+// under a point on the canvas, in the page's pixels, in `view` drawn at `scale`
+// with the screen's `ratio`, or null.
+export function clickableAt(
+  town: Pictures,
+  view: TownMap,
+  scale: number,
+  ratio: number,
+  offsetX: number,
+  offsetY: number,
+): Placed | null {
+  const tile = (town.size * scale) / ratio;
+  const x = Math.floor(offsetX / tile);
+  const y = Math.floor(offsetY / tile);
+  const found = view.objects.find((placed) => {
+    const image = town.objects[placed.name];
+    if ((!placed.card && !opensRoom(town.map, placed)) || !image) {
+      return false;
+    }
+    const wide = image.width / town.size;
+    const high = image.height / town.size;
+    return (
+      x >= placed.x &&
+      x < placed.x + wide &&
+      y >= placed.y &&
+      y < placed.y + high
+    );
+  });
+  return found ?? null;
+}
+
+// Where a card goes beside the thing clicked, in the frame's pixels: to its right,
+// or to its left where there is no room. `canvas` is where the canvas sits in the
+// frame, `tile` a tile's size on the page, and `wide` how many tiles the thing is.
+export function cardPlace(
+  placed: Placed,
+  wide: number,
+  tile: number,
+  canvas: { left: number; top: number },
+  cardWidth: number,
+  frameWidth: number,
+): { left: number; top: number } {
+  let left = canvas.left + (placed.x + wide) * tile + 4;
+  if (left + cardWidth > frameWidth) {
+    left = Math.max(0, canvas.left + placed.x * tile - cardWidth - 4);
+  }
+  return { left, top: canvas.top + placed.y * tile };
+}

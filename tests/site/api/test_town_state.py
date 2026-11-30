@@ -11,7 +11,7 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
 from hearth.resident.identity import Identity
 from hearth.site.api.town_state import town_state
-from hearth.site.pages import load_page_context, page_version
+from hearth.site.pages import load_page_context
 from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.town.chores import Chores
@@ -52,24 +52,9 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
         "finds": 0,
         "pins": [],
         "thought": None,
-        "version": context.version,
         "hour": 14.0,
         "weather": None,
     }
-
-
-def test_the_page_s_version_follows_its_files(database):
-    path, _ = database
-    clock = ManualClock(AFTERNOON)
-    first = load_page_context(path, TOWN, RESIDENT, clock)
-    again = load_page_context(path, TOWN, RESIDENT, clock)
-    assert len(first.version) == 12
-    assert again.version == first.version  # a restart with nothing new
-    assert town_state(first)["version"] == first.version
-    changed = page_version(first.stylesheet + b"\n/* a change */", first.script)
-    assert changed != page_version(first.stylesheet, first.script)
-    # Where one part ends and the next begins counts too.
-    assert page_version(b"ab", b"c") != page_version(b"a", b"bc")
 
 
 def test_at_a_place_it_says_what_it_is_doing_there(database):

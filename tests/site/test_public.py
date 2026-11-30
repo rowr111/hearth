@@ -10,12 +10,10 @@ from fakes import built_app
 from hearth import storage
 from hearth.cli import DEFAULT_PUBLIC_PORT, build_parser
 from hearth.config import PROJECT_ROOT
-from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.resident.identity import CharacterLine, Identity
-from hearth.site.pages import load_page_context, render_town_page
-from hearth.site.panels import town_cards, town_panels
+from hearth.site.pages import load_page_context
 from hearth.site.web import HOST, render_letters_page, start_page_server
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
@@ -100,11 +98,11 @@ def test_nothing_can_be_sent_to_the_public_view(town, public, path):
 
 def test_the_public_menu_has_the_letters_and_none_of_the_owner_s_pages(town):
     _, owner, visitor = town
-    page = render_town_page(visitor, town_panels(visitor))
-    assert '<a href="/letters">Letters</a>' in page
+    page = render_letters_page(visitor)
+    assert '<a href="/letters" aria-current="page">Letters</a>' in page
     assert 'href="/note"' not in page
     assert 'href="/friends"' not in page
-    page = render_town_page(owner, town_panels(owner))
+    page = render_letters_page(owner)
     assert 'href="/note"' in page
     assert 'href="/friends"' in page
 
@@ -154,24 +152,3 @@ def test_the_letters_page_shows_only_what_everyone_may_see(town):
     assert "Writing to Juniper needs an invite." in page
     assert "<form" not in page
     assert 'class="hide"' not in page
-
-
-def test_the_mail_card_names_the_keeper_and_leads_to_the_letters(town):
-    conn, _, visitor = town
-    letters = Letters(conn)
-    mine = letters.leave(KEEPER, NOW - timedelta(hours=1), "Hello!")
-    letters.mark_read([mine], NOW)
-    letters.reply([mine], NOW, "Hello back.")
-    card = town_cards(visitor)["mail"]
-    assert "from the Keeper" in card
-    assert "from Juniper to the Keeper" in card
-    assert "from you" not in card
-    assert '<a href="/letters">Read the letters</a>' in card
-    assert 'href="/note"' not in card
-
-
-def test_the_noticeboard_card_offers_visitors_no_way_to_answer(town):
-    conn, owner, visitor = town
-    pin = Board(conn).pin(NOW, "wish", "I wish for a lantern.")
-    assert f'href="/note?about={pin.id}"' not in town_cards(visitor)["board"]
-    assert f'href="/note?about={pin.id}"' in town_cards(owner)["board"]

@@ -11,13 +11,15 @@ import { Frame } from "./Frame";
 import { Days } from "./pages/Days";
 import { Details } from "./pages/Details";
 import { Memories } from "./pages/Memories";
+import { Town } from "./pages/Town";
 import { WhoItIs } from "./pages/WhoItIs";
-import { DAYS, DETAILS, MEMORIES, WHO_IT_IS } from "./paths";
+import { DAYS, DETAILS, MEMORIES, TOWN, WHO_IT_IS } from "./paths";
 
 const router = createBrowserRouter([
   {
     Component: Frame,
     children: [
+      { path: TOWN, Component: Town },
       { path: DETAILS, Component: Details },
       { path: WHO_IT_IS, Component: WhoItIs },
       { path: DAYS, Component: Days },

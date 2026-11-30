@@ -47,7 +47,7 @@ MIDDLE = "middle"
 # The object a room's in_bed activities happen in, unless the room names another
 # (`bed`); its picture while they do is its name and IN_USE ("bed asleep").
 BED = "bed"
-# The cards an object can show when it is clicked on the Town page (see panels).
+# The cards an object can show when it is clicked on the Town page (see api.town).
 CARDS = ("mail", "board", "finds", "diary", "terminal")
 # The sides of a cell, by the step to the neighbor on that side, and its corners, each
 # between two sides. A set of edges is drawn as a piece for each side ("<set> edge

@@ -7,11 +7,10 @@ import { Fragment } from "react";
 import {
   ASK_EVERY_MS,
   type Details as DetailsData,
-  type FeedLine,
   type Told,
   useAsked,
 } from "../data";
-import { Page, SaidText, Sentence, ThoughtItem, When } from "../shown";
+import { FeedItem, Page, SaidText, Sentence, ThoughtItem } from "../shown";
 
 export function Details() {
   const details = useAsked<DetailsData>("/api/details", ASK_EVERY_MS);
@@ -71,18 +70,5 @@ function ToldSection({ told }: { told: Told }) {
       </pre>
       <p className="feelings">{told.feelings}</p>
     </section>
-  );
-}
-
-// A line of its feed: its town time and kind, and what happened under them.
-function FeedItem({ line }: { line: FeedLine }) {
-  return (
-    <li>
-      <When time={line.at} />{" "}
-      <span className={`kind kind-${line.kind}`}>{line.kindShown}</span>
-      <p className="what">
-        <SaidText said={line.what} />
-      </p>
-    </li>
   );
 }

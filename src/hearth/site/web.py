@@ -5,22 +5,21 @@ never affects the resident. The only things that write are the note page's forms
 and the Friends page's (see friends): one leaves a letter in the mailbox, one
 answers the resident's ask to learn a craft, one takes a letter down (see hiding),
 one revokes a friend's invite, and one lets a note held for the owner through, or
-throws it away. Only fixed paths are served (the pages, the note page, the Letters
-page, the Friends page, the stylesheet, and the Town page's scripts, art, map,
-state, panels and cards; the Town page is the home page; and the app's, below), and
-no file is ever opened from a name in a request. The language
+throws it away. Only fixed paths are served (the note page, the Letters page, the
+Friends page, the stylesheet, and the app's, below), and no file is ever opened from
+a name in a request. The language
 picker's address keeps a choice of language in a cookie (see language) and sends
 the browser back to the page it was on, only ever one of hearth's own.
-Every value is escaped. Of the pages made here, none needs JavaScript but the Town
-page, whose own scripts draw the town, keep its panels up to date and make its
-sounds; only that page may run a script, and only its own.
+Every value is escaped. None of the pages made here needs JavaScript, and none may
+run any.
 
-The app (built from the project's app folder; see the README) shows Details, Who it
-is, Its days and Memories (APP_PAGES): its page is served at their addresses, with
-the files its build made, by those names alone, read when hearth starts (see
-load_built_app), and the data it asks for (see api). Those pages may run the app's
-scripts, which may ask hearth itself for data; nothing else, and nothing from
-anywhere else. While the app is not built, those addresses say how to build it.
+The app (built from the project's app folder; see the README) shows the Town page,
+the home page, and Details, Who it is, Its days and Memories (APP_PAGES): its page is
+served at their addresses, with the files its build made, by those names alone, read
+when hearth starts (see load_built_app), and the data it asks for (see api), the
+town's art and map among it. Those pages may run the app's scripts, which may ask
+hearth itself for data; nothing else, and nothing from anywhere else. While the app
+is not built, those addresses say how to build it.
 
 A second server, on another port, serves the public view, what anyone watching sees
 (see PageContext.visitor): the same pages and Letters, but never the note page, the
@@ -84,9 +83,7 @@ from hearth.site.pages import (
     esc,
     in_layout,
     page_version,
-    render_town_page,
 )
-from hearth.site.panels import town_cards, town_panels
 from hearth.site.translated import Translated
 from hearth.site.when import real_time_html, real_when
 from hearth.site.words import Words
@@ -127,21 +124,19 @@ SECURITY_HEADERS = {
     "Cache-Control": "no-store",
 }
 
-# The Town page may also run its own script, and that script may ask hearth itself
-# for the town's art, map and state; nothing else, and nothing from anywhere else.
-TOWN_POLICY = (
+# The app's pages may also run the app's own scripts, and those may ask hearth itself
+# for their data (the town's art, map and state among it); nothing else, and nothing
+# from anywhere else.
+APP_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'"
 )
-# The app's pages need the same: the app's own scripts, asking hearth itself for
-# their data.
-APP_POLICY = TOWN_POLICY
 
 # Where the app's build puts it; the pages it shows; the data it asks for, by
 # path; and the types of file its build makes that are served, each with its
 # content type (any other is left out, see load_built_app).
 APP_DIR = PROJECT_ROOT / "app" / "dist"
-APP_PAGES = frozenset({"/details", "/self", "/days", "/memories"})
+APP_PAGES = frozenset({"/", "/details", "/self", "/days", "/memories"})
 APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]] = {
     "/api/frame": lambda context, _: frame(context),
     "/api/details": lambda context, _: details(context),
@@ -734,7 +729,7 @@ class _Handler(BaseHTTPRequestHandler):
     # than it sends would otherwise hold a thread for ever.
     timeout = 10
     # The content security policy of the response being sent, when it is not the
-    # usual one (the Town page's).
+    # usual one (the app's).
     _policy: str | None = None
 
     def end_headers(self) -> None:
@@ -803,46 +798,15 @@ class _Handler(BaseHTTPRequestHandler):
             )
         elif url.path == "/style.css":
             self._send(context.stylesheet, "text/css; charset=utf-8")
-        elif url.path == "/":
-            self._send_fresh(
-                lambda: render_town_page(context, town_panels(context)),
-                "text/html; charset=utf-8",
-                "the page",
-                TOWN_POLICY,
-            )
         elif url.path == "/town":
             # Where the Town page was before it became the home page.
             self._moved_to("/")
         elif url.path == PICKER_PATH:
             self._choose_language(parse_qs(url.query))
-        elif url.path == "/town.js":
-            self._send(context.script, "text/javascript; charset=utf-8")
-        elif url.path == "/panels.js":
-            self._send(context.panels_script, "text/javascript; charset=utf-8")
-        elif url.path == "/sounds.js":
-            self._send(context.sounds_script, "text/javascript; charset=utf-8")
-        elif url.path in ("/town/art.json", "/api/town/art"):
+        elif url.path == "/api/town/art":
             self._send(context.art, "application/json")
-        elif url.path in ("/town/map.json", "/api/town/map"):
+        elif url.path == "/api/town/map":
             self._send(context.town_map, "application/json")
-        elif url.path == "/town/state.json":
-            self._send_fresh(
-                lambda: json.dumps(town_state(context)),
-                "application/json",
-                "the town's state",
-            )
-        elif url.path == "/town/panels.json":
-            self._send_fresh(
-                lambda: json.dumps(town_panels(context)),
-                "application/json",
-                "the town's panels",
-            )
-        elif url.path == "/town/cards.json":
-            self._send_fresh(
-                lambda: json.dumps(town_cards(context)),
-                "application/json",
-                "the town's cards",
-            )
         elif app is not None and url.path in app.files:
             body, content_type = app.files[url.path]
             self._send(body, content_type)

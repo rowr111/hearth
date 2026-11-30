@@ -1,0 +1,346 @@
+// Drawing the town on its canvas, a frame at a time: the town map, each tile in its
+// place, then the bigger things (the den, the shed, the bench) over them, then the
+// resident, idling at its place's spot, walking the route between places, or asleep
+// with z's above it; for a moment after it chooses what to do next, a thought bubble
+// shows over it. Over it all go the weather and the light of the town's hour. In a
+// room, the weather shows only through its windows, the hour's light reaches inside
+// more softly, and a lit lamp glows when it is low.
+//
+// Pixels are drawn at the largest whole-number scale that fits the town's place on
+// the page, inside its frame, and lets all of it, from the top of the page to the bar
+// under the town, fit in the window, with smoothing off, so they stay crisp squares.
+// The scale is counted in the screen's own pixels, so on a screen that scales the
+// page (125%, 150%) every town pixel is still the same size. The town is drawn again
+// only when something it shows has changed (the resident's frame or spot, the
+// light, the weather's next step).
+
+import { drawGlow, drawLight, drawLitWindows, INSIDE_LIGHT } from "./light";
+import { type Pictures, SHADE_ALPHA, SHADE_COLOR } from "./pictures";
+import { figureAt, inBed, roomOf, SLEEP_BOB_MS, shownAs } from "./scene";
+import type { TownMap, TownState } from "./types";
+import { block, drawFlash, drawWeather } from "./weather";
+
+type Pen = CanvasRenderingContext2D;
+
+// How much room the frame takes around the town, across and down, in the page's
+// pixels; and the room kept under it for the line saying what the resident is doing
+// and the bar for how far along it is, at their tallest, so the town keeps its size
+// as the bar comes and goes.
+const FRAME_ROOM = 24;
+const UNDER_ROOM = 96;
+// The weather moves on in steps this long, as blocky in time as it is in space.
+const WEATHER_STEP_MS = 100;
+// How long the thought bubble shows after a choice, and how far right of the
+// resident it sits, in the town's pixels (it sits a tile above it).
+export const BUBBLE_MS = 3000;
+const BUBBLE_SHIFT = 8;
+// How long the view takes to fade from the town into a room, or back.
+const FADE_MS = 300;
+// The glass of a window, in the window tile's own pixels: from [left, top] to
+// [right, bottom], inclusive.
+const GLASS = [6, 5, 25, 23] as const;
+// The resident casts a shadow, drawn under its feet while it stands, walks or sits:
+// an oval so many town pixels from its frame's left and top, so wide and so high.
+const FOOT_SHADOW = { x: 18, y: 29, wide: 11, high: 2 };
+
+// What is drawn this frame: how the resident is, the view chosen ("town", or a
+// room's place), whether something pinned is new to this browser, and until when
+// the thought bubble shows (on the frames' clock).
+export type Shown = {
+  state: TownState;
+  view: string;
+  news: boolean;
+  bubbleUntil: number;
+};
+
+// The view last drawn, its scale and the screen's ratio, so a click can be found on
+// it (see clickableAt).
+export type Drawn = { view: TownMap; scale: number; ratio: number };
+
+export class TownDrawing {
+  private readonly pen: Pen;
+  private ground: HTMLCanvasElement | null = null;
+  private groundKey = "";
+  // What the last frame drawn showed, so one that would show the same is not drawn.
+  private drawnKey = "";
+  // Which view was drawn last, and, while the view fades from one to the other, the
+  // last frame of the one before and when the fade ends.
+  private shownView: string | null = null;
+  private fadeFrom: HTMLCanvasElement | null = null;
+  private fadeUntil = 0;
+  private facing = 1;
+  drawn: Drawn | null = null;
+
+  // `canvas` is drawn on; `frame` is the frame it sits in, and `area` the town's
+  // part of the page, which the frame sits in.
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    pen: Pen,
+    private readonly frame: HTMLElement,
+    private readonly area: HTMLElement,
+    private readonly town: Pictures,
+  ) {
+    this.pen = pen;
+  }
+
+  // The largest whole-number scale at which the town, in its frame, fits its place
+  // on the page, and fits in the window with everything above it on the page (the
+  // header, the day and the weather, its needs) and the room kept under it; at least
+  // 1. It is counted in the screen's own pixels (`ratio` of them to each of the
+  // page's).
+  private scaleToFit(width: number, height: number, ratio: number): number {
+    const room = (this.area.clientWidth - FRAME_ROOM) * ratio;
+    const above = this.frame.getBoundingClientRect().top + window.scrollY;
+    const tall = (window.innerHeight - above - UNDER_ROOM - FRAME_ROOM) * ratio;
+    return Math.max(1, Math.floor(Math.min(room / width, tall / height)));
+  }
+
+  // The town, or one of its rooms (`view`), without the resident, drawn once at
+  // `scale` onto a canvas of its own: tiles, then objects, another picture of an
+  // object standing in for it while something is true (`shown`, see shownAs), as the
+  // mailbox with its flag up while mail is waiting. Each cell's tiles come worked out
+  // by the server, in the order they are drawn: its ground, then any edges over it.
+  private background(
+    view: TownMap,
+    scale: number,
+    shown: Record<string, string>,
+  ): HTMLCanvasElement {
+    const town = this.town;
+    const step = town.size * scale;
+    const ground = document.createElement("canvas");
+    ground.width = view.width * step;
+    ground.height = view.height * step;
+    const brush = ground.getContext("2d");
+    if (brush === null) {
+      return ground;
+    }
+    brush.imageSmoothingEnabled = false;
+    view.cells.forEach((row, y) => {
+      row.forEach((drawn, x) => {
+        for (const name of drawn) {
+          const tile = town.tiles[name];
+          if (tile) {
+            brush.drawImage(tile, x * step, y * step, step, step);
+          }
+        }
+      });
+    });
+    for (const placed of view.objects) {
+      const instead = shown[placed.name];
+      const image =
+        (instead !== undefined ? town.objects[instead] : undefined) ??
+        town.objects[placed.name];
+      if (image) {
+        brush.drawImage(
+          image,
+          placed.x * step,
+          placed.y * step,
+          image.width * scale,
+          image.height * scale,
+        );
+      }
+    }
+    return ground;
+  }
+
+  // The resident's shadow under its feet, its frame's top left at (x, y) in the
+  // town's pixels: an oval of shade, snapped to the town's pixels like the art.
+  private drawFootShadow(x: number, y: number, scale: number) {
+    const { x: across, y: down, wide, high } = FOOT_SHADOW;
+    const pen = this.pen;
+    pen.fillStyle = `rgba(${SHADE_COLOR.join(", ")}, ${SHADE_ALPHA})`;
+    for (let dy = -high; dy <= high; dy += 1) {
+      const half = Math.round(wide * Math.sqrt(1 - (dy / (high + 1)) ** 2));
+      block(
+        pen,
+        (x + across - half) * scale,
+        (y + down + dy) * scale,
+        2 * half * scale,
+        scale,
+        scale,
+      );
+    }
+  }
+
+  // The sky through a room's windows: the hour's light, the weather and a storm's
+  // lightning, each kept to the windows' glass.
+  private drawWindows(
+    room: TownMap,
+    state: TownState,
+    time: number,
+    scale: number,
+  ) {
+    const pen = this.pen;
+    const size = this.town.size;
+    const [left, top, right, bottom] = GLASS;
+    const { width, height } = this.canvas;
+    pen.save();
+    pen.beginPath();
+    room.rows.forEach((row, y) => {
+      [...row].forEach((char, x) => {
+        if (room.legend[char] === "window") {
+          pen.rect(
+            (x * size + left) * scale,
+            (y * size + top) * scale,
+            (right - left + 1) * scale,
+            (bottom - top + 1) * scale,
+          );
+        }
+      });
+    });
+    pen.clip();
+    drawWeather(pen, state.weather, time, width, height, scale);
+    drawLight(pen, state.hour, width, height);
+    drawFlash(pen, state.weather, time, width, height);
+    pen.restore();
+  }
+
+  // Draw the frame at `time` on the frames' clock, if it shows anything new.
+  draw(time: number, shown: Shown) {
+    const { state, view: viewName } = shown;
+    const town = this.town;
+    const pen = this.pen;
+    const canvas = this.canvas;
+    const size = town.size;
+    const rooms = town.map.rooms;
+    // The room it is in, if it is inside and the map has one for that place; and the
+    // room shown, if a room is.
+    const inRoom = (state.inside && rooms[state.inside]) || null;
+    const room = roomOf(town.map, viewName);
+    // A room it is not in shows without it.
+    const away = Boolean(room) && room !== inRoom;
+    const view = room ?? town.map;
+    if (this.shownView !== null && viewName !== this.shownView) {
+      // The view changes: the last frame of the old one is kept to fade out over
+      // the new.
+      const fadeFrom = document.createElement("canvas");
+      fadeFrom.width = canvas.width;
+      fadeFrom.height = canvas.height;
+      fadeFrom.getContext("2d")?.drawImage(canvas, 0, 0);
+      this.fadeFrom = fadeFrom;
+      this.fadeUntil = time + FADE_MS;
+    }
+    this.shownView = viewName;
+    const ratio = window.devicePixelRatio || 1;
+    const scale = this.scaleToFit(view.width * size, view.height * size, ratio);
+    this.drawn = { view, scale, ratio };
+    const standsIn = shownAs(town, state, room, view);
+    const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(standsIn)}`;
+    if (key !== this.groundKey || this.ground === null) {
+      this.ground = this.background(view, scale, standsIn);
+      this.groundKey = key;
+      canvas.width = this.ground.width;
+      canvas.height = this.ground.height;
+      // Shown at the page's size: `ratio` of the screen's pixels to each of its own.
+      canvas.style.width = `${this.ground.width / ratio}px`;
+      canvas.style.height = `${this.ground.height / ratio}px`;
+    }
+    // Shown the town while it is inside, it is not drawn standing out there; asleep,
+    // its z's still show over its place. Shown a room it is not in, it is not drawn.
+    const indoors = Boolean(inRoom) && !room && !state.asleep;
+    let figure = null;
+    if (!indoors && !away) {
+      const at = figureAt(town, state, room, time, Date.now(), this.facing);
+      figure = at.figure;
+      this.facing = at.facing;
+    }
+    const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
+    // Instead, a face bobs over the place it is in, where its z's show while it
+    // sleeps.
+    const spot = town.map.spots[state.place];
+    const marker =
+      indoors && town.inside && spot
+        ? { x: spot[0] * size, y: (spot[1] - 2) * size - bob }
+        : null;
+    // On the town, a "!" bobs over the noticeboard while something pinned is new.
+    const board = room
+      ? undefined
+      : view.objects.find((placed) => placed.name === "noticeboard");
+    const news =
+      board && town.newMark && shown.news
+        ? { x: board.x * size, y: (board.y - 1) * size - bob }
+        : null;
+    const bubble = Boolean(
+      figure &&
+        town.thinking &&
+        !state.asleep &&
+        !inBed(town.map, state, room) &&
+        time < shown.bubbleUntil,
+    );
+    const weather = state.weather;
+    const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;
+    const moving = weather && weather.kind !== "clear";
+    const fading = this.fadeFrom !== null && time < this.fadeUntil;
+    const shows = [
+      this.groundKey,
+      figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
+      marker ? `inside ${marker.y}` : "",
+      news ? `new ${news.y}` : "",
+      bubble ? "thinking" : "",
+      state.hour.toFixed(2),
+      moving ? weatherTime : "",
+      fading ? time : "",
+    ].join("|");
+    if (shows === this.drawnKey) {
+      return;
+    }
+    this.drawnKey = shows;
+    pen.imageSmoothingEnabled = false;
+    pen.drawImage(this.ground, 0, 0);
+    const step = size * scale;
+    if (figure?.image) {
+      if (figure.grounded) {
+        this.drawFootShadow(figure.x, figure.y, scale);
+      }
+      pen.save();
+      if (figure.facing < 0) {
+        pen.translate((figure.x + size) * scale, figure.y * scale);
+        pen.scale(-1, 1);
+      } else {
+        pen.translate(figure.x * scale, figure.y * scale);
+      }
+      pen.drawImage(figure.image, 0, 0, step, step);
+      pen.restore();
+      if (bubble && town.thinking) {
+        const x = (figure.x + BUBBLE_SHIFT) * scale;
+        pen.drawImage(town.thinking, x, (figure.y - size) * scale, step, step);
+      }
+    }
+    if (marker && town.inside) {
+      pen.drawImage(
+        town.inside,
+        marker.x * scale,
+        marker.y * scale,
+        step,
+        step,
+      );
+    }
+    if (news && town.newMark) {
+      pen.drawImage(town.newMark, news.x * scale, news.y * scale, step, step);
+    }
+    if (room) {
+      // Inside, the weather shows only through the windows, the hour's light is
+      // softer, and a lit lamp glows when it is low.
+      this.drawWindows(room, state, weatherTime, scale);
+      drawLight(pen, state.hour, canvas.width, canvas.height, INSIDE_LIGHT);
+      drawGlow(pen, town, room, state, scale);
+    } else {
+      drawWeather(
+        pen,
+        weather,
+        weatherTime,
+        canvas.width,
+        canvas.height,
+        scale,
+      );
+      drawLight(pen, state.hour, canvas.width, canvas.height);
+      drawLitWindows(pen, town, view, standsIn, scale);
+      drawFlash(pen, weather, weatherTime, canvas.width, canvas.height);
+    }
+    if (fading && this.fadeFrom) {
+      pen.globalAlpha = (this.fadeUntil - time) / FADE_MS;
+      pen.drawImage(this.fadeFrom, 0, 0, canvas.width, canvas.height);
+      pen.globalAlpha = 1;
+    }
+  }
+}
