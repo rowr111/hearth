@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 from hearth.mail.board import BOARD_SIZE, Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
 from hearth.remembering.lookups import Lookups, Topic
 from hearth.resident.growth import Growth
 from hearth.resident.interests import Interests
@@ -75,7 +75,7 @@ def conditions_now(
         conditions.add("mail waiting")
     if letters is not None and letters.unanswered():
         conditions.add("letter to answer")
-    if letters is not None and letters.read_from(KEEPER):
+    if letters is not None and letters.read_notes():
         conditions.add("has notes")
     if board is not None:
         pinned = len(board.pinned())
@@ -98,7 +98,6 @@ def conditions_now(
 
 def to_look_up(
     lookups: Lookups | None,
-    letters: Letters | None,
     threads: Threads | None,
     interests: Interests | None,
     now: datetime,
@@ -107,7 +106,7 @@ def to_look_up(
     looked up, if it may sit there now (see lookups)."""
     if lookups is None or not lookups.due(now):
         return None
-    return lookups.next_topic(now, letters, threads, interests)
+    return lookups.next_topic(now, threads, interests)
 
 
 def place_notices(

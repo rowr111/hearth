@@ -10,7 +10,8 @@ from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
@@ -522,6 +523,21 @@ def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes(world):
     assert "<li>Oil the hinge.</li>" in text
     assert '<span class="number">1</span> thing on its mind' in text
     assert '<span class="number">2</span> lines you wrote' in text
+
+
+def test_a_promise_to_a_friend_names_them_by_their_username(world):
+    conn, context = world
+    mossy = People(conn).add("Mossy", NOW - timedelta(days=2))
+    Threads(conn).revise(
+        [
+            ProposedThread(
+                "draw Mossy the stream", "said I would", kind="promise", person=mossy.id
+            )
+        ],
+        ["I said I would."],
+        NOW - timedelta(days=1),
+    )
+    assert "draw Mossy the stream (a promise to Mossy)" in page(context, "/self")
 
 
 def test_interests_show_their_stage_and_the_nights_that_fed_them(world):

@@ -4,7 +4,8 @@ from datetime import datetime, timedelta
 import pytest
 
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.knowledge import (
     LETTER_CHARS,
     MOST_CHARS,
@@ -132,7 +133,7 @@ def test_people_and_their_notes_and_its_replies_are_known_but_not_unread_notes(c
     letters.leave(KEEPER, NOW - timedelta(hours=1), "Not read yet.")
     things = {thing.key: thing for thing in knowledge.things(NOW)}
     assert things["person:keeper"].text == (
-        "the Keeper, who writes to you: their latest note came 2 days ago and you "
+        "the Keeper, who writes to you: their one note came 2 days ago and you "
         "last wrote back yesterday"
     )
     assert things[letter_key(note.id)].text == (
@@ -143,6 +144,41 @@ def test_people_and_their_notes_and_its_replies_are_known_but_not_unread_notes(c
     )
     assert letter_key(note.id) in things[letter_key(reply.id)].links
     assert not any("Not read yet" in thing.text for thing in things.values())
+
+
+def test_a_friend_is_known_by_their_username_and_how_much_they_have_written(conn):
+    knowledge, letters, _ = knowing(conn)
+    knowledge.people = People(conn)
+    mossy = knowledge.people.add("Mossy", NOW - timedelta(days=40))
+    read(letters, mossy.id, "Hello from Mossy!", days_ago=30)
+    read(letters, mossy.id, "The reeds again.", days_ago=3)
+    note = read(letters, mossy.id, "And again.", days_ago=1)
+    letters.leave(mossy.id, NOW - timedelta(hours=1), "Not read yet.")
+    things = {thing.key: thing for thing in knowledge.things(NOW)}
+    assert things[f"person:{mossy.id}"].text == (
+        "Mossy, who writes to you: the first of their 3 notes came 30 days ago, "
+        "the latest yesterday"
+    )
+    assert things[letter_key(note.id)].text == (
+        'a note from Mossy, yesterday: "And again."'
+    )
+
+
+def test_notes_that_all_came_the_same_day_are_counted_once(conn):
+    knowledge, letters, _ = knowing(conn)
+    read(letters, KEEPER, "One.", days_ago=2)
+    read(letters, KEEPER, "Two.", days_ago=2)
+    things = {thing.key: thing for thing in knowledge.things(NOW)}
+    assert things["person:keeper"].text == (
+        "the Keeper, who writes to you: their 2 notes came 2 days ago"
+    )
+
+
+def test_someone_it_has_no_name_for_is_someone(conn):
+    knowledge, letters, _ = knowing(conn)
+    read(letters, "a stranger", "Hello?")
+    things = {thing.key: thing for thing in knowledge.things(NOW)}
+    assert things["person:a stranger"].text.startswith("someone, who writes to you:")
 
 
 def test_a_long_letter_is_known_by_its_opening_words(conn):

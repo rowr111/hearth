@@ -2,7 +2,8 @@ from datetime import datetime, timedelta
 
 from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights

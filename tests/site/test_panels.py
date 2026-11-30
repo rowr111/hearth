@@ -8,7 +8,8 @@ from fakes import Choose
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Source, Topic
 from hearth.remembering.memory import Memory
@@ -429,6 +430,21 @@ def test_the_mailbox_card_says_what_is_waiting_and_the_latest_letters(database):
     assert '<a href="/note">Leave a note</a>' in card
 
 
+def test_the_mailbox_card_names_a_friend_and_juniper_s_reply_to_them(database):
+    _, conn = database
+    mossy = People(conn).add("Mossy", NOW - timedelta(days=2))
+    letters = Letters(conn)
+    note = letters.leave(mossy.id, NOW - timedelta(hours=3), "Hello from the hill.")
+    letters.mark_read([note], NOW - timedelta(hours=2))
+    letters.reply([note], NOW - timedelta(hours=1), "Hello, Mossy.")
+    letters.leave(KEEPER, NOW, "And hello from me.")
+    card = cards(database)["mail"]
+    assert f"from Mossy, {real_time_html(ENGLISH, NOW - timedelta(hours=3))}" in card
+    reply_at = real_time_html(ENGLISH, NOW - timedelta(hours=1))
+    assert f"from Juniper to Mossy, {reply_at}" in card
+    assert f"from you, {real_time_html(ENGLISH, NOW)}" in card
+
+
 def test_a_letter_on_the_mailbox_card_opens_to_the_whole_of_it(database):
     _, conn = database
     long = " ".join(f"word{n}" for n in range(60)) + "\nA second line & more."
@@ -492,11 +508,11 @@ def test_the_terminal_card_shows_what_it_looked_up_newest_first(database):
     )
     moths = Topic("interest", "1", "moths")
     lookups.record(NOW - timedelta(hours=2), moths, "declined")
-    link = "https://example.com/moths"
-    lookups.record(NOW - timedelta(hours=1), Topic("link", link, link), "hummed")
+    herons = Topic("interest", "2", "herons")
+    lookups.record(NOW - timedelta(hours=1), herons, "hummed")
     card = cards(database)["terminal"]
     assert card.startswith("<h3>The old terminal</h3>")
-    shown = [card.index(text) for text in ("the link you left", "moths", "moss")]
+    shown = [card.index(text) for text in ("herons", "moths", "moss")]
     assert shown == sorted(shown)  # newest first
     # What it found, folded to when and what, opening to it and the titles of the
     # pages it read.
@@ -508,8 +524,8 @@ def test_the_terminal_card_shows_what_it_looked_up_newest_first(database):
     assert '<ul class="sources"><li>Moss - Wikipedia</li></ul>' in card
     # The tries that found nothing say how they went.
     assert 'moths <span class="status">thought better of it</span>' in card
-    assert 'the link you left <span class="status">the terminal only hummed' in card
-    # No links, and no addresses: not the pages' it read, nor the one left in a note.
+    assert 'herons <span class="status">the terminal only hummed' in card
+    # No links, and no addresses: not the pages' it read.
     assert "<a" not in card
     assert "http" not in card
     assert "example." not in card

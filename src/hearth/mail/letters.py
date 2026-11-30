@@ -1,10 +1,13 @@
 """Letters: notes people leave for the resident, and its replies.
 
-A person is an internal key, such as 'keeper' for the owner, and is never shown. Every
-letter is checked before it is kept: it must have some text, is kept to a sensible
-length, and loses control characters, so whatever arrives is safe to store and show.
+A person is an internal key, such as 'keeper' for the owner, or a person's id (see
+people), and is never shown. Every letter is checked before it is kept: it must have
+some text, is kept to a sensible length, and loses control characters, so whatever
+arrives is safe to store and show. A note to the resident may not hold a link, from
+anyone (see has_link): everything said in hearth can be read by everyone.
 """
 
+import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
@@ -13,26 +16,89 @@ from typing import Literal
 
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
-KEEPER = "keeper"
 MAX_LETTER_CHARS = 2000
+# How many notes a friend may leave in a real day; the owner has no limit.
+FRIEND_NOTES_A_DAY = 3
+
+# An address with a scheme ("https://", "ftp://"), or one starting "www.".
+SCHEME_OR_WWW = re.compile(r"\b[a-z][a-z0-9+.-]*://|\bwww\.", re.IGNORECASE)
+# What could be a domain's ending in a bare address: a dot right after a letter or
+# digit, then letters ("example.com", "bit.ly"; an email address ends in one too).
+# Every such ending is looked at, so "moss.example.com" is found by its ".com".
+BARE_ADDRESS = re.compile(r"(?<=[^\W_])\.([A-Za-z]{2,24})\b")
+# The endings of bare addresses taken for links, besides every two-letter one (nearly
+# every two-letter ending is a country's): the ones most addresses use.
+ENDINGS = frozenset(
+    {
+        "ai",
+        "app",
+        "art",
+        "biz",
+        "blog",
+        "club",
+        "cloud",
+        "com",
+        "dev",
+        "edu",
+        "email",
+        "fun",
+        "gov",
+        "info",
+        "int",
+        "link",
+        "live",
+        "mil",
+        "net",
+        "news",
+        "online",
+        "org",
+        "page",
+        "shop",
+        "site",
+        "space",
+        "store",
+        "tech",
+        "top",
+        "town",
+        "website",
+        "wiki",
+        "xyz",
+    }
+)
+# The Japanese full stop, which browsers take for the dot in an address (NFKC has
+# made its half-width form this one already).
+OTHER_DOTS = str.maketrans({chr(0x3002): "."})
+
+type Direction = Literal["to resident", "from resident"]
+
+
+def has_link(text: str) -> bool:
+    """Whether a text holds a link: an address with a scheme ("https://"), one
+    starting "www.", or a bare address ("example.com"). A two-letter ending counts
+    only in lowercase, so a sentence that runs on without a space ("today.We") is not
+    taken for one. Full-width letters and Japanese full stops count as plain ones."""
+    plain = unicodedata.normalize("NFKC", text).translate(OTHER_DOTS)
+    if SCHEME_OR_WWW.search(plain):
+        return True
+    for match in BARE_ADDRESS.finditer(plain):
+        ending = match.group(1)
+        if ending.lower() in ENDINGS or (len(ending) == 2 and ending.islower()):
+            return True
+    return False
+
 
 type Direction = Literal["to resident", "from resident"]
 
 
 class LetterError(ValueError):
     """A letter cannot be kept as it is. `reason`, where it is one a person sending
-    a note could meet ("empty", "too_long", "unpinned"), lets the note page say
-    why in its own language; the message is for the log."""
+    a note could meet ("empty", "too_long", "link", "unpinned", "no_friend",
+    "daily_limit"), lets the note page say why in its own language; the message is
+    for the log."""
 
     def __init__(self, message: str, reason: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
-
-
-def name_of(person: str, keeper: str) -> str:
-    """How a person is named to the resident: the Keeper by their name (`keeper`),
-    anyone else as "someone"."""
-    return keeper if person == KEEPER else "someone"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +112,16 @@ class Letter:
     read_at: datetime | None
     answered_at: datetime | None
     about_wish: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Tally:
+    """How many notes a person has written to the resident, and when the first and
+    the latest came."""
+
+    notes: int
+    first_at: datetime
+    latest_at: datetime
 
 
 def clean_letter_text(text: str) -> str:
@@ -76,8 +152,11 @@ class Letters:
         self, person: str, at: datetime, text: str, about_wish: int | None = None
     ) -> Letter:
         """Leave a letter for the resident from `person`, answering a pin on the
-        noticeboard if `about_wish` names one."""
+        noticeboard if `about_wish` names one. Raises LetterError if it cannot be
+        kept, or holds a link."""
         cleaned = clean_letter_text(text)
+        if has_link(cleaned):
+            raise LetterError("A note cannot include a link.", reason="link")
         with self.conn:
             cursor = self.conn.execute(
                 """
@@ -108,6 +187,22 @@ class Letters:
             "direction = 'to resident' AND read_at IS NOT NULL AND answered_at IS NULL "
             "ORDER BY at, id"
         )
+
+    def read_notes(self) -> list[Letter]:
+        """Every note the resident has read, from anyone, oldest first, so it can
+        reread them."""
+        return self._select(
+            "direction = 'to resident' AND read_at IS NOT NULL ORDER BY at, id"
+        )
+
+    def notes_since(self, person: str, since: datetime) -> int:
+        """How many notes a person has left the resident from `since` on."""
+        row = self.conn.execute(
+            "SELECT COUNT(*) FROM letters "
+            "WHERE direction = 'to resident' AND person = ? AND at >= ?",
+            (person, db_time(since)),
+        ).fetchone()
+        return row[0]
 
     def read_from(self, person: str) -> list[Letter]:
         """The letters from a person that the resident has read, oldest first, so it
@@ -164,11 +259,31 @@ class Letters:
         ).fetchall()
         return [row[0] for row in rows]
 
+    def tallies(self, read: bool = False) -> dict[str, Tally]:
+        """Each person's notes to the resident, by internal key: all of them, or
+        only the ones it has read if `read`."""
+        where = "direction = 'to resident'"
+        if read:
+            where += " AND read_at IS NOT NULL"
+        rows = self.conn.execute(
+            "SELECT person, COUNT(*), MIN(at), MAX(at) FROM letters "
+            f"WHERE {where} GROUP BY person"
+        ).fetchall()
+        return {
+            row[0]: Tally(row[1], parse_db_time(row[2]), parse_db_time(row[3]))
+            for row in rows
+        }
+
     def recent(self, person: str, limit: int = 20) -> list[Letter]:
         """The latest letters to and from a person, oldest first."""
         rows = self._select(
             "person = ? ORDER BY at DESC, id DESC LIMIT ?", (person, limit)
         )
+        return list(reversed(rows))
+
+    def latest(self, limit: int = 20) -> list[Letter]:
+        """The latest letters to and from anyone, oldest first."""
+        rows = self._select("1 ORDER BY at DESC, id DESC LIMIT ?", (limit,))
         return list(reversed(rows))
 
     def _get(self, letter_id: int | None) -> Letter:

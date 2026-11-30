@@ -21,7 +21,8 @@ from hearth.loop import (
     Loop,
 )
 from hearth.mail.board import BOARD_SIZE, Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import BREATHER, Lookups, Source
 from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
@@ -676,6 +677,43 @@ def test_juniper_reads_the_note_and_writes_back(conn):
         )
     ]
     assert texts[-1] == 'wrote back to the Keeper: "Thank you, Keeper."'
+
+
+def test_a_friend_s_note_is_read_and_answered_by_their_username(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
+    letters = Letters(conn)
+    letters.leave(mossy.id, AFTERNOON, "Hello from the hill.")
+    writer = LetterWriter(text="Hello, Mossy.")
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("write a reply", "check the mailbox"),
+        writer=writer,
+        letters=letters,
+        keeper="the Keeper",
+    )
+    loop.step()  # checks the mailbox
+    clock.advance(timedelta(minutes=5))
+    loop.step()  # reads the note, then chooses to write a reply
+    assert feed(conn, "noticed") == ['read a note from Mossy: "Hello from the hill."']
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+
+    [context] = writer.letter_contexts
+    assert context.sender == "Mossy"
+    assert letters.recent(mossy.id)[-1].text == "Hello, Mossy."
+    texts = [
+        row["text"]
+        for row in conn.execute(
+            "SELECT text FROM memories WHERE person = ? ORDER BY id", (mossy.id,)
+        )
+    ]
+    assert texts == [
+        'Mossy wrote: "Hello from the hill."',
+        'wrote back to Mossy: "Hello, Mossy."',
+    ]
 
 
 def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
@@ -1566,6 +1604,17 @@ def threads_loop(conn, clock, mind, reflector, **more):
     return loop, threads
 
 
+def test_reflection_knows_friends_by_their_usernames(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=2))
+    clock = ManualClock(AFTERNOON)
+    reflector = FakeReflector()
+    loop, _ = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
+    loop.step()
+
+    [context] = reflector.contexts
+    assert context.people == {"keeper": "the Keeper", mossy.id: "Mossy"}
+
+
 def test_reflection_opens_threads_and_the_feed_says_so(conn):
     clock = ManualClock(AFTERNOON)
     yesterday = AFTERNOON - timedelta(days=1)
@@ -2350,6 +2399,31 @@ def test_it_can_reread_your_old_notes_and_think_of_you(conn):
     assert recall_days == 1
 
 
+def test_a_friend_s_old_note_can_be_reread_too(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=5))
+    letters = Letters(conn)
+    note = letters.leave(
+        mossy.id, AFTERNOON - timedelta(days=3), "Hello from the hill."
+    )
+    letters.mark_read([note], AFTERNOON - timedelta(days=3))
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("reread your old notes", "tidy the den"),
+        letters=letters,
+        keeper="the Keeper",
+    )
+    assert "has notes" in loop._conditions()
+    live(loop, clock, hours=0.2)
+    assert 'reread a note from Mossy: "Hello from the hill."' in feed(conn, "noticed")
+    [person] = conn.execute(
+        "SELECT person FROM memories WHERE text LIKE 'reread a note from Mossy%'"
+    ).fetchone()
+    assert person == mossy.id
+
+
 def test_with_no_notes_yet_there_is_nothing_to_reread(conn):
     loop = Loop(
         conn,
@@ -3057,24 +3131,6 @@ def test_a_sitting_counts_even_when_the_old_terminal_will_not_wake(conn):
     assert "something to look up" not in loop._conditions()
     clock.advance(BREATHER)
     assert "something to look up" in loop._conditions()
-
-
-def test_a_link_the_keeper_left_becomes_a_memory_about_them(conn):
-    clock = ManualClock(AFTERNOON)
-    letters = Letters(conn)
-    letters.leave(KEEPER, AFTERNOON, "Look: https://example.com/moths")
-    letters.mark_read(letters.unread(), AFTERNOON)
-    found = LookedUp("Moths find their way by the moon.", (), 0, 1)
-    loop, _ = lookup_loop(conn, clock, FakeLooker(found), letters=letters)
-    live(loop, clock, hours=1)
-    assert (
-        'opened the link the Keeper left: "Moths find their way by the moon."'
-        in feed(conn, "noticed")
-    )
-    [person] = conn.execute(
-        "SELECT person FROM memories WHERE text LIKE 'opened the link%'"
-    ).fetchone()
-    assert person == KEEPER
 
 
 def test_thinking_better_of_a_topic_leaves_it_out_of_the_feed_and_memory(conn):

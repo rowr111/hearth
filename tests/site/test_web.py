@@ -14,7 +14,8 @@ from hearth.cli import build_parser
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, MAX_LETTER_CHARS, Letters
+from hearth.mail.letters import MAX_LETTER_CHARS, Letters
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
@@ -200,7 +201,7 @@ def test_the_picker_only_ever_sends_the_browser_back_to_hearth_s_own_pages(
     assert headers["Location"] == "/"
 
 
-@pytest.mark.parametrize("path", ["/", "/note", "/details", "/memories"])
+@pytest.mark.parametrize("path", ["/", "/note", "/details", "/memories", "/friends"])
 def test_the_picker_sends_the_browser_back_to_any_page(server, path):
     _, headers, _ = choose(server, "ja", back=path)
     assert headers["Location"] == path
@@ -488,7 +489,10 @@ def test_the_note_page_has_a_form_carrying_the_token(server, setup):
     status, _, body = get(server, "/note")
     assert status == 200
     assert f'name="token" value="{context.token}"'.encode() in body
-    assert b"Your note, from the Keeper" in body
+    assert b'<label for="note">Your note</label>' in body
+    assert b"Notes can&#x27;t include links." in body
+    # With no friends yet, there is no one else to write as.
+    assert b'name="from"' not in body
 
 
 def test_a_good_note_lands_in_the_mailbox(server, setup):
@@ -593,6 +597,202 @@ def test_the_referrer_policy_lets_browsers_send_the_form_s_real_origin(server):
     assert headers["Referrer-Policy"] == "same-origin"
 
 
+# --- The Friends page ---------------------------------------------------------------
+
+
+def friend(setup, username="Mossy"):
+    """A friend with an invite, and a way to see whether it is revoked yet, as the
+    server's own connection left it."""
+    conn, _, context = setup
+    people = People(conn)
+    person = people.add(username, context.clock.now())
+
+    def revoked():
+        conn.commit()  # see what the server wrote through its own connection
+        return people.get(person.id).revoked_at is not None
+
+    return person, revoked
+
+
+def test_the_friends_page_is_a_tab_of_the_menu(setup):
+    _, _, context = setup
+    assert '<a href="/friends">Friends</a>' in render_page(context)
+
+
+def test_the_friends_page_searches_by_name(server, setup):
+    friend(setup, "Mossy")
+    friend(setup, "Bea")
+    status, _, page = get(server, "/friends?q=MOSS")
+    assert status == 200
+    assert b"<strong>Mossy</strong>" in page
+    assert b"<strong>Bea</strong>" not in page
+
+
+def test_a_friend_s_invite_is_revoked_through_the_form(server, setup):
+    _, _, context = setup
+    mossy, revoked = friend(setup)
+    _, _, page = get(server, f"/friends?revoke={mossy.id}")
+    assert b"Revoke Mossy&#x27;s invite?" in page
+    status, headers, _ = post_note(
+        server, {"token": context.token, "person": mossy.id}, path="/friends"
+    )
+    assert status == 303
+    assert headers["Location"] == f"/friends?revoked={mossy.id}"
+    assert revoked()
+    _, _, page = get(server, headers["Location"])
+    assert b"Mossy&#x27;s invite is revoked." in page
+
+
+@pytest.mark.parametrize("token", ["", "wrong"])
+def test_a_revoke_without_the_right_token_is_refused(server, setup, token):
+    mossy, revoked = friend(setup)
+    status, _, _ = post_note(
+        server, {"token": token, "person": mossy.id}, path="/friends"
+    )
+    assert status == 403
+    assert not revoked()
+
+
+@pytest.mark.parametrize("origin", [None, "https://example.com", "null"])
+def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
+    _, _, context = setup
+    mossy, revoked = friend(setup)
+    status, _, _ = post_note(
+        server,
+        {"token": context.token, "person": mossy.id},
+        origin=origin,
+        path="/friends",
+    )
+    assert status == 403
+    assert not revoked()
+
+
+def test_revoking_no_one_s_invite_says_so(server, setup):
+    _, _, context = setup
+    status, _, body = post_note(
+        server, {"token": context.token, "person": "nobody"}, path="/friends"
+    )
+    assert status == 404
+    assert b"There is no one with that invite." in body
+
+
+# --- Friends' notes, tried on this machine --------------------------------------------
+
+
+def notes_from(setup, person):
+    """The notes in the mailbox from one person, as the server's own connection left
+    them."""
+    conn, _, _ = setup
+    conn.commit()  # see what the server wrote through its own connection
+    return [letter.text for letter in Letters(conn).unread() if letter.person == person]
+
+
+def test_the_note_page_can_write_as_a_friend_whose_invite_is_not_revoked(server, setup):
+    mossy, _ = friend(setup, "Mossy")
+    bea, _ = friend(setup, "Bea")
+    conn, _, context = setup
+    People(conn).revoke(bea.id, context.clock.now())
+    _, _, page = get(server, "/note")
+    assert b'<label for="from">From</label>' in page
+    assert b'<option value="keeper" selected>the Keeper (you)</option>' in page
+    assert f'<option value="{mossy.id}">Mossy</option>'.encode() in page
+    assert b">Bea</option>" not in page
+
+
+def test_a_friend_s_note_lands_in_the_mailbox_and_is_shown_with_their_name(
+    server, setup
+):
+    mossy, _ = friend(setup, "Mossy")
+    _, _, context = setup
+    status, headers, _ = post_note(
+        server, {"token": context.token, "note": "Hi Juniper!", "from": mossy.id}
+    )
+    assert status == 303
+    assert headers["Location"] == f"/note?sent=1&from={mossy.id}"
+    assert notes_from(setup, mossy.id) == ["Hi Juniper!"]
+    _, _, page = get(server, headers["Location"])
+    assert b"Your note is in the mailbox." in page
+    assert f'<option value="{mossy.id}" selected>Mossy</option>'.encode() in page
+    assert b"from Mossy, in the mailbox" in page
+
+
+def test_juniper_s_reply_to_a_friend_names_them(server, setup):
+    mossy, _ = friend(setup, "Mossy")
+    conn, _, context = setup
+    letters = Letters(conn)
+    note = letters.leave(mossy.id, context.clock.now(), "Hello!")
+    letters.mark_read([note], context.clock.now())
+    letters.reply([note], context.clock.now(), "Hello, Mossy.")
+    _, _, page = get(server, "/note")
+    assert b"Juniper wrote back to Mossy" in page
+    assert b"from Mossy, answered" in page
+
+
+@pytest.mark.parametrize("revoke", [True, False])
+def test_a_revoked_or_unknown_friend_cannot_leave_a_note(server, setup, revoke):
+    mossy, _ = friend(setup, "Mossy")
+    conn, _, context = setup
+    sender = mossy.id if revoke else "nobody"
+    if revoke:
+        People(conn).revoke(mossy.id, context.clock.now())
+    status, _, body = post_note(
+        server, {"token": context.token, "note": "Hi!", "from": sender}
+    )
+    assert status == 400
+    assert b"invite is revoked" in body
+    assert notes_from(setup, sender) == []
+
+
+def test_a_friend_may_leave_three_notes_a_real_day(server, setup):
+    mossy, _ = friend(setup, "Mossy")
+    conn, _, context = setup
+    # Yesterday's notes do not count toward today's.
+    Letters(conn).leave(mossy.id, context.clock.now() - timedelta(days=1), "Old.")
+    for number in range(3):
+        status, _, _ = post_note(
+            server,
+            {"token": context.token, "note": f"Note {number}.", "from": mossy.id},
+        )
+        assert status == 303
+    status, _, body = post_note(
+        server, {"token": context.token, "note": "One more!", "from": mossy.id}
+    )
+    assert status == 429
+    assert b"A friend can leave at most 3 notes a day." in body
+    assert "One more!" not in notes_from(setup, mossy.id)
+
+
+def test_the_keeper_has_no_daily_limit(server, setup):
+    _, _, context = setup
+    for number in range(5):
+        status, _, _ = post_note(
+            server, {"token": context.token, "note": f"Note {number}."}
+        )
+        assert status == 303
+    assert len(waiting(setup)) == 5
+
+
+@pytest.mark.parametrize("from_friend", [False, True])
+def test_a_note_with_a_link_is_refused_and_says_why(server, setup, from_friend):
+    mossy, _ = friend(setup, "Mossy")
+    _, _, context = setup
+    fields = {"token": context.token, "note": "Look: moss.example.com"}
+    if from_friend:
+        fields["from"] = mossy.id
+    status, _, body = post_note(server, fields)
+    assert status == 400
+    assert b"Notes can&#x27;t include links." in body
+    assert waiting(setup) == []
+
+
+def test_phones_are_asked_not_to_make_links_of_numbers_or_addresses(server):
+    _, _, body = get(server, "/note")
+    assert (
+        b'<meta name="format-detection" content="telephone=no, email=no, address=no">'
+        in body
+    )
+
+
 # --- The noticeboard --------------------------------------------------------------
 
 
@@ -670,7 +870,9 @@ def test_a_note_cannot_answer_something_not_pinned(server, setup, about):
     assert waiting(setup) == []
 
 
-@pytest.mark.parametrize("path", ["/details", "/self", "/days", "/memories"])
+@pytest.mark.parametrize(
+    "path", ["/details", "/self", "/days", "/memories", "/friends"]
+)
 def test_every_page_is_served_with_safe_headers(server, path):
     status, headers, body = get(server, path)
     assert status == 200
@@ -867,11 +1069,12 @@ def test_the_note_page_in_japanese_is_worded_in_japanese(setup):
     for key in ("note.title", "note.will_find", "note.send", "note.sent"):
         assert esc(words.say(key, name="Juniper")) in page, key
         assert esc(english.say(key, name="Juniper")) not in page, key
-    assert (
-        f'<label for="note">{esc(words.say("note.from", keeper=KEEPER_IN_JAPANESE))}'
-        in page
-    )
-    assert esc(english.say("note.from", keeper="the Keeper")) not in page
+    assert f'<label for="note">{esc(words.say("note.your_note"))}</label>' in page
+    assert esc(english.say("note.your_note")) not in page
+    conn, _, _ = setup
+    People(conn).add("Mossy", context.clock.now())
+    page = render_note_page(japanese)
+    assert esc(words.say("note.you", keeper=KEEPER_IN_JAPANESE)) in page
 
 
 def test_an_ask_on_the_note_page_in_japanese(setup):

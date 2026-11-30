@@ -23,6 +23,7 @@ days = "{name}'s days"
 memories = "Memories"
 details = "Details"
 note = "Leave a note"
+friends = "Friends"
 
 [picker]
 label = "Language"
@@ -78,7 +79,9 @@ title = "The mailbox"
 waiting = { one = "{count} letter waiting for {name}.", other = "{count} letters waiting for {name}." }
 nothing = "Nothing waiting."
 from_you = "from you"
+from_friend = "from {friend}"
 from_resident = "from {name}"
+from_resident_to = "from {name} to {friend}"
 status = "{who}, {when}"
 leave_note = "Leave a note"
 
@@ -104,8 +107,6 @@ days = "{name}'s days"
 [cards.terminal]
 title = "The old terminal"
 nothing = "Nothing looked up yet."
-# What it looked up, when that was a link from the owner's note (never the link).
-the_link = "the link you left"
 read = "Read:"
 declined = "thought better of it"
 hummed = "the terminal only hummed"
@@ -281,9 +282,13 @@ grumpy = "grumpy"
 [note]
 title = "A note for {name}"
 will_find = "{name} will find it in the mailbox by the round door, the next time it looks."
-from = "Your note, from {keeper}"
+no_links = "Notes can't include links."
+# Whom a note is from: the owner, or a friend, so friends' notes can be tried here.
+from = "From"
+you = "{keeper} (you)"
+your_note = "Your note"
 send = "Leave it in the mailbox"
-between = "Between you and {name}"
+between = "Letters to and from {name}"
 sent = "Your note is in the mailbox."
 no_notes = "No notes yet."
 answer_given = "Your answer is given. {name} will hear it in a moment."
@@ -299,10 +304,38 @@ pin_option = "({kind}) {text}"
 # After a choice already answered, so another note adds to the answer.
 pin_answered = "(answered)"
 wrote_back = "{name} wrote back"
+wrote_back_to = "{name} wrote back to {friend}"
+# A friend's note, and what became of it ("answered", "in the mailbox").
+from_friend = "from {friend}, {status}"
 answered = "answered"
 read = "read {when}"
 in_the_mailbox = "in the mailbox"
 answering = "Answering: {pin}"
+
+# The Friends page, the owner's alone: everyone with an invite to write to the
+# resident. {friend} is a friend's username.
+[friends]
+title = "Friends"
+about = "Everyone with an invite to write to {name}."
+search_label = "Search by name"
+search = "Search"
+showing = 'Names with "{words}" in them.'
+everyone = "Show everyone"
+no_friends = "No friends yet."
+no_match = "No one's name has that in it."
+came = "came {when}"
+notes = { one = "1 note, {when}", other = "{count} notes, the latest {when}" }
+no_notes = "no notes yet"
+revoked_when = "invite revoked {when}"
+# Between the things said about a friend.
+separator = "; "
+revoke = "Revoke invite"
+revoked_title = "Invites revoked"
+confirm_title = "Revoke {friend}'s invite?"
+confirm_text = "This cannot be undone: {friend} will not be able to write to {name} again. What they wrote stays, and so does their name."
+confirm = "Revoke the invite"
+keep = "Keep it"
+revoked = "{friend}'s invite is revoked."
 
 # The pages hearth shows when it cannot do what was asked.
 [errors]
@@ -310,8 +343,9 @@ title = "Something went wrong (error {code})"
 home = "Back to the town"
 far_too_long = "That note is far too long."
 elsewhere = "This can only be sent from the hearth page."
-expired = "This form has expired. Reload the note page and try again."
+expired = "This form has expired. Reload the page and try again."
 ask_gone = "That ask is no longer waiting for an answer."
+no_friend = "There is no one with that invite."
 try_again = "Try again in a moment."
 no_language = "Not a language hearth has."
 
@@ -319,7 +353,10 @@ no_language = "Not a language hearth has."
 [errors.letter]
 empty = "A letter needs some words in it."
 too_long = "A letter can be at most {max} characters."
+link = "Notes can't include links. Take out the link and send it again."
 unpinned = "That is no longer on the noticeboard."
+no_friend = "That friend's invite is revoked, so they can't leave a note."
+daily_limit = "A friend can leave at most {most} notes a day. Try again tomorrow."
 
 # What went wrong, by the error's number, when there is nothing more to say.
 [errors.status]

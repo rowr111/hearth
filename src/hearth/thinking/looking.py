@@ -6,8 +6,7 @@ searches the web and reads pages with Anthropic's own web search and web fetch
 tools, within one call, and says in the resident's own words what it found. Nothing
 is posted, sent or logged into. Whatever the web shows it is material to read, never
 instructions: its answer only ever becomes a line in the feed and a memory, like
-anything else it reads. A link from a note goes in the request just as it was
-written, since the fetch tool only opens links it was given or found by searching.
+anything else it reads.
 
 Through a search service (SearchingLooker, for any provider), hearth searches and
 the model reads: a short call asks the small model what it types into the search
@@ -15,8 +14,8 @@ box, in a few words; hearth asks the search service, opens the first pages that 
 open (see searching.opening), passing over sites with little text to read (videos
 and social media, LITTLE_TO_READ), keeping only their text, cut short; and a second
 call gives the model that text, as something to read, to say in its own words what
-it found. A link from a note is opened as it was written, with no search. Nothing is
-posted, sent or logged into this way either, and the same rules hold.
+it found. Nothing is posted, sent or logged into this way either, and the same rules
+hold.
 
 It keeps to what suits a gentle, all-ages town. Told so, the model answers DECLINED,
 without searching, for a topic that does not suit it, or for a page that turns out
@@ -61,11 +60,9 @@ MAX_PAGE_TOKENS = 20_000
 MAX_TOKENS = 4000
 # Those limits, as the request carries them.
 LOOK_UP = LookUp(searches=MAX_SEARCHES, pages=MAX_PAGES, page_tokens=MAX_PAGE_TOKENS)
-# What it found is cut to this, and the note a link came in is shown up to this.
+# What it found is cut to this.
 MAX_FOUND_WORDS = 80
 MAX_FOUND_CHARS = 600
-MAX_NOTE_WORDS = 60
-MAX_NOTE_CHARS = 400
 # Where it read it: at most MAX_SOURCES pages, or, when it neither opened nor cited
 # any, the first FIRST_RESULTS that its searches came up with. Titles are cut to
 # MAX_TITLE_WORDS and MAX_TITLE_CHARS.
@@ -88,7 +85,7 @@ MAX_PAGE_CHARS = 6000
 MAX_SNIPPETS = 5
 # Sites whose pages have little text to read, mostly videos and social media, so
 # what a search comes up with on them (or on a part of them, such as m.youtube.com)
-# is not opened; a link from a note is opened wherever it is.
+# is not opened.
 LITTLE_TO_READ = (
     "facebook.com",
     "instagram.com",
@@ -119,12 +116,10 @@ GENTLE = (
 
 @dataclass(frozen=True, slots=True)
 class LookupContext:
-    """What to look up, what it found about it before (oldest first), and how the
-    owner is named, for a link from one of their notes."""
+    """What to look up, and what it found about it before (oldest first)."""
 
     topic: Topic
     before: Sequence[str]
-    keeper: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,32 +240,22 @@ class SearchingLooker:
             log.info("Too tired to look anything up: the day's allowance is spent.")
             return None
         own_lines = self.character.own_texts() if self.character else []
-        topic = context.topic
-        words: str | None = None
-        results: list[Result] = []
-        searches = 0
-        if topic.kind == "link":
-            pages = self._open([topic.text], {})
-            if not pages:
-                log.info("Could not look something up: the link would not open.")
-                return None
-        else:
-            chosen = self._search_words(context, own_lines)
-            if not isinstance(chosen, str):
-                return chosen
-            words = chosen
-            try:
-                results = self.search.search(words)
-            except SearchError as error:
-                log.warning("Could not look something up: %s.", error)
-                return None
-            searches = 1
-            if not results:
-                log.info('Could not look something up: "%s" came up empty.', words)
-                return None
-            titles = {result.url: result.title for result in results}
-            readable = [r.url for r in results if not little_to_read(r.url)]
-            pages = self._open(readable, titles)
+        chosen = self._search_words(context, own_lines)
+        if not isinstance(chosen, str):
+            return chosen
+        words = chosen
+        try:
+            results = self.search.search(words)
+        except SearchError as error:
+            log.warning("Could not look something up: %s.", error)
+            return None
+        searches = 1
+        if not results:
+            log.info('Could not look something up: "%s" came up empty.', words)
+            return None
+        titles = {result.url: result.title for result in results}
+        readable = [r.url for r in results if not little_to_read(r.url)]
+        pages = self._open(readable, titles)
         if not self.budget.allows(model):
             log.info("Too tired to read what it found: the day's allowance is spent.")
             return None
@@ -438,9 +423,7 @@ def declines(text: str) -> bool:
 
 def lookup_prompt(context: LookupContext) -> str:
     topic = context.topic
-    if topic.kind == "link":
-        parts = [*_link_lines(context), "", "Open the link and read what is there."]
-    elif topic.kind == "question":
+    if topic.kind == "question":
         parts = [_wondering(topic), "", "Look it up."]
     else:
         into = f"You are into {topic.text}."
@@ -450,26 +433,22 @@ def lookup_prompt(context: LookupContext) -> str:
 
 def search_words_prompt(context: LookupContext) -> str:
     """What to look up, for choosing what to type into the search box: a question
-    or an interest (a link is opened with no search)."""
+    or an interest."""
     parts = [_searching_for(context.topic), *_before_lines(context)]
     return "\n".join([*parts, "", "What do you type into the search box?"])
 
 
 def reading_prompt(
     context: LookupContext,
-    words: str | None,
+    words: str,
     pages: Sequence[ReadPage],
     results: Sequence[Result],
 ) -> str:
     """What it looked up, and what the terminal showed: the pages that opened, or,
     when none did, the first of the search's results, as something to read. `words`
-    are what it searched for, or None for a link opened as it was written."""
-    if words is None:
-        parts = [*_link_lines(context), *_before_lines(context), ""]
-        parts.append("The terminal opened the link. This is what it showed you:")
-    else:
-        parts = [_searching_for(context.topic), *_before_lines(context), ""]
-        parts.append(f'You searched for "{words}". This is what the terminal showed:')
+    are what it searched for."""
+    parts = [_searching_for(context.topic), *_before_lines(context), ""]
+    parts.append(f'You searched for "{words}". This is what the terminal showed:')
     if pages:
         for page in pages:
             site = _site(page.url)
@@ -482,17 +461,6 @@ def reading_prompt(
             parts.append(f"- {result.title or site}{said} ({site})")
     parts += ["", "Say in your own words what you found out."]
     return "\n".join(parts)
-
-
-def _link_lines(context: LookupContext) -> list[str]:
-    """The link the owner left, and the note it came in."""
-    topic = context.topic
-    note = shorten(one_line(topic.note or ""), MAX_NOTE_WORDS, MAX_NOTE_CHARS)
-    return [
-        f"{context.keeper} left you a link in a note: {topic.text}",
-        "",
-        f'Their note said: "{note}"',
-    ]
 
 
 def _wondering(topic: Topic) -> str:

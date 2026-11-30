@@ -12,7 +12,8 @@ from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import reply as fake_reply
 
 from hearth.config import PROJECT_ROOT
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
 from hearth.remembering.memory import Memory
@@ -340,7 +341,7 @@ def test_what_comes_to_mind_reaches_the_prompt_but_not_where_it_already_is(conn)
     [call] = client.messages.calls
     content = call["messages"][0]["content"]
     known = content.split("What comes to mind:\n")[1].split("\nLately:")[0]
-    assert "- the Keeper, who writes to you: their latest note came yesterday" in known
+    assert "- the Keeper, who writes to you: their one note came yesterday" in known
     assert f"- {world.place.name}:" not in known
 
 
@@ -363,6 +364,27 @@ def test_open_threads_reach_the_stable_prompt(conn):
     assert (
         "- write to the Keeper (a promise to the Keeper)" in call["system"][0]["text"]
     )
+
+
+def test_a_promise_to_a_friend_names_them_by_their_username(conn):
+    people = People(conn)
+    mossy = people.add("Mossy", AFTERNOON - timedelta(days=2))
+    threads = Threads(conn)
+    threads.revise(
+        [
+            ProposedThread(
+                "draw Mossy the stream", "said I would", kind="promise", person=mossy.id
+            )
+        ],
+        ["I said I would."],
+        AFTERNOON - timedelta(days=1),
+    )
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.threads, mind.people = threads, people
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert "- draw Mossy the stream (a promise to Mossy)" in call["system"][0]["text"]
 
 
 def test_what_it_is_into_reaches_the_stable_prompt(conn):

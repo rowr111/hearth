@@ -1,11 +1,11 @@
 """Looking things up at the old terminal: what to look up next, and what was found.
 
 The resident looks one thing up at a time, and plain code picks what, as it does
-finds: first a link from one of the owner's notes that it has read and not yet
-opened, since the owner meant it to be read; then the question it has wondered about
-longest; then the interest it looked up longest ago, or never. A question or an
-interest looked up within LOOK_AGAIN_AFTER waits; a link is opened once. One it
-thought better of looking up, as not suiting an all-ages town, waits the same.
+finds: first the question it has wondered about longest; then the interest it looked
+up longest ago, or never. A question or an interest looked up within
+LOOK_AGAIN_AFTER waits. One it thought better of looking up, as not suiting an
+all-ages town, waits the same. Nothing it looks up comes from a note: notes cannot
+hold links (see letters).
 
 Every time it sits at the terminal is kept, even when the terminal would not wake
 (the allowance was spent, or the web could not be reached), and counts: at most
@@ -16,7 +16,6 @@ twice.
 """
 
 import json
-import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -24,13 +23,12 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlsplit
 
-from hearth.mail.letters import KEEPER, Letters
 from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
 from hearth.storage import db_time, parse_db_time
 from hearth.town.clock import reflection_day, reflection_span
 
-type Kind = Literal["link", "question", "interest"]
+type Kind = Literal["question", "interest"]
 # How a sitting went: it found something, thought better of it, or the terminal would
 # not wake and only hummed.
 type Outcome = Literal["found", "declined", "hummed"]
@@ -41,24 +39,16 @@ LOOK_AGAIN_AFTER = timedelta(days=3)
 # How many of its earlier finds about a topic go with it the next time.
 EARLIER_FINDS = 3
 
-# A link in a note: http or https, up to the first space or quote. Punctuation at its
-# end most likely ends the sentence instead. Longer links than the web fetch tool
-# takes are left alone.
-LINK = re.compile(r"https?://[^\s<>\"'`]+")
-TRAILING = ".,;:!?)]}"
-MAX_LINK_CHARS = 250
-
 
 @dataclass(frozen=True, slots=True)
 class Topic:
     """Something to look up. `key` is internal and never shown: the question's
-    thread id or the interest's id, as text, or the link itself. `text` is the
-    question, the interest's name, or the link, and `note` the note a link came in."""
+    thread id or the interest's id, as text. `text` is the question, or the
+    interest's name."""
 
     kind: Kind
     key: str
     text: str
-    note: str | None = None
 
     @property
     def thread_id(self) -> int | None:
@@ -90,25 +80,19 @@ class Lookup:
     pages: int
 
 
-def what_to_look_up(topic: Topic, keeper: str) -> str:
+def what_to_look_up(topic: Topic) -> str:
     """The topic as something to do there: 'look up "why does moss grow?"', 'look
-    up moths', 'open the link the Keeper left you'. `keeper` is how the owner is
-    named."""
+    up moths'."""
     match topic.kind:
-        case "link":
-            return f"open the link {keeper} left you"
         case "question":
             return f'look up "{topic.text}"'
         case _:
             return f"look up {topic.text}"
 
 
-def what_was_looked_up(topic: Topic, keeper: str) -> str:
-    """The same, done: 'looked up "why does moss grow?"', 'opened the link the
-    Keeper left'."""
+def what_was_looked_up(topic: Topic) -> str:
+    """The same, done: 'looked up "why does moss grow?"', 'looked up moths'."""
     match topic.kind:
-        case "link":
-            return f"opened the link {keeper} left"
         case "question":
             return f'looked up "{topic.text}"'
         case _:
@@ -125,12 +109,6 @@ def sites(sources: Sequence[Source], limit: int = 2) -> list[str]:
         if host and host not in names:
             names.append(host)
     return names[:limit]
-
-
-def links_in(text: str) -> list[str]:
-    """The links in a text, in order, each once."""
-    links = [match.rstrip(TRAILING) for match in LINK.findall(text)]
-    return list(dict.fromkeys(link for link in links if len(link) <= MAX_LINK_CHARS))
 
 
 class Lookups:
@@ -188,18 +166,12 @@ class Lookups:
     def next_topic(
         self,
         at: datetime,
-        letters: Letters | None,
         threads: Threads | None,
         interests: Interests | None,
     ) -> Topic | None:
         """What it would look up at `at`, if anything is waiting to be looked up,
         whether or not it may sit at the terminal now (see due)."""
         looked = self._last_looked()
-        if letters is not None:
-            for note in letters.read_from(KEEPER):
-                for link in links_in(note.text):
-                    if ("link", link) not in looked:
-                        return Topic("link", link, link, note=note.text)
         if threads is not None:
             questions = sorted(
                 (t for t in threads.open_threads() if t.kind == "question"),

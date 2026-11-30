@@ -105,7 +105,7 @@ def budget(tmp_path):
 
 def look_up(client, budget, topic=MOSS, before=()):
     looker = ModelLooker(claude(client), IDENTITY, budget)
-    return looker.look_up(LookupContext(topic, list(before), "the Keeper"))
+    return looker.look_up(LookupContext(topic, list(before)))
 
 
 def sources(content):
@@ -185,22 +185,14 @@ def test_only_the_word_in_capitals_first_declines():
 
 
 def test_a_question_goes_in_with_what_it_found_before():
-    prompt = lookup_prompt(LookupContext(MOSS, ["Moss likes shade."], "the Keeper"))
+    prompt = lookup_prompt(LookupContext(MOSS, ["Moss likes shade."]))
     assert f"You have been wondering: {MOSS.text}" in prompt
     assert "What you found out about it before:\n- Moss likes shade." in prompt
 
 
-def test_a_link_goes_in_just_as_it_was_written_with_the_note():
-    link = "https://example.com/moths?page=2"
-    topic = Topic("link", link, link, note=f"You might like this: {link}")
-    prompt = lookup_prompt(LookupContext(topic, [], "the Keeper"))
-    assert f"the Keeper left you a link in a note: {link}" in prompt
-    assert f'Their note said: "You might like this: {link}"' in prompt
-
-
 def test_an_interest_asks_for_something_it_does_not_know_yet():
     topic = Topic("interest", "3", "moths")
-    prompt = lookup_prompt(LookupContext(topic, [], "the Keeper"))
+    prompt = lookup_prompt(LookupContext(topic, []))
     assert "You are into moths." in prompt
 
 
@@ -300,7 +292,7 @@ def test_with_the_allowance_spent_it_does_not_try(budget):
 
 
 def test_the_scripted_looker_never_reads_anything():
-    context = LookupContext(MOSS, [], "the Keeper")
+    context = LookupContext(MOSS, [])
     assert ScriptedLooker().look_up(context) is None
 
 
@@ -338,7 +330,7 @@ def searching(*answers, results=RESULTS, pages=PAGES, budget):
 
 
 def search_up(looker, topic=MOSS, before=()):
-    return looker.look_up(LookupContext(topic, list(before), "the Keeper"))
+    return looker.look_up(LookupContext(topic, list(before)))
 
 
 def test_it_chooses_what_to_search_for_then_reads_the_pages_that_open(budget):
@@ -395,29 +387,6 @@ def test_an_interest_searches_for_something_it_does_not_know_yet(budget):
     assert "You are into moths, and want to find out something" in (
         provider.requests[0].prompt
     )
-
-
-def test_a_link_is_opened_as_it_was_written_with_no_search(budget):
-    link = "https://example.com/moths?page=2"
-    topic = Topic("link", link, link, note=f"You might like this: {link}")
-    pages = {link: html_page(link, "<title>Moths</title><p>Moths fly at night.</p>")}
-    looker, provider = searching(
-        done("Moths fly at night."), pages=pages, budget=budget
-    )
-    found = search_up(looker, topic=topic)
-    assert looker.search.searched == []
-    assert looker.opener.opened == [link]
-    assert found == LookedUp("Moths fly at night.", (Source("Moths", link),), 0, 1)
-    [reading] = provider.requests
-    assert f"the Keeper left you a link in a note: {link}" in reading.prompt
-    assert "The terminal opened the link." in reading.prompt
-
-
-def test_a_link_that_will_not_open_leaves_the_terminal_humming(budget):
-    topic = Topic("link", "https://gone.org/", "https://gone.org/", note="Look!")
-    looker, provider = searching(budget=budget)
-    assert search_up(looker, topic=topic) is None
-    assert provider.requests == []
 
 
 @pytest.mark.parametrize(
@@ -557,12 +526,3 @@ def test_what_a_search_finds_on_sites_with_little_to_read_is_not_opened(budget):
     found = search_up(looker)
     assert looker.opener.opened == [WIKI, *(r.url for r in RESULTS[1:4])]
     assert found.pages == MAX_PAGES
-
-
-def test_a_link_left_in_a_note_is_opened_wherever_it_is(budget):
-    link = "https://www.youtube.com/watch?v=moths"
-    topic = Topic("link", link, link, note="Moths!")
-    pages = {link: html_page(link, "<title>Moths at night</title><p>Moths.</p>")}
-    looker, _ = searching(done("A video about moths."), pages=pages, budget=budget)
-    assert search_up(looker, topic=topic).pages == 1
-    assert looker.opener.opened == [link]

@@ -23,6 +23,7 @@ from hearth.logs import setup_logging
 from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
+from hearth.mail.people import People
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
 from hearth.remembering.lookups import Lookups
@@ -232,6 +233,12 @@ def _run(args: argparse.Namespace) -> int:
         for name in interests.seed(resident.interests, clock.now()):
             log.info('Starting out interested in "%s".', name)
         letters = Letters(conn)
+        # No one may take its name, or the owner's, in any language, as their own.
+        taken = [resident.name, resident.keeper]
+        for language in resident.names:
+            names = resident.names_in(language)
+            taken += [names.name, names.keeper]
+        people = People(conn, taken=taken)
         board = Board(conn)
         crafts = Crafts(conn, town, real_time=clock.real_of)
         settled = Settled(conn, names=(resident.name, resident.keeper))
@@ -281,7 +288,9 @@ def _run(args: argparse.Namespace) -> int:
                     crafts=crafts,
                     settled=settled,
                     views=views,
+                    people=people,
                 ),
+                people=people,
             )
             writing = connect(chosen, WRITING_TIMEOUT, WRITING_RETRIES)
             writer = ModelWriter(writing, resident, budget, character=character)

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
 
-from hearth.mail.letters import KEEPER
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary, excerpt
 from hearth.remembering.fixation import content_words
 from hearth.remembering.knowledge import Knowledge, Moment, craft_key, place_key
@@ -186,6 +186,7 @@ class ModelMind:
         interests: Interests | None = None,
         practice: Practice | None = None,
         knowledge: Knowledge | None = None,
+        people: People | None = None,
     ) -> None:
         self.provider = provider
         self.identity = identity
@@ -201,6 +202,7 @@ class ModelMind:
         self.interests = interests
         self.practice = practice
         self.knowledge = knowledge
+        self.people = people
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
@@ -214,7 +216,11 @@ class ModelMind:
         beliefs = self.growth.belief_texts() if self.growth else []
         own_lines = self.character.own_texts() if self.character else []
         night = self.nights.latest() if self.nights else None
-        people = {KEEPER: self.identity.keeper}
+        people = (
+            self.people.known(self.identity.keeper)
+            if self.people is not None
+            else {KEEPER: self.identity.keeper}
+        )
         threads = (
             [describe(t, people) for t in self.threads.open_threads()]
             if self.threads

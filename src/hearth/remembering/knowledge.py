@@ -27,7 +27,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from hearth.mail.board import Board
-from hearth.mail.letters import Letter, Letters, name_of
+from hearth.mail.letters import Letter, Letters, Tally
+from hearth.mail.people import KEEPER, People, name_of
 from hearth.remembering.fixation import (
     content_words,
     content_words_in_order,
@@ -150,9 +151,11 @@ class Knowledge:
         crafts: Crafts | None = None,
         settled: Settled | None = None,
         views: Views | None = None,
+        people: People | None = None,
     ) -> None:
         """`keeper` is the Keeper's name. `names` (the resident's own, the Keeper's)
-        never count as words a thing shares with what it is responding to."""
+        never count as words a thing shares with what it is responding to. `people`
+        names everyone else who writes to it."""
         self.town = town
         self.keeper = keeper
         self.names = names
@@ -163,6 +166,7 @@ class Knowledge:
         self.crafts = crafts
         self.settled = settled
         self.views = views
+        self.people = people
 
     def known(self, moment: Moment, now: datetime) -> list[str]:
         """The lines of the things it knows that matter most to this moment."""
@@ -237,9 +241,16 @@ class Knowledge:
         replies."""
         if self.letters is None:
             return []
+        known = (
+            self.people.known(self.keeper)
+            if self.people is not None
+            else {KEEPER: self.keeper}
+        )
+        # Only the notes it has read: the others it does not know of yet.
+        tallies = self.letters.tallies(read=True)
         things = []
         for person in self.letters.people():
-            name = name_of(person, self.keeper)
+            name = name_of(person, known)
             letters = [
                 letter
                 for letter in self.letters.recent(person, LETTERS_KNOWN)
@@ -247,18 +258,24 @@ class Knowledge:
             ]
             if not letters:
                 continue
-            things.append(self._person(person, name, letters, now))
+            things.append(self._person(person, name, letters, tallies.get(person), now))
             things += [self._letter(letter, name, now) for letter in letters]
         return things
 
     def _person(
-        self, person: str, name: str, letters: Sequence[Letter], now: datetime
+        self,
+        person: str,
+        name: str,
+        letters: Sequence[Letter],
+        tally: Tally | None,
+        now: datetime,
     ) -> Thing:
-        notes = [letter for letter in letters if letter.direction == "to resident"]
+        """Someone who writes to it: how many notes it has read from them, since
+        when, and when it last wrote back."""
         replies = [letter for letter in letters if letter.direction == "from resident"]
         said = []
-        if notes:
-            said.append(f"their latest note came {when_text(notes[-1].at, now)}")
+        if tally is not None:
+            said.append(_notes_from(tally, now))
         if replies:
             said.append(f"you last wrote back {when_text(replies[-1].at, now)}")
         return Thing(
@@ -427,6 +444,19 @@ def _relevance(
     if len(thing.words & telling) >= SHARED_WORDS:
         found.append(SHARING)
     return max(found)
+
+
+def _notes_from(tally: Tally, now: datetime) -> str:
+    """How many notes someone has written, and when: "their one note came
+    yesterday", "the first of their 12 notes came 30 days ago, the latest
+    yesterday"."""
+    latest = when_text(tally.latest_at, now)
+    if tally.notes == 1:
+        return f"their one note came {latest}"
+    first = when_text(tally.first_at, now)
+    if first == latest:
+        return f"their {tally.notes} notes came {latest}"
+    return f"the first of their {tally.notes} notes came {first}, the latest {latest}"
 
 
 def _opening(text: str) -> str:

@@ -34,7 +34,8 @@ from string import Template
 
 from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import People
 from hearth.remembering.diary import Diary, Entry
 from hearth.remembering.lookups import Lookups, what_to_look_up
 from hearth.remembering.memory import Memory, StoredMemory, feeling
@@ -206,7 +207,13 @@ def load_page_context(
         )
     wording = load_words()
     town_wording = load_town_words(town, load_finds(FINDS_FILE, town))
-    names = ["layout", "note", "town", *(page.template for page in PAGES.values())]
+    names = [
+        "layout",
+        "note",
+        "friends",
+        "town",
+        *(page.template for page in PAGES.values()),
+    ]
     templates = {
         name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
         for name in names
@@ -333,8 +340,8 @@ def in_layout(
 ) -> str:
     """A page's content in the shared frame, with the menu showing which page it is.
     `refresh` is how often it reloads itself, in seconds, or None for never (the note
-    page, so nothing interrupts typing, and the Town page, which keeps itself up to
-    date with its script). `corner` is what goes at the header's top right (the
+    page and the Friends page, so nothing interrupts typing, and the Town page, which
+    keeps itself up to date with its script). `corner` is what goes at the header's top right (the
     Town page's speaker), as HTML, after the language picker, which every page has.
     The page says which language it is in, and is worded in it."""
     words, names = context.words, context.names
@@ -382,6 +389,7 @@ def _menu(words: Words, name: str, current: str) -> str:
         ("/memories", words.say("menu.memories")),
         ("/details", words.say("menu.details")),
         ("/note", words.say("menu.note")),
+        ("/friends", words.say("menu.friends")),
     ]
     return "\n".join(
         f'<a href="{path}" aria-current="page">{esc(label)}</a>'
@@ -432,9 +440,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         older_diary = context.diary is not None and context.diary.has_entries_before(
             today
         )
-        topic = to_look_up(
-            Lookups(conn), Letters(conn), Threads(conn), Interests(conn), now
-        )
+        topic = to_look_up(Lookups(conn), Threads(conn), Interests(conn), now)
         world = World(
             context.town,
             context.clock,
@@ -458,11 +464,7 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
                 Letters(conn),
                 Board(conn),
                 now,
-                (
-                    what_to_look_up(topic, context.resident.keeper)
-                    if topic is not None
-                    else None
-                ),
+                what_to_look_up(topic) if topic is not None else None,
             ),
         )
         observation = world.observe().render()
@@ -641,7 +643,7 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     words, name = context.words, context.names.name
     said = Translated(conn, context.language)
     day = reflection_day(now)
-    people = {KEEPER: context.names.keeper}
+    people = People(conn).known(context.names.keeper)
     character = Character(conn, context.resident)
     owner, own = context.resident.lines, character.own_lines()
     open_threads = Threads(conn).open_threads()

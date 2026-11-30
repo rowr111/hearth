@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 
 from hearth import storage
-from hearth.mail.letters import KEEPER, Letters
 from hearth.remembering.lookups import (
     BREATHER,
     EARLIER_FINDS,
@@ -14,7 +13,6 @@ from hearth.remembering.lookups import (
     Lookups,
     Source,
     Topic,
-    links_in,
     sites,
     what_to_look_up,
     what_was_looked_up,
@@ -38,7 +36,6 @@ def town(tmp_path):
     names = ["Juniper", "the Keeper"]
     yield SimpleNamespace(
         lookups=Lookups(conn),
-        letters=Letters(conn),
         threads=Threads(conn, names=names),
         interests=Interests(conn, names=names),
     )
@@ -46,14 +43,7 @@ def town(tmp_path):
 
 
 def next_topic(town, at=AT):
-    return town.lookups.next_topic(at, town.letters, town.threads, town.interests)
-
-
-def note(town, text, read=True):
-    at = AT - timedelta(hours=1)
-    town.letters.leave(KEEPER, at, text)
-    if read:
-        town.letters.mark_read(town.letters.unread(), at)
+    return town.lookups.next_topic(at, town.threads, town.interests)
 
 
 def wonder(town, question, at=AT - timedelta(days=1)):
@@ -67,51 +57,11 @@ def found(town, topic, at, text="Moss keeps damp in the shade."):
     town.lookups.record(at, topic, "found", text)
 
 
-# --- Links in notes ---------------------------------------------------------------
-
-
-def test_links_in_a_note_are_found_each_once_without_the_end_of_a_sentence():
-    text = (
-        "Look at https://example.com/moss. And this (http://example.org/a?b=1), "
-        "or https://example.com/moss again!"
-    )
-    assert links_in(text) == ["https://example.com/moss", "http://example.org/a?b=1"]
-
-
-def test_overlong_links_and_other_kinds_of_address_are_left_alone():
-    long = "https://example.com/" + "a" * 250
-    assert links_in(f"{long} ftp://example.com/file mailto:juniper@example.com") == []
-
-
 # --- What to look up next ---------------------------------------------------------
 
 
 def test_with_nothing_to_wonder_about_there_is_nothing_to_look_up(town):
     assert next_topic(town) is None
-
-
-def test_a_link_from_a_note_it_has_read_comes_first(town):
-    wonder(town, MOSS)
-    town.interests.seed(["moths"], AT - timedelta(days=2))
-    note(town, "This made me think of you: https://example.com/moths")
-    topic = next_topic(town)
-    assert (topic.kind, topic.text) == ("link", "https://example.com/moths")
-    assert topic.note == "This made me think of you: https://example.com/moths"
-
-
-def test_a_link_in_a_note_not_yet_read_waits_for_it(town):
-    wonder(town, MOSS)
-    note(town, "https://example.com/moths", read=False)
-    assert next_topic(town).kind == "question"
-
-
-def test_a_link_is_opened_once_but_tried_again_if_the_terminal_would_not_wake(town):
-    note(town, "https://example.com/moths")
-    link = next_topic(town)
-    town.lookups.record(AT, link, "hummed")
-    assert next_topic(town) == link
-    found(town, link, AT)
-    assert next_topic(town, AT + LOOK_AGAIN_AFTER * 10) is None
 
 
 def test_the_question_held_longest_comes_before_newer_ones_and_interests(town):
@@ -246,16 +196,11 @@ def test_only_what_it_found_has_a_text(town):
             f'looked up "{MOSS}"',
         ),
         (Topic("interest", "1", "moths"), "look up moths", "looked up moths"),
-        (
-            Topic("link", "https://example.com", "https://example.com"),
-            "open the link the Keeper left you",
-            "opened the link the Keeper left",
-        ),
     ],
 )
 def test_a_topic_in_words(topic, to_do, done):
-    assert what_to_look_up(topic, "the Keeper") == to_do
-    assert what_was_looked_up(topic, "the Keeper") == done
+    assert what_to_look_up(topic) == to_do
+    assert what_was_looked_up(topic) == done
 
 
 def test_the_sites_it_read_on_are_named_each_once_without_www():

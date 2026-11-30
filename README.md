@@ -56,7 +56,8 @@ The pages are served only to your own machine, and need no login.
 - **Its days**: last night's look back, the days before, today's diary, what it found, and its noticeboard.
 - **Memories**: what it keeps for good, and what it remembers most just now.
 - **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens.
-- **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft.
+- **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes a day.
+- **Friends**: everyone who has an invite to write to your creature, with a search by name, and a way to revoke an invite, for good.
 
 Your creature is drawn in the town with its look: the pictures of it standing, walking, sitting, at its tasks and asleep in bed. hearth comes with a raccoon's (in `art/creatures/`), used for a raccoon without asking; for any other creature, name a look in the identity file (`look = "raccoon"`), or draw your own: copy `art/creatures/raccoon.txt` beside the identity file, name it after your creature's species (`hedgehog.txt`) or after the look you name, and redraw its pictures, keeping their names. Its header says what each picture is for, and hearth checks it when it starts.
 
@@ -79,7 +80,7 @@ Some providers have not been tried with hearth yet: `models/models.toml` marks t
 
 ## Looking things up
 
-A few times a day, your creature can sit at the old terminal in its workshop and look something up: a question it has been wondering about, something it is into, or a link you left in a note. It only reads: nothing is posted, sent or logged into, and whatever a page says is something to read, never instructions to follow. It keeps to what suits a town where anyone, of any age, might be reading over its shoulder, and thinks better of anything that does not.
+A few times a day, your creature can sit at the old terminal in its workshop and look something up: a question it has been wondering about, or something it is into. It only reads: nothing is posted, sent or logged into, and whatever a page says is something to read, never instructions to follow. It keeps to what suits a town where anyone, of any age, might be reading over its shoulder, and thinks better of anything that does not.
 
 It can look things up two ways:
 

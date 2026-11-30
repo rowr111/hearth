@@ -4,13 +4,14 @@ import pytest
 
 from hearth import storage
 from hearth.mail.letters import (
-    KEEPER,
     MAX_LETTER_CHARS,
     LetterError,
     Letters,
+    Tally,
     clean_letter_text,
-    name_of,
+    has_link,
 )
+from hearth.mail.people import KEEPER
 
 MORNING = datetime(2026, 11, 27, 9, tzinfo=UTC)
 
@@ -37,9 +38,96 @@ def test_a_note_waits_in_the_mailbox_until_it_is_read(letters):
     assert read.read_at == MORNING + timedelta(hours=1)  # when it was first read
 
 
-def test_the_keeper_is_named_and_anyone_else_is_someone():
-    assert name_of(KEEPER, "the Keeper") == "the Keeper"
-    assert name_of("friend", "the Keeper") == "someone"
+def test_each_persons_notes_are_tallied_all_or_only_the_read_ones(letters):
+    first = letters.leave(KEEPER, MORNING, "One.")
+    letters.leave(KEEPER, MORNING + timedelta(days=2), "Two.")
+    letters.leave("friend", MORNING + timedelta(hours=1), "Hi.")
+    letters.reply([first], MORNING + timedelta(hours=2), "Its reply.")
+    letters.mark_read([first], MORNING + timedelta(hours=1))
+
+    assert letters.tallies() == {
+        KEEPER: Tally(2, MORNING, MORNING + timedelta(days=2)),
+        "friend": Tally(1, MORNING + timedelta(hours=1), MORNING + timedelta(hours=1)),
+    }
+    assert letters.tallies(read=True) == {KEEPER: Tally(1, MORNING, MORNING)}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Look at https://example.com/moss!",
+        "http://a",
+        "ftp://files.example.org/moss.txt",
+        "go to www.mossy",
+        "WWW.Example.org",
+        "example.com",
+        "moss.example.com",
+        "see bit.ly/abc",
+        "my site: mossy.town",
+        "write to me@mail.de",
+        "Example.COM",
+        "news.bbc.co.uk/x",
+        # Full-width letters and dots, and the Japanese full stop.
+        "\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45\uff0e\uff43\uff4f\uff4d",
+        "example\u3002jp",
+    ],
+)
+def test_a_link_in_any_form_is_found(text):
+    assert has_link(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hello Juniper! What is your favorite thing?",
+        "We went home today.We had tea.",
+        "e.g. moss, i.e. the green kind",
+        "a U.S. trip, then a Ph.D.",
+        "pi is 3.14, version 2.0",
+        "Mt.Fuji at dawn",
+        "the end.",
+        "\u82d4\u304c\u597d\u304d\u3002\u307e\u305f\u306d\u3002",
+    ],
+)
+def test_ordinary_writing_is_not_taken_for_a_link(text):
+    assert not has_link(text)
+
+
+@pytest.mark.parametrize("person", [KEEPER, "friend"])
+def test_a_note_with_a_link_is_refused_from_anyone(letters, person):
+    with pytest.raises(LetterError) as error:
+        letters.leave(person, MORNING, "This made me think of you: example.com/moss")
+    assert error.value.reason == "link"
+    assert letters.unread() == []
+
+
+def test_notes_are_counted_from_a_moment_on(letters):
+    letters.leave("friend", MORNING - timedelta(hours=1), "Before.")
+    letters.leave("friend", MORNING, "At.")
+    letters.leave("friend", MORNING + timedelta(hours=1), "After.")
+    letters.leave(KEEPER, MORNING + timedelta(hours=1), "Someone else's.")
+    assert letters.notes_since("friend", MORNING) == 2
+    assert letters.notes_since("nobody", MORNING) == 0
+
+
+def test_every_read_note_from_anyone_can_be_reread(letters):
+    mine = letters.leave(KEEPER, MORNING, "Mine.")
+    theirs = letters.leave("friend", MORNING + timedelta(hours=1), "Theirs.")
+    letters.leave("friend", MORNING + timedelta(hours=2), "Not read yet.")
+    letters.mark_read([mine, theirs], MORNING + timedelta(hours=3))
+    letters.reply([theirs], MORNING + timedelta(hours=4), "A reply is not a note.")
+    assert [note.text for note in letters.read_notes()] == ["Mine.", "Theirs."]
+
+
+def test_the_latest_letters_are_everyone_s_oldest_first(letters):
+    for hours in range(4):
+        person = KEEPER if hours % 2 else "friend"
+        letters.leave(person, MORNING + timedelta(hours=hours), f"Note {hours}.")
+    assert [letter.text for letter in letters.latest(3)] == [
+        "Note 1.",
+        "Note 2.",
+        "Note 3.",
+    ]
 
 
 def test_its_own_letters_in_a_span_are_found_oldest_first(letters):

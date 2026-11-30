@@ -45,8 +45,8 @@ MIGRATIONS: tuple[str, ...] = (
     -- Memories, short-term until kept. Strength fades from touched_at (when it was
     -- made, last happened again, or last recalled); `place` is the internal key of
     -- where it happened, used as a cue for recall and never shown.
-    -- `person` is the internal key of who a memory is about, if anyone, also a cue
-    -- for recall and never shown.
+    -- `person` is the internal key of who a memory is about, if anyone ('keeper', or
+    -- a person's id, see people), also a cue for recall and never shown.
     -- The same thing happening again strengthens the memory it already has: `at` is
     -- when it first happened, `last_at` when it last did, and `times` how often.
     -- `mood` is how the resident felt the last time it happened, from 0 (grumpy) to 1
@@ -99,9 +99,25 @@ MIGRATIONS: tuple[str, ...] = (
         taken_down_at TEXT
     ) STRICT;
 
+    -- The people who may write to the resident, besides the owner, who has no row
+    -- here and whose internal key is always 'keeper' (see people). `id` is a UUID,
+    -- internal and never shown; `username` is the name they chose, as they typed
+    -- it, which is how the resident and everyone else know them; `folded` is the
+    -- same name as names are compared (lowercase, letters and digits only), so no
+    -- two can share one. `revoked_at` is when the owner revoked their invite, for
+    -- good, if they have.
+    CREATE TABLE people (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        folded TEXT NOT NULL UNIQUE,
+        came_at TEXT NOT NULL,
+        revoked_at TEXT
+    ) STRICT;
+
     -- Letters between people and the resident: notes left for it, and its replies.
-    -- `person` is an internal key such as 'keeper', never shown. `about_wish` is the
-    -- pin on the noticeboard a letter answers, if any.
+    -- `person` is an internal key such as 'keeper', or a person's id (see people),
+    -- never shown. `about_wish` is the pin on the noticeboard a letter answers, if
+    -- any.
     CREATE TABLE letters (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -198,9 +214,10 @@ MIGRATIONS: tuple[str, ...] = (
 
     -- What the resident is in the middle of: projects, questions and promises, opened
     -- in nightly reflection. `person` is the internal key of whom a promise is to
-    -- (NULL for a promise to itself, and for the other kinds), never shown; `craft`
-    -- is the craft a project belongs to, if any. A thread is moved on on a night when
-    -- it quotes something from that day that shows it: `evidence` is the latest
+    -- ('keeper', or a person's id, see people; NULL for a promise to itself, and
+    -- for the other kinds), never shown; `craft` is the craft a project belongs to,
+    -- if any. A thread is moved on on a night when it quotes something from that day
+    -- that shows it: `evidence` is the latest
     -- quote, `moved_at` when that was, and `nights` how many nights in all.
     -- `closed_at` and `outcome` say how it ended; nothing is deleted.
     CREATE TABLE threads (
@@ -381,14 +398,14 @@ MIGRATIONS: tuple[str, ...] = (
 
     -- Every time it sat at the old terminal (see lookups): what about (`kind`, and
     -- `topic` as it read then; `key` is the internal id of the question or
-    -- interest, or the link itself, never shown), how it went (`outcome`: it found
-    -- something, thought better of it, or the terminal only hummed), what it found,
-    -- if it did, where it read it (`sources`, a JSON list of {title, url}), and how
-    -- many searches and pages it took.
+    -- interest, never shown), how it went (`outcome`: it found something, thought
+    -- better of it, or the terminal only hummed), what it found, if it did, where it
+    -- read it (`sources`, a JSON list of {title, url}), and how many searches and
+    -- pages it took.
     CREATE TABLE lookups (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('link', 'question', 'interest')),
+        kind TEXT NOT NULL CHECK (kind IN ('question', 'interest')),
         key TEXT NOT NULL,
         topic TEXT NOT NULL,
         outcome TEXT NOT NULL CHECK (outcome IN ('found', 'declined', 'hummed')),

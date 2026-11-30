@@ -1,0 +1,15 @@
+  $confirm
+  <section class="friends">
+    <h2>$h_friends</h2>
+    <p class="status">$about</p>
+    $done
+    <form class="search" method="get" action="/friends" role="search">
+      <input type="search" name="q" value="$search" maxlength="100" aria-label="$search_label">
+      <button type="submit">$search_button</button>
+    </form>
+    $showing
+    <ul>
+$current
+    </ul>
+  </section>
+  $revoked

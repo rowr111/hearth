@@ -187,7 +187,8 @@ label {
 }
 
 textarea,
-button {
+button,
+select {
   font: inherit;
   color: var(--ink);
   border: 1px solid var(--line);
@@ -199,6 +200,13 @@ textarea {
   padding: 0.5rem;
   background: var(--paper);
   resize: vertical;
+}
+
+/* Whom a note is from, on the note page. */
+select {
+  justify-self: start;
+  padding: 0.4rem 0.5rem;
+  background: var(--paper);
 }
 
 button {
@@ -240,6 +248,27 @@ button:hover {
 .notes .reply {
   padding-left: 0.75rem;
   border-left: 3px solid var(--accent);
+}
+
+/* The Friends page: the search box with its button beside it, and what is said
+   about each friend under their name. */
+
+.search {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.search input {
+  font: inherit;
+  color: var(--ink);
+  padding: 0.4rem 0.5rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.friends .status,
+.revoked .status {
+  margin: 0.15rem 0 0;
 }
 
 /* Which pin on the noticeboard a note answers, if any: the question as the form's

@@ -7,7 +7,8 @@ from fakes import Choose
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER
 from hearth.resident.identity import Identity
 from hearth.site.pages import load_page_context, page_version
 from hearth.site.townstate import town_state

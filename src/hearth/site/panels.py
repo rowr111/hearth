@@ -22,7 +22,8 @@ import sqlite3
 from datetime import datetime
 
 from hearth.mail.board import Board
-from hearth.mail.letters import KEEPER, Letters
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People, name_of
 from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
 from hearth.remembering.thoughts import Thoughts
@@ -233,12 +234,21 @@ def _mail_card(context: PageContext, conn: sqlite3.Connection) -> str:
     else:
         parts.append(f"<p>{esc(words.say('cards.mail.nothing'))}</p>")
     lines = []
-    # Each letter folded to who, when and its start, opening to the whole of it.
-    for letter in reversed(letters.recent(KEEPER, LETTERS_SHOWN)):
+    known = People(conn).known(context.names.keeper)
+    # Each letter folded to who, when and its start, opening to the whole of it: the
+    # owner's and every friend's, a friend's by their name.
+    for letter in reversed(letters.latest(LETTERS_SHOWN)):
+        friend = None if letter.person == KEEPER else name_of(letter.person, known)
         if letter.direction == "to resident":
-            who = words.say("cards.mail.from_you")
-        else:
+            who = (
+                words.say("cards.mail.from_you")
+                if friend is None
+                else words.say("cards.mail.from_friend", friend=friend)
+            )
+        elif friend is None:
             who = words.say("cards.mail.from_resident", name=name)
+        else:
+            who = words.say("cards.mail.from_resident_to", name=name, friend=friend)
         # A letter crosses from the reader's world, so it is told in real time.
         sent = real_time_html(words, real_time(context.clock, letter.at))
         status = words.html("cards.mail.status", who=esc(who), when=sent)
@@ -321,11 +331,7 @@ def _terminal_card(context: PageContext, conn: sqlite3.Connection) -> str:
     lines = []
     for lookup in recent:
         when = town_time(words, lookup.at, context.clock)
-        # A link it opened is the owner's, and is never shown.
-        if lookup.kind == "link":
-            topic = esc(words.say("cards.terminal.the_link"))
-        else:
-            topic = said.block(lookup.topic)
+        topic = said.block(lookup.topic)
         head = f'<span class="status">{when}</span> {topic}'
         if lookup.outcome != "found" or lookup.text is None:
             how = esc(words.say(f"cards.terminal.{lookup.outcome}"))

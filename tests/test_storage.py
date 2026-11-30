@@ -153,4 +153,5 @@ def test_a_database_missing_tables_is_refused_with_a_plain_message(tmp_path):
 
 def test_every_table_is_known():
     assert {"meta", "state", "feed", "memories", "letters", "wishes"} <= storage.TABLES
+    assert "people" in storage.TABLES
     assert {"measurements", "beliefs"} <= storage.TABLES

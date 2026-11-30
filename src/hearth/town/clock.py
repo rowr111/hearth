@@ -136,6 +136,12 @@ def real_time(clock: Clock, moment: datetime) -> datetime:
     return clock.real_of(moment) if isinstance(clock, TownClock) else moment
 
 
+def town_at(clock: Clock, real: datetime) -> datetime:
+    """The town's time at a real moment, by a town clock; otherwise the moment (the
+    other way from real_time)."""
+    return clock.town_of(real) if isinstance(clock, TownClock) else real
+
+
 def paces_to_json(clock: TownClock) -> list[dict[str, Any]]:
     return [
         {"real": p.real.isoformat(), "town": p.town.isoformat(), "pace": p.pace}

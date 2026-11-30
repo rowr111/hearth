@@ -1,10 +1,11 @@
 """The local pages, served only to this machine, and the note form.
 
 The pages themselves are made in pages, and read the database read-only, so watching
-never affects the resident. The only things that write are the note page's two forms:
-one leaves a letter in the mailbox, and one answers the resident's ask to learn a
-craft. Only fixed paths are served (the pages, the note page, the stylesheet, and
-the Town page's scripts, art, map, state, panels and cards; the Town page is the
+never affects the resident. The only things that write are the note page's two forms,
+and the Friends page's one (see friends): one leaves a letter in the mailbox, one
+answers the resident's ask to learn a craft, and one revokes a friend's invite. Only
+fixed paths are served (the pages, the note page, the Friends page, the stylesheet,
+and the Town page's scripts, art, map, state, panels and cards; the Town page is the
 home page), and no file is ever opened from a name in a request. The language
 picker's address keeps a choice of language in a cookie (see language) and sends
 the browser back to the page it was on, only ever one of hearth's own.
@@ -23,22 +24,25 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from datetime import datetime, time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from hearth import storage
 from hearth.mail.board import Board, Pin
 from hearth.mail.letters import (
-    KEEPER,
+    FRIEND_NOTES_A_DAY,
     MAX_LETTER_CHARS,
     Letter,
     LetterError,
     Letters,
 )
+from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
+from hearth.site.friends import render_friends_page, revoke_invite
 from hearth.site.language import (
     ENGLISH,
     LANGUAGES,
@@ -60,7 +64,7 @@ from hearth.site.townstate import town_state
 from hearth.site.translated import Translated
 from hearth.site.when import real_time_html, real_when
 from hearth.site.words import Words
-from hearth.town.clock import Clock, real_time
+from hearth.town.clock import Clock, real_clock, real_time, town_at
 
 HOST = "127.0.0.1"
 NOTES_SHOWN = 10
@@ -76,10 +80,10 @@ MAX_DISCARD_BYTES = 1024 * 1024
 ANSWERS = {"yes": True, "no": False}
 
 # hearth's own pages, which the language picker may send a browser back to.
-PAGE_PATHS = frozenset({"/", "/note", *PAGES})
+PAGE_PATHS = frozenset({"/", "/note", "/friends", *PAGES})
 
-# What saving a note or an answer can fail with for now: the database locked past its
-# busy timeout, or not opening.
+# What saving a note or an answer, or revoking an invite, can fail with for now: the
+# database locked past its busy timeout, or not opening.
 DATABASE_ERRORS = (sqlite3.Error, storage.StorageError)
 
 # Pages load nothing but their own stylesheet: no scripts, no outside requests. Forms
@@ -144,15 +148,20 @@ def render_note_page(
     sent: bool = False,
     answered: bool = False,
     chosen_pin: str = "",
+    chosen_sender: str = "",
 ) -> str:
     """The note page. `chosen_pin` is the id of the pin a note is to answer, chosen
     already in its form (as the Town page's noticeboard card links to it), if it is
-    still pinned."""
+    still pinned. `chosen_sender` is the id of the friend the form is to write as,
+    chosen already, if they may still write (see _sender_choice)."""
     conn = connect_read_only(context.database)
     try:
         asking = Crafts(conn, context.town).waiting()
         letters = Letters(conn)
-        notes = letters.recent(KEEPER, NOTES_SHOWN)
+        notes = letters.latest(NOTES_SHOWN)
+        people = People(conn)
+        known = people.known(context.names.keeper)
+        friends = [p for p in people.everyone() if p.revoked_at is None]
         board = Board(conn)
         pinned = board.pinned()
         about = {
@@ -163,13 +172,15 @@ def render_note_page(
         words, names = context.words, context.names
         said = Translated(conn, context.language)
         items = "\n".join(
-            _note_item(words, said, letter, names.name, about, context.clock)
+            _note_item(words, said, letter, names.name, about, context.clock, known)
             for letter in reversed(notes)
         )
         content = context.templates["note"].substitute(
             h_note=esc(words.say("note.title", name=names.name)),
             will_find=esc(words.say("note.will_find", name=names.name)),
-            from_label=esc(words.say("note.from", keeper=names.keeper)),
+            no_links=esc(words.say("note.no_links")),
+            sender=_sender_choice(words, names.keeper, friends, chosen_sender),
+            note_label=esc(words.say("note.your_note")),
             send=esc(words.say("note.send")),
             h_between=esc(words.say("note.between", name=names.name)),
             token=esc(context.token),
@@ -287,11 +298,40 @@ def _about_choice(
     )
 
 
-def leave_note(context: PageContext, text: str, about: str = "") -> Letter:
-    """Leave a note from the Keeper in the mailbox, answering a pin on the noticeboard
-    if `about` names one. Raises LetterError if it cannot."""
+def _sender_choice(
+    words: Words, keeper: str, friends: list[Person], chosen: str = ""
+) -> str:
+    """A choice of whom a note is from, if any friend may write: the Keeper, or a
+    friend whose invite is not revoked, so friends' notes can be tried on this
+    machine; the friend whose id is `chosen` already chosen, or else the Keeper."""
+    if not friends:
+        return ""
+    picked = chosen if chosen in {friend.id for friend in friends} else KEEPER
+    choices = [(KEEPER, words.say("note.you", keeper=keeper))] + [
+        (friend.id, friend.username) for friend in friends
+    ]
+    options = "\n".join(
+        f'<option value="{esc(value)}"{" selected" if value == picked else ""}>'
+        f"{esc(shown)}</option>"
+        for value, shown in choices
+    )
+    return (
+        f'<label for="from">{esc(words.say("note.from"))}</label>\n'
+        f'<select id="from" name="from">\n{options}\n</select>'
+    )
+
+
+def leave_note(
+    context: PageContext, text: str, about: str = "", sender: str = KEEPER
+) -> Letter:
+    """Leave a note in the mailbox from `sender` (the Keeper, or a friend by their
+    id), answering a pin on the noticeboard if `about` names one. A friend's invite
+    must not be revoked, and a friend may leave FRIEND_NOTES_A_DAY notes a real day,
+    starting over at midnight, the owner's time. Raises LetterError if it cannot."""
     conn = storage.connect(context.database)
     try:
+        if sender != KEEPER:
+            _may_write(conn, context.clock, sender)
         about_wish = None
         if about:
             pinned = {str(pin.id): pin.id for pin in Board(conn).pinned()}
@@ -300,9 +340,25 @@ def leave_note(context: PageContext, text: str, about: str = "") -> Letter:
                     "That is no longer on the noticeboard.", reason="unpinned"
                 )
             about_wish = pinned[about]
-        return Letters(conn).leave(KEEPER, context.clock.now(), text, about_wish)
+        return Letters(conn).leave(sender, context.clock.now(), text, about_wish)
     finally:
         conn.close()
+
+
+def _may_write(conn: sqlite3.Connection, clock: Clock, sender: str) -> None:
+    """Raise LetterError unless the friend whose id is `sender` may leave a note now:
+    their invite is not revoked, and they have left fewer than FRIEND_NOTES_A_DAY
+    since midnight, the owner's real time (letters keep the town's time)."""
+    friend = People(conn).get(sender)
+    if friend is None or friend.revoked_at is not None:
+        raise LetterError("No friend with that invite may write.", reason="no_friend")
+    today = real_clock(clock).now().astimezone().date()
+    since = town_at(clock, datetime.combine(today, time()).astimezone())
+    if Letters(conn).notes_since(sender, since) >= FRIEND_NOTES_A_DAY:
+        raise LetterError(
+            f"{friend.username} has left {FRIEND_NOTES_A_DAY} notes today.",
+            reason="daily_limit",
+        )
 
 
 def _note_item(
@@ -312,14 +368,22 @@ def _note_item(
     name: str,
     about: dict[int, Pin | None],
     clock: Clock,
+    known: Mapping[str, str],
 ) -> str:
     """A note or reply, at the real time it was written, not the town's: the owner
-    lives in real time; in the page's language as far as the translations go."""
+    lives in real time; in the page's language as far as the translations go. A
+    friend's note, or a reply to one, names them (`known`, everyone by internal
+    key)."""
     at = real_time_html(words, real_time(clock, letter.at))
+    friend = None if letter.person == KEEPER else name_of(letter.person, known)
     if letter.direction == "from resident":
+        if friend is None:
+            wrote = words.say("note.wrote_back", name=name)
+        else:
+            wrote = words.say("note.wrote_back_to", name=name, friend=friend)
         return (
             f'<li class="reply">{at} '
-            f'<span class="status">{esc(words.say("note.wrote_back", name=name))}</span>'
+            f'<span class="status">{esc(wrote)}</span>'
             f'<p class="entry">{said.block(letter.text)}</p></li>'
         )
     if letter.answered_at:
@@ -329,6 +393,8 @@ def _note_item(
         status = words.say("note.read", when=read)
     else:
         status = words.say("note.in_the_mailbox")
+    if friend is not None:
+        status = words.say("note.from_friend", friend=friend, status=status)
     pin = about.get(letter.about_wish) if letter.about_wish is not None else None
     answering = ""
     if pin is not None:
@@ -385,12 +451,26 @@ class _Handler(BaseHTTPRequestHandler):
                 "the page",
             )
         elif url.path == "/note":
+            query = parse_qs(url.query)
             self._send_fresh(
                 lambda: render_note_page(
                     context,
-                    sent=url.query == "sent=1",
-                    answered=url.query == "answered=1",
-                    chosen_pin=parse_qs(url.query).get("about", [""])[0],
+                    sent=query.get("sent") == ["1"],
+                    answered=query.get("answered") == ["1"],
+                    chosen_pin=query.get("about", [""])[0],
+                    chosen_sender=query.get("from", [""])[0],
+                ),
+                "text/html; charset=utf-8",
+                "the page",
+            )
+        elif url.path == "/friends":
+            query = parse_qs(url.query)
+            self._send_fresh(
+                lambda: render_friends_page(
+                    context,
+                    search=query.get("q", [""])[0],
+                    revoking=query.get("revoke", [""])[0],
+                    revoked=query.get("revoked", [""])[0],
                 ),
                 "text/html; charset=utf-8",
                 "the page",
@@ -458,7 +538,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return
         path = urlsplit(self.path).path
-        if path not in ("/note", "/craft"):
+        if path not in ("/note", "/craft", "/friends"):
             self._refuse(HTTPStatus.NOT_FOUND)
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):
@@ -493,20 +573,43 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             self._see_other("/note?answered=1")
             return
+        if path == "/friends":
+            try:
+                revoked = revoke_invite(
+                    self.server.context, fields.get("person", [""])[0]
+                )
+            except DATABASE_ERRORS:
+                self._unavailable("revoke the invite")
+                return
+            if revoked is None:
+                self._refuse(HTTPStatus.NOT_FOUND, "no_friend")
+                return
+            self._see_other(f"/friends?revoked={quote(revoked.id)}")
+            return
+        sender = fields.get("from", [KEEPER])[0]
         try:
             leave_note(
                 self.server.context,
                 fields.get("note", [""])[0],
                 fields.get("about", [""])[0],
+                sender,
             )
         except LetterError as error:
             reason = f"letter.{error.reason}" if error.reason else None
-            self._refuse(HTTPStatus.BAD_REQUEST, reason, max=MAX_LETTER_CHARS)
+            # A friend who has written their notes for the day has asked too often.
+            status = (
+                HTTPStatus.TOO_MANY_REQUESTS
+                if error.reason == "daily_limit"
+                else HTTPStatus.BAD_REQUEST
+            )
+            self._refuse(status, reason, max=MAX_LETTER_CHARS, most=FRIEND_NOTES_A_DAY)
             return
         except DATABASE_ERRORS:
             self._unavailable("save the note")
             return
-        self._see_other("/note?sent=1")
+        # Back to the note page, writing as the same friend, so another is easy.
+        chosen = "" if sender == KEEPER else f"&from={quote(sender)}"
+        self._see_other(f"/note?sent=1{chosen}")
 
     def _context(self) -> PageContext:
         """The server's context, in the language this request is to be answered in

@@ -15,7 +15,8 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from hearth.mail.board import Board, BoardError, Pin
-from hearth.mail.letters import KEEPER, Letter, LetterError, Letters, name_of
+from hearth.mail.letters import Letter, LetterError, Letters
+from hearth.mail.people import KEEPER, People, name_of
 from hearth.remembering.diary import Diary, Entry, excerpt
 from hearth.remembering.knowledge import (
     Knowledge,
@@ -364,6 +365,7 @@ class Loop:
             mood=lambda: self.needs.mood,
         )
         self.thoughts = Thoughts(conn)
+        self.people = People(conn)
         self.knowledge = Knowledge(
             town,
             keeper,
@@ -375,6 +377,7 @@ class Loop:
             crafts=crafts,
             settled=settled,
             views=views,
+            people=self.people,
         )
         world_state, needs = load_state(conn, town)
         self.world = World(
@@ -973,7 +976,7 @@ class Loop:
 
     def _people(self) -> dict[str, str]:
         """The people the resident knows, by internal key."""
-        return {KEEPER: self.keeper}
+        return self.people.known(self.keeper)
 
     def _crafts(self) -> list[str]:
         """The crafts it can practice somewhere in town, its own among them."""
@@ -1049,9 +1052,7 @@ class Loop:
         without a looker, so the terminal is not offered, nor noticed."""
         if self.looker is None:
             return None
-        return to_look_up(
-            self.lookups, self.letters, self.threads, self.interests, self.clock.now()
-        )
+        return to_look_up(self.lookups, self.threads, self.interests, self.clock.now())
 
     # --- The repetition guard -------------------------------------------------------
 
@@ -1157,7 +1158,7 @@ class Loop:
             self.letters,
             self.board,
             self.clock.now(),
-            what_to_look_up(topic, self.keeper) if topic is not None else None,
+            what_to_look_up(topic) if topic is not None else None,
         )
 
     def _note_chores_run_out(self, now: datetime) -> bool:
@@ -1378,7 +1379,7 @@ class Loop:
             return
         person = waiting[0].person
         answering = [letter for letter in waiting if letter.person == person]
-        sender = name_of(person, self.keeper)
+        sender = name_of(person, self._people())
         day = reflection_day(at)
         context = LetterContext(
             now=at,
@@ -1455,12 +1456,13 @@ class Loop:
         waiting = self.letters.unread()
         # The very first note from someone is a big moment.
         heard_from: set[str] = set()
+        known = self._people()
         for letter in waiting:
             first = letter.person not in heard_from and not self.letters.read_from(
                 letter.person
             )
             heard_from.add(letter.person)
-            sender = name_of(letter.person, self.keeper)
+            sender = name_of(letter.person, known)
             pin = self._pin_answered_by(letter.about_wish)
             if pin is not None:
                 read = f'read {sender}\'s answer to "{pin.text}": "{letter.text}"'
@@ -1484,15 +1486,16 @@ class Loop:
         log.info("Read %d letters.", len(waiting))
 
     def _reread_notes(self, at: datetime, place: str) -> None:
-        """Reread one of the notes it has had, at random, and think of who wrote it."""
+        """Reread one of the notes it has had, from anyone, at random, and think of who
+        wrote it."""
         if self.letters is None:
             return
-        notes = self.letters.read_from(KEEPER)
+        notes = self.letters.read_notes()
         if not notes:
             return
         note = self.rng.choice(notes)
         text = (
-            f"reread a note from {name_of(note.person, self.keeper)}: "
+            f"reread a note from {name_of(note.person, self._people())}: "
             f'"{excerpt(note.text)}"'
         )
         self.memory.note(
@@ -1504,16 +1507,16 @@ class Loop:
     def _look_up(self, at: datetime, place: str) -> None:
         """Look one thing up at the old terminal. What it found goes in the feed,
         with the sites it read it on, and becomes a memory, linked to the question
-        it was about, if it was one, and about the owner, for a link they left. When
-        it thinks better of it, as not suiting an all-ages town, only that goes in
-        the feed, without the topic, and nothing is remembered. The sitting is kept
-        either way, so it counts toward the day's (see lookups)."""
+        it was about, if it was one. When it thinks better of it, as not suiting an
+        all-ages town, only that goes in the feed, without the topic, and nothing is
+        remembered. The sitting is kept either way, so it counts toward the day's
+        (see lookups)."""
         if self.lookups is None:
             return
-        topic = self.lookups.next_topic(at, self.letters, self.threads, self.interests)
+        topic = self.lookups.next_topic(at, self.threads, self.interests)
         if topic is None:
             return
-        context = LookupContext(topic, self.lookups.found_before(topic), self.keeper)
+        context = LookupContext(topic, self.lookups.found_before(topic))
         found = self.looker.look_up(context) if self.looker is not None else None
         self._end_read()
         if found is None:
@@ -1535,7 +1538,7 @@ class Loop:
         self.lookups.record(
             at, topic, "found", found.text, found.sources, found.searches, found.pages
         )
-        done = what_was_looked_up(topic, self.keeper)
+        done = what_was_looked_up(topic)
         on = sites(found.sources)
         self.memory.add_feed(
             at,
@@ -1547,7 +1550,6 @@ class Loop:
             place,
             f'{done} at the old terminal: "{found.text}"',
             LOOKUP_MEMORY_STRENGTH,
-            person=KEEPER if topic.kind == "link" else None,
         )
         if topic.thread_id is not None and self.threads is not None:
             self.threads.link(topic.thread_id, [memory_id])
@@ -1808,10 +1810,11 @@ class Loop:
         its pins, oldest first."""
         written = []
         if self.letters is not None:
+            known = self._people()
             written += [
                 Written(
                     letter.at,
-                    f"your reply to {name_of(letter.person, self.keeper)}",
+                    f"your reply to {name_of(letter.person, known)}",
                     letter.text,
                 )
                 for letter in self.letters.written_between(start, end)
