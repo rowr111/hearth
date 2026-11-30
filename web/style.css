@@ -225,6 +225,28 @@ button:hover {
   color: var(--accent);
 }
 
+/* Why a note just sent could not be left, above the form that still holds it. */
+.refused {
+  margin-top: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  background: var(--paper);
+}
+
+/* A friend who cannot be chosen to write as until tomorrow. */
+option:disabled {
+  color: var(--soft);
+}
+
+/* An error page's one card, as wide as the page. */
+.error {
+  grid-column: 1 / -1;
+}
+
+.error h1 {
+  margin-top: 0;
+}
+
 .status {
   color: var(--soft);
   font-size: 0.85em;

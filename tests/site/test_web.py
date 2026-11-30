@@ -4,7 +4,7 @@ import random
 import socket
 import sqlite3
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from urllib.parse import urlencode
 
 import pytest
@@ -247,8 +247,12 @@ def test_an_error_page_is_hearth_s_own_in_the_reader_s_language(
     page = body.decode("utf-8")
     assert page.startswith("<!doctype html>")
     assert f'<html lang="{language}">' in page
-    assert f"<title>{esc(words.say('errors.title', code=404))}</title>" in page
+    assert f"<title>{esc(words.say('errors.title'))}</title>" in page
+    # One card, the error's number small under what went wrong.
+    assert '<section class="error">' in page
+    assert f"<h1>{esc(words.say('errors.title'))}</h1>" in page
     assert f"<p>{esc(words.say('errors.status.404'))}</p>" in page
+    assert f'<p class="status">{esc(words.say("errors.code", code=404))}</p>' in page
     assert f'<a href="/">{esc(words.say("errors.home"))}</a>' in page
     # It may load its stylesheet, and nothing else.
     assert '<link rel="stylesheet" href="/style.css">' in page
@@ -268,8 +272,29 @@ def test_a_note_refused_says_why_in_the_reader_s_language(server, setup, note, k
     fields = {"token": context.token, "note": note}
     status, _, body = post_note(server, fields, language="ja-JP")
     assert status == 400
-    assert esc(words.say(key, max=MAX_LETTER_CHARS)) in body.decode("utf-8")
+    page = body.decode("utf-8")
+    # The note page again, in the reader's language, saying why above the form.
+    assert '<html lang="ja">' in page
+    assert f'<p class="refused">{esc(words.say(key, max=MAX_LETTER_CHARS))}</p>' in page
+    assert '<form method="post" action="/note">' in page
     assert waiting(setup) == []
+
+
+def test_a_refused_note_keeps_what_was_written_and_what_it_answered(server, setup):
+    conn, _, context = setup
+    pin = Board(conn).pin(context.clock.now(), "wish", "I wish for a lantern.")
+    status, _, body = post_note(
+        server,
+        {
+            "token": context.token,
+            "note": "A lantern & a link: moss.example.com",
+            "about": str(pin.id),
+        },
+    )
+    assert status == 400
+    assert b">A lantern &amp; a link: moss.example.com</textarea>" in body
+    assert f'name="about" value="{pin.id}" checked'.encode() in body
+    assert b"Notes can&#x27;t include links." in body
 
 
 def test_an_expired_form_says_so_in_the_reader_s_language(server, setup):
@@ -888,8 +913,44 @@ def test_a_friend_may_leave_three_notes_a_real_day(server, setup):
         server, {"token": context.token, "note": "One more!", "from": mossy.id}
     )
     assert status == 429
-    assert b"A friend can leave at most 3 notes a day." in body
     assert "One more!" not in notes_from(setup, mossy.id)
+    # The note page again, saying so, with when Mossy can write again: the next
+    # midnight, the owner's real time; and what was written, still there.
+    page = body.decode("utf-8")
+    english = context.wording["en"]
+    tomorrow = datetime.combine(
+        context.clock.now().astimezone().date() + timedelta(days=1), time()
+    ).astimezone()
+    assert (
+        '<p class="refused">Mossy has left 3 notes today, the most a friend can in '
+        "a real day. They can write again from "
+        f"{real_time_html(english, tomorrow)}.</p>"
+    ) in page
+    assert ">One more!</textarea>" in page
+    # Mossy cannot be chosen again until then.
+    again = real_when(english, tomorrow)
+    assert (
+        f'<option value="{mossy.id}" disabled>Mossy (again from {again})</option>'
+        in (page)
+    )
+    assert '<option value="keeper" selected>' in page
+
+
+def test_a_friend_who_has_written_today_s_notes_can_write_again_after_midnight(
+    server, setup
+):
+    mossy, _ = friend(setup, "Mossy")
+    conn, _, context = setup
+    for number in range(3):
+        Letters(conn).leave(mossy.id, context.clock.now(), f"Note {number}.")
+    _, _, page = get(server, "/note")
+    assert f'<option value="{mossy.id}" disabled>'.encode() in page
+    tomorrow = datetime.combine(
+        context.clock.now().astimezone().date() + timedelta(days=1), time()
+    ).astimezone()
+    context.clock.advance(tomorrow - context.clock.now())
+    _, _, page = get(server, "/note")
+    assert f'<option value="{mossy.id}">Mossy</option>'.encode() in page
 
 
 def test_the_keeper_has_no_daily_limit(server, setup):

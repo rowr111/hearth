@@ -288,6 +288,8 @@ no_links = "Notes can't include links."
 # Whom a note is from: the owner, or a friend, so friends' notes can be tried here.
 from = "From"
 you = "{keeper} (you)"
+# A friend who has left today's notes, who cannot be chosen until {when}, a real time.
+written_out = "{friend} (again from {when})"
 your_note = "Your note"
 send = "Leave it in the mailbox"
 between = "Letters to and from {name}"
@@ -355,7 +357,8 @@ throw_away_done = "The note is thrown away."
 
 # The pages hearth shows when it cannot do what was asked.
 [errors]
-title = "Something went wrong (error {code})"
+title = "Something went wrong"
+code = "Error {code}"
 home = "Back to the town"
 far_too_long = "That note is far too long."
 elsewhere = "This can only be sent from the hearth page."
@@ -373,7 +376,8 @@ too_long = "A letter can be at most {max} characters."
 link = "Notes can't include links. Take out the link and send it again."
 unpinned = "That is no longer on the noticeboard."
 no_friend = "That friend's invite is revoked, so they can't leave a note."
-daily_limit = "A friend can leave at most {most} notes a day. Try again tomorrow."
+# {when} is the real moment the friend can write again: midnight, the owner's time.
+daily_limit = "{friend} has left {most} notes today, the most a friend can in a real day. They can write again from {when}."
 
 # What went wrong, by the error's number, when there is nothing more to say.
 [errors.status]

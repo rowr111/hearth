@@ -269,6 +269,7 @@ will_find = "{name}は次に見たとき、丸い扉のそばの郵便受けで�
 no_links = "手紙にリンクは入れられません。"
 from = "差出人"
 you = "{keeper}（あなた）"
+written_out = "{friend}（{when}からまた書けます）"
 your_note = "あなたの手紙"
 send = "郵便受けに入れる"
 between = "{name}との手紙"
@@ -328,7 +329,8 @@ let_through_done = "手紙を通しました。{name}が郵便受けで見つけ
 throw_away_done = "手紙を捨てました。"
 
 [errors]
-title = "うまくいきませんでした（エラー{code}）"
+title = "うまくいきませんでした"
+code = "エラー{code}"
 home = "町へもどる"
 far_too_long = "その手紙は長すぎます。"
 elsewhere = "これはhearthのページからしか送れません。"
@@ -345,7 +347,7 @@ too_long = "手紙は{max}文字までです。"
 link = "手紙にリンクは入れられません。リンクを消して、もう一度送ってください。"
 unpinned = "それはもう掲示板にありません。"
 no_friend = "その友だちの招待は取り消されているので、手紙を書けません。"
-daily_limit = "友だちが書ける手紙は1日{most}通までです。また明日どうぞ。"
+daily_limit = "{friend}は今日もう{most}通書きました。友だちが1日に書けるのはここまでです。{when}からまた書けます。"
 
 [errors.status]
 400 = "そのリクエストは読み取れませんでした。"

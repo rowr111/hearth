@@ -27,7 +27,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
@@ -114,21 +114,26 @@ TOWN_POLICY = (
 
 log = logging.getLogger(__name__)
 
-# Every error page: what went wrong under a heading, with a link back to the town, in
-# the reader's language. It loads nothing but the stylesheet.
+# Every error page: what went wrong under a heading, and the error's number, small,
+# with a link back to the town, in the reader's language, on one card as wide as the
+# page. It loads nothing but the stylesheet.
 ERROR_PAGE = """<!doctype html>
 <html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="format-detection" content="telephone=no, email=no, address=no">
 <title>{title}</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <main>
+<section class="error">
 <h1>{title}</h1>
 <p>{message}</p>
+<p class="status">{code}</p>
 <p><a href="/">{home}</a></p>
+</section>
 </main>
 </body>
 </html>
@@ -143,8 +148,9 @@ def error_page(words: Words, code: int, message: str) -> str:
     """The error page in `words` for an error numbered `code`, saying `message`."""
     return ERROR_PAGE.format(
         lang=words.language,
-        title=esc(words.say("errors.title", code=code)),
+        title=esc(words.say("errors.title")),
         message=esc(message),
+        code=esc(words.say("errors.code", code=code)),
         home=esc(words.say("errors.home")),
     )
 
@@ -155,11 +161,15 @@ def render_note_page(
     answered: bool = False,
     chosen_pin: str = "",
     chosen_sender: str = "",
+    refused: str = "",
+    draft: str = "",
 ) -> str:
     """The note page. `chosen_pin` is the id of the pin a note is to answer, chosen
     already in its form (as the Town page's noticeboard card links to it), if it is
     still pinned. `chosen_sender` is the id of the friend the form is to write as,
-    chosen already, if they may still write (see _sender_choice)."""
+    chosen already, if they may still write (see _sender_choice). `refused` is why
+    a note just sent could not be left (a LetterError's reason), said above the
+    form, which keeps what was written (`draft`)."""
     conn = connect_read_only(context.database)
     try:
         asking = Crafts(conn, context.town).waiting()
@@ -168,6 +178,7 @@ def render_note_page(
         people = People(conn)
         known = people.known(context.names.keeper)
         friends = [p for p in people.everyone() if p.revoked_at is None]
+        written_out = _written_out(conn, context.clock, friends)
         board = Board(conn)
         pinned = board.pinned()
         about = {
@@ -187,12 +198,20 @@ def render_note_page(
             just_sent = words.say("note.sent")
         else:
             just_sent = words.say("note.sent_friend", friend=writer.username)
+        again = _midnights(context.clock)[1]
+        why = ""
+        if refused:
+            why = _refusal(words, refused, name_of(chosen_sender, known), again)
         content = context.templates["note"].substitute(
             h_note=esc(words.say("note.title", name=names.name)),
             will_find=esc(words.say("note.will_find", name=names.name)),
             no_links=esc(words.say("note.no_links")),
-            sender=_sender_choice(words, names.keeper, friends, chosen_sender),
+            refused=f'<p class="refused">{why}</p>' if why else "",
+            sender=_sender_choice(
+                words, names.keeper, friends, written_out, again, chosen_sender
+            ),
             note_label=esc(words.say("note.your_note")),
+            draft=esc(draft),
             send=esc(words.say("note.send")),
             h_between=esc(words.say("note.between", name=names.name)),
             token=esc(context.token),
@@ -208,6 +227,19 @@ def render_note_page(
         conn.close()
     # The note page never reloads itself, so nothing interrupts typing.
     return in_layout(context, "/note", content, refresh=None)
+
+
+def _refusal(words: Words, reason: str, friend: str, again: datetime) -> str:
+    """Why a note could not be left, as HTML: for a friend who has left today's
+    notes, who, and the real moment they can write again (`again`)."""
+    if reason == "daily_limit":
+        return words.html(
+            "errors.letter.daily_limit",
+            friend=esc(friend),
+            most=FRIEND_NOTES_A_DAY,
+            when=real_time_html(words, again),
+        )
+    return esc(words.say(f"errors.letter.{reason}", max=MAX_LETTER_CHARS))
 
 
 def _ask(
@@ -311,26 +343,68 @@ def _about_choice(
 
 
 def _sender_choice(
-    words: Words, keeper: str, friends: list[Person], chosen: str = ""
+    words: Words,
+    keeper: str,
+    friends: list[Person],
+    written_out: set[str],
+    again: datetime,
+    chosen: str = "",
 ) -> str:
     """A choice of whom a note is from, if any friend may write: the Keeper, or a
     friend whose invite is not revoked, so friends' notes can be tried on this
-    machine; the friend whose id is `chosen` already chosen, or else the Keeper."""
+    machine. A friend who has left today's notes (`written_out`, by id) is shown but
+    cannot be chosen, with when they can write again (`again`, a real moment). The
+    friend whose id is `chosen` is already chosen, if they may write, or else the
+    Keeper."""
     if not friends:
         return ""
-    picked = chosen if chosen in {friend.id for friend in friends} else KEEPER
-    choices = [(KEEPER, words.say("note.you", keeper=keeper))] + [
-        (friend.id, friend.username) for friend in friends
-    ]
-    options = "\n".join(
-        f'<option value="{esc(value)}"{" selected" if value == picked else ""}>'
-        f"{esc(shown)}</option>"
-        for value, shown in choices
-    )
+    able = {friend.id for friend in friends} - written_out
+    picked = chosen if chosen in able else KEEPER
+    options = [_option(KEEPER, words.say("note.you", keeper=keeper), picked)]
+    for friend in friends:
+        if friend.id in written_out:
+            shown = words.say(
+                "note.written_out", friend=friend.username, when=real_when(words, again)
+            )
+            options.append(
+                f'<option value="{esc(friend.id)}" disabled>{esc(shown)}</option>'
+            )
+        else:
+            options.append(_option(friend.id, friend.username, picked))
+    choices = "\n".join(options)
     return (
         f'<label for="from">{esc(words.say("note.from"))}</label>\n'
-        f'<select id="from" name="from">\n{options}\n</select>'
+        f'<select id="from" name="from">\n{choices}\n</select>'
     )
+
+
+def _option(value: str, shown: str, picked: str) -> str:
+    chosen = " selected" if value == picked else ""
+    return f'<option value="{esc(value)}"{chosen}>{esc(shown)}</option>'
+
+
+def _midnights(clock: Clock) -> tuple[datetime, datetime]:
+    """The real midnights, the owner's time, that began today and begin tomorrow:
+    a friend's notes are counted between them."""
+    today = real_clock(clock).now().astimezone().date()
+    return (
+        datetime.combine(today, time()).astimezone(),
+        datetime.combine(today + timedelta(days=1), time()).astimezone(),
+    )
+
+
+def _written_out(
+    conn: sqlite3.Connection, clock: Clock, friends: list[Person]
+) -> set[str]:
+    """The ids of the friends who have left FRIEND_NOTES_A_DAY notes today (letters
+    keep the town's time, so midnight is counted from in the town's time)."""
+    since = town_at(clock, _midnights(clock)[0])
+    letters = Letters(conn)
+    return {
+        friend.id
+        for friend in friends
+        if letters.notes_since(friend.id, since) >= FRIEND_NOTES_A_DAY
+    }
 
 
 def leave_note(
@@ -364,9 +438,7 @@ def _may_write(conn: sqlite3.Connection, clock: Clock, sender: str) -> None:
     friend = People(conn).get(sender)
     if friend is None or friend.revoked_at is not None:
         raise LetterError("No friend with that invite may write.", reason="no_friend")
-    today = real_clock(clock).now().astimezone().date()
-    since = town_at(clock, datetime.combine(today, time()).astimezone())
-    if Letters(conn).notes_since(sender, since) >= FRIEND_NOTES_A_DAY:
+    if _written_out(conn, clock, [friend]):
         raise LetterError(
             f"{friend.username} has left {FRIEND_NOTES_A_DAY} notes today.",
             reason="daily_limit",
@@ -594,22 +666,34 @@ class _Handler(BaseHTTPRequestHandler):
             self._friends_form(fields)
             return
         sender = fields.get("from", [KEEPER])[0]
+        note, about = fields.get("note", [""])[0], fields.get("about", [""])[0]
         try:
-            leave_note(
-                self.server.context,
-                fields.get("note", [""])[0],
-                fields.get("about", [""])[0],
-                sender,
-            )
+            leave_note(self.server.context, note, about, sender)
         except LetterError as error:
-            reason = f"letter.{error.reason}" if error.reason else None
+            reason = error.reason
+            if reason is None:
+                self._refuse(HTTPStatus.BAD_REQUEST)
+                return
             # A friend who has written their notes for the day has asked too often.
             status = (
                 HTTPStatus.TOO_MANY_REQUESTS
-                if error.reason == "daily_limit"
+                if reason == "daily_limit"
                 else HTTPStatus.BAD_REQUEST
             )
-            self._refuse(status, reason, max=MAX_LETTER_CHARS, most=FRIEND_NOTES_A_DAY)
+            # The note page again, saying why, with what was written still there.
+            context = self._context()
+            self._send_fresh(
+                lambda: render_note_page(
+                    context,
+                    chosen_pin=about,
+                    chosen_sender=sender,
+                    refused=reason,
+                    draft=note,
+                ),
+                "text/html; charset=utf-8",
+                "the note page",
+                status=status,
+            )
             return
         except DATABASE_ERRORS:
             self._unavailable("save the note")
@@ -727,16 +811,18 @@ class _Handler(BaseHTTPRequestHandler):
         content_type: str,
         what: str,
         policy: str | None = None,
+        status: HTTPStatus = HTTPStatus.OK,
     ) -> None:
         """Send what `make` makes from the database just now, or, if the database
         cannot be read for the moment, say to try again (see _unavailable). `what`
-        says what it was, for the log ("the page"), and `policy` is as for _send."""
+        says what it was, for the log ("the page"), and `policy` and `status` are as
+        for _send."""
         try:
             body = make()
         except sqlite3.Error:
             self._unavailable(f"read the database for {what}")
             return
-        self._send(body.encode("utf-8"), content_type, policy)
+        self._send(body.encode("utf-8"), content_type, policy, status)
 
     def _moved_to(self, location: str) -> None:
         """Send the browser on to where a page lives now."""
@@ -777,10 +863,17 @@ class _Handler(BaseHTTPRequestHandler):
         port = self.server.server_port
         return {f"{scheme}{HOST}:{port}", f"{scheme}localhost:{port}"}
 
-    def _send(self, body: bytes, content_type: str, policy: str | None = None) -> None:
+    def _send(
+        self,
+        body: bytes,
+        content_type: str,
+        policy: str | None = None,
+        status: HTTPStatus = HTTPStatus.OK,
+    ) -> None:
         """Send `body`, under the usual security headers, with `policy` in place of
-        the usual content security policy if given."""
-        self.send_response(HTTPStatus.OK)
+        the usual content security policy if given, and `status` (a page that says
+        why a form was refused is not an OK)."""
+        self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self._policy = policy

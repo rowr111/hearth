@@ -3,12 +3,13 @@
     <h2>$h_note</h2>
     <p class="status">$will_find $no_links</p>
     $sent
+    $refused
     <form method="post" action="/note">
       <input type="hidden" name="token" value="$token">
       $sender
       $about
       <label for="note">$note_label</label>
-      <textarea id="note" name="note" rows="6" maxlength="$max" required></textarea>
+      <textarea id="note" name="note" rows="6" maxlength="$max" required>$draft</textarea>
       <button type="submit">$send</button>
     </form>
   </section>
