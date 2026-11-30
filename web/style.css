@@ -33,8 +33,9 @@ body {
   font: 16px/1.5 system-ui, sans-serif;
 }
 
-/* The reading pages keep to a comfortable width in the middle of the window. The
-   header spans the window on every page, so it stays put going from page to page. */
+/* hearth's own pages keep to a comfortable width in the middle of the window; the
+   app's span it (see the end). The header spans the window on every page, so it
+   stays put going from page to page. */
 main,
 footer {
   max-width: 60rem;
@@ -431,25 +432,6 @@ section.gauges {
 
 /* Who it is */
 
-section.tiles {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.5rem;
-}
-
-.tile {
-  margin: 0;
-  color: var(--soft);
-}
-
-.tile .number {
-  display: block;
-  color: var(--accent);
-  font-size: 1.6rem;
-  font-weight: 600;
-}
-
 section.sheet,
 section.changes {
   grid-column: 1 / -1;
@@ -741,12 +723,6 @@ header {
    one the column drops below the town. Its colors, as every page's, are the town's
    palette. */
 
-body:has(.town-page) main,
-body:has(.town-page) footer {
-  max-width: none;
-  margin-inline: 0;
-}
-
 .town-page {
   grid-column: 1 / -1;
   display: grid;
@@ -915,36 +891,97 @@ body:has(.town-page) footer {
   }
 }
 
-/* On a wide window, the Town page is one page: as tall as the window and no taller.
-   The column on the right sits beside the town, its two boxes as tall as they need
-   to be; should a very short window not hold them, the column scrolls rather than
-   the page. (On a narrow window everything stacks, and the page scrolls.) */
+/* On a wide window, the Town page is as tall as the window (see below): the day and
+   the weather along its top, and the town and the column on its right sharing the
+   rest. That column is one of the page's columns of cards, as every page's are. */
 
 @media (min-width: 64.0625rem) {
-  body:has(.town-page) {
-    box-sizing: border-box;
+  .town-page {
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+}
+
+/* The app's pages span the window, as the header does. On a wide window, each is
+   one page: as tall as the window and no taller. Its cards stand in columns across
+   it, each column as wide as the next: a column of cards, or a card on its own.
+   Each card is as tall as what is in it, so a column ends where its cards do; when
+   a column's cards do not all fit, the shorter ones keep their whole height and the
+   longer ones share what is left, each scrolling inside itself under its heading,
+   which stays put. On a narrow window everything stacks, and the page scrolls. */
+
+#root main,
+#root footer {
+  max-width: none;
+  margin-inline: 0;
+}
+
+@media (max-width: 64rem) {
+  #root main > .column {
+    display: contents;
+  }
+}
+
+@media (min-width: 64.0625rem) {
+  body:has(#root) {
     height: 100vh;
     height: 100dvh;
     display: flex;
     flex-direction: column;
   }
 
-  body:has(.town-page) main {
-    display: block;
+  #root main {
     flex: 1 1 0;
     min-height: 0;
+    grid-template-columns: none;
+    grid-template-rows: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: start;
   }
 
-  .town-page {
-    height: 100%;
-    grid-template-rows: auto minmax(0, 1fr);
+  /* A card on its own is a column, even one that spans the narrow page's grid. */
+  #root main > section {
+    grid-column: auto;
+    max-height: 100%;
   }
 
-  .town-page .right {
-    display: flex;
-    flex-direction: column;
+  /* The cards of a column share its height through its rows: each row grows evenly
+     until its card is whole, so those that fit stay whole and the rest share what
+     is left. */
+  .column {
+    display: grid;
+    align-content: start;
     align-self: stretch;
+    gap: 1rem;
     min-height: 0;
+  }
+
+  /* A card's scrollbar is thin, in the page's colors. */
+  #root main > section,
+  .column > section {
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+
+  /* The heading stays at the top of its card, over the card's own padding, as the
+     rest scrolls under it (a heading kept in place is placed within that padding,
+     so it is kept that far above it). The space under it is its own, so what
+     scrolls goes under it a little below its words; a paragraph just under it
+     keeps the space it had. */
+  #root main > section > h2,
+  .column > section > h2 {
+    position: sticky;
+    top: -0.75rem;
+    z-index: 1;
+    margin: -0.75rem 0 0;
+    padding: 0.75rem 0 0.5rem;
+    background: var(--card);
+  }
+
+  #root main > section > h2 + p,
+  .column > section > h2 + p {
+    margin-top: 0.5rem;
   }
 }

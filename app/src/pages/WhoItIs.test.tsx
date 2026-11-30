@@ -9,21 +9,15 @@ function listed<T>(heading: string, items: T[], nothing = "Nothing yet.") {
 
 const SHOWN: WhoItIsData = {
   updated: "Updated Tue, Dec 1, 2026, 3:00:05 PM.",
-  tiles: [
-    { number: 2, label: "lines you wrote" },
-    { number: 1, label: "thing on its mind" },
-  ],
-  mind: {
-    ...listed("On Juniper's mind", [
-      {
-        text: "tell the Keeper about the lamp (a promise to the Keeper)",
-        since: "since day 3 of year 1",
-      },
-    ]),
-    notes: {
-      heading: "Notes for tomorrow",
-      items: [{ text: "Oil the hinge." }],
+  mind: listed("On Juniper's mind", [
+    {
+      text: "tell the Keeper about the lamp (a promise to the Keeper)",
+      since: "since day 3 of year 1",
     },
+  ]),
+  notes: {
+    heading: "Juniper's notes for tomorrow",
+    items: [{ text: "Oil the hinge." }],
   },
   sheet: {
     heading: "Character sheet",
@@ -126,7 +120,6 @@ it("shows who it is, as text, each part where the stylesheet expects it", async 
   render(<WhoItIs />);
   expect(await screen.findByText("Character sheet")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith("/api/self", expect.anything());
-  expect(screen.getByText("lines you wrote").className).toBe("tile");
   const thread = screen.getByText(/tell the Keeper about the lamp/);
   expect(thread.textContent).toBe(
     "tell the Keeper about the lamp (a promise to the Keeper) since day 3 of year 1",
@@ -145,6 +138,36 @@ it("shows who it is, as text, each part where the stylesheet expects it", async 
   expect(screen.getByText("(hazy)").className).toBe("status");
   expect(screen.getByText(SHOWN.into.former ?? "").className).toBe("status");
   expect(screen.getByText(SHOWN.updated).tagName).toBe("FOOTER");
+});
+
+it("groups its parts in three columns: what it is up to, who it is, and what it believes", async () => {
+  hearthSays(SHOWN);
+  render(<WhoItIs />);
+  await screen.findByText("Character sheet");
+  const columns = [...document.querySelectorAll("main > .column")];
+  expect(
+    columns.map((column) =>
+      [...column.children].map((section) => section.className),
+    ),
+  ).toEqual([
+    ["mind", "notes-for-tomorrow", "into", "practice"],
+    ["sheet", "changes"],
+    ["decided", "said", "views", "spending"],
+  ]);
+});
+
+it("shows its notes for tomorrow as a card of their own, only when it left some", async () => {
+  hearthSays(SHOWN);
+  render(<WhoItIs />);
+  const heading = await screen.findByText("Juniper's notes for tomorrow");
+  expect(heading.tagName).toBe("H2");
+  expect(heading.parentElement?.className).toBe("notes-for-tomorrow");
+  cleanup();
+  forgetAnswers();
+  hearthSays({ ...SHOWN, notes: null });
+  render(<WhoItIs />);
+  await screen.findByText("Character sheet");
+  expect(document.querySelector(".notes-for-tomorrow")).toBeNull();
 });
 
 it("shows the nights that fed an interest as a strip", async () => {

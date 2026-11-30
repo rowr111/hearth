@@ -134,6 +134,22 @@ it("shows its days, as text, each part where the stylesheet expects it", async (
   expect(screen.queryByText("A thought from today.")).toBeNull();
 });
 
+it("groups its parts in three columns: looking back, today, and its things", async () => {
+  hearthSays(CLOSED);
+  showAt("/days");
+  await screen.findByText("I fixed the lamp.");
+  const columns = [...document.querySelectorAll("main > .column")];
+  expect(
+    columns.map((column) =>
+      [...column.children].map((section) => section.className),
+    ),
+  ).toEqual([
+    ["looked-back", "week"],
+    ["diary", "day-thoughts"],
+    ["finds", "closed", "board"],
+  ]);
+});
+
 it("opens today's thoughts with a link that keeps them open in the address", async () => {
   hearthSays(CLOSED);
   const router = showAt("/days");

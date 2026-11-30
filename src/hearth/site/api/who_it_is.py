@@ -1,8 +1,9 @@
-"""The Who it is page: what is on its mind; its character sheet, the owner's lines
-beside its own; how its lines and beliefs have changed; what it has decided; what it
-has said about itself; what it thinks, and used to think; what it is into; its
-practice, with its latest note on each craft and any ask to learn a new one; and
-what today has cost (the owner's alone)."""
+"""The Who it is page: what is on its mind; the notes it left itself for tomorrow;
+its character sheet, the owner's lines beside its own; how its lines and beliefs
+have changed; what it has decided; what it has said about itself; what it thinks,
+and used to think; what it is into; its practice, with its latest note on each
+craft and any ask to learn a new one; and what today has cost (the owner's
+alone)."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -53,34 +54,24 @@ def _who_it_is(
     people = People(conn).known(keeper)
     beliefs = sorted(growth.beliefs(), key=lambda b: b.evidence, reverse=True)
     if context.visitor:
-        wrote = _tile(words, "written_by", len(owner), name, keeper=keeper)
         still_wrote = words.say("self.still_keeper_wrote", name=name, keeper=keeper)
     else:
-        wrote = _tile(words, "written", len(owner), name)
         still_wrote = words.say("self.still_you_wrote", name=name)
     return {
-        "tiles": [
-            wrote,
-            _tile(words, "added", len(own), name),
-            _tile(words, "on_mind", len(open_threads), name),
-            _tile(words, "into", len(active), name),
-        ],
-        "mind": {
-            **listed(
-                words.say("self.on_mind", name=name),
-                [
-                    {
-                        "text": _thread(words, said, thread, people),
-                        "since": words.say(
-                            "self.threads.since", day=_day(words, thread.opened_at)
-                        ),
-                    }
-                    for thread in open_threads
-                ],
-                words.say("self.nothing_open"),
-            ),
-            "notes": _notes_for_tomorrow(words, conn, said),
-        },
+        "mind": listed(
+            words.say("self.on_mind", name=name),
+            [
+                {
+                    "text": _thread(words, said, thread, people),
+                    "since": words.say(
+                        "self.threads.since", day=_day(words, thread.opened_at)
+                    ),
+                }
+                for thread in open_threads
+            ],
+            words.say("self.nothing_open"),
+        ),
+        "notes": _notes_for_tomorrow(words, conn, said, name),
         "sheet": {
             "heading": words.say("self.sheet"),
             "count": words.say(
@@ -180,21 +171,15 @@ def _day(words: Words, at: datetime) -> str:
     return day_in_sentence(words, day_number(at))
 
 
-def _tile(words: Words, key: str, number: int, name: str, **more: object) -> Data:
-    """A count at the top of the page, and what it counts."""
-    said = words.say(f"self.tiles.{key}", count=number, name=name, **more)
-    return {"number": number, "label": said}
-
-
 def _notes_for_tomorrow(
-    words: Words, conn: sqlite3.Connection, said: Translated
+    words: Words, conn: sqlite3.Connection, said: Translated, name: str
 ) -> Data | None:
     """The notes it left itself for tomorrow, last night, if it left any."""
     night = Nights(conn).latest()
     if night is None or not night.notes:
         return None
     return {
-        "heading": words.say("self.notes_for_tomorrow"),
+        "heading": words.say("self.notes_for_tomorrow", name=name),
         "items": [written(said, note) for note in night.notes],
     }
 

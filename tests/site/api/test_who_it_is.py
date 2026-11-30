@@ -106,7 +106,7 @@ def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
     )
 
 
-def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes(world):
+def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes_stand_apart(world):
     conn, context = world
     Threads(conn).revise(
         [
@@ -120,6 +120,8 @@ def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes(world):
         ["I fixed the lamp today."],
         NOW - timedelta(days=1),
     )
+    # Until it leaves itself notes, there are none to show.
+    assert who_it_is(context)["notes"] is None
     Nights(conn).record(
         NOW.date() - timedelta(days=1), NOW, "A good day.", ("Oil the hinge.",)
     )
@@ -131,12 +133,10 @@ def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes(world):
             "since": f"since {since}",
         }
     ]
-    assert shown["mind"]["notes"] == {
-        "heading": "Notes for tomorrow",
+    assert shown["notes"] == {
+        "heading": "Juniper's notes for tomorrow",
         "items": [{"text": "Oil the hinge."}],
     }
-    assert {"number": 1, "label": "thing on its mind"} in shown["tiles"]
-    assert {"number": 2, "label": "lines you wrote"} in shown["tiles"]
 
 
 def test_a_promise_to_a_friend_names_them_by_their_username(world):
@@ -227,15 +227,11 @@ def test_what_translating_the_pages_has_cost_today(world):
     assert who_it_is(japanese)["spending"]["translating"] == said
 
 
-def test_the_counts_and_spending_in_japanese(world):
+def test_the_sheet_count_and_spending_in_japanese(world):
     _, context = world
     japanese = in_japanese(context)
     words = japanese.words
     shown = who_it_is(japanese)
-    assert shown["tiles"][0] == {
-        "number": 2,
-        "label": words.say("self.tiles.written", count=2),
-    }
     assert shown["sheet"]["count"] == words.say(
         "self.sheet_count", written=2, added=0, name=JUNIPER_IN_JAPANESE
     )
@@ -393,14 +389,15 @@ def test_who_it_is_names_the_keeper_and_keeps_what_the_day_costs_to_the_owner(wo
     _, owner = world
     visitor = replace(owner, visitor=True)
     shown = who_it_is(visitor)
-    assert shown["tiles"][0]["label"] == "lines the Keeper wrote"
     assert shown["sheet"]["own"]["nothing"] == (
         "Nothing yet: Juniper is still who the Keeper wrote."
     )
     assert shown["spending"] is None
     assert "so far today" not in json.dumps(shown)
     shown = who_it_is(owner)
-    assert shown["tiles"][0]["label"] == "lines you wrote"
+    assert shown["sheet"]["own"]["nothing"] == (
+        "Nothing yet: Juniper is still who you wrote."
+    )
     assert shown["spending"] is not None
 
 

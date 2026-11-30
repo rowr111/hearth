@@ -44,7 +44,7 @@ export function Town() {
             </div>
           </div>
         </section>
-        <aside className="right" id="panel-right">
+        <aside className="right column" id="panel-right">
           {shown?.right ? <Right right={shown.right} /> : waking}
         </aside>
       </div>

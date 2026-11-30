@@ -76,14 +76,15 @@ export function Status({ text }: { text: string | null }) {
   );
 }
 
-// A section that lists things: its heading, and its list.
+// A section that lists things: its heading, and its list (with what to say when
+// there is nothing in it, if anything).
 export function ListedSection<T>({
   className,
   listed,
   show,
 }: {
   className: string;
-  listed: Listed<T>;
+  listed: Omit<Listed<T>, "nothing"> & { nothing?: string };
   show: (item: T) => ReactNode;
 }) {
   return (

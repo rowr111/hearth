@@ -136,7 +136,7 @@ felt = "感じた"
 [self]
 on_mind = "{name}が気にかけていること"
 nothing_open = "いまは何もありません。"
-notes_for_tomorrow = "明日へのメモ"
+notes_for_tomorrow = "{name}の明日へのメモ"
 sheet = "キャラクターシート"
 sheet_count = "あなたが書いたもの{written}つ、{name}が加えたもの{added}つ"
 written_for = "{name}のためにあなたが書いたこと"
@@ -176,13 +176,6 @@ translating = "ページの翻訳：今日は上限{ceiling}のうち{spent}。"
 asking = "{craft}を習ってもいいか聞いています：{link}"
 asking_link = "手紙のページで答える"
 asking_keeper = "{craft}を習ってもいいか{keeper}に聞いています。"
-
-[self.tiles]
-written = "あなたが書いた行"
-written_by = "{keeper}が書いた行"
-added = "{name}が加えた行"
-on_mind = "気にかけていること"
-into = "夢中になっていること"
 
 [self.threads]
 item = "{text}（{kind}）"

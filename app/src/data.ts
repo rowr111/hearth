@@ -97,10 +97,8 @@ export type Craft = {
 
 export type WhoItIs = {
   updated: string;
-  tiles: { number: number; label: string }[];
-  mind: Listed<{ text: string; since: string }> & {
-    notes: { heading: string; items: Said[] } | null;
-  };
+  mind: Listed<{ text: string; since: string }>;
+  notes: { heading: string; items: Said[] } | null;
   sheet: {
     heading: string;
     count: string;

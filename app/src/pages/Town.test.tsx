@@ -150,6 +150,11 @@ it("shows the day, the weather, the needs, its thinking, the feed and what it is
     "considered",
   );
   expect(screen.getByText("a robin sang").className).toBe("what");
+  // Its thought and the feed share the column beside the town, as every page's
+  // columns of cards do.
+  expect(document.getElementById("panel-right")?.className).toBe(
+    "right column",
+  );
   // The links to the whole of it stay in the app, to their place on Details.
   const all = screen.getByRole("link", { name: "All of Juniper's thoughts" });
   expect(all.getAttribute("href")).toBe("/details#thinking");

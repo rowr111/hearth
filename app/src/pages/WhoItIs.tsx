@@ -1,8 +1,9 @@
-// The Who it is page: what is on its mind; its character sheet, the owner's lines
-// beside its own; how its lines and beliefs have changed; what it has decided; what
-// it has said about itself; what it thinks, and used to think; what it is into;
-// its practice, with its latest note on each craft and any ask to learn a new one;
-// and, for the owner alone (hearth leaves it out of the public view), what today
+// The Who it is page, in three columns: what it is up to (what is on its mind, the
+// notes it left itself for tomorrow, if any, what it is into, and its practice,
+// with its latest note on each craft and any ask to learn a new one); who it is (its character sheet, the owner's lines beside its
+// own, and how its lines and beliefs have changed); and what it believes (what it
+// has decided, what it has said about itself, what it thinks, and used to think),
+// with, for the owner alone (hearth leaves it out of the public view), what today
 // has cost.
 
 import {
@@ -27,156 +28,146 @@ export function WhoItIs() {
   if (!shown) {
     return <Page />;
   }
-  const { mind, sheet, thinks, into, practice, spending } = shown;
+  const { mind, notes, sheet, thinks, into, practice, spending } = shown;
   return (
     <Page updated={shown.updated}>
-      <section className="tiles">
-        {shown.tiles.map((tile) => (
-          <p className="tile" key={tile.label}>
-            <span className="number">{tile.number}</span> {tile.label}
-          </p>
-        ))}
-      </section>
-      <section className="mind">
-        <h2>{mind.heading}</h2>
-        <ul>
-          <Items
-            items={mind.items}
-            nothing={mind.nothing}
-            show={(thread) => (
-              <>
-                {thread.text}
-                <Status text={thread.since} />
-              </>
-            )}
+      <div className="column">
+        <ListedSection
+          className="mind"
+          listed={mind}
+          show={(thread) => (
+            <>
+              {thread.text}
+              <Status text={thread.since} />
+            </>
+          )}
+        />
+        {notes && (
+          <ListedSection
+            className="notes-for-tomorrow"
+            listed={notes}
+            show={(note) => <SaidText said={note} />}
           />
-        </ul>
-        {mind.notes && (
-          <>
-            <h3>{mind.notes.heading}</h3>
-            <ul>
-              <Items
-                items={mind.notes.items}
-                show={(note) => <SaidText said={note} />}
-              />
-            </ul>
-          </>
         )}
-      </section>
-      <section className="sheet">
-        <h2>{sheet.heading}</h2>
-        <p className="status">{sheet.count}</p>
-        <div className="columns">
-          <div>
-            <h3>{sheet.written.heading}</h3>
-            <ul>
-              <Items
-                items={sheet.written.items}
-                nothing={sheet.written.nothing}
-                show={(line) => (
-                  <>
-                    <SaidText said={line.said} />
-                    <Status text={line.locked} />
-                  </>
-                )}
-              />
-            </ul>
-          </div>
-          <div className="own">
-            <h3>{sheet.own.heading}</h3>
-            <ul>
-              <Items
-                items={sheet.own.items}
-                nothing={sheet.own.nothing}
-                show={(line) => (
-                  <>
-                    <SaidText said={line.said} />
-                    <p className="evidence">{line.evidence}</p>
-                  </>
-                )}
-              />
-            </ul>
-          </div>
-        </div>
-      </section>
-      <ListedSection
-        className="changes"
-        listed={shown.changes}
-        show={(change) => (
-          <>
-            <time>{change.day}</time>{" "}
-            <span className="kind">{change.kind}</span>{" "}
-            <SaidText said={change.said} />
-            {change.detail && <p className="evidence">{change.detail}</p>}
-          </>
-        )}
-      />
-      <ListedSection
-        className="decided"
-        listed={shown.decided}
-        show={(belief) => <NotedItem noted={belief} />}
-      />
-      <ListedSection
-        className="said"
-        listed={shown.settled}
-        show={(statement) => <NotedItem noted={statement} />}
-      />
-      <section className="views">
-        <h2>{thinks.heading}</h2>
-        <ul>
-          <Items
-            items={thinks.items}
-            nothing={thinks.nothing}
-            show={(view) => <NotedItem noted={view} />}
-          />
-        </ul>
-        {thinks.usedTo && (
-          <>
-            <h3>{thinks.usedTo.heading}</h3>
-            <ul>
-              <Items
-                items={thinks.usedTo.items}
-                show={(view) => <NotedItem noted={view} />}
-              />
-            </ul>
-          </>
-        )}
-      </section>
-      <section className="into">
-        <h2>{into.heading}</h2>
-        <ul>
-          <Items
-            items={into.items}
-            nothing={into.nothing}
-            show={(interest) => <InterestItem interest={interest} />}
-          />
-        </ul>
-        {into.former && <p className="status">{into.former}</p>}
-      </section>
-      <section className="practice">
-        <h2>{practice.heading}</h2>
-        <ul>
-          <Items
-            items={practice.items}
-            nothing={practice.nothing}
-            show={(craft) => <CraftItem craft={craft} />}
-          />
-        </ul>
-        {practice.asking && (
-          <p className="status">
-            <Sentence parts={practice.asking} />
-          </p>
-        )}
-      </section>
-      {spending && (
-        <section className="spending">
-          <h2>{spending.heading}</h2>
-          <p>{spending.spent}</p>
-          {spending.translating && (
-            <p className="status">{spending.translating}</p>
+        <section className="into">
+          <h2>{into.heading}</h2>
+          <ul>
+            <Items
+              items={into.items}
+              nothing={into.nothing}
+              show={(interest) => <InterestItem interest={interest} />}
+            />
+          </ul>
+          {into.former && <p className="status">{into.former}</p>}
+        </section>
+        <section className="practice">
+          <h2>{practice.heading}</h2>
+          <ul>
+            <Items
+              items={practice.items}
+              nothing={practice.nothing}
+              show={(craft) => <CraftItem craft={craft} />}
+            />
+          </ul>
+          {practice.asking && (
+            <p className="status">
+              <Sentence parts={practice.asking} />
+            </p>
           )}
         </section>
-      )}
+      </div>
+      <div className="column">
+        <section className="sheet">
+          <h2>{sheet.heading}</h2>
+          <p className="status">{sheet.count}</p>
+          <div className="columns">
+            <div>
+              <h3>{sheet.written.heading}</h3>
+              <ul>
+                <Items
+                  items={sheet.written.items}
+                  nothing={sheet.written.nothing}
+                  show={(line) => (
+                    <>
+                      <SaidText said={line.said} />
+                      <Status text={line.locked} />
+                    </>
+                  )}
+                />
+              </ul>
+            </div>
+            <div className="own">
+              <h3>{sheet.own.heading}</h3>
+              <ul>
+                <Items
+                  items={sheet.own.items}
+                  nothing={sheet.own.nothing}
+                  show={(line) => (
+                    <>
+                      <SaidText said={line.said} />
+                      <p className="evidence">{line.evidence}</p>
+                    </>
+                  )}
+                />
+              </ul>
+            </div>
+          </div>
+        </section>
+        <ListedSection
+          className="changes"
+          listed={shown.changes}
+          show={(change) => (
+            <>
+              <time>{change.day}</time>{" "}
+              <span className="kind">{change.kind}</span>{" "}
+              <SaidText said={change.said} />
+              {change.detail && <p className="evidence">{change.detail}</p>}
+            </>
+          )}
+        />
+      </div>
+      <div className="column">
+        <ListedSection
+          className="decided"
+          listed={shown.decided}
+          show={(belief) => <NotedItem noted={belief} />}
+        />
+        <ListedSection
+          className="said"
+          listed={shown.settled}
+          show={(statement) => <NotedItem noted={statement} />}
+        />
+        <section className="views">
+          <h2>{thinks.heading}</h2>
+          <ul>
+            <Items
+              items={thinks.items}
+              nothing={thinks.nothing}
+              show={(view) => <NotedItem noted={view} />}
+            />
+          </ul>
+          {thinks.usedTo && (
+            <>
+              <h3>{thinks.usedTo.heading}</h3>
+              <ul>
+                <Items
+                  items={thinks.usedTo.items}
+                  show={(view) => <NotedItem noted={view} />}
+                />
+              </ul>
+            </>
+          )}
+        </section>
+        {spending && (
+          <section className="spending">
+            <h2>{spending.heading}</h2>
+            <p>{spending.spent}</p>
+            {spending.translating && (
+              <p className="status">{spending.translating}</p>
+            )}
+          </section>
+        )}
+      </div>
     </Page>
   );
 }

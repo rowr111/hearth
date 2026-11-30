@@ -152,7 +152,7 @@ felt = "felt"
 [self]
 on_mind = "On {name}'s mind"
 nothing_open = "Nothing open just now."
-notes_for_tomorrow = "Notes for tomorrow"
+notes_for_tomorrow = "{name}'s notes for tomorrow"
 sheet = "Character sheet"
 sheet_count = "{written} written, {added} added by {name}"
 written_for = "Written for {name}"
@@ -195,14 +195,6 @@ asking = "Asking you if it can learn {craft}: {link}."
 asking_link = "answer on the note page"
 # The same, as anyone watching sees it: {keeper} is what it calls the owner.
 asking_keeper = "Asking {keeper} if it can learn {craft}."
-
-[self.tiles]
-written = { one = "line you wrote", other = "lines you wrote" }
-# The same, as anyone watching sees it.
-written_by = { one = "line {keeper} wrote", other = "lines {keeper} wrote" }
-added = { one = "line {name} added", other = "lines {name} added" }
-on_mind = { one = "thing on its mind", other = "things on its mind" }
-into = { one = "thing it is into", other = "things it is into" }
 
 [self.threads]
 item = "{text} ({kind})"

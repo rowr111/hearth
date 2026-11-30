@@ -1,6 +1,7 @@
-// The Its days page: last night's look back, the days before in brief, today's
-// diary and today's thoughts, what it found and kept, the threads it closed, and
-// the noticeboard. Today's thoughts can number a few hundred, so they open with a
+// The Its days page, in three columns: looking back (last night's look back, and
+// the days before in brief); today (today's diary and today's thoughts); and its
+// things (what it found and kept, the threads it closed, and the noticeboard).
+// Today's thoughts can number a few hundred, so they open with a
 // link, which keeps them open in the page's address; hearth only sends them while
 // they are open.
 
@@ -26,72 +27,78 @@ export function Days() {
   const { lastNight, diary } = shown;
   return (
     <Page updated={shown.updated}>
-      <section className="looked-back">
-        <h2>{lastNight.heading}</h2>
-        {lastNight.said ? (
-          <>
-            <p>
-              <time>{lastNight.day}</time>
-            </p>
-            <p className="entry">
-              <SaidText said={lastNight.said} />
-            </p>
-          </>
-        ) : (
-          <p>{lastNight.nothing}</p>
-        )}
-      </section>
-      <ListedSection
-        className="week"
-        listed={shown.week}
-        show={(night) => (
-          <>
-            <time>{night.day}</time> <SaidText said={night.said} />
-          </>
-        )}
-      />
-      <section className="diary">
-        <h2>{diary.heading}</h2>
-        {diary.items.length ? (
-          diary.items.map((entry) => (
-            <DiaryArticle key={entry.at.datetime} entry={entry} />
-          ))
-        ) : (
-          <p>{diary.nothing}</p>
-        )}
-      </section>
-      <DayThoughts thoughts={shown.thoughts} open={open} />
-      <ListedSection
-        className="finds"
-        listed={shown.finds}
-        show={(found) => (
-          <>
-            <time>{found.day}</time> {found.text}
-          </>
-        )}
-      />
-      <ListedSection
-        className="closed"
-        listed={shown.closed}
-        show={(thread) => (
-          <>
-            <time>{thread.day}</time>{" "}
-            <span className="kind">{thread.outcome}</span>{" "}
-            <SaidText said={thread.said} />
-          </>
-        )}
-      />
-      <ListedSection
-        className="board"
-        listed={shown.board}
-        show={(pin) => (
-          <>
-            <span className={`kind kind-${pin.kind}`}>{pin.kindShown}</span>{" "}
-            <SaidText said={pin.said} />
-            <Status text={pin.answered} />
-          </>
-        )}
-      />
+      <div className="column">
+        <section className="looked-back">
+          <h2>{lastNight.heading}</h2>
+          {lastNight.said ? (
+            <>
+              <p>
+                <time>{lastNight.day}</time>
+              </p>
+              <p className="entry">
+                <SaidText said={lastNight.said} />
+              </p>
+            </>
+          ) : (
+            <p>{lastNight.nothing}</p>
+          )}
+        </section>
+        <ListedSection
+          className="week"
+          listed={shown.week}
+          show={(night) => (
+            <>
+              <time>{night.day}</time> <SaidText said={night.said} />
+            </>
+          )}
+        />
+      </div>
+      <div className="column">
+        <section className="diary">
+          <h2>{diary.heading}</h2>
+          {diary.items.length ? (
+            diary.items.map((entry) => (
+              <DiaryArticle key={entry.at.datetime} entry={entry} />
+            ))
+          ) : (
+            <p>{diary.nothing}</p>
+          )}
+        </section>
+        <DayThoughts thoughts={shown.thoughts} open={open} />
+      </div>
+      <div className="column">
+        <ListedSection
+          className="finds"
+          listed={shown.finds}
+          show={(found) => (
+            <>
+              <time>{found.day}</time> {found.text}
+            </>
+          )}
+        />
+        <ListedSection
+          className="closed"
+          listed={shown.closed}
+          show={(thread) => (
+            <>
+              <time>{thread.day}</time>{" "}
+              <span className="kind">{thread.outcome}</span>{" "}
+              <SaidText said={thread.said} />
+            </>
+          )}
+        />
+        <ListedSection
+          className="board"
+          listed={shown.board}
+          show={(pin) => (
+            <>
+              <span className={`kind kind-${pin.kind}`}>{pin.kindShown}</span>{" "}
+              <SaidText said={pin.said} />
+              <Status text={pin.answered} />
+            </>
+          )}
+        />
+      </div>
     </Page>
   );
 }
