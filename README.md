@@ -25,6 +25,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
    - `HEARTH_LATITUDE` and `HEARTH_LONGITUDE`: optional, your rough location, for real weather (see Weather below).
    - `HEARTH_DATA_DIR`: where its data lives (`data` in the project folder if left empty).
    - `HEARTH_PACE`: how many times as fast as real time the town runs (8 if left empty, a town day every 3 real hours).
+   - `HEARTH_SEARCH` and `HEARTH_SEARXNG_ADDRESS`: optional, how it looks things up on the web (see Looking things up below).
 
    `.env` is git-ignored. Never commit it.
 
@@ -44,7 +45,7 @@ To run it free, with simple rules instead of a model:
 uv run --env-file .env hearth run --mind scripted
 ```
 
-`--port` picks another port, and `--pace` sets how fast the town runs for one run, such as `--pace 144` for a town day every 10 minutes while testing. `uv run hearth run --help` lists the options.
+`--port` picks another port, `--pace` sets how fast the town runs for one run, such as `--pace 144` for a town day every 10 minutes while testing, and `--search` how it looks things up for one run (see Looking things up below). `uv run hearth run --help` lists the options.
 
 ## The pages
 
@@ -63,7 +64,7 @@ The pages come in English and Japanese. They follow your browser's language, and
 
 ## What it costs
 
-hearth thinks with two models: a small one for its moment-to-moment choices, and a big one for its diary, its letters and its nightly look back. Which two, and what they cost, depends on the provider (see Models and providers below). With Claude, a few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with its small model: each web search costs about a cent on top of the tokens. It never spends more than the daily allowance, which is counted per real day, starting over at midnight your time (the town's own days are shorter): past three quarters of it, it uses only its small model, and once it is all spent it carries on with simple rules until the next real day. The Who it is page shows what the real day has cost so far.
+hearth thinks with two models: a small one for its moment-to-moment choices, and a big one for its diary, its letters and its nightly look back. Which two, and what they cost, depends on the provider (see Models and providers below). A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with its small model (see Looking things up below): with Claude's own web search, each search costs about a cent on top of the tokens; through SearXNG, the search is free, and only the tokens are paid for. It never spends more than the daily allowance, which is counted per real day, starting over at midnight your time (the town's own days are shorter): past three quarters of it, it uses only its small model, and once it is all spent it carries on with simple rules until the next real day. The Who it is page shows what the real day has cost so far.
 
 ## Models and providers
 
@@ -74,7 +75,65 @@ The providers (how to reach each one, and which setting in `.env` holds its key)
 - `local`: a model run on your own machine, by any server that speaks the OpenAI API, such as LM Studio, llama.cpp's llama-server, vLLM or Ollama. Set `HEARTH_PROVIDER_ADDRESS` to where it listens (`models/models.toml` lists the usual addresses), and `HEARTH_WRITING_MODEL` and `HEARTH_ROUTINE_MODEL` to its models, as the server names them. It costs nothing, so it needs no prices, and usually no key.
 - `openai`: OpenAI's own models, with `OPENAI_API_KEY`.
 
-Some providers have not been tried with hearth yet: `models/models.toml` marks them. Try one with a short run before relying on it. Looking things up on the web needs a provider that can search while it answers, which for now is Claude; with the others, the old terminal stays quiet. Your creature may also seem a little different on another model.
+Some providers have not been tried with hearth yet: `models/models.toml` marks them. Try one with a short run before relying on it. Looking things up on the web needs a provider that can search while it answers, which for now is Claude, or SearXNG, which works with any provider (see Looking things up below); with neither, the old terminal is not offered. Your creature may also seem a little different on another model.
+
+## Looking things up
+
+A few times a day, your creature can sit at the old terminal in its workshop and look something up: a question it has been wondering about, something it is into, or a link you left in a note. It only reads: nothing is posted, sent or logged into, and whatever a page says is something to read, never instructions to follow. It keeps to what suits a town where anyone, of any age, might be reading over its shoulder, and thinks better of anything that does not.
+
+It can look things up two ways:
+
+- **Claude's own web search**, with Claude as the provider (no other provider hearth reaches has one): the model searches and reads pages itself, on Anthropic's servers. Each search costs about a cent. There is nothing to set up.
+- **SearXNG**, a free, open-source search service you run yourself, which asks several search engines at once. The model says what to search for, hearth searches and opens the first few pages itself (passing over videos and social media, which have little text to read), and the model reads their text. It works with any provider, and the search costs nothing. hearth opens only pages out on the internet, never your own machine or anything else on your home network, and gives each page a time and size limit.
+
+`HEARTH_SEARCH` in `.env` chooses: `claude` (which needs `HEARTH_PROVIDER=claude`) or `searxng`. Left empty, it uses Claude's own web search if the provider is Claude, otherwise SearXNG if `HEARTH_SEARXNG_ADDRESS` is set, otherwise it does not look things up. To try the other way for one run:
+
+```shell
+uv run --env-file .env hearth run --search searxng
+```
+
+### Setting up SearXNG
+
+SearXNG runs on Linux, and the simplest way to run it is its official Docker image. To get Docker:
+
+- **Linux**: install [Docker Engine](https://docs.docker.com/engine/install/).
+- **Windows**: SearXNG runs in [WSL](https://learn.microsoft.com/windows/wsl/install), which runs Linux inside Windows. In PowerShell, as administrator, run `wsl --install` (it installs Ubuntu), restart, then open Ubuntu and install Docker Engine there: `sudo apt update && sudo apt install docker.io`, then `sudo usermod -aG docker $USER`, and close and reopen Ubuntu. WSL does not start with Windows: after a restart, open Ubuntu once (or run `wsl --exec true`), and SearXNG comes back by itself. (Docker Desktop works too, and is free for personal use, but it is not needed.)
+- **macOS**: [Docker Desktop](https://docs.docker.com/desktop/) (free for personal use), or a free alternative such as [Colima](https://github.com/abiosoft/colima).
+
+Then start SearXNG (on Windows, in Ubuntu):
+
+```shell
+mkdir -p ~/searxng/config ~/searxng/data
+cd ~/searxng
+docker run --name searxng -d --restart unless-stopped \
+  -p 127.0.0.1:8888:8080 \
+  -v "./config/:/etc/searxng/" \
+  -v "./data/:/var/cache/searxng/" \
+  docker.io/searxng/searxng:latest
+```
+
+On its first start it writes a short `~/searxng/config/settings.yml`, owned by its own user, so add to it through Docker. hearth needs two things in it: results as JSON, which SearXNG does not give until you allow it, and more search engines than it starts with. As of SearXNG 2026.11, it asks only DuckDuckGo (which often answers with a CAPTCHA instead) and Google's custom search out of the box; Yahoo adds good results, while Bing gave pages for the wrong country and Brave's links did not open, so those two are best left off. Run:
+
+```shell
+docker exec -i searxng sh -c 'cat >> /etc/searxng/settings.yml' <<'EOF'
+
+search:
+  formats:
+    - html
+    - json
+
+engines:
+  - name: yahoo
+    disabled: false
+EOF
+docker restart searxng
+```
+
+Its Wikipedia and Wikidata engines stay off unless you give it a way to contact you (`contact_url` under `general:`), which they send to Wikimedia with each search; Wikipedia's pages still come up through the other engines without them.
+
+To check it, open <http://localhost:8888/search?q=moss&format=json> in a browser: it should show results, not "Forbidden". Then set `HEARTH_SEARXNG_ADDRESS=http://localhost:8888` in `.env`. hearth always asks SearXNG for its strictest safe search. To update SearXNG later, run `docker pull docker.io/searxng/searxng:latest`, then remove the container (`docker rm -f searxng`) and start it again as above; your settings stay in `~/searxng/config`.
+
+SearXNG can run on another machine too, such as a small server on your home network: start it with `-p 8888:8080` instead, so other machines can reach it, and set `HEARTH_SEARXNG_ADDRESS` to its address. See [SearXNG's own documentation](https://docs.searxng.org/admin/installation-docker.html) for more.
 
 ## Weather
 

@@ -287,8 +287,8 @@ class Loop:
         settled about itself, and `views` what it thinks of the places, crafts and
         interests in its life. `looker` looks things up on the web at the old
         terminal, and `lookups` keeps what it looked up there: without `lookups`
-        there is nothing to look up, and without a looker the terminal never
-        wakes. `translator` translates what the pages show, between ticks, into
+        there is nothing to look up, and without a looker it is not offered.
+        `translator` translates what the pages show, between ticks, into
         `translations`, where what the mind is told each turn is kept too; without
         both, the pages stay in the language things were written in."""
         self.conn = conn
@@ -1045,7 +1045,10 @@ class Loop:
         )
 
     def _to_look_up(self) -> Topic | None:
-        """What it could look up at the old terminal now (see to_look_up)."""
+        """What it could look up at the old terminal now (see to_look_up); nothing
+        without a looker, so the terminal is not offered, nor noticed."""
+        if self.looker is None:
+            return None
         return to_look_up(
             self.lookups, self.letters, self.threads, self.interests, self.clock.now()
         )

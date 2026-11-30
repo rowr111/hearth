@@ -24,14 +24,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from hearth.outbound import USER_AGENT
 from hearth.toml_files import is_number
 
 log = logging.getLogger(__name__)
 
 API = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT_SECONDS = 5
-# A plain name for this program, and nothing about who runs it.
-USER_AGENT = "hearth (a personal project)"
 
 # Ask once an hour; after a failure, try again in RETRY_AFTER. The last weather known
 # counts for KEEP_FOR, then there is none.

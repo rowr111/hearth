@@ -5,6 +5,7 @@ from hearth.config import (
     PROJECT_ROOT,
     ConfigError,
     DataPaths,
+    choose_search,
     load_config,
 )
 
@@ -119,3 +120,56 @@ def test_the_pace_defaults_to_eight_and_is_read():
 def test_a_bad_pace_is_refused(value):
     with pytest.raises(ConfigError, match="HEARTH_PACE"):
         load_config({"HEARTH_PACE": value})
+
+
+def test_the_way_to_search_and_searxng_s_address_are_read():
+    config = load_config({})
+    assert (config.search, config.searxng_address) == (None, None)
+    config = load_config(
+        {
+            "HEARTH_SEARCH": " SearXNG ",
+            "HEARTH_SEARXNG_ADDRESS": "http://localhost:8888",
+        }
+    )
+    assert (config.search, config.searxng_address) == (
+        "searxng",
+        "http://localhost:8888",
+    )
+    assert load_config({"HEARTH_SEARCH": "Claude"}).search == "claude"
+
+
+def test_an_unknown_way_to_search_is_refused():
+    with pytest.raises(ConfigError, match="HEARTH_SEARCH must be claude or searxng"):
+        load_config({"HEARTH_SEARCH": "google"})
+
+
+@pytest.mark.parametrize(
+    "address", ["localhost:8888", "ftp://localhost", "http://", "http://host:port"]
+)
+def test_a_searxng_address_that_is_not_a_web_address_is_refused(address):
+    with pytest.raises(ConfigError, match="HEARTH_SEARXNG_ADDRESS"):
+        load_config({"HEARTH_SEARXNG_ADDRESS": address})
+
+
+@pytest.mark.parametrize(
+    ("way", "searches", "address", "chosen"),
+    [
+        (None, True, None, "claude"),
+        (None, True, "http://localhost:8888", "claude"),
+        (None, False, "http://localhost:8888", "searxng"),
+        (None, False, None, None),
+        ("searxng", True, "http://localhost:8888", "searxng"),
+        ("claude", True, "http://localhost:8888", "claude"),
+    ],
+)
+def test_the_way_to_search_is_the_one_chosen_or_the_best_there_is(
+    way, searches, address, chosen
+):
+    assert choose_search(way, "claude", searches, address) == chosen
+
+
+def test_a_way_to_search_that_cannot_work_is_refused():
+    with pytest.raises(ConfigError, match="needs HEARTH_PROVIDER=claude: the local"):
+        choose_search("claude", "local", False, "http://localhost:8888")
+    with pytest.raises(ConfigError, match="needs HEARTH_SEARXNG_ADDRESS"):
+        choose_search("searxng", "claude", True, None)

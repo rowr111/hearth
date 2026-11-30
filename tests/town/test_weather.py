@@ -9,13 +9,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from hearth.outbound import USER_AGENT
 from hearth.town import weather as weather_module
 from hearth.town.weather import (
     KEEP_FOR,
     REFRESH_EVERY,
     RETRY_AFTER,
     STORM_FACTOR,
-    USER_AGENT,
     WET_RISES,
     Weather,
     WeatherError,

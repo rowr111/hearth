@@ -3004,6 +3004,14 @@ def test_the_old_terminal_is_on_offer_only_with_something_to_look_up(conn):
     assert notice in loop.world.observe().notices
 
 
+def test_with_no_way_to_look_things_up_the_old_terminal_is_not_offered(conn):
+    clock = ManualClock(AFTERNOON)
+    loop, threads = lookup_loop(conn, clock, None)
+    wonder_about_moss(threads, AFTERNOON - timedelta(days=1))
+    assert "look something up at the old terminal" not in offered(loop)
+    assert not any("old terminal" in notice for notice in loop.world.observe().notices)
+
+
 def test_what_it_looks_up_goes_in_the_feed_and_is_remembered_with_its_question(
     conn,
 ):

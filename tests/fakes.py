@@ -1,11 +1,14 @@
 """Fakes the tests share: a model client that never calls the real API, the
-answers it gives, a provider that answers as it is told, and a mind that always
-makes the same choice; and Claude's own models and every model's prices, as
-models/models.toml lists them."""
+answers it gives, a provider that answers as it is told, a mind that always makes
+the same choice, and a search service and a page opener that never reach the
+network; and Claude's own models and every model's prices, as models/models.toml
+lists them."""
 
 from types import SimpleNamespace
 from typing import Any
 
+from hearth.searching.opening import Fetched, OpenError
+from hearth.searching.searxng import Result
 from hearth.thinking.budget import Usage
 from hearth.thinking.mind import Decision
 from hearth.thinking.models import load_models
@@ -107,6 +110,42 @@ class FakeProvider:
         for model, usage in self.billed:
             bill(model, usage)
         return answer
+
+
+class FakeSearch:
+    """A search service that comes up with `results` (or raises them, if they are
+    an exception), keeping every search asked for."""
+
+    def __init__(self, results: list[Result] | Exception) -> None:
+        self.results = results
+        self.searched: list[str] = []
+
+    def search(self, words: str) -> list[Result]:
+        self.searched.append(words)
+        if isinstance(self.results, Exception):
+            raise self.results
+        return list(self.results)
+
+
+def html_page(url: str, html: str) -> Fetched:
+    """A page as it came, in HTML, at `url`."""
+    return Fetched(url, "text/html", "utf-8", html.encode())
+
+
+class FakeOpener:
+    """Opens the pages in `pages`, by address (raising any that is an exception),
+    keeping every address it was asked to open; any other page raises OpenError."""
+
+    def __init__(self, pages: dict[str, Fetched | Exception]) -> None:
+        self.pages = pages
+        self.opened: list[str] = []
+
+    def open(self, url: str) -> Fetched:
+        self.opened.append(url)
+        page = self.pages.get(url, OpenError(f"no such page: {url}"))
+        if isinstance(page, Exception):
+            raise page
+        return page
 
 
 class Choose:

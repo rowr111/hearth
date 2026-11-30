@@ -9,6 +9,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DAILY_ALLOWANCE_USD = 3.00
@@ -20,6 +21,11 @@ DEFAULT_PACE = 8.0
 # The owner's location, for the weather, is kept to this many decimal places (about
 # 10 km), so the weather service only learns the rough area.
 LOCATION_DECIMALS = 1
+
+# The ways it can look things up at the old terminal: with Claude's own web search
+# (no other provider hearth reaches has one), or through SearXNG, a search service
+# the owner runs.
+SEARCH_WAYS = ("claude", "searxng")
 
 # src/hearth/config.py -> the project folder, two levels above the package.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -106,7 +112,9 @@ class Config:
     not say, which the model mind does not go without), `provider_address`
     where it is reached in place of its own address, if given, and `writing_model`
     and `routine_model` the models chosen in place of its own, if any (see
-    models)."""
+    models). `search` is the way it looks things up (one of SEARCH_WAYS), or None
+    to leave it to what can be done (see cli), and `searxng_address` where SearXNG
+    is reached, if anywhere."""
 
     paths: DataPaths
     daily_allowance_usd: float
@@ -116,6 +124,8 @@ class Config:
     provider_address: str | None = None
     writing_model: str | None = None
     routine_model: str | None = None
+    search: str | None = None
+    searxng_address: str | None = None
 
 
 def load_config(environ: Mapping[str, str] = os.environ) -> Config:
@@ -134,6 +144,76 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         provider_address=_named(environ.get("HEARTH_PROVIDER_ADDRESS")),
         writing_model=_model(environ.get("HEARTH_WRITING_MODEL")),
         routine_model=_model(environ.get("HEARTH_ROUTINE_MODEL")),
+        search=parse_search(environ.get("HEARTH_SEARCH"), "HEARTH_SEARCH"),
+        searxng_address=_address(
+            environ.get("HEARTH_SEARXNG_ADDRESS"), "HEARTH_SEARXNG_ADDRESS"
+        ),
+    )
+
+
+def choose_search(
+    way: str | None, provider: str, provider_searches: bool, address: str | None
+) -> str | None:
+    """How it looks things up at the old terminal: `way` as chosen, or, if none
+    was, Claude's own web search if the provider is Claude (`provider_searches`),
+    else SearXNG if it has an `address`, else no way at all (None). Raises
+    ConfigError for a way chosen that cannot work: Claude's own search with
+    another `provider`, or SearXNG with no address."""
+    if way == "claude" and not provider_searches:
+        raise ConfigError(
+            "HEARTH_SEARCH=claude needs HEARTH_PROVIDER=claude: the "
+            f"{provider} provider has no web search of its own. Set HEARTH_SEARCH "
+            "to searxng (with HEARTH_SEARXNG_ADDRESS), or leave it empty."
+        )
+    if way == "searxng" and address is None:
+        raise ConfigError(
+            "Looking things up through SearXNG needs HEARTH_SEARXNG_ADDRESS, where "
+            "it listens (such as http://localhost:8888)."
+        )
+    if way is not None:
+        return way
+    if provider_searches:
+        return "claude"
+    return "searxng" if address is not None else None
+
+
+def parse_search(value: str | None, name: str = "the way to search") -> str | None:
+    """A way to look things up, one of SEARCH_WAYS, or None if empty."""
+    way = _named(value)
+    if way is None:
+        return None
+    if way.lower() not in SEARCH_WAYS:
+        raise ConfigError(
+            f"{name} must be {' or '.join(SEARCH_WAYS)} (or empty), not {value!r}."
+        )
+    return way.lower()
+
+
+def _address(value: str | None, name: str) -> str | None:
+    """An http or https address, such as http://localhost:8888, or None if empty."""
+    address = _named(value)
+    if address is None:
+        return None
+    if not _is_web_address(address):
+        raise ConfigError(
+            f"{name} must be an http or https address, such as "
+            f"http://localhost:8888, not {value!r}."
+        )
+    return address
+
+
+def _is_web_address(address: str) -> bool:
+    """Whether an address is http or https, with a host, and a port that is a
+    number, if it gives one."""
+    try:
+        parts = urlsplit(address)
+        port = parts.port
+    except ValueError:
+        return False
+    return (
+        parts.scheme in ("http", "https")
+        and bool(parts.hostname)
+        and (port is None or port > 0)
     )
 
 

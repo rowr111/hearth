@@ -12,9 +12,12 @@ from hearth import storage
 from hearth.config import (
     DEFAULT_PACE,
     PROJECT_ROOT,
+    SEARCH_WAYS,
     ConfigError,
+    choose_search,
     load_config,
     parse_pace,
+    parse_search,
 )
 from hearth.logs import setup_logging
 from hearth.loop import Loop
@@ -35,6 +38,8 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads
 from hearth.resident.views import Views
+from hearth.searching.opening import PageOpener
+from hearth.searching.searxng import SearXNG
 from hearth.site.art import ArtError, find_look
 from hearth.site.language import ENGLISH
 from hearth.site.pages import load_page_context
@@ -45,7 +50,12 @@ from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
 from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
-from hearth.thinking.looking import Looker, ModelLooker, ScriptedLooker
+from hearth.thinking.looking import (
+    Looker,
+    ModelLooker,
+    ScriptedLooker,
+    SearchingLooker,
+)
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, load_models
 from hearth.thinking.providers.connect import connect
@@ -137,6 +147,18 @@ def build_parser() -> argparse.ArgumentParser:
             "town day every 10 minutes"
         ),
     )
+    run.add_argument(
+        "--search",
+        type=_search,
+        default=None,
+        metavar="{" + ",".join(SEARCH_WAYS) + "}",
+        help=(
+            "how it looks things up at the old terminal, for this run (default: "
+            "HEARTH_SEARCH, or Claude's own web search if the provider is Claude, "
+            "else SearXNG if HEARTH_SEARXNG_ADDRESS is set): claude uses Claude's "
+            "own web search, searxng searches through SearXNG"
+        ),
+    )
     run.set_defaults(handler=_run)
     return parser
 
@@ -217,7 +239,7 @@ def _run(args: argparse.Namespace) -> int:
         mind: Mind = ScriptedMind()
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
-        looker: Looker = ScriptedLooker()
+        looker: Looker | None = ScriptedLooker()
         # With the scripted mind, what happens and what it comes across come from
         # the lists.
         happener: Happener = ScriptedHappener(happenings)
@@ -265,12 +287,35 @@ def _run(args: argparse.Namespace) -> int:
             writer = ModelWriter(writing, resident, budget, character=character)
             reflector = ModelReflector(writing, resident, budget)
             # Searching and reading pages takes a while, so a look-up waits as long
-            # as writing does. A provider that cannot search leaves the old terminal
-            # quiet, as the scripted mind does.
-            if writing.can_look_up:
+            # as writing does. With no way to search, the old terminal is not
+            # offered; with the scripted mind it is offered but stays quiet.
+            way = choose_search(
+                args.search or config.search,
+                chosen.name,
+                writing.can_look_up,
+                config.searxng_address,
+            )
+            if way == "claude":
                 looker = ModelLooker(writing, resident, budget, character=character)
+                log.info("Look-ups: with Claude's own web search.")
+            elif way == "searxng" and config.searxng_address is not None:
+                looker = SearchingLooker(
+                    writing,
+                    resident,
+                    budget,
+                    SearXNG(config.searxng_address),
+                    PageOpener(),
+                    character=character,
+                )
+                log.info("Look-ups: through SearXNG at %s.", config.searxng_address)
             else:
-                log.info("Look-ups: off (the %s provider cannot search).", chosen.name)
+                # No way to search: the old terminal is not offered (see loop).
+                looker = None
+                log.info(
+                    "Look-ups: off (the %s provider cannot search, and "
+                    "HEARTH_SEARXNG_ADDRESS is not set).",
+                    chosen.name,
+                )
             translator = ModelTranslator(
                 writing, budget, _glossary(resident, town, finds_list)
             )
@@ -421,6 +466,13 @@ def _real_span(span: timedelta) -> str:
 def _pace(value: str) -> float:
     try:
         return parse_pace(value, "--pace")
+    except ConfigError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _search(value: str) -> str | None:
+    try:
+        return parse_search(value, "--search")
     except ConfigError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
 
