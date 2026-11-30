@@ -1,11 +1,12 @@
 """The local pages, served only to this machine, and the note form.
 
 The pages themselves are made in pages, and read the database read-only, so watching
-never affects the resident. The only things that write are the note page's two forms,
+never affects the resident. The only things that write are the note page's forms,
 and the Friends page's (see friends): one leaves a letter in the mailbox, one
-answers the resident's ask to learn a craft, one revokes a friend's invite, and one
-lets a note held for the owner through, or throws it away. Only
-fixed paths are served (the pages, the note page, the Friends page, the stylesheet,
+answers the resident's ask to learn a craft, one takes a letter down (see hiding),
+one revokes a friend's invite, and one lets a note held for the owner through, or
+throws it away. Only fixed paths are served (the pages, the note page, the Friends
+page, the stylesheet,
 and the Town page's scripts, art, map, state, panels and cards; the Town page is the
 home page), and no file is ever opened from a name in a request. The language
 picker's address keeps a choice of language in a cookie (see language) and sends
@@ -34,6 +35,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from hearth import storage
 from hearth.mail.board import Board, Pin
+from hearth.mail.hiding import hide_letter
 from hearth.mail.letters import (
     FRIEND_NOTES_A_DAY,
     MAX_LETTER_CHARS,
@@ -163,18 +165,23 @@ def render_note_page(
     chosen_sender: str = "",
     refused: str = "",
     draft: str = "",
+    hiding: str = "",
+    hidden: bool = False,
 ) -> str:
     """The note page. `chosen_pin` is the id of the pin a note is to answer, chosen
     already in its form (as the Town page's noticeboard card links to it), if it is
     still pinned. `chosen_sender` is the id of the friend the form is to write as,
     chosen already, if they may still write (see _sender_choice). `refused` is why
     a note just sent could not be left (a LetterError's reason), said above the
-    form, which keeps what was written (`draft`)."""
+    form, which keeps what was written (`draft`). `hiding` is the id of a letter to
+    ask whether to take down, if it is still shown, and `hidden` says one just
+    was."""
     conn = connect_read_only(context.database)
     try:
         asking = Crafts(conn, context.town).waiting()
         letters = Letters(conn)
         notes = letters.latest(NOTES_SHOWN)
+        to_hide = letters.get(int(hiding)) if hiding.isdecimal() else None
         people = People(conn)
         known = people.known(context.names.keeper)
         friends = [p for p in people.everyone() if p.revoked_at is None]
@@ -203,6 +210,14 @@ def render_note_page(
         if refused:
             why = _refusal(words, refused, name_of(chosen_sender, known), again)
         content = context.templates["note"].substitute(
+            hide=(
+                _hide_question(context, said, to_hide, known)
+                if to_hide is not None
+                else ""
+            ),
+            hidden=(
+                f'<p class="sent">{esc(words.say("note.hidden"))}</p>' if hidden else ""
+            ),
             h_note=esc(words.say("note.title", name=names.name)),
             will_find=esc(words.say("note.will_find", name=names.name)),
             no_links=esc(words.say("note.no_links")),
@@ -227,6 +242,51 @@ def render_note_page(
         conn.close()
     # The note page never reloads itself, so nothing interrupts typing.
     return in_layout(context, "/note", content, refresh=None)
+
+
+def _hide_question(
+    context: PageContext, said: Translated, letter: Letter, known: Mapping[str, str]
+) -> str:
+    """The question whether to take a letter down, for good: what it is, what taking
+    it down does (and, for a note the resident answered, that its reply goes too),
+    with a form to do it and a way to keep it."""
+    words, name = context.words, context.names.name
+    if letter.direction == "from resident":
+        title = words.say("note.hide_reply", name=name)
+    elif letter.person == KEEPER:
+        title = words.say("note.hide_yours")
+    else:
+        title = words.say("note.hide_from", friend=name_of(letter.person, known))
+    said_more = [words.say("note.hide_text", name=name)]
+    if letter.answered_by is not None:
+        said_more.append(words.say("note.hide_reply_too", name=name))
+    return (
+        '<section class="confirm">\n'
+        f"<h2>{esc(title)}</h2>\n"
+        f'<p class="entry">{said.block(letter.text)}</p>\n'
+        f"<p>{esc(' '.join(said_more))}</p>\n"
+        '<form method="post" action="/hide">\n'
+        f'<input type="hidden" name="token" value="{esc(context.token)}">\n'
+        f'<input type="hidden" name="letter" value="{letter.id}">\n'
+        '<div class="answer">'
+        f'<button type="submit">{esc(words.say("note.hide_it"))}</button> '
+        f'<a href="/note">{esc(words.say("note.keep"))}</a></div>\n'
+        "</form>\n"
+        "</section>"
+    )
+
+
+def hide_on_page(context: PageContext, letter_id: str) -> list[int]:
+    """Take a letter down, for good, at the owner's word on the note page (see
+    hiding). Returns the ids of the letters taken down, or none if there is no such
+    letter shown."""
+    if not letter_id.isdecimal():
+        return []
+    conn = storage.connect(context.database)
+    try:
+        return hide_letter(conn, int(letter_id), context.clock.now())
+    finally:
+        conn.close()
 
 
 def _refusal(words: Words, reason: str, friend: str, again: datetime) -> str:
@@ -457,9 +517,13 @@ def _note_item(
     """A note or reply, at the real time it was written, not the town's: the owner
     lives in real time; in the page's language as far as the translations go. A
     friend's note, or a reply to one, names them (`known`, everyone by internal
-    key)."""
+    key). Each has a link to take it down (see _hide_question)."""
     at = real_time_html(words, real_time(clock, letter.at))
     friend = None if letter.person == KEEPER else name_of(letter.person, known)
+    hide = (
+        f' <a class="hide" href="/note?hide={letter.id}">'
+        f"{esc(words.say('note.hide'))}</a>"
+    )
     if letter.direction == "from resident":
         if friend is None:
             wrote = words.say("note.wrote_back", name=name)
@@ -467,7 +531,7 @@ def _note_item(
             wrote = words.say("note.wrote_back_to", name=name, friend=friend)
         return (
             f'<li class="reply">{at} '
-            f'<span class="status">{esc(wrote)}</span>'
+            f'<span class="status">{esc(wrote)}</span>{hide}'
             f'<p class="entry">{said.block(letter.text)}</p></li>'
         )
     if letter.screening == "waiting":
@@ -489,7 +553,7 @@ def _note_item(
         answer = esc(words.say("note.answering", pin=said.text(pin.text)))
         answering = f'<p class="about">{answer}</p>'
     return (
-        f'<li>{at} <span class="status">{esc(status)}</span>'
+        f'<li>{at} <span class="status">{esc(status)}</span>{hide}'
         f'{answering}<p class="entry">{said.block(letter.text)}</p></li>'
     )
 
@@ -547,6 +611,8 @@ class _Handler(BaseHTTPRequestHandler):
                     answered=query.get("answered") == ["1"],
                     chosen_pin=query.get("about", [""])[0],
                     chosen_sender=query.get("from", [""])[0],
+                    hiding=query.get("hide", [""])[0],
+                    hidden=query.get("hidden") == ["1"],
                 ),
                 "text/html; charset=utf-8",
                 "the page",
@@ -627,7 +693,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return
         path = urlsplit(self.path).path
-        if path not in ("/note", "/craft", "/friends"):
+        if path not in ("/note", "/craft", "/friends", "/hide"):
             self._refuse(HTTPStatus.NOT_FOUND)
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):
@@ -664,6 +730,19 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if path == "/friends":
             self._friends_form(fields)
+            return
+        if path == "/hide":
+            try:
+                hidden = hide_on_page(
+                    self.server.context, fields.get("letter", [""])[0]
+                )
+            except DATABASE_ERRORS:
+                self._unavailable("take the letter down")
+                return
+            if not hidden:
+                self._refuse(HTTPStatus.CONFLICT, "letter_gone")
+                return
+            self._see_other("/note?hidden=1")
             return
         sender = fields.get("from", [KEEPER])[0]
         note, about = fields.get("note", [""])[0], fields.get("about", [""])[0]

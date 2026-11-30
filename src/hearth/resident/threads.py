@@ -138,6 +138,15 @@ class Threads:
             for row in rows
         ]
 
+    def drift_promises_to(self, person: str, at: datetime) -> list[Thread]:
+        """Let every open promise to a person drift, at `at`: someone whose invite was
+        revoked, and whose letters were taken down. Returns the promises."""
+        promises = self.promises_to(person)
+        with self.conn:
+            for promise in promises:
+                self._close(promise.id, "drifted", at)
+        return promises
+
     def promises_to(self, person: str) -> list[Thread]:
         """The open promises to one person, and only to them."""
         return [

@@ -791,3 +791,54 @@ def test_a_faded_memory_comes_back_half_remembered(memory):
     assert recalled["skipped a stone six times"].describe(now) == (
         "57 days ago: skipped a stone six times"
     )
+
+
+# --- Forgetting what came from a letter -------------------------------------------
+
+
+def test_what_came_from_a_letter_is_forgotten_with_it(memory):
+    memory.add_feed(START, "noticed", 'read a note from Mossy: "Hi!"', letter=7)
+    memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, person="mossy", letter=7)
+    memory.note(START, "noticed", "reread a note from Mossy", "home", 0.4, letter=7)
+    memory.remember(START, "home", "watered the herbs", 0.5)
+    memory.add_feed(START, "did", "watered the herbs")
+    kept = memory.remember(START, "home", "a note from the Keeper", 0.6, letter=8)
+    memory.conn.execute(
+        "INSERT INTO threads (kind, text, evidence, opened_at, moved_at) "
+        "VALUES ('question', 'who is Mossy?', 'Hi!', ?, ?)",
+        (storage.db_time(START), storage.db_time(START)),
+    )
+    [(from_seven,)] = memory.conn.execute(
+        "SELECT id FROM memories WHERE text LIKE 'Mossy wrote%'"
+    ).fetchall()
+    memory.conn.execute(
+        "INSERT INTO thread_memories (thread, memory) VALUES (1, ?)", (from_seven,)
+    )
+    assert memory.forget_letters([7]) == 2
+    assert [m["text"] for m in memories(memory)] == [
+        "watered the herbs",
+        "a note from the Keeper",
+    ]
+    assert [entry.text for entry in memory.recent_feed()] == ["watered the herbs"]
+    assert memory.conn.execute("SELECT * FROM thread_memories").fetchall() == []
+    assert memory.forget_letters([]) == 0
+    assert [m["id"] for m in memories(memory)][-1] == kept
+
+
+def test_the_same_words_from_two_letters_are_two_memories(memory):
+    first = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=1)
+    second = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=2)
+    assert first != second
+    memory.forget_letters([1])
+    assert [m["id"] for m in memories(memory)] == [second]
+
+
+def test_every_memory_about_a_person_can_be_forgotten(memory):
+    memory.remember(START, "home", "Mossy likes herons", 0.6, person="mossy")
+    memory.remember(START, "home", "the Keeper likes moss", 0.6, person="keeper")
+    memory.remember(START, "home", "watered the herbs", 0.5)
+    assert memory.forget_person("mossy") == 1
+    assert [m["text"] for m in memories(memory)] == [
+        "the Keeper likes moss",
+        "watered the herbs",
+    ]

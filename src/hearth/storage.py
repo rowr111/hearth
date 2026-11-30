@@ -33,20 +33,26 @@ MIGRATIONS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     ) STRICT;
 
-    -- Everything that happens: what the resident did, noticed and felt.
+    -- Everything that happens: what the resident did, noticed and felt. `letter` is
+    -- the letter a line came from, if any (reading it, writing it, rereading it), so
+    -- hiding the letter takes the line down too (see hiding).
     CREATE TABLE feed (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('did', 'noticed', 'felt')),
-        text TEXT NOT NULL
+        text TEXT NOT NULL,
+        letter INTEGER
     ) STRICT;
     CREATE INDEX feed_by_time ON feed (at);
+    CREATE INDEX feed_by_letter ON feed (letter) WHERE letter IS NOT NULL;
 
     -- Memories, short-term until kept. Strength fades from touched_at (when it was
     -- made, last happened again, or last recalled); `place` is the internal key of
     -- where it happened, used as a cue for recall and never shown.
     -- `person` is the internal key of who a memory is about, if anyone ('keeper', or
-    -- a person's id, see people), also a cue for recall and never shown.
+    -- a person's id, see people), also a cue for recall and never shown. `letter`
+    -- is the letter it came from, if any, so hiding the letter makes the resident
+    -- forget it (see hiding).
     -- The same thing happening again strengthens the memory it already has: `at` is
     -- when it first happened, `last_at` when it last did, and `times` how often.
     -- `mood` is how the resident felt the last time it happened, from 0 (grumpy) to 1
@@ -67,6 +73,7 @@ MIGRATIONS: tuple[str, ...] = (
         times INTEGER NOT NULL DEFAULT 1 CHECK (times >= 1),
         place TEXT NOT NULL,
         person TEXT,
+        letter INTEGER,
         text TEXT NOT NULL,
         strength REAL NOT NULL CHECK (strength BETWEEN 0 AND 1),
         mood REAL CHECK (mood BETWEEN 0 AND 1),
@@ -82,6 +89,7 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX memories_by_last_time ON memories (last_at);
     CREATE INDEX memories_by_place ON memories (place, touched_at);
     CREATE INDEX memories_by_person ON memories (person, touched_at);
+    CREATE INDEX memories_by_letter ON memories (letter) WHERE letter IS NOT NULL;
     -- For what was touched lately, the kept ones alone, and the same thing happening
     -- again at the same place.
     CREATE INDEX memories_by_touch ON memories (touched_at);
@@ -122,6 +130,9 @@ MIGRATIONS: tuple[str, ...] = (
     -- for the owner, who may let it through or throw it away (hidden for good,
     -- never deleted). It is NULL for the resident's own letters. `screened_why`
     -- says why a note was held, and `screened_at` when its screening last changed.
+    -- `answered_by` is the reply that answered a note. `hidden_at` is when the owner
+    -- took a letter down, for good: it is kept, but never read or shown again
+    -- (see hiding).
     CREATE TABLE letters (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -132,6 +143,8 @@ MIGRATIONS: tuple[str, ...] = (
         about_wish INTEGER REFERENCES wishes (id),
         read_at TEXT,
         answered_at TEXT,
+        answered_by INTEGER REFERENCES letters (id),
+        hidden_at TEXT,
         screening TEXT CHECK (
             screening IN ('waiting', 'passed', 'held', 'let through', 'thrown away')
         ),

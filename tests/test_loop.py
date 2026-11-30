@@ -793,6 +793,49 @@ def test_without_a_screener_a_friend_s_note_waits_for_the_owner(conn):
     assert [letter.id for letter in loop.letters.unread()] == [note.id]
 
 
+def test_what_it_reads_and_writes_back_is_tied_to_the_letter(conn):
+    letters = Letters(conn)
+    note = letters.leave(KEEPER, AFTERNOON, "How is the workshop?")
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("write a reply", "check the mailbox"),
+        writer=LetterWriter(),
+        letters=letters,
+        keeper="the Keeper",
+    )
+    loop.step()  # checks the mailbox
+    clock.advance(timedelta(minutes=5))
+    loop.step()  # reads the note, then chooses to write a reply
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    [reply] = [
+        letter for letter in letters.latest() if letter.direction == "from resident"
+    ]
+    tied = [
+        (row["text"], row["letter"])
+        for row in conn.execute(
+            "SELECT text, letter FROM feed WHERE letter IS NOT NULL ORDER BY id"
+        )
+    ]
+    assert tied == [
+        ('read a note from the Keeper: "How is the workshop?"', note.id),
+        ("wrote back to the Keeper", reply.id),
+    ]
+    tied = [
+        (row["text"], row["letter"])
+        for row in conn.execute(
+            "SELECT text, letter FROM memories WHERE letter IS NOT NULL ORDER BY id"
+        )
+    ]
+    assert tied == [
+        ('the Keeper wrote: "How is the workshop?"', note.id),
+        ('wrote back to the Keeper: "Thank you, Keeper."', reply.id),
+    ]
+
+
 def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
     letters = Letters(conn)
     note = letters.leave(KEEPER, AFTERNOON, "Hello?")
@@ -2495,10 +2538,10 @@ def test_a_friend_s_old_note_can_be_reread_too(conn):
     assert "has notes" in loop._conditions()
     live(loop, clock, hours=0.2)
     assert 'reread a note from Mossy: "Hello from the hill."' in feed(conn, "noticed")
-    [person] = conn.execute(
-        "SELECT person FROM memories WHERE text LIKE 'reread a note from Mossy%'"
+    [person, letter] = conn.execute(
+        "SELECT person, letter FROM memories WHERE text LIKE 'reread a note from Mossy%'"
     ).fetchone()
-    assert person == mossy.id
+    assert (person, letter) == (mossy.id, note.id)
 
 
 def test_with_no_notes_yet_there_is_nothing_to_reread(conn):

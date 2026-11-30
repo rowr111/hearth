@@ -984,6 +984,123 @@ def test_phones_are_asked_not_to_make_links_of_numbers_or_addresses(server):
     )
 
 
+# --- Taking letters down ------------------------------------------------------------
+
+
+def answered_note(setup, text="Herons are tall."):
+    """A note from Mossy that Juniper has read, remembered and answered; the note
+    and the reply."""
+    conn, _, context = setup
+    mossy, _ = friend(setup, "Mossy")
+    letters, now = Letters(conn), context.clock.now()
+    note = letters.leave(mossy.id, now, text)
+    letters.screened(note, True, now)
+    letters.mark_read([note], now)
+    Memory(conn).note(
+        now, "noticed", f'read a note: "{text}"', "home", 0.6, letter=note.id
+    )
+    reply = letters.reply([note], now, "Herons are lovely.")
+    return note, reply
+
+
+def shown_on_the_note_page(server, setup, text):
+    conn, _, _ = setup
+    conn.commit()  # see what the server wrote through its own connection
+    _, _, page = get(server, "/note")
+    return text.encode() in page
+
+
+def test_every_letter_has_a_link_to_take_it_down(server, setup):
+    note, reply = answered_note(setup)
+    _, _, page = get(server, "/note")
+    assert f'<a class="hide" href="/note?hide={note.id}">Hide</a>'.encode() in page
+    assert f'<a class="hide" href="/note?hide={reply.id}">Hide</a>'.encode() in page
+
+
+def test_hiding_asks_once_more_and_says_the_reply_goes_too(server, setup):
+    _, _, context = setup
+    note, reply = answered_note(setup)
+    _, _, page = get(server, f"/note?hide={note.id}")
+    assert b"<h2>Hide this note from Mossy?</h2>" in page
+    assert b"This cannot be undone" in page
+    assert b"Juniper&#x27;s reply to it is hidden too." in page
+    assert b'<form method="post" action="/hide">' in page
+    assert f'name="letter" value="{note.id}"'.encode() in page
+    assert f'name="token" value="{context.token}"'.encode() in page
+    _, _, page = get(server, f"/note?hide={reply.id}")
+    assert b"<h2>Hide Juniper&#x27;s reply?</h2>" in page
+    assert b"hidden too" not in page
+    _, _, page = get(server, "/note?hide=nothing")
+    assert b"This cannot be undone" not in page
+
+
+def test_a_letter_taken_down_is_gone_and_forgotten(server, setup):
+    conn, _, context = setup
+    note, _ = answered_note(setup)
+    status, headers, _ = post_note(
+        server, {"token": context.token, "letter": str(note.id)}, path="/hide"
+    )
+    assert status == 303
+    assert headers["Location"] == "/note?hidden=1"
+    assert not shown_on_the_note_page(server, setup, "Herons are tall.")
+    assert not shown_on_the_note_page(server, setup, "Herons are lovely.")
+    _, _, page = get(server, "/note?hidden=1")
+    assert b'<p class="sent">Hidden.</p>' in page
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM memories WHERE letter = ?", (note.id,)
+        ).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM feed WHERE letter = ?", (note.id,)
+        ).fetchone()[0]
+        == 0
+    )
+    # It cannot be taken down twice.
+    status, _, body = post_note(
+        server, {"token": context.token, "letter": str(note.id)}, path="/hide"
+    )
+    assert status == 409
+    assert b"That letter is no longer shown." in body
+
+
+@pytest.mark.parametrize("token", ["", "wrong"])
+def test_a_letter_cannot_be_taken_down_without_the_right_token(server, setup, token):
+    note, _ = answered_note(setup)
+    status, _, _ = post_note(
+        server, {"token": token, "letter": str(note.id)}, path="/hide"
+    )
+    assert status == 403
+    assert shown_on_the_note_page(server, setup, "Herons are tall.")
+
+
+def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
+    conn, _, context = setup
+    note, _ = answered_note(setup)
+    [mossy] = People(conn).search("Mossy")
+    Memory(conn).remember(
+        context.clock.now(), "home", "Mossy likes herons", 0.6, person=mossy.id
+    )
+    status, _, _ = post_note(
+        server,
+        {"token": context.token, "action": "revoke", "person": mossy.id},
+        path="/friends",
+    )
+    assert status == 303
+    assert not shown_on_the_note_page(server, setup, "Herons are")
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM memories WHERE person = ? OR letter = ?",
+            (mossy.id, note.id),
+        ).fetchone()[0]
+        == 0
+    )
+    _, _, page = get(server, f"/friends?revoke={mossy.id}")
+    assert b"Revoke Mossy" not in page  # revoked already
+
+
 # --- The noticeboard --------------------------------------------------------------
 
 

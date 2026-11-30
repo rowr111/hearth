@@ -177,6 +177,58 @@ def test_a_held_note_about_a_pin_does_not_answer_it(letters):
     assert letters.answered_pins() == {pin.id}
 
 
+def read_and_answered(letters, *texts, person="friend"):
+    """Notes from `person`, read and answered in one reply; the notes and the
+    reply."""
+    notes = [letters.leave(person, MORNING, text) for text in texts]
+    for note in notes:
+        letters.screened(note, True, MORNING)
+    letters.mark_read(notes, MORNING + timedelta(hours=1))
+    reply = letters.reply(notes, MORNING + timedelta(hours=2), "A reply to them all.")
+    return notes, reply
+
+
+def test_each_note_answered_knows_the_reply_that_answered_it(letters):
+    notes, reply = read_and_answered(letters, "One.", "Two.")
+    assert [letters.get(note.id).answered_by for note in notes] == [reply.id, reply.id]
+    assert reply.answered_by is None
+
+
+def test_hiding_a_note_takes_its_reply_down_too_for_good(letters):
+    (first, second), reply = read_and_answered(letters, "One.", "Two.")
+    assert letters.hide(first.id, MORNING + timedelta(days=1)) == [first.id, reply.id]
+    assert letters.get(first.id) is None
+    assert letters.get(reply.id) is None
+    # The other note it answered stays.
+    assert [letter.id for letter in letters.latest()] == [second.id]
+    assert letters.hide(first.id, MORNING) == []
+
+
+def test_hiding_a_reply_takes_only_the_reply_down(letters):
+    (note,), reply = read_and_answered(letters, "One.")
+    assert letters.hide(reply.id, MORNING) == [reply.id]
+    assert [letter.id for letter in letters.latest()] == [note.id]
+
+
+def test_a_hidden_letter_is_never_read_or_shown_but_still_counts_today(letters):
+    note = letters.leave("friend", MORNING, "Hello!")
+    letters.screened(note, True, MORNING)
+    letters.hide(note.id, MORNING)
+    assert letters.unread() == []
+    assert letters.latest() == letters.latest(public=True) == []
+    assert letters.people() == []
+    assert letters.tallies() == {}
+    assert letters.notes_since("friend", MORNING) == 1
+
+
+def test_everything_to_and_from_a_person_can_be_taken_down(letters):
+    (note,), reply = read_and_answered(letters, "From a friend.")
+    mine = letters.leave(KEEPER, MORNING, "Mine.")
+    assert sorted(letters.hide_from("friend", MORNING)) == [note.id, reply.id]
+    assert [letter.id for letter in letters.latest()] == [mine.id]
+    assert letters.hide_from("friend", MORNING) == []
+
+
 def test_notes_are_counted_from_a_moment_on(letters):
     letters.leave("friend", MORNING - timedelta(hours=1), "Before.")
     letters.leave("friend", MORNING, "At.")

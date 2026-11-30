@@ -6,7 +6,9 @@ some text, is kept to a sensible length, and loses control characters, so whatev
 arrives is safe to store and show. A note to the resident may not hold a link, from
 anyone (see has_link): everything said in hearth can be read by everyone. A friend's
 note is checked before the resident can find it, and the resident reads only the
-notes that passed, or that the owner let through (see screening).
+notes that passed, or that the owner let through (see screening). The owner can take
+any letter down, for good (see hiding): a hidden letter is kept, but never read or
+shown again.
 """
 
 import re
@@ -114,7 +116,7 @@ class LetterError(ValueError):
 class Letter:
     """A letter. `screening` is where a note to the resident stands, and
     `screened_why` why it was held, if it was; both are None for the resident's own
-    letters."""
+    letters. `answered_by` is the reply that answered a note, if one has."""
 
     id: int
     at: datetime
@@ -127,6 +129,7 @@ class Letter:
     about_wish: int | None = None
     screening: Screening | None = None
     screened_why: str | None = None
+    answered_by: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,7 +252,8 @@ class Letters:
         )
 
     def notes_since(self, person: str, since: datetime) -> int:
-        """How many notes a person has left the resident from `since` on."""
+        """How many notes a person has left the resident from `since` on, hidden or
+        thrown away too: they were still sent."""
         row = self.conn.execute(
             "SELECT COUNT(*) FROM letters "
             "WHERE direction = 'to resident' AND person = ? AND at >= ?",
@@ -283,10 +287,43 @@ class Letters:
                 (db_time(at), people.pop(), cleaned, answering[-1].id),
             )
             self.conn.executemany(
-                "UPDATE letters SET answered_at = ? WHERE id = ? AND answered_at IS NULL",
-                [(db_time(at), letter.id) for letter in answering],
+                """
+                UPDATE letters SET answered_at = ?, answered_by = ?
+                WHERE id = ? AND answered_at IS NULL
+                """,
+                [(db_time(at), cursor.lastrowid, letter.id) for letter in answering],
             )
         return self._get(cursor.lastrowid)
+
+    def get(self, letter_id: int) -> Letter | None:
+        """The letter with the id `letter_id`, if there is one, and it is not
+        hidden."""
+        found = self._select("id = ?", (letter_id,))
+        return found[0] if found else None
+
+    def hide(self, letter_id: int, at: datetime) -> list[int]:
+        """Take a letter down at `at`, for good, and with a note the reply that
+        answered it, even if that reply answered other notes too. Returns the ids of
+        the letters taken down, or none if there is no such letter, or it is hidden
+        already."""
+        letter = self.get(letter_id)
+        if letter is None:
+            return []
+        ids = [letter.id]
+        if letter.answered_by is not None:
+            ids.append(letter.answered_by)
+        self._hide(ids, at)
+        return ids
+
+    def hide_from(self, person: str, at: datetime) -> list[int]:
+        """Take down every letter to and from a person at `at`, for good. Returns
+        their ids."""
+        rows = self.conn.execute(
+            "SELECT id FROM letters WHERE person = ? AND hidden_at IS NULL", (person,)
+        ).fetchall()
+        ids = [row[0] for row in rows]
+        self._hide(ids, at)
+        return ids
 
     def written_between(self, start: datetime, end: datetime) -> list[Letter]:
         """The resident's own letters written from `start` until `end`, oldest
@@ -302,21 +339,26 @@ class Letters:
         read."""
         rows = self.conn.execute(
             "SELECT DISTINCT about_wish FROM letters "
-            f"WHERE direction = 'to resident' AND about_wish IS NOT NULL AND {CLEARED_SQL}"
+            "WHERE direction = 'to resident' AND about_wish IS NOT NULL "
+            f"AND hidden_at IS NULL AND {CLEARED_SQL}"
         ).fetchall()
         return {row[0] for row in rows}
 
     def people(self) -> list[str]:
-        """Everyone with letters to or from the resident, by internal key."""
+        """Everyone with letters to or from the resident, not hidden, by internal
+        key."""
         rows = self.conn.execute(
-            "SELECT DISTINCT person FROM letters ORDER BY person"
+            "SELECT DISTINCT person FROM letters WHERE hidden_at IS NULL ORDER BY person"
         ).fetchall()
         return [row[0] for row in rows]
 
     def tallies(self, read: bool = False) -> dict[str, Tally]:
         """Each person's notes to the resident, by internal key: all of them but the
-        ones thrown away, or only the ones it has read if `read`."""
-        where = "direction = 'to resident' AND screening != 'thrown away'"
+        ones thrown away or hidden, or only the ones it has read if `read`."""
+        where = (
+            "direction = 'to resident' AND screening != 'thrown away' "
+            "AND hidden_at IS NULL"
+        )
         if read:
             where += " AND read_at IS NOT NULL"
         rows = self.conn.execute(
@@ -353,20 +395,31 @@ class Letters:
             cursor = self.conn.execute(
                 f"""
                 UPDATE letters SET screening = ?, screened_at = ?
-                WHERE id = ? AND {FOR_THE_OWNER_SQL}
+                WHERE id = ? AND hidden_at IS NULL AND {FOR_THE_OWNER_SQL}
                 """,
                 (screening, db_time(at), letter_id),
             )
         return self._get(letter_id) if cursor.rowcount else None
+
+    def _hide(self, ids: list[int], at: datetime) -> None:
+        with self.conn:
+            self.conn.executemany(
+                "UPDATE letters SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL",
+                [(db_time(at), letter_id) for letter_id in ids],
+            )
 
     def _get(self, letter_id: int | None) -> Letter:
         [letter] = self._select("id = ?", (letter_id,))
         return letter
 
     def _select(self, where: str, params: tuple = ()) -> list[Letter]:
+        """The letters `where` says, never a hidden one. `where` may end in ORDER BY
+        and LIMIT, so it goes after the check for hidden letters, and any OR in it
+        is in brackets."""
         rows = self.conn.execute(
             "SELECT id, at, person, direction, text, in_reply_to, read_at, answered_at, "
-            f"about_wish, screening, screened_why FROM letters WHERE {where}",
+            "about_wish, screening, screened_why, answered_by FROM letters "
+            f"WHERE hidden_at IS NULL AND {where}",
             params,
         ).fetchall()
         return [
@@ -382,6 +435,7 @@ class Letters:
                 about_wish=row[8],
                 screening=row[9],
                 screened_why=row[10],
+                answered_by=row[11],
             )
             for row in rows
         ]

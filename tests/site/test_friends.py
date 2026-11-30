@@ -53,7 +53,7 @@ def test_each_friend_is_listed_with_when_they_came_and_their_notes(friends):
     page = render_friends_page(context)
     assert "Held for you" not in page
     assert page.index("<strong>Bea</strong>") < page.index("<strong>Mossy</strong>")
-    assert f"came {when(context, came)}" in page
+    assert f"joined {when(context, came)}" in page
     assert f"2 notes, the latest {when(context, MORNING - timedelta(days=1))}" in page
     assert "no notes yet" in page
     assert f'<a href="/friends?revoke={mossy.id}">Revoke invite</a>' in page

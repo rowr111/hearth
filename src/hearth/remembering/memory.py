@@ -234,9 +234,12 @@ class Memory:
         self.names = names
         self._mood = mood
 
-    def add_feed(self, at: datetime, kind: FeedKind, text: str) -> None:
+    def add_feed(
+        self, at: datetime, kind: FeedKind, text: str, letter: int | None = None
+    ) -> None:
+        """Put something in the feed. `letter` is the letter it came from, if any."""
         with self.conn:
-            self._insert_feed(at, kind, text)
+            self._insert_feed(at, kind, text, letter)
 
     def recent_feed(self, limit: int = 20) -> list[FeedEntry]:
         """The latest feed entries, oldest first."""
@@ -279,14 +282,16 @@ class Memory:
         strength: float,
         person: str | None = None,
         big: bool = False,
+        letter: int | None = None,
     ) -> int:
         """Make a memory, and return its id. `person` is the internal key of who it
-        is about, if anyone. A `big` moment is kept at once, BIG_STRENGTH strong, as
-        it competes at the fixation ceiling."""
+        is about, if anyone, and `letter` the letter it came from, if any. A `big`
+        moment is kept at once, BIG_STRENGTH strong, as it competes at the fixation
+        ceiling."""
         if big:
             strength = max(strength, BIG_STRENGTH)
         with self.conn:
-            memory_id = self._add_memory(at, place, text, strength, person)
+            memory_id = self._add_memory(at, place, text, strength, person, letter)
         if big:
             self.keep(memory_id, at)
         return memory_id
@@ -300,16 +305,51 @@ class Memory:
         strength: float,
         person: str | None = None,
         big: bool = False,
+        letter: int | None = None,
     ) -> None:
         """Put something in the feed and make a memory of it, in the same words, both
-        or neither. `person` and `big` are as for remember."""
+        or neither. `person`, `big` and `letter` are as for remember."""
         if big:
             strength = max(strength, BIG_STRENGTH)
         with self.conn:
-            self._insert_feed(at, kind, text)
-            memory_id = self._add_memory(at, place, text, strength, person)
+            self._insert_feed(at, kind, text, letter)
+            memory_id = self._add_memory(at, place, text, strength, person, letter)
         if big:
             self.keep(memory_id, at)
+
+    def forget_letters(self, letters: Collection[int]) -> int:
+        """Forget everything that came from these letters (by id), for good: the
+        memories, their links to threads, and the lines in the feed. Returns how
+        many memories were forgotten."""
+        ids = list(letters)
+        if not ids:
+            return 0
+        marks = ", ".join("?" * len(ids))
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM thread_memories WHERE memory IN "
+                f"(SELECT id FROM memories WHERE letter IN ({marks}))",
+                ids,
+            )
+            cursor = self.conn.execute(
+                f"DELETE FROM memories WHERE letter IN ({marks})", ids
+            )
+            self.conn.execute(f"DELETE FROM feed WHERE letter IN ({marks})", ids)
+        return cursor.rowcount
+
+    def forget_person(self, person: str) -> int:
+        """Forget every memory about a person (by internal key), for good, with their
+        links to threads. Returns how many were forgotten."""
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM thread_memories WHERE memory IN "
+                "(SELECT id FROM memories WHERE person = ?)",
+                (person,),
+            )
+            cursor = self.conn.execute(
+                "DELETE FROM memories WHERE person = ?", (person,)
+            )
+        return cursor.rowcount
 
     def faded(
         self, now: datetime, limit: int = HALF_REMEMBERED_A_NIGHT
@@ -662,10 +702,12 @@ class Memory:
         ).fetchone()
         return row is not None
 
-    def _insert_feed(self, at: datetime, kind: FeedKind, text: str) -> None:
+    def _insert_feed(
+        self, at: datetime, kind: FeedKind, text: str, letter: int | None = None
+    ) -> None:
         self.conn.execute(
-            "INSERT INTO feed (at, kind, text) VALUES (?, ?, ?)",
-            (db_time(at), kind, text),
+            "INSERT INTO feed (at, kind, text, letter) VALUES (?, ?, ?, ?)",
+            (db_time(at), kind, text, letter),
         )
 
     def _add_memory(
@@ -675,10 +717,12 @@ class Memory:
         text: str,
         strength: float,
         person: str | None = None,
+        letter: int | None = None,
     ) -> int:
         """Make a memory, or strengthen the one it already has of the same thing at
-        the same place, about the same person. A new memory notes whether it is the
-        first of its person, or else of its place. Returns its id."""
+        the same place, about the same person, from the same letter (so a letter
+        taken down takes only its own memories with it). A new memory notes whether
+        it is the first of its person, or else of its place. Returns its id."""
         mood = self._mood() if self._mood is not None else None
         if person is not None:
             strength = max(strength, PERSON_STRENGTH)
@@ -688,24 +732,25 @@ class Memory:
         row = self.conn.execute(
             f"""
             SELECT {_COLUMNS} FROM memories
-            WHERE place = ? AND text = ? AND person IS ?
+            WHERE place = ? AND text = ? AND person IS ? AND letter IS ?
             ORDER BY last_at DESC, id DESC LIMIT 1
             """,
-            (place, text, person),
+            (place, text, person, letter),
         ).fetchone()
         if row is None:
             [(memory_id,)] = self.conn.execute(
                 """
                 INSERT INTO memories
-                    (at, last_at, place, person, text, strength, mood, touched_at,
-                     first_of)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                    (at, last_at, place, person, letter, text, strength, mood,
+                     touched_at, first_of)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """,
                 (
                     db_time(at),
                     db_time(at),
                     place,
                     person,
+                    letter,
                     text,
                     strength,
                     mood,

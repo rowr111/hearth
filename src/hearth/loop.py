@@ -1468,13 +1468,15 @@ class Loop:
         if reply is None:
             self.memory.add_feed(at, "did", "sat down to write back but found no words")
             return
-        self.memory.add_feed(at, "did", f"wrote back to {sender}")
+        # Both come from the reply, so taking it down takes them too (see hiding).
+        self.memory.add_feed(at, "did", f"wrote back to {sender}", letter=reply.id)
         self.memory.remember(
             at,
             place,
             f'wrote back to {sender}: "{excerpt(reply.text)}"',
             LETTER_MEMORY_STRENGTH,
             person=person,
+            letter=reply.id,
         )
         log.info("Wrote back to %s (%d words).", sender, len(reply.text.split()))
 
@@ -1519,7 +1521,8 @@ class Loop:
             else:
                 read = f'read a note from {sender}: "{letter.text}"'
                 remembered = f'{sender} wrote: "{excerpt(letter.text)}"'
-            self.memory.add_feed(at, "noticed", read)
+            # Both come from the letter, so taking it down takes them too.
+            self.memory.add_feed(at, "noticed", read, letter=letter.id)
             self.memory.remember(
                 at,
                 place,
@@ -1527,6 +1530,7 @@ class Loop:
                 LETTER_MEMORY_STRENGTH,
                 person=letter.person,
                 big=first,
+                letter=letter.id,
             )
         self.letters.mark_read(waiting, at)
         log.info("Read %d letters.", len(waiting))
@@ -1545,7 +1549,13 @@ class Loop:
             f'"{excerpt(note.text)}"'
         )
         self.memory.note(
-            at, "noticed", text, place, REREAD_MEMORY_STRENGTH, person=note.person
+            at,
+            "noticed",
+            text,
+            place,
+            REREAD_MEMORY_STRENGTH,
+            person=note.person,
+            letter=note.id,
         )
         # What it remembers of them comes back, which counts as being reminded.
         self.memory.recall_about(note.person, at, cue=note.text)

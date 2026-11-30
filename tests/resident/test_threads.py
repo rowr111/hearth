@@ -272,3 +272,27 @@ def test_a_thread_proposal_without_evidence_does_not_block_a_later_good_one(thre
     )
     changes = threads.revise([unproven, proven], DAY, TOMORROW)
     assert [t.id for t in changes.done] == [thread.id]
+
+
+# --- Letting promises drift ---------------------------------------------------------
+
+
+def test_promises_to_someone_taken_down_drift_and_no_others(threads):
+    threads.revise(
+        [
+            new("draw Mossy the stream", kind="promise", person="mossy"),
+            new("tell the Keeper about the watch", kind="promise", person="keeper"),
+            new("finish the watch"),
+        ],
+        DAY,
+        NIGHT,
+    )
+    [drifted] = threads.drift_promises_to("mossy", TOMORROW)
+    assert drifted.text == "draw Mossy the stream"
+    assert [t.text for t in threads.open_threads()] == [
+        "tell the Keeper about the watch",
+        "finish the watch",
+    ]
+    [closed] = threads.closed(5)
+    assert (closed.outcome, closed.closed_at) == ("drifted", TOMORROW)
+    assert threads.drift_promises_to("mossy", TOMORROW) == []

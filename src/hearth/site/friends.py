@@ -5,13 +5,15 @@ to revoke an invite, for good.
 A held note (see screening), or one not checked yet, comes first, with who wrote it,
 when, what it says and why it was held, and the owner lets it through to the
 resident or throws it away, for good. Revoking asks once more, on the same page,
-since it cannot be undone. The forms are protected as the note page's are (see web).
-A revoked friend is listed apart, with when it was, and keeps their name.
+since it cannot be undone, and takes down everything to and from the friend (see
+hiding). The forms are protected as the note page's are (see web). A revoked friend
+is listed apart, with when it was, and keeps their name.
 """
 
 from datetime import datetime
 
 from hearth import storage
+from hearth.mail.hiding import take_down
 from hearth.mail.letters import Letter, Letters, Tally
 from hearth.mail.people import People, Person, fold, name_of
 from hearth.site.pages import PageContext, connect_read_only, esc, in_layout
@@ -95,11 +97,15 @@ def render_friends_page(
 
 
 def revoke_invite(context: PageContext, person_id: str) -> Person | None:
-    """Revoke a friend's invite, for good, and return them; None if there is no one
-    with that id."""
+    """Revoke a friend's invite, for good, and take down everything to and from
+    them (see hiding); return them, or None if there is no one with that id."""
     conn = storage.connect(context.database)
     try:
-        return People(conn).revoke(person_id, context.clock.now())
+        now = context.clock.now()
+        person = People(conn).revoke(person_id, now)
+        if person is not None:
+            take_down(conn, person.id, now)
+        return person
     finally:
         conn.close()
 
