@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 
 import pytest
+from fakes import FakeScreener
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
@@ -13,6 +14,7 @@ from hearth.loop import (
     REMEMBER_A_DAY,
     REMEMBER_STRENGTH,
     SAVE_EVERY,
+    SCREEN_AGAIN_AFTER,
     STALE_EASE,
     TRANSLATE_CHARS,
     TRANSLATE_EVERY,
@@ -46,6 +48,7 @@ from hearth.thinking.happener import ScriptedHappener
 from hearth.thinking.looking import LookedUp
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
 from hearth.thinking.reflection import Keep, Reflection, ReflectionUnavailable
+from hearth.thinking.screening import Verdict
 from hearth.thinking.translator import ScriptedTranslator
 from hearth.thinking.writer import PinText
 from hearth.town.chores import Chores
@@ -693,6 +696,7 @@ def test_a_friend_s_note_is_read_and_answered_by_their_username(conn):
         writer=writer,
         letters=letters,
         keeper="the Keeper",
+        screener=FakeScreener(),
     )
     loop.step()  # checks the mailbox
     clock.advance(timedelta(minutes=5))
@@ -714,6 +718,79 @@ def test_a_friend_s_note_is_read_and_answered_by_their_username(conn):
         'Mossy wrote: "Hello from the hill."',
         'wrote back to Mossy: "Hello, Mossy."',
     ]
+
+
+def screening_loop(conn, clock, screener):
+    return Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("check the mailbox"),
+        letters=Letters(conn),
+        keeper="the Keeper",
+        screener=screener,
+    )
+
+
+def test_a_friend_s_note_held_when_checked_never_reaches_juniper(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
+    note = Letters(conn).leave(mossy.id, AFTERNOON, "Call me on 555-0100!")
+    clock = ManualClock(AFTERNOON)
+    screener = FakeScreener(Verdict(False, "shares a phone number"))
+    loop = screening_loop(conn, clock, screener)
+    loop.step()
+    assert screener.checked == ["Call me on 555-0100!"]
+    [held] = loop.letters.held()
+    assert (held.id, held.screening) == (note.id, "held")
+    assert held.screened_why == "shares a phone number"
+    assert loop.letters.unread() == []
+    assert "mail waiting" not in loop._conditions()
+    live(loop, clock, hours=1)
+    [still] = loop.letters.held()
+    assert still.read_at is None
+    assert not [text for text in feed(conn) if "555-0100" in text]
+
+
+def test_the_owner_s_notes_are_never_checked(conn):
+    Letters(conn).leave(KEEPER, AFTERNOON, "Hello, Juniper!")
+    screener = FakeScreener()
+    loop = screening_loop(conn, ManualClock(AFTERNOON), screener)
+    loop.step()
+    assert screener.checked == []
+    assert [letter.text for letter in loop.letters.unread()] == ["Hello, Juniper!"]
+
+
+def test_a_note_that_cannot_be_checked_yet_waits_and_is_tried_again_later(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
+    letters = Letters(conn)
+    letters.leave(mossy.id, AFTERNOON, "One.")
+    letters.leave(mossy.id, AFTERNOON, "Two.")
+    clock = ManualClock(AFTERNOON)
+    screener = FakeScreener(None)
+    loop = screening_loop(conn, clock, screener)
+    loop.step()
+    # The rest wait with the one that could not be checked.
+    assert screener.checked == ["One."]
+    assert [note.screening for note in letters.held()] == ["waiting", "waiting"]
+    clock.advance(SCREEN_AGAIN_AFTER - timedelta(seconds=1))
+    loop.step()
+    assert screener.checked == ["One."]
+    screener.verdict = Verdict(True)
+    clock.advance(timedelta(seconds=1))
+    loop.step()
+    assert screener.checked == ["One.", "One.", "Two."]
+    assert letters.held() == []
+
+
+def test_without_a_screener_a_friend_s_note_waits_for_the_owner(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
+    note = Letters(conn).leave(mossy.id, AFTERNOON, "Hello!")
+    clock = ManualClock(AFTERNOON)
+    loop = screening_loop(conn, clock, None)
+    live(loop, clock, hours=1)
+    assert [held.id for held in loop.letters.held()] == [note.id]
+    loop.letters.let_through(note.id, clock.now())
+    assert [letter.id for letter in loop.letters.unread()] == [note.id]
 
 
 def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):

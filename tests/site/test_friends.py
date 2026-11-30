@@ -47,9 +47,11 @@ def test_each_friend_is_listed_with_when_they_came_and_their_notes(friends):
     mossy = people.add("Mossy", came)
     bea = people.add("Bea", came)
     letters = Letters(conn)
-    letters.leave(mossy.id, MORNING - timedelta(days=2), "Hello!")
-    letters.leave(mossy.id, MORNING - timedelta(days=1), "Again!")
+    for days, text in ((2, "Hello!"), (1, "Again!")):
+        note = letters.leave(mossy.id, MORNING - timedelta(days=days), text)
+        letters.screened(note, True, MORNING)
     page = render_friends_page(context)
+    assert "Held for you" not in page
     assert page.index("<strong>Bea</strong>") < page.index("<strong>Mossy</strong>")
     assert f"came {when(context, came)}" in page
     assert f"2 notes, the latest {when(context, MORNING - timedelta(days=1))}" in page

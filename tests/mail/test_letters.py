@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from hearth import storage
+from hearth.mail.board import Board
 from hearth.mail.letters import (
     MAX_LETTER_CHARS,
     LetterError,
@@ -99,6 +100,81 @@ def test_a_note_with_a_link_is_refused_from_anyone(letters, person):
         letters.leave(person, MORNING, "This made me think of you: example.com/moss")
     assert error.value.reason == "link"
     assert letters.unread() == []
+
+
+def test_the_owner_s_note_passes_at_once_and_a_friend_s_waits_to_be_checked(letters):
+    mine = letters.leave(KEEPER, MORNING, "Mine.")
+    theirs = letters.leave("friend", MORNING, "Theirs.")
+    assert (mine.screening, theirs.screening) == ("passed", "waiting")
+    assert letters.unread() == [mine]
+    assert letters.waiting_to_screen() == [theirs]
+    assert letters.held() == [theirs]
+
+
+def test_a_note_that_passes_its_check_goes_in_the_mailbox(letters):
+    note = letters.leave("friend", MORNING, "Hello!")
+    letters.screened(note, True, MORNING + timedelta(minutes=1))
+    [passed] = letters.unread()
+    assert (passed.id, passed.screening) == (note.id, "passed")
+    assert letters.waiting_to_screen() == letters.held() == []
+
+
+def test_a_held_note_waits_for_the_owner_with_why(letters):
+    note = letters.leave("friend", MORNING, "Call me on 555-0100!")
+    letters.screened(note, False, MORNING, "shares a phone number")
+    assert letters.unread() == []
+    [held] = letters.held()
+    assert (held.screening, held.screened_why) == ("held", "shares a phone number")
+    # A note no longer waiting is not checked again.
+    letters.screened(note, True, MORNING)
+    assert letters.held()[0].screening == "held"
+
+
+def test_the_owner_lets_a_held_note_through_once(letters):
+    note = letters.leave("friend", MORNING, "Hmm.")
+    letters.screened(note, False, MORNING, "odd")
+    through = letters.let_through(note.id, MORNING + timedelta(hours=1))
+    assert through is not None
+    assert through.screening == "let through"
+    assert [letter.id for letter in letters.unread()] == [note.id]
+    assert letters.let_through(note.id, MORNING) is None
+    assert letters.throw_away(note.id, MORNING) is None
+
+
+def test_a_note_thrown_away_is_never_read_or_shown(letters):
+    note = letters.leave("friend", MORNING, "Rude.")
+    assert letters.throw_away(note.id, MORNING) is not None
+    assert letters.unread() == letters.held() == []
+    assert letters.latest() == []
+    assert letters.tallies() == {}
+    # It still counts toward the day's notes.
+    assert letters.notes_since("friend", MORNING) == 1
+
+
+def test_only_what_everyone_may_see_is_public(letters):
+    mine = letters.leave(KEEPER, MORNING, "Mine.")
+    waiting = letters.leave("friend", MORNING + timedelta(hours=1), "Waiting.")
+    held = letters.leave("friend", MORNING + timedelta(hours=2), "Held.")
+    letters.screened(held, False, MORNING, "rude")
+    letters.mark_read([mine], MORNING + timedelta(hours=3))
+    reply = letters.reply([mine], MORNING + timedelta(hours=4), "A reply.")
+    assert [letter.id for letter in letters.latest(public=True)] == [mine.id, reply.id]
+    assert [letter.id for letter in letters.latest()] == [
+        mine.id,
+        waiting.id,
+        held.id,
+        reply.id,
+    ]
+
+
+def test_a_held_note_about_a_pin_does_not_answer_it(letters):
+    board = Board(letters.conn)
+    pin = board.pin(MORNING, "wish", "I wish for a lantern.")
+    note = letters.leave("friend", MORNING, "Here is a lantern.", pin.id)
+    letters.screened(note, False, MORNING, "odd")
+    assert letters.answered_pins() == set()
+    letters.let_through(note.id, MORNING)
+    assert letters.answered_pins() == {pin.id}
 
 
 def test_notes_are_counted_from_a_moment_on(letters):

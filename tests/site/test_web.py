@@ -633,8 +633,11 @@ def test_a_friend_s_invite_is_revoked_through_the_form(server, setup):
     mossy, revoked = friend(setup)
     _, _, page = get(server, f"/friends?revoke={mossy.id}")
     assert b"Revoke Mossy&#x27;s invite?" in page
+    assert b'<input type="hidden" name="action" value="revoke">' in page
     status, headers, _ = post_note(
-        server, {"token": context.token, "person": mossy.id}, path="/friends"
+        server,
+        {"token": context.token, "action": "revoke", "person": mossy.id},
+        path="/friends",
     )
     assert status == 303
     assert headers["Location"] == f"/friends?revoked={mossy.id}"
@@ -647,7 +650,9 @@ def test_a_friend_s_invite_is_revoked_through_the_form(server, setup):
 def test_a_revoke_without_the_right_token_is_refused(server, setup, token):
     mossy, revoked = friend(setup)
     status, _, _ = post_note(
-        server, {"token": token, "person": mossy.id}, path="/friends"
+        server,
+        {"token": token, "action": "revoke", "person": mossy.id},
+        path="/friends",
     )
     assert status == 403
     assert not revoked()
@@ -659,7 +664,7 @@ def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
     mossy, revoked = friend(setup)
     status, _, _ = post_note(
         server,
-        {"token": context.token, "person": mossy.id},
+        {"token": context.token, "action": "revoke", "person": mossy.id},
         origin=origin,
         path="/friends",
     )
@@ -670,21 +675,143 @@ def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
 def test_revoking_no_one_s_invite_says_so(server, setup):
     _, _, context = setup
     status, _, body = post_note(
-        server, {"token": context.token, "person": "nobody"}, path="/friends"
+        server,
+        {"token": context.token, "action": "revoke", "person": "nobody"},
+        path="/friends",
     )
     assert status == 404
     assert b"There is no one with that invite." in body
+
+
+def test_a_friends_form_asking_for_nothing_known_is_refused(server, setup):
+    _, _, context = setup
+    mossy, revoked = friend(setup)
+    status, _, _ = post_note(
+        server,
+        {"token": context.token, "action": "forget", "person": mossy.id},
+        path="/friends",
+    )
+    assert status == 400
+    assert not revoked()
+
+
+# --- Notes held for the owner ---------------------------------------------------------
+
+
+def held_note(setup, text="Call me on 555-0100!", checked=True):
+    """A friend's note held for the owner (or not checked yet), and the friend."""
+    conn, _, context = setup
+    mossy, _ = friend(setup)
+    letters = Letters(conn)
+    note = letters.leave(mossy.id, context.clock.now(), text)
+    if checked:
+        letters.screened(note, False, context.clock.now(), "shares a phone number")
+    return note, mossy
+
+
+def screening_of(setup, note):
+    conn, _, _ = setup
+    conn.commit()  # see what the server wrote through its own connection
+    [row] = conn.execute("SELECT screening FROM letters WHERE id = ?", (note.id,))
+    return row[0]
+
+
+def test_a_held_note_is_shown_to_the_owner_with_why_and_the_menu_counts_it(
+    server, setup
+):
+    note, mossy = held_note(setup)
+    _, _, page = get(server, "/friends")
+    assert b"<h2>Held for you</h2>" in page
+    assert b"held: shares a phone number" in page
+    assert b"Call me on 555-0100!" in page
+    assert f'name="letter" value="{note.id}"'.encode() in page
+    assert b'value="let_through">Let it through</button>' in page
+    assert b'value="throw_away">Throw it away</button>' in page
+    assert f'href="/friends?revoke={mossy.id}">Revoke Mossy&#x27;s invite'.encode() in (
+        page
+    )
+    assert b'aria-current="page">Friends (1 held)</a>' in page
+    _, _, page = get(server, "/details")
+    assert b'<a href="/friends">Friends (1 held)</a>' in page
+
+
+def test_a_note_not_checked_yet_waits_for_the_owner_too(server, setup):
+    held_note(setup, "Hello!", checked=False)
+    _, _, page = get(server, "/friends")
+    assert b"not checked yet" in page
+    _, _, page = get(server, "/note")
+    assert b"from Mossy, waiting to be checked" in page
+
+
+@pytest.mark.parametrize(
+    ("action", "screening", "said"),
+    [
+        ("let_through", "let through", b"The note is let through"),
+        ("throw_away", "thrown away", b"The note is thrown away."),
+    ],
+)
+def test_the_owner_lets_a_held_note_through_or_throws_it_away(
+    server, setup, action, screening, said
+):
+    _, _, context = setup
+    note, _ = held_note(setup)
+    status, headers, _ = post_note(
+        server,
+        {"token": context.token, "action": action, "letter": str(note.id)},
+        path="/friends",
+    )
+    assert status == 303
+    assert headers["Location"] == f"/friends?decided={action}"
+    assert screening_of(setup, note) == screening
+    _, _, page = get(server, headers["Location"])
+    assert said in page
+    assert b"Held for you" not in page
+    # Once decided, it cannot be decided again.
+    status, _, body = post_note(
+        server,
+        {"token": context.token, "action": action, "letter": str(note.id)},
+        path="/friends",
+    )
+    assert status == 409
+    assert b"That note is no longer waiting for you." in body
+
+
+def test_a_note_thrown_away_is_shown_nowhere(server, setup):
+    conn, _, context = setup
+    note, _ = held_note(setup)
+    Letters(conn).throw_away(note.id, context.clock.now())
+    for path in ("/note", "/friends"):
+        _, _, page = get(server, path)
+        assert b"555-0100" not in page, path
+
+
+@pytest.mark.parametrize("token", ["", "wrong"])
+def test_a_held_note_cannot_be_let_through_without_the_right_token(
+    server, setup, token
+):
+    note, _ = held_note(setup)
+    status, _, _ = post_note(
+        server,
+        {"token": token, "action": "let_through", "letter": str(note.id)},
+        path="/friends",
+    )
+    assert status == 403
+    assert screening_of(setup, note) == "held"
 
 
 # --- Friends' notes, tried on this machine --------------------------------------------
 
 
 def notes_from(setup, person):
-    """The notes in the mailbox from one person, as the server's own connection left
-    them."""
+    """The notes one person has left, checked or not, as the server's own connection
+    left them."""
     conn, _, _ = setup
     conn.commit()  # see what the server wrote through its own connection
-    return [letter.text for letter in Letters(conn).unread() if letter.person == person]
+    return [
+        letter.text
+        for letter in Letters(conn).latest(100)
+        if letter.person == person and letter.direction == "to resident"
+    ]
 
 
 def test_the_note_page_can_write_as_a_friend_whose_invite_is_not_revoked(server, setup):
@@ -710,10 +837,12 @@ def test_a_friend_s_note_lands_in_the_mailbox_and_is_shown_with_their_name(
     assert status == 303
     assert headers["Location"] == f"/note?sent=1&from={mossy.id}"
     assert notes_from(setup, mossy.id) == ["Hi Juniper!"]
+    # It is checked before Juniper can find it.
+    assert waiting(setup) == []
     _, _, page = get(server, headers["Location"])
-    assert b"Your note is in the mailbox." in page
+    assert b"Mossy&#x27;s note will be in the mailbox once it has been checked." in page
     assert f'<option value="{mossy.id}" selected>Mossy</option>'.encode() in page
-    assert b"from Mossy, in the mailbox" in page
+    assert b"from Mossy, waiting to be checked" in page
 
 
 def test_juniper_s_reply_to_a_friend_names_them(server, setup):
@@ -721,6 +850,7 @@ def test_juniper_s_reply_to_a_friend_names_them(server, setup):
     conn, _, context = setup
     letters = Letters(conn)
     note = letters.leave(mossy.id, context.clock.now(), "Hello!")
+    letters.screened(note, True, context.clock.now())
     letters.mark_read([note], context.clock.now())
     letters.reply([note], context.clock.now(), "Hello, Mossy.")
     _, _, page = get(server, "/note")

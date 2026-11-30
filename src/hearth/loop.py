@@ -91,6 +91,7 @@ from hearth.thinking.reflection import (
     Written,
     memorable,
 )
+from hearth.thinking.screening import Screener
 from hearth.thinking.translator import Translator
 from hearth.thinking.writer import (
     DiaryContext,
@@ -138,6 +139,9 @@ SAVE_EVERY = timedelta(minutes=1)
 # time, and how much text goes in one, in characters.
 TRANSLATE_EVERY = timedelta(seconds=30)
 TRANSLATE_CHARS = 3000
+# How long, in real time, before trying again to check the notes waiting, after one
+# could not be checked (the allowance was spent, or the model could not be reached).
+SCREEN_AGAIN_AFTER = timedelta(minutes=5)
 
 # Writing a diary entry: how far back in the feed to look for today's events, and how
 # many earlier entries to show so the resident keeps its own voice.
@@ -277,6 +281,7 @@ class Loop:
         lookups: Lookups | None = None,
         translator: Translator | None = None,
         translations: Translations | None = None,
+        screener: Screener | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -291,7 +296,9 @@ class Loop:
         there is nothing to look up, and without a looker it is not offered.
         `translator` translates what the pages show, between ticks, into
         `translations`, where what the mind is told each turn is kept too; without
-        both, the pages stay in the language things were written in."""
+        both, the pages stay in the language things were written in. `screener`
+        checks friends' notes before the resident can find them; without one, each
+        waits for the owner."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -354,6 +361,10 @@ class Loop:
         # in it was the trouble.
         self._translated_at: datetime | None = None
         self._one_at_a_time = 0
+        self.screener = screener
+        # When to try again to check the notes waiting, in real time, after one
+        # could not be checked.
+        self._screen_after: datetime | None = None
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -416,6 +427,9 @@ class Loop:
         # End the read left open since the last write, so this tick sees what others
         # (such as the note page) have written since.
         self.conn.commit()
+        # Friends' notes are checked first, so nothing that follows finds one that
+        # has not passed.
+        self._screen_waiting(real_clock(self.clock).now())
         # The weather is asked for by real time, however fast the town runs.
         changed = self._check_weather(real_clock(self.clock).now())
         changed |= self._catch_up()
@@ -535,6 +549,38 @@ class Loop:
         self._let_go = decision.let_go
         current, place = self._apply(self.world.choose(decision.moves), None, place)
         self._advance_to_now(current, place)
+
+    def _screen_waiting(self, now: datetime) -> None:
+        """Check the friends' notes waiting to be checked, oldest first, before the
+        resident can find them (see screening). When one cannot be checked yet, the
+        rest wait with it, and none is tried again until SCREEN_AGAIN_AFTER has
+        passed (`now` is real time)."""
+        if self.screener is None or self.letters is None:
+            return
+        if self._screen_after is not None and now < self._screen_after:
+            return
+        waiting = self.letters.waiting_to_screen()
+        if not waiting:
+            return
+        known = self._people()
+        for letter in waiting:
+            verdict = self.screener.screen(letter.text)
+            # The screener may have waited on the model inside a read begun before.
+            self._end_read()
+            if verdict is None:
+                self._screen_after = now + SCREEN_AGAIN_AFTER
+                return
+            self.letters.screened(
+                letter, verdict.passes, self.clock.now(), verdict.why or None
+            )
+            name = name_of(letter.person, known)
+            if verdict.passes:
+                log.info("A note from %s passed its check.", name)
+            else:
+                log.info(
+                    "A note from %s was held for the owner: %s.", name, verdict.why
+                )
+        self._screen_after = None
 
     def _end_read(self) -> None:
         """End the read left open, so the writes that follow see what others (such as

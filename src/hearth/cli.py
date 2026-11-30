@@ -61,6 +61,7 @@ from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, load_models
 from hearth.thinking.providers.connect import connect
 from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflector
+from hearth.thinking.screening import ModelScreener, Screener
 from hearth.thinking.translator import Glossary, ModelTranslator, Translator
 from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
@@ -254,6 +255,9 @@ def _run(args: argparse.Namespace) -> int:
         # With the scripted mind, nothing is translated: the pages stay in the
         # language things were written in.
         translator: Translator | None = None
+        # With the scripted mind, nothing is checked: friends' notes wait for the
+        # owner.
+        screener: Screener | None = None
         if chosen is not None:
             budget = Budget(
                 conn, real, config.daily_allowance_usd, models.prices(chosen)
@@ -328,6 +332,8 @@ def _run(args: argparse.Namespace) -> int:
             translator = ModelTranslator(
                 writing, budget, _glossary(resident, town, finds_list)
             )
+            # A note is checked in a moment, as a move is chosen.
+            screener = ModelScreener(quick, resident, budget)
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
                 config.daily_allowance_usd,
@@ -391,6 +397,7 @@ def _run(args: argparse.Namespace) -> int:
             views=views,
             looker=looker,
             lookups=Lookups(conn),
+            screener=screener,
             translator=translator,
             translations=Translations(
                 conn,

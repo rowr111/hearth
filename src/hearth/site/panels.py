@@ -236,8 +236,9 @@ def _mail_card(context: PageContext, conn: sqlite3.Connection) -> str:
     lines = []
     known = People(conn).known(context.names.keeper)
     # Each letter folded to who, when and its start, opening to the whole of it: the
-    # owner's and every friend's, a friend's by their name.
-    for letter in reversed(letters.latest(LETTERS_SHOWN)):
+    # owner's and every friend's, a friend's by their name, but only what everyone
+    # may see (never a note held, or not checked yet).
+    for letter in reversed(letters.latest(LETTERS_SHOWN, public=True)):
         friend = None if letter.person == KEEPER else name_of(letter.person, known)
         if letter.direction == "to resident":
             who = (

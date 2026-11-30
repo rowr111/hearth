@@ -338,13 +338,19 @@ def in_layout(
     refresh: int | None,
     corner: str = "",
 ) -> str:
-    """A page's content in the shared frame, with the menu showing which page it is.
-    `refresh` is how often it reloads itself, in seconds, or None for never (the note
-    page and the Friends page, so nothing interrupts typing, and the Town page, which
-    keeps itself up to date with its script). `corner` is what goes at the header's top right (the
-    Town page's speaker), as HTML, after the language picker, which every page has.
-    The page says which language it is in, and is worded in it."""
+    """A page's content in the shared frame, with the menu showing which page it is,
+    and how many friends' notes are held for the owner, if any. `refresh` is how
+    often it reloads itself, in seconds, or None for never (the note page and the
+    Friends page, so nothing interrupts typing, and the Town page, which keeps
+    itself up to date with its script). `corner` is what goes at the header's top
+    right (the Town page's speaker), as HTML, after the language picker, which every
+    page has. The page says which language it is in, and is worded in it."""
     words, names = context.words, context.names
+    conn = connect_read_only(context.database)
+    try:
+        held = len(Letters(conn).held())
+    finally:
+        conn.close()
     subtitle = (
         words.say("layout.subtitle_town", species=names.species, town=names.town)
         if names.town
@@ -364,7 +370,7 @@ def in_layout(
         subtitle=esc(subtitle),
         title=esc(words.say("layout.title", name=names.name)),
         reload_tag=reload_tag,
-        menu=_menu(words, names.name, path),
+        menu=_menu(words, names.name, path, held),
         corner=picker(context.language, path, words.say("picker.label")) + corner,
         content=content,
         footer=esc(footer),
@@ -381,7 +387,14 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def _menu(words: Words, name: str, current: str) -> str:
+def _menu(words: Words, name: str, current: str, held: int = 0) -> str:
+    """The menu of pages, the one at `current` marked; the Friends page says how
+    many notes are `held` for the owner, if any."""
+    friends = (
+        words.say("menu.friends_held", count=held)
+        if held
+        else words.say("menu.friends")
+    )
     links = [
         ("/", words.say("menu.town")),
         ("/self", words.say("menu.self", name=name)),
@@ -389,7 +402,7 @@ def _menu(words: Words, name: str, current: str) -> str:
         ("/memories", words.say("menu.memories")),
         ("/details", words.say("menu.details")),
         ("/note", words.say("menu.note")),
-        ("/friends", words.say("menu.friends")),
+        ("/friends", friends),
     ]
     return "\n".join(
         f'<a href="{path}" aria-current="page">{esc(label)}</a>'

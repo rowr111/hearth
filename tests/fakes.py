@@ -1,8 +1,8 @@
 """Fakes the tests share: a model client that never calls the real API, the
 answers it gives, a provider that answers as it is told, a mind that always makes
-the same choice, and a search service and a page opener that never reach the
-network; and Claude's own models and every model's prices, as models/models.toml
-lists them."""
+the same choice, a search service and a page opener that never reach the network,
+and a screener that gives every note the same verdict; and Claude's own models and
+every model's prices, as models/models.toml lists them."""
 
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +14,7 @@ from hearth.thinking.mind import Decision
 from hearth.thinking.models import load_models
 from hearth.thinking.providers.claude import ClaudeProvider
 from hearth.thinking.providers.request import Answer, Bill, Request
+from hearth.thinking.screening import Verdict
 
 MODELS = load_models()
 CLAUDE = MODELS.choose("claude")
@@ -146,6 +147,22 @@ class FakeOpener:
         if isinstance(page, Exception):
             raise page
         return page
+
+
+PASSES = Verdict(True)
+
+
+class FakeScreener:
+    """Gives every note it checks the same verdict (None: it cannot be checked yet),
+    keeping the text of each note it was asked to check."""
+
+    def __init__(self, verdict: Verdict | None = PASSES) -> None:
+        self.verdict = verdict
+        self.checked: list[str] = []
+
+    def screen(self, text: str) -> Verdict | None:
+        self.checked.append(text)
+        return self.verdict
 
 
 class Choose:

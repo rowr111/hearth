@@ -4,7 +4,9 @@ A person is an internal key, such as 'keeper' for the owner, or a person's id (s
 people), and is never shown. Every letter is checked before it is kept: it must have
 some text, is kept to a sensible length, and loses control characters, so whatever
 arrives is safe to store and show. A note to the resident may not hold a link, from
-anyone (see has_link): everything said in hearth can be read by everyone.
+anyone (see has_link): everything said in hearth can be read by everyone. A friend's
+note is checked before the resident can find it, and the resident reads only the
+notes that passed, or that the owner let through (see screening).
 """
 
 import re
@@ -14,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from hearth.mail.people import KEEPER
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
 MAX_LETTER_CHARS = 2000
@@ -70,6 +73,15 @@ ENDINGS = frozenset(
 OTHER_DOTS = str.maketrans({chr(0x3002): "."})
 
 type Direction = Literal["to resident", "from resident"]
+# Where a note to the resident stands (see screening): the owner's pass at once; a
+# friend's waits to be checked, then passes or is held for the owner, who may let it
+# through or throw it away.
+type Screening = Literal["waiting", "passed", "held", "let through", "thrown away"]
+# A note's screening, in SQL, for each kind of note: the ones the resident may read
+# and everyone may see, and the ones waiting for the owner (held, or not checked
+# yet).
+CLEARED_SQL = "screening IN ('passed', 'let through')"
+FOR_THE_OWNER_SQL = "screening IN ('held', 'waiting')"
 
 
 def has_link(text: str) -> bool:
@@ -87,9 +99,6 @@ def has_link(text: str) -> bool:
     return False
 
 
-type Direction = Literal["to resident", "from resident"]
-
-
 class LetterError(ValueError):
     """A letter cannot be kept as it is. `reason`, where it is one a person sending
     a note could meet ("empty", "too_long", "link", "unpinned", "no_friend",
@@ -103,6 +112,10 @@ class LetterError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Letter:
+    """A letter. `screening` is where a note to the resident stands, and
+    `screened_why` why it was held, if it was; both are None for the resident's own
+    letters."""
+
     id: int
     at: datetime
     person: str
@@ -112,6 +125,8 @@ class Letter:
     read_at: datetime | None
     answered_at: datetime | None
     about_wish: int | None = None
+    screening: Screening | None = None
+    screened_why: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,26 +167,64 @@ class Letters:
         self, person: str, at: datetime, text: str, about_wish: int | None = None
     ) -> Letter:
         """Leave a letter for the resident from `person`, answering a pin on the
-        noticeboard if `about_wish` names one. Raises LetterError if it cannot be
-        kept, or holds a link."""
+        noticeboard if `about_wish` names one. The owner's passes at once; anyone
+        else's waits to be checked (see screening). Raises LetterError if it cannot
+        be kept, or holds a link."""
         cleaned = clean_letter_text(text)
         if has_link(cleaned):
             raise LetterError("A note cannot include a link.", reason="link")
+        screening = "passed" if person == KEEPER else "waiting"
         with self.conn:
             cursor = self.conn.execute(
                 """
-                INSERT INTO letters (at, person, direction, text, about_wish)
-                VALUES (?, ?, 'to resident', ?, ?)
+                INSERT INTO letters
+                    (at, person, direction, text, about_wish, screening, screened_at)
+                VALUES (?, ?, 'to resident', ?, ?, ?, ?)
                 """,
-                (db_time(at), person, cleaned, about_wish),
+                (db_time(at), person, cleaned, about_wish, screening, db_time(at)),
             )
         return self._get(cursor.lastrowid)
 
     def unread(self) -> list[Letter]:
-        """Letters waiting for the resident, oldest first."""
+        """Letters waiting for the resident, oldest first: only the ones it may read,
+        that passed or were let through."""
         return self._select(
-            "direction = 'to resident' AND read_at IS NULL ORDER BY at, id"
+            f"direction = 'to resident' AND read_at IS NULL AND {CLEARED_SQL} "
+            "ORDER BY at, id"
         )
+
+    def waiting_to_screen(self) -> list[Letter]:
+        """The notes waiting to be checked, oldest first."""
+        return self._select("screening = 'waiting' ORDER BY at, id")
+
+    def screened(
+        self, letter: Letter, passes: bool, at: datetime, why: str | None = None
+    ) -> None:
+        """Keep how a note waiting to be checked was found: passed, or held for the
+        owner, and `why`. A note no longer waiting is left as it is."""
+        with self.conn:
+            self.conn.execute(
+                """
+                UPDATE letters SET screening = ?, screened_why = ?, screened_at = ?
+                WHERE id = ? AND screening = 'waiting'
+                """,
+                ("passed" if passes else "held", why, db_time(at), letter.id),
+            )
+
+    def held(self) -> list[Letter]:
+        """The notes waiting for the owner, oldest first: held, or not checked
+        yet."""
+        return self._select(f"{FOR_THE_OWNER_SQL} ORDER BY at, id")
+
+    def let_through(self, letter_id: int, at: datetime) -> Letter | None:
+        """Let a note waiting for the owner through to the resident, and return it;
+        None if no such note is waiting for the owner."""
+        return self._decide(letter_id, "let through", at)
+
+    def throw_away(self, letter_id: int, at: datetime) -> Letter | None:
+        """Throw away a note waiting for the owner, for good: it is kept, but never
+        read or shown. Returns it; None if no such note is waiting for the owner."""
+        return self._decide(letter_id, "thrown away", at)
 
     def mark_read(self, letters: list[Letter], at: datetime) -> None:
         """Mark letters read at `at`; one read already keeps when it was first read."""
@@ -245,10 +298,11 @@ class Letters:
 
     def answered_pins(self) -> set[int]:
         """The ids of the pins on the noticeboard someone has sent a note about,
-        whether or not the resident has read it yet."""
+        whether or not the resident has read it yet, counting only notes it may
+        read."""
         rows = self.conn.execute(
             "SELECT DISTINCT about_wish FROM letters "
-            "WHERE direction = 'to resident' AND about_wish IS NOT NULL"
+            f"WHERE direction = 'to resident' AND about_wish IS NOT NULL AND {CLEARED_SQL}"
         ).fetchall()
         return {row[0] for row in rows}
 
@@ -260,9 +314,9 @@ class Letters:
         return [row[0] for row in rows]
 
     def tallies(self, read: bool = False) -> dict[str, Tally]:
-        """Each person's notes to the resident, by internal key: all of them, or
-        only the ones it has read if `read`."""
-        where = "direction = 'to resident'"
+        """Each person's notes to the resident, by internal key: all of them but the
+        ones thrown away, or only the ones it has read if `read`."""
+        where = "direction = 'to resident' AND screening != 'thrown away'"
         if read:
             where += " AND read_at IS NOT NULL"
         rows = self.conn.execute(
@@ -281,10 +335,29 @@ class Letters:
         )
         return list(reversed(rows))
 
-    def latest(self, limit: int = 20) -> list[Letter]:
-        """The latest letters to and from anyone, oldest first."""
-        rows = self._select("1 ORDER BY at DESC, id DESC LIMIT ?", (limit,))
+    def latest(self, limit: int = 20, public: bool = False) -> list[Letter]:
+        """The latest letters to and from anyone, oldest first, but none thrown
+        away; if `public`, only what everyone may see: the resident's letters, and
+        the notes that passed or were let through."""
+        where = "(screening IS NULL OR screening != 'thrown away')"
+        if public:
+            where = f"(screening IS NULL OR {CLEARED_SQL})"
+        rows = self._select(f"{where} ORDER BY at DESC, id DESC LIMIT ?", (limit,))
         return list(reversed(rows))
+
+    def _decide(
+        self, letter_id: int, screening: Screening, at: datetime
+    ) -> Letter | None:
+        """The owner's word on a note waiting for them (see let_through)."""
+        with self.conn:
+            cursor = self.conn.execute(
+                f"""
+                UPDATE letters SET screening = ?, screened_at = ?
+                WHERE id = ? AND {FOR_THE_OWNER_SQL}
+                """,
+                (screening, db_time(at), letter_id),
+            )
+        return self._get(letter_id) if cursor.rowcount else None
 
     def _get(self, letter_id: int | None) -> Letter:
         [letter] = self._select("id = ?", (letter_id,))
@@ -293,7 +366,7 @@ class Letters:
     def _select(self, where: str, params: tuple = ()) -> list[Letter]:
         rows = self.conn.execute(
             "SELECT id, at, person, direction, text, in_reply_to, read_at, answered_at, "
-            f"about_wish FROM letters WHERE {where}",
+            f"about_wish, screening, screened_why FROM letters WHERE {where}",
             params,
         ).fetchall()
         return [
@@ -307,6 +380,8 @@ class Letters:
                 read_at=parse_db_time_or_none(row[6]),
                 answered_at=parse_db_time_or_none(row[7]),
                 about_wish=row[8],
+                screening=row[9],
+                screened_why=row[10],
             )
             for row in rows
         ]

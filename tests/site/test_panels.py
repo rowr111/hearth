@@ -435,6 +435,7 @@ def test_the_mailbox_card_names_a_friend_and_juniper_s_reply_to_them(database):
     mossy = People(conn).add("Mossy", NOW - timedelta(days=2))
     letters = Letters(conn)
     note = letters.leave(mossy.id, NOW - timedelta(hours=3), "Hello from the hill.")
+    letters.screened(note, True, NOW - timedelta(hours=3))
     letters.mark_read([note], NOW - timedelta(hours=2))
     letters.reply([note], NOW - timedelta(hours=1), "Hello, Mossy.")
     letters.leave(KEEPER, NOW, "And hello from me.")

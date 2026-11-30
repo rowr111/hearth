@@ -117,7 +117,11 @@ MIGRATIONS: tuple[str, ...] = (
     -- Letters between people and the resident: notes left for it, and its replies.
     -- `person` is an internal key such as 'keeper', or a person's id (see people),
     -- never shown. `about_wish` is the pin on the noticeboard a letter answers, if
-    -- any.
+    -- any. `screening` is where a note to the resident stands (see screening): the
+    -- owner's pass at once; a friend's waits to be checked, then passes or is held
+    -- for the owner, who may let it through or throw it away (hidden for good,
+    -- never deleted). It is NULL for the resident's own letters. `screened_why`
+    -- says why a note was held, and `screened_at` when its screening last changed.
     CREATE TABLE letters (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -127,9 +131,16 @@ MIGRATIONS: tuple[str, ...] = (
         in_reply_to INTEGER REFERENCES letters (id),
         about_wish INTEGER REFERENCES wishes (id),
         read_at TEXT,
-        answered_at TEXT
+        answered_at TEXT,
+        screening TEXT CHECK (
+            screening IN ('waiting', 'passed', 'held', 'let through', 'thrown away')
+        ),
+        screened_why TEXT,
+        screened_at TEXT,
+        CHECK ((screening IS NULL) = (direction = 'from resident'))
     ) STRICT;
     CREATE INDEX letters_by_person ON letters (person, at);
+    CREATE INDEX letters_by_screening ON letters (screening, at);
 
     -- What each finished activity did to the resident: its mood and needs before and
     -- after. `skill` is the craft it practiced, if any; needs are JSON.

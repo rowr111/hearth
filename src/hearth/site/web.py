@@ -2,8 +2,9 @@
 
 The pages themselves are made in pages, and read the database read-only, so watching
 never affects the resident. The only things that write are the note page's two forms,
-and the Friends page's one (see friends): one leaves a letter in the mailbox, one
-answers the resident's ask to learn a craft, and one revokes a friend's invite. Only
+and the Friends page's (see friends): one leaves a letter in the mailbox, one
+answers the resident's ask to learn a craft, one revokes a friend's invite, and one
+lets a note held for the owner through, or throws it away. Only
 fixed paths are served (the pages, the note page, the Friends page, the stylesheet,
 and the Town page's scripts, art, map, state, panels and cards; the Town page is the
 home page), and no file is ever opened from a name in a request. The language
@@ -42,7 +43,12 @@ from hearth.mail.letters import (
 )
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
-from hearth.site.friends import render_friends_page, revoke_invite
+from hearth.site.friends import (
+    DECISIONS,
+    decide_note,
+    render_friends_page,
+    revoke_invite,
+)
 from hearth.site.language import (
     ENGLISH,
     LANGUAGES,
@@ -175,6 +181,12 @@ def render_note_page(
             _note_item(words, said, letter, names.name, about, context.clock, known)
             for letter in reversed(notes)
         )
+        # A friend's note is checked before it goes in the mailbox; the owner's is not.
+        writer = next((f for f in friends if f.id == chosen_sender), None)
+        if writer is None:
+            just_sent = words.say("note.sent")
+        else:
+            just_sent = words.say("note.sent_friend", friend=writer.username)
         content = context.templates["note"].substitute(
             h_note=esc(words.say("note.title", name=names.name)),
             will_find=esc(words.say("note.will_find", name=names.name)),
@@ -185,7 +197,7 @@ def render_note_page(
             h_between=esc(words.say("note.between", name=names.name)),
             token=esc(context.token),
             max=MAX_LETTER_CHARS,
-            sent=f'<p class="sent">{esc(words.say("note.sent"))}</p>' if sent else "",
+            sent=f'<p class="sent">{esc(just_sent)}</p>' if sent else "",
             ask=_ask(context, said, asking, answered),
             about=_about_choice(
                 words, said, pinned, letters.answered_pins(), chosen_pin
@@ -386,7 +398,11 @@ def _note_item(
             f'<span class="status">{esc(wrote)}</span>'
             f'<p class="entry">{said.block(letter.text)}</p></li>'
         )
-    if letter.answered_at:
+    if letter.screening == "waiting":
+        status = words.say("note.waiting")
+    elif letter.screening == "held":
+        status = words.say("note.held", why=letter.screened_why or "")
+    elif letter.answered_at:
         status = words.say("note.answered")
     elif letter.read_at:
         read = real_when(words, real_time(clock, letter.read_at))
@@ -471,6 +487,7 @@ class _Handler(BaseHTTPRequestHandler):
                     search=query.get("q", [""])[0],
                     revoking=query.get("revoke", [""])[0],
                     revoked=query.get("revoked", [""])[0],
+                    decided=query.get("decided", [""])[0],
                 ),
                 "text/html; charset=utf-8",
                 "the page",
@@ -574,17 +591,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._see_other("/note?answered=1")
             return
         if path == "/friends":
-            try:
-                revoked = revoke_invite(
-                    self.server.context, fields.get("person", [""])[0]
-                )
-            except DATABASE_ERRORS:
-                self._unavailable("revoke the invite")
-                return
-            if revoked is None:
-                self._refuse(HTTPStatus.NOT_FOUND, "no_friend")
-                return
-            self._see_other(f"/friends?revoked={quote(revoked.id)}")
+            self._friends_form(fields)
             return
         sender = fields.get("from", [KEEPER])[0]
         try:
@@ -610,6 +617,37 @@ class _Handler(BaseHTTPRequestHandler):
         # Back to the note page, writing as the same friend, so another is easy.
         chosen = "" if sender == KEEPER else f"&from={quote(sender)}"
         self._see_other(f"/note?sent=1{chosen}")
+
+    def _friends_form(self, fields: dict[str, list[str]]) -> None:
+        """Do what a form on the Friends page asks, its checks passed: revoke a
+        friend's invite, or let a held note through, or throw it away, then send
+        the browser back to the page, saying so."""
+        action = fields.get("action", [""])[0]
+        if action != "revoke" and action not in DECISIONS:
+            self._refuse(HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            if action == "revoke":
+                revoked = revoke_invite(
+                    self.server.context, fields.get("person", [""])[0]
+                )
+            else:
+                decided = decide_note(
+                    self.server.context, fields.get("letter", [""])[0], action
+                )
+        except DATABASE_ERRORS:
+            self._unavailable("do what the Friends page asked")
+            return
+        if action == "revoke":
+            if revoked is None:
+                self._refuse(HTTPStatus.NOT_FOUND, "no_friend")
+                return
+            self._see_other(f"/friends?revoked={quote(revoked.id)}")
+            return
+        if decided is None:
+            self._refuse(HTTPStatus.CONFLICT, "note_gone")
+            return
+        self._see_other(f"/friends?decided={action}")
 
     def _context(self) -> PageContext:
         """The server's context, in the language this request is to be answered in
