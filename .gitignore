@@ -185,6 +185,10 @@ data/
 # Front door secrets (commit config.example.php instead)
 frontdoor/config.php
 
+# The app's packages and build (npm ci and npm run build, in app/)
+app/node_modules/
+app/dist/
+
 # Windows clutter
 Thumbs.db
 desktop.ini

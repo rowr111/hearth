@@ -68,6 +68,27 @@ class Words:
             parts["count"] = count
         return html.escape(self._text(key, count), quote=True).format_map(parts)
 
+    def parts(
+        self, key: str, /, count: int | None = None, **parts: object
+    ) -> list[object]:
+        """The wording at `key` in parts, for a sentence with something in it that
+        is not text, such as a time the app shows with its tooltip: its own text,
+        with what `parts` gives for each named place put in it as it is. Text, or a
+        number, given for a place joins the text around it, so the parts are text
+        and the rest by turns. `count` is as for say."""
+        if count is not None:
+            parts["count"] = count
+        pieces: list[object] = []
+        for text, place, _, _ in string.Formatter().parse(self._text(key, count)):
+            for piece in (text,) if place is None else (text, parts[place]):
+                if isinstance(piece, int):
+                    piece = str(piece)
+                if isinstance(piece, str) and pieces and isinstance(pieces[-1], str):
+                    pieces[-1] += piece
+                elif piece != "":
+                    pieces.append(piece)
+        return pieces
+
     def _text(self, key: str, count: int | None) -> str:
         """The wording at `key`, in its form for `count` if it changes with a
         number."""

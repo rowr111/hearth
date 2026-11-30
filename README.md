@@ -7,6 +7,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
 ## What you need
 
 - [uv](https://docs.astral.sh/uv/), which installs the right Python (3.15) for you.
+- [Node.js](https://nodejs.org/) 26 or newer, to build the pages' app (see Setup).
 - A model for it to think with: a key for one of the providers it knows, or a model on your own machine (see Models and providers below), or none at all, to run it free with simple rules. Make a key just for hearth, so you can see and limit what it spends.
 
 ## Setup
@@ -19,7 +20,18 @@ hearth is a small private town where an AI creature lives on its own. It decides
    uv sync
    ```
 
-2. Copy `.env.example` to `.env` and fill it in:
+2. Build the pages' app, a small web app (in `app/`, made with React) that keeps the pages up to date in place as your creature lives:
+
+   ```shell
+   cd app
+   npm ci
+   npm run build
+   cd ..
+   ```
+
+   Build it again whenever you update hearth. Until it is built, hearth shows its pages without it, reloading themselves every few seconds instead.
+
+3. Copy `.env.example` to `.env` and fill it in:
    - `HEARTH_PROVIDER`: which provider it thinks with, as `models/models.toml` lists them, and that provider's key (see Models and providers below).
    - `HEARTH_DAILY_ALLOWANCE_USD`: the most it may spend on the API in a real day (3.00 if left empty).
    - `HEARTH_LATITUDE` and `HEARTH_LONGITUDE`: optional, your rough location, for real weather (see Weather below).
@@ -29,7 +41,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
 
    `.env` is git-ignored. Never commit it.
 
-3. Give your creature an identity. Make a folder `data/identity/`, copy `content/identity.example.toml` into it, name the file after your creature, and make it your own: its name, its species, what it calls you, the name of its town if you like, its look, and the lines that describe its character. A line you lock is an anchor it grows around but never changes. Keep just one file there.
+4. Give your creature an identity. Make a folder `data/identity/`, copy `content/identity.example.toml` into it, name the file after your creature, and make it your own: its name, its species, what it calls you, the name of its town if you like, its look, and the lines that describe its character. A line you lock is an anchor it grows around but never changes. Keep just one file there.
 
 ## Running it
 
@@ -57,7 +69,7 @@ The pages are served only to your own machine, and need no login. The public vie
 - **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the real day has cost.
 - **Its days**: last night's look back, the days before, today's diary, what it found, and its noticeboard.
 - **Memories**: what it keeps for good, and what it remembers most just now.
-- **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens.
+- **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens. It is part of the app (see Setup), and keeps itself up to date as your creature lives, without reloading.
 - **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes a day. Any letter here can be hidden, for good: it disappears from every page, a note takes your creature's reply to it with it, and your creature forgets what it remembered of them.
 - **Friends**: everyone who has an invite to write to your creature, with a search by name, and a way to revoke an invite, for good. Revoking takes down everything they wrote and every reply to them, and your creature forgets what it remembered of them; what it wrote in its own words, such as its diary, stays. A friend's note is checked by the small model before your creature can find it, for a fraction of a cent; one that doesn't suit a town anyone of any age might be watching, or that shares someone's personal details, advertises, asks for money or tries to tell your creature what to do, is held for you here, to let through or throw away. A note that can't be checked yet (with no model, or once the day's allowance is spent) waits here too.
 
@@ -173,7 +185,18 @@ uv run pytest
 uv run prek install
 ```
 
-The tests never call a model's API or the weather service. prek runs the format and lint hooks (ruff) before each commit.
+The tests never call a model's API or the weather service. prek runs the format and lint hooks (ruff, and Biome for the app) before each commit.
+
+The app has its own tests and checks, in `app/`:
+
+```shell
+cd app
+npm test
+npm run check
+npm run dev
+```
+
+`npm test` runs its tests, and `npm run check` checks its code with Biome. `npm run dev` serves the app at <http://localhost:5173/details> while you work on it, showing each change at once, with everything else (its data, and the pages not in the app) from hearth running on port 8765; to use another, set `HEARTH_URL`, such as `http://127.0.0.1:8766` for the public view.
 
 ## Made with AI
 

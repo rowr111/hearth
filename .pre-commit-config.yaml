@@ -21,3 +21,11 @@ repos:
     rev: 0.13.10
     hooks:
       - id: uv-lock
+
+  # The app's code (app/), checked and formatted as biome.json says.
+  - repo: https://github.com/biomejs/pre-commit
+    rev: v2.6.9
+    hooks:
+      - id: biome-check
+        files: ^app/
+        additional_dependencies: ["@biomejs/biome@2.6.9"]

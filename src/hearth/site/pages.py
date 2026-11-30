@@ -4,7 +4,9 @@ Every page reads the database read-only, so watching never affects the resident:
 showing a memory here does not count as recalling it. Every value is escaped. No page
 needs JavaScript but the Town page, which draws the town with a small script of its
 own (town.js); the others each reload themselves, the page about right now every few
-seconds and the rest now and then.
+seconds and the rest now and then. Once the app is built (see web), Details is the
+app's instead, which keeps itself up to date in place from the same, sent as data
+(see api); the page made here is shown while it is not.
 
 - Town, the home page: the town, drawn in pixels from its art and map (see art and
   townmap), with its panels around it (see panels).
@@ -358,18 +360,7 @@ def in_layout(
     right (the Town page's speaker), as HTML, after the language picker, which every
     page has. The page says which language it is in, and is worded in it."""
     words, names = context.words, context.names
-    held = 0
-    if not context.visitor:
-        conn = connect_read_only(context.database)
-        try:
-            held = len(Letters(conn).held())
-        finally:
-            conn.close()
-    subtitle = (
-        words.say("layout.subtitle_town", species=names.species, town=names.town)
-        if names.town
-        else words.say("layout.subtitle", species=names.species)
-    )
+    held = held_count(context)
     # When the page was made, in real time, not the town's.
     updated = real_when(words, real_clock(context.clock).now(), seconds=True)
     reload_tag = ""
@@ -381,7 +372,7 @@ def in_layout(
     return context.templates["layout"].substitute(
         lang=context.language,
         name=esc(names.name),
-        subtitle=esc(subtitle),
+        subtitle=esc(subtitle(context)),
         title=esc(words.say("layout.title", name=names.name)),
         reload_tag=reload_tag,
         menu=_menu(words, names.name, path, held, context.visitor),
@@ -389,6 +380,26 @@ def in_layout(
         content=content,
         footer=esc(footer),
     )
+
+
+def held_count(context: PageContext) -> int:
+    """How many friends' notes are held for the owner, for the menu to say: none,
+    in the public view."""
+    if context.visitor:
+        return 0
+    conn = connect_read_only(context.database)
+    try:
+        return len(Letters(conn).held())
+    finally:
+        conn.close()
+
+
+def subtitle(context: PageContext) -> str:
+    """What the resident is, and where it lives, under its name in the header."""
+    words, names = context.words, context.names
+    if names.town:
+        return words.say("layout.subtitle_town", species=names.species, town=names.town)
+    return words.say("layout.subtitle", species=names.species)
 
 
 def connect_read_only(database: Path) -> sqlite3.Connection:
@@ -408,6 +419,18 @@ def _menu(
     page says how many notes are `held` for them, if any; or a `visitor`'s, who
     reads the letters on the Letters page, and has neither the note page nor the
     Friends page."""
+    return "\n".join(
+        f'<a href="{path}" aria-current="page">{esc(label)}</a>'
+        if path == current
+        else f'<a href="{path}">{esc(label)}</a>'
+        for path, label in menu_links(words, name, held, visitor)
+    )
+
+
+def menu_links(
+    words: Words, name: str, held: int = 0, visitor: bool = False
+) -> list[tuple[str, str]]:
+    """The menu's pages, each by its path and its label, as for _menu."""
     links = [
         ("/", words.say("menu.town")),
         ("/self", words.say("menu.self", name=name)),
@@ -424,12 +447,7 @@ def _menu(
             else words.say("menu.friends")
         )
         links += [("/note", words.say("menu.note")), ("/friends", friends)]
-    return "\n".join(
-        f'<a href="{path}" aria-current="page">{esc(label)}</a>'
-        if path == current
-        else f'<a href="{path}">{esc(label)}</a>'
-        for path, label in links
-    )
+    return links
 
 
 def _list(items: list[str], empty: str) -> str:
@@ -475,6 +493,46 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
 def _told(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     """What the resident is told, word for word, as its own section."""
     words, name = context.words, context.names.name
+    told = what_it_is_told(context, conn, now)
+    said = Translated(conn, context.language)
+    shown, feelings, told_at = esc(told.observation), told.feelings, ""
+    if told.at is not None:
+        # In another language, what it was told at its latest turn, translated
+        # line by line: what it is told live is only ever English.
+        lines = told.observation.splitlines()
+        shown = "\n".join(said.block(line) if line.strip() else "" for line in lines)
+        feelings = said.text(told.feelings) if told.feelings else ""
+        when = town_time(words, told.at, context.clock)
+        told_at = f'<p class="status">{words.html("details.told_at", when=when)}</p>'
+    heading = esc(words.say("details.told", name=name))
+    return (
+        '<section class="now">\n'
+        f"    <h2>{heading}</h2>\n"
+        f"    {told_at}\n"
+        f'    <pre class="observation">{shown}</pre>\n'
+        f'    <p class="feelings">{esc(feelings)}</p>\n'
+        "  </section>"
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Told:
+    """What the resident is told, as written: what it observes and how it feels.
+    `at` is the town moment it was told it, when that matters: in another language
+    than English, a page shows what it was told at its latest turn, translated line
+    by line, since what it is told live is only ever English; in English, or before
+    its first turn, it is what it is told now."""
+
+    observation: str
+    feelings: str
+    at: datetime | None = None
+
+
+def what_it_is_told(
+    context: PageContext, conn: sqlite3.Connection, now: datetime
+) -> Told:
+    """What the resident is told (see Told), in the page's language."""
+    words, name = context.words, context.names.name
     world_state, needs = load_state(conn, context.town)
     weather = known_weather(conn, real_clock(context.clock).now())
     waking = words.say("panels.waking", name=name)
@@ -516,26 +574,10 @@ def _told(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         )
         observation = world.observe().render()
         feelings = needs.describe()
-    said = Translated(conn, context.language)
-    shown, told_at = esc(observation), ""
     told = None if context.language == ENGLISH else load_state_value(conn, TOLD)
-    if told is not None:
-        # In another language, what it was told at its latest turn, translated
-        # line by line: what it is told live is only ever English.
-        lines = told["observation"].splitlines()
-        shown = "\n".join(said.block(line) if line.strip() else "" for line in lines)
-        feelings = said.text(told["feelings"]) if told["feelings"] else ""
-        when = town_time(words, parse_db_time(told["at"]), context.clock)
-        told_at = f'<p class="status">{words.html("details.told_at", when=when)}</p>'
-    heading = esc(words.say("details.told", name=name))
-    return (
-        '<section class="now">\n'
-        f"    <h2>{heading}</h2>\n"
-        f"    {told_at}\n"
-        f'    <pre class="observation">{shown}</pre>\n'
-        f'    <p class="feelings">{esc(feelings)}</p>\n'
-        "  </section>"
-    )
+    if told is None:
+        return Told(observation, feelings)
+    return Told(told["observation"], told["feelings"], parse_db_time(told["at"]))
 
 
 def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
@@ -592,13 +634,20 @@ def thought_stream(
 
 def holding_line(context: PageContext, conn: sqlite3.Connection) -> str:
     """What it is holding, if anything, and where it found it."""
+    holding = holding_words(context, conn)
+    if holding is None:
+        return ""
+    return f'<p class="holding">{esc(holding)}</p>'
+
+
+def holding_words(context: PageContext, conn: sqlite3.Connection) -> str | None:
+    """What it is holding, and where it found it, in a sentence; or None if it is
+    holding nothing."""
     held = Finds(conn, ()).held()
     if held is None:
-        return ""
+        return None
     what = found_words(context, held, Translated(conn, context.language))
-    return (
-        f'<p class="holding">{esc(context.words.say("found.holding", what=what))}</p>'
-    )
+    return context.words.say("found.holding", what=what)
 
 
 def found_words(context: PageContext, found: Found, said: Translated) -> str:
@@ -622,26 +671,37 @@ def thought_item(thought: Thought, context: PageContext, said: Translated) -> st
     them, then what it chose and why, in the page's language as far as the
     translations go (`said`). Those autopilot or the scripted mind made are quieter,
     and labeled."""
-    words, town_words = context.words, context.town_words
+    words = context.words
     at = town_time(words, thought.at, context.clock)
-    place = town_words.where(thought.place)
+    place = context.town_words.where(thought.place)
     where = f' <span class="status">{esc(place)}</span>' if place else ""
     made_by, aside = "", ""
-    if not thought.by_model:
-        made_by = (
-            f' <span class="kind">{esc(words.say(f"thoughts.made_by.{thought.made_by}"))}'
-            "</span>"
-        )
+    label = made_by_words(words, thought)
+    if label is not None:
+        made_by = f' <span class="kind">{esc(label)}</span>'
         aside = ' class="aside"'
-    # The town's own moves in its words; one it named itself (practicing a craft)
-    # as the translations have it.
-    moves = [said.text(town_words.move(move)) for move in thought.moves]
-    chose = words.say("thoughts.chose", moves=_listed(words, moves))
+    chose = chose_words(context, said, thought)
     return (
         f"<li{aside}>{at}{made_by}{where}"
         f'<p class="considered">{said.block(thought.consider)}</p>'
         f'<p class="chose">{esc(chose)} {said.block(thought.because)}</p></li>'
     )
+
+
+def made_by_words(words: Words, thought: Thought) -> str | None:
+    """Which of the minds that follow rules made a thought, as its label says
+    ("autopilot"), or None for one a model made."""
+    if thought.by_model:
+        return None
+    return words.say(f"thoughts.made_by.{thought.made_by}")
+
+
+def chose_words(context: PageContext, said: Translated, thought: Thought) -> str:
+    """What a thought chose to do, in a sentence: "Chose to a, b, then c."."""
+    # The town's own moves in its words; one it named itself (practicing a craft)
+    # as the translations have it.
+    moves = [said.text(context.town_words.move(move)) for move in thought.moves]
+    return context.words.say("thoughts.chose", moves=_listed(context.words, moves))
 
 
 def _listed(words: Words, moves: Sequence[str]) -> str:
@@ -663,16 +723,8 @@ def feed_items(
     but for the newest line that reads `skip`, if there is one among them (the Town
     page leaves out what it is doing now, said under the town)."""
     words, said = context.words, Translated(conn, context.language)
-    rows = conn.execute(
-        "SELECT at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit + 1,)
-    ).fetchall()
-    if skip is not None:
-        same = next((n for n, row in enumerate(rows) if row["text"] == skip), None)
-        if same is not None:
-            rows = rows[:same] + rows[same + 1 :]
-    rows = rows[:limit]
     items = []
-    for row in rows:
+    for row in feed_rows(conn, limit, skip):
         at = town_time(words, parse_db_time(row["at"]), context.clock)
         kind = esc(row["kind"])
         shown = esc(words.say(f"details.kinds.{row['kind']}"))
@@ -681,6 +733,22 @@ def feed_items(
             f'<p class="what">{said.block(row["text"])}</p></li>'
         )
     return items
+
+
+def feed_rows(
+    conn: sqlite3.Connection, limit: int = FEED_LIMIT, skip: str | None = None
+) -> list[sqlite3.Row]:
+    """The newest `limit` lines of its feed, newest first, each with its id, town
+    time, kind and text, but for the newest line that reads `skip`, as for
+    feed_items."""
+    rows = conn.execute(
+        "SELECT id, at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit + 1,)
+    ).fetchall()
+    if skip is not None:
+        same = next((n for n, row in enumerate(rows) if row["text"] == skip), None)
+        if same is not None:
+            rows = rows[:same] + rows[same + 1 :]
+    return rows[:limit]
 
 
 # --- Who it is --------------------------------------------------------------------

@@ -49,7 +49,7 @@ from hearth.site.language import ENGLISH
 from hearth.site.pages import load_page_context
 from hearth.site.townmap import MapError
 from hearth.site.townwords import load_town_words
-from hearth.site.web import HOST, start_page_server
+from hearth.site.web import APP_PAGES, HOST, load_built_app, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
@@ -469,8 +469,16 @@ def _run(args: argparse.Namespace) -> int:
             allowance=config.daily_allowance_usd,
             look=look,
         )
+        app = load_built_app()
+        if app is None:
+            log.info(
+                "The app is not built, so hearth shows its own pages instead (see "
+                "the README to build it)."
+            )
+        else:
+            log.info("The app is built, and shows %s.", ", ".join(sorted(APP_PAGES)))
         try:
-            server = start_page_server(context, args.port)
+            server = start_page_server(context, args.port, app)
         except OSError as error:
             print(
                 f"hearth: could not open the local page on port {args.port}: {error}",
@@ -480,7 +488,9 @@ def _run(args: argparse.Namespace) -> int:
         # The public view, what anyone watching sees, on a second port, so it can
         # be seen here as it will be seen from outside.
         try:
-            public = start_page_server(replace(context, visitor=True), args.public_port)
+            public = start_page_server(
+                replace(context, visitor=True), args.public_port, app
+            )
         except OSError as error:
             server.shutdown()
             server.server_close()

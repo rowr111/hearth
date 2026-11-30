@@ -22,7 +22,12 @@ from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import Identity
 from hearth.site.language import COOKIE, language_cookie
 from hearth.site.pages import PAGES, esc, load_page_context, render_page
-from hearth.site.web import HOST, render_note_page, start_page_server
+from hearth.site.web import (
+    HOST,
+    load_built_app,
+    render_note_page,
+    start_page_server,
+)
 from hearth.site.when import real_time_html, real_when
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock, TownClock
@@ -389,6 +394,108 @@ def test_the_town_s_cards_are_served_fresh_each_time(server):
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
     assert set(json.loads(body)) == {"mail", "board", "finds", "diary", "terminal"}
+
+
+# --- The app ------------------------------------------------------------------------
+
+APP_PAGE = b'<!doctype html><script type="module" src="/assets/index-abc.js"></script>'
+
+
+@pytest.fixture
+def built(tmp_path):
+    """The app as its build leaves it, with files of types hearth does not serve."""
+    folder = tmp_path / "dist"
+    (folder / "assets").mkdir(parents=True)
+    (folder / "index.html").write_bytes(APP_PAGE)
+    (folder / "assets" / "index-abc.js").write_bytes(b"console.log('hi');")
+    (folder / "assets" / "index-abc.css").write_bytes(b"body { margin: 0; }")
+    (folder / "assets" / "index-abc.js.map").write_bytes(b"{}")
+    (folder / "notes.txt").write_bytes(b"not for serving")
+    return load_built_app(folder)
+
+
+@pytest.fixture
+def app_server(setup, built):
+    _, _, context = setup
+    page_server = start_page_server(context, port=0, app=built)
+    yield page_server
+    page_server.shutdown()
+    page_server.server_close()
+
+
+def test_the_app_s_build_is_read_with_only_the_files_hearth_serves(built, tmp_path):
+    assert built.page == APP_PAGE
+    assert built.files == {
+        "/assets/index-abc.css": (b"body { margin: 0; }", "text/css; charset=utf-8"),
+        "/assets/index-abc.js": (
+            b"console.log('hi');",
+            "text/javascript; charset=utf-8",
+        ),
+    }
+    # Not built yet.
+    assert load_built_app(tmp_path / "nowhere") is None
+
+
+def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server):
+    status, headers, body = get(app_server, "/details")
+    assert status == 200
+    assert body == APP_PAGE
+    assert headers["Content-Type"] == "text/html; charset=utf-8"
+    assert headers["Content-Security-Policy"] == (
+        "default-src 'none'; style-src 'self'; script-src 'self'; "
+        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
+    )
+    assert headers["Cache-Control"] == "no-store"
+    # The pages not in the app yet are hearth's own, with no scripts.
+    status, headers, body = get(app_server, "/self")
+    assert status == 200
+    assert b"Who Juniper is" in body
+    assert "script-src" not in headers["Content-Security-Policy"]
+
+
+def test_the_app_s_files_are_served_by_the_names_its_build_gave_them(app_server):
+    status, headers, body = get(app_server, "/assets/index-abc.js")
+    assert status == 200
+    assert headers["Content-Type"] == "text/javascript; charset=utf-8"
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert body == b"console.log('hi');"
+    status, headers, _ = get(app_server, "/assets/index-abc.css")
+    assert status == 200
+    assert headers["Content-Type"] == "text/css; charset=utf-8"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/index.html",
+        "/assets/index-abc.js.map",
+        "/notes.txt",
+        "/assets/other.js",
+        "/assets/../index.html",
+        "/assets/",
+        "/assets",
+    ],
+)
+def test_nothing_else_of_the_app_is_served(app_server, path):
+    status, _, _ = get(app_server, path)
+    assert status == 404
+
+
+@pytest.mark.parametrize("path", ["/api/frame", "/api/details"])
+def test_the_app_s_data_is_served_fresh_as_json(server, path):
+    status, headers, body = get(server, path)
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    assert headers["Cache-Control"] == "no-store"
+    assert json.loads(body)
+
+
+def test_the_app_s_data_comes_in_the_reader_s_language(server, setup):
+    _, _, context = setup
+    _, _, body = get(server, "/api/frame", headers={"Accept-Language": "ja"})
+    frame = json.loads(body)
+    assert frame["lang"] == "ja"
+    assert frame["languages"]["label"] == context.wording["ja"].say("picker.label")
 
 
 @pytest.mark.parametrize(

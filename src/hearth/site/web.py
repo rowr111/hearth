@@ -7,13 +7,20 @@ answers the resident's ask to learn a craft, one takes a letter down (see hiding
 one revokes a friend's invite, and one lets a note held for the owner through, or
 throws it away. Only fixed paths are served (the pages, the note page, the Letters
 page, the Friends page, the stylesheet, and the Town page's scripts, art, map,
-state, panels and cards; the Town page is the home page), and no file is ever
-opened from a name in a request. The language
+state, panels and cards; the Town page is the home page; and the app's, below), and
+no file is ever opened from a name in a request. The language
 picker's address keeps a choice of language in a cookie (see language) and sends
 the browser back to the page it was on, only ever one of hearth's own.
-Every value is escaped. No page needs JavaScript but the Town page, whose own scripts
-draw the town, keep its panels up to date and make its sounds; only that page may
-run a script, and only its own.
+Every value is escaped. Of the pages made here, none needs JavaScript but the Town
+page, whose own scripts draw the town, keep its panels up to date and make its
+sounds; only that page may run a script, and only its own.
+
+Once the app is built (in the project's app folder; see the README), the pages it
+shows are its own, for now the Details page (APP_PAGES): its page is served at
+their addresses, with the files its build made, by those names alone, read when
+hearth starts (see load_built_app), and the data it asks for (see api). Those pages
+may run the app's scripts, which may ask hearth itself for data; nothing else, and
+nothing from anywhere else. While the app is not built, they are hearth's own pages.
 
 A second server, on another port, serves the public view, what anyone watching sees
 (see PageContext.visitor): the same pages and Letters, but never the note page, the
@@ -31,13 +38,15 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 from hearth import storage
+from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board, Pin
 from hearth.mail.hiding import hide_letter
 from hearth.mail.letters import (
@@ -49,6 +58,7 @@ from hearth.mail.letters import (
 )
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
+from hearth.site import api
 from hearth.site.friends import (
     DECISIONS,
     decide_note,
@@ -121,6 +131,23 @@ TOWN_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'"
 )
+# The app's pages need the same: the app's own scripts, asking hearth itself for
+# their data.
+APP_POLICY = TOWN_POLICY
+
+# Where the app's build puts it; the pages it shows; the data it asks for, by
+# path; and the types of file its build makes that are served, each with its
+# content type (any other is left out, see load_built_app).
+APP_DIR = PROJECT_ROOT / "app" / "dist"
+APP_PAGES = frozenset({"/details"})
+APP_DATA: Mapping[str, Callable[[PageContext], object]] = {
+    "/api/frame": api.frame,
+    "/api/details": api.details,
+}
+APP_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+}
 
 log = logging.getLogger(__name__)
 
@@ -632,12 +659,44 @@ def _note_item(
 # --- Serving ----------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class BuiltApp:
+    """The app as its build made it: its page, served at each of APP_PAGES, and the
+    files it loads, each by the path it is served at, with its content type."""
+
+    page: bytes
+    files: Mapping[str, tuple[bytes, str]]
+
+
+def load_built_app(folder: Path = APP_DIR) -> BuiltApp | None:
+    """The app as built into `folder`, read now, or None if it is not built. A file
+    is served at its path in the folder, and only one of a type in APP_TYPES: any
+    other is left out, and said so in the log, as is a link."""
+    page = folder / "index.html"
+    if not page.is_file():
+        return None
+    files = {}
+    for path in sorted(folder.rglob("*")):
+        if path == page or path.is_dir():
+            continue
+        served = "/" + path.relative_to(folder).as_posix()
+        content_type = APP_TYPES.get(path.suffix)
+        if path.is_symlink() or not path.is_file() or content_type is None:
+            log.warning("The app's build has %s, which is not served.", served)
+            continue
+        files[served] = (path.read_bytes(), content_type)
+    return BuiltApp(page.read_bytes(), files)
+
+
 class PageServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, context: PageContext, port: int) -> None:
+    def __init__(
+        self, context: PageContext, port: int, app: BuiltApp | None = None
+    ) -> None:
         super().__init__((HOST, port), _Handler)
         self.context = context
+        self.app = app
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -665,9 +724,19 @@ class _Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         context = self._context()
+        app = self.server.app
         if context.visitor and url.path in OWNERS_PAGES:
             # The public view has no such page.
             self._refuse(HTTPStatus.NOT_FOUND)
+        elif url.path in APP_PAGES and app is not None:
+            self._send(app.page, "text/html; charset=utf-8", APP_POLICY)
+        elif url.path in APP_DATA:
+            make = APP_DATA[url.path]
+            self._send_fresh(
+                lambda: json.dumps(make(context)),
+                "application/json",
+                "the app's data",
+            )
         elif url.path == "/letters":
             self._send_fresh(
                 lambda: render_letters_page(context),
@@ -752,6 +821,9 @@ class _Handler(BaseHTTPRequestHandler):
                 "application/json",
                 "the town's cards",
             )
+        elif app is not None and url.path in app.files:
+            body, content_type = app.files[url.path]
+            self._send(body, content_type)
         else:
             self._refuse(HTTPStatus.NOT_FOUND)
 
@@ -1048,8 +1120,11 @@ class _Handler(BaseHTTPRequestHandler):
         log.debug("page: " + format, *args)
 
 
-def start_page_server(context: PageContext, port: int) -> PageServer:
-    """Start serving the page in the background. Call shutdown() to stop it."""
-    server = PageServer(context, port)
+def start_page_server(
+    context: PageContext, port: int, app: BuiltApp | None = None
+) -> PageServer:
+    """Start serving the page in the background, with the `app`, if it is built.
+    Call shutdown() to stop it."""
+    server = PageServer(context, port, app)
     threading.Thread(target=server.serve_forever, name="page", daemon=True).start()
     return server

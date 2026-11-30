@@ -1,4 +1,5 @@
 import http.client
+import json
 from dataclasses import replace
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
@@ -107,6 +108,18 @@ def test_the_public_menu_has_the_letters_and_none_of_the_owner_s_pages(town):
     page = render_page(owner, "/self")
     assert 'href="/note"' in page
     assert 'href="/friends"' in page
+
+
+def test_the_app_s_data_in_the_public_view_leaves_out_what_is_the_owner_s(public):
+    status, body = get(public, "/api/details")
+    assert status == 200
+    assert json.loads(body)["told"] is None
+    status, body = get(public, "/api/frame")
+    assert status == 200
+    paths = [link["path"] for link in json.loads(body)["menu"]]
+    assert "/letters" in paths
+    assert "/note" not in paths
+    assert "/friends" not in paths
 
 
 def test_the_public_view_is_served_on_its_own_port_by_default():

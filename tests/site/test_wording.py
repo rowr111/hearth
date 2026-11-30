@@ -82,6 +82,21 @@ def test_wording_as_html_escapes_its_own_text_but_not_what_goes_in(tmp_path):
     )
 
 
+def test_wording_in_parts_puts_in_what_is_not_text_as_it_is(tmp_path):
+    en = EN.replace('town = "Town"', 'town = "Told at {when}, {name}!"')
+    ja = JA.replace('town = "machi"', 'town = "{when} ni {name}"')
+    words = wording(tmp_path, en=en, ja=ja)
+    when = {"time": "9:40 AM"}
+    assert words["en"].parts("menu.town", when=when, name="J") == [
+        "Told at ",
+        when,
+        ", J!",
+    ]
+    assert words["ja"].parts("menu.town", when=when, name="J") == [when, " ni J"]
+    # Text and numbers join the text around them.
+    assert words["en"].parts("mail.waiting", count=2, name="J") == ["2 letters for J."]
+
+
 def test_braces_written_twice_are_braces(tmp_path):
     en = EN.replace('town = "Town"', 'town = "Town {{x}}"')
     ja = JA.replace('town = "machi"', 'town = "machi {{x}}"')

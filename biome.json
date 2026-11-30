@@ -1,0 +1,9 @@
+{
+  "$schema": "./app/node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": ["app/**", "!!app/node_modules", "!!app/dist"]
+  },
+  "formatter": {
+    "indentStyle": "space"
+  }
+}
