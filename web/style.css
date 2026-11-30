@@ -139,6 +139,12 @@ time,
   font-variant-numeric: tabular-nums;
 }
 
+/* How strong a memory is, in a word. */
+.hint {
+  color: var(--soft);
+  font-size: 0.85em;
+}
+
 .kind {
   display: inline-block;
   min-width: 2.5rem;

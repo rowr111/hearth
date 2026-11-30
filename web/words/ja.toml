@@ -22,6 +22,7 @@ details = "くわしく"
 note = "手紙を書く"
 friends = "友だち"
 friends_held = "友だち（保留{count}通）"
+letters = "手紙"
 
 [picker]
 label = "言語"
@@ -75,6 +76,7 @@ from_resident = "{name}から"
 from_resident_to = "{name}から{friend}へ"
 status = "{who}、{when}"
 leave_note = "手紙を書く"
+read_letters = "手紙を読む"
 
 [cards.board]
 title = "掲示板"
@@ -141,6 +143,7 @@ written_for = "{name}のためにあなたが書いたこと"
 added_by = "{name}が加えたこと"
 none_written = "まだ何も書かれていません。"
 still_you_wrote = "まだありません。{name}はあなたが書いたとおりです。"
+still_keeper_wrote = "まだありません。{name}は{keeper}が書いたとおりです。"
 locked = "固定"
 borne_out_on = "「{evidence}」：{count}晩で裏づけられました（{day}から）"
 changed = "変わったこと"
@@ -172,9 +175,11 @@ spent_of = "{allowance}のうち{spent}"
 translating = "ページの翻訳：今日は上限{ceiling}のうち{spent}。"
 asking = "{craft}を習ってもいいか聞いています：{link}"
 asking_link = "手紙のページで答える"
+asking_keeper = "{craft}を習ってもいいか{keeper}に聞いています。"
 
 [self.tiles]
 written = "あなたが書いた行"
+written_by = "{keeper}が書いた行"
 added = "{name}が加えた行"
 on_mind = "気にかけていること"
 into = "夢中になっていること"
@@ -257,6 +262,9 @@ no_memories = "まだ思い出はありません。"
 item = "{when}：{text}"
 times = "{count}回"
 half_remembered = "（うろ覚えでは：{gist}）"
+vivid = "鮮やか"
+clear = "はっきり"
+faint = "かすか"
 separator = "、"
 
 [memories.felt]
@@ -305,6 +313,9 @@ hide_it = "下げる"
 keep = "下げない"
 hidden = "下げました。"
 answering = "返事の相手：{pin}"
+
+[letters]
+about = "これらは訪れた人なら誰でも読めます。{name}に手紙を書くには招待が必要です。"
 
 [friends]
 title = "友だち"

@@ -26,6 +26,8 @@ note = "Leave a note"
 friends = "Friends"
 # The same, while friends' notes are held for the owner.
 friends_held = { one = "Friends (1 held)", other = "Friends ({count} held)" }
+# Where anyone watching reads the letters (see [letters]).
+letters = "Letters"
 
 [picker]
 label = "Language"
@@ -86,6 +88,8 @@ from_resident = "from {name}"
 from_resident_to = "from {name} to {friend}"
 status = "{who}, {when}"
 leave_note = "Leave a note"
+# The same place, for anyone watching, who reads the letters but cannot write.
+read_letters = "Read the letters"
 
 [cards.board]
 title = "The noticeboard"
@@ -155,6 +159,7 @@ written_for = "Written for {name}"
 added_by = "Added by {name}"
 none_written = "None written."
 still_you_wrote = "Nothing yet: {name} is still who you wrote."
+still_keeper_wrote = "Nothing yet: {name} is still who {keeper} wrote."
 locked = "locked"
 borne_out_on = { one = '"{evidence}": borne out on {count} night, since {day}', other = '"{evidence}": borne out on {count} nights, since {day}' }
 changed = "How it changed"
@@ -188,9 +193,13 @@ translating = "Translating the pages: {spent} of at most {ceiling} today."
 # A sentence with a link in it: {link} is the link, worded as asking_link.
 asking = "Asking you if it can learn {craft}: {link}."
 asking_link = "answer on the note page"
+# The same, as anyone watching sees it: {keeper} is what it calls the owner.
+asking_keeper = "Asking {keeper} if it can learn {craft}."
 
 [self.tiles]
 written = { one = "line you wrote", other = "lines you wrote" }
+# The same, as anyone watching sees it.
+written_by = { one = "line {keeper} wrote", other = "lines {keeper} wrote" }
 added = { one = "line {name} added", other = "lines {name} added" }
 on_mind = { one = "thing on its mind", other = "things on its mind" }
 into = { one = "thing it is into", other = "things it is into" }
@@ -275,6 +284,10 @@ no_memories = "No memories yet."
 item = "{when}: {text}"
 times = { one = "once", other = "{count} times" }
 half_remembered = "(half remembered as: {gist})"
+# How strong a memory is, in a word.
+vivid = "vivid"
+clear = "clear"
+faint = "faint"
 separator = ", "
 
 [memories.felt]
@@ -332,6 +345,10 @@ answering = "Answering: {pin}"
 
 # The Friends page, the owner's alone: everyone with an invite to write to the
 # resident. {friend} is a friend's username.
+# The Letters page, for anyone watching: every letter everyone may see.
+[letters]
+about = "Everyone who visits can read these. Writing to {name} needs an invite."
+
 [friends]
 title = "Friends"
 about = "Everyone with an invite to write to {name}."

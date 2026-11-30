@@ -5,15 +5,19 @@ never affects the resident. The only things that write are the note page's forms
 and the Friends page's (see friends): one leaves a letter in the mailbox, one
 answers the resident's ask to learn a craft, one takes a letter down (see hiding),
 one revokes a friend's invite, and one lets a note held for the owner through, or
-throws it away. Only fixed paths are served (the pages, the note page, the Friends
-page, the stylesheet,
-and the Town page's scripts, art, map, state, panels and cards; the Town page is the
-home page), and no file is ever opened from a name in a request. The language
+throws it away. Only fixed paths are served (the pages, the note page, the Letters
+page, the Friends page, the stylesheet, and the Town page's scripts, art, map,
+state, panels and cards; the Town page is the home page), and no file is ever
+opened from a name in a request. The language
 picker's address keeps a choice of language in a cookie (see language) and sends
 the browser back to the page it was on, only ever one of hearth's own.
 Every value is escaped. No page needs JavaScript but the Town page, whose own scripts
 draw the town, keep its panels up to date and make its sounds; only that page may
 run a script, and only its own.
+
+A second server, on another port, serves the public view, what anyone watching sees
+(see PageContext.visitor): the same pages and Letters, but never the note page, the
+Friends page or any form, so nothing there writes.
 
 The forms are protected even though only this machine can reach them, because any
 website open in a browser here could otherwise send them requests. Each form carries a
@@ -76,6 +80,8 @@ from hearth.town.clock import Clock, real_clock, real_time, town_at
 
 HOST = "127.0.0.1"
 NOTES_SHOWN = 10
+# How often the Letters page reloads itself, in seconds: it has no form to interrupt.
+LETTERS_REFRESH = 30
 # Room for the longest note however it is written: a character can take up to 4
 # bytes in UTF-8, and a browser sends each byte of a form as 3 ("%E3"), so a note of
 # Japanese takes far more bytes than one of English. Plus room for the rest of the
@@ -88,7 +94,9 @@ MAX_DISCARD_BYTES = 1024 * 1024
 ANSWERS = {"yes": True, "no": False}
 
 # hearth's own pages, which the language picker may send a browser back to.
-PAGE_PATHS = frozenset({"/", "/note", "/friends", *PAGES})
+PAGE_PATHS = frozenset({"/", "/note", "/letters", "/friends", *PAGES})
+# The owner's own pages, never served in the public view (see PageContext.visitor).
+OWNERS_PAGES = frozenset({"/note", "/friends"})
 
 # What saving a note or an answer, or revoking an invite, can fail with for now: the
 # database locked past its busy timeout, or not opening.
@@ -242,6 +250,69 @@ def render_note_page(
         conn.close()
     # The note page never reloads itself, so nothing interrupts typing.
     return in_layout(context, "/note", content, refresh=None)
+
+
+def render_letters_page(context: PageContext) -> str:
+    """The Letters page, for anyone watching: every letter everyone may see (the
+    notes that passed, or were let through, and the resident's replies), newest
+    first, each with who wrote it, or whom it was to, and when, in real time. It
+    says that writing needs an invite, and has no form."""
+    conn = connect_read_only(context.database)
+    try:
+        letters = Letters(conn).latest(NOTES_SHOWN, public=True)
+        known = People(conn).known(context.names.keeper)
+        board = Board(conn)
+        about = {
+            letter.about_wish: board.get(letter.about_wish)
+            for letter in letters
+            if letter.about_wish is not None
+        }
+        words, names = context.words, context.names
+        said = Translated(conn, context.language)
+        items = "\n".join(
+            _public_letter(words, said, letter, names.name, about, context.clock, known)
+            for letter in reversed(letters)
+        )
+        content = context.templates["letters"].substitute(
+            h_letters=esc(words.say("note.between", name=names.name)),
+            about=esc(words.say("letters.about", name=names.name)),
+            letters=items or f"<li>{esc(words.say('note.no_notes'))}</li>",
+        )
+    finally:
+        conn.close()
+    return in_layout(context, "/letters", content, refresh=LETTERS_REFRESH)
+
+
+def _public_letter(
+    words: Words,
+    said: Translated,
+    letter: Letter,
+    name: str,
+    about: dict[int, Pin | None],
+    clock: Clock,
+    known: Mapping[str, str],
+) -> str:
+    """A letter as anyone watching sees it: who wrote it, or whom the resident wrote
+    back to, each by name (the owner too), when, and what it answered on the
+    noticeboard, if anything."""
+    at = real_time_html(words, real_time(clock, letter.at))
+    who = name_of(letter.person, known)
+    if letter.direction == "from resident":
+        wrote = words.say("note.wrote_back_to", name=name, friend=who)
+        return (
+            f'<li class="reply">{at} <span class="status">{esc(wrote)}</span>'
+            f'<p class="entry">{said.block(letter.text)}</p></li>'
+        )
+    pin = about.get(letter.about_wish) if letter.about_wish is not None else None
+    answering = ""
+    if pin is not None:
+        answer = esc(words.say("note.answering", pin=said.text(pin.text)))
+        answering = f'<p class="about">{answer}</p>'
+    sent = esc(words.say("cards.mail.from_friend", friend=who))
+    return (
+        f'<li>{at} <span class="status">{sent}</span>'
+        f'{answering}<p class="entry">{said.block(letter.text)}</p></li>'
+    )
 
 
 def _hide_question(
@@ -594,7 +665,16 @@ class _Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         context = self._context()
-        if url.path in PAGES:
+        if context.visitor and url.path in OWNERS_PAGES:
+            # The public view has no such page.
+            self._refuse(HTTPStatus.NOT_FOUND)
+        elif url.path == "/letters":
+            self._send_fresh(
+                lambda: render_letters_page(context),
+                "text/html; charset=utf-8",
+                "the page",
+            )
+        elif url.path in PAGES:
             self._send_fresh(
                 lambda: render_page(
                     context, url.path, open_thoughts=url.query == "thoughts=1"
@@ -693,7 +773,9 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return
         path = urlsplit(self.path).path
-        if path not in ("/note", "/craft", "/friends", "/hide"):
+        # The public view only reads: none of the forms is there.
+        visitor = self.server.context.visitor
+        if visitor or path not in ("/note", "/craft", "/friends", "/hide"):
             self._refuse(HTTPStatus.NOT_FOUND)
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):

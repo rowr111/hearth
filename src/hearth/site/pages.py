@@ -19,7 +19,11 @@ seconds and the rest now and then.
 - Its days: last night's look back, the days before in brief, today's diary and
   today's thoughts (behind a link, since there can be a few hundred), what it found
   and kept, the threads it closed, and the noticeboard.
-- Memories: what it keeps for good, and what it remembers most just now.
+- Memories: what it keeps for good, and what it remembers most just now, each with
+  how strong it is in a word ("vivid"), and for the owner as a number too.
+
+The same pages make the public view, what anyone watching sees (see
+PageContext.visitor): without what is the owner's alone, and with the owner named.
 """
 
 import hashlib
@@ -113,6 +117,9 @@ GAUGES = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 # Browsers color a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
 GAUGE_LOW = 0.3
 GAUGE_HIGH = 0.7
+# How strong a memory is, in a word: vivid from VIVID, clear from CLEAR, faint below.
+VIVID = 0.7
+CLEAR = 0.4
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +156,10 @@ class PageContext:
     `wording` is the pages' own wording in every language (see words), and `words`
     and `names` the wording, and how the resident and the owner are named, in the
     page's; `town_wording` and `town_words` the same for the town's own words, its
-    places, activities and finds (see townwords)."""
+    places, activities and finds (see townwords). `visitor` makes the pages the
+    public view, what anyone watching sees: without what is the owner's alone (the
+    note page and the Friends page, what the resident is told, what the day costs,
+    how strong a memory is), and with the owner named, not "you"."""
 
     database: Path
     town: Town
@@ -169,6 +179,7 @@ class PageContext:
     language: str = ENGLISH
     wording: Mapping[str, Words] = field(default_factory=dict)
     town_wording: Mapping[str, TownWords] = field(default_factory=dict)
+    visitor: bool = False
 
     @property
     def words(self) -> Words:
@@ -210,6 +221,7 @@ def load_page_context(
     names = [
         "layout",
         "note",
+        "letters",
         "friends",
         "town",
         *(page.template for page in PAGES.values()),
@@ -346,11 +358,13 @@ def in_layout(
     right (the Town page's speaker), as HTML, after the language picker, which every
     page has. The page says which language it is in, and is worded in it."""
     words, names = context.words, context.names
-    conn = connect_read_only(context.database)
-    try:
-        held = len(Letters(conn).held())
-    finally:
-        conn.close()
+    held = 0
+    if not context.visitor:
+        conn = connect_read_only(context.database)
+        try:
+            held = len(Letters(conn).held())
+        finally:
+            conn.close()
     subtitle = (
         words.say("layout.subtitle_town", species=names.species, town=names.town)
         if names.town
@@ -370,7 +384,7 @@ def in_layout(
         subtitle=esc(subtitle),
         title=esc(words.say("layout.title", name=names.name)),
         reload_tag=reload_tag,
-        menu=_menu(words, names.name, path, held),
+        menu=_menu(words, names.name, path, held, context.visitor),
         corner=picker(context.language, path, words.say("picker.label")) + corner,
         content=content,
         footer=esc(footer),
@@ -387,23 +401,29 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def _menu(words: Words, name: str, current: str, held: int = 0) -> str:
-    """The menu of pages, the one at `current` marked; the Friends page says how
-    many notes are `held` for the owner, if any."""
-    friends = (
-        words.say("menu.friends_held", count=held)
-        if held
-        else words.say("menu.friends")
-    )
+def _menu(
+    words: Words, name: str, current: str, held: int = 0, visitor: bool = False
+) -> str:
+    """The menu of pages, the one at `current` marked: the owner's, whose Friends
+    page says how many notes are `held` for them, if any; or a `visitor`'s, who
+    reads the letters on the Letters page, and has neither the note page nor the
+    Friends page."""
     links = [
         ("/", words.say("menu.town")),
         ("/self", words.say("menu.self", name=name)),
         ("/days", words.say("menu.days", name=name)),
         ("/memories", words.say("menu.memories")),
         ("/details", words.say("menu.details")),
-        ("/note", words.say("menu.note")),
-        ("/friends", friends),
     ]
+    if visitor:
+        links.append(("/letters", words.say("menu.letters")))
+    else:
+        friends = (
+            words.say("menu.friends_held", count=held)
+            if held
+            else words.say("menu.friends")
+        )
+        links += [("/note", words.say("menu.note")), ("/friends", friends)]
     return "\n".join(
         f'<a href="{path}" aria-current="page">{esc(label)}</a>'
         if path == current
@@ -440,6 +460,20 @@ def _headings(
 
 
 def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    """The Details page: what the resident is told (the owner's alone, since it
+    would help anyone writing a note to steer it), its thinking, and the feed."""
+    words = context.words
+    return context.templates["now"].substitute(
+        _headings(words, "details", ("thinking", "feed")),
+        told="" if context.visitor else _told(context, conn, now),
+        thoughts=thought_stream(context, conn),
+        holding=holding_line(context, conn),
+        feed=_list(feed_items(context, conn), words.say("details.nothing")),
+    )
+
+
+def _told(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
+    """What the resident is told, word for word, as its own section."""
     words, name = context.words, context.names.name
     world_state, needs = load_state(conn, context.town)
     weather = known_weather(conn, real_clock(context.clock).now())
@@ -493,14 +527,14 @@ def _now(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         feelings = said.text(told["feelings"]) if told["feelings"] else ""
         when = town_time(words, parse_db_time(told["at"]), context.clock)
         told_at = f'<p class="status">{words.html("details.told_at", when=when)}</p>'
-    return context.templates["now"].substitute(
-        _headings(words, "details", ("told", "thinking", "feed"), name=name),
-        told_at=told_at,
-        observation=shown,
-        feelings=esc(feelings),
-        thoughts=thought_stream(context, conn),
-        holding=holding_line(context, conn),
-        feed=_list(feed_items(context, conn), words.say("details.nothing")),
+    heading = esc(words.say("details.told", name=name))
+    return (
+        '<section class="now">\n'
+        f"    <h2>{heading}</h2>\n"
+        f"    {told_at}\n"
+        f'    <pre class="observation">{shown}</pre>\n'
+        f'    <p class="feelings">{esc(feelings)}</p>\n'
+        "  </section>"
     )
 
 
@@ -665,8 +699,13 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
     growth = Growth(conn)
     night = Nights(conn).latest()
     views = Views(conn)
+    keeper = context.names.keeper
     tiles = [
-        _tile(words, "written", len(owner), name),
+        (
+            _tile(words, "written_by", len(owner), name, keeper=keeper)
+            if context.visitor
+            else _tile(words, "written", len(owner), name)
+        ),
         _tile(words, "added", len(own), name),
         _tile(words, "on_mind", len(open_threads), name),
         _tile(words, "into", len(active), name),
@@ -701,7 +740,11 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         "thinks",
         "into",
         "practices",
-        "spending",
+    )
+    still_wrote = (
+        words.say("self.still_keeper_wrote", name=name, keeper=keeper)
+        if context.visitor
+        else words.say("self.still_you_wrote", name=name)
     )
     return context.templates["self"].substitute(
         _headings(words, "self", headings, name=name),
@@ -724,10 +767,7 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
             [_owner_line(words, said, line) for line in owner],
             words.say("self.none_written"),
         ),
-        own_lines=_list(
-            [_own_line(words, said, line) for line in own],
-            words.say("self.still_you_wrote", name=name),
-        ),
+        own_lines=_list([_own_line(words, said, line) for line in own], still_wrote),
         changes=_list(
             _changes(words, said, character, growth), words.say("self.no_changes")
         ),
@@ -768,8 +808,20 @@ def _self(context: PageContext, conn: sqlite3.Connection, now: datetime) -> str:
         former=used_to,
         practice=_list(_practice(conn, context, now), words.say("self.no_practice")),
         asking=_asking(conn, context),
-        spending=esc(_spending(context, conn)),
-        translating=_translating(context, conn),
+        # What the day costs is the owner's alone.
+        spending="" if context.visitor else _spending_section(context, conn),
+    )
+
+
+def _spending_section(context: PageContext, conn: sqlite3.Connection) -> str:
+    """What the real day has cost so far, and translating's share of it."""
+    heading = esc(context.words.say("self.spending"))
+    return (
+        '<section class="spending">\n'
+        f"    <h2>{heading}</h2>\n"
+        f"    <p>{esc(_spending(context, conn))}</p>\n"
+        f"    {_translating(context, conn)}\n"
+        "  </section>"
     )
 
 
@@ -828,18 +880,24 @@ def _tips(words: Words, said: Translated, tips: list[Tip]) -> str:
 
 
 def _asking(conn: sqlite3.Connection, context: PageContext) -> str:
-    """Its ask to learn a craft, if one is waiting for an answer."""
+    """Its ask to learn a craft, if one is waiting for an answer: with a link to
+    answer it, for the owner; asking the owner, by name, for a visitor."""
     waiting = Crafts(conn, context.town).waiting()
     if waiting is None:
         return ""
     words, said = context.words, Translated(conn, context.language)
-    link = f'<a href="/note">{esc(words.say("self.asking_link"))}</a>'
-    asking = words.html("self.asking", craft=said.block(waiting.name), link=link)
+    craft = said.block(waiting.name)
+    if context.visitor:
+        keeper = esc(context.names.keeper)
+        asking = words.html("self.asking_keeper", craft=craft, keeper=keeper)
+    else:
+        link = f'<a href="/note">{esc(words.say("self.asking_link"))}</a>'
+        asking = words.html("self.asking", craft=craft, link=link)
     return f'<p class="status">{asking}</p>'
 
 
-def _tile(words: Words, key: str, number: int, name: str) -> str:
-    said = words.say(f"self.tiles.{key}", count=number, name=name)
+def _tile(words: Words, key: str, number: int, name: str, **more: object) -> str:
+    said = words.say(f"self.tiles.{key}", count=number, name=name, **more)
     return f'<p class="tile"><span class="number">{number}</span> {esc(said)}</p>'
 
 
@@ -1154,9 +1212,22 @@ def _memory(context: PageContext, said: Translated, memory: StoredMemory) -> str
         extra += f' <span class="status">{esc(gist)}</span>'
     when = town_time(words, memory.at, context.clock)
     shown = words.html("memories.item", when=when, text=said.block(memory.text))
-    return (
-        f'<li><span class="strength">{memory.strength:.2f}</span> {shown}{extra}</li>'
+    # How strong it is, as a soft hint; the number itself is the owner's alone.
+    hint = (
+        f'<span class="hint">{esc(words.say(f"memories.{vividness(memory)}"))}</span>'
     )
+    if not context.visitor:
+        hint = f'<span class="strength">{memory.strength:.2f}</span> {hint}'
+    return f"<li>{hint} {shown}{extra}</li>"
+
+
+def vividness(memory: StoredMemory) -> str:
+    """How strong a memory is, in a word: "vivid", "clear" or "faint"."""
+    if memory.strength >= VIVID:
+        return "vivid"
+    if memory.strength >= CLEAR:
+        return "clear"
+    return "faint"
 
 
 _CONTENT: dict[str, Callable[[PageContext, sqlite3.Connection, datetime], str]] = {

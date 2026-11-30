@@ -240,6 +240,9 @@ def _mail_card(context: PageContext, conn: sqlite3.Connection) -> str:
     # may see (never a note held, or not checked yet).
     for letter in reversed(letters.latest(LETTERS_SHOWN, public=True)):
         friend = None if letter.person == KEEPER else name_of(letter.person, known)
+        # A visitor sees the owner named, as anyone else is, not "you".
+        if friend is None and context.visitor:
+            friend = context.names.keeper
         if letter.direction == "to resident":
             who = (
                 words.say("cards.mail.from_you")
@@ -264,8 +267,13 @@ def _mail_card(context: PageContext, conn: sqlite3.Connection) -> str:
         )
     if lines:
         parts.append("<ul>\n" + "\n".join(lines) + "\n</ul>")
-    leave = esc(words.say("cards.mail.leave_note"))
-    parts.append(f'<p><a href="/note">{leave}</a></p>')
+    # The owner leaves a note; a visitor reads the letters.
+    if context.visitor:
+        letters_link = esc(words.say("cards.mail.read_letters"))
+        parts.append(f'<p><a href="/letters">{letters_link}</a></p>')
+    else:
+        leave = esc(words.say("cards.mail.leave_note"))
+        parts.append(f'<p><a href="/note">{leave}</a></p>')
     return "\n".join(parts)
 
 
@@ -284,6 +292,9 @@ def _board_card(context: PageContext, conn: sqlite3.Connection) -> str:
             after = (
                 f' <span class="status">{esc(words.say("cards.board.answered"))}</span>'
             )
+        elif context.visitor:
+            # Answering is by note, which a visitor cannot leave.
+            after = ""
         else:
             answer = esc(words.say("cards.board.answer"))
             after = f' <a href="/note?about={pin.id}">{answer}</a>'

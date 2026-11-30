@@ -6,6 +6,7 @@ import os
 import sys
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from hearth import storage
@@ -82,6 +83,7 @@ TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
 HAPPENINGS_FILE = PROJECT_ROOT / "content" / "happenings.toml"
 
 DEFAULT_PORT = 8765
+DEFAULT_PUBLIC_PORT = 8766
 
 # Seconds to wait for one try at an API call. Choosing a move is tried again once at
 # most (the SDK would try twice more), so the world waits at most about two minutes
@@ -138,6 +140,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=_port,
         default=DEFAULT_PORT,
         help=f"port for the local page on 127.0.0.1 (default {DEFAULT_PORT})",
+    )
+    run.add_argument(
+        "--public-port",
+        type=_port,
+        default=DEFAULT_PUBLIC_PORT,
+        help=(
+            "port for the public view, what anyone watching sees, on 127.0.0.1 "
+            f"(default {DEFAULT_PUBLIC_PORT})"
+        ),
     )
     run.add_argument(
         "--pace",
@@ -436,13 +447,28 @@ def _run(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+        # The public view, what anyone watching sees, on a second port, so it can
+        # be seen here as it will be seen from outside.
+        try:
+            public = start_page_server(replace(context, visitor=True), args.public_port)
+        except OSError as error:
+            server.shutdown()
+            server.server_close()
+            print(
+                "hearth: could not open the public view on port "
+                f"{args.public_port}: {error}",
+                file=sys.stderr,
+            )
+            return 1
         log.info("Watch %s at http://%s:%d/", resident.name, HOST, server.server_port)
+        log.info("What visitors will see is at http://%s:%d/", HOST, public.server_port)
         log.info("Press Ctrl+C to stop.")
         try:
             loop.run()
         finally:
-            server.shutdown()
-            server.server_close()
+            for page_server in (server, public):
+                page_server.shutdown()
+                page_server.server_close()
             if asking is not None:
                 asking.shutdown(wait=False, cancel_futures=True)
     finally:

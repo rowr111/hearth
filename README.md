@@ -45,11 +45,13 @@ To run it free, with simple rules instead of a model:
 uv run --env-file .env hearth run --mind scripted
 ```
 
-`--port` picks another port, `--pace` sets how fast the town runs for one run, such as `--pace 144` for a town day every 10 minutes while testing, and `--search` how it looks things up for one run (see Looking things up below). `uv run hearth run --help` lists the options.
+What anyone watching will see, the public view, is at <http://127.0.0.1:8766/> (see The pages below).
+
+`--port` picks another port, `--public-port` another port for the public view, `--pace` sets how fast the town runs for one run, such as `--pace 144` for a town day every 10 minutes while testing, and `--search` how it looks things up for one run (see Looking things up below). `uv run hearth run --help` lists the options.
 
 ## The pages
 
-The pages are served only to your own machine, and need no login.
+The pages are served only to your own machine, and need no login. The public view shows the same pages as anyone watching will see them: you are named as your creature names you, and the note page becomes a Letters page with every letter that passed and no form, while the Friends page, what your creature is told on the Details page, what the day costs, and how strong each memory is (as a number; everyone sees it in a word) are yours alone.
 
 - **Town**, the home page: its town, drawn in pixels, with it moving about live, by day and night and in the real weather.
 - **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the real day has cost.
