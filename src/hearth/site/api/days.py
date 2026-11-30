@@ -11,16 +11,16 @@ from hearth.remembering.thoughts import Thoughts
 from hearth.resident.threads import Threads
 from hearth.site.api.shared import (
     Data,
+    diary_today,
     label_day,
     listed,
     page,
     thought,
-    town_moment,
     written,
 )
 from hearth.site.pages import PageContext, find_name
 from hearth.site.translated import Translated
-from hearth.site.when import day_label, real_when
+from hearth.site.when import day_label
 from hearth.site.words import Words
 from hearth.town.clock import day_of, reflection_day, reflection_span
 from hearth.town.finds import Finds
@@ -71,7 +71,7 @@ def _days(
         ),
         "diary": listed(
             words.say("days.diary", name=name),
-            _diary_today(context, said, now),
+            diary_today(context, said, now),
             words.say("days.nothing_written"),
         ),
         "thoughts": _day_thoughts(context, conn, said, now, thoughts),
@@ -103,26 +103,6 @@ def _days(
             words.say("days.nothing_pinned"),
         ),
     }
-
-
-def _diary_today(context: PageContext, said: Translated, now: datetime) -> list[object]:
-    """Today's diary entries, newest first, each with its town time, and when it was
-    really written, if the diary knows."""
-    if context.diary is None:
-        return []
-    words = context.words
-    return [
-        {
-            "at": town_moment(words, entry.at, context.clock),
-            "written": (
-                None
-                if entry.written is None
-                else words.say("days.written", when=real_when(words, entry.written))
-            ),
-            "said": written(said, entry.text),
-        }
-        for entry in reversed(context.diary.entries_on(reflection_day(now)))
-    ]
 
 
 def _day_thoughts(

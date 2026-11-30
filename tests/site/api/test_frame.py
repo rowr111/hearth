@@ -64,3 +64,9 @@ def test_the_frame_in_japanese_is_worded_in_japanese(town):
     assert shown["name"] == JUNIPER_IN_JAPANESE
     assert shown["languages"]["label"] == words.say("picker.label")
     assert shown["menu"][0]["label"] == words.say("menu.town")
+
+
+def test_the_frame_gives_the_version_of_what_hearth_serves(town):
+    _, owner, visitor = town
+    assert frame(owner)["version"] == owner.version
+    assert frame(visitor)["version"] == owner.version

@@ -482,7 +482,16 @@ def test_nothing_else_of_the_app_is_served(app_server, path):
 
 @pytest.mark.parametrize(
     "path",
-    ["/api/frame", "/api/details", "/api/self", "/api/days", "/api/memories"],
+    [
+        "/api/frame",
+        "/api/details",
+        "/api/self",
+        "/api/days",
+        "/api/memories",
+        "/api/town",
+        "/api/town/state",
+        "/api/town/cards",
+    ],
 )
 def test_the_app_s_data_is_served_fresh_as_json(server, path):
     status, headers, body = get(server, path)
@@ -490,6 +499,38 @@ def test_the_app_s_data_is_served_fresh_as_json(server, path):
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
     assert json.loads(body)
+
+
+def test_the_town_s_art_and_map_are_served_as_they_were_read(server, setup):
+    _, _, context = setup
+    for path, made in [
+        ("/api/town/art", context.art),
+        ("/api/town/map", context.town_map),
+    ]:
+        status, headers, body = get(server, path)
+        assert status == 200
+        assert headers["Content-Type"] == "application/json"
+        assert body == made
+
+
+def test_the_version_covers_the_app_s_build_too(setup, tmp_path):
+    _, _, context = setup
+    first = built_app(tmp_path / "first")
+    built_app(tmp_path / "second")
+    (tmp_path / "second" / "assets" / "index-abc.js").write_bytes(b"console.log(2);")
+    second = load_built_app(tmp_path / "second")
+    versions = []
+    for app in (None, first, second):
+        page_server = start_page_server(context, port=0, app=app)
+        try:
+            _, _, body = get(page_server, "/api/frame")
+        finally:
+            page_server.shutdown()
+            page_server.server_close()
+        versions.append(json.loads(body)["version"])
+    # Without the app, hearth's own; with it, another for each build.
+    assert versions[0] == context.version
+    assert len(set(versions)) == 3
 
 
 def test_today_s_thoughts_come_only_when_asked_for(server):

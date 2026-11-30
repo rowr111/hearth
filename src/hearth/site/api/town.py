@@ -1,0 +1,425 @@
+"""The Town page's data, but for the town itself (see town_state): its panels, what
+sits around the town, and its cards, what a clickable thing on the town shows when
+clicked.
+
+The panels (see panels):
+- top: the town's day and time, with the part of the day, and the weather; on the
+  resident's birthday in the town, that it is;
+- needs: how well its needs are met, and its mood, as gauges;
+- right: its newest thought, and the newest few lines of its feed but for what it is
+  doing now (the line under the town says that), each with a link to the whole of
+  it on the Details page;
+- under: what it is doing, in words, and while something is under way, when it
+  began, when it ends, and how far along it is.
+Before the resident has a saved state, all but the top say it is waking up.
+
+The cards (see cards): the mailbox's, the noticeboard's, the den's shelf's and desk's,
+and the workshop's old terminal's (see CARDS in townmap).
+"""
+
+import sqlite3
+from datetime import datetime
+
+from hearth.mail.board import Board
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People, name_of
+from hearth.remembering.fixation import content_words
+from hearth.remembering.lookups import Lookups
+from hearth.remembering.thoughts import Thoughts
+from hearth.resident.needs import Needs
+from hearth.site.api.shared import (
+    Data,
+    diary_today,
+    feed_line,
+    page,
+    real_moment,
+    thought,
+    town_moment,
+    written,
+)
+from hearth.site.pages import (
+    GAUGE_HIGH,
+    GAUGE_LOW,
+    GAUGES,
+    PageContext,
+    feed_rows,
+    found_words,
+    known_weather,
+)
+from hearth.site.translated import Translated
+from hearth.site.when import part_words
+from hearth.site.words import Words
+from hearth.state import load_state
+from hearth.town.clock import (
+    day_number,
+    part_of_day,
+    real_clock,
+    real_time,
+    to_local,
+    years_here,
+)
+from hearth.town.finds import Finds
+from hearth.town.moves import Go
+from hearth.town.weather import Weather
+from hearth.town.world import WorldState
+from hearth.words import one_line, shorten
+
+# How many of the newest lines of its feed the right panel shows.
+FEED_SHOWN = 3
+# How many of the latest letters between them the mailbox's card shows, and how
+# much of each.
+LETTERS_SHOWN = 4
+LETTER_WORDS = 20
+LETTER_CHARS = 140
+# How many of its latest sittings at the old terminal its card shows.
+LOOKUPS_SHOWN = 5
+# Where the weather comes from, credited wherever it is shown.
+OPEN_METEO = "https://open-meteo.com/"
+
+
+def panels(context: PageContext) -> Data:
+    """The Town page's panels (see the top), and when this was made."""
+    return page(context, _panels)
+
+
+def cards(context: PageContext) -> Data:
+    """What the Town page's clickable things show, by card: `mail` (how much is
+    waiting in the mailbox, and the latest letters between the owner and the
+    resident), `board` (what is pinned, each with a way to answer it), `finds` (what
+    it has kept), `diary` (today's diary) and `terminal` (what it has looked up
+    lately)."""
+    return page(
+        context,
+        lambda context, conn, said, now: {
+            "mail": _mail_card(context, conn, said),
+            "board": _board_card(context, conn, said),
+            "finds": _finds_card(context, conn, said),
+            "diary": _diary_card(context, said, now),
+            "terminal": _terminal_card(context, conn, said),
+        },
+    )
+
+
+# --- The panels -----------------------------------------------------------------
+
+
+def _panels(
+    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
+) -> Data:
+    world_state, needs = load_state(conn, context.town)
+    weather = known_weather(conn, real_clock(context.clock).now())
+    top = _top(context, now, weather)
+    if world_state is None or needs is None:
+        waking = context.words.say("panels.waking", name=context.names.name)
+        return {
+            "top": top,
+            "waking": waking,
+            "needs": None,
+            "right": None,
+            "under": None,
+        }
+    return {
+        "top": top,
+        "waking": None,
+        "needs": _needs(context, needs),
+        "right": _right(context, conn, said, world_state),
+        "under": _under(context, said, world_state, now),
+    }
+
+
+def _top(context: PageContext, now: datetime, weather: Weather | None) -> Data:
+    """The town's day and time, with the part of the day ("Year 1, Day 3, 9:40 AM,
+    morning"), and the weather; on the resident's birthday in the town, that it
+    is."""
+    words = context.words
+    when = {"time": town_moment(words, now, context.clock)}
+    daylight = part_of_day(to_local(now)) != "night"
+    birthday = None
+    if years := years_here(day_number(now)):
+        name = context.names.name
+        birthday = words.say("panels.birthday", count=years, name=name)
+    return {
+        "when": words.parts("panels.when", when=when, part=part_words(words, now)),
+        "weather": weather_shown(words, weather, daylight),
+        "birthday": birthday,
+    }
+
+
+def weather_shown(words: Words, weather: Weather | None, daylight: bool) -> Data | None:
+    """The weather in a few words, while it is known: the sky (sunny, for clear in
+    daylight), how warm, and the wind if there is one, as the weather itself tells
+    them; and its credit."""
+    if weather is None:
+        return None
+    sky = "sunny" if weather.kind == "clear" and daylight else weather.kind
+    parts = [
+        words.say(f"weather.sky.{sky}"),
+        words.say("weather.degrees", degrees=round(weather.temperature)),
+    ]
+    if weather.windiness is not None:
+        parts.append(words.say(f"weather.wind.{weather.windiness}"))
+    # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
+    source = {"link": {"href": OPEN_METEO, "text": "Open-Meteo"}}
+    return {
+        "brief": words.say("weather.separator").join(parts),
+        "credit": words.parts("weather.credit", source=source),
+    }
+
+
+def _needs(context: PageContext, needs: Needs) -> Data:
+    """How it is: how well each need is met, and the mood, as gauges, each from 0
+    to 1, with where a gauge counts as low, and as high."""
+    words = context.words
+    gauges = [(words.say(f"gauges.{need}"), 1 - needs.levels[need]) for need in GAUGES]
+    gauges.append((words.say("gauges.mood"), needs.mood))
+    return {
+        "label": words.say("panels.needs", name=context.names.name),
+        "gauges": [
+            {"label": label, "value": round(value, 2)} for label, value in gauges
+        ],
+        "low": GAUGE_LOW,
+        "high": GAUGE_HIGH,
+    }
+
+
+def _right(
+    context: PageContext,
+    conn: sqlite3.Connection,
+    said: Translated,
+    world_state: WorldState,
+) -> Data:
+    """Its newest thought, and the newest few lines of its feed but for the start of
+    what it is doing now (the line under the town says that), newest first; each
+    with a link to the whole of it on the Details page."""
+    words, name = context.words, context.names.name
+    latest = Thoughts(conn).latest(1)
+    underway = world_state.underway
+    now = None if underway is None else f"started {underway.move.doing}"
+    lines = feed_rows(conn, FEED_SHOWN, skip=now)
+    return {
+        "thinking": {
+            "heading": words.say("details.thinking"),
+            "thought": thought(context, said, latest[0]) if latest else None,
+            "nothing": words.say("thoughts.nothing"),
+            "more": {
+                "href": "/details#thinking",
+                "text": words.say("panels.all_thoughts", name=name),
+            },
+        },
+        "lately": {
+            "heading": words.say("panels.lately"),
+            "lines": [feed_line(context, said, row) for row in lines],
+            "nothing": words.say("details.nothing"),
+            "more": {
+                "href": "/details#feed",
+                "text": words.say("panels.whole_feed", name=name),
+            },
+        },
+    }
+
+
+def _under(
+    context: PageContext, said: Translated, world_state: WorldState, now: datetime
+) -> Data:
+    """What it is doing, and where, in words; and while something is under way,
+    when it began and when it ends, in town time (the end only as a time of day if
+    it ends the day it began), and how far along it is, from 0 to 1. What it is
+    doing is in the town's words, or, for what it named itself (practicing a craft
+    of its own), as the translations have it (`said`)."""
+    words, name = context.words, context.names.name
+    town_words = context.town_words
+    place = context.town.places.get(world_state.location)
+    where = town_words.where(world_state.location) or words.say("under.somewhere")
+    underway = world_state.underway
+    if underway is None:
+        return {"doing": words.say("under.at", name=name, where=where), "along": None}
+    move = underway.move
+    doing = said.text(town_words.doing(move))
+    # Where it is goes without saying for a walk, and for what names the place
+    # already ("looking around the garden"), as the town's own words tell, in any
+    # language.
+    named = place is not None and content_words(place.name) & content_words(move.doing)
+    if isinstance(move, Go) or named:
+        text = words.say("under.doing", name=name, doing=doing)
+    else:
+        text = words.say("under.doing_at", name=name, doing=doing, where=where)
+    same_day = day_number(underway.started_at) == day_number(underway.ends_at)
+    start = {"time": town_moment(words, underway.started_at, context.clock)}
+    end = {
+        "time": town_moment(words, underway.ends_at, context.clock, time_only=same_day)
+    }
+    span = (underway.ends_at - underway.started_at).total_seconds()
+    gone = (now - underway.started_at).total_seconds()
+    along = min(1.0, max(0.0, gone / span)) if span > 0 else 1.0
+    return {
+        "doing": text,
+        "along": {
+            "span": words.parts("under.span", start=start, end=end),
+            "value": round(along, 2),
+            "label": words.say("under.along"),
+        },
+    }
+
+
+# --- The cards ------------------------------------------------------------------
+
+
+def _mail_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """How much is waiting in the mailbox, and the latest letters between the
+    resident and the owner or a friend, with where to write, or read them all."""
+    words, name = context.words, context.names.name
+    letters = Letters(conn)
+    waiting = letters.unread()
+    if waiting:
+        many = words.say("cards.mail.waiting", count=len(waiting), name=name)
+    else:
+        many = words.say("cards.mail.nothing")
+    known = People(conn).known(context.names.keeper)
+    items = []
+    # Each letter folded to who, when and its start, opening to the whole of it: the
+    # owner's and every friend's, a friend's by their name, but only what everyone
+    # may see (never a note held, or not checked yet).
+    for letter in reversed(letters.latest(LETTERS_SHOWN, public=True)):
+        friend = None if letter.person == KEEPER else name_of(letter.person, known)
+        # A visitor sees the owner named, as anyone else is, not "you".
+        if friend is None and context.visitor:
+            friend = context.names.keeper
+        if letter.direction == "to resident":
+            who = (
+                words.say("cards.mail.from_you")
+                if friend is None
+                else words.say("cards.mail.from_friend", friend=friend)
+            )
+        elif friend is None:
+            who = words.say("cards.mail.from_resident", name=name)
+        else:
+            who = words.say("cards.mail.from_resident_to", name=name, friend=friend)
+        # A letter crosses from the reader's world, so it is told in real time.
+        sent = {"time": real_moment(words, real_time(context.clock, letter.at))}
+        whole = written(said, letter.text)
+        # Its start, shortened from what is shown, and marked as the whole is; it
+        # shows only while the letter is folded (see .start in style.css).
+        start = shorten(one_line(whole["text"]), LETTER_WORDS, LETTER_CHARS)
+        items.append(
+            {
+                "status": words.parts("cards.mail.status", who=who, when=sent),
+                "start": {**whole, "text": start},
+                "said": whole,
+            }
+        )
+    # The owner leaves a note; a visitor reads the letters.
+    if context.visitor:
+        link = {"href": "/letters", "text": words.say("cards.mail.read_letters")}
+    else:
+        link = {"href": "/note", "text": words.say("cards.mail.leave_note")}
+    return {
+        "title": words.say("cards.mail.title"),
+        "waiting": many,
+        "letters": items,
+        "link": link,
+    }
+
+
+def _board_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """What is pinned on the noticeboard, each with whether a note answers it, or,
+    for the owner, a way to answer it."""
+    words = context.words
+    # Answered once the owner has sent a note about it, whether or not the
+    # resident has read it yet.
+    answered = Letters(conn).answered_pins()
+    items = []
+    for pin in Board(conn).pinned():
+        answer = None
+        # Answering is by note, which a visitor cannot leave.
+        if pin.id not in answered and not context.visitor:
+            answer = {
+                "href": f"/note?about={pin.id}",
+                "text": words.say("cards.board.answer"),
+            }
+        items.append(
+            {
+                "kind": pin.kind,
+                "kindShown": words.say(f"cards.board.kinds.{pin.kind}"),
+                "said": written(said, pin.text),
+                "answered": (
+                    words.say("cards.board.answered") if pin.id in answered else None
+                ),
+                "answer": answer,
+            }
+        )
+    return {
+        "title": words.say("cards.board.title"),
+        "items": items,
+        "nothing": words.say("cards.board.nothing"),
+    }
+
+
+def _finds_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """What it has kept, newest first, each with where it found it and when."""
+    words = context.words
+    return {
+        "title": words.say("cards.finds.title"),
+        "items": [
+            {
+                "text": found_words(context, found, said),
+                "at": town_moment(words, found.at, context.clock),
+            }
+            for found in reversed(Finds(conn, ()).kept())
+        ],
+        "nothing": words.say("cards.finds.nothing"),
+    }
+
+
+def _diary_card(context: PageContext, said: Translated, now: datetime) -> Data:
+    """Today's diary, with a link to its days."""
+    words = context.words
+    return {
+        "title": words.say("cards.diary.title"),
+        "items": diary_today(context, said, now),
+        "nothing": words.say("cards.diary.nothing"),
+        "link": {
+            "href": "/days",
+            "text": words.say("cards.diary.days", name=context.names.name),
+        },
+    }
+
+
+def _terminal_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """What it has looked up lately at the old terminal, newest first: each topic,
+    when, and what it found with the titles of the pages it read, or how it went if
+    it found nothing."""
+    words = context.words
+    items = []
+    for lookup in Lookups(conn).recent(LOOKUPS_SHOWN):
+        found = lookup.outcome == "found" and lookup.text is not None
+        # Folded to when and what, opening to what it found and the titles of the
+        # pages it read: never their links. A page with no title of its own has its
+        # link for one, so it is left out.
+        titles = [
+            source.title for source in lookup.sources if source.title != source.url
+        ]
+        items.append(
+            {
+                "at": town_moment(words, lookup.at, context.clock),
+                "topic": written(said, lookup.topic),
+                "outcome": (
+                    None if found else words.say(f"cards.terminal.{lookup.outcome}")
+                ),
+                "found": written(said, lookup.text) if found else None,
+                "read": titles if found else [],
+            }
+        )
+    return {
+        "title": words.say("cards.terminal.title"),
+        "items": items,
+        "nothing": words.say("cards.terminal.nothing"),
+        "readHeading": words.say("cards.terminal.read"),
+    }

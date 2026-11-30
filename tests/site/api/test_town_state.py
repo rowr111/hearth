@@ -10,8 +10,8 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
 from hearth.resident.identity import Identity
+from hearth.site.api.town_state import town_state
 from hearth.site.pages import load_page_context, page_version
-from hearth.site.townstate import town_state
 from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.town.chores import Chores

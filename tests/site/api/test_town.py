@@ -1,0 +1,730 @@
+"""The Town page's data (see api.town): its panels, what sits around the town, and
+its cards, what a clickable thing on the town shows, in each language."""
+
+import json
+import random
+from dataclasses import replace
+from datetime import datetime, timedelta
+
+import pytest
+from api_town import JUNIPER_IN_JAPANESE, NOW, RESIDENT, TOWN, in_japanese, strings
+from api_town import think as think_at
+from fakes import Choose
+
+from hearth.loop import Loop
+from hearth.mail.board import Board
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER, People
+from hearth.remembering.diary import Diary
+from hearth.remembering.lookups import Lookups, Source, Topic
+from hearth.remembering.memory import Memory
+from hearth.resident.threads import ProposedThread, Threads
+from hearth.site.api.shared import real_moment, town_moment
+from hearth.site.api.town import (
+    LOOKUPS_SHOWN,
+    OPEN_METEO,
+    cards,
+    panels,
+    weather_shown,
+)
+from hearth.site.pages import GAUGE_HIGH, GAUGE_LOW, GAUGES, load_page_context
+from hearth.site.when import day_label
+from hearth.site.words import load_words
+from hearth.state import world_to_json
+from hearth.storage import save_state
+from hearth.town.clock import ManualClock, day_number
+from hearth.town.finds import Find, Finds
+from hearth.town.weather import Weather, weather_to_json
+from hearth.town.world import Underway, WorldState
+from hearth.translations import Translations
+
+ENGLISH = load_words()["en"]
+RISKY = "<script>x</script>"
+CREDIT = {"link": {"href": OPEN_METEO, "text": "Open-Meteo"}}
+
+
+def stepped(database, label="tidy the den", at=NOW, later=timedelta()):
+    """The panels `later` after one step, at `at`, of a loop whose mind chooses
+    `label`."""
+    path, conn = database
+    clock = ManualClock(at)
+    Loop(conn, TOWN, clock, Choose(label)).step()
+    clock.advance(later)
+    return panels(load_page_context(path, TOWN, RESIDENT, clock))
+
+
+def now_panels(database):
+    """The panels at NOW, as the database stands."""
+    path, _ = database
+    return panels(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
+
+
+def shown_cards(database, diary=None):
+    path, _ = database
+    clock = ManualClock(NOW)
+    return cards(load_page_context(path, TOWN, RESIDENT, clock, diary=diary))
+
+
+def japanese(database):
+    """A page context in Japanese, the resident named in Japanese too."""
+    path, _ = database
+    return in_japanese(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
+
+
+def think(conn, minutes, consider):
+    think_at(conn, NOW + timedelta(minutes=minutes), consider)
+
+
+def open_thread(conn, text, kind):
+    evidence = "the pocket watch ticked"
+    proposed = ProposedThread(text, evidence, kind=kind)
+    Threads(conn).revise([proposed], [f"At last {evidence} again."], NOW)
+
+
+def span(start, end, same_day=True):
+    """When something under way began and ends, as the line under the town says it:
+    in town time, the end only as a time of day when it ends the day it began."""
+    clock = ManualClock(start)
+    began = {"time": town_moment(ENGLISH, start, clock)}
+    ends = {"time": town_moment(ENGLISH, end, clock, time_only=same_day)}
+    return ENGLISH.parts("under.span", start=began, end=ends)
+
+
+# --- Before anything ---------------------------------------------------------------
+
+
+def test_before_anything_all_but_the_top_say_it_is_waking_up(database):
+    shown = now_panels(database)
+    assert shown["waking"] == "Juniper is just waking up."
+    assert (shown["needs"], shown["right"], shown["under"]) == (None, None, None)
+    [when, _] = shown["top"]["when"]
+    assert when["time"]["shown"].startswith(day_label(ENGLISH, day_number(NOW)))
+
+
+def test_before_anything_it_is_waking_up_in_japanese(database):
+    context = japanese(database)
+    waking = context.words.say("panels.waking", name=JUNIPER_IN_JAPANESE)
+    assert panels(context)["waking"] == waking
+
+
+# --- The top -----------------------------------------------------------------------
+
+
+def test_the_top_tells_the_town_s_day_and_time(database):
+    top = stepped(database)["top"]
+    # In town time in full, with the part of the day; its real moment in the tooltip.
+    when = town_moment(ENGLISH, NOW, ManualClock(NOW))
+    assert when["datetime"] == NOW.isoformat()
+    assert top == {
+        "when": [{"time": when}, ", afternoon"],
+        "weather": None,
+        "birthday": None,
+    }
+
+
+def test_on_its_birthday_in_the_town_the_top_says_so(database):
+    path, _ = database
+    # Day 366, the first of year 2 (2000 was a leap year: days, not dates).
+    birthday = datetime(2000, 12, 31, 15).astimezone()
+    clock = ManualClock(birthday)
+    top = panels(load_page_context(path, TOWN, RESIDENT, clock))["top"]
+    assert top["birthday"] == (
+        "Today is Juniper's birthday in the town: Juniper came to live here a year "
+        "ago today."
+    )
+    clock.advance(timedelta(days=365))  # day 1 of year 3
+    top = panels(load_page_context(path, TOWN, RESIDENT, clock))["top"]
+    assert "came to live here 2 years ago today." in top["birthday"]
+    clock.advance(timedelta(days=1))
+    top = panels(load_page_context(path, TOWN, RESIDENT, clock))["top"]
+    assert top["birthday"] is None
+    # In Japanese, with its name in Japanese.
+    context = in_japanese(
+        load_page_context(path, TOWN, RESIDENT, ManualClock(birthday))
+    )
+    said = context.words.say("panels.birthday", count=1, name=JUNIPER_IN_JAPANESE)
+    assert panels(context)["top"]["birthday"] == said
+
+
+def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
+    _, conn = database
+    rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0)
+    with conn:
+        save_state(conn, "weather", weather_to_json(rain), NOW)
+    weather = stepped(database)["top"]["weather"]
+    assert weather["brief"] == "Rain, 6 degrees"
+    assert weather["credit"] == ["(weather from ", CREDIT, ")"]
+
+
+@pytest.mark.parametrize(
+    ("weather", "daylight", "brief"),
+    [
+        (("rain", 5.4, 45.0, 70.0), True, "Rain, 5 degrees, strong wind"),
+        (("clear", 21.0, 10.0, 15.0), True, "Sunny, 21 degrees"),
+        (("clear", 3.0, 10.0, 15.0), False, "Clear, 3 degrees"),
+        (("partly cloudy", 9.0, 12.0, 25.0), True, "Partly cloudy, 9 degrees, breezy"),
+        (("storm", -0.4, 10.0, 15.0), True, "Storm, 0 degrees, strong wind"),
+    ],
+)
+def test_the_weather_in_a_few_words(weather, daylight, brief):
+    shown = weather_shown(ENGLISH, Weather(NOW, *weather), daylight)
+    assert shown["brief"] == brief
+    assert weather_shown(ENGLISH, None, daylight) is None
+
+
+def test_the_weather_and_the_part_of_the_day_in_japanese(database):
+    _, conn = database
+    windy = Weather(NOW - timedelta(minutes=20), "clear", 13.0, 25.0, 30.0)
+    with conn:
+        save_state(conn, "weather", weather_to_json(windy), NOW)
+    context = japanese(database)
+    words = context.words
+    top = panels(context)["top"]
+    sky = words.say("weather.separator").join(
+        [
+            words.say("weather.sky.sunny"),
+            words.say("weather.degrees", degrees=13),
+            words.say("weather.wind.breeze"),
+        ]
+    )
+    assert top["weather"] == {
+        "brief": sky,
+        "credit": words.parts("weather.credit", source=CREDIT),
+    }
+    afternoon = words.say("time.parts.afternoon")
+    assert any(afternoon in part for part in top["when"] if isinstance(part, str))
+
+
+# --- The needs ---------------------------------------------------------------------
+
+
+def test_the_needs_are_gauges_from_nothing_to_full(database):
+    needs = stepped(database)["needs"]
+    assert needs["label"] == "How well each of Juniper's needs is met"
+    labels = [gauge["label"] for gauge in needs["gauges"]]
+    assert labels == [*(ENGLISH.say(f"gauges.{g}") for g in GAUGES), "Mood"]
+    assert all(0 <= gauge["value"] <= 1 for gauge in needs["gauges"])
+    assert (needs["low"], needs["high"]) == (GAUGE_LOW, GAUGE_HIGH)
+
+
+# --- The right ---------------------------------------------------------------------
+
+
+def test_the_thinking_box_shows_only_the_newest_thought_and_links_to_them_all(
+    database,
+):
+    _, conn = database
+    stepped(database)
+    for minute, words in [(1, "The first thought."), (2, "The newest thought.")]:
+        think(conn, minute, words)
+    thinking = now_panels(database)["right"]["thinking"]
+    assert thinking["heading"] == "Thinking"
+    assert thinking["thought"]["considered"] == {"text": "The newest thought."}
+    assert "The first thought." not in json.dumps(thinking)
+    assert thinking["more"] == {
+        "href": "/details#thinking",
+        "text": "All of Juniper's thoughts",
+    }
+
+
+def test_the_feed_box_shows_the_newest_lines_but_what_it_is_doing_now(database):
+    _, conn = database
+    memory = Memory(conn)
+    for minutes, kind, text in [
+        (40, "noticed", "a robin sang"),
+        (30, "did", "watered the herbs"),
+        (20, "noticed", "a bee bumbled past"),
+        (10, "felt", "felt calm"),
+    ]:
+        memory.add_feed(NOW - timedelta(minutes=minutes), kind, text)
+    lately = stepped(database)["right"]["lately"]  # its turn: it starts tidying
+    assert lately["heading"] == "Just now"
+    # What it is doing now is said under the town, so not again here; newest first,
+    # and only the newest three.
+    assert [line["what"]["text"] for line in lately["lines"]] == [
+        "felt calm",
+        "a bee bumbled past",
+        "watered the herbs",
+    ]
+    assert lately["more"] == {
+        "href": "/details#feed",
+        "text": "Everything that has happened",
+    }
+
+
+def test_the_right_no_longer_shows_what_it_is_up_to(database):
+    _, conn = database
+    open_thread(conn, "mend the pocket watch", "project")
+    Letters(conn).leave(KEEPER, NOW, "Hello, Juniper!")
+    Board(conn).pin(NOW, "wish", "a new spring for the clock")
+    right = json.dumps(stepped(database)["right"])
+    for gone in ("Right now", "Earlier thoughts", "Working on", "On the noticeboard"):
+        assert gone not in right
+    assert "mend the pocket watch" not in right
+    assert "mail waiting" not in right
+
+
+# --- Under the town ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("label", "doing"),
+    [
+        ("tidy the den", "Juniper is tidying the den, at home."),
+        ("go to the garden", "Juniper is walking to the garden."),
+    ],
+)
+def test_under_the_town_it_says_what_it_is_doing_and_where(database, label, doing):
+    assert stepped(database, label)["under"]["doing"] == doing
+
+
+@pytest.mark.parametrize(
+    ("label", "doing"),
+    [
+        ("look around the garden", "Juniper is looking around the garden."),
+        ("water the herbs", "Juniper is watering the herbs, in the garden."),
+    ],
+)
+def test_where_it_is_goes_unsaid_when_what_it_is_doing_names_it(database, label, doing):
+    _, conn = database
+    stepped(database)
+    garden = TOWN.activities_in(TOWN.places["garden"])
+    activity = next(a for a in garden if a.label == label)
+    underway = Underway(activity, NOW, NOW + timedelta(minutes=activity.minutes))
+    state = WorldState(location="garden", underway=underway)
+    with conn:
+        save_state(conn, "world", world_to_json(state), NOW)
+    assert now_panels(database)["under"]["doing"] == doing
+
+
+def test_under_the_town_it_says_when_it_began_and_ends_and_how_far_along(database):
+    under = stepped(database, "tidy the den", later=timedelta(minutes=5))["under"]
+    assert under["along"] == {
+        "span": span(NOW, NOW + timedelta(minutes=20)),
+        "value": 0.25,
+        "label": "How far along",
+    }
+
+
+def test_a_walk_has_its_bar_too(database):
+    along = stepped(database, "go to the garden")["under"]["along"]
+    assert along["span"] == span(NOW, NOW + timedelta(minutes=2))
+    assert along["value"] == 0
+
+
+def test_what_lasts_until_dawn_says_until_when_in_full_since_it_is_the_next_day(
+    database,
+):
+    night = datetime(2026, 11, 27, 23).astimezone()
+    dawn = datetime(2026, 11, 28, 7).astimezone()
+    under = stepped(database, "sleep", at=night, later=timedelta(hours=2))["under"]
+    assert under["doing"] == "Juniper is sleeping, at home."
+    assert under["along"]["span"] == span(night, dawn, same_day=False)
+    [_, _, end] = under["along"]["span"]
+    assert end["time"]["shown"].startswith(day_label(ENGLISH, day_number(dawn)))
+    assert under["along"]["value"] == 0.25
+
+
+def test_with_nothing_under_way_there_is_no_bar(database):
+    _, conn = database
+    stepped(database)
+    with conn:
+        save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
+    assert now_panels(database)["under"] == {
+        "doing": "Juniper is at home.",
+        "along": None,
+    }
+
+
+def test_what_juniper_wrote_comes_as_text_never_html_in_the_panels(database):
+    _, conn = database
+    stepped(database)
+    think(conn, 1, f"An older thought about {RISKY}.")
+    think(conn, 2, f"A thought about {RISKY}.")
+    open_thread(conn, f"find {RISKY} for the pocket watch", "project")
+    Board(conn).pin(NOW, "question", f"who left {RISKY}?")
+    Memory(conn).add_feed(NOW, "noticed", f"noticed {RISKY}")
+    shown = now_panels(database)
+    assert "&lt;" not in json.dumps(shown)
+    # The newest thought and what it noticed: the rest is not shown on the right.
+    assert sum(RISKY in text for text in strings(shown["right"])) == 2
+
+
+# --- The cards ---------------------------------------------------------------------
+
+
+def test_the_mailbox_card_counts_the_letters_waiting_in_each_language(database):
+    _, conn = database
+    letters = Letters(conn)
+    letters.leave(KEEPER, NOW - timedelta(hours=1), "One.")
+    assert shown_cards(database)["mail"]["waiting"] == "1 letter waiting for Juniper."
+    letters.leave(KEEPER, NOW, "Two.")
+    assert shown_cards(database)["mail"]["waiting"] == "2 letters waiting for Juniper."
+    context = japanese(database)
+    said = context.words.say("cards.mail.waiting", count=2, name=JUNIPER_IN_JAPANESE)
+    assert cards(context)["mail"]["waiting"] == said
+
+
+def test_the_cards_in_japanese_are_worded_in_japanese(database):
+    _, conn = database
+    Board(conn).pin(NOW, "wish", "a new spring")
+    context = japanese(database)
+    english, words = context.wording["en"], context.words
+    shown = cards(context)
+    for card, keys in {
+        "mail": ("title", "nothing", "leave_note"),
+        "board": ("title", "answer"),
+        "finds": ("title", "nothing"),
+        "diary": ("title", "nothing"),
+        "terminal": ("title", "nothing"),
+    }.items():
+        texts = strings(shown[card])
+        for key in keys:
+            assert words.say(f"cards.{card}.{key}") in texts
+            assert english.say(f"cards.{card}.{key}") not in texts
+    days = words.say("cards.diary.days", name=JUNIPER_IN_JAPANESE)
+    assert shown["diary"]["link"] == {"href": "/days", "text": days}
+    # The kind of pin is worded, but keeps its own name for the page's colors.
+    [pin] = shown["board"]["items"]
+    assert (pin["kind"], pin["kindShown"]) == (
+        "wish",
+        words.say("cards.board.kinds.wish"),
+    )
+
+
+def test_the_panels_in_japanese_are_worded_in_japanese(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    context = japanese(database)
+    english, words = context.wording["en"], context.words
+    shown = panels(context)
+    right = strings(shown["right"])
+    for key in ("lately", "whole_feed"):
+        assert words.say(f"panels.{key}") in right
+        assert english.say(f"panels.{key}") not in right
+    assert words.say("panels.all_thoughts", name=JUNIPER_IN_JAPANESE) in right
+    assert words.say("details.thinking") in right
+    assert shown["needs"]["label"] == (
+        words.say("panels.needs", name=JUNIPER_IN_JAPANESE)
+    )
+    # What it is doing is a Japanese sentence around its name, and the bar is named
+    # in Japanese.
+    assert shown["under"]["doing"].startswith(JUNIPER_IN_JAPANESE)
+    assert shown["under"]["along"]["label"] == words.say("under.along")
+
+
+def test_the_noticeboard_card_offers_a_way_to_answer_each_unanswered_pin(database):
+    _, conn = database
+    board = Board(conn)
+    asked = board.pin(NOW - timedelta(hours=2), "question", "Who hums at night?")
+    wished = board.pin(NOW - timedelta(hours=1), "wish", "a new spring")
+    # Answered as soon as a note about it is sent, before Juniper reads it.
+    Letters(conn).leave(KEEPER, NOW, "Here is a spring.", wished.id)
+    card = shown_cards(database)["board"]
+    assert card["title"] == "The noticeboard"
+    pins = {pin["said"]["text"]: pin for pin in card["items"]}
+    assert pins["Who hums at night?"]["answer"] == {
+        "href": f"/note?about={asked.id}",
+        "text": "Answer this",
+    }
+    assert pins["Who hums at night?"]["answered"] is None
+    assert pins["a new spring"]["answered"] == "answered"
+    assert pins["a new spring"]["answer"] is None
+
+
+def test_the_mailbox_card_says_what_is_waiting_and_the_latest_letters(database):
+    _, conn = database
+    letters = Letters(conn)
+    first = letters.leave(KEEPER, NOW - timedelta(days=1), "Hello, Juniper!")
+    letters.mark_read([first], NOW - timedelta(hours=20))
+    letters.reply([first], NOW - timedelta(hours=19), "Dear Keeper, the moss is soft.")
+    letters.leave(KEEPER, NOW, "How is the moss?")
+    card = shown_cards(database)["mail"]
+    assert card["waiting"] == "1 letter waiting for Juniper."
+    # Newest first.
+    assert [letter["said"]["text"] for letter in card["letters"]] == [
+        "How is the moss?",
+        "Dear Keeper, the moss is soft.",
+        "Hello, Juniper!",
+    ]
+    # A letter crosses from the reader's world: in real time, in full.
+    newest, reply, _ = card["letters"]
+    assert newest["status"] == ["from you, ", {"time": real_moment(ENGLISH, NOW)}]
+    replied = real_moment(ENGLISH, NOW - timedelta(hours=19))
+    assert reply["status"] == ["from Juniper, ", {"time": replied}]
+    assert card["link"] == {"href": "/note", "text": "Leave a note"}
+
+
+def test_the_mailbox_card_names_a_friend_and_juniper_s_reply_to_them(database):
+    _, conn = database
+    mossy = People(conn).add("Mossy", NOW - timedelta(days=2))
+    letters = Letters(conn)
+    note = letters.leave(mossy.id, NOW - timedelta(hours=3), "Hello from the hill.")
+    letters.screened(note, True, NOW - timedelta(hours=3))
+    letters.mark_read([note], NOW - timedelta(hours=2))
+    letters.reply([note], NOW - timedelta(hours=1), "Hello, Mossy.")
+    letters.leave(KEEPER, NOW, "And hello from me.")
+    statuses = [
+        letter["status"][0] for letter in shown_cards(database)["mail"]["letters"]
+    ]
+    assert statuses == ["from you, ", "from Juniper to Mossy, ", "from Mossy, "]
+
+
+def test_a_letter_on_the_mailbox_card_opens_to_the_whole_of_it(database):
+    _, conn = database
+    long = " ".join(f"word{n}" for n in range(60)) + "\nA second line & more."
+    Letters(conn).leave(KEEPER, NOW, long)
+    [letter] = shown_cards(database)["mail"]["letters"]
+    start = letter["start"]["text"]
+    assert start.startswith("word0 ")
+    assert "word59" not in start  # folded to its start
+    assert "..." in start
+    assert letter["said"] == {"text": long}
+
+
+def test_the_mailbox_card_for_a_visitor_names_the_keeper_and_leads_to_the_letters(
+    database,
+):
+    _, conn = database
+    letters = Letters(conn)
+    mine = letters.leave(KEEPER, NOW - timedelta(hours=1), "Hello!")
+    letters.mark_read([mine], NOW)
+    letters.reply([mine], NOW, "Hello back.")
+    path, _ = database
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
+    card = cards(replace(context, visitor=True))["mail"]
+    statuses = [letter["status"][0] for letter in card["letters"]]
+    assert statuses == ["from Juniper to the Keeper, ", "from the Keeper, "]
+    assert card["link"] == {"href": "/letters", "text": "Read the letters"}
+    assert "/note" not in json.dumps(card)
+
+
+def test_the_noticeboard_card_offers_visitors_no_way_to_answer(database):
+    path, conn = database
+    Board(conn).pin(NOW, "wish", "I wish for a lantern.")
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
+    [pin] = cards(replace(context, visitor=True))["board"]["items"]
+    assert pin["answer"] is None
+    [pin] = cards(context)["board"]["items"]
+    assert pin["answer"]["href"].startswith("/note?about=")
+
+
+def test_the_shelf_card_shows_what_it_kept_newest_first(database):
+    _, conn = database
+    finds = Finds(
+        conn,
+        [
+            Find("a rusty key", "stream", "object", "a rusty key"),
+            Find("a blue bead", "garden", "object", "a blue bead"),
+        ],
+    )
+    for days, place in [(3, "stream"), (1, "garden")]:
+        at = NOW - timedelta(days=days)
+        finds.come_across(place, at, random.Random(1))
+        finds.keep_held(at)
+    items = shown_cards(database)["finds"]["items"]
+    assert [item["text"] for item in items] == [
+        "a blue bead, found in the garden",
+        "a rusty key, found on the path by the stream",
+    ]
+    found = town_moment(ENGLISH, NOW - timedelta(days=3), ManualClock(NOW))
+    assert items[1]["at"] == found
+
+
+def test_the_desk_card_shows_today_s_diary(database, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(NOW - timedelta(hours=1), "The moss was soft today.")
+    card = shown_cards(database, diary)["diary"]
+    assert card["title"] == "Today's diary"
+    [entry] = card["items"]
+    assert entry["said"] == {"text": "The moss was soft today."}
+    assert card["link"] == {"href": "/days", "text": "Juniper's days"}
+
+
+def test_the_terminal_card_shows_what_it_looked_up_newest_first(database):
+    _, conn = database
+    lookups = Lookups(conn)
+    moss = Topic("question", "7", "why does moss grow?")
+    wiki = Source("Moss - Wikipedia", "https://en.wikipedia.org/wiki/Moss")
+    untitled = Source("https://example.org/moss", "https://example.org/moss")
+    lookups.record(
+        NOW - timedelta(hours=3),
+        moss,
+        "found",
+        "Moss keeps damp in the shade.",
+        [wiki, untitled],
+        searches=1,
+        pages=1,
+    )
+    moths = Topic("interest", "1", "moths")
+    lookups.record(NOW - timedelta(hours=2), moths, "declined")
+    herons = Topic("interest", "2", "herons")
+    lookups.record(NOW - timedelta(hours=1), herons, "hummed")
+    card = shown_cards(database)["terminal"]
+    assert card["title"] == "The old terminal"
+    herons, moths, moss = card["items"]  # newest first
+    # What it found, and the titles of the pages it read.
+    assert moss["topic"] == {"text": "why does moss grow?"}
+    assert moss["at"] == town_moment(
+        ENGLISH, NOW - timedelta(hours=3), ManualClock(NOW)
+    )
+    assert moss["found"] == {"text": "Moss keeps damp in the shade."}
+    assert (moss["outcome"], moss["read"]) == (None, ["Moss - Wikipedia"])
+    assert card["readHeading"] == ENGLISH.say("cards.terminal.read")
+    # The tries that found nothing say how they went.
+    assert (moths["outcome"], moths["found"]) == ("thought better of it", None)
+    assert herons["outcome"].startswith("the terminal only hummed")
+    # No links, and no addresses: not the pages' it read.
+    assert "http" not in json.dumps(card)
+    assert "example." not in json.dumps(card)
+
+
+def test_the_terminal_card_shows_only_the_latest_few(database):
+    _, conn = database
+    lookups = Lookups(conn)
+    for hours in range(LOOKUPS_SHOWN + 1):
+        topic = Topic("interest", str(hours), f"topic number {hours}")
+        lookups.record(NOW - timedelta(hours=hours), topic, "declined")
+    items = shown_cards(database)["terminal"]["items"]
+    assert len(items) == LOOKUPS_SHOWN
+    assert f"topic number {LOOKUPS_SHOWN}" not in json.dumps(items)  # the oldest
+
+
+def test_each_card_says_when_there_is_nothing_in_it(database):
+    shown = shown_cards(database, None)
+    assert shown["mail"]["waiting"] == "Nothing waiting."
+    assert shown["mail"]["letters"] == []
+    for card, nothing in [
+        ("board", "Nothing pinned."),
+        ("finds", "Nothing kept yet."),
+        ("diary", "Nothing written today yet."),
+        ("terminal", "Nothing looked up yet."),
+    ]:
+        assert (shown[card]["items"], shown[card]["nothing"]) == ([], nothing)
+
+
+def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
+    database, tmp_path
+):
+    _, conn = database
+    Board(conn).pin(NOW, "question", f"who left {RISKY}?")
+    Letters(conn).leave(KEEPER, NOW, f"Here is {RISKY}.")
+    diary = Diary(tmp_path / "diary")
+    diary.write(NOW - timedelta(hours=1), f"I found {RISKY} by the lamp.")
+    Lookups(conn).record(
+        NOW,
+        Topic("question", "1", f"what is {RISKY}?"),
+        "found",
+        f"It is {RISKY}.",
+        [Source(f"All about {RISKY}", "https://example.org/")],
+    )
+    shown = shown_cards(database, diary)
+    assert "&lt;" not in json.dumps(shown)
+    for name in ("board", "mail", "diary"):
+        assert any(RISKY in text for text in strings(shown[name]))
+    assert sum(RISKY in text for text in strings(shown["terminal"])) == 3
+
+
+# --- The town's own words in Japanese ------------------------------------------------
+
+
+def test_under_the_town_in_japanese_tells_the_place_and_activity_in_japanese(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    context = japanese(database)
+    words, town_words = context.words, context.town_words
+    tidy = next(a for a in TOWN.places["home"].activities if a.label == "tidy the den")
+    said = words.say(
+        "under.doing_at",
+        name=JUNIPER_IN_JAPANESE,
+        where=town_words.where("home"),
+        doing=town_words.doing(tidy),
+    )
+    assert panels(context)["under"]["doing"] == said
+    assert town_words.doing(tidy) != tidy.doing
+
+
+def test_a_walk_under_the_town_in_japanese_reads_as_the_walk_there(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("go to the garden")).step()
+    context = japanese(database)
+    going = context.town_words.places["garden"].going
+    said = context.words.say("under.doing", name=JUNIPER_IN_JAPANESE, doing=going)
+    assert panels(context)["under"]["doing"] == said
+
+
+def test_a_thought_s_moves_in_japanese(database):
+    _, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    think(conn, 1, "That loose spring again.")
+    context = japanese(database)
+    move = context.town_words.move("tinker at the workbench")
+    chose = context.words.say("thoughts.chose", moves=move)
+    assert panels(context)["right"]["thinking"]["thought"]["chose"] == chose
+    assert move != "tinker at the workbench"
+
+
+def test_the_shelf_card_in_japanese_names_what_it_kept_in_japanese(database):
+    _, conn = database
+    finds = Finds(conn, [Find("a rusty key", "stream", "object", "a rusty key")])
+    finds.come_across("stream", NOW, random.Random(1))
+    finds.keep_held(NOW)
+    context = japanese(database)
+    town_words = context.town_words
+    kept = context.words.say(
+        "found.at",
+        name=town_words.find("a rusty key"),
+        where=town_words.where("stream"),
+    )
+    [item] = cards(context)["finds"]["items"]
+    assert item["text"] == kept
+
+
+def test_a_made_up_find_on_the_shelf_is_named_as_the_translations_have_it(database):
+    _, conn = database
+    finds = Finds(conn, [])
+    feather = Find("a blue feather", "stream", "object", "a blue feather in the reeds")
+    finds.record(feather, NOW, made_up=True)
+    finds.keep_held(NOW)
+    hane = "".join(map(chr, (0x9752, 0x3044, 0x7FBD)))
+    Translations(conn).keep(
+        {"a blue feather": {"en": "a blue feather", "ja": hane}}, NOW
+    )
+    context = japanese(database)
+    kept = context.words.say(
+        "found.at", name=hane, where=context.town_words.where("stream")
+    )
+    [item] = cards(context)["finds"]["items"]
+    assert item["text"] == kept
+    [item] = shown_cards(database)["finds"]["items"]
+    assert item["text"] == "a blue feather, found on the path by the stream"
+
+
+# --- What was written, translated ----------------------------------------------------
+
+
+def test_a_letter_written_in_japanese_reads_in_english_on_english_pages(database):
+    _, conn = database
+    Letters(conn).leave(KEEPER, NOW, "Genki desu ka?")
+    Translations(conn).keep(
+        {"Genki desu ka?": {"en": "How are you?", "ja": "Genki desu ka?"}}, NOW
+    )
+    [letter] = shown_cards(database)["mail"]["letters"]
+    assert letter["said"] == {"text": "How are you?"}
+
+
+def test_a_letter_not_yet_translated_is_marked_english_on_japanese_pages(database):
+    _, conn = database
+    Letters(conn).leave(KEEPER, NOW, "Hello, Juniper!")
+    [letter] = cards(japanese(database))["mail"]["letters"]
+    assert letter["start"] == {"text": "Hello, Juniper!", "lang": "en"}
+    assert letter["said"] == {"text": "Hello, Juniper!", "lang": "en"}
+
+
+def test_the_feed_box_in_japanese_shows_its_lines_translated(database):
+    _, conn = database
+    Memory(conn).add_feed(NOW - timedelta(minutes=5), "noticed", "a robin sang")
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    Translations(conn).keep({"a robin sang": {"ja": "komadori ga utatta"}}, NOW)
+    lines = panels(japanese(database))["right"]["lately"]["lines"]
+    assert {"text": "komadori ga utatta"} in [line["what"] for line in lines]

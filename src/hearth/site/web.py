@@ -62,6 +62,8 @@ from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame
 from hearth.site.api.memories import memories
+from hearth.site.api.town import cards, panels
+from hearth.site.api.town_state import town_state
 from hearth.site.api.who_it_is import who_it_is
 from hearth.site.friends import (
     DECISIONS,
@@ -81,10 +83,10 @@ from hearth.site.pages import (
     connect_read_only,
     esc,
     in_layout,
+    page_version,
     render_town_page,
 )
 from hearth.site.panels import town_cards, town_panels
-from hearth.site.townstate import town_state
 from hearth.site.translated import Translated
 from hearth.site.when import real_time_html, real_when
 from hearth.site.words import Words
@@ -149,6 +151,10 @@ APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]]
         context, thoughts=query.get("thoughts") == ["1"]
     ),
     "/api/memories": lambda context, _: memories(context),
+    # The Town page: its panels, the town's state, and its cards.
+    "/api/town": lambda context, _: panels(context),
+    "/api/town/state": lambda context, _: town_state(context),
+    "/api/town/cards": lambda context, _: cards(context),
 }
 APP_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -671,10 +677,13 @@ def _note_item(
 @dataclass(frozen=True, slots=True)
 class BuiltApp:
     """The app as its build made it: its page, served at each of APP_PAGES, and the
-    files it loads, each by the path it is served at, with its content type."""
+    files it loads, each by the path it is served at, with its content type; and a
+    fingerprint of them all, which changes only when a build does (see
+    page_version)."""
 
     page: bytes
     files: Mapping[str, tuple[bytes, str]]
+    version: str = ""
 
 
 def load_built_app(folder: Path = APP_DIR) -> BuiltApp | None:
@@ -694,7 +703,11 @@ def load_built_app(folder: Path = APP_DIR) -> BuiltApp | None:
             log.warning("The app's build has %s, which is not served.", served)
             continue
         files[served] = (path.read_bytes(), content_type)
-    return BuiltApp(page.read_bytes(), files)
+    built = page.read_bytes()
+    version = page_version(
+        built, *(served.encode() + body for served, (body, _) in files.items())
+    )
+    return BuiltApp(built, files, version)
 
 
 class PageServer(ThreadingHTTPServer):
@@ -704,6 +717,11 @@ class PageServer(ThreadingHTTPServer):
         self, context: PageContext, port: int, app: BuiltApp | None = None
     ) -> None:
         super().__init__((HOST, port), _Handler)
+        # What it serves has one version, the app's build in it too, so an open
+        # page loads itself again after a new build as after any other change.
+        if app is not None:
+            parts = (context.version.encode(), app.version.encode())
+            context = replace(context, version=page_version(*parts))
         self.context = context
         self.app = app
 
@@ -803,9 +821,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(context.panels_script, "text/javascript; charset=utf-8")
         elif url.path == "/sounds.js":
             self._send(context.sounds_script, "text/javascript; charset=utf-8")
-        elif url.path == "/town/art.json":
+        elif url.path in ("/town/art.json", "/api/town/art"):
             self._send(context.art, "application/json")
-        elif url.path == "/town/map.json":
+        elif url.path in ("/town/map.json", "/api/town/map"):
             self._send(context.town_map, "application/json")
         elif url.path == "/town/state.json":
             self._send_fresh(

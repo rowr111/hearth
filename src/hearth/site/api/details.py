@@ -14,7 +14,14 @@ from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
 from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
-from hearth.site.api.shared import Data, page, thought, town_moment, written
+from hearth.site.api.shared import (
+    Data,
+    feed_line,
+    page,
+    thought,
+    town_moment,
+    written,
+)
 from hearth.site.language import ENGLISH
 from hearth.site.pages import PageContext, feed_rows, found_words, known_weather
 from hearth.site.translated import Translated
@@ -58,7 +65,7 @@ def _details(
         },
         "feed": {
             "heading": words.say("details.feed"),
-            "lines": [_feed_line(context, said, row) for row in feed_rows(conn)],
+            "lines": [feed_line(context, said, row) for row in feed_rows(conn)],
             "nothing": words.say("details.nothing"),
         },
     }
@@ -165,17 +172,4 @@ def _told(
             for line in told.observation.splitlines()
         ],
         "feelings": said.text(told.feelings) if told.feelings else "",
-    }
-
-
-def _feed_line(context: PageContext, said: Translated, row: sqlite3.Row) -> Data:
-    """A line of its feed: its town time and kind, and what happened (see
-    feed_items)."""
-    words = context.words
-    return {
-        "id": row["id"],
-        "at": town_moment(words, parse_db_time(row["at"]), context.clock),
-        "kind": row["kind"],
-        "kindShown": words.say(f"details.kinds.{row['kind']}"),
-        "what": written(said, row["text"]),
     }
