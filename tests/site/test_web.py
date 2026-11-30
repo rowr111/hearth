@@ -4,7 +4,7 @@ import random
 import socket
 import sqlite3
 from dataclasses import replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
@@ -31,14 +31,11 @@ from hearth.site.web import (
     HOST,
     load_built_app,
     render_letters_page,
-    render_note_page,
     start_page_server,
 )
-from hearth.site.when import real_time_html, real_when
 from hearth.thinking.mind import ScriptedMind
-from hearth.town.clock import ManualClock, TownClock
+from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
-from hearth.translations import Translations
 
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 RESIDENT = Identity(name="Juniper", species="raccoon", lines=())
@@ -102,7 +99,7 @@ def test_everything_on_the_pages_made_here_is_escaped(setup):
         Identity(name="<b>Juniper</b>", species="raccoon", lines=()),
         context.clock,
     )
-    page = render_note_page(risky)
+    page = render_letters_page(risky)
     assert "<script>alert" not in page
     assert "&lt;script&gt;alert(&#x27;hi&#x27;)&lt;/script&gt; &amp; more" in page
     assert "<b>Juniper</b>" not in page
@@ -144,7 +141,7 @@ def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
 
 def test_no_page_made_here_may_run_a_script(server):
     # Only the app's pages may run scripts, and only its own (see test_the_app_s).
-    for path in ("/note", "/letters", "/friends"):
+    for path in ("/letters", "/friends"):
         _, headers, _ = get(server, path)
         assert "script-src" not in headers["Content-Security-Policy"]
 
@@ -154,6 +151,14 @@ def test_the_town_page_s_old_address_sends_the_browser_home(server):
     assert status == 301
     assert headers["Location"] == "/"
     assert body == b""
+
+
+def test_phones_are_asked_not_to_make_links_of_numbers_or_addresses(server):
+    _, _, body = get(server, "/letters")
+    assert (
+        b'<meta name="format-detection" content="telephone=no, email=no, address=no">'
+        in body
+    )
 
 
 # --- The language ------------------------------------------------------------------
@@ -206,7 +211,7 @@ def test_a_language_hearth_does_not_have_is_refused(server, to):
     assert "Set-Cookie" not in headers
 
 
-@pytest.mark.parametrize("path", ["/letters", "/note", "/friends"])
+@pytest.mark.parametrize("path", ["/letters", "/friends"])
 def test_a_page_comes_in_the_browser_s_language(server, path):
     _, _, body = get(server, path, headers={"Accept-Language": "ja-JP,ja;q=0.9"})
     assert b'<html lang="ja">' in body
@@ -217,7 +222,7 @@ def test_a_page_comes_in_the_browser_s_language(server, path):
 def test_the_picker_s_choice_wins_over_the_browser_s(server):
     _, _, body = get(
         server,
-        "/note",
+        "/friends",
         headers={"Accept-Language": "en-US", "Cookie": f"{COOKIE}=ja"},
     )
     assert b'<html lang="ja">' in body
@@ -262,39 +267,20 @@ def test_a_note_refused_says_why_in_the_reader_s_language(server, setup, note, k
     _, _, context = setup
     words = context.wording["ja"]
     fields = {"token": context.token, "note": note}
-    status, _, body = post_note(server, fields, language="ja-JP")
+    status, headers, body = post(server, fields, language="ja-JP")
     assert status == 400
-    page = body.decode("utf-8")
-    # The note page again, in the reader's language, saying why above the form.
-    assert '<html lang="ja">' in page
-    assert f'<p class="refused">{esc(words.say(key, max=MAX_LETTER_CHARS))}</p>' in page
-    assert '<form method="post" action="/note">' in page
+    # Said to the app, which keeps what was written, in JSON.
+    assert headers["Content-Type"] == "application/json"
+    assert json.loads(body) == {"refused": [words.say(key, max=MAX_LETTER_CHARS)]}
     assert waiting(setup) == []
-
-
-def test_a_refused_note_keeps_what_was_written_and_what_it_answered(server, setup):
-    conn, _, context = setup
-    pin = Board(conn).pin(context.clock.now(), "wish", "I wish for a lantern.")
-    status, _, body = post_note(
-        server,
-        {
-            "token": context.token,
-            "note": "A lantern & a link: moss.example.com",
-            "about": str(pin.id),
-        },
-    )
-    assert status == 400
-    assert b">A lantern &amp; a link: moss.example.com</textarea>" in body
-    assert f'name="about" value="{pin.id}" checked'.encode() in body
-    assert b"Notes can&#x27;t include links." in body
 
 
 def test_an_expired_form_says_so_in_the_reader_s_language(server, setup):
     _, _, context = setup
     words = context.wording["ja"]
-    status, _, body = post_note(server, {"token": "old", "note": "Hi"}, language="ja")
+    status, _, body = post(server, {"token": "old", "note": "Hi"}, language="ja")
     assert status == 403
-    assert esc(words.say("errors.expired")) in body.decode("utf-8")
+    assert json.loads(body) == {"refused": [words.say("errors.expired")]}
 
 
 def test_a_request_too_broken_to_read_still_gets_an_error_page_in_english(server):
@@ -412,7 +398,9 @@ def test_the_app_s_build_is_read_with_only_the_files_hearth_serves(built, tmp_pa
     assert load_built_app(tmp_path / "nowhere") is None
 
 
-@pytest.mark.parametrize("path", ["/", "/details", "/self", "/days", "/memories"])
+@pytest.mark.parametrize(
+    "path", ["/", "/details", "/self", "/days", "/memories", "/note"]
+)
 def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server, path):
     status, headers, body = get(app_server, path)
     assert status == 200
@@ -433,7 +421,9 @@ def test_the_pages_not_in_the_app_are_hearth_s_own_with_no_scripts(app_server):
 
 
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
-@pytest.mark.parametrize("path", ["/", "/details", "/self", "/days", "/memories"])
+@pytest.mark.parametrize(
+    "path", ["/", "/details", "/self", "/days", "/memories", "/note"]
+)
 def test_the_app_s_pages_say_how_to_build_it_until_it_is_built(
     server, setup, path, browser, language
 ):
@@ -581,10 +571,11 @@ def test_port_80_is_refused_since_browsers_leave_it_out_of_host_and_origin():
     assert parser.parse_args(["run", "--port", "8080"]).port == 8080
 
 
-def test_posting_is_only_for_the_note_form(server):
-    status, _, _ = get(server, "/", method="POST")
-    assert status == 404
-    status, _, _ = get(server, "/note", method="PUT")
+def test_posting_is_only_for_the_forms(server):
+    for path in ("/", "/note", "/craft", "/hide", "/api/details"):
+        status, _, _ = get(server, path, method="POST")
+        assert status == 404, path
+    status, _, _ = get(server, "/api/note", method="PUT")
     assert status == 501
 
 
@@ -605,17 +596,26 @@ def test_no_diary_yet(setup):
 # --- Leaving a note ---------------------------------------------------------------
 
 
-def post_note(
+def post(
     server,
     fields,
+    path="/api/note",
     origin="own",
     content_type=None,
     host=None,
     body=None,
-    path="/note",
     language=None,
 ):
-    headers = {"Content-Type": content_type or "application/x-www-form-urlencoded"}
+    """Send a form as hearth's pages do: the app's as JSON, to its address under
+    /api/; the Friends page's as a form."""
+    as_json = path.startswith("/api/")
+    if content_type is None:
+        content_type = (
+            "application/json" if as_json else "application/x-www-form-urlencoded"
+        )
+    if body is None:
+        body = json.dumps(fields) if as_json else urlencode(fields)
+    headers = {"Content-Type": content_type}
     if language is not None:
         headers["Accept-Language"] = language
     if origin == "own":
@@ -626,12 +626,7 @@ def post_note(
         headers["Host"] = host
     connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
     try:
-        connection.request(
-            "POST",
-            path,
-            body=body if body is not None else urlencode(fields),
-            headers=headers,
-        )
+        connection.request("POST", path, body=body, headers=headers)
         response = connection.getresponse()
         return response.status, dict(response.getheaders()), response.read()
     finally:
@@ -652,45 +647,43 @@ def test_the_note_page_is_a_tab_of_the_menu(setup):
     assert '<a href="/note">Leave a note</a>' in page
 
 
-def test_the_note_page_shows_the_menu_and_never_reloads_itself(server):
-    _, _, body = get(server, "/note")
-    assert b'<a href="/note" aria-current="page">Leave a note</a>' in body
-    assert b'<a href="/">Town</a>' in body
-    assert b'http-equiv="refresh"' not in body
-    assert b"reloads every" not in body
-
-
-def test_the_note_page_has_a_form_carrying_the_token(server, setup):
+def test_the_note_page_s_data_carries_the_token_for_its_forms(server, setup):
     _, _, context = setup
-    status, _, body = get(server, "/note")
+    status, headers, body = get(server, "/api/note")
     assert status == 200
-    assert f'name="token" value="{context.token}"'.encode() in body
-    assert b'<label for="note">Your note</label>' in body
-    assert b"Notes can&#x27;t include links." in body
-    # With no friends yet, there is no one else to write as.
-    assert b'name="from"' not in body
+    assert headers["Content-Type"] == "application/json"
+    shown = json.loads(body)
+    assert shown["token"] == context.token
+    assert shown["write"]["label"] == "Your note"
 
 
-def test_a_good_note_lands_in_the_mailbox(server, setup):
+def test_the_note_page_s_data_asks_whether_to_take_a_letter_down_when_asked(
+    server, setup
+):
+    conn, _, context = setup
+    note = Letters(conn).leave(KEEPER, context.clock.now(), "Hello!")
+    _, _, body = get(server, f"/api/note?hide={note.id}")
+    assert json.loads(body)["hiding"]["letter"] == note.id
+    _, _, body = get(server, "/api/note")
+    assert json.loads(body)["hiding"] is None
+
+
+def test_a_good_note_lands_in_the_mailbox_and_says_so(server, setup):
     _, _, context = setup
-    status, headers, _ = post_note(
+    status, headers, body = post(
         server, {"token": context.token, "note": "Hello <Juniper> & good night"}
     )
-    assert status == 303
-    assert headers["Location"] == "/note?sent=1"
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    assert json.loads(body) == {"said": "Your note is in the mailbox."}
     assert waiting(setup) == ["Hello <Juniper> & good night"]
-
-    _, _, page = get(server, "/note?sent=1")
-    assert b"Your note is in the mailbox." in page
-    assert b"Hello &lt;Juniper&gt; &amp; good night" in page
-    assert b"in the mailbox" in page
 
 
 @pytest.mark.parametrize(
     "token", ["", "wrong", "caf\N{LATIN SMALL LETTER E WITH ACUTE}"]
 )
 def test_a_note_without_the_right_token_is_refused(server, setup, token):
-    status, _, _ = post_note(server, {"token": token, "note": "hi"})
+    status, _, _ = post(server, {"token": token, "note": "hi"})
     assert status == 403
     assert waiting(setup) == []
 
@@ -698,10 +691,13 @@ def test_a_note_without_the_right_token_is_refused(server, setup, token):
 @pytest.mark.parametrize("origin", [None, "https://example.com", "null"])
 def test_a_note_from_anywhere_but_this_page_is_refused(server, setup, origin):
     _, _, context = setup
-    status, _, _ = post_note(
+    status, _, body = post(
         server, {"token": context.token, "note": "hi"}, origin=origin
     )
     assert status == 403
+    assert json.loads(body) == {
+        "refused": ["This can only be sent from the hearth page."]
+    }
     assert waiting(setup) == []
 
 
@@ -713,63 +709,68 @@ def test_requests_for_another_host_name_are_refused(server, setup):
         assert connection.getresponse().status == 421
     finally:
         connection.close()
-    status, _, _ = post_note(
+    status, _, _ = post(
         server, {"token": context.token, "note": "hi"}, host="evil.example"
     )
     assert status == 421
     assert waiting(setup) == []
 
 
-@pytest.mark.parametrize("note", ["", "   ", "x" * (MAX_LETTER_CHARS + 1)])
-def test_an_empty_or_overlong_note_is_refused(server, setup, note):
-    _, _, context = setup
-    status, _, _ = post_note(server, {"token": context.token, "note": note})
-    assert status == 400
-    assert waiting(setup) == []
-
-
 def test_a_full_length_note_in_japanese_gets_through(server, setup):
-    # Each of these characters takes 3 bytes, and 9 once the form encodes them.
+    # Each of these characters takes 3 bytes.
     _, _, context = setup
     note = "\N{CJK UNIFIED IDEOGRAPH-732B}" * MAX_LETTER_CHARS
-    status, _, _ = post_note(server, {"token": context.token, "note": note})
-    assert status == 303
+    status, _, _ = post(server, {"token": context.token, "note": note})
+    assert status == 200
     assert waiting(setup) == [note]
 
 
 def test_a_huge_request_is_refused_without_reading_it(server, setup):
     _, _, context = setup
-    body = urlencode({"token": context.token, "note": "x" * 40_000})
-    status, _, _ = post_note(server, {}, body=body)
+    body = json.dumps({"token": context.token, "note": "x" * 40_000})
+    status, _, answer = post(server, {}, body=body)
     assert status == 413
+    assert json.loads(answer) == {"refused": ["That note is far too long."]}
     assert waiting(setup) == []
 
 
-def test_only_form_posts_are_accepted(server, setup):
+def test_the_app_s_forms_are_taken_only_as_json_of_a_few_fields_of_text(server, setup):
     _, _, context = setup
-    status, _, _ = post_note(
-        server, {"token": context.token, "note": "hi"}, content_type="application/json"
+    fields = {"token": context.token, "note": "hi"}
+    status, _, _ = post(
+        server,
+        fields,
+        content_type="application/x-www-form-urlencoded",
+        body=urlencode(fields),
     )
     assert status == 415
+    too_many = {**fields, **{f"more {n}": "" for n in range(4)}}
+    for body in ("[]", '"hi"', "{nonsense", json.dumps({**fields, "about": 3})):
+        assert post(server, {}, body=body)[0] == 400, body
+    assert post(server, too_many)[0] == 400
     assert waiting(setup) == []
 
 
-def test_juniper_s_replies_show_on_the_note_page(server, setup):
-    conn, _, context = setup
-    letters = Letters(conn)
-    note = letters.leave(KEEPER, context.clock.now(), "Hello!")
-    letters.mark_read([note], context.clock.now())
-    letters.reply([note], context.clock.now(), "Hello back <3")
-    _, _, page = get(server, "/note")
-    assert b"Juniper wrote back" in page
-    assert b"Hello back &lt;3" in page
-    assert b"answered" in page
+def test_a_refusal_comes_with_its_status_and_why_in_parts(server, setup):
+    mossy, _ = friend(setup, "Mossy")
+    _, _, context = setup
+    for number in range(3):
+        fields = {"token": context.token, "note": f"Note {number}.", "from": mossy.id}
+        assert post(server, fields)[0] == 200
+    fields = {"token": context.token, "note": "One more!", "from": mossy.id}
+    status, _, body = post(server, fields)
+    # A friend who has written their notes for the day has asked too often.
+    assert status == 429
+    first, when, last = json.loads(body)["refused"]
+    assert first.startswith("Mossy has left 3 notes today")
+    assert list(when) == ["time"]
+    assert last == "."
 
 
 def test_the_referrer_policy_lets_browsers_send_the_form_s_real_origin(server):
-    # Under "no-referrer", browsers send the note form's Origin as "null", which the
-    # origin check rightly refuses; "same-origin" sends the page's own address.
-    _, headers, _ = get(server, "/note")
+    # Under "no-referrer", browsers send a form's Origin as "null", which the origin
+    # check rightly refuses; "same-origin" sends the page's own address.
+    _, headers, _ = get(server, "/api/note")
     assert headers["Referrer-Policy"] == "same-origin"
 
 
@@ -812,7 +813,7 @@ def test_a_friend_s_invite_is_revoked_through_the_form(server, setup):
     _, _, page = get(server, f"/friends?revoke={mossy.id}")
     assert b"Revoke Mossy&#x27;s invite?" in page
     assert b'<input type="hidden" name="action" value="revoke">' in page
-    status, headers, _ = post_note(
+    status, headers, _ = post(
         server,
         {"token": context.token, "action": "revoke", "person": mossy.id},
         path="/friends",
@@ -827,7 +828,7 @@ def test_a_friend_s_invite_is_revoked_through_the_form(server, setup):
 @pytest.mark.parametrize("token", ["", "wrong"])
 def test_a_revoke_without_the_right_token_is_refused(server, setup, token):
     mossy, revoked = friend(setup)
-    status, _, _ = post_note(
+    status, _, _ = post(
         server,
         {"token": token, "action": "revoke", "person": mossy.id},
         path="/friends",
@@ -840,7 +841,7 @@ def test_a_revoke_without_the_right_token_is_refused(server, setup, token):
 def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
     _, _, context = setup
     mossy, revoked = friend(setup)
-    status, _, _ = post_note(
+    status, _, _ = post(
         server,
         {"token": context.token, "action": "revoke", "person": mossy.id},
         origin=origin,
@@ -852,7 +853,7 @@ def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
 
 def test_revoking_no_one_s_invite_says_so(server, setup):
     _, _, context = setup
-    status, _, body = post_note(
+    status, _, body = post(
         server,
         {"token": context.token, "action": "revoke", "person": "nobody"},
         path="/friends",
@@ -864,7 +865,7 @@ def test_revoking_no_one_s_invite_says_so(server, setup):
 def test_a_friends_form_asking_for_nothing_known_is_refused(server, setup):
     _, _, context = setup
     mossy, revoked = friend(setup)
-    status, _, _ = post_note(
+    status, _, _ = post(
         server,
         {"token": context.token, "action": "forget", "person": mossy.id},
         path="/friends",
@@ -909,7 +910,7 @@ def test_a_held_note_is_shown_to_the_owner_with_why_and_the_menu_counts_it(
         page
     )
     assert b'aria-current="page">Friends (1 held)</a>' in page
-    _, _, page = get(server, "/note")
+    _, _, page = get(server, "/letters")
     assert b'<a href="/friends">Friends (1 held)</a>' in page
     _, _, frame = get(server, "/api/frame")
     assert {"path": "/friends", "label": "Friends (1 held)"} in json.loads(frame)[
@@ -921,8 +922,8 @@ def test_a_note_not_checked_yet_waits_for_the_owner_too(server, setup):
     held_note(setup, "Hello!", checked=False)
     _, _, page = get(server, "/friends")
     assert b"not checked yet" in page
-    _, _, page = get(server, "/note")
-    assert b"from Mossy, waiting to be checked" in page
+    _, _, body = get(server, "/api/note")
+    assert b"from Mossy, waiting to be checked" in body
 
 
 @pytest.mark.parametrize(
@@ -937,7 +938,7 @@ def test_the_owner_lets_a_held_note_through_or_throws_it_away(
 ):
     _, _, context = setup
     note, _ = held_note(setup)
-    status, headers, _ = post_note(
+    status, headers, _ = post(
         server,
         {"token": context.token, "action": action, "letter": str(note.id)},
         path="/friends",
@@ -949,7 +950,7 @@ def test_the_owner_lets_a_held_note_through_or_throws_it_away(
     assert said in page
     assert b"Held for you" not in page
     # Once decided, it cannot be decided again.
-    status, _, body = post_note(
+    status, _, body = post(
         server,
         {"token": context.token, "action": action, "letter": str(note.id)},
         path="/friends",
@@ -962,7 +963,7 @@ def test_a_note_thrown_away_is_shown_nowhere(server, setup):
     conn, _, context = setup
     note, _ = held_note(setup)
     Letters(conn).throw_away(note.id, context.clock.now())
-    for path in ("/note", "/friends"):
+    for path in ("/api/note", "/friends"):
         _, _, page = get(server, path)
         assert b"555-0100" not in page, path
 
@@ -972,173 +973,13 @@ def test_a_held_note_cannot_be_let_through_without_the_right_token(
     server, setup, token
 ):
     note, _ = held_note(setup)
-    status, _, _ = post_note(
+    status, _, _ = post(
         server,
         {"token": token, "action": "let_through", "letter": str(note.id)},
         path="/friends",
     )
     assert status == 403
     assert screening_of(setup, note) == "held"
-
-
-# --- Friends' notes, tried on this machine --------------------------------------------
-
-
-def notes_from(setup, person):
-    """The notes one person has left, checked or not, as the server's own connection
-    left them."""
-    conn, _, _ = setup
-    conn.commit()  # see what the server wrote through its own connection
-    return [
-        letter.text
-        for letter in Letters(conn).latest(100)
-        if letter.person == person and letter.direction == "to resident"
-    ]
-
-
-def test_the_note_page_can_write_as_a_friend_whose_invite_is_not_revoked(server, setup):
-    mossy, _ = friend(setup, "Mossy")
-    bea, _ = friend(setup, "Bea")
-    conn, _, context = setup
-    People(conn).revoke(bea.id, context.clock.now())
-    _, _, page = get(server, "/note")
-    assert b'<label for="from">From</label>' in page
-    assert b'<option value="keeper" selected>the Keeper (you)</option>' in page
-    assert f'<option value="{mossy.id}">Mossy</option>'.encode() in page
-    assert b">Bea</option>" not in page
-
-
-def test_a_friend_s_note_lands_in_the_mailbox_and_is_shown_with_their_name(
-    server, setup
-):
-    mossy, _ = friend(setup, "Mossy")
-    _, _, context = setup
-    status, headers, _ = post_note(
-        server, {"token": context.token, "note": "Hi Juniper!", "from": mossy.id}
-    )
-    assert status == 303
-    assert headers["Location"] == f"/note?sent=1&from={mossy.id}"
-    assert notes_from(setup, mossy.id) == ["Hi Juniper!"]
-    # It is checked before Juniper can find it.
-    assert waiting(setup) == []
-    _, _, page = get(server, headers["Location"])
-    assert b"Mossy&#x27;s note will be in the mailbox once it has been checked." in page
-    assert f'<option value="{mossy.id}" selected>Mossy</option>'.encode() in page
-    assert b"from Mossy, waiting to be checked" in page
-
-
-def test_juniper_s_reply_to_a_friend_names_them(server, setup):
-    mossy, _ = friend(setup, "Mossy")
-    conn, _, context = setup
-    letters = Letters(conn)
-    note = letters.leave(mossy.id, context.clock.now(), "Hello!")
-    letters.screened(note, True, context.clock.now())
-    letters.mark_read([note], context.clock.now())
-    letters.reply([note], context.clock.now(), "Hello, Mossy.")
-    _, _, page = get(server, "/note")
-    assert b"Juniper wrote back to Mossy" in page
-    assert b"from Mossy, answered" in page
-
-
-@pytest.mark.parametrize("revoke", [True, False])
-def test_a_revoked_or_unknown_friend_cannot_leave_a_note(server, setup, revoke):
-    mossy, _ = friend(setup, "Mossy")
-    conn, _, context = setup
-    sender = mossy.id if revoke else "nobody"
-    if revoke:
-        People(conn).revoke(mossy.id, context.clock.now())
-    status, _, body = post_note(
-        server, {"token": context.token, "note": "Hi!", "from": sender}
-    )
-    assert status == 400
-    assert b"invite is revoked" in body
-    assert notes_from(setup, sender) == []
-
-
-def test_a_friend_may_leave_three_notes_a_real_day(server, setup):
-    mossy, _ = friend(setup, "Mossy")
-    conn, _, context = setup
-    # Yesterday's notes do not count toward today's.
-    Letters(conn).leave(mossy.id, context.clock.now() - timedelta(days=1), "Old.")
-    for number in range(3):
-        status, _, _ = post_note(
-            server,
-            {"token": context.token, "note": f"Note {number}.", "from": mossy.id},
-        )
-        assert status == 303
-    status, _, body = post_note(
-        server, {"token": context.token, "note": "One more!", "from": mossy.id}
-    )
-    assert status == 429
-    assert "One more!" not in notes_from(setup, mossy.id)
-    # The note page again, saying so, with when Mossy can write again: the next
-    # midnight, the owner's real time; and what was written, still there.
-    page = body.decode("utf-8")
-    english = context.wording["en"]
-    tomorrow = datetime.combine(
-        context.clock.now().astimezone().date() + timedelta(days=1), time()
-    ).astimezone()
-    assert (
-        '<p class="refused">Mossy has left 3 notes today, the most a friend can in '
-        "a real day. They can write again from "
-        f"{real_time_html(english, tomorrow)}.</p>"
-    ) in page
-    assert ">One more!</textarea>" in page
-    # Mossy cannot be chosen again until then.
-    again = real_when(english, tomorrow)
-    assert (
-        f'<option value="{mossy.id}" disabled>Mossy (again from {again})</option>'
-        in (page)
-    )
-    assert '<option value="keeper" selected>' in page
-
-
-def test_a_friend_who_has_written_today_s_notes_can_write_again_after_midnight(
-    server, setup
-):
-    mossy, _ = friend(setup, "Mossy")
-    conn, _, context = setup
-    for number in range(3):
-        Letters(conn).leave(mossy.id, context.clock.now(), f"Note {number}.")
-    _, _, page = get(server, "/note")
-    assert f'<option value="{mossy.id}" disabled>'.encode() in page
-    tomorrow = datetime.combine(
-        context.clock.now().astimezone().date() + timedelta(days=1), time()
-    ).astimezone()
-    context.clock.advance(tomorrow - context.clock.now())
-    _, _, page = get(server, "/note")
-    assert f'<option value="{mossy.id}">Mossy</option>'.encode() in page
-
-
-def test_the_keeper_has_no_daily_limit(server, setup):
-    _, _, context = setup
-    for number in range(5):
-        status, _, _ = post_note(
-            server, {"token": context.token, "note": f"Note {number}."}
-        )
-        assert status == 303
-    assert len(waiting(setup)) == 5
-
-
-@pytest.mark.parametrize("from_friend", [False, True])
-def test_a_note_with_a_link_is_refused_and_says_why(server, setup, from_friend):
-    mossy, _ = friend(setup, "Mossy")
-    _, _, context = setup
-    fields = {"token": context.token, "note": "Look: moss.example.com"}
-    if from_friend:
-        fields["from"] = mossy.id
-    status, _, body = post_note(server, fields)
-    assert status == 400
-    assert b"Notes can&#x27;t include links." in body
-    assert waiting(setup) == []
-
-
-def test_phones_are_asked_not_to_make_links_of_numbers_or_addresses(server):
-    _, _, body = get(server, "/note")
-    assert (
-        b'<meta name="format-detection" content="telephone=no, email=no, address=no">'
-        in body
-    )
 
 
 # --- Taking letters down ------------------------------------------------------------
@@ -1163,46 +1004,19 @@ def answered_note(setup, text="Herons are tall."):
 def shown_on_the_note_page(server, setup, text):
     conn, _, _ = setup
     conn.commit()  # see what the server wrote through its own connection
-    _, _, page = get(server, "/note")
-    return text.encode() in page
-
-
-def test_every_letter_has_a_link_to_take_it_down(server, setup):
-    note, reply = answered_note(setup)
-    _, _, page = get(server, "/note")
-    assert f'<a class="hide" href="/note?hide={note.id}">Hide</a>'.encode() in page
-    assert f'<a class="hide" href="/note?hide={reply.id}">Hide</a>'.encode() in page
-
-
-def test_hiding_asks_once_more_and_says_the_reply_goes_too(server, setup):
-    _, _, context = setup
-    note, reply = answered_note(setup)
-    _, _, page = get(server, f"/note?hide={note.id}")
-    assert b"<h2>Hide this note from Mossy?</h2>" in page
-    assert b"This cannot be undone" in page
-    assert b"Juniper&#x27;s reply to it is hidden too." in page
-    assert b'<form method="post" action="/hide">' in page
-    assert f'name="letter" value="{note.id}"'.encode() in page
-    assert f'name="token" value="{context.token}"'.encode() in page
-    _, _, page = get(server, f"/note?hide={reply.id}")
-    assert b"<h2>Hide Juniper&#x27;s reply?</h2>" in page
-    assert b"hidden too" not in page
-    _, _, page = get(server, "/note?hide=nothing")
-    assert b"This cannot be undone" not in page
+    _, _, body = get(server, "/api/note")
+    return text.encode() in body
 
 
 def test_a_letter_taken_down_is_gone_and_forgotten(server, setup):
     conn, _, context = setup
     note, _ = answered_note(setup)
-    status, headers, _ = post_note(
-        server, {"token": context.token, "letter": str(note.id)}, path="/hide"
-    )
-    assert status == 303
-    assert headers["Location"] == "/note?hidden=1"
+    fields = {"token": context.token, "letter": str(note.id)}
+    status, _, body = post(server, fields, path="/api/hide")
+    assert status == 200
+    assert json.loads(body) == {"said": "Hidden."}
     assert not shown_on_the_note_page(server, setup, "Herons are tall.")
     assert not shown_on_the_note_page(server, setup, "Herons are lovely.")
-    _, _, page = get(server, "/note?hidden=1")
-    assert b'<p class="sent">Hidden.</p>' in page
     assert (
         conn.execute(
             "SELECT count(*) FROM memories WHERE letter = ?", (note.id,)
@@ -1216,18 +1030,16 @@ def test_a_letter_taken_down_is_gone_and_forgotten(server, setup):
         == 0
     )
     # It cannot be taken down twice.
-    status, _, body = post_note(
-        server, {"token": context.token, "letter": str(note.id)}, path="/hide"
-    )
+    status, _, body = post(server, fields, path="/api/hide")
     assert status == 409
-    assert b"That letter is no longer shown." in body
+    assert json.loads(body) == {"refused": ["That letter is no longer shown."]}
 
 
 @pytest.mark.parametrize("token", ["", "wrong"])
 def test_a_letter_cannot_be_taken_down_without_the_right_token(server, setup, token):
     note, _ = answered_note(setup)
-    status, _, _ = post_note(
-        server, {"token": token, "letter": str(note.id)}, path="/hide"
+    status, _, _ = post(
+        server, {"token": token, "letter": str(note.id)}, path="/api/hide"
     )
     assert status == 403
     assert shown_on_the_note_page(server, setup, "Herons are tall.")
@@ -1240,7 +1052,7 @@ def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
     Memory(conn).remember(
         context.clock.now(), "home", "Mossy likes herons", 0.6, person=mossy.id
     )
-    status, _, _ = post_note(
+    status, _, _ = post(
         server,
         {"token": context.token, "action": "revoke", "person": mossy.id},
         path="/friends",
@@ -1268,81 +1080,14 @@ def test_the_noticeboard_is_on_the_days_page_as_text(setup):
     assert pin["said"] == {"text": "I wish for <b>cake</b> & tea"}
 
 
-def test_the_note_form_offers_what_is_pinned(server, setup):
-    conn, _, context = setup
-    pin = Board(conn).pin(context.clock.now(), "question", "Why is the moon <round>?")
-    _, _, page = get(server, "/note")
-    assert (
-        f'<label><input type="radio" name="about" value="{pin.id}"> '
-        "<span>(question) Why is the moon &lt;round&gt;?</span></label>"
-    ).encode() in page
-    # Unless a pin was chosen, it is just a note.
-    assert b'<input type="radio" name="about" value="" checked>' in page
-    assert b"(answered)" not in page
-
-
-def test_a_pin_already_answered_says_so_on_the_note_form(server, setup):
-    conn, _, context = setup
-    board = Board(conn)
-    answered = board.pin(context.clock.now(), "question", "Why is moss green?")
-    board.pin(context.clock.now(), "wish", "I wish for a pond.")
-    # Answered as soon as a note about it is sent, before Juniper reads it.
-    Letters(conn).leave(KEEPER, context.clock.now(), "It just is.", answered.id)
-    _, _, page = get(server, "/note")
-    assert (
-        f'value="{answered.id}"> <span>(question) Why is moss green? '
-        '<span class="status">(answered)</span></span></label>'
-    ).encode() in page
-    assert page.count(b"(answered)") == 1
-
-
-def test_the_note_page_comes_with_a_pin_chosen_from_the_noticeboard_card(server, setup):
-    conn, _, context = setup
-    board = Board(conn)
-    board.pin(context.clock.now(), "question", "Why is the moon round?")
-    chosen = board.pin(context.clock.now(), "wish", "a new spring")
-    _, _, page = get(server, f"/note?about={chosen.id}")
-    assert f'value="{chosen.id}" checked> <span>(wish) a new spring'.encode() in page
-    assert page.count(b" checked>") == 1
-    _, _, page = get(server, "/note?about=nonsense")
-    assert b'value="" checked>' in page
-    assert page.count(b" checked>") == 1
-
-
-def test_a_note_can_answer_a_pin(server, setup):
-    conn, _, context = setup
-    pin = Board(conn).pin(context.clock.now(), "wish", "I wish for a pond.")
-    status, _, _ = post_note(
-        server,
-        {"token": context.token, "note": "Digging tomorrow!", "about": str(pin.id)},
-    )
-    assert status == 303
-    conn.commit()  # see what the server wrote through its own connection
-    [note] = Letters(conn).unread()
-    assert note.about_wish == pin.id
-    _, _, page = get(server, "/note")
-    assert b"Answering: I wish for a pond." in page
-
-
-@pytest.mark.parametrize("about", ["999", "not a number"])
-def test_a_note_cannot_answer_something_not_pinned(server, setup, about):
-    _, _, context = setup
-    status, _, _ = post_note(
-        server, {"token": context.token, "note": "hi", "about": about}
-    )
-    assert status == 400
-    assert waiting(setup) == []
-
-
-@pytest.mark.parametrize("path", ["/note", "/friends"])
-def test_every_page_is_served_with_safe_headers(server, path):
-    status, headers, body = get(server, path)
+def test_the_friends_page_is_served_with_safe_headers(server):
+    status, headers, body = get(server, "/friends")
     assert status == 200
     assert headers["Content-Type"] == "text/html; charset=utf-8"
     assert headers["Content-Security-Policy"] == (
         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
     )
-    assert f'<a href="{path}" aria-current="page">'.encode() in body
+    assert b'<a href="/friends" aria-current="page">' in body
 
 
 # --- Answering an ask to learn a craft ----------------------------------------------
@@ -1367,8 +1112,8 @@ def ask(setup):
 
 def answer(server, setup, craft, value="yes", **more):
     _, _, context = setup
-    fields = {"token": context.token, "craft": craft.id, "answer": value}
-    return post_note(server, fields, path="/craft", **more)
+    fields = {"token": context.token, "craft": str(craft.id), "answer": value}
+    return post(server, fields, path="/api/craft", **more)
 
 
 def fails_for_now(error):
@@ -1390,9 +1135,9 @@ def test_a_note_that_cannot_be_saved_just_now_says_to_try_again(
 ):
     _, _, context = setup
     monkeypatch.setattr(Letters, "leave", fails_for_now(error))
-    status, _, body = post_note(server, {"token": context.token, "note": "Hello"})
+    status, _, body = post(server, {"token": context.token, "note": "Hello"})
     assert status == 503
-    assert b"Try again in a moment" in body
+    assert json.loads(body) == {"refused": ["Try again in a moment."]}
     assert waiting(setup) == []
 
 
@@ -1412,10 +1157,11 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
     [
         "/api/details",
         "/api/days",
-        "/note",
+        "/api/note",
         "/api/town",
         "/api/town/state",
         "/api/town/cards",
+        "/friends",
     ],
 )
 def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):
@@ -1437,60 +1183,34 @@ def still_waiting(setup):
     return Crafts(conn, TOWN).waiting()
 
 
-def test_the_note_page_shows_an_ask_waiting_with_a_form_to_answer_it(server, setup):
-    _, _, context = setup
-    assert b"is asking" not in get(server, "/note")[2]
-    craft = ask(setup)
-    _, _, body = get(server, "/note")
-    assert b"<h2>Juniper is asking</h2>" in body
-    assert (
-        b"Juniper would like to learn whittling, practicing it in the workshop." in body
-    )
-    assert b"I want to shape &lt;driftwood&gt; &amp; sticks." in body
-    assert b"From its day: &quot;a smooth piece of&quot;" in body
-    assert b'<form method="post" action="/craft" class="answer">' in body
-    assert f'name="craft" value="{craft.id}"'.encode() in body
-    assert body.count(f'name="token" value="{context.token}"'.encode()) == 2
-    assert b'<button type="submit" name="answer" value="yes">Yes</button>' in body
-    assert b'<button type="submit" name="answer" value="no">Not now</button>' in body
-
-
 @pytest.mark.parametrize("value", ["yes", "no"])
-def test_an_answer_is_given_and_the_page_says_so(server, setup, value):
+def test_an_answer_is_given_and_says_so(server, setup, value):
     conn, _, _ = setup
     craft = ask(setup)
-    status, headers, _ = answer(server, setup, craft, value)
-    assert status == 303
-    assert headers["Location"] == "/note?answered=1"
+    status, _, body = answer(server, setup, craft, value)
+    assert status == 200
+    assert json.loads(body) == {
+        "said": "Your answer is given. Juniper will hear it in a moment."
+    }
     assert still_waiting(setup) is None
     [heard] = Crafts(conn, TOWN).untold()
     assert heard.answer == value
-    _, _, page = get(server, "/note?answered=1")
-    assert b"Your answer is given. Juniper will hear it in a moment." in page
-    assert b"is asking" not in page
-
-
-@pytest.mark.parametrize("value", ["maybe", "", "YES"])
-def test_an_answer_not_on_offer_is_refused(server, setup, value):
-    craft = ask(setup)
-    status, _, _ = answer(server, setup, craft, value)
-    assert status == 409
-    assert still_waiting(setup) == craft
 
 
 def test_an_answer_to_an_ask_no_longer_waiting_is_refused(server, setup):
-    _, _, context = setup
     craft = ask(setup)
-    assert answer(server, setup, craft)[0] == 303
-    assert answer(server, setup, craft, "no")[0] == 409
-    fields = {"token": context.token, "craft": "x", "answer": "yes"}
-    assert post_note(server, fields, path="/craft")[0] == 409
+    assert answer(server, setup, craft)[0] == 200
+    status, _, body = answer(server, setup, craft, "no")
+    assert status == 409
+    assert json.loads(body) == {
+        "refused": ["That ask is no longer waiting for an answer."]
+    }
 
 
 def test_an_answer_without_the_right_token_is_refused(server, setup):
     craft = ask(setup)
-    fields = {"token": "wrong", "craft": craft.id, "answer": "yes"}
-    assert post_note(server, fields, path="/craft")[0] == 403
+    fields = {"token": "wrong", "craft": str(craft.id), "answer": "yes"}
+    assert post(server, fields, path="/api/craft")[0] == 403
     assert still_waiting(setup) == craft
 
 
@@ -1499,91 +1219,3 @@ def test_an_answer_from_anywhere_but_this_page_is_refused(server, setup, origin)
     craft = ask(setup)
     assert answer(server, setup, craft, origin=origin)[0] == 403
     assert still_waiting(setup) == craft
-
-
-def test_your_notes_show_at_the_real_time_you_left_them(tmp_path):
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
-    real = ManualClock(datetime(2026, 11, 28, 3, tzinfo=UTC))
-    town = TownClock.carry_on(real, 4)
-    real.advance(timedelta(hours=7))
-    Letters(conn).leave(KEEPER, town.now(), "Hello from the real world.")
-    conn.close()
-    context = load_page_context(path, TOWN, RESIDENT, town)
-    page = render_note_page(context)
-    # In full, as the browser would write it, at the real moment, not the town's.
-    assert real_time_html(context.words, real.now()) in page
-    assert real_when(context.words, town.now()) not in page
-
-
-# --- The note page in Japanese ----------------------------------------------------
-
-# What Juniper calls you, in katakana, as the identity file can say in Japanese.
-KEEPER_IN_JAPANESE = "".join(map(chr, (0x30AD, 0x30FC, 0x30D1, 0x30FC)))
-
-
-def test_the_note_page_in_japanese_is_worded_in_japanese(setup):
-    _, _, context = setup
-    resident = replace(context.resident, names={"ja": {"keeper": KEEPER_IN_JAPANESE}})
-    japanese = replace(context, language="ja", resident=resident)
-    english, words = context.wording["en"], japanese.words
-    page = render_note_page(japanese, sent=True)
-    for key in ("note.title", "note.will_find", "note.send", "note.sent"):
-        assert esc(words.say(key, name="Juniper")) in page, key
-        assert esc(english.say(key, name="Juniper")) not in page, key
-    assert f'<label for="note">{esc(words.say("note.your_note"))}</label>' in page
-    assert esc(english.say("note.your_note")) not in page
-    conn, _, _ = setup
-    People(conn).add("Mossy", context.clock.now())
-    page = render_note_page(japanese)
-    assert esc(words.say("note.you", keeper=KEEPER_IN_JAPANESE)) in page
-
-
-def test_an_ask_on_the_note_page_in_japanese(setup):
-    ask(setup)
-    _, _, context = setup
-    japanese = replace(context, language="ja")
-    words = japanese.words
-    page = render_note_page(japanese, answered=True)
-    assert f'value="yes">{esc(words.say("note.yes"))}</button>' in page
-    assert f'value="no">{esc(words.say("note.not_now"))}</button>' in page
-    assert esc(words.say("note.answer_given", name="Juniper")) in page
-    assert f"<h2>{esc(words.say('note.asking', name='Juniper'))}</h2>" in page
-    evidence = words.say("note.from_its_day", evidence="a smooth piece of")
-    assert f'<p class="evidence">{esc(evidence)}</p>' in page
-
-
-def test_the_noticeboard_choice_on_the_note_page_in_japanese(setup):
-    conn, _, context = setup
-    pin = Board(conn).pin(context.clock.now(), "wish", "I wish for a pond.")
-    words = replace(context, language="ja").words
-    page = render_note_page(replace(context, language="ja"))
-    option = words.say(
-        "note.pin_option",
-        kind=words.say("cards.board.kinds.wish"),
-        text="I wish for a pond.",
-    )
-    assert f'value="{pin.id}"> <span>{esc(option)}</span></label>' in page
-    assert f"<legend>{esc(words.say('note.about'))}</legend>" in page
-    # Once answered, it says so in Japanese.
-    Letters(conn).leave(KEEPER, context.clock.now(), "Let us dig one.", pin.id)
-    page = render_note_page(replace(context, language="ja"))
-    answered = esc(words.say("note.pin_answered"))
-    assert f'{esc(option)} <span class="status">{answered}</span></span>' in page
-    assert "(answered)" not in page
-
-
-def test_the_note_page_in_japanese_shows_the_letters_translated(setup):
-    conn, _, context = setup
-    letters = Letters(conn)
-    first = letters.leave(KEEPER, context.clock.now(), "How is the moss?")
-    letters.mark_read([first], context.clock.now())
-    letters.reply([first], context.clock.now(), "Dear Keeper, the moss is soft.")
-    Translations(conn).keep(
-        {"Dear Keeper, the moss is soft.": {"ja": "koke wa yawarakai"}},
-        context.clock.now(),
-    )
-    page = render_note_page(replace(context, language="ja"))
-    assert '<p class="entry">koke wa yawarakai</p>' in page
-    # Not yet translated: as it was written, marked as English.
-    assert '<p class="entry"><span lang="en">How is the moss?</span></p>' in page

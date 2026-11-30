@@ -296,6 +296,7 @@ read = "{when}に読みました"
 in_the_mailbox = "郵便受けの中"
 waiting = "確認待ち"
 held = "保留中：{why}"
+let_through = "あなたが通した手紙、{status}"
 hide = "下げる"
 hide_yours = "あなたの手紙を下げますか？"
 hide_from = "{friend}からのこの手紙を下げますか？"
@@ -367,7 +368,7 @@ daily_limit = "{friend}は今日もう{most}通書きました。友だちが1�
 [errors.status]
 400 = "そのリクエストは読み取れませんでした。"
 404 = "ここには何もありません。"
-415 = "フォームとして送られていません。"
+415 = "hearthのページが送る形で送られていません。"
 421 = "ここはhearthのアドレスではありません。"
 
 # --- Times, the weather and how it is ---------------------------------------------

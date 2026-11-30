@@ -265,8 +265,10 @@ option:disabled {
   font-size: 0.85em;
 }
 
+/* A row of answers: buttons, and a link beside them, level with each other. */
 .answer {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
 }
 
@@ -480,11 +482,13 @@ h3 {
   border-color: var(--accent);
 }
 
-/* Its days (and the note page's notes, written the same way) */
+/* Its days (and the note page's notes, written the same way, in its list and in the
+   question whether to take one down) */
 
 .diary .entry,
 .looked-back .entry,
 .notes .entry,
+.confirm .entry,
 .held .entry {
   margin: 0.25rem 0 0;
   white-space: pre-wrap;

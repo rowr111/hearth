@@ -16,18 +16,26 @@ What every page is made with is in shared.
   picker.
 - details, Details: what it is told (the owner's alone, since it would help anyone
   writing a note to steer it); its latest thoughts and what it is holding; the feed.
-- who_it_is, Who it is: what is on its mind; its character sheet, the owner's lines
-  beside its own; how its lines and beliefs have changed; what it has decided; what
-  it has said about itself; what it thinks, and used to think; what it is into; its
-  practice, with its latest note on each craft and any ask to learn a new one; what
-  today has cost (the owner's alone).
+- who_it_is, Who it is: what is on its mind; the notes it left itself for
+  tomorrow; its character sheet, the owner's lines beside its own; how its lines and
+  beliefs have changed; what it has decided; what it has said about itself; what it
+  thinks, and used to think; what it is into; its practice, with its latest note on
+  each craft and any ask to learn a new one; what today has cost (the owner's
+  alone).
 - days, Its days: last night's look back, the days before in brief, today's diary
   and today's thoughts (only when asked for, since there can be a few hundred), what
   it found and kept, the threads it closed, and the noticeboard.
 - memories, Memories: what it keeps for good, and what it remembers most just now,
   each with how strong it is in a word ("vivid"), and for the owner as a number too.
+- town and town_state, the Town page: its panels and cards, and the town's state,
+  from which the app draws the town.
+- note, the note page (the owner's alone): the ask to learn a craft, the form to
+  leave a note, the letters between the resident and everyone, and the question
+  whether to take one down; and what its forms do (see web's APP_ACTIONS), which
+  answers with what to say, or why it will not (see shared's Refused).
 
 Each module's page is its function of the same name (details.details), imported
 from the module itself: the package does not gather them, as a function named like
-its module would hide the module.
+its module would hide the module. The Town page's are named for what they are
+(town.panels, town.cards).
 """

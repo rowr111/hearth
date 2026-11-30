@@ -18,6 +18,9 @@ it("keeps a link to one of the app's pages in the app, its place on it too", () 
           <ToPage link={{ href: "/details#feed", text: "The feed" }} />
           <ToPage link={{ href: "/note?about=3", text: "Answer this" }} />
           <ToPage
+            link={{ href: "/language?to=ja&back=/", text: "In Japanese" }}
+          />
+          <ToPage
             link={{ href: "https://open-meteo.com/", text: "Open-Meteo" }}
           />
         </>
@@ -25,13 +28,17 @@ it("keeps a link to one of the app's pages in the app, its place on it too", () 
     },
   ]);
   render(<RouterProvider router={router} />);
-  // The app's own (routed: it carries no mark of being loaded as a page).
+  // The app's own (routed: it carries no mark of being loaded as a page), with what
+  // it asks.
   const feed = screen.getByRole("link", { name: "The feed" });
   expect(feed.getAttribute("href")).toBe("/details#feed");
   expect(feed.hasAttribute("data-discover")).toBe(true);
-  // hearth's own pages and anywhere else load as pages.
   const answer = screen.getByRole("link", { name: "Answer this" });
-  expect(answer.hasAttribute("data-discover")).toBe(false);
+  expect(answer.getAttribute("href")).toBe("/note?about=3");
+  expect(answer.hasAttribute("data-discover")).toBe(true);
+  // hearth's own addresses and anywhere else load as pages.
+  const language = screen.getByRole("link", { name: "In Japanese" });
+  expect(language.hasAttribute("data-discover")).toBe(false);
   const credit = screen.getByRole("link", { name: "Open-Meteo" });
   expect(credit.getAttribute("href")).toBe("https://open-meteo.com/");
 });

@@ -2,11 +2,11 @@
 
 Every page reads the database read-only, so watching never affects the resident:
 showing a memory here does not count as recalling it. Every value is escaped. The
-Town page, the home page, and Details, Who it is, Its days and Memories are the
-app's (see web), made from data (see api); the town is drawn from its art and map
-(see art and townmap). Here is what every page needs (PageContext), and the frame
-of the pages still made here, the note page, Letters and the Friends page (see
-in_layout), none of which needs JavaScript.
+Town page, the home page, and Details, Who it is, Its days, Memories and the note
+page are the app's (see web), made from data (see api); the town is drawn from its
+art and map (see art and townmap). Here is what every page needs (PageContext), and
+the frame of the pages still made here, Letters and the Friends page (see
+in_layout), neither of which needs JavaScript.
 
 The same pages make the public view, what anyone watching sees (see
 PageContext.visitor): without what is the owner's alone, and with the owner named.
@@ -113,7 +113,7 @@ def load_page_context(
         )
     wording = load_words()
     town_wording = load_town_words(town, load_finds(FINDS_FILE, town))
-    names = ["layout", "note", "letters", "friends"]
+    names = ["layout", "letters", "friends"]
     templates = {
         name: Template((WEB_DIR / f"{name}.html").read_text(encoding="utf-8"))
         for name in names

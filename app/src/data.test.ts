@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { forgetAnswers, useAsked } from "./data";
+import { askAgain, forgetAnswers, send, useAsked } from "./data";
 
 // Whether the tab is hidden, and how many times hearth has answered.
 let hidden = false;
@@ -114,4 +114,77 @@ it("keeps what it shows while it asks somewhere new, until the answer comes", as
   await wait(0);
   expect(result.current).toEqual({ answered: 2 });
   expect(fetch).toHaveBeenLastCalledWith("/api/x?more=1", expect.anything());
+});
+
+it("asks again at once when told to, then every so often from then", async () => {
+  const { result } = askEvery2s();
+  await wait(0);
+  await wait(500);
+  await act(async () => {
+    askAgain("/api/elsewhere", "/api/x");
+  });
+  await wait(0);
+  expect(result.current).toEqual({ answered: 2 });
+  await wait(1999);
+  expect(answered).toBe(2);
+  await wait(1);
+  expect(answered).toBe(3);
+});
+
+it("told to ask again while asking, asks once more as soon as the answer comes", async () => {
+  let answer: (() => void) | undefined;
+  vi.mocked(fetch).mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    answered += 1;
+    return { ok: true, json: async () => ({ answered }) } as Response;
+  });
+  askEvery2s();
+  await wait(0);
+  await act(async () => {
+    askAgain("/api/x");
+  });
+  expect(answered).toBe(0);
+  await act(async () => {
+    answer?.();
+  });
+  await wait(0);
+  expect(answered).toBe(2);
+});
+
+it("sends what a page asks hearth to do as JSON, and says what hearth said", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({ said: "Done." }),
+  } as Response);
+  expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual({
+    said: "Done.",
+  });
+  expect(fetch).toHaveBeenCalledWith("/api/note", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: '{"note":"Hi"}',
+  });
+  vi.mocked(fetch).mockResolvedValueOnce({
+    ok: false,
+    json: async () => ({ refused: ["No."] }),
+  } as Response);
+  expect(await send("/api/note", {}, "Trouble.")).toEqual({
+    refused: ["No."],
+  });
+  // Nothing to read, or no answer at all: the page's own words for trouble.
+  vi.mocked(fetch).mockResolvedValueOnce({
+    ok: false,
+    json: async () => {
+      throw new SyntaxError("Unexpected token <");
+    },
+  } as unknown as Response);
+  expect(await send("/api/note", {}, "Trouble.")).toEqual({
+    refused: ["Trouble."],
+  });
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  expect(await send("/api/note", {}, "Trouble.")).toEqual({
+    refused: ["Trouble."],
+  });
 });

@@ -29,7 +29,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
    cd ..
    ```
 
-   Build it again whenever you update hearth, then start hearth again. Until it is built, the Town page, Who it is, Its days, Memories and Details say how to build it instead.
+   Build it again whenever you update hearth, then start hearth again. Until it is built, the Town page, Who it is, Its days, Memories, Details and the note page say how to build it instead.
 
 3. Copy `.env.example` to `.env` and fill it in:
    - `HEARTH_PROVIDER`: which provider it thinks with, as `models/models.toml` lists them, and that provider's key (see Models and providers below).
@@ -70,10 +70,10 @@ The pages are served only to your own machine, and need no login. The public vie
 - **Its days**: last night's look back, the days before, today's diary and thoughts, what it found, and its noticeboard.
 - **Memories**: what it keeps for good, and what it remembers most just now.
 - **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens.
-- **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes a day. Any letter here can be hidden, for good: it disappears from every page, a note takes your creature's reply to it with it, and your creature forgets what it remembered of them.
+- **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes a day. A friend's note you let through on the Friends page says so here. Any letter here can be hidden, for good: it disappears from every page, a note takes your creature's reply to it with it, and your creature forgets what it remembered of them.
 - **Friends**: everyone who has an invite to write to your creature, with a search by name, and a way to revoke an invite, for good. Revoking takes down everything they wrote and every reply to them, and your creature forgets what it remembered of them; what it wrote in its own words, such as its diary, stays. A friend's note is checked by the small model before your creature can find it, for a fraction of a cent; one that doesn't suit a town anyone of any age might be watching, or that shares someone's personal details, advertises, asks for money or tries to tell your creature what to do, is held for you here, to let through or throw away. A note that can't be checked yet (with no model, or once the day's allowance is spent) waits here too.
 
-The Town page, Who it is, Its days, Memories and Details are the app (see Setup): they keep themselves up to date as your creature lives, every two seconds (the town itself every second), without reloading, and going between them loads nothing new. An open page loads itself again when hearth restarts with new files or a new build of the app.
+The Town page, Who it is, Its days, Memories, Details and the note page are the app (see Setup): they keep themselves up to date as your creature lives, every two seconds (the town itself every second), without reloading, and going between them loads nothing new; what you are writing on the note page stays as it is. An open page loads itself again when hearth restarts with new files or a new build of the app.
 
 Your creature is drawn in the town with its look: the pictures of it standing, walking, sitting, at its tasks and asleep in bed. hearth comes with a raccoon's (in `art/creatures/`), used for a raccoon without asking; for any other creature, name a look in the identity file (`look = "raccoon"`), or draw your own: copy `art/creatures/raccoon.txt` beside the identity file, name it after your creature's species (`hedgehog.txt`) or after the look you name, and redraw its pictures, keeping their names. Its header says what each picture is for, and hearth checks it when it starts.
 

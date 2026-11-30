@@ -74,7 +74,9 @@ def post(server, path, fields):
 # --- What is served ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", ["/note", "/friends", "/friends?q=moss"])
+@pytest.mark.parametrize(
+    "path", ["/note", "/api/note", "/api/note?hide=1", "/friends", "/friends?q=moss"]
+)
 def test_the_owner_s_pages_are_not_in_the_public_view(public, path):
     status, _ = get(public, path)
     assert status == 404
@@ -88,7 +90,9 @@ def test_the_public_pages_are_served(public, path):
     assert status == 200
 
 
-@pytest.mark.parametrize("path", ["/note", "/craft", "/friends", "/hide"])
+@pytest.mark.parametrize(
+    "path", ["/api/note", "/api/craft", "/api/hide", "/friends", "/note"]
+)
 def test_nothing_can_be_sent_to_the_public_view(town, public, path):
     conn, _, visitor = town
     fields = {"token": visitor.token, "note": "Hello!", "action": "revoke"}

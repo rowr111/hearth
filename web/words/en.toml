@@ -323,6 +323,8 @@ read = "read {when}"
 in_the_mailbox = "in the mailbox"
 waiting = "waiting to be checked"
 held = "held for you: {why}"
+# A friend's note the owner let through once it was held, and what became of it.
+let_through = "let through by you, {status}"
 # Taking a letter down, for good, and the question that comes first.
 hide = "Hide"
 hide_yours = "Hide your note?"
@@ -406,7 +408,7 @@ daily_limit = "{friend} has left {most} notes today, the most a friend can in a 
 [errors.status]
 400 = "That request could not be read."
 404 = "There is nothing here."
-415 = "That was not sent as a form."
+415 = "That was not sent the way hearth's pages send things."
 421 = "That is not the address hearth is at."
 
 # --- Times, the weather and how it is ---------------------------------------------

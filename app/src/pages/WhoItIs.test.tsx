@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers, type WhoItIs as WhoItIsData } from "../data";
 import { WhoItIs } from "./WhoItIs";
@@ -109,6 +110,14 @@ function hearthSays(shown: WhoItIsData) {
   );
 }
 
+// The page at its address, in the app, as its link to the note page needs.
+function showPage() {
+  const router = createMemoryRouter([{ path: "/self", Component: WhoItIs }], {
+    initialEntries: ["/self"],
+  });
+  render(<RouterProvider router={router} />);
+}
+
 afterEach(() => {
   cleanup();
   forgetAnswers();
@@ -117,7 +126,7 @@ afterEach(() => {
 
 it("shows who it is, as text, each part where the stylesheet expects it", async () => {
   hearthSays(SHOWN);
-  render(<WhoItIs />);
+  showPage();
   expect(await screen.findByText("Character sheet")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith("/api/self", expect.anything());
   const thread = screen.getByText(/tell the Keeper about the lamp/);
@@ -142,7 +151,7 @@ it("shows who it is, as text, each part where the stylesheet expects it", async 
 
 it("groups its parts in three columns: what it is up to, who it is, and what it believes", async () => {
   hearthSays(SHOWN);
-  render(<WhoItIs />);
+  showPage();
   await screen.findByText("Character sheet");
   const columns = [...document.querySelectorAll("main > .column")];
   expect(
@@ -158,21 +167,21 @@ it("groups its parts in three columns: what it is up to, who it is, and what it 
 
 it("shows its notes for tomorrow as a card of their own, only when it left some", async () => {
   hearthSays(SHOWN);
-  render(<WhoItIs />);
+  showPage();
   const heading = await screen.findByText("Juniper's notes for tomorrow");
   expect(heading.tagName).toBe("H2");
   expect(heading.parentElement?.className).toBe("notes-for-tomorrow");
   cleanup();
   forgetAnswers();
   hearthSays({ ...SHOWN, notes: null });
-  render(<WhoItIs />);
+  showPage();
   await screen.findByText("Character sheet");
   expect(document.querySelector(".notes-for-tomorrow")).toBeNull();
 });
 
 it("shows the nights that fed an interest as a strip", async () => {
   hearthSays(SHOWN);
-  render(<WhoItIs />);
+  showPage();
   const strip = await screen.findByRole("img", {
     name: "fed on 1 of the last 2 nights",
   });
@@ -190,7 +199,7 @@ it("shows the nights that fed an interest as a strip", async () => {
 
 it("asks to learn a craft with a link to answer it", async () => {
   hearthSays(SHOWN);
-  render(<WhoItIs />);
+  showPage();
   const link = await screen.findByRole("link", {
     name: "answer on the note page",
   });
@@ -203,12 +212,12 @@ it("asks to learn a craft with a link to answer it", async () => {
 
 it("shows what the day costs only when hearth gives it", async () => {
   hearthSays(SHOWN);
-  render(<WhoItIs />);
+  showPage();
   expect(await screen.findByText(SHOWN.spending?.spent ?? "")).toBeTruthy();
   cleanup();
   forgetAnswers();
   hearthSays({ ...SHOWN, spending: null });
-  render(<WhoItIs />);
+  showPage();
   await screen.findByText("Character sheet");
   expect(screen.queryByText("Today's spending (real time)")).toBeNull();
   expect(document.querySelector(".spending")).toBeNull();

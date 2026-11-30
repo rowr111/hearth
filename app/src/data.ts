@@ -1,4 +1,5 @@
-// What hearth sends the app (see hearth's site/api.py), and how the app asks for it.
+// What hearth sends the app (see hearth's site/api), how the app asks for it, and
+// how it asks hearth to do something (see send).
 // Everything in it is plain text, already worded in the reader's language: the app
 // only lays it out, and React escapes it as it does.
 
@@ -269,6 +270,95 @@ export type TownCards = {
   };
 };
 
+// A letter on the note page: when it was written, in real time; a reply of the
+// resident's, or a note to it; what is said of it ("from Mossy, answered"); what it
+// answered on the noticeboard, if anything; and what it says.
+export type LetterItem = {
+  id: number;
+  at: Time;
+  reply: boolean;
+  status: string;
+  answering: string | null;
+  said: Said;
+};
+
+// A choice in a form: what it sends, and what it shows. One of whom a note is from
+// may not be `able` to be chosen just now; one of the noticeboard's pins may say it
+// is `answered` already.
+export type Choice = { value: string; label: string };
+
+// The note page, the owner's alone: the token its forms are sent with, and what a
+// form says when hearth cannot be reached (`trouble`); the question whether to take
+// a letter down, when the address asks it; the resident's ask to learn a craft, if
+// one is waiting; the form to leave a note; and the letters between it and
+// everyone, newest first.
+export type NotePage = {
+  updated: string;
+  token: string;
+  trouble: string;
+  hiding: {
+    letter: number;
+    heading: string;
+    said: Said;
+    text: string;
+    hideIt: string;
+    keep: string;
+  } | null;
+  ask: {
+    craft: number;
+    heading: string;
+    like: string;
+    reason: Said;
+    evidence: string;
+    yes: string;
+    notNow: string;
+  } | null;
+  write: {
+    heading: string;
+    status: string;
+    from: { label: string; options: (Choice & { able: boolean })[] } | null;
+    about: {
+      legend: string;
+      choices: (Choice & { answered: string | null })[];
+    } | null;
+    label: string;
+    send: string;
+    max: number;
+  };
+  letters: Listed<LetterItem> & { hide: string };
+};
+
+// What hearth says to something a page asked it to do: what to say, that it is
+// done; or why it would not, as a sentence.
+export type Outcome = { said: string } | { refused: Part[] };
+
+// Ask hearth to do something (a form's `fields`, sent as JSON, to `path`), and say
+// what it said. If it cannot be reached, or answers with nothing the app can read,
+// `trouble` says so.
+export async function send(
+  path: string,
+  fields: Record<string, string>,
+  trouble: string,
+): Promise<Outcome> {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    });
+    const answer = await response.json();
+    if (response.ok && typeof answer?.said === "string") {
+      return { said: answer.said };
+    }
+    if (Array.isArray(answer?.refused)) {
+      return { refused: answer.refused };
+    }
+  } catch {
+    // Said below.
+  }
+  return { refused: [trouble] };
+}
+
 // What hearth says at `path`, which does not change while it runs (the town's art
 // and map), asked for once; if hearth cannot answer (it may be restarting), asked
 // again after `retryMs`. Until then, nothing.
@@ -314,12 +404,26 @@ export function forgetAnswers() {
   remembered.clear();
 }
 
+// The pages asking at each path just now, each by its way to ask again at once.
+const asking = new Map<string, Set<() => void>>();
+
+// Ask hearth again at once at each of `paths`, wherever a page is asking there: as
+// after something it was asked to do, which changes what it says.
+export function askAgain(...paths: string[]) {
+  for (const path of paths) {
+    for (const askNow of asking.get(path) ?? []) {
+      askNow();
+    }
+  }
+}
+
 // What hearth says at `path`, asked for at once and then every `everyMs`, while the
 // tab is shown: asking stops while it is hidden, and starts again, at once, when it
 // is shown. Until the first answer, what it said there last, if anything; and when
 // the path changes, what was shown stays until the new answer comes. If hearth
 // cannot answer (it may be restarting), what it said last is kept, and it is asked
-// again.
+// again. Asked again at once (see askAgain) while it is asking, it asks once more as
+// soon as that answer comes, since that one may have been sent before the change.
 export function useAsked<T>(path: string, everyMs: number): T | undefined {
   const [answer, setAnswer] = useState(
     () => remembered.get(path) as T | undefined,
@@ -332,11 +436,12 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
     }
     const stop = new AbortController();
     let next: ReturnType<typeof setTimeout> | undefined;
-    let asking = false;
+    let busy = false;
+    let again = false;
 
     async function ask() {
       next = undefined;
-      asking = true;
+      busy = true;
       try {
         const response = await fetch(path, { signal: stop.signal });
         if (response.ok) {
@@ -349,24 +454,38 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
       } catch {
         // Kept as it was; asked again below.
       } finally {
-        asking = false;
+        busy = false;
       }
       if (!stop.signal.aborted && !document.hidden) {
-        next = setTimeout(ask, everyMs);
+        next = setTimeout(ask, again ? 0 : everyMs);
+        again = false;
       }
     }
 
     function shownAgain() {
-      if (!document.hidden && next === undefined && !asking) {
+      if (!document.hidden && next === undefined && !busy) {
         void ask();
       }
     }
 
+    function askNow() {
+      if (busy) {
+        again = true;
+      } else {
+        clearTimeout(next);
+        void ask();
+      }
+    }
+
+    const here = asking.get(path) ?? new Set();
+    asking.set(path, here);
+    here.add(askNow);
     document.addEventListener("visibilitychange", shownAgain);
     void ask();
     return () => {
       stop.abort();
       clearTimeout(next);
+      here.delete(askNow);
       document.removeEventListener("visibilitychange", shownAgain);
     };
   }, [path, everyMs]);

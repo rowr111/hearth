@@ -5,10 +5,12 @@ export const DETAILS = "/details";
 export const WHO_IT_IS = "/self";
 export const DAYS = "/days";
 export const MEMORIES = "/memories";
+export const NOTE = "/note";
 export const APP_PAGES: ReadonlySet<string> = new Set([
   TOWN,
   DETAILS,
   WHO_IT_IS,
   DAYS,
   MEMORIES,
+  NOTE,
 ]);

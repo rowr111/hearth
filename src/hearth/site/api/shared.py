@@ -5,11 +5,15 @@ and a real moment; the label of the day a moment fell on; and what more than one
 page shows: a thought (Details, Its days, the Town page), a line of the feed
 (Details, the Town page) and today's diary (Its days, the Town page's diary
 card), with what they are made of: the weather it last heard, a find's name and
-where it was found, a thought's choice in words, and the feed's newest lines."""
+where it was found, a thought's choice in words, and the feed's newest lines.
+
+And what every action a page asks for shares (see web): what it is given, and
+why it can be refused."""
 
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from http import HTTPStatus
 
 from hearth.remembering.thoughts import Thought
 from hearth.site.language import ENGLISH
@@ -34,6 +38,24 @@ FEED_LIMIT = 40
 
 type Data = dict[str, object]
 type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
+# Something a page asks hearth to do, with the fields it sent: it answers with what
+# to say, or raises Refused.
+type Action = Callable[[PageContext, Mapping[str, str]], Data]
+
+
+class Refused(Exception):
+    """Why hearth will not do what a page asked: the status to answer with, and the
+    reason, in the reader's language, as a sentence in parts (see Words.parts)."""
+
+    def __init__(self, status: HTTPStatus, said: list[object]) -> None:
+        super().__init__(status)
+        self.status = status
+        self.said = said
+
+
+def refusal(words: Words, status: HTTPStatus, key: str, **values: object) -> Refused:
+    """A refusal saying the wording at "errors.<key>", filled from `values`."""
+    return Refused(status, [words.say(f"errors.{key}", **values)])
 
 
 def page(context: PageContext, make: Making) -> Data:

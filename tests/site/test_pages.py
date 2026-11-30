@@ -1,6 +1,6 @@
-"""The frame around the pages still made here (the note page, Letters and the
-Friends page), from a database seeded through the real stores. What the app's pages
-show is in tests/site/api."""
+"""The frame around the pages still made here (Letters and the Friends page), from a
+database seeded through the real stores. What the app's pages show is in
+tests/site/api."""
 
 import random
 from dataclasses import replace
@@ -12,9 +12,10 @@ from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.resident.identity import CharacterLine, Identity, IdentityError
+from hearth.site.friends import render_friends_page
 from hearth.site.language import LANGUAGES, picker
 from hearth.site.pages import esc, load_page_context
-from hearth.site.web import render_letters_page, render_note_page
+from hearth.site.web import render_letters_page
 from hearth.site.when import real_when
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock
@@ -49,19 +50,19 @@ def world(tmp_path):
 
 def test_every_page_has_the_menu_with_its_own_page_marked(world):
     _, context = world
-    text = render_note_page(context)
-    assert '<a href="/note" aria-current="page">' in text
+    text = render_friends_page(context)
+    assert '<a href="/friends" aria-current="page">' in text
     assert '<a href="/">Town</a>' in text
     assert '<a href="/self">Who Juniper is</a>' in text
     assert '<a href="/days">Juniper&#x27;s days</a>' in text
     assert '<a href="/details">Details</a>' in text
-    assert '<a href="/friends">Friends</a>' in text
+    assert '<a href="/note">Leave a note</a>' in text
 
 
 def test_the_pages_have_the_language_picker_in_the_corner(world):
     _, context = world
     for path, text in (
-        ("/note", render_note_page(context)),
+        ("/friends", render_friends_page(context)),
         ("/letters", render_letters_page(context)),
     ):
         assert f'<div class="corner">{picker("en", path)}</div>' in text
@@ -72,7 +73,7 @@ def test_the_pages_have_the_language_picker_in_the_corner(world):
 def test_each_page_says_its_language_and_marks_it_on_the_picker(world, language):
     _, context = world
     in_language = replace(context, language=language)
-    for text in (render_note_page(in_language), render_letters_page(in_language)):
+    for text in (render_friends_page(in_language), render_letters_page(in_language)):
         assert f'<html lang="{language}">' in text
         assert f">{LANGUAGES[language].label}</summary>" in text
         assert f'hreflang="{language}" ' in text
@@ -94,7 +95,7 @@ def test_the_frame_in_japanese_is_worded_in_japanese(world):
     _, context = world
     japanese = in_japanese(context)
     english, words = context.wording["en"], context.wording["ja"]
-    text = render_note_page(japanese)
+    text = render_friends_page(japanese)
     for key in ("menu.town", "menu.memories", "menu.details", "menu.note"):
         assert esc(words.say(key)) in text
         assert esc(english.say(key)) not in text
@@ -113,13 +114,13 @@ def test_a_named_town_is_named_in_the_frame_in_each_language(world):
         context.resident, town="Scrapwood", names={"ja": {"town": sukurappuuddo}}
     )
     named = replace(context, resident=resident)
-    assert "the raccoon, at home in Scrapwood" in render_note_page(named)
+    assert "the raccoon, at home in Scrapwood" in render_friends_page(named)
     japanese = replace(named, language="ja")
     words = japanese.words
     subtitle = words.say("layout.subtitle_town", species="raccoon", town=sukurappuuddo)
-    assert esc(subtitle) in render_note_page(japanese)
+    assert esc(subtitle) in render_friends_page(japanese)
     # Unnamed, it is at home in hearth.
-    assert "the raccoon, at home in hearth" in render_note_page(context)
+    assert "the raccoon, at home in hearth" in render_friends_page(context)
 
 
 def test_a_page_s_footer_says_how_often_it_reloads_in_its_language(world):
