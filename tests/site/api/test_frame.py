@@ -1,0 +1,66 @@
+"""What every page has around it (see api.frame), for the owner and for the public
+view, in each language."""
+
+from api_town import JUNIPER_IN_JAPANESE, NOW, in_japanese
+
+from hearth.mail.letters import Letters
+from hearth.mail.people import People
+from hearth.site.api.frame import frame
+
+# "Japanese", written in Japanese, as the picker shows it.
+JAPANESE = "".join(map(chr, (0x65E5, 0x672C, 0x8A9E)))
+OWNERS_MENU = ["/", "/self", "/days", "/memories", "/details", "/note", "/friends"]
+
+
+def held_note(conn):
+    """A friend's note, held for the owner."""
+    mossy = People(conn).add("Mossy", NOW)
+    letters = Letters(conn)
+    note = letters.leave(mossy.id, NOW, "Call me on 555-0100!")
+    letters.screened(note, False, NOW, "shares a phone number")
+
+
+def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(town):
+    _, owner, _ = town
+    shown = frame(owner)
+    assert shown["lang"] == "en"
+    assert shown["title"] == "hearth: Juniper"
+    assert shown["name"] == "Juniper"
+    assert shown["subtitle"] == "the raccoon, at home in hearth"
+    assert [link["path"] for link in shown["menu"]] == OWNERS_MENU
+    assert shown["menu"][1] == {"path": "/self", "label": "Who Juniper is"}
+
+
+def test_the_owner_s_menu_counts_the_notes_held_for_them(town):
+    conn, owner, _ = town
+    held_note(conn)
+    assert {"path": "/friends", "label": "Friends (1 held)"} in frame(owner)["menu"]
+
+
+def test_the_public_frame_has_the_letters_and_none_of_the_owner_s_pages(town):
+    conn, _, visitor = town
+    held_note(conn)
+    menu = frame(visitor)["menu"]
+    assert [link["path"] for link in menu] == [*OWNERS_MENU[:5], "/letters"]
+
+
+def test_the_language_picker_s_choices_come_as_text_not_html(town):
+    _, owner, _ = town
+    assert frame(owner)["languages"] == {
+        "label": "Language",
+        "choices": [
+            {"code": "en", "label": "ENG", "name": "English"},
+            {"code": "ja", "label": JAPANESE, "name": JAPANESE},
+        ],
+    }
+
+
+def test_the_frame_in_japanese_is_worded_in_japanese(town):
+    _, owner, _ = town
+    japanese = in_japanese(owner)
+    shown = frame(japanese)
+    words = japanese.words
+    assert shown["lang"] == "ja"
+    assert shown["name"] == JUNIPER_IN_JAPANESE
+    assert shown["languages"]["label"] == words.say("picker.label")
+    assert shown["menu"][0]["label"] == words.say("menu.town")

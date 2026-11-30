@@ -341,7 +341,9 @@ def menu_links(
     return links
 
 
-# --- Now --------------------------------------------------------------------------
+# --- Shared with the app's data -------------------------------------------------------
+# What both the Town page's panels (see panels) and the app's data (see api) are made
+# with: the weather, finds and their names, a thought's choice in words, and the feed.
 
 
 def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
@@ -349,6 +351,66 @@ def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     time): what it is told on the Details page, and what the Town page shows and
     draws."""
     return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
+
+
+def found_words(context: PageContext, found: Found, said: Translated) -> str:
+    """Something it found, by its name, and where it found it, if that place is
+    still in the town ("a marble, found in the garden"), in the town's words in
+    the page's language (see find_name)."""
+    name, where = find_name(context, found, said), context.town_words.where(found.place)
+    return context.words.say("found.at", name=name, where=where) if where else name
+
+
+def find_name(context: PageContext, found: Found, said: Translated) -> str:
+    """A find's name in the page's language: a listed one's in the town's words,
+    and one the model made up as the translations have it."""
+    return (
+        said.text(found.name) if found.made_up else context.town_words.find(found.name)
+    )
+
+
+def made_by_words(words: Words, thought: Thought) -> str | None:
+    """Which of the minds that follow rules made a thought, as its label says
+    ("autopilot"), or None for one a model made."""
+    if thought.by_model:
+        return None
+    return words.say(f"thoughts.made_by.{thought.made_by}")
+
+
+def chose_words(context: PageContext, said: Translated, thought: Thought) -> str:
+    """What a thought chose to do, in a sentence: "Chose to a, b, then c."."""
+    # The town's own moves in its words; one it named itself (practicing a craft)
+    # as the translations have it.
+    moves = [said.text(context.town_words.move(move)) for move in thought.moves]
+    return context.words.say("thoughts.chose", moves=_listed(context.words, moves))
+
+
+def _listed(words: Words, moves: Sequence[str]) -> str:
+    """The moves it chose, listed in the page's language: "a, b, then c"."""
+    if len(moves) <= 1:
+        return "".join(moves)
+    between = words.say("thoughts.separator")
+    return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
+
+
+def feed_rows(
+    conn: sqlite3.Connection, limit: int = FEED_LIMIT, skip: str | None = None
+) -> list[sqlite3.Row]:
+    """The newest `limit` lines of its feed, newest first, each with its id, town
+    time, kind and text, but for the newest line that reads `skip`, as for
+    feed_items."""
+    rows = conn.execute(
+        "SELECT id, at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit + 1,)
+    ).fetchall()
+    if skip is not None:
+        same = next((n for n, row in enumerate(rows) if row["text"] == skip), None)
+        if same is not None:
+            rows = rows[:same] + rows[same + 1 :]
+    return rows[:limit]
+
+
+# --- The Town page's panels, as HTML --------------------------------------------------
+# What the Town page's panels show (see panels), made into HTML here.
 
 
 def weather_line(words: Words, weather: Weather | None, daylight: bool) -> str:
@@ -383,22 +445,6 @@ def need_gauges(words: Words, needs: Needs) -> str:
     )
 
 
-def found_words(context: PageContext, found: Found, said: Translated) -> str:
-    """Something it found, by its name, and where it found it, if that place is
-    still in the town ("a marble, found in the garden"), in the town's words in
-    the page's language (see find_name)."""
-    name, where = find_name(context, found, said), context.town_words.where(found.place)
-    return context.words.say("found.at", name=name, where=where) if where else name
-
-
-def find_name(context: PageContext, found: Found, said: Translated) -> str:
-    """A find's name in the page's language: a listed one's in the town's words,
-    and one the model made up as the translations have it."""
-    return (
-        said.text(found.name) if found.made_up else context.town_words.find(found.name)
-    )
-
-
 def thought_item(thought: Thought, context: PageContext, said: Translated) -> str:
     """A thought: when and where, what it considered in a paragraph of its own under
     them, then what it chose and why, in the page's language as far as the
@@ -419,30 +465,6 @@ def thought_item(thought: Thought, context: PageContext, said: Translated) -> st
         f'<p class="considered">{said.block(thought.consider)}</p>'
         f'<p class="chose">{esc(chose)} {said.block(thought.because)}</p></li>'
     )
-
-
-def made_by_words(words: Words, thought: Thought) -> str | None:
-    """Which of the minds that follow rules made a thought, as its label says
-    ("autopilot"), or None for one a model made."""
-    if thought.by_model:
-        return None
-    return words.say(f"thoughts.made_by.{thought.made_by}")
-
-
-def chose_words(context: PageContext, said: Translated, thought: Thought) -> str:
-    """What a thought chose to do, in a sentence: "Chose to a, b, then c."."""
-    # The town's own moves in its words; one it named itself (practicing a craft)
-    # as the translations have it.
-    moves = [said.text(context.town_words.move(move)) for move in thought.moves]
-    return context.words.say("thoughts.chose", moves=_listed(context.words, moves))
-
-
-def _listed(words: Words, moves: Sequence[str]) -> str:
-    """The moves it chose, listed in the page's language: "a, b, then c"."""
-    if len(moves) <= 1:
-        return "".join(moves)
-    between = words.say("thoughts.separator")
-    return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
 
 
 def feed_items(
@@ -466,25 +488,6 @@ def feed_items(
             f'<p class="what">{said.block(row["text"])}</p></li>'
         )
     return items
-
-
-def feed_rows(
-    conn: sqlite3.Connection, limit: int = FEED_LIMIT, skip: str | None = None
-) -> list[sqlite3.Row]:
-    """The newest `limit` lines of its feed, newest first, each with its id, town
-    time, kind and text, but for the newest line that reads `skip`, as for
-    feed_items."""
-    rows = conn.execute(
-        "SELECT id, at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit + 1,)
-    ).fetchall()
-    if skip is not None:
-        same = next((n for n, row in enumerate(rows) if row["text"] == skip), None)
-        if same is not None:
-            rows = rows[:same] + rows[same + 1 :]
-    return rows[:limit]
-
-
-# --- Its days ---------------------------------------------------------------------
 
 
 def diary_today(context: PageContext, now: datetime, said: Translated) -> str:

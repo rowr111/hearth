@@ -58,7 +58,11 @@ from hearth.mail.letters import (
 )
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
-from hearth.site import api
+from hearth.site.api.days import days
+from hearth.site.api.details import details
+from hearth.site.api.frame import frame
+from hearth.site.api.memories import memories
+from hearth.site.api.who_it_is import who_it_is
 from hearth.site.friends import (
     DECISIONS,
     decide_note,
@@ -137,14 +141,14 @@ APP_POLICY = TOWN_POLICY
 APP_DIR = PROJECT_ROOT / "app" / "dist"
 APP_PAGES = frozenset({"/details", "/self", "/days", "/memories"})
 APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]] = {
-    "/api/frame": lambda context, _: api.frame(context),
-    "/api/details": lambda context, _: api.details(context),
-    "/api/self": lambda context, _: api.who_it_is(context),
+    "/api/frame": lambda context, _: frame(context),
+    "/api/details": lambda context, _: details(context),
+    "/api/self": lambda context, _: who_it_is(context),
     # Today's thoughts, when the page has them open.
-    "/api/days": lambda context, query: api.days(
+    "/api/days": lambda context, query: days(
         context, thoughts=query.get("thoughts") == ["1"]
     ),
-    "/api/memories": lambda context, _: api.memories(context),
+    "/api/memories": lambda context, _: memories(context),
 }
 APP_TYPES = {
     ".js": "text/javascript; charset=utf-8",

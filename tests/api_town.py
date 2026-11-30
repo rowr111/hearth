@@ -1,0 +1,59 @@
+"""The town the app's data tests look at (tests/site/api), seeded through the real
+stores: its places, the moment it is, the resident and a day of its, a model with
+prices of its own; small ways to seed it; and a way to read every piece of text in
+what comes back. The towns themselves, before anything has happened and after a
+turn, are those tests' fixtures (see their conftest)."""
+
+from dataclasses import replace
+from datetime import datetime
+
+from hearth.config import PROJECT_ROOT
+from hearth.remembering.thoughts import Thought, Thoughts
+from hearth.resident.identity import CharacterLine, Identity
+from hearth.thinking.budget import Prices, Rates
+from hearth.town.world import load_town
+from hearth.translations import Translations
+
+TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+NOW = datetime(2026, 11, 27, 15).astimezone()
+# A model with prices of its own, for the spending the pages show.
+SMALL = "small-model"
+PRICES = Prices({SMALL: Rates(input=0.10, output=0.50)})
+RESIDENT = Identity(
+    "Juniper",
+    "raccoon",
+    (
+        CharacterLine("Juniper mends broken things.", locked=True),
+        CharacterLine("Juniper fears boredom."),
+    ),
+)
+DAY = ["I hummed the whole time I fixed the lamp.", "a pale moth circling the lamp"]
+# Juniper in katakana, as the identity file can name it in Japanese.
+JUNIPER_IN_JAPANESE = "".join(map(chr, (0x30B8, 0x30E5, 0x30CB, 0x30D1, 0x30FC)))
+
+
+def think(conn, at, consider, made_by="claude", moves=("tinker at the workbench",)):
+    Thoughts(conn).record(
+        Thought(at, "workshop", consider, moves, "I like taking things apart.", made_by)
+    )
+
+
+def translate(conn, source, **languages):
+    Translations(conn).keep({source: languages}, NOW)
+
+
+def in_japanese(context):
+    """The context in Japanese, with the resident named in Japanese too."""
+    resident = replace(context.resident, names={"ja": {"name": JUNIPER_IN_JAPANESE}})
+    return replace(context, language="ja", resident=resident)
+
+
+def strings(data):
+    """Every piece of text in some data, however deep."""
+    if isinstance(data, str):
+        return [data]
+    if isinstance(data, dict):
+        data = list(data.values())
+    if isinstance(data, list):
+        return [text for value in data for text in strings(value)]
+    return []

@@ -21,7 +21,10 @@ from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import Identity
-from hearth.site import api
+from hearth.site.api.days import days
+from hearth.site.api.details import details
+from hearth.site.api.frame import frame
+from hearth.site.api.memories import memories
 from hearth.site.language import COOKIE, language_cookie
 from hearth.site.pages import esc, load_page_context, render_town_page
 from hearth.site.panels import town_panels
@@ -81,13 +84,13 @@ def get(server, path, method="GET", headers=None):
 
 def test_the_details_show_what_juniper_is_told_thinking_and_doing(setup):
     _, loop, context = setup
-    details = api.details(context)
-    [told] = details["told"]["observation"]
+    shown = details(context)
+    [told] = shown["told"]["observation"]
     assert "You could:" in told["text"] or "with " in told["text"]  # idle, or busy
-    assert details["told"]["feelings"] == loop.needs.describe()
-    newest = details["thinking"]["thoughts"][0]
+    assert shown["told"]["feelings"] == loop.needs.describe()
+    newest = shown["thinking"]["thoughts"][0]
     assert newest["because"]["text"] == loop.last_decision.because
-    assert "did" in [line["kind"] for line in details["feed"]["lines"]]
+    assert "did" in [line["kind"] for line in shown["feed"]["lines"]]
 
 
 def test_everything_on_the_pages_made_here_is_escaped(setup):
@@ -110,8 +113,8 @@ def test_showing_memories_does_not_count_as_recalling_them(setup):
     conn, _, context = setup
     before = conn.execute("SELECT id, strength, recall_days FROM memories").fetchall()
     assert before
-    api.memories(context)
-    api.details(context)
+    memories(context)
+    details(context)
     after = conn.execute("SELECT id, strength, recall_days FROM memories").fetchall()
     assert [tuple(row) for row in after] == [tuple(row) for row in before]
 
@@ -548,13 +551,13 @@ def test_today_s_diary_is_on_the_days_page_as_text(setup, tmp_path):
     _, _, context = setup
     diary = Diary(tmp_path / "diary")
     diary.write(context.clock.now(), "I found a <shiny> thing & kept it.")
-    [entry] = api.days(replace(context, diary=diary))["diary"]["items"]
+    [entry] = days(replace(context, diary=diary))["diary"]["items"]
     assert entry["said"] == {"text": "I found a <shiny> thing & kept it."}
 
 
 def test_no_diary_yet(setup):
     _, _, context = setup
-    diary = api.days(context)["diary"]
+    diary = days(context)["diary"]
     assert (diary["items"], diary["nothing"]) == ([], "Nothing written today yet.")
 
 
@@ -603,7 +606,7 @@ def waiting(setup):
 
 def test_the_note_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
-    assert {"path": "/note", "label": "Leave a note"} in api.frame(context)["menu"]
+    assert {"path": "/note", "label": "Leave a note"} in frame(context)["menu"]
     page = render_town_page(context, town_panels(context))
     assert '<a href="/note">Leave a note</a>' in page
 
@@ -748,7 +751,7 @@ def friend(setup, username="Mossy"):
 
 def test_the_friends_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
-    assert {"path": "/friends", "label": "Friends"} in api.frame(context)["menu"]
+    assert {"path": "/friends", "label": "Friends"} in frame(context)["menu"]
     page = render_town_page(context, town_panels(context))
     assert '<a href="/friends">Friends</a>' in page
 
@@ -1220,7 +1223,7 @@ def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
 def test_the_noticeboard_is_on_the_days_page_as_text(setup):
     conn, _, context = setup
     Board(conn).pin(context.clock.now(), "wish", "I wish for <b>cake</b> & tea")
-    [pin] = api.days(context)["board"]["items"]
+    [pin] = days(context)["board"]["items"]
     assert pin["said"] == {"text": "I wish for <b>cake</b> & tea"}
 
 
