@@ -138,6 +138,24 @@ To check it, open <http://localhost:8888/search?q=moss&format=json> in a browser
 
 SearXNG can run on another machine too, such as a small server on your home network: start it with `-p 8888:8080` instead, so other machines can reach it, and set `HEARTH_SEARXNG_ADDRESS` to its address. See [SearXNG's own documentation](https://docs.searxng.org/admin/installation-docker.html) for more.
 
+## Front door
+
+The pages are served only to your own machine. For anyone else to visit, hearth has a front door: a small website of plain PHP, in the `frontdoor` folder, that runs on a web host of your own (any host with PHP 8.1 or newer and SSH, such as a shared hosting plan), so no one ever reaches your machine. For now the front door only says the town is opening soon; later it shows what visitors see (see the public view above), and lets invited friends write.
+
+To set one up:
+
+1. On your host, make a website with HTTPS on, a shell user that can log in with SSH, and your SSH key added to that user (`ssh-keygen`, then add the `.pub` file to the host's `~/.ssh/authorized_keys`). `ssh user@host` should log in without a password.
+2. In `.env`, set `HEARTH_FRONT_DOOR_LOGIN` to that `user@host`, and `HEARTH_FRONT_DOOR_WEB` to the website's folder, from the user's home folder. `HEARTH_FRONT_DOOR_FOLDER` names the front door's own folder beside it (`frontdoor` if empty), and `HEARTH_FRONT_DOOR_PHP` the host's PHP command, if plain `php` is not the version the website runs (some hosts have one per version, such as `/usr/local/php86/bin/php`).
+3. Deploy it:
+
+   ```shell
+   uv run --env-file .env hearth front-door deploy
+   ```
+
+Deploying copies two files into the website's folder (`index.php`, which answers every request, and an `.htaccess` that sends every request to it), and the rest of the code into the front door's own folder, outside the website's, where no request can reach it. It never touches the front door's settings (`config.php` in that folder, made from `config.example.php` the first time) or what it keeps (`data/`). It ends by asking the front door for its health there, which answers with the version deployed; `/health` on the website says the same.
+
+The front door's tests run it with PHP's own test server, if PHP is installed (`php` on the PATH, or set `HEARTH_PHP` to its command); without PHP they are skipped.
+
 ## Weather
 
 If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for the weather once an hour, sending only your location, rounded to about 10 km. Your creature is told the weather, gets wet in the rain, and can be woken by a storm. Without a location there is no weather, and the sky always counts as clear. Weather data by Open-Meteo, under CC BY 4.0.

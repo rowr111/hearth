@@ -6,6 +6,7 @@ arrive here as ordinary environment variables.
 
 import math
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,16 @@ SEARCH_WAYS = ("claude", "searxng")
 
 # src/hearth/config.py -> the project folder, two levels above the package.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# The front door's own folder on its web host, beside the web folder, unless .env
+# names another; and the host's PHP command, unless .env names another.
+DEFAULT_FRONT_DOOR_FOLDER = "frontdoor"
+DEFAULT_FRONT_DOOR_PHP = "php"
+# What the front door's settings may be: a login as user@host, and folders and a
+# PHP command as plain paths, so nothing in them can do more on the host than name
+# a place.
+_LOGIN = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+")
+_HOST_PATH = re.compile(r"/?[A-Za-z0-9_][A-Za-z0-9._/-]*")
 
 
 class ConfigError(Exception):
@@ -149,6 +160,55 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
             environ.get("HEARTH_SEARXNG_ADDRESS"), "HEARTH_SEARXNG_ADDRESS"
         ),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class FrontDoorHost:
+    """Where the front door is deployed: the SSH `login` on its web host
+    (user@host), its `web` folder and its own `folder` (both from the login's home
+    folder), and the host's `php` command."""
+
+    login: str
+    web: str
+    folder: str
+    php: str
+
+
+def load_front_door_host(environ: Mapping[str, str] = os.environ) -> FrontDoorHost:
+    """Read where the front door is deployed. HEARTH_FRONT_DOOR_LOGIN and
+    HEARTH_FRONT_DOOR_WEB are needed; the folder and the PHP command have
+    defaults."""
+    login = _named(environ.get("HEARTH_FRONT_DOOR_LOGIN"))
+    if login is None or not _LOGIN.fullmatch(login):
+        raise ConfigError(
+            "HEARTH_FRONT_DOOR_LOGIN must be the SSH login on the front door's web "
+            f"host, as user@host, not {login!r}."
+        )
+    return FrontDoorHost(
+        login=login,
+        web=_host_path(environ.get("HEARTH_FRONT_DOOR_WEB"), "HEARTH_FRONT_DOOR_WEB"),
+        folder=_host_path(
+            environ.get("HEARTH_FRONT_DOOR_FOLDER") or DEFAULT_FRONT_DOOR_FOLDER,
+            "HEARTH_FRONT_DOOR_FOLDER",
+        ),
+        php=_host_path(
+            environ.get("HEARTH_FRONT_DOOR_PHP") or DEFAULT_FRONT_DOOR_PHP,
+            "HEARTH_FRONT_DOOR_PHP",
+        ),
+    )
+
+
+def _host_path(value: str | None, name: str) -> str:
+    """A place on the web host: a plain path, from the login's home folder or
+    from the top, with no spaces, quotes or ".." steps, that does not start with
+    "-" (so it cannot be taken for an option)."""
+    path = _named(value)
+    if path is None or not _HOST_PATH.fullmatch(path) or ".." in path.split("/"):
+        raise ConfigError(
+            f"{name} must be a plain path on the web host, such as public_html, "
+            f"frontdoor or /usr/bin/php, not {value!r}."
+        )
+    return path
 
 
 def choose_search(

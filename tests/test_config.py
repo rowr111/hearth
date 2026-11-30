@@ -5,8 +5,10 @@ from hearth.config import (
     PROJECT_ROOT,
     ConfigError,
     DataPaths,
+    FrontDoorHost,
     choose_search,
     load_config,
+    load_front_door_host,
 )
 
 
@@ -173,3 +175,56 @@ def test_a_way_to_search_that_cannot_work_is_refused():
         choose_search("claude", "local", False, "http://localhost:8888")
     with pytest.raises(ConfigError, match="needs HEARTH_SEARXNG_ADDRESS"):
         choose_search("searxng", "claude", True, None)
+
+
+# --- The front door's web host ------------------------------------------------------
+
+
+def test_where_the_front_door_is_deployed_is_read_with_defaults():
+    host = load_front_door_host(
+        {
+            "HEARTH_FRONT_DOOR_LOGIN": " keeper@shell.example.org ",
+            "HEARTH_FRONT_DOOR_WEB": "example.org",
+            "HEARTH_FRONT_DOOR_FOLDER": "",
+        }
+    )
+    assert host == FrontDoorHost(
+        "keeper@shell.example.org", "example.org", "frontdoor", "php"
+    )
+    host = load_front_door_host(
+        {
+            "HEARTH_FRONT_DOOR_LOGIN": "keeper@shell.example.org",
+            "HEARTH_FRONT_DOOR_WEB": "sites/example.org",
+            "HEARTH_FRONT_DOOR_FOLDER": "door",
+            "HEARTH_FRONT_DOOR_PHP": "/usr/local/php86/bin/php",
+        }
+    )
+    assert (host.web, host.folder, host.php) == (
+        "sites/example.org",
+        "door",
+        "/usr/local/php86/bin/php",
+    )
+
+
+@pytest.mark.parametrize(
+    "login", ["", "keeper", "keeper@", "-oProxyCommand=x@host", "kee per@host", "a@b;c"]
+)
+def test_a_login_that_is_not_user_at_host_is_refused(login):
+    with pytest.raises(ConfigError, match="HEARTH_FRONT_DOOR_LOGIN"):
+        load_front_door_host(
+            {"HEARTH_FRONT_DOOR_LOGIN": login, "HEARTH_FRONT_DOOR_WEB": "example.org"}
+        )
+
+
+@pytest.mark.parametrize(
+    "web",
+    ["", "-rf", "../elsewhere", "a/../../b", "my site", "a;rm -rf ~", "$HOME", "'x'"],
+)
+def test_a_folder_that_is_not_a_plain_path_is_refused(web):
+    with pytest.raises(ConfigError, match="HEARTH_FRONT_DOOR_WEB"):
+        load_front_door_host(
+            {
+                "HEARTH_FRONT_DOOR_LOGIN": "keeper@shell.example.org",
+                "HEARTH_FRONT_DOOR_WEB": web,
+            }
+        )

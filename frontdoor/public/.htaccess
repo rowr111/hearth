@@ -1,0 +1,8 @@
+# Every request goes to index.php, the one file here, which answers it: no other
+# file is ever served, hidden files included, and no folder is ever listed.
+Options -Indexes
+DirectoryIndex index.php
+
+RewriteEngine On
+RewriteCond %{REQUEST_URI} !^/index\.php$
+RewriteRule ^ index.php [L]

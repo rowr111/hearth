@@ -17,9 +17,11 @@ from hearth.config import (
     ConfigError,
     choose_search,
     load_config,
+    load_front_door_host,
     parse_pace,
     parse_search,
 )
+from hearth.frontdoor.deploy import DeployError, current_version, deploy
 from hearth.logs import setup_logging
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -173,7 +175,35 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     run.set_defaults(handler=_run)
+
+    front_door = commands.add_parser(
+        "front-door", help="the front door, the website anyone outside visits"
+    )
+    doors = front_door.add_subparsers(dest="action", required=True)
+    deploy_door = doors.add_parser(
+        "deploy",
+        help=(
+            "copy the front door's code to its web host over SSH, as .env's "
+            "HEARTH_FRONT_DOOR_* settings say"
+        ),
+    )
+    deploy_door.set_defaults(handler=_deploy_front_door)
     return parser
+
+
+def _deploy_front_door(args: argparse.Namespace) -> int:
+    """Deploy the front door to its web host, and say what its health check
+    answers there."""
+    host = load_front_door_host()
+    version = current_version()
+    print(f"Deploying the front door ({version}) to {host.login}...")
+    try:
+        answer = deploy(host, version)
+    except DeployError as error:
+        print(f"hearth: {error}", file=sys.stderr)
+        return 1
+    print(f"Deployed. Its health check says: {answer}")
+    return 0
 
 
 def _run(args: argparse.Namespace) -> int:
