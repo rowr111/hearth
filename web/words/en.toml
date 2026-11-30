@@ -398,6 +398,7 @@ note_gone = "That note is no longer waiting for you."
 letter_gone = "That letter is no longer shown."
 try_again = "Try again in a moment."
 no_language = "Not a language hearth has."
+app_not_built = "This page is part of hearth's app, which is not built yet. In hearth's app folder, run npm ci, then npm run build, and start hearth again."
 
 # Why a note could not be left, by the reason hearth gives.
 [errors.letter]

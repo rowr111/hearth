@@ -15,12 +15,12 @@ Every value is escaped. Of the pages made here, none needs JavaScript but the To
 page, whose own scripts draw the town, keep its panels up to date and make its
 sounds; only that page may run a script, and only its own.
 
-Once the app is built (in the project's app folder; see the README), the pages it
-shows are its own, for now the Details page (APP_PAGES): its page is served at
-their addresses, with the files its build made, by those names alone, read when
-hearth starts (see load_built_app), and the data it asks for (see api). Those pages
-may run the app's scripts, which may ask hearth itself for data; nothing else, and
-nothing from anywhere else. While the app is not built, they are hearth's own pages.
+The app (built from the project's app folder; see the README) shows Details, Who it
+is, Its days and Memories (APP_PAGES): its page is served at their addresses, with
+the files its build made, by those names alone, read when hearth starts (see
+load_built_app), and the data it asks for (see api). Those pages may run the app's
+scripts, which may ask hearth itself for data; nothing else, and nothing from
+anywhere else. While the app is not built, those addresses say how to build it.
 
 A second server, on another port, serves the public view, what anyone watching sees
 (see PageContext.visitor): the same pages and Letters, but never the note page, the
@@ -73,12 +73,10 @@ from hearth.site.language import (
     language_cookie,
 )
 from hearth.site.pages import (
-    PAGES,
     PageContext,
     connect_read_only,
     esc,
     in_layout,
-    render_page,
     render_town_page,
 )
 from hearth.site.panels import town_cards, town_panels
@@ -103,8 +101,6 @@ MAX_DISCARD_BYTES = 1024 * 1024
 # The answers the owner can give an ask to learn a craft.
 ANSWERS = {"yes": True, "no": False}
 
-# hearth's own pages, which the language picker may send a browser back to.
-PAGE_PATHS = frozenset({"/", "/note", "/letters", "/friends", *PAGES})
 # The owner's own pages, never served in the public view (see PageContext.visitor).
 OWNERS_PAGES = frozenset({"/note", "/friends"})
 
@@ -139,15 +135,24 @@ APP_POLICY = TOWN_POLICY
 # path; and the types of file its build makes that are served, each with its
 # content type (any other is left out, see load_built_app).
 APP_DIR = PROJECT_ROOT / "app" / "dist"
-APP_PAGES = frozenset({"/details"})
-APP_DATA: Mapping[str, Callable[[PageContext], object]] = {
-    "/api/frame": api.frame,
-    "/api/details": api.details,
+APP_PAGES = frozenset({"/details", "/self", "/days", "/memories"})
+APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]] = {
+    "/api/frame": lambda context, _: api.frame(context),
+    "/api/details": lambda context, _: api.details(context),
+    "/api/self": lambda context, _: api.who_it_is(context),
+    # Today's thoughts, when the page has them open.
+    "/api/days": lambda context, query: api.days(
+        context, thoughts=query.get("thoughts") == ["1"]
+    ),
+    "/api/memories": lambda context, _: api.memories(context),
 }
 APP_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
 }
+
+# hearth's own pages, which the language picker may send a browser back to.
+PAGE_PATHS = frozenset({"/", "/note", "/letters", "/friends", *APP_PAGES})
 
 log = logging.getLogger(__name__)
 
@@ -728,26 +733,21 @@ class _Handler(BaseHTTPRequestHandler):
         if context.visitor and url.path in OWNERS_PAGES:
             # The public view has no such page.
             self._refuse(HTTPStatus.NOT_FOUND)
-        elif url.path in APP_PAGES and app is not None:
-            self._send(app.page, "text/html; charset=utf-8", APP_POLICY)
+        elif url.path in APP_PAGES:
+            if app is None:
+                self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "app_not_built")
+            else:
+                self._send(app.page, "text/html; charset=utf-8", APP_POLICY)
         elif url.path in APP_DATA:
-            make = APP_DATA[url.path]
+            make, query = APP_DATA[url.path], parse_qs(url.query)
             self._send_fresh(
-                lambda: json.dumps(make(context)),
+                lambda: json.dumps(make(context, query)),
                 "application/json",
                 "the app's data",
             )
         elif url.path == "/letters":
             self._send_fresh(
                 lambda: render_letters_page(context),
-                "text/html; charset=utf-8",
-                "the page",
-            )
-        elif url.path in PAGES:
-            self._send_fresh(
-                lambda: render_page(
-                    context, url.path, open_thoughts=url.query == "thoughts=1"
-                ),
                 "text/html; charset=utf-8",
                 "the page",
             )

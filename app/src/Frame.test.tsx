@@ -1,7 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Frame as FrameData } from "./data";
+import { type Frame as FrameData, forgetAnswers } from "./data";
 import { Frame } from "./Frame";
 
 // "Japanese", written in Japanese, as the picker shows it.
@@ -15,6 +15,7 @@ const FRAME: FrameData = {
   menu: [
     { path: "/", label: "Town" },
     { path: "/details", label: "Details" },
+    { path: "/self", label: "Who Juniper is" },
     { path: "/friends", label: "Friends (1 held)" },
   ],
   languages: {
@@ -31,11 +32,17 @@ function showAt(path: string) {
     "fetch",
     vi.fn(async () => ({ ok: true, json: async () => FRAME })),
   );
+  // jsdom lays nothing out, so it cannot scroll: the frame keeps the reader's
+  // place as they move between pages (see ScrollRestoration).
+  vi.stubGlobal("scrollTo", vi.fn());
   const router = createMemoryRouter(
     [
       {
         Component: Frame,
-        children: [{ path: "/details", element: <main>The page</main> }],
+        children: [
+          { path: "/details", element: <main>The page</main> },
+          { path: "/self", element: <main>Who it is</main> },
+        ],
       },
     ],
     { initialEntries: [path] },
@@ -45,6 +52,7 @@ function showAt(path: string) {
 
 afterEach(() => {
   cleanup();
+  forgetAnswers();
   vi.unstubAllGlobals();
 });
 
@@ -79,4 +87,15 @@ it("offers each language, coming back to the page it is on", async () => {
   expect(english.getAttribute("aria-current")).toBe("true");
   const summary = document.querySelector(".languages summary");
   expect(summary?.getAttribute("aria-label")).toBe("Language: English");
+});
+
+it("goes to another of the app's pages without loading anything", async () => {
+  showAt("/details");
+  const self = await screen.findByRole("link", { name: "Who Juniper is" });
+  fireEvent.click(self);
+  expect(await screen.findByText("Who it is")).toBeTruthy();
+  expect(screen.queryByText("The page")).toBeNull();
+  expect(self.getAttribute("aria-current")).toBe("page");
+  // The frame stays as it is: asked for once.
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

@@ -5,19 +5,16 @@
 
 import { Fragment } from "react";
 import {
+  ASK_EVERY_MS,
   type Details as DetailsData,
   type FeedLine,
-  type Thought,
   type Told,
   useAsked,
 } from "../data";
-import { Page, SaidText, Sentence, When } from "../shown";
-
-// How often the page is asked for again, in milliseconds.
-export const DETAILS_EVERY_MS = 2000;
+import { Page, SaidText, Sentence, ThoughtItem, When } from "../shown";
 
 export function Details() {
-  const details = useAsked<DetailsData>("/api/details", DETAILS_EVERY_MS);
+  const details = useAsked<DetailsData>("/api/details", ASK_EVERY_MS);
   if (!details) {
     return <Page />;
   }
@@ -74,34 +71,6 @@ function ToldSection({ told }: { told: Told }) {
       </pre>
       <p className="feelings">{told.feelings}</p>
     </section>
-  );
-}
-
-// A thought: when and where, what it considered, then what it chose and why. Those
-// autopilot or the scripted mind made are quieter, and labeled.
-function ThoughtItem({ thought }: { thought: Thought }) {
-  return (
-    <li className={thought.madeBy ? "aside" : undefined}>
-      <When time={thought.at} />
-      {thought.madeBy && (
-        <>
-          {" "}
-          <span className="kind">{thought.madeBy}</span>
-        </>
-      )}
-      {thought.where && (
-        <>
-          {" "}
-          <span className="status">{thought.where}</span>
-        </>
-      )}
-      <p className="considered">
-        <SaidText said={thought.considered} />
-      </p>
-      <p className="chose">
-        {thought.chose} <SaidText said={thought.because} />
-      </p>
-    </li>
   );
 }
 

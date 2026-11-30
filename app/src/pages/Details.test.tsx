@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Details as DetailsData, Told } from "../data";
+import { type Details as DetailsData, forgetAnswers, type Told } from "../data";
 import { Details } from "./Details";
 
 const MORNING = {
@@ -58,6 +58,7 @@ function hearthSays(details: DetailsData) {
 
 afterEach(() => {
   cleanup();
+  forgetAnswers();
   vi.unstubAllGlobals();
 });
 

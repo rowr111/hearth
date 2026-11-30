@@ -8,11 +8,22 @@ import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import "../../web/style.css";
 import { Frame } from "./Frame";
+import { Days } from "./pages/Days";
 import { Details } from "./pages/Details";
-import { DETAILS } from "./paths";
+import { Memories } from "./pages/Memories";
+import { WhoItIs } from "./pages/WhoItIs";
+import { DAYS, DETAILS, MEMORIES, WHO_IT_IS } from "./paths";
 
 const router = createBrowserRouter([
-  { Component: Frame, children: [{ path: DETAILS, Component: Details }] },
+  {
+    Component: Frame,
+    children: [
+      { path: DETAILS, Component: Details },
+      { path: WHO_IT_IS, Component: WhoItIs },
+      { path: DAYS, Component: Days },
+      { path: MEMORIES, Component: Memories },
+    ],
+  },
 ]);
 
 const root = document.getElementById("root");

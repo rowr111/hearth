@@ -361,6 +361,7 @@ note_gone = "その手紙はもう保留されていません。"
 letter_gone = "その手紙はもう表示されていません。"
 try_again = "少ししてから、もう一度どうぞ。"
 no_language = "hearthにはその言語がありません。"
+app_not_built = "このページはhearthのアプリの一部ですが、アプリがまだビルドされていません。hearthのappフォルダで npm ci、続けて npm run build を実行してから、hearthを起動し直してください。"
 
 [errors.letter]
 empty = "手紙には何か書いてください。"

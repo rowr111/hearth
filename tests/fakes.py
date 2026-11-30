@@ -2,13 +2,16 @@
 answers it gives, a provider that answers as it is told, a mind that always makes
 the same choice, a search service and a page opener that never reach the network,
 and a screener that gives every note the same verdict; and Claude's own models and
-every model's prices, as models/models.toml lists them."""
+every model's prices, as models/models.toml lists them. And the app as small as a
+build could leave it, for the pages it shows."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from hearth.searching.opening import Fetched, OpenError
 from hearth.searching.searxng import Result
+from hearth.site.web import BuiltApp, load_built_app
 from hearth.thinking.budget import Usage
 from hearth.thinking.mind import Decision
 from hearth.thinking.models import load_models
@@ -173,3 +176,23 @@ class Choose:
 
     def decide(self, world: Any, needs: Any) -> Decision:
         return Decision(consider="", moves=(self.label,), because="")
+
+
+# The app's page, as small as can be: it only loads its script.
+APP_PAGE = b'<!doctype html><script type="module" src="/assets/index-abc.js"></script>'
+APP_SCRIPT = b"console.log('hi');"
+APP_STYLES = b"body { margin: 0; }"
+
+
+def built_app(folder: Path) -> BuiltApp:
+    """The app as a build leaves it in `folder`, read as hearth reads it: its page,
+    a script and a stylesheet, and files of types hearth does not serve."""
+    (folder / "assets").mkdir(parents=True)
+    (folder / "index.html").write_bytes(APP_PAGE)
+    (folder / "assets" / "index-abc.js").write_bytes(APP_SCRIPT)
+    (folder / "assets" / "index-abc.css").write_bytes(APP_STYLES)
+    (folder / "assets" / "index-abc.js.map").write_bytes(b"{}")
+    (folder / "notes.txt").write_bytes(b"not for serving")
+    app = load_built_app(folder)
+    assert app is not None
+    return app

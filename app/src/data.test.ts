@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useAsked } from "./data";
+import { forgetAnswers, useAsked } from "./data";
 
 // Whether the tab is hidden, and how many times hearth has answered.
 let hidden = false;
@@ -25,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAnswers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "hidden");
@@ -90,4 +91,27 @@ it("stops asking once the page that asked is gone", async () => {
   unmount();
   await wait(10_000);
   expect(answered).toBe(1);
+});
+
+it("shows what hearth said last at once when a page is shown again", async () => {
+  const first = askEvery2s();
+  await wait(0);
+  first.unmount();
+  const again = askEvery2s();
+  expect(again.result.current).toEqual({ answered: 1 });
+  await wait(0);
+  expect(again.result.current).toEqual({ answered: 2 });
+});
+
+it("keeps what it shows while it asks somewhere new, until the answer comes", async () => {
+  const { result, rerender } = renderHook(
+    ({ path }) => useAsked<{ answered: number }>(path, 2000),
+    { initialProps: { path: "/api/x" } },
+  );
+  await wait(0);
+  rerender({ path: "/api/x?more=1" });
+  expect(result.current).toEqual({ answered: 1 });
+  await wait(0);
+  expect(result.current).toEqual({ answered: 2 });
+  expect(fetch).toHaveBeenLastCalledWith("/api/x?more=1", expect.anything());
 });

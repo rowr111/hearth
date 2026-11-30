@@ -2,7 +2,7 @@
 // pages and the language picker, in the reader's language, from hearth's frame.
 
 import { useEffect } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { NavLink, Outlet, ScrollRestoration, useLocation } from "react-router";
 import { type Frame as FrameData, type MenuLink, useAsked } from "./data";
 import { APP_PAGES } from "./paths";
 
@@ -22,10 +22,13 @@ export function Frame() {
     }
   }, [frame]);
 
+  // Going to another of the app's pages starts it at the top; going back returns
+  // to where the reader was.
   return (
     <>
       {frame && <Header frame={frame} />}
       <Outlet />
+      <ScrollRestoration />
     </>
   );
 }

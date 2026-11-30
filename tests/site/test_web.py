@@ -8,6 +8,7 @@ from datetime import UTC, datetime, time, timedelta
 from urllib.parse import urlencode
 
 import pytest
+from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, built_app
 
 from hearth import storage
 from hearth.cli import build_parser
@@ -20,8 +21,10 @@ from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import Identity
+from hearth.site import api
 from hearth.site.language import COOKIE, language_cookie
-from hearth.site.pages import PAGES, esc, load_page_context, render_page
+from hearth.site.pages import esc, load_page_context, render_town_page
+from hearth.site.panels import town_panels
 from hearth.site.web import (
     HOST,
     load_built_app,
@@ -76,17 +79,18 @@ def get(server, path, method="GET", headers=None):
 # --- What the page shows ----------------------------------------------------------
 
 
-def test_the_page_shows_what_juniper_is_told_thinking_and_doing(setup):
+def test_the_details_show_what_juniper_is_told_thinking_and_doing(setup):
     _, loop, context = setup
-    page = render_page(context)
-    assert "What Juniper is told" in page
-    assert "You could:" in page or "with " in page  # idle with choices, or busy
-    assert loop.needs.describe() in page
-    assert loop.last_decision.because.replace("'", "&#x27;") in page
-    assert '<span class="kind kind-did">did</span><p class="what">' in page
+    details = api.details(context)
+    [told] = details["told"]["observation"]
+    assert "You could:" in told["text"] or "with " in told["text"]  # idle, or busy
+    assert details["told"]["feelings"] == loop.needs.describe()
+    newest = details["thinking"]["thoughts"][0]
+    assert newest["because"]["text"] == loop.last_decision.because
+    assert "did" in [line["kind"] for line in details["feed"]["lines"]]
 
 
-def test_everything_on_the_page_is_escaped(setup):
+def test_everything_on_the_pages_made_here_is_escaped(setup):
     conn, _, context = setup
     Memory(conn).add_feed(MORNING, "did", "<script>alert('hi')</script> & more")
     risky = load_page_context(
@@ -95,33 +99,19 @@ def test_everything_on_the_page_is_escaped(setup):
         Identity(name="<b>Juniper</b>", species="raccoon", lines=()),
         context.clock,
     )
-    page = render_page(risky)
-    assert "<script>" not in page
+    page = render_town_page(risky, town_panels(risky))
+    assert "<script>alert" not in page
     assert "&lt;script&gt;alert(&#x27;hi&#x27;)&lt;/script&gt; &amp; more" in page
     assert "<b>Juniper</b>" not in page
     assert "&lt;b&gt;Juniper&lt;/b&gt;" in page
-
-
-def test_the_pages_before_anything_happens(tmp_path):
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
-    context = load_page_context(path, TOWN, RESIDENT, ManualClock(MORNING))
-    try:
-        pages = {path: render_page(context, path) for path in PAGES}
-    finally:
-        conn.close()
-    assert "Juniper is just waking up." in pages["/details"]
-    assert "Nothing yet: Juniper is still who you wrote." in pages["/self"]
-    assert "Juniper has not looked back on a day yet." in pages["/days"]
-    assert "No thoughts yet today." in pages["/days"]
-    assert "No memories yet." in pages["/memories"]
 
 
 def test_showing_memories_does_not_count_as_recalling_them(setup):
     conn, _, context = setup
     before = conn.execute("SELECT id, strength, recall_days FROM memories").fetchall()
     assert before
-    render_page(context)
+    api.memories(context)
+    api.details(context)
     after = conn.execute("SELECT id, strength, recall_days FROM memories").fetchall()
     assert [tuple(row) for row in after] == [tuple(row) for row in before]
 
@@ -134,14 +124,14 @@ def test_the_server_listens_only_on_this_machine(server):
 
 
 def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
-    status, headers, body = get(server, "/details")
+    status, headers, body = get(server, "/letters")
     assert status == 200
     assert headers["Content-Type"] == "text/html; charset=utf-8"
     assert headers["Content-Security-Policy"] == (
         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
     )
     assert headers["Cache-Control"] == "no-store"
-    assert b"What Juniper is told" in body
+    assert b"Letters to and from Juniper" in body
 
     status, headers, body = get(server, "/style.css")
     assert status == 200
@@ -160,7 +150,7 @@ def test_only_the_town_page_may_run_a_script_and_only_its_own(server):
     assert b'<script src="/town.js"></script>' in body
     assert b'<script type="module" src="/panels.js"></script>' in body
     assert b'http-equiv="refresh"' not in body
-    for path in (*PAGES, "/note"):
+    for path in ("/note", "/letters", "/friends"):
         _, headers, _ = get(server, path)
         assert "script-src" not in headers["Content-Security-Policy"]
 
@@ -206,7 +196,10 @@ def test_the_picker_only_ever_sends_the_browser_back_to_hearth_s_own_pages(
     assert headers["Location"] == "/"
 
 
-@pytest.mark.parametrize("path", ["/", "/note", "/details", "/memories", "/friends"])
+@pytest.mark.parametrize(
+    "path",
+    ["/", "/note", "/letters", "/friends", "/details", "/self", "/days", "/memories"],
+)
 def test_the_picker_sends_the_browser_back_to_any_page(server, path):
     _, headers, _ = choose(server, "ja", back=path)
     assert headers["Location"] == path
@@ -219,7 +212,7 @@ def test_a_language_hearth_does_not_have_is_refused(server, to):
     assert "Set-Cookie" not in headers
 
 
-@pytest.mark.parametrize("path", ["/", "/self", "/note"])
+@pytest.mark.parametrize("path", ["/", "/letters", "/note"])
 def test_a_page_comes_in_the_browser_s_language(server, path):
     _, _, body = get(server, path, headers={"Accept-Language": "ja-JP,ja;q=0.9"})
     assert b'<html lang="ja">' in body
@@ -230,7 +223,7 @@ def test_a_page_comes_in_the_browser_s_language(server, path):
 def test_the_picker_s_choice_wins_over_the_browser_s(server):
     _, _, body = get(
         server,
-        "/self",
+        "/note",
         headers={"Accept-Language": "en-US", "Cookie": f"{COOKIE}=ja"},
     )
     assert b'<html lang="ja">' in body
@@ -398,20 +391,10 @@ def test_the_town_s_cards_are_served_fresh_each_time(server):
 
 # --- The app ------------------------------------------------------------------------
 
-APP_PAGE = b'<!doctype html><script type="module" src="/assets/index-abc.js"></script>'
-
 
 @pytest.fixture
 def built(tmp_path):
-    """The app as its build leaves it, with files of types hearth does not serve."""
-    folder = tmp_path / "dist"
-    (folder / "assets").mkdir(parents=True)
-    (folder / "index.html").write_bytes(APP_PAGE)
-    (folder / "assets" / "index-abc.js").write_bytes(b"console.log('hi');")
-    (folder / "assets" / "index-abc.css").write_bytes(b"body { margin: 0; }")
-    (folder / "assets" / "index-abc.js.map").write_bytes(b"{}")
-    (folder / "notes.txt").write_bytes(b"not for serving")
-    return load_built_app(folder)
+    return built_app(tmp_path / "dist")
 
 
 @pytest.fixture
@@ -426,18 +409,16 @@ def app_server(setup, built):
 def test_the_app_s_build_is_read_with_only_the_files_hearth_serves(built, tmp_path):
     assert built.page == APP_PAGE
     assert built.files == {
-        "/assets/index-abc.css": (b"body { margin: 0; }", "text/css; charset=utf-8"),
-        "/assets/index-abc.js": (
-            b"console.log('hi');",
-            "text/javascript; charset=utf-8",
-        ),
+        "/assets/index-abc.css": (APP_STYLES, "text/css; charset=utf-8"),
+        "/assets/index-abc.js": (APP_SCRIPT, "text/javascript; charset=utf-8"),
     }
     # Not built yet.
     assert load_built_app(tmp_path / "nowhere") is None
 
 
-def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server):
-    status, headers, body = get(app_server, "/details")
+@pytest.mark.parametrize("path", ["/details", "/self", "/days", "/memories"])
+def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server, path):
+    status, headers, body = get(app_server, path)
     assert status == 200
     assert body == APP_PAGE
     assert headers["Content-Type"] == "text/html; charset=utf-8"
@@ -446,10 +427,25 @@ def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server):
         "connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
     )
     assert headers["Cache-Control"] == "no-store"
-    # The pages not in the app yet are hearth's own, with no scripts.
-    status, headers, body = get(app_server, "/self")
+
+
+def test_the_pages_not_in_the_app_are_hearth_s_own_with_no_scripts(app_server):
+    status, headers, body = get(app_server, "/letters")
     assert status == 200
-    assert b"Who Juniper is" in body
+    assert b"Letters to and from Juniper" in body
+    assert "script-src" not in headers["Content-Security-Policy"]
+
+
+@pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
+@pytest.mark.parametrize("path", ["/details", "/self", "/days", "/memories"])
+def test_the_app_s_pages_say_how_to_build_it_until_it_is_built(
+    server, setup, path, browser, language
+):
+    _, _, context = setup
+    status, headers, body = get(server, path, headers={"Accept-Language": browser})
+    assert status == 503
+    said = context.wording[language].say("errors.app_not_built")
+    assert esc(said) in body.decode("utf-8")
     assert "script-src" not in headers["Content-Security-Policy"]
 
 
@@ -458,7 +454,7 @@ def test_the_app_s_files_are_served_by_the_names_its_build_gave_them(app_server)
     assert status == 200
     assert headers["Content-Type"] == "text/javascript; charset=utf-8"
     assert headers["X-Content-Type-Options"] == "nosniff"
-    assert body == b"console.log('hi');"
+    assert body == APP_SCRIPT
     status, headers, _ = get(app_server, "/assets/index-abc.css")
     assert status == 200
     assert headers["Content-Type"] == "text/css; charset=utf-8"
@@ -481,13 +477,24 @@ def test_nothing_else_of_the_app_is_served(app_server, path):
     assert status == 404
 
 
-@pytest.mark.parametrize("path", ["/api/frame", "/api/details"])
+@pytest.mark.parametrize(
+    "path",
+    ["/api/frame", "/api/details", "/api/self", "/api/days", "/api/memories"],
+)
 def test_the_app_s_data_is_served_fresh_as_json(server, path):
     status, headers, body = get(server, path)
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
     assert json.loads(body)
+
+
+def test_today_s_thoughts_come_only_when_asked_for(server):
+    _, _, closed = get(server, "/api/days")
+    _, _, opened = get(server, "/api/days?thoughts=1")
+    assert json.loads(closed)["thoughts"]["items"] is None
+    thoughts = json.loads(opened)["thoughts"]
+    assert len(thoughts["items"]) == thoughts["count"] > 0
 
 
 def test_the_app_s_data_comes_in_the_reader_s_language(server, setup):
@@ -537,27 +544,18 @@ def test_posting_is_only_for_the_note_form(server):
     assert status == 501
 
 
-def test_today_s_diary_is_on_the_days_page_and_escaped(setup, tmp_path):
+def test_today_s_diary_is_on_the_days_page_as_text(setup, tmp_path):
     _, _, context = setup
     diary = Diary(tmp_path / "diary")
     diary.write(context.clock.now(), "I found a <shiny> thing & kept it.")
-    page = render_page(replace(context, diary=diary), "/days")
-    assert "I found a &lt;shiny&gt; thing &amp; kept it." in page
-    assert "<shiny>" not in page
-
-
-def test_today_s_thoughts_open_at_their_own_address(server):
-    _, _, closed = get(server, "/days")
-    _, _, opened = get(server, "/days?thoughts=1")
-    assert b'<a href="/days?thoughts=1">' in closed
-    assert b'<ol class="thoughts">' not in closed
-    assert b'<ol class="thoughts">' in opened
-    assert b'<a href="/days">Hide today' in opened
+    [entry] = api.days(replace(context, diary=diary))["diary"]["items"]
+    assert entry["said"] == {"text": "I found a <shiny> thing & kept it."}
 
 
 def test_no_diary_yet(setup):
     _, _, context = setup
-    assert "Nothing written today yet." in render_page(context, "/days")
+    diary = api.days(context)["diary"]
+    assert (diary["items"], diary["nothing"]) == ([], "Nothing written today yet.")
 
 
 # --- Leaving a note ---------------------------------------------------------------
@@ -605,7 +603,9 @@ def waiting(setup):
 
 def test_the_note_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
-    assert '<a href="/note">Leave a note</a>' in render_page(context)
+    assert {"path": "/note", "label": "Leave a note"} in api.frame(context)["menu"]
+    page = render_town_page(context, town_panels(context))
+    assert '<a href="/note">Leave a note</a>' in page
 
 
 def test_the_note_page_shows_the_menu_and_never_reloads_itself(server):
@@ -748,7 +748,9 @@ def friend(setup, username="Mossy"):
 
 def test_the_friends_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
-    assert '<a href="/friends">Friends</a>' in render_page(context)
+    assert {"path": "/friends", "label": "Friends"} in api.frame(context)["menu"]
+    page = render_town_page(context, town_panels(context))
+    assert '<a href="/friends">Friends</a>' in page
 
 
 def test_the_friends_page_searches_by_name(server, setup):
@@ -863,8 +865,12 @@ def test_a_held_note_is_shown_to_the_owner_with_why_and_the_menu_counts_it(
         page
     )
     assert b'aria-current="page">Friends (1 held)</a>' in page
-    _, _, page = get(server, "/details")
+    _, _, page = get(server, "/note")
     assert b'<a href="/friends">Friends (1 held)</a>' in page
+    _, _, frame = get(server, "/api/frame")
+    assert {"path": "/friends", "label": "Friends (1 held)"} in json.loads(frame)[
+        "menu"
+    ]
 
 
 def test_a_note_not_checked_yet_waits_for_the_owner_too(server, setup):
@@ -1211,12 +1217,11 @@ def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
 # --- The noticeboard --------------------------------------------------------------
 
 
-def test_the_noticeboard_is_on_the_days_page_escaped(setup):
+def test_the_noticeboard_is_on_the_days_page_as_text(setup):
     conn, _, context = setup
     Board(conn).pin(context.clock.now(), "wish", "I wish for <b>cake</b> & tea")
-    page = render_page(context, "/days")
-    assert "I wish for &lt;b&gt;cake&lt;/b&gt; &amp; tea" in page
-    assert "<b>cake</b>" not in page
+    [pin] = api.days(context)["board"]["items"]
+    assert pin["said"] == {"text": "I wish for <b>cake</b> & tea"}
 
 
 def test_the_note_form_offers_what_is_pinned(server, setup):
@@ -1285,9 +1290,7 @@ def test_a_note_cannot_answer_something_not_pinned(server, setup, about):
     assert waiting(setup) == []
 
 
-@pytest.mark.parametrize(
-    "path", ["/details", "/self", "/days", "/memories", "/friends"]
-)
+@pytest.mark.parametrize("path", ["/note", "/friends"])
 def test_every_page_is_served_with_safe_headers(server, path):
     status, headers, body = get(server, path)
     assert status == 200
@@ -1364,7 +1367,8 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
     "path",
     [
         "/",
-        "/details",
+        "/api/details",
+        "/api/days",
         "/note",
         "/town/state.json",
         "/town/panels.json",
