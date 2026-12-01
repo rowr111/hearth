@@ -8,7 +8,9 @@
 // page is, and what is typed in the search stays as it is. What hearth says to a
 // form is said on the friends' card. At the front door, the first column also has a
 // card to invite someone new, where a new link for a friend is shown too, with
-// what hearth says to either: the link, shown once, with a way to copy it.
+// what hearth says to either: the link, shown once, with a way to copy it; and a
+// card saying whether the device the owner is on is paired, so hearth takes their
+// forms from it, with a way to pair it if not (see signing).
 
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -17,9 +19,20 @@ import {
   dataPath,
   type Outcome,
   type PageData,
+  send,
   useForms,
 } from "../data/asking";
 import type { FriendsPage } from "../data/friends";
+import {
+  canSign,
+  codeKey,
+  keepPairing,
+  keptPairing,
+  PAIR,
+  PAIRING_DEVICE,
+  SIGNED,
+  signature,
+} from "../data/signing";
 import { FRIENDS } from "../paths";
 import {
   AskedPage,
@@ -75,10 +88,10 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   const settled = words
     ? `${FRIENDS}?${new URLSearchParams({ q: words })}`
     : FRIENDS;
-  const { confirm, held, revoked, invite } = shown;
+  const { confirm, held, revoked, invite, device } = shown;
   return (
     <>
-      {(confirm || held || invite) && (
+      {(confirm || held || invite || device) && (
         <div className="column">
           {invite && (
             <Invite
@@ -97,6 +110,13 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
             />
           )}
           {held && <Held held={held} act={acting(false)} sending={sending} />}
+          {device && (
+            <ThisDevice
+              device={device}
+              token={shown.token}
+              trouble={shown.trouble}
+            />
+          )}
         </div>
       )}
       <Everyone
@@ -359,6 +379,103 @@ function Invite({
           {invite.button}
         </button>
       </form>
+    </section>
+  );
+}
+
+// The device the owner is on, at the front door: whether it is paired, by the
+// pairing it keeps, if any, and what hearth says of the device by that id (one it
+// has forgotten is no longer paired); and if it is not, a box for the code that
+// pairs it, with what hearth says to it. A browser that cannot keep a key says so.
+function ThisDevice({
+  device,
+  token,
+  trouble,
+}: {
+  device: NonNullable<FriendsPage["device"]>;
+  token: string;
+  trouble: string;
+}) {
+  // The id of the device this one is paired as, null if none, while it is not yet
+  // known undefined.
+  const [kept, setKept] = useState<string | null>();
+  const [code, setCode] = useState("");
+  const [sending, setSending] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const able = canSign();
+
+  useEffect(() => {
+    let stopped = false;
+    void keptPairing().then((pairing) => {
+      if (!stopped) {
+        setKept(pairing?.device ?? null);
+      }
+    });
+    return () => {
+      stopped = true;
+    };
+  }, []);
+
+  // The code typed made into a key, the form that pairs the device signed with it,
+  // and the key kept once hearth has paired the device; what hearth said.
+  async function pair(event: FormEvent) {
+    event.preventDefault();
+    setSending(true);
+    let said: Outcome = { refused: [trouble] };
+    try {
+      const key = await codeKey(code);
+      const signed = await signature(key, PAIR, PAIRING_DEVICE, {});
+      said = await send(PAIR, { token, [SIGNED]: signed }, trouble);
+      if ("said" in said && said.device !== undefined) {
+        await keepPairing({ device: said.device, key });
+        setKept(said.device);
+        setCode("");
+      }
+    } catch {
+      said = { refused: [trouble] };
+    }
+    setOutcome(said);
+    setSending(false);
+  }
+
+  if (!able) {
+    return (
+      <section className="device">
+        <h2>{device.heading}</h2>
+        <p className="status">{device.about}</p>
+        <p>{device.cannot}</p>
+      </section>
+    );
+  }
+  // What hearth says of this device; until the page's data has the device just
+  // paired, what it said to the pairing.
+  const paired = kept ? device.paired[kept] : undefined;
+  const pairedNow = outcome !== null && "said" in outcome;
+  return (
+    <section className="device">
+      <h2>{device.heading}</h2>
+      <p className="status">{device.about}</p>
+      {outcome ? (
+        <FormOutcome outcome={outcome} />
+      ) : (
+        kept !== undefined && <p>{paired ?? device.unpaired}</p>
+      )}
+      {kept !== undefined && paired === undefined && !pairedNow && (
+        <form className="search" onSubmit={pair}>
+          <input
+            value={code}
+            maxLength={60}
+            autoComplete="off"
+            spellCheck={false}
+            aria-label={device.label}
+            placeholder={device.label}
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <button type="submit" disabled={sending}>
+            {device.button}
+          </button>
+        </form>
+      )}
     </section>
   );
 }

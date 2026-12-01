@@ -6,10 +6,12 @@ how a test asks it for something, and sends it what hearth sends, signed as hear
 signs it; what hearth sends it in the tests; how a test runs PHP there
 (at_front_door), queues something, as its forms will, uses up an address's tries
 at what is limited, and reads its queue; an item
-as it gives one to hearth; and links made there, and devices logged in with them. The
+as it gives one to hearth, the owner's signed by a device of theirs paired in the
+test's database; and links made there, and devices logged in with them. The
 town and resident hearth sends it from are the shared fakes' (see fakes). The front
 door, ready for a test, is a fixture (see tests/frontdoor/conftest.py)."""
 
+import base64
 import hashlib
 import hmac
 import http.client
@@ -24,9 +26,13 @@ import time
 from contextlib import contextmanager
 
 import pytest
+from fakes import NOW
 
+from hearth import storage
 from hearth.config import PROJECT_ROOT
+from hearth.frontdoor.devices import SIGNED, sign, signed_text
 from hearth.frontdoor.local import find_php, sqlite_options
+from hearth.storage import db_time
 
 FRONT_DOOR = PROJECT_ROOT / "frontdoor"
 PHP = find_php()
@@ -206,10 +212,55 @@ def queued(folder):
         conn.close()
 
 
-def item(fields, kind="/api/note", person="keeper", language="en", method="POST"):
+# The code the owner's device the tests pair is paired with, its key (see
+# paired_device).
+DEVICE_CODE = "MZXW6YTBOI2DMNBVGQ3TQOJQG"
+
+
+def paired_device(conn, at=NOW, name="laptop", code=DEVICE_CODE):
+    """Pair a device of the owner's named `name`, with the key `code`, in `conn`'s
+    database at `at`, as if its code had been typed in there: its id (1, the first
+    paired, for the one the tests' items are signed by: see item)."""
+    with storage.transaction(conn):
+        done = conn.execute(
+            "INSERT INTO owner_devices (name, key, made_at, paired_at) "
+            "VALUES (?, ?, ?, ?)",
+            (name, code, db_time(at), db_time(at)),
+        )
+    return done.lastrowid
+
+
+def signed(fields, kind, device=1, at=NOW, code=DEVICE_CODE, nonce=None):
+    """`fields`, signed for `kind` by the owner's device `device`, with the key
+    `code`, at `at`, as the app signs them (see hearth's frontdoor.devices), with
+    the one-time number `nonce` (one of its own, if none)."""
+    nonce = nonce or base64.urlsafe_b64encode(os.urandom(16)).rstrip(b"=").decode()
+    ms = int(at.timestamp() * 1000)
+    text = signed_text(kind, device, ms, nonce, fields)
+    return {**fields, SIGNED: f"{device}.{ms}.{nonce}.{sign(code, text)}"}
+
+
+def item(
+    fields,
+    kind="/api/note",
+    person="keeper",
+    language="en",
+    method="POST",
+    signed_at=NOW,
+):
     """An item as the front door gives it to hearth at its turn at the queue:
     `fields`, asked at `kind` with `method` (POST to do, GET to read), by `person`,
-    in `language`, with an id of its own."""
+    in `language`, with an id of its own. The owner's forms (POST) are signed by the
+    device the tests pair first (see paired_device) at `signed_at`, unless it is
+    None, as are fields that are not a form's."""
+    if (
+        person == "keeper"
+        and method == "POST"
+        and signed_at is not None
+        and isinstance(fields, dict)
+        and all(isinstance(value, str) for value in fields.values())
+    ):
+        fields = signed(fields, kind, at=signed_at)
     return {
         "id": secrets.token_hex(16),
         "kind": kind,

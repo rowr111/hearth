@@ -4,8 +4,9 @@ import argparse
 import logging
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 
@@ -23,6 +24,7 @@ from hearth.config import (
     parse_search,
 )
 from hearth.frontdoor.deploy import DeployError, current_version, deploy
+from hearth.frontdoor.devices import CODE_LASTS, DeviceError, Devices
 from hearth.frontdoor.local import DEFAULT_PORT as DEFAULT_FRONT_DOOR_PORT
 from hearth.frontdoor.local import LocalError, find_php, start_front_door
 from hearth.frontdoor.owner_link import owner_link_here, owner_link_on_host
@@ -245,6 +247,29 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     owner_link.set_defaults(handler=_owner_link)
+    pair_device = doors.add_parser(
+        "pair-device",
+        help=(
+            "make a code to pair a device you use at the front door, so your forms "
+            "from it are taken: type it into the Friends page's This device card "
+            "there within ten minutes"
+        ),
+    )
+    pair_device.add_argument(
+        "name", help='a name for the device, to know it by ("phone", say)'
+    )
+    pair_device.set_defaults(handler=_pair_device)
+    devices = doors.add_parser(
+        "devices",
+        help="list the devices paired, and those whose codes wait to be typed in",
+    )
+    devices.set_defaults(handler=_devices)
+    forget_device = doors.add_parser(
+        "forget-device",
+        help="forget a paired device (a lost phone, say): its forms are refused",
+    )
+    forget_device.add_argument("name", help="the device's name")
+    forget_device.set_defaults(handler=_forget_device)
     return parser
 
 
@@ -292,6 +317,73 @@ def _owner_link(args: argparse.Namespace) -> int:
         f"logged in.\n  {link}"
     )
     return 0
+
+
+def _pair_device(args: argparse.Namespace) -> int:
+    """Make a code to pair a device named as asked (see frontdoor.devices), and
+    print it."""
+    with _owner_devices() as devices:
+        try:
+            code = devices.new_code(args.name, datetime.now().astimezone())
+        except DeviceError as error:
+            print(f"hearth: {error}", file=sys.stderr)
+            return 1
+    minutes = int(CODE_LASTS.total_seconds() // 60)
+    print(
+        f'A code to pair "{args.name.strip()}", for the next {minutes} minutes. On '
+        "the device, log in at the front door, open Friends, and type it into the "
+        f"This device card:\n  {code}"
+    )
+    return 0
+
+
+def _devices(args: argparse.Namespace) -> int:
+    """List the devices paired, and those whose codes wait to be typed in."""
+    now = datetime.now().astimezone()
+    with _owner_devices() as devices:
+        everyone = devices.everyone(now)
+    if not everyone:
+        print(
+            "No device is paired. Pair one with:\n"
+            "  uv run --env-file .env hearth front-door pair-device NAME"
+        )
+    for device in everyone:
+        if device.paired_at is None:
+            until = _shown_time(device.made_at + CODE_LASTS)
+            print(f"{device.name}: its code waits to be typed in, until {until}")
+        else:
+            used = _shown_time(device.used_at) if device.used_at else "never"
+            print(
+                f"{device.name}: paired {_shown_time(device.paired_at)}, "
+                f"last used {used}"
+            )
+    return 0
+
+
+def _forget_device(args: argparse.Namespace) -> int:
+    """Forget the device named as asked, so its forms are refused."""
+    with _owner_devices() as devices:
+        forgotten = devices.forget(args.name)
+    if not forgotten:
+        print(f'hearth: no device is named "{args.name.strip()}".', file=sys.stderr)
+        return 1
+    print(f'Forgot "{args.name.strip()}": hearth takes no more of your forms from it.')
+    return 0
+
+
+@contextmanager
+def _owner_devices() -> Iterator[Devices]:
+    """The owner's devices at the front door, in the database, closed after."""
+    config = load_config()
+    config.paths.create()
+    with closing(storage.connect(config.paths.database)) as conn:
+        yield Devices(conn)
+
+
+def _shown_time(moment: datetime) -> str:
+    """A moment as the commands show it: in this machine's time zone, to the
+    minute."""
+    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
 
 
 def _local_php() -> str | None:

@@ -1,6 +1,7 @@
 """The owner at the front door (see its owner.php): their pages and their view,
 theirs alone; their forms, and their pages' data asked with a search or a question,
-queued for hearth and answered once it has; and a friend revoked there, or at home.
+queued for hearth and answered once it has; and a friend revoked there, or at home,
+logged out once hearth says so.
 And a friend's view, as the owner's is sent and served, theirs alone (see its
 sent.php)."""
 
@@ -221,13 +222,28 @@ def test_only_the_door_s_own_page_sends_forms_for_someone_logged_in(
     assert queued(tmp_path) == []
 
 
-def test_revoking_a_friend_at_the_door_logs_them_out_at_once(
+def test_revoking_a_friend_at_the_door_waits_for_hearth(
     front_door, tmp_path, owner, friend
 ):
-    assert me(front_door, friend)["name"] == "Mossy"
+    # Only hearth can check the owner's form is signed by a device of theirs, so
+    # the friend is logged out only once it has revoked them, and says so.
     queued_id(form(front_door, owner, "/api/revoke", {"person": FRIEND}))
-    assert me(front_door, friend) == {"name": None}
+    assert me(front_door, friend)["name"] == "Mossy"
     assert [item["kind"] for item in queued(tmp_path)] == ["/api/revoke"]
+    turn(front_door, revoked=[FRIEND])
+    assert me(front_door, friend) == {"name": None}
+
+
+def test_pairing_the_owner_s_device_is_left_to_hearth(
+    front_door, tmp_path, owner, friend
+):
+    # The front door cannot check it, so hearth is given it, from the owner alone.
+    pairing = {"signed": "0.1764590400000.nonce.signature"}
+    queued_id(form(front_door, owner, "/api/pair", pairing))
+    assert form(front_door, friend, "/api/pair", pairing)[0] == 404
+    assert [(item["kind"], item["person"]) for item in queued(tmp_path)] == [
+        ("/api/pair", "keeper")
+    ]
 
 
 def test_a_friend_revoked_at_home_is_logged_out_at_hearth_s_next_turn(

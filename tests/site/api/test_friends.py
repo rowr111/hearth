@@ -10,7 +10,9 @@ from http import HTTPStatus
 
 import pytest
 from api_town import JUNIPER_IN_JAPANESE, NOW, fresh, refused
+from front_door import signed
 
+from hearth.frontdoor.devices import PAIR, Devices
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.remembering.memory import Memory
@@ -421,3 +423,27 @@ def test_invites_are_offered_at_the_front_door_alone(town):
     offered = friends(replace(owner, door=True))["invite"]
     assert offered["button"] == "Make an invite"
     assert offered["newLink"] == "New link"
+
+
+# --- Pairing the owner's devices, at the front door -------------------------------
+
+
+def test_the_page_pairs_devices_and_signs_its_forms_at_the_front_door_alone(town):
+    conn, owner, _ = town
+    at_home = friends(owner)
+    assert (at_home["signs"], at_home["device"]) == (False, None)
+    devices = Devices(conn)
+    devices.new_code("laptop", NOW)
+    door = friends(replace(owner, door=True))
+    assert door["signs"] is True
+    assert door["device"]["button"] == "Pair this device"
+    # A device is said to be paired once it is, by its id, which only it knows.
+    assert door["device"]["paired"] == {}
+    code = devices.new_code("phone", NOW).replace("-", "")
+    phone, _ = devices.signer(
+        owner.words, PAIR, signed({}, PAIR, device=0, at=NOW, code=code), NOW
+    )
+    paired = friends(replace(owner, door=True))["device"]["paired"]
+    assert paired == {str(phone.id): "This device is paired as phone."}
+    assert note(owner)["signs"] is False
+    assert note(replace(owner, door=True))["signs"] is True

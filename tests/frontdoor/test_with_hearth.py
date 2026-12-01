@@ -17,11 +17,14 @@ from front_door import (
     free_port,
     log_in,
     owner_link,
+    paired_device,
     queued,
+    signed,
     wait_for,
 )
 
 from hearth import storage
+from hearth.frontdoor.devices import PAIR, Devices
 from hearth.frontdoor.local import start_front_door
 from hearth.frontdoor.sending import Sender
 from hearth.mail.letters import Letters
@@ -116,6 +119,7 @@ def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view
     their view, which the front door gives them alone."""
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
+    paired_device(conn)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     folder, port = tmp_path / "door", free_port()
     door = start_front_door(PHP, folder, SECRET, port)
@@ -130,7 +134,8 @@ def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view
             "Origin": f"http://127.0.0.1:{port}",
             "Content-Type": "application/json",
         }
-        fields = json.dumps({"note": "Hello from the door.", "token": ""}).encode()
+        note = signed({"note": "Hello from the door."}, "/api/note")
+        fields = json.dumps({**note, "token": ""}).encode()
         status, _, body = ask(port, "/api/note", "POST", sent, fields)
         assert status == 202
         item = json.loads(body)["queued"]
@@ -159,6 +164,7 @@ def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
     username it checked, and the front door makes the link that logs them in."""
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
+    paired_device(conn)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     folder, port = tmp_path / "door", free_port()
     door = start_front_door(PHP, folder, SECRET, port)
@@ -174,7 +180,8 @@ def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
             "Origin": f"http://127.0.0.1:{port}",
             "Content-Type": "application/json",
         }
-        fields = json.dumps({"username": " Moss ", "token": ""}).encode()
+        invite = signed({"username": " Moss "}, "/api/invite")
+        fields = json.dumps({**invite, "token": ""}).encode()
         item = json.loads(ask(port, "/api/invite", "POST", sent, fields)[2])["queued"]
         sender.send_round()
         status, _, body = ask(port, f"/api/answer?id={item}", headers=owner)
@@ -184,6 +191,50 @@ def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
         token = answer["link"].split("invite=")[1]
         friend = {"Cookie": f"{COOKIE}={device_of(log_in(port, token)[1])}"}
         assert json.loads(ask(port, "/api/me", headers=friend)[2])["name"] == "Moss"
+    finally:
+        door.terminate()
+        door.wait(timeout=10)
+        conn.close()
+
+
+def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
+    """The owner types a code made at home into the front door's Friends page:
+    hearth pairs the device, which then signs their forms there, and those hearth
+    does; a form it did not sign is refused, and not done."""
+    database = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(database)
+    context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
+    code = Devices(conn).new_code("phone", NOW).replace("-", "")
+    folder, port = tmp_path / "door", free_port()
+    door = start_front_door(PHP, folder, SECRET, port)
+    try:
+        wait_for(port)
+        sender = Sender(
+            f"http://127.0.0.1:{port}", SECRET, context, built_app(tmp_path / "dist")
+        )
+        sender.send_round()
+        owner = {"Cookie": f"{COOKIE}={device_of(log_in(port, owner_link(folder))[1])}"}
+        sent = {
+            **owner,
+            "Origin": f"http://127.0.0.1:{port}",
+            "Content-Type": "application/json",
+        }
+
+        def done(path, fields):
+            """What hearth answered to `fields`, sent to `path` at the front door."""
+            body = json.dumps({**fields, "token": ""}).encode()
+            item = json.loads(ask(port, path, "POST", sent, body)[2])["queued"]
+            sender.send_round()
+            status, _, said = ask(port, f"/api/answer?id={item}", headers=owner)
+            return status, json.loads(said)
+
+        status, answer = done(PAIR, signed({}, PAIR, device=0, code=code))
+        assert (status, answer["device"]) == (200, "1")
+        assert answer["said"] == "This device is paired as phone."
+        note = signed({"note": "Paired."}, "/api/note", code=code)
+        assert done("/api/note", note)[0] == 200
+        assert done("/api/note", {"note": "Not signed."})[0] == 403
+        assert [letter.text for letter in Letters(conn).latest()] == ["Paired."]
     finally:
         door.terminate()
         door.wait(timeout=10)

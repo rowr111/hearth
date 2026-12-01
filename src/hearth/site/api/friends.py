@@ -12,7 +12,9 @@ it was, and keeps their name.
 
 At the front door, the page also invites someone new, and asks a new link for a
 friend who lost theirs (see invite and new_link): the front door makes the links,
-which only it checks, so they are not asked for at home.
+which only it checks, so they are not asked for at home. And it pairs the device
+the owner is on there, as hearth takes the owner's forms at the front door only
+from a device paired (see frontdoor.devices).
 """
 
 import sqlite3
@@ -22,6 +24,7 @@ from http import HTTPStatus
 from urllib.parse import urlencode
 
 from hearth import storage
+from hearth.frontdoor.devices import Devices
 from hearth.mail.hiding import take_down
 from hearth.mail.letters import Letter, Letters, Tally
 from hearth.mail.people import (
@@ -90,6 +93,9 @@ def _friends(
     return {
         # What the page's forms are sent with (see web).
         "token": context.token,
+        # Whether they are signed on the device: at the front door (see
+        # frontdoor.devices).
+        "signs": context.door,
         # What a form says when hearth cannot be reached to send it.
         "trouble": words.say("errors.try_again"),
         "confirm": (
@@ -117,6 +123,8 @@ def _friends(
         "revoked": _revoked(words, clock, gone, tallies),
         # Invites, and new links for friends: made at the front door alone.
         "invite": _invite(context) if context.door else None,
+        # Pairing the device the owner is on: at the front door alone.
+        "device": _device(words, conn) if context.door else None,
     }
 
 
@@ -133,6 +141,24 @@ def _invite(context: PageContext) -> Data:
         "newLinkOut": words.say("friends.new_link_out"),
         "copy": words.say("friends.copy"),
         "copied": words.say("friends.copied"),
+    }
+
+
+def _device(words: Words, conn: sqlite3.Connection) -> Data:
+    """What the page needs to pair the device the owner is on at the front door, and
+    to say whether it is (see frontdoor.devices): which only the device knows, by
+    its id, so each paired device's id goes with what is said of it."""
+    return {
+        "heading": words.say("friends.device_title"),
+        "about": words.say("friends.device_about"),
+        "paired": {
+            str(device.id): words.say("friends.device_paired", name=device.name)
+            for device in Devices(conn).paired()
+        },
+        "unpaired": words.say("friends.device_unpaired"),
+        "label": words.say("friends.device_label"),
+        "button": words.say("friends.device_button"),
+        "cannot": words.say("friends.device_cannot"),
     }
 
 

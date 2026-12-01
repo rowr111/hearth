@@ -45,6 +45,7 @@ const WRITE: NotePage["write"] = {
 const SHOWN: NotePage = {
   updated: "Updated Tue, Dec 1, 2026, 7:20:05 PM.",
   token: "the-token",
+  signs: false,
   trouble: "Try again in a moment.",
   hiding: null,
   ask: null,

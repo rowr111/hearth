@@ -175,6 +175,7 @@ The front door is the only part of hearth anyone else can reach, so it takes not
 - **HTTPS only**: a request over plain HTTP is sent to the same address over HTTPS, and every answer over HTTPS tells the browser to come back only that way for a year (HSTS, for this website alone, not every site on your domain). The website on your host needs HTTPS on for this; the front door on your own machine (below) stays on plain HTTP.
 - **Only its own pages can send it anything**: logging in, logging out and every form must come from the front door's own address, from a page the browser says is on this very site, and forms come only as JSON, which no other site can send it. The cookie a device is logged in by never goes with a form another site sends, is never shown to the page's scripts, and is sent only over HTTPS.
 - **hearth's own requests are signed** with the secret only the two share, and each is taken once, within five minutes of being sent.
+- **Your forms are signed on your own devices**: each device you use the front door from is paired once, with a code from hearth (see Pairing your devices below), and every form you send there is signed on it with a key the front door never sees. hearth refuses a form it cannot check, and takes each only once, within ten minutes of its signing. So someone who gets hold of your login can see what you see there, but can't act as you. A front door changed to serve a different app could still have your device sign what it wants while you visit, so this is no guard against your host itself.
 - **Trying too often is slowed down**: logging in with a link and a friend's notes take 10 tries from one network address in 10 minutes (logging out is never held back). To count them, the front door keeps the address for 10 minutes, scrambled with a key that changes every day, and its page on how logging in works tells visitors so, and that your host keeps its own logs of every visit, with full addresses, as hosts do. A friend's notes are counted too, before anything reaches hearth: three in any 24 hours.
 - **Nothing that goes wrong is shown**: a visitor sees only that something failed. What went wrong is logged in the front door's data folder (`errors.log`), one short line an entry and a few at most for each request, and past a megabyte the log is moved aside (`errors.old.log`), so the two stay small whatever happens.
 - **What it keeps is out of the website's reach**, in its own folder beside it: its settings, its database, and what hearth sends it.
@@ -203,7 +204,7 @@ uv run --env-file .env hearth front-door owner-link
 
 It prints a link, shown only then, so keep it. Opening it shows a page with a button that logs you in on that device for a year; nothing happens until you press it, so a mail or chat app opening the link to show a preview changes nothing. Your link logs in on up to two devices (a phone and a computer, say) and a friend's on up to three, each counted for good, even after it logs out; making another link stops the one before and logs out every device it logged in. Whoever is logged in is named at the top right of every page, with a button to log out (your own page here names you too), and the front door's page at `/logging-in` tells visitors how it all works, in their language. `--host` makes your link on the front door on your web host, over SSH, once it is there.
 
-Logged in with your link, the front door shows you what your own page here does, the note page and Friends with it, and no one else sees them. hearth sends it your view only while you are looking. What you send there, or search for, goes to hearth, which does it within a second or two, and the page says how it went, as here; if hearth is off, the page says it could not be sent. Revoking a friend there logs them out at once; revoking them here does so at hearth's next turn at the front door.
+Logged in with your link, the front door shows you what your own page here does, the note page and Friends with it, and no one else sees them. hearth sends it your view only while you are looking. What you send there, or search for, goes to hearth, which does it within a second or two, and the page says how it went, as here; if hearth is off, the page says it could not be sent. Your forms there are taken only from a device you have paired (see Pairing your devices below). Revoking a friend, there or here, logs them out at hearth's next turn at the front door, a second or two later.
 
 A friend logged in with their link has Letters as their own page there: the note form beside the letters, with their own notes among them while they wait to be checked (it says only that they are waiting, not why or by whom). The front door counts their notes and takes no more than three in any 24 hours, before anything reaches hearth; once they have left those, the page tells them in about how many hours they can write again, as they may live in another time zone. hearth sends a friend their own view only while they are looking, as it does yours.
 
@@ -212,6 +213,34 @@ Friends are invited there too, on the Friends page, by the username they are to 
 What comes in at the front door waits there in a queue, and every second hearth takes what is waiting and does it as your own pages would, with the same checks: a note left there goes in the mailbox, or is refused saying why, in the language it was written from. The front door is told how each went, and each is done once, even if hearth stops partway.
 
 The front door's tests run it with PHP's own test server, if PHP is installed (`php` on the PATH, or set `HEARTH_PHP` to its command); without PHP they are skipped.
+
+### Pairing your devices
+
+hearth takes your forms at the front door only from a device you have paired, so no one else can act as you there, even logged in as you. To pair one:
+
+1. On the machine hearth runs on, make a code for the device, with a name to know it by:
+
+   ```shell
+   uv run --env-file .env hearth front-door pair-device phone
+   ```
+
+   It prints a code, good for ten minutes.
+2. On the device, log in at the front door with your link, and open Friends.
+3. Type the code into the "This device" card (in capitals or not, with its hyphens or without), and press "Pair this device". The card then says the device is paired, by the name you gave it.
+
+Do this once for each device you use there; a code pairs one device. Until a device is paired, you can look at everything from it, but every form you send from it is refused, and the page says why. The key it is paired with is kept by that browser, for the front door alone, where no script can read it back, and it never leaves the device. Clearing the browser's data for the site forgets it, as a private window does once it closes, and the device then needs pairing again: forget the old one first, or give it another name.
+
+To see your devices, with when each was paired and last used:
+
+```shell
+uv run --env-file .env hearth front-door devices
+```
+
+To forget one (a lost phone, say), so nothing from it is taken again:
+
+```shell
+uv run --env-file .env hearth front-door forget-device phone
+```
 
 ## Weather
 

@@ -474,6 +474,29 @@ MIGRATIONS: tuple[str, ...] = (
         delivered_at TEXT
     ) STRICT;
     CREATE INDEX front_door_answers_by_delivery ON front_door_answers (delivered_at);
+
+    -- The owner's devices at the front door (see frontdoor.devices): each with the
+    -- name the owner gave it, the key it signs the owner's forms with (the code it
+    -- was paired with), when that code was made, when it was paired (none while
+    -- the code waits to be typed in), and when it last signed a form.
+    CREATE TABLE owner_devices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        key TEXT NOT NULL UNIQUE,
+        made_at TEXT NOT NULL,
+        paired_at TEXT,
+        used_at TEXT
+    ) STRICT;
+
+    -- The one-time numbers the owner's devices signed their forms with, kept while
+    -- a form signed then could still be taken, so none is taken twice.
+    CREATE TABLE device_nonces (
+        device INTEGER NOT NULL REFERENCES owner_devices (id) ON DELETE CASCADE,
+        nonce TEXT NOT NULL,
+        signed_at TEXT NOT NULL,
+        PRIMARY KEY (device, nonce)
+    ) STRICT;
+    CREATE INDEX device_nonces_by_time ON device_nonces (signed_at);
     """,
 )
 

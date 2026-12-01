@@ -11,7 +11,9 @@ has an id as the front door makes them; it is one of the app's actions
 only leave a note, and only as themselves (as the owner's notes from the door are
 the owner's own); or one of READS (GET), asked by the owner
 alone; in a language the pages have; with no more fields, all text, than a form
-sends. It is done as the owner's page does it, with the same checks, in the
+sends. One of the owner's forms (not a read) is done only if a device of theirs
+signed it, and the form that pairs a device (PAIR) does that alone (see devices).
+It is done as the owner's page does it, with the same checks, in the
 asker's language, and answered as the page is answered: with its status, and its
 body, which says what was done, or why it was refused, or is the page's data; a
 friend's is said to them ("Your note will be in the mailbox...").
@@ -35,6 +37,7 @@ from http import HTTPStatus
 from typing import TypeIs
 
 from hearth import storage
+from hearth.frontdoor.devices import PAIR, Devices, paired
 from hearth.mail.people import KEEPER
 from hearth.site.api.shared import Action, Refused, refusal
 from hearth.site.context import PageContext
@@ -186,17 +189,27 @@ def _answer(
     language, method = item.get("language"), item.get("method", "POST")
     reads = method == "GET"
     action = _action(kind) if isinstance(kind, str) and not reads else None
+    pairs = kind == PAIR and not reads
     if not (
         isinstance(language, str)
         and language in LANGUAGES
         and method in ("POST", "GET")
         and isinstance(kind, str)
-        and (kind in READS if reads else action is not None)
+        and (kind in READS if reads else action is not None or pairs)
         and isinstance(person, str)
         and (person == KEEPER or (kind == NOTE and not reads))
         and _is_form(fields)
     ):
         return _refused(refusal(context.words, HTTPStatus.BAD_REQUEST, "status.400"))
+    if person == KEEPER and not reads:
+        # Only what a device of the owner's signed is theirs (see devices).
+        now = real_clock(context.clock).now()
+        try:
+            device, fields = Devices(conn).signer(context.words, kind, fields, now)
+        except Refused as refused:
+            return _refused(refused)
+        if pairs:
+            return {"status": int(HTTPStatus.OK), "body": paired(context.words, device)}
     if person != KEEPER:
         # A friend writes as themselves, whoever the note says it is from.
         fields = {**fields, "from": person}

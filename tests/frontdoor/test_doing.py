@@ -9,9 +9,10 @@ from datetime import timedelta
 
 import pytest
 from fakes import NOW, RESIDENT, TOWN
-from front_door import FRIEND, item
+from front_door import FRIEND, item, paired_device, signed
 
 from hearth import storage
+from hearth.frontdoor.devices import PAIR, Devices
 from hearth.frontdoor.queue import MOST_ANSWER_BYTES, Answers, do_item
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
@@ -31,9 +32,12 @@ BAD_REQUEST = {
 
 @pytest.fixture
 def town(tmp_path):
-    """A database, a connection to it, and the owner's page context for it."""
+    """A database, with the owner's device the tests' items are signed by paired in
+    it (see front_door.item), a connection to it, and the owner's page context for
+    it."""
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
+    paired_device(conn)
     yield conn, load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
     conn.close()
 
@@ -388,3 +392,33 @@ def test_the_owner_invites_and_asks_new_links_at_the_front_door_alone(town):
         do_item(owner, conn, given)
         assert answered(conn, given) == BAD_REQUEST
     assert [person.username for person in People(conn).everyone()] == ["Moss"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"note": "Not theirs."}, signed({"note": "Not theirs."}, "/api/note", device=2)],
+)
+def test_the_owner_s_form_not_signed_by_a_device_of_theirs_is_refused(town, fields):
+    conn, owner = town
+    given = item(fields, signed_at=None)
+    do_item(owner, conn, given)
+    assert answered(conn, given)["status"] == 403
+    assert letters(conn) == []
+
+
+def test_a_device_is_paired_at_the_front_door_and_said_so(town):
+    conn, owner = town
+    code = Devices(conn).new_code("phone", NOW).replace("-", "")
+    given = item(signed({}, PAIR, device=0, code=code), kind=PAIR, signed_at=None)
+    do_item(owner, conn, given)
+    assert answered(conn, given) == {
+        "status": 200,
+        "body": {"said": "This device is paired as phone.", "device": "2"},
+    }
+    # Only by the owner, and only with a code waiting.
+    given = item(signed({}, PAIR, device=0, code=code), kind=PAIR, signed_at=None)
+    do_item(owner, conn, given)
+    assert answered(conn, given)["status"] == 403
+    given = item({}, kind=PAIR, person=FRIEND)
+    do_item(owner, conn, given)
+    assert answered(conn, given) == BAD_REQUEST

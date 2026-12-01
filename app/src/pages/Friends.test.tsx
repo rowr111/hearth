@@ -3,6 +3,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { FriendsPage } from "../data/friends";
 import {
+  canSign,
+  codeKey,
+  keepPairing,
+  keptPairing,
+  signedFields,
+} from "../data/signing";
+import {
   columns,
   EVENING,
   fakeHearth,
@@ -11,6 +18,18 @@ import {
   sent,
 } from "../testing";
 import { Friends } from "./Friends";
+
+// Where this device keeps its pairing: the browser's database, which the tests
+// have none of, and what it signs with it, said by each test.
+vi.mock("../data/signing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../data/signing")>()),
+  canSign: vi.fn(() => true),
+  keptPairing: vi.fn(async () => null),
+  keepPairing: vi.fn(async () => {}),
+  signedFields: vi.fn(
+    async (_: string, fields: Record<string, string>) => fields,
+  ),
+}));
 
 const EVERYONE: FriendsPage["friends"] = {
   heading: "Friends",
@@ -37,12 +56,14 @@ const EVERYONE: FriendsPage["friends"] = {
 const QUIET: FriendsPage = {
   updated: "Updated Tue, Dec 1, 2026, 9:00:05 AM.",
   token: "the-token",
+  signs: false,
   trouble: "Try again in a moment.",
   confirm: null,
   held: null,
   friends: EVERYONE,
   revoked: null,
   invite: null,
+  device: null,
 };
 
 // The page at the front door, where it invites someone new.
@@ -136,6 +157,8 @@ afterEach(() => {
   cleanup();
   forgetAnswers();
   vi.unstubAllGlobals();
+  vi.mocked(canSign).mockReturnValue(true);
+  vi.mocked(keepPairing).mockClear();
 });
 
 it("shows everyone with an invite on a card of its own when nothing needs the owner", async () => {
@@ -391,4 +414,145 @@ it("at home, neither invites nor asks new links, as links work at the front door
   expect(screen.queryByText("Make an invite")).toBeNull();
   expect(screen.queryByText("New link")).toBeNull();
   expect(screen.queryByText("New link, and log out")).toBeNull();
+});
+
+// The page at the front door, its forms signed, with the device card.
+const SIGNING: FriendsPage = {
+  ...AT_THE_DOOR,
+  signs: true,
+  device: {
+    heading: "This device",
+    about: "Your forms here are taken only from a device you have paired.",
+    paired: { "7": "This device is paired as phone." },
+    unpaired: "This device is not paired, so your forms from it are refused.",
+    label: "Code",
+    button: "Pair this device",
+    cannot: "This browser cannot keep a key for the front door.",
+  },
+};
+
+it("at the front door, pairs the device the owner is on with a code typed in", async () => {
+  vi.mocked(keptPairing).mockResolvedValue(null);
+  const asked = fakeHearth(() => SIGNING, {
+    status: 200,
+    body: { said: "This device is paired as tablet.", device: "8" },
+  });
+  showAt("/friends");
+  expect(
+    await screen.findByText(
+      "This device is not paired, so your forms from it are refused.",
+    ),
+  ).toBeTruthy();
+  expect(columns()).toEqual([["invite", "device"], "friends"]);
+  fireEvent.change(screen.getByLabelText("Code"), {
+    target: { value: "mzxw6-ytboi-2dmnb-vgq3t-qojqg" },
+  });
+  fireEvent.click(screen.getByText("Pair this device"));
+  expect(
+    await screen.findByText("This device is paired as tablet."),
+  ).toBeTruthy();
+  // Signed with the code's key, as a device not yet paired, which keeps the key
+  // once hearth has paired it; the code never sent.
+  expect(sent(asked)).toEqual([
+    [
+      "/api/pair",
+      {
+        token: "the-token",
+        signed: expect.stringMatching(
+          /^0\.\d{13}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/,
+        ),
+      },
+    ],
+  ]);
+  expect(vi.mocked(keepPairing)).toHaveBeenCalledWith({
+    device: "8",
+    key: expect.any(CryptoKey),
+  });
+  expect(screen.queryByLabelText("Code")).toBeNull();
+});
+
+it("at the front door, says why a code did not pair the device, and keeps nothing", async () => {
+  vi.mocked(keptPairing).mockResolvedValue(null);
+  fakeHearth(() => SIGNING, {
+    status: 403,
+    body: { refused: ["That is not a code hearth is waiting for."] },
+  });
+  showAt("/friends");
+  fireEvent.change(await screen.findByLabelText("Code"), {
+    target: { value: "ABCDE" },
+  });
+  fireEvent.click(screen.getByText("Pair this device"));
+  expect(
+    await screen.findByText("That is not a code hearth is waiting for."),
+  ).toBeTruthy();
+  expect(vi.mocked(keepPairing)).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Code")).toBeTruthy();
+});
+
+it("at the front door, says the device is paired, by the name hearth knows it by", async () => {
+  vi.mocked(keptPairing).mockResolvedValue({
+    device: "7",
+    key: await codeKey("MZXW6YTBOI2DMNBVGQ3TQOJQG"),
+  });
+  fakeHearth(() => SIGNING);
+  showAt("/friends");
+  expect(
+    await screen.findByText("This device is paired as phone."),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Code")).toBeNull();
+});
+
+it("at the front door, offers to pair again a device hearth has forgotten", async () => {
+  vi.mocked(keptPairing).mockResolvedValue({
+    device: "3",
+    key: await codeKey("MZXW6YTBOI2DMNBVGQ3TQOJQG"),
+  });
+  fakeHearth(() => SIGNING);
+  showAt("/friends");
+  expect(
+    await screen.findByText(
+      "This device is not paired, so your forms from it are refused.",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByLabelText("Code")).toBeTruthy();
+});
+
+it("at the front door, says so in a browser that cannot keep a key", async () => {
+  vi.mocked(canSign).mockReturnValue(false);
+  fakeHearth(() => SIGNING);
+  showAt("/friends");
+  expect(
+    await screen.findByText(
+      "This browser cannot keep a key for the front door.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Code")).toBeNull();
+});
+
+it("at the front door, signs the owner's forms on the device", async () => {
+  vi.mocked(keptPairing).mockResolvedValue(null);
+  vi.mocked(signedFields).mockImplementation(async (path, fields) => ({
+    ...fields,
+    signed: `signed for ${path}`,
+  }));
+  const asked = fakeHearth(() => SIGNING, {
+    status: 200,
+    body: { said: "Moss's invite is made.", link: LINK },
+  });
+  showAt("/friends");
+  fireEvent.change(await screen.findByLabelText("Their username"), {
+    target: { value: "Moss" },
+  });
+  fireEvent.click(screen.getByText("Make an invite"));
+  expect(await screen.findByText("Moss's invite is made.")).toBeTruthy();
+  expect(sent(asked)).toEqual([
+    [
+      "/api/invite",
+      {
+        token: "the-token",
+        username: "Moss",
+        signed: "signed for /api/invite",
+      },
+    ],
+  ]);
 });

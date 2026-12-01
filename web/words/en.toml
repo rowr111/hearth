@@ -407,6 +407,15 @@ new_link_out = "New link, and log out"
 new_link_out_made = "A new link for {friend}, shown only now. The one before no longer works, and every device it logged in is logged out:"
 copy = "Copy"
 copied = "Copied"
+# At the front door alone: pairing the device the owner is on, so hearth takes
+# their forms from it; {name} is the name they gave it at home.
+device_title = "This device"
+device_about = "Your forms here are taken only from a device you have paired, so no one else can act as you, even logged in as you. To pair this one, run hearth front-door pair-device with a name for it, on the machine hearth runs on, and type the code it prints here."
+device_paired = "This device is paired as {name}."
+device_unpaired = "This device is not paired, so your forms from it are refused."
+device_label = "Code"
+device_button = "Pair this device"
+device_cannot = "This browser cannot keep a key for the front door, so it cannot be paired. Try another, or one not in a private window."
 
 # The pages hearth shows when it cannot do what was asked.
 [errors]
@@ -439,6 +448,14 @@ daily_limit = "{friend} has left {most} notes in the last day, the most a friend
 # The same, said to the friend at the front door: {when} is how long until they can
 # write again ("in about 4 hours").
 daily_limit_yours = "You have left {most} notes in the last day, the most a friend can. You can write again {when}."
+
+# Why one of the owner's forms at the front door was refused: it was not signed by a
+# device of theirs that is paired; its device's clock is too far from hearth's; or,
+# pairing, the code typed in is not one waiting.
+[errors.device]
+unpaired = "This device is not paired, so hearth does not take your forms from it. Pair it on the Friends page."
+clock = "This device's clock is too far from hearth's to take the form. Set the clock right, and send it again."
+code = "That is not a code hearth is waiting for: it may be mistyped, or have run out, as a code lasts ten minutes. Make another with hearth front-door pair-device."
 
 # Why a username cannot be one: {least} and {most} are how many characters one has
 # at least and at most.

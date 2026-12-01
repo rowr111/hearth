@@ -16,6 +16,11 @@ declare(strict_types=1);
  * how many, none is taken. And a friend's forms, as logging in is, are limited
  * to so many tries from one network address in a few minutes (see may_try); the
  * owner's are not.
+ *
+ * The owner's forms are signed on their own devices, as only hearth can check (see
+ * hearth's frontdoor/devices.py), so the front door does none of what they ask
+ * itself: a friend whose invite the owner revokes here is cut off once hearth has
+ * revoked it, and names them so at its next turn at the queue (see exchange).
  */
 
 namespace FrontDoor;
@@ -69,10 +74,6 @@ function take_form(array $config, string $path): void
         $id = whole($store, function () use ($store, $path, $language, $fields, $visitor, $friend, $most): ?string {
             if ($friend && notes_left($store, $visitor['person']) >= $most) {
                 return null;
-            }
-            $person = $fields['person'] ?? null;
-            if (!$friend && $path === '/api/revoke' && is_string($person) && preg_match(FRIEND_ID, $person)) {
-                revoke_person($store, $person);
             }
             return enqueue($store, $path, $visitor['person'], $language, $fields, 'POST', $visitor['device']);
         });

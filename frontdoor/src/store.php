@@ -25,13 +25,16 @@ namespace FrontDoor;
 const STORE_FILE = 'store.sqlite3';
 // How long a request waits for another's write to the database, in seconds.
 const STORE_TIMEOUT = 5;
-// What may be queued: the app's actions, by the path the app sends each to (POST);
-// and the owner's pages' data asked with a search or a question, which only hearth
-// can make (GET, READ_KINDS); who may have asked (the owner, as hearth names them,
-// or a friend by their id); the most fields an item may have, and the most bytes
-// they may take as JSON, as hearth takes the app's forms.
+// What may be queued: the app's actions, by the path the app sends each to (POST),
+// with pairing the owner's device ('/api/pair'), which hearth alone can check, as
+// it checks every form of the owner's is signed by a device of theirs; and the
+// owner's pages' data asked with a search or a question, which only hearth can make
+// (GET, READ_KINDS); who may have asked (the owner, as hearth names them, or a
+// friend by their id); the most fields an item may have, and the most bytes they
+// may take as JSON, as hearth takes the app's forms.
 const QUEUE_KINDS = [
     '/api/note', '/api/craft', '/api/hide', '/api/revoke', '/api/decide', '/api/invite', '/api/link',
+    '/api/pair',
 ];
 const READ_KINDS = ['/api/note', '/api/friends'];
 // The owner's forms whose answer, once hearth has kept the friend, the front door

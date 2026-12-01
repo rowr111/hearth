@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import pytest
 from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, NOW, RESIDENT, TOWN, built_app
-from front_door import SECRET, item
+from front_door import SECRET, item, paired_device
 
 from hearth import storage
 from hearth.cli import build_parser
@@ -140,10 +140,12 @@ class Sending:
 
 @pytest.fixture
 def sending(tmp_path):
-    """A database, the owner's page context, the app built, and a sender sending
-    them to a front door faked here."""
+    """A database, with the owner's device the tests' items are signed by paired in
+    it (see front_door.item), the owner's page context, the app built, and a sender
+    sending them to a front door faked here."""
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
+    paired_device(conn)
     clock = ManualClock(NOW)
     context = load_page_context(path, TOWN, RESIDENT, clock, allowance=3.0)
     app = built_app(tmp_path / "dist")

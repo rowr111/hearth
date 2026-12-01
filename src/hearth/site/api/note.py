@@ -76,6 +76,9 @@ def _note_page(
     return {
         # What the page's forms are sent with (see web).
         "token": context.token,
+        # Whether they are signed on the device: at the front door (see
+        # frontdoor.devices).
+        "signs": context.door,
         # What a form says when hearth cannot be reached to send it.
         "trouble": words.say("errors.try_again"),
         "hiding": (
