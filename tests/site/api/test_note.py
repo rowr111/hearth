@@ -17,7 +17,7 @@ from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.site.api.note import answer_craft, hide, leave_note, note
 from hearth.site.api.shared import Refused, real_moment
-from hearth.site.pages import load_page_context
+from hearth.site.context import load_page_context
 from hearth.site.when import real_when
 from hearth.town.clock import ManualClock, TownClock
 

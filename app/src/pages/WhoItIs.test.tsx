@@ -1,12 +1,9 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers, type WhoItIs as WhoItIsData } from "../data";
+import { forgetAnswers } from "../data/asking";
+import type { WhoItIs as WhoItIsData } from "../data/whoItIs";
+import { columns, fakeHearth, inApp, listed } from "../testing";
 import { WhoItIs } from "./WhoItIs";
-
-function listed<T>(heading: string, items: T[], nothing = "Nothing yet.") {
-  return { heading, items, nothing };
-}
 
 const SHOWN: WhoItIsData = {
   updated: "Updated Tue, Dec 1, 2026, 3:00:05 PM.",
@@ -104,18 +101,12 @@ const SHOWN: WhoItIsData = {
 };
 
 function hearthSays(shown: WhoItIsData) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ ok: true, json: async () => shown })),
-  );
+  fakeHearth(() => shown);
 }
 
 // The page at its address, in the app, as its link to the note page needs.
 function showPage() {
-  const router = createMemoryRouter([{ path: "/self", Component: WhoItIs }], {
-    initialEntries: ["/self"],
-  });
-  render(<RouterProvider router={router} />);
+  inApp(<WhoItIs />, "/self");
 }
 
 afterEach(() => {
@@ -153,12 +144,7 @@ it("groups its parts in three columns: what it is up to, who it is, and what it 
   hearthSays(SHOWN);
   showPage();
   await screen.findByText("Character sheet");
-  const columns = [...document.querySelectorAll("main > .column")];
-  expect(
-    columns.map((column) =>
-      [...column.children].map((section) => section.className),
-    ),
-  ).toEqual([
+  expect(columns()).toEqual([
     ["mind", "notes-for-tomorrow", "into", "practice"],
     ["sheet", "changes"],
     ["decided", "said", "views", "spending"],

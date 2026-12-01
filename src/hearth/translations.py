@@ -27,7 +27,13 @@ from hearth.remembering.diary import Diary
 from hearth.resident.crafts import Crafts, practice_activity
 from hearth.resident.identity import Identity
 from hearth.site.language import LANGUAGES
-from hearth.storage import db_time, load_state_value, parse_db_time, save_state
+from hearth.storage import (
+    db_time,
+    load_state_value,
+    parse_db_time,
+    save_state,
+    transaction,
+)
 
 # How many times the translator may fail at a text before it is let be.
 MAX_TRIES = 2
@@ -192,7 +198,7 @@ class Translations:
 
     def keep(self, translated: Mapping[str, Mapping[str, str]], at: datetime) -> None:
         """Keep each text's translations, by language, all at once."""
-        with self.conn:
+        with transaction(self.conn):
             for source, languages in translated.items():
                 for language, text in languages.items():
                     if language in LANGUAGES:
@@ -207,7 +213,7 @@ class Translations:
 
     def failed(self, texts: Iterable[str], at: datetime) -> None:
         """Count one more failed try at each of `texts`."""
-        with self.conn:
+        with transaction(self.conn):
             for text in texts:
                 self.conn.execute(
                     """
@@ -237,13 +243,12 @@ class Translations:
     def keep_told(self, at: datetime, observation: str, feelings: str) -> None:
         """Keep what the mind was told at a turn, and how it was told it feels,
         in place of what it was told before (see told_lines)."""
-        with self.conn:
-            save_state(
-                self.conn,
-                TOLD,
-                {"at": db_time(at), "observation": observation, "feelings": feelings},
-                at,
-            )
+        save_state(
+            self.conn,
+            TOLD,
+            {"at": db_time(at), "observation": observation, "feelings": feelings},
+            at,
+        )
 
     def _everything(self) -> Iterable[Written]:
         """Every text the pages show, with when it was written and its kind."""

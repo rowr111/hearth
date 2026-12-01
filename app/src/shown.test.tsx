@@ -1,33 +1,105 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { Page, ToPage } from "./shown";
+import { forgetAnswers } from "./data/asking";
+import { AskedPage, Items, Page, Question, ToPage } from "./shown";
+import { fakeHearth, inApp } from "./testing";
 
 afterEach(() => {
   cleanup();
+  forgetAnswers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
+it("lists things each in an item of its own, or says there is nothing", () => {
+  const { container, rerender } = render(
+    <ul>
+      <Items items={["moss", "fern"]} show={(name) => <b>{name}</b>} />
+    </ul>,
+  );
+  expect(container.innerHTML).toBe(
+    "<ul><li><b>moss</b></li><li><b>fern</b></li></ul>",
+  );
+  rerender(
+    <ul>
+      <Items items={[]} nothing="Nothing yet." show={(name) => name} />
+    </ul>,
+  );
+  expect(container.innerHTML).toBe("<ul><li>Nothing yet.</li></ul>");
+  // Without word of what to say, nothing at all.
+  rerender(
+    <ul>
+      <Items items={[]} show={(name) => name} />
+    </ul>,
+  );
+  expect(container.innerHTML).toBe("<ul></ul>");
+});
+
+it("lists things that make their own item as they make it", () => {
+  const { container } = render(
+    <ol>
+      <Items
+        items={[{ id: 1, said: "a robin sang" }]}
+        each={(line) => (
+          <li key={line.id} className="reply">
+            {line.said}
+          </li>
+        )}
+      />
+    </ol>,
+  );
+  expect(container.innerHTML).toBe(
+    '<ol><li class="reply">a robin sang</li></ol>',
+  );
+});
+
+it("asks whether to do something that cannot be undone, with a way to keep it", () => {
+  const onAnswer = vi.fn();
+  inApp(
+    <Question
+      heading="Hide your note?"
+      answer="Hide it"
+      onAnswer={onAnswer}
+      keep="Keep it"
+      settled="/note"
+      sending={false}
+    >
+      <p>This cannot be undone.</p>
+    </Question>,
+  );
+  const card = screen.getByText("Hide your note?").parentElement;
+  expect(card?.className).toBe("confirm");
+  expect(card?.querySelector("p")?.textContent).toBe("This cannot be undone.");
+  expect(
+    screen.getByRole("link", { name: "Keep it" }).getAttribute("href"),
+  ).toBe("/note");
+  fireEvent.click(screen.getByText("Hide it"));
+  expect(onAnswer).toHaveBeenCalledTimes(1);
+});
+
+it("makes a page from what hearth says, empty until it has answered", async () => {
+  fakeHearth(() => ({ updated: "Updated now.", said: "Hello." }));
+  inApp(
+    <AskedPage<{ updated: string; said: string }> path="/api/hello">
+      {(shown) => <section>{shown.said}</section>}
+    </AskedPage>,
+  );
+  expect(document.querySelector("main")?.textContent).toBe("");
+  expect((await screen.findByText("Hello.")).tagName).toBe("SECTION");
+  expect(fetch).toHaveBeenCalledWith("/api/hello", expect.anything());
+  expect(screen.getByText("Updated now.").tagName).toBe("FOOTER");
+});
+
 it("keeps a link to one of the app's pages in the app, its place on it too", () => {
-  const router = createMemoryRouter([
-    {
-      path: "/",
-      element: (
-        <>
-          <ToPage link={{ href: "/details#feed", text: "The feed" }} />
-          <ToPage link={{ href: "/note?about=3", text: "Answer this" }} />
-          <ToPage
-            link={{ href: "/language?to=ja&back=/", text: "In Japanese" }}
-          />
-          <ToPage
-            link={{ href: "https://open-meteo.com/", text: "Open-Meteo" }}
-          />
-        </>
-      ),
-    },
-  ]);
-  render(<RouterProvider router={router} />);
+  inApp(
+    <>
+      <ToPage link={{ href: "/details#feed", text: "The feed" }} />
+      <ToPage link={{ href: "/note?about=3", text: "Answer this" }} />
+      <ToPage link={{ href: "/language?to=ja&back=/", text: "In Japanese" }} />
+      <ToPage link={{ href: "https://open-meteo.com/", text: "Open-Meteo" }} />
+    </>,
+  );
   // The app's own (routed: it carries no mark of being loaded as a page), with what
   // it asks.
   const feed = screen.getByRole("link", { name: "The feed" });

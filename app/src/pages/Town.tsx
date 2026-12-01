@@ -7,9 +7,10 @@
 
 import { useEffect } from "react";
 import { useOutletContext } from "react-router";
-import { ASK_EVERY_MS, type TownPanels, useAsked } from "../data";
+import { ASK_EVERY_MS, useAsked } from "../data/asking";
+import type { TownPanels } from "../data/town";
 import type { FrameSlots } from "../Frame";
-import { FeedItem, Page, Sentence, ThoughtItem, ToPage } from "../shown";
+import { FeedItem, Items, Page, Sentence, ThoughtItem, ToPage } from "../shown";
 import { TownView } from "../town/TownView";
 
 export function Town() {
@@ -118,11 +119,11 @@ function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
       <section className="lately">
         <h2>{lately.heading}</h2>
         <ol className="feed">
-          {lately.lines.length ? (
-            lately.lines.map((line) => <FeedItem key={line.id} line={line} />)
-          ) : (
-            <li>{lately.nothing}</li>
-          )}
+          <Items
+            items={lately.lines}
+            nothing={lately.nothing}
+            each={(line) => <FeedItem key={line.id} line={line} />}
+          />
         </ol>
         <p className="more">
           <ToPage link={lately.more} />

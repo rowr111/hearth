@@ -21,7 +21,7 @@ from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, THREAD_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 from hearth.words import one_line
 
 type Kind = Literal["project", "question", "promise"]
@@ -142,7 +142,7 @@ class Threads:
         """Let every open promise to a person drift, at `at`: someone whose invite was
         revoked, and whose letters were taken down. Returns the promises."""
         promises = self.promises_to(person)
-        with self.conn:
+        with transaction(self.conn):
             for promise in promises:
                 self._close(promise.id, "drifted", at)
         return promises
@@ -166,7 +166,7 @@ class Threads:
         done, given_up, opened = [], [], []
         moved: list[Thread] = []
         seen: set[int] = set()
-        with self.conn:
+        with transaction(self.conn):
             for item in proposed:
                 thread = held.get(item.thread_id) if item.thread_id else None
                 # A thread changes at most once a night, so a later proposal for one
@@ -218,7 +218,7 @@ class Threads:
 
     def link(self, thread_id: int, memory_ids: Sequence[int]) -> None:
         """Link memories to a thread they belong to."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.executemany(
                 "INSERT OR IGNORE INTO thread_memories (thread, memory) VALUES (?, ?)",
                 [(thread_id, memory_id) for memory_id in memory_ids],
@@ -235,7 +235,7 @@ class Threads:
     def drift(self, at: datetime) -> list[Thread]:
         """Close every open thread untouched for DRIFTS_AFTER."""
         drifted = [t for t in self.open_threads() if at - t.moved_at > DRIFTS_AFTER]
-        with self.conn:
+        with transaction(self.conn):
             for thread in drifted:
                 self._close(thread.id, "drifted", at)
         return drifted

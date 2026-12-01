@@ -17,16 +17,16 @@ from hearth.resident.threads import Threads
 from hearth.site.api.shared import (
     Data,
     feed_line,
-    feed_rows,
     found_words,
     known_weather,
+    newest_feed,
     page,
     thought,
     town_moment,
     written,
 )
+from hearth.site.context import PageContext
 from hearth.site.language import ENGLISH
-from hearth.site.pages import PageContext
 from hearth.site.translated import Translated
 from hearth.situation import (
     conditions_now,
@@ -68,7 +68,7 @@ def _details(
         },
         "feed": {
             "heading": words.say("details.feed"),
-            "lines": [feed_line(context, said, row) for row in feed_rows(conn)],
+            "lines": [feed_line(context, said, e) for e in newest_feed(conn)],
             "nothing": words.say("details.nothing"),
         },
     }

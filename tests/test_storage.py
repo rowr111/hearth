@@ -1,5 +1,9 @@
 import sqlite3
+import threading
+import time
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -34,18 +38,145 @@ def test_reopening_does_not_run_migrations_again(tmp_path):
 def test_writes_commit_together(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
     try:
-        with pytest.raises(RuntimeError), conn:
+        with pytest.raises(RuntimeError), storage.transaction(conn):
             conn.execute("INSERT INTO meta (key, value) VALUES ('a', '1')")
             raise RuntimeError("something went wrong half way")
         assert (
             conn.execute("SELECT count(*) FROM meta WHERE key = 'a'").fetchone()[0] == 0
         )
 
-        with conn:
+        with storage.transaction(conn):
             conn.execute("INSERT INTO meta (key, value) VALUES ('b', '2')")
         assert (
             conn.execute("SELECT value FROM meta WHERE key = 'b'").fetchone()[0] == "2"
         )
+    finally:
+        conn.close()
+
+
+def _write(conn: sqlite3.Connection, key: str) -> None:
+    conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (key,))
+
+
+def _committed(path: Path) -> set[str]:
+    """The keys written to meta that another connection sees: only those committed."""
+    raw = sqlite3.connect(path)
+    try:
+        rows = raw.execute("SELECT key FROM meta WHERE key != 'created_at'")
+        return {row[0] for row in rows}
+    finally:
+        raw.close()
+
+
+def test_a_transaction_inside_another_goes_in_with_it(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    try:
+        with storage.transaction(conn):
+            _write(conn, "a")
+            with storage.transaction(conn):
+                _write(conn, "b")
+            # Not committed on its own: nothing is in until the outer one ends.
+            assert _committed(path) == set()
+        assert _committed(path) == {"a", "b"}
+        # And undone with the outer one.
+        with pytest.raises(RuntimeError), storage.transaction(conn):
+            _write(conn, "c")
+            with storage.transaction(conn):
+                _write(conn, "d")
+            raise RuntimeError("something went wrong after")
+        assert _committed(path) == {"a", "b"}
+    finally:
+        conn.close()
+
+
+def test_a_failed_transaction_inside_another_is_undone_alone(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    try:
+        with storage.transaction(conn):
+            _write(conn, "a")
+            with pytest.raises(RuntimeError), storage.transaction(conn):
+                _write(conn, "b")
+                raise RuntimeError("something went wrong half way")
+            _write(conn, "c")
+        assert _committed(path) == {"a", "c"}
+        # Out of its transactions, the connection's next one commits on its own.
+        with storage.transaction(conn):
+            _write(conn, "d")
+        assert _committed(path) == {"a", "c", "d"}
+    finally:
+        conn.close()
+
+
+def test_a_write_waits_its_turn_behind_another_connection_s(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    storage.connect(path).close()
+    holding, held_for = threading.Event(), 0.3
+
+    def write_slowly():
+        other = storage.connect(path)
+        try:
+            with storage.transaction(other):
+                _write(other, "first")
+                holding.set()
+                time.sleep(held_for)
+        finally:
+            other.close()
+
+    writer = threading.Thread(target=write_slowly)
+    writer.start()
+    holding.wait()
+    conn = storage.connect(path)
+    try:
+        started = time.monotonic()
+        with storage.transaction(conn):
+            # It reads, then writes on what it read: only once the other's write is
+            # in, so what it read is still so when it writes.
+            first = "SELECT count(*) FROM meta WHERE key = 'first'"
+            seen = conn.execute(first).fetchone()[0]
+            _write(conn, "second")
+        assert time.monotonic() - started >= held_for / 2
+        assert seen == 1
+    finally:
+        conn.close()
+        writer.join()
+    assert _committed(path) == {"first", "second"}
+
+
+def test_a_read_sees_what_another_connection_committed_at_once(tmp_path):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    other = storage.connect(path)
+    try:
+        count = "SELECT count(*) FROM meta WHERE key != 'created_at'"
+        assert conn.execute(count).fetchone()[0] == 0
+        with storage.transaction(other):
+            _write(other, "a")
+        assert conn.execute(count).fetchone()[0] == 1
+    finally:
+        other.close()
+        conn.close()
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_a_transaction_sqlite_undid_itself_leaves_the_connection_working(
+    tmp_path, inside
+):
+    path = tmp_path / "hearth.sqlite3"
+    conn = storage.connect(path)
+    try:
+        # SQLite undoes the whole transaction itself on some errors (a full disk,
+        # say); a ROLLBACK it was not told of does the same.
+        with pytest.raises(RuntimeError), storage.transaction(conn):
+            _write(conn, "a")
+            with storage.transaction(conn) if inside else nullcontext():
+                _write(conn, "b")
+                conn.execute("ROLLBACK")
+                raise RuntimeError("the disk is full")
+        with storage.transaction(conn):
+            _write(conn, "c")
+        assert _committed(path) == {"c"}
     finally:
         conn.close()
 
@@ -116,13 +247,17 @@ def test_state_values_are_saved_and_replaced(tmp_path):
     moment = datetime(2026, 11, 27, 9, tzinfo=UTC)
     try:
         assert storage.load_state_value(conn, "thing") is None
-        with conn:
-            storage.save_state(conn, "thing", {"a": 1}, moment)
+        storage.save_state(conn, "thing", {"a": 1}, moment)
         assert storage.load_state_value(conn, "thing") == {"a": 1}
-        with conn:
-            storage.save_state(conn, "thing", [2, 3], moment)
+        storage.save_state(conn, "thing", [2, 3], moment)
         assert storage.load_state_value(conn, "thing") == [2, 3]
         assert conn.execute("SELECT count(*) FROM state").fetchone()[0] == 1
+        # Saved alone, it is committed: another connection sees it.
+        other = storage.connect(tmp_path / "hearth.sqlite3")
+        try:
+            assert storage.load_state_value(other, "thing") == [2, 3]
+        finally:
+            other.close()
     finally:
         conn.close()
 
@@ -131,7 +266,7 @@ def test_state_saved_inside_a_failed_transaction_is_not_kept(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
     moment = datetime(2026, 11, 27, 9, tzinfo=UTC)
     try:
-        with pytest.raises(RuntimeError), conn:
+        with pytest.raises(RuntimeError), storage.transaction(conn):
             storage.save_state(conn, "thing", "half saved", moment)
             raise RuntimeError("something went wrong")
         assert storage.load_state_value(conn, "thing") is None

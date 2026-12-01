@@ -23,14 +23,8 @@ const toHearth: ProxyOptions = {
 };
 
 // What hearth serves itself rather than the app: its data and what it is asked to
-// do, its language picker, and the pages not yet in the app, with what they load.
-const HEARTH_PATHS = [
-  "/api",
-  "/language",
-  "/style.css",
-  "/letters",
-  "/friends",
-];
+// do, its language picker, and the stylesheet its error page loads.
+const HEARTH_PATHS = ["/api", "/language", "/style.css"];
 
 export default defineConfig({
   plugins: [react()],

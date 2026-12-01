@@ -3,9 +3,10 @@ with when it was made; a section that lists things; what was written, marked
 English while it has no translation; a town moment with the real moment it was,
 and a real moment; the label of the day a moment fell on; and what more than one
 page shows: a thought (Details, Its days, the Town page), a line of the feed
-(Details, the Town page) and today's diary (Its days, the Town page's diary
-card), with what they are made of: the weather it last heard, a find's name and
-where it was found, a thought's choice in words, and the feed's newest lines.
+(Details, the Town page), today's diary (Its days, the Town page's diary card) and
+a letter (the note page, Letters), with what they are made of: the weather it last
+heard, a find's name and where it was found, a thought's choice in words, the
+feed's newest lines, and what letters answered on the noticeboard.
 
 And what every action a page asks for shares (see web): what it is given, and
 why it can be refused."""
@@ -15,13 +16,16 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from http import HTTPStatus
 
+from hearth.mail.board import Board, Pin
+from hearth.mail.letters import Letter
+from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
+from hearth.site.context import PageContext, connect_read_only
 from hearth.site.language import ENGLISH
-from hearth.site.pages import PageContext, connect_read_only
 from hearth.site.translated import Translated
 from hearth.site.when import day_label, real_when, town_clock, town_when
 from hearth.site.words import Words
-from hearth.storage import load_state_value, parse_db_time
+from hearth.storage import load_state_value
 from hearth.town.clock import (
     Clock,
     day_number,
@@ -35,6 +39,8 @@ from hearth.town.weather import Weather, still_counts, weather_from_json
 
 # How many of the newest lines of its feed a page shows, unless it says.
 FEED_LIMIT = 40
+# How many of the newest letters the note page and Letters show.
+NOTES_SHOWN = 10
 
 type Data = dict[str, object]
 type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
@@ -86,7 +92,7 @@ def written(said: Translated, source: str) -> dict[str, str]:
     """What the resident or the owner wrote, in the page's language as far as the
     translations go (`said`): marked English while it shows as it was written."""
     shown = {"text": said.text(source)}
-    if said.marking(source):
+    if said.as_written(source):
         shown["lang"] = ENGLISH
     return shown
 
@@ -95,8 +101,8 @@ def town_moment(
     words: Words, moment: datetime, clock: Clock, time_only: bool = False
 ) -> dict[str, str]:
     """A town moment in full (see town_when), or only its time of day if
-    `time_only`, with the real moment it was, for machines and, in its tooltip,
-    for the reader, as town_time gives them."""
+    `time_only`, with the real moment it was, by the town's `clock`: for machines,
+    and for the reader in its tooltip."""
     real = real_time(clock, moment)
     return {
         "shown": town_clock(words, moment) if time_only else town_when(words, moment),
@@ -106,9 +112,8 @@ def town_moment(
 
 
 def real_moment(words: Words, moment: datetime) -> dict[str, str]:
-    """A real moment in full (see real_when), with the moment for machines, as
-    real_time_html gives them: what crosses from the reader's world, as a letter
-    does."""
+    """A real moment in full (see real_when), with the moment for machines: what
+    crosses from the reader's world, as a letter does."""
     return {"shown": real_when(words, moment), "datetime": to_local(moment).isoformat()}
 
 
@@ -132,16 +137,16 @@ def thought(context: PageContext, said: Translated, chosen: Thought) -> Data:
     }
 
 
-def feed_line(context: PageContext, said: Translated, row: sqlite3.Row) -> Data:
+def feed_line(context: PageContext, said: Translated, entry: FeedEntry) -> Data:
     """A line of its feed: its town time and kind, and what happened (see
-    feed_rows)."""
+    newest_feed)."""
     words = context.words
     return {
-        "id": row["id"],
-        "at": town_moment(words, parse_db_time(row["at"]), context.clock),
-        "kind": row["kind"],
-        "kindShown": words.say(f"details.kinds.{row['kind']}"),
-        "what": written(said, row["text"]),
+        "id": entry.id,
+        "at": town_moment(words, entry.at, context.clock),
+        "kind": entry.kind,
+        "kindShown": words.say(f"details.kinds.{entry.kind}"),
+        "what": written(said, entry.text),
     }
 
 
@@ -163,6 +168,35 @@ def diary_today(context: PageContext, said: Translated, now: datetime) -> list[o
         }
         for entry in reversed(context.diary.entries_on(reflection_day(now)))
     ]
+
+
+def letter_line(
+    words: Words,
+    said: Translated,
+    letter: Letter,
+    status: str,
+    pins: Mapping[int, Pin | None],
+    clock: Clock,
+) -> Data:
+    """A letter, as the note page and Letters show it: at the real time it was
+    written, not the town's (the reader lives in real time); a reply of the
+    resident's, or a note to it; what is said of it (`status`, "from Mossy,
+    answered"); what it answered on the noticeboard, if anything (`pins`, by id:
+    see answering); and what it says, in the page's language as far as the
+    translations go."""
+    pin = pins.get(letter.about_wish) if letter.about_wish is not None else None
+    return {
+        "id": letter.id,
+        "at": real_moment(words, real_time(clock, letter.at)),
+        "reply": letter.direction == "from resident",
+        "status": status,
+        "answering": (
+            None
+            if pin is None
+            else words.say("note.answering", pin=said.text(pin.text))
+        ),
+        "said": written(said, letter.text),
+    }
 
 
 def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
@@ -212,18 +246,29 @@ def _listed(words: Words, moves: Sequence[str]) -> str:
     return between.join(moves[:-1]) + words.say("thoughts.then") + moves[-1]
 
 
-def feed_rows(
+def newest_feed(
     conn: sqlite3.Connection, limit: int = FEED_LIMIT, skip: str | None = None
-) -> list[sqlite3.Row]:
+) -> list[FeedEntry]:
     """The newest `limit` lines of its feed, newest first, each with its id, town
     time, kind and text; but for the newest line that reads `skip`, if there is one
     among them (the Town page leaves out what it is doing now, said under the
     town)."""
-    rows = conn.execute(
-        "SELECT id, at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit + 1,)
-    ).fetchall()
+    entries = Memory(conn).recent_feed(limit + 1)[::-1]
     if skip is not None:
-        same = next((n for n, row in enumerate(rows) if row["text"] == skip), None)
+        same = next((n for n, e in enumerate(entries) if e.text == skip), None)
         if same is not None:
-            rows = rows[:same] + rows[same + 1 :]
-    return rows[:limit]
+            entries = entries[:same] + entries[same + 1 :]
+    return entries[:limit]
+
+
+def answering(
+    conn: sqlite3.Connection, letters: Sequence[Letter]
+) -> dict[int, Pin | None]:
+    """The pins on the noticeboard that `letters` answered, by id (None for one
+    since gone)."""
+    board = Board(conn)
+    return {
+        letter.about_wish: board.get(letter.about_wish)
+        for letter in letters
+        if letter.about_wish is not None
+    }

@@ -1,19 +1,23 @@
-// How the app shows hearth's values (see data): what was written, times, sentences
+// How the app shows hearth's values (see data/): what was written, times, sentences
 // with something in them, links to hearth's pages, lists, thoughts, lines of the
-// feed, diary entries, and a page's body under the frame.
+// feed, diary entries, letters, the question whether to do something that cannot
+// be undone, what hearth said to a form, and a page's body under the frame, made
+// from what hearth says.
 
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router";
+import { ASK_EVERY_MS, type Outcome, useAsked } from "./data/asking";
 import type {
   DiaryEntry,
   FeedLine,
+  LetterItem,
   Listed,
   PageLink,
   Part,
   Said,
   Thought,
   Time,
-} from "./data";
+} from "./data/shared";
 import { APP_PAGES } from "./paths";
 
 // What was written, marked English while it has no translation yet, so a page in
@@ -76,44 +80,49 @@ export function Status({ text }: { text: string | null }) {
   );
 }
 
+// How each thing in a list is shown: what goes in an item of its own (`show`); or,
+// for things that make their own item, as a thought, a line of the feed or a letter
+// does, that item itself, an <li> with its key (`each`).
+type Shown<T> =
+  | { show: (item: T) => ReactNode; each?: never }
+  | { each: (item: T) => ReactElement; show?: never };
+
 // A section that lists things: its heading, and its list (with what to say when
 // there is nothing in it, if anything).
 export function ListedSection<T>({
   className,
   listed,
-  show,
+  ...shown
 }: {
   className: string;
   listed: Omit<Listed<T>, "nothing"> & { nothing?: string };
-  show: (item: T) => ReactNode;
-}) {
+} & Shown<T>) {
   return (
     <section className={className}>
       <h2>{listed.heading}</h2>
       <ul>
-        <Items items={listed.items} nothing={listed.nothing} show={show} />
+        <Items items={listed.items} nothing={listed.nothing} {...shown} />
       </ul>
     </section>
   );
 }
 
-// List items, each shown by `show`, or, when there is nothing to list, what to say
-// instead (`nothing`), if anything.
+// List items, each shown as `shown` says, or, when there is nothing to list, what
+// to say instead (`nothing`), if anything.
 export function Items<T>({
   items,
   nothing,
-  show,
-}: {
-  items: T[];
-  nothing?: string;
-  show: (item: T) => ReactNode;
-}) {
+  ...shown
+}: { items: T[]; nothing?: string } & Shown<T>) {
   if (!items.length) {
     return nothing ? <li>{nothing}</li> : null;
   }
+  if (shown.each) {
+    return items.map((item) => shown.each(item));
+  }
   return items.map((item, n) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: items are shown, never edited
-    <li key={n}>{show(item)}</li>
+    <li key={n}>{shown.show(item)}</li>
   ));
 }
 
@@ -167,6 +176,84 @@ export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
   );
 }
 
+// A letter, as the note page and Letters show it: when, what is said of it, and,
+// given `hide` (the note page's word for it), a link to take it down; what it
+// answered on the noticeboard, if anything; and what it says. The resident's
+// replies are set apart.
+export function LetterLine({
+  letter,
+  hide,
+}: {
+  letter: LetterItem;
+  hide?: string;
+}) {
+  return (
+    <li className={letter.reply ? "reply" : undefined}>
+      <When time={letter.at} /> <span className="status">{letter.status}</span>
+      {hide && (
+        <>
+          {" "}
+          <Link className="hide" to={`?hide=${letter.id}`}>
+            {hide}
+          </Link>
+        </>
+      )}
+      {letter.answering && <p className="about">{letter.answering}</p>}
+      <p className="entry">
+        <SaidText said={letter.said} />
+      </p>
+    </li>
+  );
+}
+
+// The question whether to do something that cannot be undone, as a card: what it
+// asks (`heading`) and what doing it does (`children`); a button to do it
+// (`answer`, which `onAnswer` sends, the page going back to `settled` once it is
+// done, no longer asking); and a link to keep things as they are (`keep`, back to
+// `settled` too).
+export function Question({
+  heading,
+  answer,
+  onAnswer,
+  keep,
+  settled,
+  sending,
+  children,
+}: {
+  heading: string;
+  answer: string;
+  onAnswer: () => void;
+  keep: string;
+  settled: string;
+  sending: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section className="confirm">
+      <h2>{heading}</h2>
+      {children}
+      <div className="answer">
+        <button type="button" onClick={onAnswer} disabled={sending}>
+          {answer}
+        </button>{" "}
+        <Link to={settled}>{keep}</Link>
+      </div>
+    </section>
+  );
+}
+
+// What hearth said to a form: that it is done, or why it would not.
+export function FormOutcome({ outcome }: { outcome: Outcome }) {
+  if ("said" in outcome) {
+    return <p className="sent">{outcome.said}</p>;
+  }
+  return (
+    <p className="refused">
+      <Sentence parts={outcome.refused} />
+    </p>
+  );
+}
+
 // A page's own part, under the frame: what it shows, and when hearth made it, at
 // its foot. Until hearth has answered, empty. Once it has, a place on the page that
 // the address names ("#feed") is scrolled to, once for each address.
@@ -194,4 +281,18 @@ export function Page({
       <footer>{updated}</footer>
     </>
   );
+}
+
+// A page made from what hearth says at `path`, asked for every few seconds (see
+// useAsked): empty until hearth has answered, then what `children` makes of its
+// answer, with when hearth made it at its foot.
+export function AskedPage<T extends { updated: string }>({
+  path,
+  children,
+}: {
+  path: string;
+  children: (shown: T) => ReactNode;
+}) {
+  const shown = useAsked<T>(path, ASK_EVERY_MS);
+  return <Page updated={shown?.updated}>{shown && children(shown)}</Page>;
 }

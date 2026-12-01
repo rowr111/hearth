@@ -38,7 +38,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { type TownCards, type TownWords, useAsked, useLoaded } from "../data";
+import { useAsked, useLoaded } from "../data/asking";
+import type { TownCards, TownWords } from "../data/town";
 import { type CardName, TownCard } from "./Cards";
 import { BUBBLE_MS, TownDrawing } from "./draw";
 import { townPictures } from "./pictures";

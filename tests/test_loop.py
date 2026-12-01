@@ -3378,3 +3378,123 @@ def test_a_batch_that_failed_as_a_whole_is_tried_again_a_text_at_a_time(conn):
         for row in conn.execute("SELECT source, tries FROM translation_tries")
     ]
     assert tries == [(translator.asked[-1][0], 1)]
+
+
+# --- Each action goes in whole ----------------------------------------------------
+
+
+def locked_on(monkeypatch, cls, name, call=1):
+    """Make the `call`th call of `cls.name` fail, as a locked database would, and
+    every other call work."""
+    real, calls = getattr(cls, name), []
+
+    def write(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == call:
+            raise sqlite3.OperationalError("database is locked")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cls, name, write)
+
+
+def test_a_night_that_fails_partway_is_undone_and_looked_back_on_again(
+    conn, monkeypatch
+):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    growth = Growth(conn)
+    nap = next(a for a in TOWN.places["home"].activities if a.label == "take a nap")
+    for number in range(3):
+        started = AFTERNOON - timedelta(days=1, minutes=number)
+        growth.record(started, nap, Snapshot(nap.label, started, 0.4, {}), 0.6, {}, 0.4)
+    reflector = FakeReflector([ProposedBelief("Naps restore me.", nap.label, "lifts")])
+    reflector.summary = "I found the old clock."
+    nights = Nights(conn)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        growth=growth,
+        reflector=reflector,
+        nights=nights,
+    )
+    # Its beliefs are replaced before the night's record fails to go in.
+    locked_on(monkeypatch, Nights, "record")
+    with pytest.raises(sqlite3.OperationalError):
+        loop.step()
+    assert growth.beliefs() == []
+    assert nights.latest() is None
+    clock.advance(timedelta(minutes=1))
+    loop.step()  # looks back on the 26th again, at the cost of one more call
+    assert len(reflector.contexts) == 2
+    assert [belief.text for belief in growth.beliefs()] == ["Naps restore me."]
+    assert feed(conn, "noticed").count('came to believe: "Naps restore me."') == 1
+    assert nights.latest().summary == "I found the old clock."
+
+
+def test_mail_that_fails_partway_is_read_again_whole(conn, monkeypatch):
+    letters = Letters(conn)
+    moss = letters.leave(KEEPER, AFTERNOON, "The moss is soft.")
+    kettle = letters.leave(KEEPER, AFTERNOON, "The kettle is on.")
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(conn, TOWN, clock, Prefer("check the mailbox"), letters=letters)
+    loop.step()
+    clock.advance(timedelta(minutes=5))
+    # The first letter is read and remembered before the second fails to be.
+    locked_on(monkeypatch, Memory, "remember", call=2)
+    with pytest.raises(sqlite3.OperationalError):
+        loop.step()
+    assert len(letters.unread()) == 2
+    assert feed(conn, "noticed") == []
+    loop.world.state.underway = None  # free to check again right away
+    loop.step()
+    clock.advance(timedelta(minutes=5))
+    loop.step()
+    assert letters.unread() == []
+    assert len(feed(conn, "noticed")) == 2
+    remembered = [
+        row[0]
+        for row in conn.execute(
+            "SELECT letter FROM memories WHERE letter IS NOT NULL ORDER BY letter"
+        )
+    ]
+    assert remembered == [moss.id, kettle.id]
+
+
+def test_a_craft_answer_that_fails_partway_is_heard_once(conn, monkeypatch):
+    clock = ManualClock(AFTERNOON)
+    loop, crafts, _ = asked(conn, clock)
+    crafts.answer(crafts.waiting().id, True, clock.now())
+    yes = "the Keeper said yes: it can learn whittling in the workshop"
+    # What it makes of the yes goes in before marking it told fails.
+    locked_on(monkeypatch, Crafts, "told")
+    clock.advance(timedelta(minutes=1))
+    with pytest.raises(sqlite3.OperationalError):
+        loop.step()
+    assert len(crafts.untold()) == 1
+    assert yes not in feed(conn, "noticed")
+    clock.advance(timedelta(minutes=1))
+    loop.step()
+    assert feed(conn, "noticed").count(yes) == 1
+    assert crafts.untold() == []
+
+
+def test_keeping_a_find_that_fails_partway_leaves_the_shelf_as_it_was(
+    conn, monkeypatch
+):
+    clock = ManualClock(AFTERNOON)
+    mind = LetGo("a pebble 5", "keep what you found", "tidy the den")
+    loop, finds = finds_loop(conn, clock, mind)
+    fill_shelf(finds, AFTERNOON)
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()  # finds the button, then chooses to keep it
+    before = [found.name for found in finds.kept()]
+    # A pebble is let go to make room before keeping the button fails.
+    locked_on(monkeypatch, Finds, "keep_held")
+    clock.advance(timedelta(minutes=2))
+    with pytest.raises(sqlite3.OperationalError):
+        loop.step()
+    assert [found.name for found in finds.kept()] == before
+    assert finds.held().name == "a brass button"
+    assert not [text for text in feed(conn) if text.startswith("let a pebble 5 go")]

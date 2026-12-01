@@ -1,11 +1,13 @@
-// The pages the app shows itself. hearth serves the rest as before: the menu links
-// to them as to any other page.
+// The pages the app shows itself: every one of hearth's. Any other address (the
+// language picker's, say) is hearth's own, and a link to it loads as a page.
 export const TOWN = "/";
 export const DETAILS = "/details";
 export const WHO_IT_IS = "/self";
 export const DAYS = "/days";
 export const MEMORIES = "/memories";
 export const NOTE = "/note";
+export const FRIENDS = "/friends";
+export const LETTERS = "/letters";
 export const APP_PAGES: ReadonlySet<string> = new Set([
   TOWN,
   DETAILS,
@@ -13,4 +15,6 @@ export const APP_PAGES: ReadonlySet<string> = new Set([
   DAYS,
   MEMORIES,
   NOTE,
+  FRIENDS,
+  LETTERS,
 ]);

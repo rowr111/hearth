@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 
 from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 from hearth.town.clock import reflection_day, reflection_span
 
 type Kind = Literal["question", "interest"]
@@ -127,7 +127,7 @@ class Lookups:
     ) -> None:
         """Keep a sitting at the terminal: how it went, what it found, if anything
         (`text`, given just when it was found), and where."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 INSERT INTO lookups

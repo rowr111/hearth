@@ -9,6 +9,8 @@ depends on them.
 import json
 import re
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -478,8 +480,9 @@ class StorageError(Exception):
 def connect(path: Path) -> sqlite3.Connection:
     """Open the database, creating it and bringing its schema up to date if needed.
 
-    The connection is returned in normal transaction mode: use `with conn:` around
-    writes, so they commit together or not at all.
+    The connection is returned in autocommit mode: a read sees what is committed,
+    and holds on to nothing once it is done, so it never goes stale. Use
+    `transaction` around writes, so they commit together or not at all.
     """
     conn = sqlite3.connect(path, autocommit=True)
     try:
@@ -493,7 +496,6 @@ def connect(path: Path) -> sqlite3.Connection:
         conn.close()
         raise
     conn.row_factory = sqlite3.Row
-    conn.autocommit = False
     return conn
 
 
@@ -510,6 +512,41 @@ def _check_tables(conn: sqlite3.Connection, path: Path) -> None:
             f"({', '.join(missing)}). It may be from an earlier version of hearth. "
             "A fresh database fixes this, but starting fresh loses what is in it."
         )
+
+
+# What marks a transaction inside another (see transaction). SQLite goes back to the
+# latest savepoint of a name, so the one name serves however deep they go.
+SAVEPOINT = "inside"
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[None]:
+    """Writes that go in together or not at all: committed when the block ends, or
+    undone if it raises.
+
+    The outermost takes the database for writing at once (BEGIN IMMEDIATE), waiting
+    its turn behind another connection's writes for up to the busy timeout rather
+    than failing, so what it reads inside is what it writes on. Inside another on
+    the same connection, it is a savepoint: its writes go in with the outer one's,
+    or are undone alone if it raises. So a step that writes through several tables'
+    classes, each writing in a transaction of its own, is one transaction as a
+    whole.
+    """
+    inside = conn.in_transaction
+    conn.execute(f"SAVEPOINT {SAVEPOINT}" if inside else "BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.execute(f"RELEASE {SAVEPOINT}" if inside else "COMMIT")
+    except BaseException:
+        # SQLite may have undone the whole transaction already (when the disk is
+        # full, say), and its savepoints with it.
+        if conn.in_transaction:
+            if inside:
+                conn.execute(f"ROLLBACK TO {SAVEPOINT}")
+                conn.execute(f"RELEASE {SAVEPOINT}")
+            else:
+                conn.execute("ROLLBACK")
+        raise
 
 
 def schema_version(conn: sqlite3.Connection) -> int:
@@ -538,16 +575,18 @@ def parse_db_time_or_none(text: str | None) -> datetime | None:
 def save_state(conn: sqlite3.Connection, name: str, value: Any, at: datetime) -> None:
     """Save one named piece of the resident's state as JSON, replacing what was there.
 
-    It does not commit: wrap calls in `with conn:` so related pieces save together.
+    It is a transaction of its own; wrap calls in another `transaction` so related
+    pieces save together.
     """
-    conn.execute(
-        """
-        INSERT INTO state (name, value, updated_at) VALUES (?, ?, ?)
-        ON CONFLICT (name) DO UPDATE
-        SET value = excluded.value, updated_at = excluded.updated_at
-        """,
-        (name, json.dumps(value), db_time(at)),
-    )
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO state (name, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT (name) DO UPDATE
+            SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (name, json.dumps(value), db_time(at)),
+        )
 
 
 def load_state_value(conn: sqlite3.Connection, name: str) -> Any | None:

@@ -8,18 +8,18 @@ from hearth.site.language import (
     chosen,
     from_browser,
     language_cookie,
-    picker,
 )
 
-# "Japanese" in Japanese (nihongo), as the pages write it: character references.
-JAPANESE = "&#x65E5;&#x672C;&#x8A9E;"
+# "Japanese" in Japanese (nihongo), as the picker shows it.
+JAPANESE = "".join(map(chr, (0x65E5, 0x672C, 0x8A9E)))
 
 
-def test_the_pages_come_in_english_and_japanese():
+def test_the_pages_come_in_english_and_japanese_each_named_in_itself():
     assert {code: language.label for code, language in LANGUAGES.items()} == {
         "en": "ENG",
         "ja": JAPANESE,
     }
+    assert [language.name for language in LANGUAGES.values()] == ["English", JAPANESE]
     assert ENGLISH == "en"
 
 
@@ -93,30 +93,3 @@ def test_choosing_the_browser_s_own_language_clears_the_choice(browser):
 
 def test_choosing_english_when_the_browser_asks_for_neither_clears_it():
     assert language_cookie("en", "fr").startswith(f"{COOKIE}=; Max-Age=0;")
-
-
-def test_the_picker_is_a_dropdown_showing_the_current_language():
-    html = picker("ja", "/days")
-    assert html.startswith(
-        '<details class="languages"><summary title="Language" '
-        f'aria-label="Language: {JAPANESE}">{JAPANESE}</summary><ul>'
-    )
-    assert html.endswith("</ul></details>")
-    assert " open" not in html  # closed until clicked
-
-
-def test_the_picker_links_each_language_back_to_its_page_the_current_one_marked():
-    html = picker("ja", "/days")
-    listed = html[html.index("<ul>") :]
-    assert (
-        '<li><a href="/language?to=en&amp;back=%2Fdays" hreflang="en" '
-        'title="English">ENG</a></li>'
-    ) in listed
-    assert (
-        '<li><a href="/language?to=ja&amp;back=%2Fdays" hreflang="ja" '
-        f'title="{JAPANESE}" aria-current="true">{JAPANESE}</a></li>'
-    ) in listed
-    assert listed.count("<li>") == 2
-    assert html.count("aria-current") == 1
-    assert listed.index(">ENG<") < listed.index(f">{JAPANESE}<")
-    assert html.isascii()

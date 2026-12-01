@@ -577,7 +577,8 @@ class World:
         return self._moves_at(self.clock.now(), self._look())
 
     def choose(self, labels: Sequence[str]) -> list[Event]:
-        """Take the mind's choice of one to three moves, and start the first that can."""
+        """Take the mind's choice of one to three moves, and start the first that
+        can."""
         if not self.idle:
             raise RuntimeError("Choices can only be made when nothing is under way.")
         if not 1 <= len(labels) <= MAX_MOVES_PER_CHOICE:

@@ -19,24 +19,27 @@ from datetime import datetime
 from hearth.mail.letters import Letters
 from hearth.remembering.memory import Memory
 from hearth.resident.threads import Threads
+from hearth.storage import transaction
 
 
 def hide_letter(conn: sqlite3.Connection, letter_id: int, at: datetime) -> list[int]:
     """Take a letter down at `at`, and with a note the reply that answered it, and
-    forget what came from them. Returns the ids of the letters taken down, or none
-    if there is no such letter, or it is hidden already."""
-    ids = Letters(conn).hide(letter_id, at)
-    Memory(conn).forget_letters(ids)
+    forget what came from them, all at once. Returns the ids of the letters taken
+    down, or none if there is no such letter, or it is hidden already."""
+    with transaction(conn):
+        ids = Letters(conn).hide(letter_id, at)
+        Memory(conn).forget_letters(ids)
     return ids
 
 
 def take_down(conn: sqlite3.Connection, person: str, at: datetime) -> list[int]:
     """Take down every letter to and from a person at `at`, forget what came from
     them and every memory about the person, and let the resident's promises to them
-    drift. Returns the ids of the letters taken down."""
-    ids = Letters(conn).hide_from(person, at)
-    memory = Memory(conn)
-    memory.forget_letters(ids)
-    memory.forget_person(person)
-    Threads(conn).drift_promises_to(person, at)
+    drift, all at once. Returns the ids of the letters taken down."""
+    with transaction(conn):
+        ids = Letters(conn).hide_from(person, at)
+        memory = Memory(conn)
+        memory.forget_letters(ids)
+        memory.forget_person(person)
+        Threads(conn).drift_promises_to(person, at)
     return ids

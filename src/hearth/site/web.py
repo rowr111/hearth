@@ -1,33 +1,33 @@
 """The local pages, served only to this machine, and what their forms do.
 
-The pages read the database read-only, so watching never affects the resident. The
-only things that write are the forms: the note page's (see api.note) leave a letter
-in the mailbox, answer the resident's ask to learn a craft, or take a letter down
-(see hiding); the Friends page's (see friends) revoke a friend's invite, or let a
-note held for the owner through, or throw it away. Only fixed paths are served (the
-Letters page, the Friends page, the stylesheet, and the app's, below), and no file is
-ever opened from a name in a request. The language picker's address keeps a choice
-of language in a cookie (see language) and sends the browser back to the page it was
-on, only ever one of hearth's own. Every value is escaped. None of the pages made
-here needs JavaScript, and none may run any.
+Every page is the app's (built from the project's app folder; see the README): the
+Town page, the home page, and Details, Who it is, Its days, Memories, the note page,
+Friends and Letters (APP_PAGES). Its page is served at their addresses, with the
+files its build made, by those names alone, read when hearth starts (see
+load_built_app); and with them, the data it asks for (see api), the town's art and
+map among it, and what it asks hearth to do (APP_ACTIONS), which answers in JSON, as
+any refusal at one of its addresses does. Those pages may run the app's scripts,
+which may ask hearth itself for data; nothing else, and nothing from anywhere else.
+While the app is not built, those addresses say how to build it. The only page
+hearth makes itself is its error page, which needs no JavaScript and may run none,
+with the stylesheet it loads.
 
-The app (built from the project's app folder; see the README) shows the Town page,
-the home page, and Details, Who it is, Its days, Memories and the note page
-(APP_PAGES): its page is served at their addresses, with the files its build made,
-by those names alone, read when hearth starts (see load_built_app), the data it asks
-for (see api), the town's art and map among it, and what it asks hearth to do
-(APP_ACTIONS), which answers in JSON, as any refusal at one of its addresses does.
-Those pages may run the app's scripts, which may ask hearth itself for data; nothing
-else, and nothing from anywhere else. While the app is not built, those addresses
-say how to build it.
+The data is read from the database read-only, so watching never affects the
+resident. The only things that write are the forms: the note page's (see api.note)
+leave a letter in the mailbox, answer the resident's ask to learn a craft, or take a
+letter down (see hiding); the Friends page's (see api.friends) revoke a friend's
+invite, or let a note held for the owner through, or throw it away. Only fixed paths
+are served, and no file is ever opened from a name in a request. The language
+picker's address keeps a choice of language in a cookie (see language) and sends the
+browser back to the page it was on, only ever one of hearth's own.
 
 A second server, on another port, serves the public view, what anyone watching sees
 (see PageContext.visitor): the same pages and Letters, but never the note page, the
 Friends page, their data or any form, so nothing there writes.
 
 The forms are protected even though only this machine can reach them, because any
-website open in a browser here could otherwise send them requests. Each form carries a
-secret token (the app's comes in the note page's data, which no other site can
+website open in a browser here could otherwise send them requests. Each carries a
+secret token (it comes in the data of the pages with forms, which no other site can
 read), a request must come from this page's own address, and every request's Host
 must name this machine, which also stops a site that points its own name at it. The
 app sends its forms as JSON, which no other site can send here without hearth's
@@ -35,6 +35,7 @@ leave, and hearth never gives it.
 """
 
 import hmac
+import html
 import json
 import logging
 import sqlite3
@@ -44,28 +45,23 @@ from dataclasses import dataclass, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
-from hearth.mail.board import Board, Pin
-from hearth.mail.letters import MAX_LETTER_CHARS, Letter, Letters
-from hearth.mail.people import People, name_of
+from hearth.mail.letters import MAX_LETTER_CHARS
 from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame
+from hearth.site.api.friends import decide, friends, revoke
+from hearth.site.api.letters import letters
 from hearth.site.api.memories import memories
-from hearth.site.api.note import NOTES_SHOWN, answer_craft, hide, leave_note, note
+from hearth.site.api.note import answer_craft, hide, leave_note, note
 from hearth.site.api.shared import Action, Refused
 from hearth.site.api.town import cards, panels
 from hearth.site.api.town_state import town_state
 from hearth.site.api.who_it_is import who_it_is
-from hearth.site.friends import (
-    DECISIONS,
-    decide_note,
-    render_friends_page,
-    revoke_invite,
-)
+from hearth.site.context import PageContext, page_version
 from hearth.site.language import (
     ENGLISH,
     LANGUAGES,
@@ -73,26 +69,14 @@ from hearth.site.language import (
     chosen,
     language_cookie,
 )
-from hearth.site.pages import (
-    PageContext,
-    connect_read_only,
-    esc,
-    in_layout,
-    page_version,
-)
-from hearth.site.translated import Translated
-from hearth.site.when import real_time_html
 from hearth.site.words import Words
-from hearth.town.clock import Clock, real_time
 
 HOST = "127.0.0.1"
-# How often the Letters page reloads itself, in seconds: it has no form to interrupt.
-LETTERS_REFRESH = 30
 # Room for the longest note however it is written: a character can take up to 4
-# bytes in UTF-8, and a browser sends each byte of a form as 3 ("%E3"), so a note of
-# Japanese takes far more bytes than one of English. Plus room for the rest of the
-# form.
-MAX_BODY_BYTES = MAX_LETTER_CHARS * 4 * 3 + 4 * 1024
+# bytes in UTF-8, and up to 6 once sent as JSON (a control character such as U+0001
+# is sent as "\u0001"), so a note can take far more bytes than it has characters.
+# Plus room for the rest of the form.
+MAX_BODY_BYTES = MAX_LETTER_CHARS * 6 + 4 * 1024
 # How much of an oversized request to read and discard so the sender sees the refusal.
 MAX_DISCARD_BYTES = 1024 * 1024
 # The most fields a form may send.
@@ -100,16 +84,17 @@ MAX_FIELDS = 5
 
 # The owner's own pages and their data, never served in the public view (see
 # PageContext.visitor).
-OWNERS_PAGES = frozenset({"/note", "/friends", "/api/note"})
+OWNERS_PAGES = frozenset({"/note", "/friends", "/api/note", "/api/friends"})
 
 # What saving a note or an answer, or revoking an invite, can fail with for now: the
 # database locked past its busy timeout, or not opening.
 DATABASE_ERRORS = (sqlite3.Error, storage.StorageError)
 
-# Pages load nothing but their own stylesheet: no scripts, no outside requests. Forms
-# may only post back here, and no other site may show these pages inside its own.
-# The referrer policy is "same-origin", not "no-referrer": under "no-referrer" a
-# browser sends the note form's Origin as "null", and the origin check refuses it.
+# What hearth makes itself (its error page, and its data) loads nothing but the
+# stylesheet: no scripts, no outside requests. Forms may only post back here, and no
+# other site may show hearth's pages inside its own. The referrer policy is
+# "same-origin", not "no-referrer": under "no-referrer" a browser sends the Origin of
+# what a page sends as "null", and the origin check refuses it.
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
@@ -131,7 +116,18 @@ APP_POLICY = (
 # path; and the types of file its build makes that are served, each with its
 # content type (any other is left out, see load_built_app).
 APP_DIR = PROJECT_ROOT / "app" / "dist"
-APP_PAGES = frozenset({"/", "/details", "/self", "/days", "/memories", "/note"})
+APP_PAGES = frozenset(
+    {
+        "/",
+        "/details",
+        "/self",
+        "/days",
+        "/memories",
+        "/note",
+        "/friends",
+        "/letters",
+    }
+)
 APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]] = {
     "/api/frame": lambda context, _: frame(context),
     "/api/details": lambda context, _: details(context),
@@ -149,23 +145,28 @@ APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]]
     "/api/note": lambda context, query: note(
         context, hiding=query.get("hide", [""])[0]
     ),
+    # The Friends page, with its search, and the question whether to revoke an
+    # invite, if it asks.
+    "/api/friends": lambda context, query: friends(
+        context,
+        search=query.get("q", [""])[0],
+        revoking=query.get("revoke", [""])[0],
+    ),
+    "/api/letters": lambda context, _: letters(context),
 }
 # What the app asks hearth to do, by path, each with what it is, for the log, if
-# it cannot be saved: the note page's forms.
+# it cannot be saved: the note page's forms, and the Friends page's.
 APP_ACTIONS: Mapping[str, tuple[Action, str]] = {
     "/api/note": (leave_note, "save the note"),
     "/api/craft": (answer_craft, "save the answer"),
     "/api/hide": (hide, "take the letter down"),
+    "/api/revoke": (revoke, "revoke the invite"),
+    "/api/decide": (decide, "let the note through or throw it away"),
 }
-# The Friends page's form, still sent as a form.
-FRIENDS_FORM = "/friends"
 APP_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
 }
-
-# hearth's own pages, which the language picker may send a browser back to.
-PAGE_PATHS = frozenset({"/", "/note", "/letters", "/friends", *APP_PAGES})
 
 log = logging.getLogger(__name__)
 
@@ -199,6 +200,11 @@ NO_BODY = frozenset(
 )
 
 
+def esc(text: str) -> str:
+    """Text made safe to put in the error page."""
+    return html.escape(text, quote=True)
+
+
 def error_page(words: Words, code: int, message: str) -> str:
     """The error page in `words` for an error numbered `code`, saying `message`."""
     return ERROR_PAGE.format(
@@ -207,69 +213,6 @@ def error_page(words: Words, code: int, message: str) -> str:
         message=esc(message),
         code=esc(words.say("errors.code", code=code)),
         home=esc(words.say("errors.home")),
-    )
-
-
-def render_letters_page(context: PageContext) -> str:
-    """The Letters page, for anyone watching: every letter everyone may see (the
-    notes that passed, or were let through, and the resident's replies), newest
-    first, each with who wrote it, or whom it was to, and when, in real time. It
-    says that writing needs an invite, and has no form."""
-    conn = connect_read_only(context.database)
-    try:
-        letters = Letters(conn).latest(NOTES_SHOWN, public=True)
-        known = People(conn).known(context.names.keeper)
-        board = Board(conn)
-        about = {
-            letter.about_wish: board.get(letter.about_wish)
-            for letter in letters
-            if letter.about_wish is not None
-        }
-        words, names = context.words, context.names
-        said = Translated(conn, context.language)
-        items = "\n".join(
-            _public_letter(words, said, letter, names.name, about, context.clock, known)
-            for letter in reversed(letters)
-        )
-        content = context.templates["letters"].substitute(
-            h_letters=esc(words.say("note.between", name=names.name)),
-            about=esc(words.say("letters.about", name=names.name)),
-            letters=items or f"<li>{esc(words.say('note.no_notes'))}</li>",
-        )
-    finally:
-        conn.close()
-    return in_layout(context, "/letters", content, refresh=LETTERS_REFRESH)
-
-
-def _public_letter(
-    words: Words,
-    said: Translated,
-    letter: Letter,
-    name: str,
-    about: dict[int, Pin | None],
-    clock: Clock,
-    known: Mapping[str, str],
-) -> str:
-    """A letter as anyone watching sees it: who wrote it, or whom the resident wrote
-    back to, each by name (the owner too), when, and what it answered on the
-    noticeboard, if anything."""
-    at = real_time_html(words, real_time(clock, letter.at))
-    who = name_of(letter.person, known)
-    if letter.direction == "from resident":
-        wrote = words.say("note.wrote_back_to", name=name, friend=who)
-        return (
-            f'<li class="reply">{at} <span class="status">{esc(wrote)}</span>'
-            f'<p class="entry">{said.block(letter.text)}</p></li>'
-        )
-    pin = about.get(letter.about_wish) if letter.about_wish is not None else None
-    answering = ""
-    if pin is not None:
-        answer = esc(words.say("note.answering", pin=said.text(pin.text)))
-        answering = f'<p class="about">{answer}</p>'
-    sent = esc(words.say("cards.mail.from_friend", friend=who))
-    return (
-        f'<li>{at} <span class="status">{sent}</span>'
-        f'{answering}<p class="entry">{said.block(letter.text)}</p></li>'
     )
 
 
@@ -369,25 +312,6 @@ class _Handler(BaseHTTPRequestHandler):
                 "application/json",
                 "the app's data",
             )
-        elif url.path == "/letters":
-            self._send_fresh(
-                lambda: render_letters_page(context),
-                "text/html; charset=utf-8",
-                "the page",
-            )
-        elif url.path == "/friends":
-            query = parse_qs(url.query)
-            self._send_fresh(
-                lambda: render_friends_page(
-                    context,
-                    search=query.get("q", [""])[0],
-                    revoking=query.get("revoke", [""])[0],
-                    revoked=query.get("revoked", [""])[0],
-                    decided=query.get("decided", [""])[0],
-                ),
-                "text/html; charset=utf-8",
-                "the page",
-            )
         elif url.path == "/style.css":
             self._send(context.stylesheet, "text/css; charset=utf-8")
         elif url.path == "/town":
@@ -425,21 +349,18 @@ class _Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         # The public view only reads: none of the forms is there.
         visitor = self.server.context.visitor
-        if visitor or (path not in APP_ACTIONS and path != FRIENDS_FORM):
+        if visitor or path not in APP_ACTIONS:
             self._refuse(HTTPStatus.NOT_FOUND)
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):
             self._refuse(HTTPStatus.FORBIDDEN, "elsewhere")
             return
-        fields = self._fields(raw, as_json=path in APP_ACTIONS)
+        fields = self._fields(raw)
         if fields is None:
             return
         token = fields.get("token", "")
         if not hmac.compare_digest(token.encode(), self.server.context.token.encode()):
             self._refuse(HTTPStatus.FORBIDDEN, "expired")
-            return
-        if path == FRIENDS_FORM:
-            self._friends_form(fields)
             return
         act, what = APP_ACTIONS[path]
         try:
@@ -452,24 +373,16 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send_json(done)
 
-    def _fields(self, raw: bytes, as_json: bool) -> dict[str, str] | None:
-        """The fields a form sent, by name: the app's sent as a JSON object of text
-        (`as_json`), the Friends page's as a form sends them, no more than
-        MAX_FIELDS of them; or None, having refused what could not be read."""
-        expected = (
-            "application/json" if as_json else "application/x-www-form-urlencoded"
-        )
-        if not self.headers.get("Content-Type", "").startswith(expected):
+    def _fields(self, raw: bytes) -> dict[str, str] | None:
+        """The fields a form sent, by name, as the app sends them: a JSON object of
+        text, no more than MAX_FIELDS of them; or None, having refused what could
+        not be read."""
+        if not self.headers.get("Content-Type", "").startswith("application/json"):
             self._refuse(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
             return None
-        body = raw.decode("utf-8", errors="replace")
         fields: object = None
         try:
-            if as_json:
-                fields = json.loads(body)
-            else:
-                sent = parse_qs(body, max_num_fields=MAX_FIELDS)
-                fields = {name: values[0] for name, values in sent.items()}
+            fields = json.loads(raw.decode("utf-8", errors="replace"))
         except ValueError:
             pass
         if not (
@@ -480,35 +393,6 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse(HTTPStatus.BAD_REQUEST)
             return None
         return fields
-
-    def _friends_form(self, fields: Mapping[str, str]) -> None:
-        """Do what a form on the Friends page asks, its checks passed: revoke a
-        friend's invite, or let a held note through, or throw it away, then send
-        the browser back to the page, saying so."""
-        action = fields.get("action", "")
-        if action != "revoke" and action not in DECISIONS:
-            self._refuse(HTTPStatus.BAD_REQUEST)
-            return
-        try:
-            if action == "revoke":
-                revoked = revoke_invite(self.server.context, fields.get("person", ""))
-            else:
-                decided = decide_note(
-                    self.server.context, fields.get("letter", ""), action
-                )
-        except DATABASE_ERRORS:
-            self._unavailable("do what the Friends page asked")
-            return
-        if action == "revoke":
-            if revoked is None:
-                self._refuse(HTTPStatus.NOT_FOUND, "no_friend")
-                return
-            self._see_other(f"/friends?revoked={quote(revoked.id)}")
-            return
-        if decided is None:
-            self._refuse(HTTPStatus.CONFLICT, "note_gone")
-            return
-        self._see_other(f"/friends?decided={action}")
 
     def _context(self) -> PageContext:
         """The server's context, in the language this request is to be answered in
@@ -579,7 +463,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         back = query.get("back", [""])[0]
         self._see_other(
-            back if back in PAGE_PATHS else "/",
+            back if back in APP_PAGES else "/",
             language_cookie(choice, self.headers.get("Accept-Language")),
         )
 
@@ -590,23 +474,17 @@ class _Handler(BaseHTTPRequestHandler):
         self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "try_again")
 
     def _send_fresh(
-        self,
-        make: Callable[[], str],
-        content_type: str,
-        what: str,
-        policy: str | None = None,
-        status: HTTPStatus = HTTPStatus.OK,
+        self, make: Callable[[], str], content_type: str, what: str
     ) -> None:
         """Send what `make` makes from the database just now, or, if the database
         cannot be read for the moment, say to try again (see _unavailable). `what`
-        says what it was, for the log ("the page"), and `policy` and `status` are as
-        for _send."""
+        says what it was, for the log ("the app's data")."""
         try:
             body = make()
         except sqlite3.Error:
             self._unavailable(f"read the database for {what}")
             return
-        self._send(body.encode("utf-8"), content_type, policy, status)
+        self._send(body.encode("utf-8"), content_type)
 
     def _send_json(self, data: object, status: HTTPStatus = HTTPStatus.OK) -> None:
         """Send `data` as JSON: what hearth says to what the app asked it to do."""
@@ -620,9 +498,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _see_other(self, location: str, cookie: str | None = None) -> None:
-        """Send the browser back to a page after a form, so reloading it does not
-        send the form again, or after a choice on the language picker. `cookie`,
-        if given, is a Set-Cookie header to send with it."""
+        """Send the browser back to a page after a choice on the language picker.
+        `cookie`, if given, is a Set-Cookie header to send with it."""
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", location)
         if cookie is not None:
@@ -659,8 +536,8 @@ class _Handler(BaseHTTPRequestHandler):
         status: HTTPStatus = HTTPStatus.OK,
     ) -> None:
         """Send `body`, under the usual security headers, with `policy` in place of
-        the usual content security policy if given, and `status` (a page that says
-        why a form was refused is not an OK)."""
+        the usual content security policy if given, and `status` (what says why a
+        form was refused is not an OK)."""
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))

@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Literal
 
 from hearth.mail.people import KEEPER
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 
 MAX_LETTER_CHARS = 2000
 # How many notes a friend may leave in a real day; the owner has no limit.
@@ -177,7 +177,7 @@ class Letters:
         if has_link(cleaned):
             raise LetterError("A note cannot include a link.", reason="link")
         screening = "passed" if person == KEEPER else "waiting"
-        with self.conn:
+        with transaction(self.conn):
             cursor = self.conn.execute(
                 """
                 INSERT INTO letters
@@ -205,7 +205,7 @@ class Letters:
     ) -> None:
         """Keep how a note waiting to be checked was found: passed, or held for the
         owner, and `why`. A note no longer waiting is left as it is."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 UPDATE letters SET screening = ?, screened_why = ?, screened_at = ?
@@ -231,7 +231,7 @@ class Letters:
 
     def mark_read(self, letters: list[Letter], at: datetime) -> None:
         """Mark letters read at `at`; one read already keeps when it was first read."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.executemany(
                 "UPDATE letters SET read_at = ? WHERE id = ? AND read_at IS NULL",
                 [(db_time(at), letter.id) for letter in letters],
@@ -278,7 +278,7 @@ class Letters:
         if len(people) != 1:
             raise LetterError("A reply answers one person's letters at a time.")
         cleaned = clean_letter_text(text)
-        with self.conn:
+        with transaction(self.conn):
             cursor = self.conn.execute(
                 """
                 INSERT INTO letters (at, person, direction, text, in_reply_to)
@@ -391,7 +391,7 @@ class Letters:
         self, letter_id: int, screening: Screening, at: datetime
     ) -> Letter | None:
         """The owner's word on a note waiting for them (see let_through)."""
-        with self.conn:
+        with transaction(self.conn):
             cursor = self.conn.execute(
                 f"""
                 UPDATE letters SET screening = ?, screened_at = ?
@@ -402,7 +402,7 @@ class Letters:
         return self._get(letter_id) if cursor.rowcount else None
 
     def _hide(self, ids: list[int], at: datetime) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.executemany(
                 "UPDATE letters SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL",
                 [(db_time(at), letter_id) for letter_id in ids],

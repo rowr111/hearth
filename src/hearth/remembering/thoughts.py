@@ -12,7 +12,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 
 # The minds that follow rules instead of asking a model (see mind).
 RULE_MINDS = frozenset({"autopilot", "scripted"})
@@ -42,7 +42,7 @@ class Thoughts:
         self.conn = conn
 
     def record(self, thought: Thought) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 INSERT INTO thoughts (at, place, consider, moves, because, made_by)

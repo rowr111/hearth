@@ -29,7 +29,7 @@ from typing import Literal
 from hearth.remembering.fixation import content_words
 from hearth.remembering.knowledge import craft_key, name_word
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 from hearth.words import one_line
 
 # On its mind on ON_MIND_DAYS different days within ON_MIND_WITHIN, a subject may get
@@ -170,7 +170,7 @@ class Views:
 
     def note_on_mind(self, day: date, said: Mapping[str, str]) -> None:
         """Note what was on its mind on `day`, with what it said about each."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.executemany(
                 "INSERT OR IGNORE INTO on_mind (subject, day, said) VALUES (?, ?, ?)",
                 [(key, day.isoformat(), text) for key, text in said.items()],
@@ -238,79 +238,84 @@ class Views:
         were shown (`said` holds what it said about each, which evidence must quote,
         and `names` how each is named), in plain words of a sensible length. A view
         of a subject it already thinks something of changes its mind, which needs a
-        why."""
+        why. All at once: a failure partway takes in none of them."""
         changes = ViewChanges()
-        held = {view.subject: view for view in self.current()}
-        for item in proposed:
-            if len(changes.formed) + len(changes.changed) >= VIEWS_A_NIGHT:
-                break
-            text = one_line(item.text)
-            evidence = one_line(item.evidence)
-            why = one_line(item.why)
-            if (
-                item.subject not in said
-                or item.subject not in names
-                or not 0 < len(text) <= MAX_VIEW_CHARS
-                or not borne_out_by(evidence, said[item.subject])
-            ):
-                continue
-            before = held.get(item.subject)
-            if before is None:
-                view = self._add(
-                    item.subject,
-                    names[item.subject],
-                    text,
-                    evidence,
-                    FIRST_FIRMNESS,
-                    day,
-                    at,
-                )
-                changes.formed.append(view)
-            else:
+        with transaction(self.conn):
+            held = {view.subject: view for view in self.current()}
+            for item in proposed:
+                if len(changes.formed) + len(changes.changed) >= VIEWS_A_NIGHT:
+                    break
+                text = one_line(item.text)
+                evidence = one_line(item.evidence)
+                why = one_line(item.why)
                 if (
-                    not 0 < len(why) <= MAX_WHY_CHARS
-                    or text.casefold() == before.text.casefold()
+                    item.subject not in said
+                    or item.subject not in names
+                    or not 0 < len(text) <= MAX_VIEW_CHARS
+                    or not borne_out_by(evidence, said[item.subject])
                 ):
                     continue
-                # Never below the lapse line, or it would lapse the night it formed.
-                firmness = max(before.firmness_on(day) * CHANGED_SHARE, LAPSES_UNDER)
-                self._end(before, "changed", at, why)
-                view = self._add(
-                    item.subject, before.name, text, evidence, firmness, day, at
-                )
-                changes.changed.append((before, view))
-            held[item.subject] = view
+                before = held.get(item.subject)
+                if before is None:
+                    view = self._add(
+                        item.subject,
+                        names[item.subject],
+                        text,
+                        evidence,
+                        FIRST_FIRMNESS,
+                        day,
+                        at,
+                    )
+                    changes.formed.append(view)
+                else:
+                    if (
+                        not 0 < len(why) <= MAX_WHY_CHARS
+                        or text.casefold() == before.text.casefold()
+                    ):
+                        continue
+                    # Never below the lapse line, or it would lapse the night it
+                    # formed.
+                    firmness = max(
+                        before.firmness_on(day) * CHANGED_SHARE, LAPSES_UNDER
+                    )
+                    self._end(before, "changed", at, why)
+                    view = self._add(
+                        item.subject, before.name, text, evidence, firmness, day, at
+                    )
+                    changes.changed.append((before, view))
+                held[item.subject] = view
         return changes
 
     def hold(self, day: date) -> list[View]:
         """Each view whose subject was on its mind on `day`, and that it did not form
-        or change that day, holds up and grows firmer. Returns them."""
+        or change that day, holds up and grows firmer, all at once. Returns them."""
         on_mind = self.on_mind_on(day)
         held = []
-        for view in self.current():
-            if view.subject not in on_mind or view.held_on >= day:
-                continue
-            firmness = view.firmness_on(day)
-            firmness += (1 - firmness) * HOLDS_UP_SHARE
-            with self.conn:
+        with transaction(self.conn):
+            for view in self.current():
+                if view.subject not in on_mind or view.held_on >= day:
+                    continue
+                firmness = view.firmness_on(day)
+                firmness += (1 - firmness) * HOLDS_UP_SHARE
                 self.conn.execute(
                     "UPDATE views SET firmness = ?, held_on = ? WHERE id = ?",
                     (firmness, day.isoformat(), view.id),
                 )
-            held.append(view)
+                held.append(view)
         return held
 
     def fade(self, day: date, at: datetime) -> list[View]:
-        """Let lapse the views too weak by `day`, or unthought for LAPSES_AFTER.
-        Returns them."""
+        """Let lapse the views too weak by `day`, or unthought for LAPSES_AFTER, all
+        at once. Returns them."""
         lapsed = [
             view
             for view in self.current()
             if view.firmness_on(day) < LAPSES_UNDER
             or day - view.held_on >= LAPSES_AFTER
         ]
-        for view in lapsed:
-            self._end(view, "lapsed", at)
+        with transaction(self.conn):
+            for view in lapsed:
+                self._end(view, "lapsed", at)
         return lapsed
 
     def _add(
@@ -323,7 +328,7 @@ class Views:
         day: date,
         at: datetime,
     ) -> View:
-        with self.conn:
+        with transaction(self.conn):
             [(view_id,)] = self.conn.execute(
                 """
                 INSERT INTO views
@@ -337,7 +342,7 @@ class Views:
     def _end(
         self, view: View, ended: Ending, at: datetime, why: str | None = None
     ) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE views SET ended = ?, ended_at = ?, why = ? WHERE id = ?",
                 (ended, db_time(at), why, view.id),

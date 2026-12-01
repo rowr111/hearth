@@ -4,47 +4,48 @@
 // the page keeps its place as it changes.
 
 import { Fragment } from "react";
+import type { Details as DetailsData, Told } from "../data/details";
 import {
-  ASK_EVERY_MS,
-  type Details as DetailsData,
-  type Told,
-  useAsked,
-} from "../data";
-import { FeedItem, Page, SaidText, Sentence, ThoughtItem } from "../shown";
+  AskedPage,
+  FeedItem,
+  Items,
+  SaidText,
+  Sentence,
+  ThoughtItem,
+} from "../shown";
 
 export function Details() {
-  const details = useAsked<DetailsData>("/api/details", ASK_EVERY_MS);
-  if (!details) {
-    return <Page />;
-  }
-  const { told, thinking, feed } = details;
   return (
-    <Page updated={details.updated}>
-      {told && <ToldSection told={told} />}
-      <section className="thought" id="thinking">
-        <h2>{thinking.heading}</h2>
-        <ol className="thoughts">
-          {thinking.thoughts.length ? (
-            thinking.thoughts.map((thought) => (
-              <ThoughtItem key={thought.at.datetime} thought={thought} />
-            ))
-          ) : (
-            <li>{thinking.nothing}</li>
-          )}
-        </ol>
-        {thinking.holding && <p className="holding">{thinking.holding}</p>}
-      </section>
-      <section className="feed" id="feed">
-        <h2>{feed.heading}</h2>
-        <ol>
-          {feed.lines.length ? (
-            feed.lines.map((line) => <FeedItem key={line.id} line={line} />)
-          ) : (
-            <li>{feed.nothing}</li>
-          )}
-        </ol>
-      </section>
-    </Page>
+    <AskedPage<DetailsData> path="/api/details">
+      {({ told, thinking, feed }) => (
+        <>
+          {told && <ToldSection told={told} />}
+          <section className="thought" id="thinking">
+            <h2>{thinking.heading}</h2>
+            <ol className="thoughts">
+              <Items
+                items={thinking.thoughts}
+                nothing={thinking.nothing}
+                each={(thought) => (
+                  <ThoughtItem key={thought.at.datetime} thought={thought} />
+                )}
+              />
+            </ol>
+            {thinking.holding && <p className="holding">{thinking.holding}</p>}
+          </section>
+          <section className="feed" id="feed">
+            <h2>{feed.heading}</h2>
+            <ol>
+              <Items
+                items={feed.lines}
+                nothing={feed.nothing}
+                each={(line) => <FeedItem key={line.id} line={line} />}
+              />
+            </ol>
+          </section>
+        </>
+      )}
+    </AskedPage>
   );
 }
 

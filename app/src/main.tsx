@@ -10,11 +10,22 @@ import "../../web/style.css";
 import { Frame } from "./Frame";
 import { Days } from "./pages/Days";
 import { Details } from "./pages/Details";
+import { Friends } from "./pages/Friends";
+import { Letters } from "./pages/Letters";
 import { Memories } from "./pages/Memories";
 import { Note } from "./pages/Note";
 import { Town } from "./pages/Town";
 import { WhoItIs } from "./pages/WhoItIs";
-import { DAYS, DETAILS, MEMORIES, NOTE, TOWN, WHO_IT_IS } from "./paths";
+import {
+  DAYS,
+  DETAILS,
+  FRIENDS,
+  LETTERS,
+  MEMORIES,
+  NOTE,
+  TOWN,
+  WHO_IT_IS,
+} from "./paths";
 
 const router = createBrowserRouter([
   {
@@ -26,6 +37,8 @@ const router = createBrowserRouter([
       { path: DAYS, Component: Days },
       { path: MEMORIES, Component: Memories },
       { path: NOTE, Component: Note },
+      { path: FRIENDS, Component: Friends },
+      { path: LETTERS, Component: Letters },
     ],
   },
 ]);

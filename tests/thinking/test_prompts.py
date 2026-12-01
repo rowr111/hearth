@@ -63,7 +63,9 @@ def situation(**overrides):
             )
         ],
         "recent": [
-            FeedEntry(MORNING - timedelta(minutes=20), "did", "arrived in the meadow")
+            FeedEntry(
+                1, MORNING - timedelta(minutes=20), "did", "arrived in the meadow"
+            )
         ],
         "now": MORNING,
     }

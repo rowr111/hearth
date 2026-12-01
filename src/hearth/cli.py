@@ -45,8 +45,8 @@ from hearth.resident.views import Views
 from hearth.searching.opening import PageOpener
 from hearth.searching.searxng import SearXNG
 from hearth.site.art import ArtError, find_look
+from hearth.site.context import load_page_context
 from hearth.site.language import ENGLISH
-from hearth.site.pages import load_page_context
 from hearth.site.townmap import MapError
 from hearth.site.townwords import load_town_words
 from hearth.site.web import APP_PAGES, HOST, load_built_app, start_page_server
@@ -263,8 +263,7 @@ def _run(args: argparse.Namespace) -> int:
                 town_moment(clock.now()),
                 off.total_seconds() // 60,
             )
-        with conn:
-            save_state(conn, "town clock", paces_to_json(clock), real.now())
+        save_state(conn, "town clock", paces_to_json(clock), real.now())
         growth = Growth(conn)
         practice = Practice(conn)
         character = Character(conn, resident)

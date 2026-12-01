@@ -1,13 +1,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { type Details as DetailsData, forgetAnswers, type Told } from "../data";
+import { forgetAnswers } from "../data/asking";
+import type { Details as DetailsData, Told } from "../data/details";
+import { fakeHearth, MORNING } from "../testing";
 import { Details } from "./Details";
-
-const MORNING = {
-  shown: "Year 1, Day 3, 9:40 AM",
-  datetime: "2026-12-01T15:00:00+09:00",
-  title: "Tue, Dec 1, 2026, 3:00 PM (real time)",
-};
 
 const DETAILS: DetailsData = {
   updated: "Updated Tue, Dec 1, 2026, 3:00:05 PM.",
@@ -50,10 +46,7 @@ const TOLD: Told = {
 };
 
 function hearthSays(details: DetailsData) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ ok: true, json: async () => details })),
-  );
+  fakeHearth(() => details);
 }
 
 afterEach(() => {

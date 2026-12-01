@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from itertools import islice
 from typing import Literal
 
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 from hearth.town.moves import Activity
 from hearth.words import one_line
 
@@ -96,7 +96,7 @@ class Growth:
     ) -> None:
         """Measure what one finished activity did. `mood_if_idle` is the mood the
         resident would have ended with had it done nothing since `before`."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 INSERT INTO measurements (started_at, at, activity, skill, mood_before,
@@ -267,7 +267,7 @@ class Growth:
 
         current = {(b.activity, b.effect): b for b in self.beliefs()}
         new_keys = []
-        with self.conn:
+        with transaction(self.conn):
             for key, belief in current.items():
                 if key not in kept:
                     self.conn.execute(

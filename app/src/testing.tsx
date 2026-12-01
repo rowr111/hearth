@@ -1,0 +1,89 @@
+// What the app's tests share: moments as hearth sends them; a list as hearth sends
+// it; hearth, as a page sees it, answering what the page asks for and what it
+// sends; what a page sent; a page shown at its address in the app; and a page's
+// cards, column by column.
+
+import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { vi } from "vitest";
+
+// A town moment, with the real moment it was in its tooltip.
+export const MORNING = {
+  shown: "Year 1, Day 3, 9:40 AM",
+  datetime: "2026-12-01T15:00:00+09:00",
+  title: "Tue, Dec 1, 2026, 3:00 PM (real time)",
+};
+
+// Real moments, as letters and friends are told in.
+export const EVENING = {
+  shown: "Tue, Dec 1, 2026, 7:15 PM",
+  datetime: "2026-12-01T19:15:00+09:00",
+};
+
+export const MIDNIGHT = {
+  shown: "Wed, Dec 2, 2026, 12:00 AM",
+  datetime: "2026-12-02T00:00:00+09:00",
+};
+
+// A section that lists things, as hearth sends it.
+export function listed<T>(
+  heading: string,
+  items: T[],
+  nothing = "Nothing yet.",
+) {
+  return { heading, items, nothing };
+}
+
+// What hearth says to what a page sends it: its status, and what it says.
+export type Posted = { status: number; body: unknown };
+
+// hearth, as a page sees it: what it says at each path a page asks for (`answers`,
+// nothing for one it does not answer), and what it says to whatever a page sends it
+// (`posted`); every request kept.
+export function fakeHearth(
+  answers: (path: string) => unknown,
+  posted: Posted = { status: 200, body: { said: "Done." } },
+) {
+  const asked = vi.fn(async (path: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      return {
+        ok: posted.status < 300,
+        status: posted.status,
+        json: async () => posted.body,
+      };
+    }
+    const said = answers(path);
+    return { ok: said !== undefined, json: async () => said ?? {} };
+  });
+  vi.stubGlobal("fetch", asked);
+  return asked;
+}
+
+// What a page sent hearth: each request it posted, and its fields.
+export function sent(asked: ReturnType<typeof fakeHearth>) {
+  return asked.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([path, init]) => [path, JSON.parse(String(init?.body))]);
+}
+
+// `page` shown in the app at `path`, as the browser's address (its route is the
+// path without what it asks).
+export function inApp(page: ReactElement, path = "/") {
+  const route = path.split("?")[0];
+  const router = createMemoryRouter([{ path: route, element: page }], {
+    initialEntries: [path],
+  });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+// The page's cards, column by column: each column's cards by class, or a card's own
+// class where it stands alone.
+export function columns() {
+  return [...document.querySelectorAll("main > *")].map((part) =>
+    part.className === "column"
+      ? [...part.children].map((card) => card.className)
+      : part.className,
+  );
+}

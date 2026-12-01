@@ -46,7 +46,7 @@ REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
 def feed(minutes_ago, kind, text):
-    return FeedEntry(EVENING - timedelta(minutes=minutes_ago), kind, text)
+    return FeedEntry(1, EVENING - timedelta(minutes=minutes_ago), kind, text)
 
 
 CONTEXT = DiaryContext(
@@ -87,7 +87,7 @@ def test_the_scripted_writer_leaves_out_the_writing_itself():
     feelings = needs_with(rest=0.65).describe()  # the real wording of feelings
     context = DiaryContext(
         now=EVENING,
-        today=[FeedEntry(EVENING, "did", "finished writing in the diary")],
+        today=[FeedEntry(1, EVENING, "did", "finished writing in the diary")],
         feelings=feelings,
         recollections=[],
         earlier_entries=[],

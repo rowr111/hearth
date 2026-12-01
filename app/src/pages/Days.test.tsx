@@ -1,14 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { type Days as DaysData, forgetAnswers, type Thought } from "../data";
+import { forgetAnswers } from "../data/asking";
+import type { Days as DaysData } from "../data/days";
+import type { Thought } from "../data/shared";
+import { columns, fakeHearth, inApp, listed, MORNING } from "../testing";
 import { Days } from "./Days";
-
-const MORNING = {
-  shown: "Year 1, Day 3, 9:40 AM",
-  datetime: "2026-12-01T15:00:00+09:00",
-  title: "Tue, Dec 1, 2026, 3:00 PM (real time)",
-};
 
 const THOUGHT: Thought = {
   at: MORNING,
@@ -18,10 +14,6 @@ const THOUGHT: Thought = {
   chose: "Chose to tinker at the workbench.",
   because: { text: "I like taking things apart." },
 };
-
-function listed<T>(heading: string, items: T[], nothing = "Nothing yet.") {
-  return { heading, items, nothing };
-}
 
 const CLOSED: DaysData = {
   updated: "Updated Tue, Dec 1, 2026, 3:00:05 PM.",
@@ -87,21 +79,12 @@ const OPEN: DaysData = {
 
 // hearth, as the app asks it: today's thoughts only when asked for.
 function hearthSays(closed: DaysData, open: DaysData = OPEN) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string) => ({
-      ok: true,
-      json: async () => (path.endsWith("?thoughts=1") ? open : closed),
-    })),
-  );
+  fakeHearth((path) => (path.endsWith("?thoughts=1") ? open : closed));
 }
 
+// The page, at `path`.
 function showAt(path: string) {
-  const router = createMemoryRouter([{ path: "/days", Component: Days }], {
-    initialEntries: [path],
-  });
-  render(<RouterProvider router={router} />);
-  return router;
+  return inApp(<Days />, path);
 }
 
 afterEach(() => {
@@ -138,12 +121,7 @@ it("groups its parts in three columns: looking back, today, and its things", asy
   hearthSays(CLOSED);
   showAt("/days");
   await screen.findByText("I fixed the lamp.");
-  const columns = [...document.querySelectorAll("main > .column")];
-  expect(
-    columns.map((column) =>
-      [...column.children].map((section) => section.className),
-    ),
-  ).toEqual([
+  expect(columns()).toEqual([
     ["looked-back", "week"],
     ["diary", "day-thoughts"],
     ["finds", "closed", "board"],

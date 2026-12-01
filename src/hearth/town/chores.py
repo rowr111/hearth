@@ -10,7 +10,7 @@ as freshly tended when the resident first starts, so nothing begins run down.
 import sqlite3
 from datetime import datetime, timedelta
 
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 from hearth.town.world import Chore, Town
 
 
@@ -21,7 +21,7 @@ class Chores:
 
     def start(self, at: datetime) -> None:
         """Count every chore not yet tended as tended at `at`."""
-        with self.conn:
+        with transaction(self.conn):
             for key in self.town.chores:
                 self.conn.execute(
                     "INSERT OR IGNORE INTO chores (chore, tended_at) VALUES (?, ?)",
@@ -30,7 +30,7 @@ class Chores:
 
     def tend(self, key: str, at: datetime) -> None:
         """One go at tending a chore: it is going again, for as long as it lasts."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 INSERT INTO chores (chore, tended_at) VALUES (?, ?)
@@ -71,7 +71,7 @@ class Chores:
             if row["chore"] in self.town.chores and states[row["chore"]] == "out"
         ]
         if out:
-            with self.conn:
+            with transaction(self.conn):
                 for chore in out:
                     self.conn.execute(
                         "UPDATE chores SET out_noted_at = ? WHERE chore = ?",

@@ -1,11 +1,11 @@
 """hearth's data for the app (see web): what every page has around it, the frame,
 and each page the app shows, as values ready to send as JSON, a module for each.
 
-Each is made as hearth's own pages are, from the same code (see pages), reading the
-database read-only, in the language a request is answered in, and for the view it
-is answered in: the public view (see PageContext.visitor) leaves out what is the
-owner's alone, as the pages do. Everything is plain text, already worded, never
-HTML: the app escapes all it shows. Times come written out as the pages write them
+Each is made with what every page needs (see context), reading the database
+read-only, in the language a request is answered in, and for the view it is
+answered in: the public view (see PageContext.visitor) leaves out what is the
+owner's alone. Everything is plain text, already worded, never HTML: the app
+escapes all it shows. Times come written out as the pages write them
 (see when), with the moments themselves for machines. What the resident or the
 owner wrote comes as text, marked English where a page in another language shows it
 as it was written (see Translated). A sentence with a time in it comes in parts
@@ -33,6 +33,10 @@ What every page is made with is in shared.
   leave a note, the letters between the resident and everyone, and the question
   whether to take one down; and what its forms do (see web's APP_ACTIONS), which
   answers with what to say, or why it will not (see shared's Refused).
+- friends, Friends (the owner's alone): the notes held for the owner, everyone with
+  an invite, with a search by name, the question whether to revoke an invite, and
+  the invites revoked; and what its forms do, as the note page's.
+- letters, Letters: every letter everyone may see.
 
 Each module's page is its function of the same name (details.details), imported
 from the module itself: the package does not gather them, as a function named like

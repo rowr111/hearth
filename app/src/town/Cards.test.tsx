@@ -1,14 +1,9 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import type { TownCards } from "../data";
+import type { TownCards } from "../data/town";
+import { inApp, MORNING } from "../testing";
 import { type CardName, TownCard } from "./Cards";
 
-const MORNING = {
-  shown: "Year 1, Day 3, 9:40 AM",
-  datetime: "2026-12-01T15:00:00+09:00",
-  title: "Tue, Dec 1, 2026, 3:00 PM (real time)",
-};
 const SENT = {
   shown: "Tue, Dec 1, 2026, 3:00 PM",
   datetime: "2026-12-01T15:00:00",
@@ -85,10 +80,7 @@ const CARDS: TownCards = {
 
 // The card in a router, as on the page, since its links may be the app's.
 function show(name: CardName, cards: TownCards = CARDS) {
-  const router = createMemoryRouter([
-    { path: "/", element: <TownCard name={name} cards={cards} /> },
-  ]);
-  render(<RouterProvider router={router} />);
+  inApp(<TownCard name={name} cards={cards} />);
 }
 
 afterEach(cleanup);

@@ -15,7 +15,7 @@ from datetime import datetime
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 from hearth.words import one_line
 
 # At most this many tips per craft, each at most MAX_TIP_CHARS long. A rusty return
@@ -87,46 +87,48 @@ class KnowHow:
         """Take in a night's tips: new ones while there is room, rewordings and
         drops of tips the craft has. A new or reworded tip needs plain words of a
         sensible length, evidence from the day (`day_texts`), and no idea already
-        filling the craft's list."""
+        filling the craft's list. All at once: a failure partway takes in none of
+        them."""
         changes = TipChanges()
         # The tips reworded or dropped tonight: one change a night each.
         changed_tonight: set[int] = set()
-        for item in proposed:
-            held = {tip.id: tip for tip in self.tips(item.craft)}
-            if item.tip_id is not None and (
-                item.tip_id not in held or item.tip_id in changed_tonight
-            ):
-                continue
-            if item.drop and item.tip_id is not None:
-                self._drop(item.tip_id, at)
-                changes.dropped.append(held[item.tip_id])
-                changed_tonight.add(item.tip_id)
-                continue
-            text = one_line(item.text)
-            evidence = one_line(item.evidence)
-            others = [t.text for tid, t in held.items() if tid != item.tip_id]
-            if (
-                not 0 < len(text) <= MAX_TIP_CHARS
-                or not borne_out_by(evidence, day_texts)
-                or over_ceiling(text, others, LINE_CEILING, self.names) is not None
-            ):
-                continue
-            if item.tip_id is None:
-                if len(held) >= MAX_PER_CRAFT:
+        with transaction(self.conn):
+            for item in proposed:
+                held = {tip.id: tip for tip in self.tips(item.craft)}
+                if item.tip_id is not None and (
+                    item.tip_id not in held or item.tip_id in changed_tonight
+                ):
                     continue
-                changes.added.append(self._add(item.craft, text, evidence, at))
-            else:
-                changes.reworded.append(
-                    self._reword(held[item.tip_id], text, evidence, at)
-                )
-                changed_tonight.add(item.tip_id)
+                if item.drop and item.tip_id is not None:
+                    self._drop(item.tip_id, at)
+                    changes.dropped.append(held[item.tip_id])
+                    changed_tonight.add(item.tip_id)
+                    continue
+                text = one_line(item.text)
+                evidence = one_line(item.evidence)
+                others = [t.text for tid, t in held.items() if tid != item.tip_id]
+                if (
+                    not 0 < len(text) <= MAX_TIP_CHARS
+                    or not borne_out_by(evidence, day_texts)
+                    or over_ceiling(text, others, LINE_CEILING, self.names) is not None
+                ):
+                    continue
+                if item.tip_id is None:
+                    if len(held) >= MAX_PER_CRAFT:
+                        continue
+                    changes.added.append(self._add(item.craft, text, evidence, at))
+                else:
+                    changes.reworded.append(
+                        self._reword(held[item.tip_id], text, evidence, at)
+                    )
+                    changed_tonight.add(item.tip_id)
         return changes
 
     def go_hazy(self, craft: str, count: int = HAZY_ON_RETURN) -> list[Tip]:
         """After a rusty return, make up to `count` clear tips hazy, the earliest
         learned first. Returns them."""
         clear = [tip for tip in self.tips(craft) if not tip.hazy][:count]
-        with self.conn:
+        with transaction(self.conn):
             for tip in clear:
                 self.conn.execute(
                     "UPDATE know_how SET hazy = 1 WHERE id = ?", (tip.id,)
@@ -138,14 +140,14 @@ class KnowHow:
         hazy = [tip for tip in self.tips(craft) if tip.hazy]
         if not hazy:
             return None
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE know_how SET hazy = 0 WHERE id = ?", (hazy[0].id,)
             )
         return hazy[0]
 
     def _add(self, craft: str, text: str, evidence: str, at: datetime) -> Tip:
-        with self.conn:
+        with transaction(self.conn):
             [(tip_id,)] = self.conn.execute(
                 """
                 INSERT INTO know_how (craft, text, evidence, formed_at, updated_at)
@@ -156,7 +158,7 @@ class KnowHow:
         return Tip(tip_id, craft, text, evidence, at)
 
     def _reword(self, tip: Tip, text: str, evidence: str, at: datetime) -> Tip:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 UPDATE know_how SET text = ?, evidence = ?, updated_at = ?, hazy = 0
@@ -167,7 +169,7 @@ class KnowHow:
         return Tip(tip.id, tip.craft, text, evidence, tip.formed_at)
 
     def _drop(self, tip_id: int, at: datetime) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE know_how SET dropped_at = ? WHERE id = ?", (db_time(at), tip_id)
             )

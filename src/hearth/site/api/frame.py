@@ -3,11 +3,9 @@ name and what it is, the menu for this view, and the language picker; and the
 version of what hearth serves, so an open page loads itself again when it
 changes."""
 
-import html
-
 from hearth.site.api.shared import Data
+from hearth.site.context import PageContext, held_count, menu_links, subtitle
 from hearth.site.language import LANGUAGES
-from hearth.site.pages import PageContext, held_count, menu_links, subtitle
 
 
 def frame(context: PageContext) -> Data:
@@ -31,13 +29,8 @@ def frame(context: PageContext) -> Data:
         ],
         "languages": {
             "label": words.say("picker.label"),
-            # Their labels and names are HTML, for the pages; here, as text.
             "choices": [
-                {
-                    "code": language.code,
-                    "label": html.unescape(language.label),
-                    "name": html.unescape(language.name),
-                }
+                {"code": language.code, "label": language.label, "name": language.name}
                 for language in LANGUAGES.values()
             ],
         },

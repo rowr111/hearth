@@ -1,36 +1,36 @@
 // The Who it is page, in three columns: what it is up to (what is on its mind, the
 // notes it left itself for tomorrow, if any, what it is into, and its practice,
-// with its latest note on each craft and any ask to learn a new one); who it is (its character sheet, the owner's lines beside its
-// own, and how its lines and beliefs have changed); and what it believes (what it
+// with its latest note on each craft and any ask to learn a new one); who it is
+// (its character sheet, the owner's lines beside its own, and how its lines and
+// beliefs have changed); and what it believes (what it
 // has decided, what it has said about itself, what it thinks, and used to think),
 // with, for the owner alone (hearth leaves it out of the public view), what today
 // has cost.
 
+import type { Noted } from "../data/shared";
+import type { Craft, Interest, WhoItIs as WhoItIsData } from "../data/whoItIs";
 import {
-  ASK_EVERY_MS,
-  type Craft,
-  type Interest,
-  type Noted,
-  useAsked,
-  type WhoItIs as WhoItIsData,
-} from "../data";
-import {
+  AskedPage,
   Items,
   ListedSection,
-  Page,
   SaidText,
   Sentence,
   Status,
 } from "../shown";
 
 export function WhoItIs() {
-  const shown = useAsked<WhoItIsData>("/api/self", ASK_EVERY_MS);
-  if (!shown) {
-    return <Page />;
-  }
+  return (
+    <AskedPage<WhoItIsData> path="/api/self">
+      {(shown) => <WhoItIsCards shown={shown} />}
+    </AskedPage>
+  );
+}
+
+// The page's cards, in its three columns.
+function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
   const { mind, notes, sheet, thinks, into, practice, spending } = shown;
   return (
-    <Page updated={shown.updated}>
+    <>
       <div className="column">
         <ListedSection
           className="mind"
@@ -168,7 +168,7 @@ export function WhoItIs() {
           </section>
         )}
       </div>
-    </Page>
+    </>
   );
 }
 

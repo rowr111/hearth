@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -67,6 +68,23 @@ def test_a_craft_holds_only_so_many_tips(know_how):
     ]
     know_how.revise([new(text) for text in tips], DAY, NOW)
     assert len(know_how.tips("tinkering")) == MAX_PER_CRAFT
+
+
+def test_a_night_s_tips_that_fail_partway_change_nothing(know_how, monkeypatch):
+    add, calls = KnowHow._add, []
+
+    def locked_the_second_time(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 2:
+            raise sqlite3.OperationalError("database is locked")
+        return add(*args, **kwargs)
+
+    # The first tip goes in before the second fails to.
+    monkeypatch.setattr(KnowHow, "_add", locked_the_second_time)
+    tips = ["Oil a spring before fitting it.", "File an edge slowly for a clean cut."]
+    with pytest.raises(sqlite3.OperationalError):
+        know_how.revise([new(text) for text in tips], DAY, NOW)
+    assert know_how.tips("tinkering") == []
 
 
 def test_one_idea_may_not_fill_a_craft_s_list(know_how):

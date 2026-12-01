@@ -78,7 +78,8 @@ class Diary:
         return _parse(day, path.read_text(encoding="utf-8"))
 
     def recent(self, limit: int, before: date | None = None) -> list[Entry]:
-        """The latest `limit` entries (from days before `before`, if given), oldest first."""
+        """The latest `limit` entries (from days before `before`, if given), oldest
+        first."""
         entries: list[Entry] = []
         for day, path in sorted(self._files().items(), reverse=True):
             if before is not None and day >= before:

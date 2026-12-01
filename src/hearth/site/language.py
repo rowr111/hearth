@@ -8,9 +8,7 @@ neither. Choosing the browser's own language on the picker clears the cookie
 instead, so the pages follow the browser again.
 """
 
-import html
 from dataclasses import dataclass
-from urllib.parse import urlencode
 
 ENGLISH = "en"
 # The cookie keeping the picker's choice, named for hearth: every site served from
@@ -25,9 +23,8 @@ PICKER_PATH = "/language"
 @dataclass(frozen=True, slots=True)
 class Language:
     """A language the pages can be in: its code (as in <html lang>), its label on
-    the picker, and its name in itself, both as HTML (Japanese written as character
-    references, so this file stays plain ASCII), and the locale its dates and times
-    are written in (see when)."""
+    the picker, and its name in itself, and the locale its dates and times are
+    written in (see when)."""
 
     code: str
     label: str
@@ -35,11 +32,15 @@ class Language:
     locale: str
 
 
+# Japanese, written in Japanese: by its characters' numbers, so this file stays
+# plain ASCII.
+NIHONGO = "".join(map(chr, (0x65E5, 0x672C, 0x8A9E)))
+
 LANGUAGES = {
     language.code: language
     for language in (
         Language("en", "ENG", "English", "en_US"),
-        Language("ja", "&#x65E5;&#x672C;&#x8A9E;", "&#x65E5;&#x672C;&#x8A9E;", "ja_JP"),
+        Language("ja", NIHONGO, NIHONGO, "ja_JP"),
     )
 }
 
@@ -99,26 +100,3 @@ def language_cookie(choice: str, accept_language: str | None) -> str:
     keep = choice != from_browser(accept_language)
     value, age = (choice, KEPT_FOR) if keep else ("", 0)
     return f"{COOKIE}={value}; Max-Age={age}; Path=/; SameSite=Lax; HttpOnly"
-
-
-def picker(current: str, back: str, label: str = "Language") -> str:
-    """The picker, as HTML: a small dropdown made without scripts (a <details>),
-    showing the `current` language, that opens to a link for each, the current one
-    marked; each chooses its language and comes back to `back` (the page it is
-    on). `label` is what it is called, in the page's language."""
-    links = []
-    for language in LANGUAGES.values():
-        query = urlencode({"to": language.code, "back": back})
-        marked = ' aria-current="true"' if language.code == current else ""
-        links.append(
-            f'<li><a href="{html.escape(f"{PICKER_PATH}?{query}")}" '
-            f'hreflang="{language.code}" title="{language.name}"{marked}>'
-            f"{language.label}</a></li>"
-        )
-    shown, called = LANGUAGES[current], html.escape(label)
-    return (
-        '<details class="languages">'
-        f'<summary title="{called}" aria-label="{called}: {shown.name}">'
-        f"{shown.label}</summary>"
-        f"<ul>{''.join(links)}</ul></details>"
-    )

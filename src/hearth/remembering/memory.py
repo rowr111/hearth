@@ -47,7 +47,7 @@ from hearth.remembering.fixation import (
     crowding,
     telling_words,
 )
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 from hearth.town.clock import reflection_day, reflection_span, when_text
 from hearth.town.world import Event
 from hearth.words import join, one_line, times
@@ -141,6 +141,7 @@ _COLUMNS = (
 
 @dataclass(frozen=True, slots=True)
 class FeedEntry:
+    id: int
     at: datetime
     kind: FeedKind
     text: str
@@ -238,25 +239,33 @@ class Memory:
         self, at: datetime, kind: FeedKind, text: str, letter: int | None = None
     ) -> None:
         """Put something in the feed. `letter` is the letter it came from, if any."""
-        with self.conn:
+        with transaction(self.conn):
             self._insert_feed(at, kind, text, letter)
 
     def recent_feed(self, limit: int = 20) -> list[FeedEntry]:
         """The latest feed entries, oldest first."""
         rows = self.conn.execute(
-            "SELECT at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit,)
+            "SELECT id, at, kind, text FROM feed ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
         return [
-            FeedEntry(parse_db_time(row["at"]), row["kind"], row["text"])
+            FeedEntry(row["id"], parse_db_time(row["at"]), row["kind"], row["text"])
             for row in reversed(rows)
         ]
+
+    def feed_count(self, starting: str, since: datetime) -> int:
+        """How many lines of the feed starting with the words `starting` were put in
+        at or after `since`."""
+        return self.conn.execute(
+            "SELECT count(*) FROM feed WHERE substr(text, 1, ?) = ? AND at >= ?",
+            (len(starting), starting, db_time(since)),
+        ).fetchone()[0]
 
     def record(self, event: Event, place: str) -> None:
         """Put a world event in the feed, and remember the ones worth remembering.
 
         `place` is the internal key of where it happened.
         """
-        with self.conn:
+        with transaction(self.conn):
             if event.kind == "finished":
                 first = not self._done_before(event.text)
                 self._insert_feed(event.at, "did", event.text)
@@ -288,13 +297,8 @@ class Memory:
         is about, if anyone, and `letter` the letter it came from, if any. A `big`
         moment is kept at once, BIG_STRENGTH strong, as it competes at the fixation
         ceiling."""
-        if big:
-            strength = max(strength, BIG_STRENGTH)
-        with self.conn:
-            memory_id = self._add_memory(at, place, text, strength, person, letter)
-        if big:
-            self.keep(memory_id, at)
-        return memory_id
+        with transaction(self.conn):
+            return self._new_memory(at, place, text, strength, person, big, letter)
 
     def note(
         self,
@@ -309,13 +313,28 @@ class Memory:
     ) -> None:
         """Put something in the feed and make a memory of it, in the same words, both
         or neither. `person`, `big` and `letter` are as for remember."""
+        with transaction(self.conn):
+            self._insert_feed(at, kind, text, letter)
+            self._new_memory(at, place, text, strength, person, big, letter)
+
+    def _new_memory(
+        self,
+        at: datetime,
+        place: str,
+        text: str,
+        strength: float,
+        person: str | None,
+        big: bool,
+        letter: int | None,
+    ) -> int:
+        """Make a memory, as remember says, keeping a `big` one at once; returns its
+        id. Called inside a transaction, so a big one is kept or not made at all."""
         if big:
             strength = max(strength, BIG_STRENGTH)
-        with self.conn:
-            self._insert_feed(at, kind, text, letter)
-            memory_id = self._add_memory(at, place, text, strength, person, letter)
+        memory_id = self._add_memory(at, place, text, strength, person, letter)
         if big:
             self.keep(memory_id, at)
+        return memory_id
 
     def forget_letters(self, letters: Collection[int]) -> int:
         """Forget everything that came from these letters (by id), for good: the
@@ -325,7 +344,7 @@ class Memory:
         if not ids:
             return 0
         marks = ", ".join("?" * len(ids))
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "DELETE FROM thread_memories WHERE memory IN "
                 f"(SELECT id FROM memories WHERE letter IN ({marks}))",
@@ -340,7 +359,7 @@ class Memory:
     def forget_person(self, person: str) -> int:
         """Forget every memory about a person (by internal key), for good, with their
         links to threads. Returns how many were forgotten."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "DELETE FROM thread_memories WHERE memory IN "
                 "(SELECT id FROM memories WHERE person = ?)",
@@ -372,7 +391,7 @@ class Memory:
         words = one_line(gist)
         if not 0 < len(words) <= MAX_GIST_CHARS:
             return False
-        with self.conn:
+        with transaction(self.conn):
             changed = self.conn.execute(
                 """
                 UPDATE memories SET gist = ?
@@ -397,7 +416,7 @@ class Memory:
             """,
             (db_time(start), db_time(end), db_time(start), db_time(end)),
         ).fetchall()
-        with self.conn:
+        with transaction(self.conn):
             for row in rows:
                 self.conn.execute(
                     "UPDATE memories SET strength = ?, touched_at = ? WHERE id = ?",
@@ -455,29 +474,14 @@ class Memory:
         words = text.strip() if text else ""
         if not words or len(words) > MAX_KEPT_CHARS:
             words = row["text"]
-        current = _current(row, at)
-        let_go = self._make_room(words, current, at)
-        if let_go is None:
-            return False
-        floor = PERSON_STRENGTH if row["person"] is not None else KEEP_STRENGTH
-        with self.conn:
-            self._let_go(let_go, at)
-            self.conn.execute(
-                """
-                UPDATE memories
-                SET kept_at = ?, strength = ?, touched_at = ?, text = ?
-                WHERE id = ?
-                """,
-                (db_time(at), max(current, floor), db_time(at), words, memory_id),
-            )
-        return True
+        return self._keep_row(row, words, at)
 
     def keep_well_recalled(self, at: datetime) -> int:
         """Keep every short-term memory that something reminded the resident of on
         at least KEEP_AFTER_DAYS different days, the most often first, each as it
-        competes at the fixation ceiling. It carries its recalls with it: they already made it
-        stronger. It is kept at least KEEP_STRENGTH strong, as a moment kept in
-        nightly reflection is: coming back on different days is as good a reason.
+        competes at the fixation ceiling. It carries its recalls with it: they already
+        made it stronger. It is kept at least KEEP_STRENGTH strong, as a moment kept
+        in nightly reflection is: coming back on different days is as good a reason.
 
         Returns how many were kept.
         """
@@ -489,24 +493,28 @@ class Memory:
             """,
             (KEEP_AFTER_DAYS,),
         ).fetchall()
-        kept = 0
-        for row in rows:
-            current = _current(row, at)
-            let_go = self._make_room(row["text"], current, at)
-            if let_go is None:
-                continue
-            floor = PERSON_STRENGTH if row["person"] is not None else KEEP_STRENGTH
-            with self.conn:
-                self._let_go(let_go, at)
-                self.conn.execute(
-                    """
-                    UPDATE memories SET kept_at = ?, strength = ?, touched_at = ?
-                    WHERE id = ?
-                    """,
-                    (db_time(at), max(current, floor), db_time(at), row["id"]),
-                )
-            kept += 1
-        return kept
+        return sum(self._keep_row(row, row["text"], at) for row in rows)
+
+    def _keep_row(self, row: sqlite3.Row, words: str, at: datetime) -> bool:
+        """Make the short-term memory `row` long-term, in `words`, if it wins its place
+        at the fixation ceiling (see _make_room), at least as strong as its floor.
+        Returns whether it was kept."""
+        current = _current(row, at)
+        let_go = self._make_room(words, current, at)
+        if let_go is None:
+            return False
+        floor = PERSON_STRENGTH if row["person"] is not None else KEEP_STRENGTH
+        with transaction(self.conn):
+            self._let_go(let_go, at)
+            self.conn.execute(
+                """
+                UPDATE memories
+                SET kept_at = ?, strength = ?, touched_at = ?, text = ?
+                WHERE id = ?
+                """,
+                (db_time(at), max(current, floor), db_time(at), words, row["id"]),
+            )
+        return True
 
     def _make_room(self, text: str, strength: float, now: datetime) -> list[int] | None:
         """Which kept memories keeping `text`, `strength` strong now, would take the
@@ -623,7 +631,7 @@ class Memory:
         now, its row, whether something reminded it of it), and return them, the
         earliest first."""
         recollections = []
-        with self.conn:
+        with transaction(self.conn):
             for current, row, reminded in chosen:
                 strengthened = min(1.0, current + RECALL_BOOST)
                 last_reminded = row["reminded_at"]

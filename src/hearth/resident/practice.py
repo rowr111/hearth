@@ -11,7 +11,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 
 # Levels by credited goes, highest first.
 LEVELS = (
@@ -114,7 +114,7 @@ class Practice:
             credit += CATCH_UP if credit < peak else 1
             if credit >= peak:
                 peak = 0.0
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 INSERT INTO practice (craft, credit, goes, last_go_at, peak)

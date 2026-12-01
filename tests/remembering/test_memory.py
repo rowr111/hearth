@@ -77,10 +77,19 @@ def test_the_feed_keeps_entries_in_order(memory):
 def test_recent_feed_returns_the_latest_entries_oldest_first(memory):
     for number in range(5):
         memory.add_feed(START + timedelta(minutes=number), "did", f"thing {number}")
-    assert [entry.text for entry in memory.recent_feed(limit=2)] == [
-        "thing 3",
-        "thing 4",
-    ]
+    latest = memory.recent_feed(limit=2)
+    assert [entry.text for entry in latest] == ["thing 3", "thing 4"]
+    assert [entry.id for entry in latest] == [4, 5]
+
+
+def test_the_feed_counts_its_lines_that_start_with_some_words_since_a_time(memory):
+    memory.add_feed(START - timedelta(hours=1), "noticed", 'wanted to remember: "a"')
+    memory.add_feed(START, "noticed", 'wanted to remember: "b"')
+    memory.add_feed(START, "noticed", "Wanted to remember: in other words")
+    memory.add_feed(START + timedelta(hours=1), "noticed", 'wanted to remember: "c"')
+    memory.add_feed(START, "did", "started tidying the den")
+    assert memory.feed_count("wanted to remember:", START) == 2
+    assert memory.feed_count("wanted to remember:", START - timedelta(hours=2)) == 3
 
 
 def test_only_known_feed_kinds_are_accepted(memory):
@@ -311,6 +320,24 @@ def test_a_note_goes_in_the_feed_and_is_remembered_in_the_same_words(memory):
     heron, feather = memories(memory)
     assert (heron["text"], heron["strength"]) == ("saw a heron", pytest.approx(0.6))
     assert (heron["kept_at"], feather["kept_at"] is not None) == (None, True)
+
+
+@pytest.mark.parametrize("noted", [False, True])
+def test_a_big_moment_that_cannot_be_kept_is_not_made_at_all(
+    memory, monkeypatch, noted
+):
+    def locked(*_, **__):
+        raise sqlite3.OperationalError("database is locked")
+
+    # The memory is made before keeping it fails.
+    monkeypatch.setattr(Memory, "keep", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        if noted:
+            memory.note(START, "did", "kept a blue feather", "garden", 0.6, big=True)
+        else:
+            memory.remember(START, "home", "finished the pocket watch", 0.5, big=True)
+    assert memories(memory) == []
+    assert memory.recent_feed() == []
 
 
 def test_a_note_is_put_in_the_feed_and_remembered_or_neither(memory):

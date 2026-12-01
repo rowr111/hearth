@@ -27,21 +27,22 @@ from hearth.mail.letters import (
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
 from hearth.site.api.shared import (
+    NOTES_SHOWN,
     Data,
     Refused,
+    answering,
+    letter_line,
     listed,
     page,
     real_moment,
     refusal,
     written,
 )
-from hearth.site.pages import PageContext
+from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.site.when import real_when
 from hearth.site.words import Words
 from hearth.town.clock import Clock, real_clock, real_time, town_at
-
-NOTES_SHOWN = 10
 
 # The answers the owner can give an ask to learn a craft.
 ANSWERS = {"yes": True, "no": False}
@@ -69,12 +70,7 @@ def _note_page(
     people = People(conn)
     known = people.known(names.keeper)
     friends = [p for p in people.everyone() if p.revoked_at is None]
-    board = Board(conn)
-    about = {
-        letter.about_wish: board.get(letter.about_wish)
-        for letter in notes
-        if letter.about_wish is not None
-    }
+    pins = answering(conn, notes)
     will_find = words.say("note.will_find", name=names.name)
     return {
         # What the page's forms are sent with (see web).
@@ -96,7 +92,7 @@ def _note_page(
                 _midnights(clock)[1],
             ),
             "about": _about_choice(
-                words, said, board.pinned(), letters.answered_pins()
+                words, said, Board(conn).pinned(), letters.answered_pins()
             ),
             "label": words.say("note.your_note"),
             "send": words.say("note.send"),
@@ -106,7 +102,7 @@ def _note_page(
             **listed(
                 words.say("note.between", name=names.name),
                 [
-                    _letter(words, said, letter, names.name, about, clock, known)
+                    _letter(words, said, letter, names.name, pins, clock, known)
                     for letter in reversed(notes)
                 ],
                 words.say("note.no_notes"),
@@ -225,17 +221,15 @@ def _letter(
     said: Translated,
     letter: Letter,
     name: str,
-    about: dict[int, Pin | None],
+    pins: Mapping[int, Pin | None],
     clock: Clock,
     known: Mapping[str, str],
 ) -> Data:
-    """A note or reply, at the real time it was written, not the town's: the owner
-    lives in real time; in the page's language as far as the translations go. A
-    friend's note, or a reply to one, names them (`known`, everyone by internal
-    key), and one the owner let through says so."""
+    """A note or reply (see letter_line), with what became of it. A friend's note,
+    or a reply to one, names them (`known`, everyone by internal key), and one the
+    owner let through says so."""
     friend = None if letter.person == KEEPER else name_of(letter.person, known)
-    reply = letter.direction == "from resident"
-    if reply:
+    if letter.direction == "from resident":
         if friend is None:
             status = words.say("note.wrote_back", name=name)
         else:
@@ -244,19 +238,7 @@ def _letter(
         status = _status(words, letter, clock)
         if friend is not None:
             status = words.say("note.from_friend", friend=friend, status=status)
-    pin = about.get(letter.about_wish) if letter.about_wish is not None else None
-    return {
-        "id": letter.id,
-        "at": real_moment(words, real_time(clock, letter.at)),
-        "reply": reply,
-        "status": status,
-        "answering": (
-            None
-            if pin is None
-            else words.say("note.answering", pin=said.text(pin.text))
-        ),
-        "said": written(said, letter.text),
-    }
+    return letter_line(words, said, letter, status, pins, clock)
 
 
 def _status(words: Words, letter: Letter, clock: Clock) -> str:

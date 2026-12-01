@@ -33,8 +33,9 @@ body {
   font: 16px/1.5 system-ui, sans-serif;
 }
 
-/* hearth's own pages keep to a comfortable width in the middle of the window; the
-   app's span it (see the end). The header spans the window on every page, so it
+/* hearth's own page, its error page, keeps to a comfortable width in the middle of
+   the window, as does a page of the app's with a single card (see the end); the
+   app's other pages span it. The header spans the window on every page, so it
    stays put going from page to page. */
 main,
 footer {
@@ -43,7 +44,7 @@ footer {
 }
 
 /* The app's pages sit in its root element: laid out as if they were straight in the
-   body, as the pages made by hearth are, so the same rules hold for both. */
+   body, as hearth's error page is, so the same rules hold for both. */
 #root {
   display: contents;
 }
@@ -918,6 +919,16 @@ header {
 #root footer {
   max-width: none;
   margin-inline: 0;
+}
+
+/* A page with a single card (Letters, or Friends with nothing held or revoked)
+   shows it at the comfortable width, in the middle, as hearth's error page is, its
+   foot under it. */
+#root main:has(> section:only-child),
+#root main:has(> section:only-child) + footer {
+  width: 100%;
+  max-width: 60rem;
+  margin-inline: auto;
 }
 
 @media (max-width: 64rem) {

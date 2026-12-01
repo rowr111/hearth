@@ -5,7 +5,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, ScrollRestoration, useLocation } from "react-router";
-import { type Frame as FrameData, type MenuLink, useAsked } from "./data";
+import { useAsked } from "./data/asking";
+import {
+  FRAME_DATA,
+  type Frame as FrameData,
+  type MenuLink,
+} from "./data/frame";
 import { APP_PAGES } from "./paths";
 import { Speaker, type SpeakerWords } from "./town/Speaker";
 
@@ -40,11 +45,11 @@ function reloadPage() {
 }
 
 export function Frame() {
-  const frame = useAsked<FrameData>("/api/frame", FRAME_EVERY_MS);
+  const frame = useAsked<FrameData>(FRAME_DATA, FRAME_EVERY_MS);
   const [speaker, showSpeaker] = useState<SpeakerWords | null>(null);
   useReloadWhenChanged(frame?.version, reloadPage);
 
-  // The page says which language it is in, as hearth's own pages do: the
+  // The page says which language it is in, as hearth's error page does: the
   // stylesheet picks fonts for Japanese by it. Its title is the frame's.
   useEffect(() => {
     if (frame) {

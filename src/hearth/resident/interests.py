@@ -38,7 +38,7 @@ from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 from hearth.town.clock import reflection_day
 from hearth.words import one_line
 
@@ -164,7 +164,7 @@ class Interests:
         """Give the resident interests to start with, from its identity file: each
         one it has never had, while there is room. Returns the names given."""
         given = []
-        with self.conn:
+        with transaction(self.conn):
             for name in names:
                 words = one_line(name)
                 held = self.conn.execute(
@@ -199,7 +199,7 @@ class Interests:
         before = {interest.id: interest for interest in self.active(day)}
         lifts = lifts or {}
         dropped = []
-        with self.conn:
+        with transaction(self.conn):
             for interest_id in dict.fromkeys(let_go):
                 interest = before.pop(interest_id, None)
                 if interest is not None:
@@ -324,7 +324,7 @@ class Interests:
             )
             if quiet >= gone_after or faded_long:
                 dropped.append(interest)
-        with self.conn:
+        with transaction(self.conn):
             for interest in dropped + went_out:
                 self._drop(interest.id, at)
         return Fadings(dropped=tuple(dropped), went_out=tuple(went_out))
@@ -338,7 +338,7 @@ class Interests:
             kept_up, key=lambda i: (i.caught, i.recent_nights, self._quiet_since(i))
         )
         faded = weakest_first[: max(0, len(kept_up) - cap)]
-        with self.conn:
+        with transaction(self.conn):
             for interest in faded:
                 self.conn.execute(
                     "UPDATE interests SET faded_on = ? WHERE id = ?",

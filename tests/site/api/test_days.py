@@ -15,7 +15,7 @@ from hearth.remembering.nights import Nights
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.site.api.days import days
 from hearth.site.api.shared import town_moment
-from hearth.site.pages import load_page_context
+from hearth.site.context import load_page_context
 from hearth.site.when import day_label, real_when
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock, TownClock, day_of

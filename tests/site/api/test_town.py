@@ -30,7 +30,7 @@ from hearth.site.api.town import (
     panels,
     weather_shown,
 )
-from hearth.site.pages import load_page_context
+from hearth.site.context import load_page_context
 from hearth.site.when import day_label
 from hearth.site.words import load_words
 from hearth.state import world_to_json

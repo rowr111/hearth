@@ -9,7 +9,7 @@ from api_town import NOW, RESIDENT, TOWN
 
 from hearth import storage
 from hearth.loop import Loop
-from hearth.site.pages import load_page_context
+from hearth.site.context import load_page_context
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock
 

@@ -10,7 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 
 MAX_SUMMARY_CHARS = 1000
 MAX_NOTES = 3
@@ -36,7 +36,7 @@ class Nights:
         self, day: date, at: datetime, summary: str, notes: tuple[str, ...]
     ) -> Night:
         """Keep what a night made of its day, replacing anything kept for that day."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 """
                 INSERT OR REPLACE INTO nights (day, at, summary, notes)

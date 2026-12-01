@@ -10,56 +10,48 @@
 // card, under its heading.
 
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import {
-  ASK_EVERY_MS,
-  askAgain,
-  type LetterItem,
-  type NotePage,
+  type Act,
+  dataPath,
   type Outcome,
-  send,
-  useAsked,
-} from "../data";
-import { Page, SaidText, Sentence, When } from "../shown";
+  type PageData,
+  useForms,
+} from "../data/asking";
+import type { NotePage } from "../data/note";
+import { NOTE } from "../paths";
+import {
+  AskedPage,
+  FormOutcome,
+  LetterLine,
+  ListedSection,
+  Question,
+  SaidText,
+} from "../shown";
 
 // Whom a note is from, unless a friend is chosen: the owner.
 const KEEPER = "keeper";
 
-// What a form asks hearth to do (see send), with its fields; it answers whether it
-// was done.
-type Act = (path: string, fields: Record<string, string>) => Promise<boolean>;
+// The page's data, with the question whether to take a letter down, if its address
+// asks it.
+const DATA: PageData = { path: "/api/note", passes: ["hide"] };
 
 export function Note() {
   const [search] = useSearchParams();
-  const hiding = search.get("hide");
-  const path = hiding
-    ? `/api/note?${new URLSearchParams({ hide: hiding })}`
-    : "/api/note";
-  const shown = useAsked<NotePage>(path, ASK_EVERY_MS);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [sending, setSending] = useState(false);
-  if (!shown) {
-    return <Page />;
-  }
+  return (
+    <AskedPage<NotePage> path={dataPath(DATA, search)}>
+      {(shown) => <NoteCards shown={shown} />}
+    </AskedPage>
+  );
+}
 
-  // Send a form with the page's token, say what hearth said, and ask again at once
-  // for this page and the frame, whose menu counts the notes held for the owner.
-  const act: Act = async (to, fields) => {
-    setSending(true);
-    const said = await send(
-      to,
-      { token: shown.token, ...fields },
-      shown.trouble,
-    );
-    setSending(false);
-    setOutcome(said);
-    askAgain(path, "/api/frame");
-    return "said" in said;
-  };
-
+// The page's cards, in its two columns, with what its forms need.
+function NoteCards({ shown }: { shown: NotePage }) {
+  const [search] = useSearchParams();
+  const { outcome, sending, act } = useForms(DATA, shown);
   const { hiding: question, ask, write, letters } = shown;
   return (
-    <Page updated={shown.updated}>
+    <>
       <div className="column">
         {question && (
           <HideQuestion question={question} act={act} sending={sending} />
@@ -73,19 +65,14 @@ export function Note() {
           sending={sending}
         />
       </div>
-      <section className="notes">
-        <h2>{letters.heading}</h2>
-        <ul>
-          {letters.items.length ? (
-            letters.items.map((letter) => (
-              <Letter key={letter.id} letter={letter} hide={letters.hide} />
-            ))
-          ) : (
-            <li>{letters.nothing}</li>
-          )}
-        </ul>
-      </section>
-    </Page>
+      <ListedSection
+        className="notes"
+        listed={letters}
+        each={(letter) => (
+          <LetterLine key={letter.id} letter={letter} hide={letters.hide} />
+        )}
+      />
+    </>
   );
 }
 
@@ -101,26 +88,22 @@ function HideQuestion({
   act: Act;
   sending: boolean;
 }) {
-  const navigate = useNavigate();
-  async function hide() {
-    if (await act("/api/hide", { letter: String(question.letter) })) {
-      navigate("/note", { replace: true });
-    }
-  }
   return (
-    <section className="confirm">
-      <h2>{question.heading}</h2>
+    <Question
+      heading={question.heading}
+      answer={question.hideIt}
+      onAnswer={() =>
+        act("/api/hide", { letter: String(question.letter) }, NOTE)
+      }
+      keep={question.keep}
+      settled={NOTE}
+      sending={sending}
+    >
       <p className="entry">
         <SaidText said={question.said} />
       </p>
       <p>{question.text}</p>
-      <div className="answer">
-        <button type="button" onClick={hide} disabled={sending}>
-          {question.hideIt}
-        </button>{" "}
-        <Link to="/note">{question.keep}</Link>
-      </div>
-    </section>
+    </Question>
   );
 }
 
@@ -269,35 +252,5 @@ function Write({
         </button>
       </form>
     </section>
-  );
-}
-
-// What hearth said to a form: that it is done, or why it would not.
-function FormOutcome({ outcome }: { outcome: Outcome }) {
-  if ("said" in outcome) {
-    return <p className="sent">{outcome.said}</p>;
-  }
-  return (
-    <p className="refused">
-      <Sentence parts={outcome.refused} />
-    </p>
-  );
-}
-
-// A letter: when, what is said of it, and the link to take it down; what it
-// answered on the noticeboard, if anything; and what it says. The resident's replies
-// are set apart.
-function Letter({ letter, hide }: { letter: LetterItem; hide: string }) {
-  return (
-    <li className={letter.reply ? "reply" : undefined}>
-      <When time={letter.at} /> <span className="status">{letter.status}</span>{" "}
-      <Link className="hide" to={`?hide=${letter.id}`}>
-        {hide}
-      </Link>
-      {letter.answering && <p className="about">{letter.answering}</p>}
-      <p className="entry">
-        <SaidText said={letter.said} />
-      </p>
-    </li>
   );
 }

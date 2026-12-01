@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -175,6 +176,61 @@ def test_an_unthought_view_weakens_after_a_week_and_lapses(views):
     assert views.current() == []
     [former] = views.former(5)
     assert (former.ended, former.why) == ("lapsed", None)
+
+
+def locked(*_, **__):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def fails_on_the_last(views, column):
+    """Make writing `column` of the last current view fail, as a locked database
+    would, after the ones before it were written."""
+    last = views.current()[-1].id
+    views.conn.execute(
+        f"CREATE TEMP TRIGGER fails BEFORE UPDATE OF {column} ON views "
+        f"WHEN NEW.id = {last} BEGIN SELECT RAISE(ABORT, 'database is locked'); END"
+    )
+
+
+TINKER_SAID = {**SAID, "craft:tinkering": ["Tinkering went well today."]}
+TINKER_NAMES = {**NAMES, "craft:tinkering": "tinkering"}
+TINKER = ProposedView("craft:tinkering", "Tinkering suits me.", "tinkering went well")
+
+
+def test_a_change_of_mind_that_fails_partway_changes_nothing(views, monkeypatch):
+    views.revise([LOUD], SAID, NAMES, DAY, NIGHT)
+    calm = ProposedView(
+        "place:stream", "The stream calms me.", "loud and cold", "it soothed me"
+    )
+    # The old view is ended before the new one fails to go in.
+    monkeypatch.setattr(Views, "_add", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        views.revise([calm], SAID, NAMES, DAY, NIGHT)
+    assert [view.text for view in views.current()] == [LOUD.text]
+    assert views.former(5) == []
+
+
+def test_views_hold_up_all_at_once_or_not_at_all(views):
+    views.revise([LOUD, TINKER], TINKER_SAID, TINKER_NAMES, DAY, NIGHT)
+    tomorrow = DAY + timedelta(days=1)
+    views.note_on_mind(tomorrow, {"place:stream": "loud", "craft:tinkering": "fun"})
+    before = views.current()
+    assert len(before) == 2
+    fails_on_the_last(views, "firmness")
+    with pytest.raises(sqlite3.DatabaseError):
+        views.hold(tomorrow)
+    assert views.current() == before
+
+
+def test_views_lapse_all_at_once_or_not_at_all(views):
+    views.revise([LOUD, TINKER], TINKER_SAID, TINKER_NAMES, DAY, NIGHT)
+    before = views.current()
+    assert len(before) == 2
+    fails_on_the_last(views, "ended")
+    with pytest.raises(sqlite3.DatabaseError):
+        views.fade(DAY + LAPSES_AFTER, NIGHT)
+    assert views.current() == before
+    assert views.former(5) == []
 
 
 def test_even_a_firm_view_lapses_after_weeks_unthought(views, monkeypatch):

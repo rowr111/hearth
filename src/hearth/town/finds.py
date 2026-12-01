@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.config import PROJECT_ROOT
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 from hearth.toml_files import load_toml, text
 from hearth.town.clock import part_of_day, reflection_day, reflection_span, to_local
 from hearth.town.content import parts_of_day
@@ -192,7 +192,7 @@ class Finds:
         """Keep what it came across: an object is then held; a sight is only
         seen."""
         status: Status = "held" if find.kind == "object" else "seen"
-        with self.conn:
+        with transaction(self.conn):
             cursor = self.conn.execute(
                 """
                 INSERT INTO finds (name, place, kind, text, made_up, at, status)
@@ -217,7 +217,7 @@ class Finds:
 
     def let_go(self, found: Found, at: datetime) -> None:
         """Let something kept go, to make room: it is put back where it was found."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE finds SET status = 'left', decided_at = ? WHERE id = ?",
                 (db_time(at), found.id),
@@ -267,7 +267,7 @@ class Finds:
         return min(kept, key=lambda f: (f.looked_at is not None, f.looked_at, f.at))
 
     def looked_over(self, found: Found, at: datetime) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE finds SET looked_at = ? WHERE id = ?", (db_time(at), found.id)
             )
@@ -276,7 +276,7 @@ class Finds:
         held = self.held()
         if held is None:
             return None
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE finds SET status = ?, decided_at = ? WHERE id = ?",
                 (status, db_time(at), held.id),

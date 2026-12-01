@@ -2,10 +2,10 @@
 is doing, in plain words, whether it is asleep, whether mail is waiting, the town's
 hour, the weather, and when it last chose what to do next (for the thought bubble).
 (A page left open across a change to hearth's files loads itself again by the
-frame's version, see frame.) While it is in an indoor place it is told which, and what it is doing
-there, so the page can show the room with it at that activity's spot; and how the
-chores stand and how many finds it has kept, which the room shows; and what is
-pinned on the noticeboard, which the town shows.
+frame's version, see frame.) While it is in an indoor place it is told which, and
+what it is doing there, so the page can show the room with it at that activity's
+spot; and how the chores stand and how many finds it has kept, which the room
+shows; and what is pinned on the noticeboard, which the town shows.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
@@ -22,7 +22,7 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.remembering.thoughts import Thoughts
 from hearth.site.api.shared import known_weather
-from hearth.site.pages import PageContext, connect_read_only
+from hearth.site.context import PageContext, connect_read_only
 from hearth.state import load_state
 from hearth.town.chores import Chores
 from hearth.town.clock import Clock, real_clock, real_time, to_local

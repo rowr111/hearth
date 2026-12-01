@@ -12,8 +12,10 @@ import {
   useOutletContext,
 } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { type Frame as FrameData, forgetAnswers } from "./data";
+import { forgetAnswers } from "./data/asking";
+import type { Frame as FrameData } from "./data/frame";
 import { Frame, type FrameSlots, useReloadWhenChanged } from "./Frame";
+import { fakeHearth } from "./testing";
 
 // A page that puts the speaker in the frame's corner, as the Town page does.
 function WithSpeaker() {
@@ -50,10 +52,7 @@ const FRAME: FrameData = {
 };
 
 function showAt(path: string) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ ok: true, json: async () => FRAME })),
-  );
+  fakeHearth(() => FRAME);
   // jsdom lays nothing out, so it cannot scroll: the frame keeps the reader's
   // place as they move between pages (see ScrollRestoration).
   vi.stubGlobal("scrollTo", vi.fn());

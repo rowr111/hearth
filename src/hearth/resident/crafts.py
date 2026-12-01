@@ -25,7 +25,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
 from hearth.words import one_line
@@ -145,7 +145,7 @@ class Crafts:
         labels += [activity.label for activity in self.activities_at(place.key)]
         if label in labels:
             return None
-        with self.conn:
+        with transaction(self.conn):
             [(craft_id,)] = self.conn.execute(
                 """
                 INSERT INTO crafts (name, place, reason, evidence, asked_at)
@@ -189,7 +189,7 @@ class Crafts:
             )
             if at - since >= SET_ASIDE_AFTER:
                 idle.append(craft)
-        with self.conn:
+        with transaction(self.conn):
             for craft in idle:
                 self.conn.execute(
                     "UPDATE crafts SET archived_at = ? WHERE id = ?",
@@ -204,7 +204,7 @@ class Crafts:
         found = [craft for craft in self.set_aside() if craft.name == name]
         if not found or len(self.own()) >= MAX_OWN_CRAFTS:
             return None
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE crafts SET archived_at = NULL, taken_up_at = ? WHERE id = ?",
                 (db_time(at), found[0].id),
@@ -218,7 +218,7 @@ class Crafts:
         if waiting is None or waiting.id != craft_id:
             return None
         answer = "yes" if yes else "no"
-        with self.conn:
+        with transaction(self.conn):
             # Only if no answer was saved meanwhile (a second quick submit), so one
             # answer can never overwrite another.
             saved = self.conn.execute(
@@ -237,7 +237,7 @@ class Crafts:
         return self._select("answer IS NOT NULL AND told_at IS NULL")
 
     def told(self, craft: Craft, at: datetime) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE crafts SET told_at = ? WHERE id = ?", (db_time(at), craft.id)
             )
@@ -254,7 +254,7 @@ class Crafts:
         words = one_line(text)
         if not 0 < len(words) <= MAX_NOTE_CHARS:
             return None
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "INSERT INTO practice_notes (at, craft, text) VALUES (?, ?, ?)",
                 (db_time(at), craft, words),

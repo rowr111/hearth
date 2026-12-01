@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -81,3 +82,28 @@ def test_revoking_takes_down_everything_to_and_from_them(conn):
     assert texts(conn, "feed") == ['read a note: "Moss."', "wrote back"]
     assert [t.text for t in threads.open_threads()] == ["show the Keeper the moss"]
     assert mine.id in [letter.id for letter in shown]
+
+
+def fail(*_):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_a_letter_that_cannot_be_forgotten_stays_up(conn, monkeypatch):
+    note, reply = exchange(conn, "mossy", "Herons!")
+    before = texts(conn, "memories"), texts(conn, "feed")
+    monkeypatch.setattr(Memory, "forget_letters", fail)
+    with pytest.raises(sqlite3.OperationalError):
+        hide_letter(conn, note.id, MORNING)
+    assert {letter.id for letter in Letters(conn).latest()} == {note.id, reply.id}
+    assert (texts(conn, "memories"), texts(conn, "feed")) == before
+
+
+def test_a_take_down_that_fails_partway_changes_nothing(conn, monkeypatch):
+    note, reply = exchange(conn, "mossy", "Herons!")
+    before = texts(conn, "memories"), texts(conn, "feed")
+    # Its letters are hidden and what came from them forgotten before this fails.
+    monkeypatch.setattr(Memory, "forget_person", fail)
+    with pytest.raises(sqlite3.OperationalError):
+        take_down(conn, "mossy", MORNING)
+    assert {letter.id for letter in Letters(conn).latest()} == {note.id, reply.id}
+    assert (texts(conn, "memories"), texts(conn, "feed")) == before

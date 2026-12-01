@@ -31,16 +31,16 @@ from hearth.site.api.shared import (
     Data,
     diary_today,
     feed_line,
-    feed_rows,
     found_words,
     known_weather,
+    newest_feed,
     page,
     real_moment,
     thought,
     town_moment,
     written,
 )
-from hearth.site.pages import PageContext
+from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.site.when import part_words
 from hearth.site.words import Words
@@ -222,7 +222,7 @@ def _right(
     latest = Thoughts(conn).latest(1)
     underway = world_state.underway
     now = None if underway is None else f"started {underway.move.doing}"
-    lines = feed_rows(conn, FEED_SHOWN, skip=now)
+    lines = newest_feed(conn, FEED_SHOWN, skip=now)
     return {
         "thinking": {
             "heading": words.say("details.thinking"),
@@ -235,7 +235,7 @@ def _right(
         },
         "lately": {
             "heading": words.say("panels.lately"),
-            "lines": [feed_line(context, said, row) for row in lines],
+            "lines": [feed_line(context, said, entry) for entry in lines],
             "nothing": words.say("details.nothing"),
             "more": {
                 "href": "/details#feed",

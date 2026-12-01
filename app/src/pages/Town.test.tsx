@@ -1,14 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { forgetAnswers, type TownPanels } from "../data";
+import { forgetAnswers } from "../data/asking";
+import type { TownPanels } from "../data/town";
+import { fakeHearth, MORNING } from "../testing";
 import { Town } from "./Town";
-
-const MORNING = {
-  shown: "Year 1, Day 3, 9:40 AM",
-  datetime: "2026-12-01T15:00:00+09:00",
-  title: "Tue, Dec 1, 2026, 3:00 PM (real time)",
-};
 
 const WORDS = {
   canvas: "Juniper's town, drawn in pixels.",
@@ -101,14 +97,7 @@ let showSpeaker = vi.fn();
 // The page under a frame that offers it the header's corner; hearth answering with
 // its panels, and nothing yet for the town itself (jsdom cannot draw it anyway).
 function showTown(panels: TownPanels) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string) =>
-      path === "/api/town"
-        ? { ok: true, json: async () => panels }
-        : { ok: false, json: async () => ({}) },
-    ),
-  );
+  fakeHearth((path) => (path === "/api/town" ? panels : undefined));
   const router = createMemoryRouter([
     {
       element: <Outlet context={{ showSpeaker }} />,

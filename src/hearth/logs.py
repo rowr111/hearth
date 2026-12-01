@@ -14,7 +14,8 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 class DailyFileHandler(logging.Handler):
-    """Writes to logs/YYYY/YYYY-MM-DD.log, moving to a new file when the local date changes."""
+    """Writes to logs/YYYY/YYYY-MM-DD.log, moving to a new file when the local date
+    changes."""
 
     def __init__(self, logs_dir: Path) -> None:
         super().__init__()

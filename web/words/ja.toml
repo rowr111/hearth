@@ -11,7 +11,6 @@ title = "hearth: {name}"
 subtitle = "hearthで暮らす{species}"
 subtitle_town = "{town}で暮らす{species}"
 updated = "{time}に更新しました。"
-updated_reloading = "{time}に更新しました。このページは{count}秒ごとに読み込み直します。"
 
 [menu]
 town = "町"

@@ -1,12 +1,16 @@
 """What every page has around it (see api.frame), for the owner and for the public
 view, in each language."""
 
+from dataclasses import replace
+
+import pytest
 from api_town import JUNIPER_IN_JAPANESE, NOW, RESIDENT, TOWN, in_japanese
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
+from hearth.resident.identity import IdentityError
 from hearth.site.api.frame import frame
-from hearth.site.pages import load_page_context, page_version
+from hearth.site.context import load_page_context, page_version
 
 # "Japanese", written in Japanese, as the picker shows it.
 JAPANESE = "".join(map(chr, (0x65E5, 0x672C, 0x8A9E)))
@@ -82,3 +86,11 @@ def test_the_version_follows_what_an_open_page_holds_on_to(town):
     assert changed != page_version(owner.stylesheet, owner.art)
     # Where one part ends and the next begins counts too.
     assert page_version(b"ab", b"c") != page_version(b"a", b"bc")
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_naming_the_resident_in_a_language_the_pages_lack_is_refused(town, language):
+    _, owner, _ = town
+    resident = replace(RESIDENT, names={language: {"name": "Junie"}})
+    with pytest.raises(IdentityError, match=rf"in \['{language}'\]"):
+        load_page_context(owner.database, TOWN, resident, owner.clock)

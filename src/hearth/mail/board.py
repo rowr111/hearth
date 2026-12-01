@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Literal
 
 from hearth.mail.letters import LetterError, clean_letter_text
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 
 BOARD_SIZE = 5
 MAX_PIN_CHARS = 200
@@ -67,7 +67,7 @@ class Board:
             raise BoardError(f"A pin can be at most {MAX_PIN_CHARS} characters.")
         if not self.has_room():
             raise BoardError("The noticeboard is full.")
-        with self.conn:
+        with transaction(self.conn):
             cursor = self.conn.execute(
                 "INSERT INTO wishes (at, kind, text) VALUES (?, ?, ?)",
                 (db_time(at), kind, cleaned),
@@ -76,7 +76,7 @@ class Board:
         return pin
 
     def answered(self, pin_id: int, at: datetime) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE wishes SET answered_at = ? WHERE id = ? AND answered_at IS NULL",
                 (db_time(at), pin_id),
@@ -89,7 +89,7 @@ class Board:
             return None
         answered = [pin for pin in pinned if pin.answered_at is not None]
         chosen = answered[0] if answered else pinned[0]
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE wishes SET taken_down_at = ? WHERE id = ?",
                 (db_time(at), chosen.id),

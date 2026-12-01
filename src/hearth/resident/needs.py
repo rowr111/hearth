@@ -178,7 +178,8 @@ def _first_at_or_above(
 def _rise(level: float, rate: float, hours: float, settles_at: float | None) -> float:
     """How much a need rises in `hours` on its own, at `rate` an hour: steadily, or,
     with `settles_at`, ever more slowly towards that level (worked out exactly, so a
-    long stretch comes out the same as many short ones), and not at all from above it."""
+    long stretch comes out the same as many short ones), and not at all from above
+    it."""
     if settles_at is None:
         return rate * hours
     if level >= settles_at:

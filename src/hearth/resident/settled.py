@@ -21,7 +21,7 @@ from datetime import datetime
 
 from hearth.remembering.fixation import SETTLED_CEILING, content_words, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, parse_db_time, transaction
 from hearth.words import one_line
 
 # At most SETTLED_A_NIGHT new or changed statements a night, and MOST_HELD held at a
@@ -88,44 +88,46 @@ class Settled:
         """Take in a night's statements, up to SETTLED_A_NIGHT of them. Each needs
         plain words of a sensible length, evidence from its own words that day
         (`own_words`), and no idea already filling the list; one about the same thing
-        as a statement it holds replaces that one, and a new one needs room."""
+        as a statement it holds replaces that one, and a new one needs room. All at
+        once: a failure partway takes in none of them."""
         changes = SettledChanges()
         # What it has said something about tonight: one statement a night each.
         settled_tonight: list[str] = []
-        for item in proposed:
-            if len(changes.added) + len(changes.replaced) >= SETTLED_A_NIGHT:
-                break
-            about = one_line(item.about)
-            text = one_line(item.text)
-            evidence = one_line(item.evidence)
-            if (
-                not 0 < len(about) <= MAX_ABOUT_CHARS
-                or not 0 < len(text) <= MAX_STATEMENT_CHARS
-                or not content_words(about)
-                or not borne_out_by(evidence, own_words)
-                or any(_same_thing(done, about) for done in settled_tonight)
-            ):
-                continue
-            held = self.held()
-            same = next((s for s in held if _same_thing(s.about, about)), None)
-            if same is not None and same.text.casefold() == text.casefold():
-                continue
-            others = [statement.text for statement in held if statement != same]
-            if over_ceiling(text, others, SETTLED_CEILING, self.names) is not None:
-                continue
-            if same is None and len(held) >= MOST_HELD:
-                continue
-            statement = self._add(about, text, evidence, at)
-            if same is None:
-                changes.added.append(statement)
-            else:
-                self._replace(same, at)
-                changes.replaced.append((same, statement))
-            settled_tonight.append(about)
+        with transaction(self.conn):
+            for item in proposed:
+                if len(changes.added) + len(changes.replaced) >= SETTLED_A_NIGHT:
+                    break
+                about = one_line(item.about)
+                text = one_line(item.text)
+                evidence = one_line(item.evidence)
+                if (
+                    not 0 < len(about) <= MAX_ABOUT_CHARS
+                    or not 0 < len(text) <= MAX_STATEMENT_CHARS
+                    or not content_words(about)
+                    or not borne_out_by(evidence, own_words)
+                    or any(_same_thing(done, about) for done in settled_tonight)
+                ):
+                    continue
+                held = self.held()
+                same = next((s for s in held if _same_thing(s.about, about)), None)
+                if same is not None and same.text.casefold() == text.casefold():
+                    continue
+                others = [statement.text for statement in held if statement != same]
+                if over_ceiling(text, others, SETTLED_CEILING, self.names) is not None:
+                    continue
+                if same is None and len(held) >= MOST_HELD:
+                    continue
+                statement = self._add(about, text, evidence, at)
+                if same is None:
+                    changes.added.append(statement)
+                else:
+                    self._replace(same, at)
+                    changes.replaced.append((same, statement))
+                settled_tonight.append(about)
         return changes
 
     def _add(self, about: str, text: str, evidence: str, at: datetime) -> Statement:
-        with self.conn:
+        with transaction(self.conn):
             [(statement_id,)] = self.conn.execute(
                 """
                 INSERT INTO settled (about, text, evidence, said_at)
@@ -136,7 +138,7 @@ class Settled:
         return Statement(statement_id, about, text, evidence, at)
 
     def _replace(self, statement: Statement, at: datetime) -> None:
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE settled SET replaced_at = ? WHERE id = ?",
                 (db_time(at), statement.id),

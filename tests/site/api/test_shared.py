@@ -1,9 +1,9 @@
 """What every page's data has in common (see api.shared): it is worded in the
-reader's language, sent as plain ASCII, and what the resident wrote comes as text,
-never HTML."""
+reader's language, sent as plain ASCII, what the resident wrote comes as text,
+never HTML, and its times carry the moments they were."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from api_town import (
@@ -22,7 +22,10 @@ from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame
 from hearth.site.api.memories import memories
+from hearth.site.api.shared import real_moment, town_moment
 from hearth.site.api.who_it_is import who_it_is
+from hearth.site.when import real_when, town_clock, town_when
+from hearth.town.clock import ManualClock, TownClock, to_local
 
 
 @pytest.mark.parametrize(
@@ -114,3 +117,31 @@ def test_what_it_wrote_comes_as_text_never_html(world):
     assert risky in strings(days(context))
     for make in (details, who_it_is, days, memories):
         assert "&lt;" not in json.dumps(make(context))
+
+
+def test_a_town_moment_carries_the_real_moment_it_was(town):
+    _, owner, _ = town
+    words = owner.words
+    real = ManualClock(datetime(2026, 11, 28, 3, tzinfo=UTC))
+    clock = TownClock.carry_on(real, 4)
+    real.advance(timedelta(hours=2))
+    moment = clock.now()
+    then = to_local(real.now())
+    assert town_moment(words, moment, clock) == {
+        "shown": town_when(words, moment),
+        "datetime": then.isoformat(),
+        "title": f"{real_when(words, then)} (real time)",
+    }
+    # The town ran four times as fast: its moment is not the real one.
+    assert town_when(words, moment) != town_when(words, then)
+    # Or only its time of day.
+    shown = town_moment(words, moment, clock, time_only=True)["shown"]
+    assert shown == town_clock(words, moment)
+
+
+def test_a_real_moment_says_when_it_was_for_machines_too(town):
+    _, owner, _ = town
+    assert real_moment(owner.words, NOW) == {
+        "shown": real_when(owner.words, NOW),
+        "datetime": to_local(NOW).isoformat(),
+    }

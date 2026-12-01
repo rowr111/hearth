@@ -19,7 +19,7 @@ from hearth.site.api.shared import (
     thought,
     written,
 )
-from hearth.site.pages import PageContext
+from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.site.when import day_label
 from hearth.site.words import Words

@@ -2,7 +2,7 @@
 // api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, and
 // the workshop's old terminal's.
 
-import type { TownCards } from "../data";
+import type { TownCards } from "../data/town";
 import {
   DiaryArticle,
   Items,

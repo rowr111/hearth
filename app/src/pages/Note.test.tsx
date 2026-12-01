@@ -1,24 +1,17 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers, type NotePage } from "../data";
+import { forgetAnswers } from "../data/asking";
+import type { NotePage } from "../data/note";
+import {
+  columns,
+  EVENING,
+  fakeHearth,
+  inApp,
+  MIDNIGHT,
+  type Posted,
+  sent,
+} from "../testing";
 import { Note } from "./Note";
-
-const EVENING = {
-  shown: "Tue, Dec 1, 2026, 7:15 PM",
-  datetime: "2026-12-01T19:15:00+09:00",
-};
-
-const MIDNIGHT = {
-  shown: "Wed, Dec 2, 2026, 12:00 AM",
-  datetime: "2026-12-02T00:00:00+09:00",
-};
 
 const WRITE: NotePage["write"] = {
   heading: "A note for Juniper",
@@ -105,47 +98,20 @@ const ASKING: NotePage = {
 // whether to take a letter down when it is asked), and `answer` to whatever the
 // page sends it, by its status; every request kept.
 function hearth(
-  answer: { status: number; body: unknown } = {
+  answer: Posted = {
     status: 200,
     body: { said: "Your note is in the mailbox." },
   },
 ) {
-  const asked = vi.fn(async (path: string, init?: RequestInit) => {
-    if (init?.method === "POST") {
-      return {
-        ok: answer.status < 300,
-        status: answer.status,
-        json: async () => answer.body,
-      };
-    }
-    const shown = path.includes("hide=") ? ASKING : SHOWN;
-    return { ok: true, json: async () => shown };
-  });
-  vi.stubGlobal("fetch", asked);
-  return asked;
-}
-
-// What the page sent hearth: each request it posted, and its fields.
-function sent(asked: ReturnType<typeof hearth>) {
-  return asked.mock.calls
-    .filter(([, init]) => init?.method === "POST")
-    .map(([path, init]) => [path, JSON.parse(String(init?.body))]);
-}
-
-function showAt(path: string) {
-  const router = createMemoryRouter([{ path: "/note", Component: Note }], {
-    initialEntries: [path],
-  });
-  render(<RouterProvider router={router} />);
-  return router;
-}
-
-function columns() {
-  return [...document.querySelectorAll("main > *")].map((part) =>
-    part.className === "column"
-      ? [...part.children].map((card) => card.className)
-      : part.className,
+  return fakeHearth(
+    (path) => (path.includes("hide=") ? ASKING : SHOWN),
+    answer,
   );
+}
+
+// The page, at `path`.
+function showAt(path: string) {
+  return inApp(<Note />, path);
 }
 
 afterEach(() => {

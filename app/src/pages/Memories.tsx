@@ -3,32 +3,27 @@
 // too (hearth leaves the number out of the public view). Looking does not count as
 // recalling.
 
-import {
-  ASK_EVERY_MS,
-  type Memories as MemoriesData,
-  type MemoryItem,
-  useAsked,
-} from "../data";
-import { ListedSection, Page, Sentence, Status } from "../shown";
+import type { Memories as MemoriesData, MemoryItem } from "../data/memories";
+import { AskedPage, ListedSection, Sentence, Status } from "../shown";
 
 export function Memories() {
-  const shown = useAsked<MemoriesData>("/api/memories", ASK_EVERY_MS);
-  if (!shown) {
-    return <Page />;
-  }
   return (
-    <Page updated={shown.updated}>
-      <ListedSection
-        className="memories kept"
-        listed={shown.kept}
-        show={(memory) => <Memory memory={memory} />}
-      />
-      <ListedSection
-        className="memories"
-        listed={shown.strongest}
-        show={(memory) => <Memory memory={memory} />}
-      />
-    </Page>
+    <AskedPage<MemoriesData> path="/api/memories">
+      {({ kept, strongest }) => (
+        <>
+          <ListedSection
+            className="memories kept"
+            listed={kept}
+            show={(memory) => <Memory memory={memory} />}
+          />
+          <ListedSection
+            className="memories"
+            listed={strongest}
+            show={(memory) => <Memory memory={memory} />}
+          />
+        </>
+      )}
+    </AskedPage>
   );
 }
 

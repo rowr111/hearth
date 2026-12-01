@@ -3,8 +3,8 @@
 The wording lives in web/words/, one TOML file per language (en.toml, ja.toml), by
 key: tables group it by where it shows, so "panels.right_now" is `right_now` in the
 [panels] table. Each entry is plain text, which the pages escape, with named places
-for what goes in ("{name}'s days"; a link goes into a sentence the same way, see
-Words.html); a whole sentence is one entry, so each language
+for what goes in ("{name}'s days"; a time or a link goes into a sentence the same
+way, see Words.parts); a whole sentence is one entry, so each language
 puts its words in its own order. Wording that changes with a number is a table of
 its plural forms, as many as the language has: English two ("one" and "other"),
 Japanese one ("other"), which may then be a plain entry.
@@ -16,7 +16,6 @@ never "{name.x}", "{0}" or "{count:>3}"); and each language has the plural forms
 needs.
 """
 
-import html
 import string
 import tomllib
 from collections.abc import Callable, Mapping
@@ -58,15 +57,6 @@ class Words:
         if count is not None:
             values["count"] = count
         return self._text(key, count).format_map(values)
-
-    def html(self, key: str, /, count: int | None = None, **parts: object) -> str:
-        """The wording at `key` as HTML, for a sentence with something like a link
-        in it: its own text escaped, and its named places filled with `parts`,
-        which are HTML already (so any text among them is escaped first). `count`
-        is as for say."""
-        if count is not None:
-            parts["count"] = count
-        return html.escape(self._text(key, count), quote=True).format_map(parts)
 
     def parts(
         self, key: str, /, count: int | None = None, **parts: object

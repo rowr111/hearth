@@ -77,7 +77,7 @@ from hearth.state import (
     snapshot_to_json,
     world_to_json,
 )
-from hearth.storage import db_time, load_state_value, save_state
+from hearth.storage import load_state_value, save_state, transaction
 from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
 from hearth.thinking.happener import Happener, HappeningContext
 from hearth.thinking.looking import Looker, LookupContext
@@ -233,6 +233,8 @@ VIEW_STRENGTH = 0.5
 # REMEMBER_A_DAY times a town day, so it stays special.
 REMEMBER_STRENGTH = 0.8
 REMEMBER_A_DAY = 3
+# How the feed's line for such a moment begins, by which they are counted.
+WANTED_TO_REMEMBER = "wanted to remember:"
 
 # Looking back on a choice: a go whose effect on mood, either way, was among the
 # biggest LOOK_BACK_SHARE of its latest LOOK_BACK_OVER goes (once LOOK_BACK_FROM have
@@ -424,9 +426,6 @@ class Loop:
 
     def step(self) -> None:
         """One tick of the world."""
-        # End the read left open since the last write, so this tick sees what others
-        # (such as the note page) have written since.
-        self.conn.commit()
         # Friends' notes are checked first, so nothing that follows finds one that
         # has not passed.
         self._screen_waiting(real_clock(self.clock).now())
@@ -451,9 +450,8 @@ class Loop:
         """Tick until stopped with Ctrl+C. The state is saved however it stops.
 
         A tick that finds the database locked (by another connection, past the busy
-        timeout) has its writes undone and is logged, and the next tick carries on:
-        at worst a line or two of the feed is lost. Any other database error stops
-        it."""
+        timeout) has the action it was in undone whole (see transaction) and is
+        logged, and the next tick carries on. Any other database error stops it."""
         try:
             while True:
                 try:
@@ -461,7 +459,6 @@ class Loop:
                 except sqlite3.OperationalError as error:
                     if not _locked(error):
                         raise
-                    self.conn.rollback()
                     log.warning("The database was locked; carrying on: %s", error)
                 sleep(TICK_SECONDS)
         except KeyboardInterrupt:
@@ -470,8 +467,6 @@ class Loop:
             self.save()
 
     def save(self) -> None:
-        # Stopping (Ctrl+C) can come in the middle of a model call, inside a read.
-        self._end_read()
         now = self.clock.now()
         real = real_clock(self.clock).now()
         saved = [
@@ -492,7 +487,7 @@ class Loop:
                     {"next": self._next_happening.isoformat(), "recent": recent},
                 )
             )
-        with self.conn:
+        with transaction(self.conn):
             for name, value in saved:
                 save_state(self.conn, name, value, now)
         self._saved_at = real
@@ -520,10 +515,6 @@ class Loop:
                 self.clock.now(), self.world.observe().render(), self.needs.describe()
             )
         decision = self.mind.decide(self.world, self.needs)
-        # The mind may have taken seconds to think (a model call) inside a read begun
-        # before it; end that read, so the writes that follow see what others (such
-        # as the note page) wrote meanwhile.
-        self._end_read()
         self.last_decision = decision
         at = self.clock.now()
         log.info(
@@ -533,18 +524,20 @@ class Loop:
             decision.because,
         )
         place = self.world.state.location
-        self.thoughts.record(
-            Thought(
-                at=at,
-                place=place,
-                consider=decision.consider,
-                moves=decision.moves,
-                because=decision.because,
-                made_by=decision.made_by,
+        # The thought, and what it asked to remember, go in together.
+        with transaction(self.conn):
+            self.thoughts.record(
+                Thought(
+                    at=at,
+                    place=place,
+                    consider=decision.consider,
+                    moves=decision.moves,
+                    because=decision.because,
+                    made_by=decision.made_by,
+                )
             )
-        )
-        if decision.remember is not None:
-            self._remember_this(at, place, decision.remember)
+            if decision.remember is not None:
+                self._remember_this(at, place, decision.remember)
         # What it would let go from its full shelf, kept until it keeps what it holds.
         self._let_go = decision.let_go
         current, place = self._apply(self.world.choose(decision.moves), None, place)
@@ -565,8 +558,6 @@ class Loop:
         known = self._people()
         for letter in waiting:
             verdict = self.screener.screen(letter.text)
-            # The screener may have waited on the model inside a read begun before.
-            self._end_read()
             if verdict is None:
                 self._screen_after = now + SCREEN_AGAIN_AFTER
                 return
@@ -582,24 +573,15 @@ class Loop:
                 )
         self._screen_after = None
 
-    def _end_read(self) -> None:
-        """End the read left open, so the writes that follow see what others (such as
-        the note page) wrote meanwhile. Called after anything that waits, such as a
-        model call, whether it succeeded or not: SQLite refuses at once, without
-        waiting, to turn a read that has gone stale into a write."""
-        self.conn.commit()
-
     def _remember_this(self, at: datetime, place: str, words: str) -> None:
-        """Remember a moment the mind asked to, unless it has asked enough today."""
+        """Remember a moment the mind asked to, unless it has asked enough today; the
+        feed's line and the memory go in together."""
         start, _ = reflection_span(reflection_day(at))
-        asked = self.conn.execute(
-            "SELECT count(*) FROM feed WHERE text LIKE 'wanted to remember:%' AND at >= ?",
-            (db_time(start),),
-        ).fetchone()[0]
-        if asked >= REMEMBER_A_DAY:
-            return
-        self.memory.add_feed(at, "noticed", f'wanted to remember: "{words}"')
-        self.memory.remember(at, place, words, REMEMBER_STRENGTH)
+        with transaction(self.conn):
+            if self.memory.feed_count(WANTED_TO_REMEMBER, start) >= REMEMBER_A_DAY:
+                return
+            self.memory.add_feed(at, "noticed", f'{WANTED_TO_REMEMBER} "{words}"')
+            self.memory.remember(at, place, words, REMEMBER_STRENGTH)
 
     def _apply(
         self, events: Sequence[Event], current: Move | None, place: str
@@ -683,10 +665,17 @@ class Loop:
             return
         idle = Needs(levels=dict(before.needs), updated_at=before.started_at)
         self._advance_needs(idle, at, None)
-        self.growth.record(
-            at, activity, before, self.needs.mood, dict(self.needs.levels), idle.mood
-        )
-        self._look_back(at, activity, self.needs.mood - idle.mood, place)
+        # The measurement, and the memory of looking back on it, go in together.
+        with transaction(self.conn):
+            self.growth.record(
+                at,
+                activity,
+                before,
+                self.needs.mood,
+                dict(self.needs.levels),
+                idle.mood,
+            )
+            self._look_back(at, activity, self.needs.mood - idle.mood, place)
 
     def _look_back(
         self, at: datetime, activity: Activity, effect: float, place: str
@@ -733,8 +722,6 @@ class Loop:
         if alone:
             self._one_at_a_time -= 1
         translated = self.translator.translate(waiting)
-        # The translator may have waited on the model inside a read begun before.
-        self._end_read()
         if translated is None:
             return
         texts = [text for text, _ in waiting]
@@ -831,51 +818,55 @@ class Loop:
         try:
             reflection = self.reflector.reflect(context)
         except ReflectionUnavailable:
-            self._end_read()
             # The day is not marked as looked back on, and nothing else of the
             # night's is done, until it can be.
             self._try_again = (day, at + TRY_REFLECTING_AGAIN_AFTER)
             log.info("Will try looking back on day %d again later.", day_of(day))
             return False
-        self._end_read()
+        new = []
+        # Everything the night changes goes in together, or none of it.
+        with transaction(self.conn):
+            kept = self.memory.keep_well_recalled(at)
+            if reflection is None:
+                self._let_lines_fade(at)
+                self._let_threads_drift(at)
+                self._let_interests_fade(day, at)
+                self._hold_and_fade_views(day, at)
+            else:
+                for keep in reflection.keep:
+                    kept += self.memory.keep(keep.memory_id, at, keep.words)
+                if reflection.beliefs is not None:
+                    new = self.growth.replace_beliefs(reflection.beliefs, at)
+                place = self.world.state.location
+                for belief in new:
+                    text = f'came to believe: "{belief.text}"'
+                    self.memory.note(at, "noticed", text, place, BELIEF_MEMORY_STRENGTH)
+                self._revise_character(reflection, context, at)
+                self._let_lines_fade(at)
+                self._revise_threads(reflection, context, at)
+                self._let_threads_drift(at)
+                self._revise_interests(reflection, context, at)
+                self._let_interests_fade(day, at)
+                self._ask_for_craft(reflection, context, at)
+                self._take_up(reflection, at)
+                self._revise_know_how(reflection, context, at)
+                self._settle(reflection, context, at)
+                self._revise_views(reflection, context, at)
+                self._hold_and_fade_views(day, at)
+                for half in reflection.half_remembered:
+                    self.memory.half_remember(half.memory_id, half.words)
+                self._remember_night(day, reflection, at)
+        # Only once it is all in is the day looked back on: if it fails partway, it
+        # is tried again on a later tick.
         self._try_again = None
         self._reflected_day = day
-        kept = self.memory.keep_well_recalled(at)
         if reflection is None:
-            self._let_lines_fade(at)
-            self._let_threads_drift(at)
-            self._let_interests_fade(day, at)
-            self._hold_and_fade_views(day, at)
             log.info(
                 "Reflected on day %d; beliefs left as they were; %d memories kept.",
                 day_of(day),
                 kept,
             )
             return True
-        for keep in reflection.keep:
-            kept += self.memory.keep(keep.memory_id, at, keep.words)
-        new = []
-        if reflection.beliefs is not None:
-            new = self.growth.replace_beliefs(reflection.beliefs, at)
-        place = self.world.state.location
-        for belief in new:
-            text = f'came to believe: "{belief.text}"'
-            self.memory.note(at, "noticed", text, place, BELIEF_MEMORY_STRENGTH)
-        self._revise_character(reflection, context, at)
-        self._let_lines_fade(at)
-        self._revise_threads(reflection, context, at)
-        self._let_threads_drift(at)
-        self._revise_interests(reflection, context, at)
-        self._let_interests_fade(day, at)
-        self._ask_for_craft(reflection, context, at)
-        self._take_up(reflection, at)
-        self._revise_know_how(reflection, context, at)
-        self._settle(reflection, context, at)
-        self._revise_views(reflection, context, at)
-        self._hold_and_fade_views(day, at)
-        for half in reflection.half_remembered:
-            self.memory.half_remember(half.memory_id, half.words)
-        self._remember_night(day, reflection, at)
         log.info(
             "Reflected on day %d: %d beliefs held, %d new; %d memories kept; %d lines "
             "of its own; %d threads open; %d interests.",
@@ -1164,9 +1155,10 @@ class Loop:
             return True
         self._advance_needs(self.needs, now, move, self._weather_rises(place))
         self.needs.nudge(happening.changes)
-        self.memory.add_feed(now, "noticed", happening.text)
-        if happening.memory is not None:
-            self.memory.remember(now, place, happening.text, happening.memory)
+        with transaction(self.conn):
+            self.memory.add_feed(now, "noticed", happening.text)
+            if happening.memory is not None:
+                self.memory.remember(now, place, happening.text, happening.memory)
         self._recent_happenings.append((now, happening.text))
         log.info("Happened: %s.", happening.text)
         return True
@@ -1208,19 +1200,20 @@ class Loop:
         )
 
     def _note_chores_run_out(self, now: datetime) -> bool:
-        """Put each chore that has just run out in the feed, once, and remember it.
-        Returns True if any had."""
+        """Put each chore that has just run out in the feed, once, and remember it, all
+        at once. Returns True if any had."""
         if self.chores is None:
             return False
-        out = self.chores.newly_out(now)
-        for chore in out:
-            self.memory.note(
-                now,
-                "noticed",
-                chore.out,
-                self.world.state.location,
-                CHORE_MEMORY_STRENGTH,
-            )
+        with transaction(self.conn):
+            out = self.chores.newly_out(now)
+            for chore in out:
+                self.memory.note(
+                    now,
+                    "noticed",
+                    chore.out,
+                    self.world.state.location,
+                    CHORE_MEMORY_STRENGTH,
+                )
         return bool(out)
 
     # --- Weather --------------------------------------------------------------------
@@ -1233,18 +1226,21 @@ class Loop:
         before, heard = self.weather, self.weather_source.known
         self.weather = self.weather_source.current(now)
         known = self.weather_source.known
-        if known is not None and known is not heard:
-            with self.conn:
-                save_state(self.conn, "weather", weather_to_json(known), now)
         turned = (
             before is not None
             and self.weather is not None
             and self.weather.kind != before.kind
         )
-        if turned:
-            # The weather keeps real time, but what happens to the resident keeps the
-            # town's.
-            self.memory.add_feed(self.clock.now(), "noticed", TURNS[self.weather.kind])
+        # What was heard, and the feed's line if it turned, go in together.
+        with transaction(self.conn):
+            if known is not None and known is not heard:
+                save_state(self.conn, "weather", weather_to_json(known), now)
+            if turned:
+                # The weather keeps real time, but what happens to the resident keeps
+                # the town's.
+                self.memory.add_feed(
+                    self.clock.now(), "noticed", TURNS[self.weather.kind]
+                )
         return turned or known is not heard
 
     def _weather_rises(self, place: str) -> dict[str, float]:
@@ -1301,42 +1297,46 @@ class Loop:
         if found is None:
             return
         find, made_up = found
-        self.finds.record(find, at, made_up)
-        if made_up:
-            log.info("Came across something made up: %s.", find.text)
         if find.kind == "object":
             text, strength = f"found {find.text}", FIND_MEMORY_STRENGTH
         else:
             text, strength = f"saw {find.text}", SIGHT_MEMORY_STRENGTH
-        self.memory.note(at, "noticed", text, place, strength)
+        with transaction(self.conn):
+            self.finds.record(find, at, made_up)
+            self.memory.note(at, "noticed", text, place, strength)
+        if made_up:
+            log.info("Came across something made up: %s.", find.text)
 
     def _keep_held(self, at: datetime, at_bedtime: bool = False) -> None:
         """Keep what it is holding, if anything: on choosing to, or because it is
-        still in its paws at bedtime."""
+        still in its paws at bedtime. Making room for it, keeping it and remembering
+        it go in together, or none of them."""
         if self.finds is None:
             return
-        held = self.finds.held()
-        if held is None:
-            return
-        if self.finds.shelf_full():
-            if at_bedtime:
-                # It never chose to trade: what it carried home goes back instead.
-                self._put_back(at, shelf_full=True)
+        with transaction(self.conn):
+            held = self.finds.held()
+            if held is None:
                 return
-            self._make_room(at, held)
-        first = not self.finds.kept()  # the first find it ever keeps is a big moment
-        kept = self.finds.keep_held(at)
-        if kept is None:
-            return
-        if at_bedtime:
-            text = f"carried {kept.name} home and kept it"
-        else:
-            text = f"kept {kept.name}, found {self._where(kept)}"
-        self.memory.add_feed(at, "noticed", text)
-        # The memory leaves out where: its place is already its cue for recall.
-        self.memory.remember(
-            at, kept.place, f"kept {kept.name}", FIND_MEMORY_STRENGTH, big=first
-        )
+            if self.finds.shelf_full():
+                if at_bedtime:
+                    # It never chose to trade: what it carried home goes back instead.
+                    self._put_back(at, shelf_full=True)
+                    return
+                self._make_room(at, held)
+            # the first find it ever keeps is a big moment
+            first = not self.finds.kept()
+            kept = self.finds.keep_held(at)
+            if kept is None:
+                return
+            if at_bedtime:
+                text = f"carried {kept.name} home and kept it"
+            else:
+                text = f"kept {kept.name}, found {self._where(kept)}"
+            self.memory.add_feed(at, "noticed", text)
+            # The memory leaves out where: its place is already its cue for recall.
+            self.memory.remember(
+                at, kept.place, f"kept {kept.name}", FIND_MEMORY_STRENGTH, big=first
+            )
 
     def _keep_what_is_still_held(self, now: datetime) -> bool:
         """Keep anything still held from an earlier day (days begin at 4 am), for a
@@ -1370,13 +1370,14 @@ class Loop:
     def _put_back(self, at: datetime, shelf_full: bool = False) -> None:
         if self.finds is None:
             return
-        left = self.finds.leave_held(at)
-        if left is None:
-            return
-        text = f"put {left.name} back where it was found"
-        if shelf_full:
-            text += ": the shelf was full"
-        self.memory.note(at, "noticed", text, left.place, SIGHT_MEMORY_STRENGTH)
+        with transaction(self.conn):
+            left = self.finds.leave_held(at)
+            if left is None:
+                return
+            text = f"put {left.name} back where it was found"
+            if shelf_full:
+                text += ": the shelf was full"
+            self.memory.note(at, "noticed", text, left.place, SIGHT_MEMORY_STRENGTH)
 
     def _find_context(
         self, at: datetime, key: str, activity: Activity, kind: Kind
@@ -1407,10 +1408,11 @@ class Loop:
         found = self.finds.next_to_look_over()
         if found is None:
             return
-        self.finds.looked_over(found, at)
         text = f"turned {found.name} over in its paws"
-        self.memory.add_feed(at, "noticed", f"{text}, found {self._where(found)}")
-        self.memory.remember(at, place, text, LOOK_OVER_MEMORY_STRENGTH)
+        with transaction(self.conn):
+            self.finds.looked_over(found, at)
+            self.memory.add_feed(at, "noticed", f"{text}, found {self._where(found)}")
+            self.memory.remember(at, place, text, LOOK_OVER_MEMORY_STRENGTH)
 
     def _where(self, found: Found) -> str:
         place = self.world.town.places.get(found.place)
@@ -1458,26 +1460,29 @@ class Loop:
             ),
         )
         text = self.writer.write_letter(context)
-        self._end_read()
-        reply = None
-        if text is not None:
-            try:
-                reply = self.letters.reply(answering, at, text)
-            except LetterError as error:
-                log.info("The reply could not be kept: %s", error)
-        if reply is None:
-            self.memory.add_feed(at, "did", "sat down to write back but found no words")
-            return
-        # Both come from the reply, so taking it down takes them too (see hiding).
-        self.memory.add_feed(at, "did", f"wrote back to {sender}", letter=reply.id)
-        self.memory.remember(
-            at,
-            place,
-            f'wrote back to {sender}: "{excerpt(reply.text)}"',
-            LETTER_MEMORY_STRENGTH,
-            person=person,
-            letter=reply.id,
-        )
+        # The reply, and what it makes of writing it, go in together.
+        with transaction(self.conn):
+            reply = None
+            if text is not None:
+                try:
+                    reply = self.letters.reply(answering, at, text)
+                except LetterError as error:
+                    log.info("The reply could not be kept: %s", error)
+            if reply is None:
+                self.memory.add_feed(
+                    at, "did", "sat down to write back but found no words"
+                )
+                return
+            # Both come from the reply, so taking it down takes them too (see hiding).
+            self.memory.add_feed(at, "did", f"wrote back to {sender}", letter=reply.id)
+            self.memory.remember(
+                at,
+                place,
+                f'wrote back to {sender}: "{excerpt(reply.text)}"',
+                LETTER_MEMORY_STRENGTH,
+                person=person,
+                letter=reply.id,
+            )
         log.info("Wrote back to %s (%d words).", sender, len(reply.text.split()))
 
     def _recall_for_letter(
@@ -1498,41 +1503,45 @@ class Loop:
         return sorted(recalled, key=lambda recollection: recollection.at)
 
     def _read_mail(self, at: datetime, place: str) -> None:
-        """Read every letter waiting in the mailbox, and remember each one."""
+        """Read every letter waiting in the mailbox, and remember each one, all at
+        once: if it fails partway, none is read, and they are read on the next visit
+        as if for the first time."""
         if self.letters is None:
             return
-        waiting = self.letters.unread()
-        # The very first note from someone is a big moment.
-        heard_from: set[str] = set()
-        known = self._people()
-        for letter in waiting:
-            first = letter.person not in heard_from and not self.letters.read_from(
-                letter.person
-            )
-            heard_from.add(letter.person)
-            sender = name_of(letter.person, known)
-            pin = self._pin_answered_by(letter.about_wish)
-            if pin is not None:
-                read = f'read {sender}\'s answer to "{pin.text}": "{letter.text}"'
-                remembered = (
-                    f'{sender} answered "{excerpt(pin.text)}": "{excerpt(letter.text)}"'
+        with transaction(self.conn):
+            waiting = self.letters.unread()
+            # The very first note from someone is a big moment.
+            heard_from: set[str] = set()
+            known = self._people()
+            for letter in waiting:
+                first = letter.person not in heard_from and not self.letters.read_from(
+                    letter.person
                 )
-                self.board.answered(pin.id, at)
-            else:
-                read = f'read a note from {sender}: "{letter.text}"'
-                remembered = f'{sender} wrote: "{excerpt(letter.text)}"'
-            # Both come from the letter, so taking it down takes them too.
-            self.memory.add_feed(at, "noticed", read, letter=letter.id)
-            self.memory.remember(
-                at,
-                place,
-                remembered,
-                LETTER_MEMORY_STRENGTH,
-                person=letter.person,
-                big=first,
-                letter=letter.id,
-            )
-        self.letters.mark_read(waiting, at)
+                heard_from.add(letter.person)
+                sender = name_of(letter.person, known)
+                pin = self._pin_answered_by(letter.about_wish)
+                if pin is not None:
+                    read = f'read {sender}\'s answer to "{pin.text}": "{letter.text}"'
+                    remembered = (
+                        f'{sender} answered "{excerpt(pin.text)}": '
+                        f'"{excerpt(letter.text)}"'
+                    )
+                    self.board.answered(pin.id, at)
+                else:
+                    read = f'read a note from {sender}: "{letter.text}"'
+                    remembered = f'{sender} wrote: "{excerpt(letter.text)}"'
+                # Both come from the letter, so taking it down takes them too.
+                self.memory.add_feed(at, "noticed", read, letter=letter.id)
+                self.memory.remember(
+                    at,
+                    place,
+                    remembered,
+                    LETTER_MEMORY_STRENGTH,
+                    person=letter.person,
+                    big=first,
+                    letter=letter.id,
+                )
+            self.letters.mark_read(waiting, at)
         log.info("Read %d letters.", len(waiting))
 
     def _reread_notes(self, at: datetime, place: str) -> None:
@@ -1548,17 +1557,18 @@ class Loop:
             f"reread a note from {name_of(note.person, self._people())}: "
             f'"{excerpt(note.text)}"'
         )
-        self.memory.note(
-            at,
-            "noticed",
-            text,
-            place,
-            REREAD_MEMORY_STRENGTH,
-            person=note.person,
-            letter=note.id,
-        )
-        # What it remembers of them comes back, which counts as being reminded.
-        self.memory.recall_about(note.person, at, cue=note.text)
+        with transaction(self.conn):
+            self.memory.note(
+                at,
+                "noticed",
+                text,
+                place,
+                REREAD_MEMORY_STRENGTH,
+                person=note.person,
+                letter=note.id,
+            )
+            # What it remembers of them comes back, which counts as being reminded.
+            self.memory.recall_about(note.person, at, cue=note.text)
 
     def _look_up(self, at: datetime, place: str) -> None:
         """Look one thing up at the old terminal. What it found goes in the feed,
@@ -1574,41 +1584,48 @@ class Loop:
             return
         context = LookupContext(topic, self.lookups.found_before(topic))
         found = self.looker.look_up(context) if self.looker is not None else None
-        self._end_read()
-        if found is None:
-            self.lookups.record(at, topic, "hummed")
+        done = what_was_looked_up(topic)
+        # The sitting, and what it makes of it, go in together.
+        with transaction(self.conn):
+            if found is None:
+                self.lookups.record(at, topic, "hummed")
+                self.memory.add_feed(
+                    at,
+                    "did",
+                    "sat at the old terminal, but it only hummed and showed nothing",
+                )
+                return
+            if found.declined:
+                self.lookups.record(
+                    at, topic, "declined", searches=found.searches, pages=found.pages
+                )
+                self.memory.add_feed(
+                    at, "did", "sat down at the old terminal, then thought better of it"
+                )
+                return
+            self.lookups.record(
+                at,
+                topic,
+                "found",
+                found.text,
+                found.sources,
+                found.searches,
+                found.pages,
+            )
+            on = sites(found.sources)
             self.memory.add_feed(
                 at,
-                "did",
-                "sat at the old terminal, but it only hummed and showed nothing",
+                "noticed",
+                f'{done}: "{found.text}"' + (f" ({join(on)})" if on else ""),
             )
-            return
-        if found.declined:
-            self.lookups.record(
-                at, topic, "declined", searches=found.searches, pages=found.pages
+            memory_id = self.memory.remember(
+                at,
+                place,
+                f'{done} at the old terminal: "{found.text}"',
+                LOOKUP_MEMORY_STRENGTH,
             )
-            self.memory.add_feed(
-                at, "did", "sat down at the old terminal, then thought better of it"
-            )
-            return
-        self.lookups.record(
-            at, topic, "found", found.text, found.sources, found.searches, found.pages
-        )
-        done = what_was_looked_up(topic)
-        on = sites(found.sources)
-        self.memory.add_feed(
-            at,
-            "noticed",
-            f'{done}: "{found.text}"' + (f" ({join(on)})" if on else ""),
-        )
-        memory_id = self.memory.remember(
-            at,
-            place,
-            f'{done} at the old terminal: "{found.text}"',
-            LOOKUP_MEMORY_STRENGTH,
-        )
-        if topic.thread_id is not None and self.threads is not None:
-            self.threads.link(topic.thread_id, [memory_id])
+            if topic.thread_id is not None and self.threads is not None:
+                self.threads.link(topic.thread_id, [memory_id])
         log.info("%s.", done.capitalize())
 
     def _pin_answered_by(self, about_wish: int | None) -> Pin | None:
@@ -1648,31 +1665,35 @@ class Loop:
             ),
         )
         written = self.writer.write_pin(context)
-        self._end_read()
-        pin = None
-        if written is not None:
-            try:
-                pin = self.board.pin(at, written.kind, written.text)
-            except BoardError as error:
-                log.info("Nothing pinned: %s", error)
-        if pin is None:
-            self.memory.add_feed(
-                at, "did", "stood at the noticeboard but could not think what to pin"
-            )
-            return
-        text = f'pinned a {pin.kind} on the noticeboard: "{pin.text}"'
-        self.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
+        # The pin, and what it makes of pinning it, go in together.
+        with transaction(self.conn):
+            pin = None
+            if written is not None:
+                try:
+                    pin = self.board.pin(at, written.kind, written.text)
+                except BoardError as error:
+                    log.info("Nothing pinned: %s", error)
+            if pin is None:
+                self.memory.add_feed(
+                    at,
+                    "did",
+                    "stood at the noticeboard but could not think what to pin",
+                )
+                return
+            text = f'pinned a {pin.kind} on the noticeboard: "{pin.text}"'
+            self.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
 
     def _take_down(self, at: datetime, place: str) -> None:
         """Take one thing down from the noticeboard."""
         if self.board is None:
             return
-        pin = self.board.take_down(at)
-        if pin is None:
-            return
-        answered = ", answered" if pin.answered_at else ""
-        text = f'took "{excerpt(pin.text)}" down from the noticeboard{answered}'
-        self.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
+        with transaction(self.conn):
+            pin = self.board.take_down(at)
+            if pin is None:
+                return
+            answered = ", answered" if pin.answered_at else ""
+            text = f'took "{excerpt(pin.text)}" down from the noticeboard{answered}'
+            self.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
 
     def _reread_diary(self, at: datetime, place: str) -> None:
         """Reread an older entry: note what it said, and bring back that day."""
@@ -1691,8 +1712,9 @@ class Loop:
             f"reread the diary entry written {when_text(entry.at, at)}: "
             f'"{excerpt(entry.text)}"'
         )
-        self.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
-        brought_back = self.memory.strengthen_day(reflection_day(entry.at), at)
+        with transaction(self.conn):
+            self.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
+            brought_back = self.memory.strengthen_day(reflection_day(entry.at), at)
         log.info(
             "Reread an old entry; %d memories from that day came back.", brought_back
         )
@@ -1731,7 +1753,6 @@ class Loop:
             year_ago=self._year_ago(day),
         )
         text = self.writer.write_diary(context)
-        self._end_read()
         if text is None:
             self.memory.add_feed(at, "did", "sat with the diary but found no words")
             return
@@ -1765,22 +1786,25 @@ class Loop:
         )
 
     def _hear_answers(self, now: datetime) -> bool:
-        """Hear the owner's answers to its asks. Returns True if it heard any."""
+        """Hear the owner's answers to its asks, each once: what it makes of one and
+        that it was told go in together. Returns True if it heard any."""
         if self.crafts is None:
             return False
         heard = self.crafts.untold()
         for craft in heard:
             text = self._answer_text(craft)
-            self.memory.note(
-                now,
-                "noticed",
-                text,
-                self.world.state.location,
-                ANSWER_MEMORY_STRENGTH,
-                person=KEEPER,
-                big=craft.answer == "yes",  # being told yes to a craft is a big moment
-            )
-            self.crafts.told(craft, now)
+            with transaction(self.conn):
+                self.memory.note(
+                    now,
+                    "noticed",
+                    text,
+                    self.world.state.location,
+                    ANSWER_MEMORY_STRENGTH,
+                    person=KEEPER,
+                    # being told yes to a craft is a big moment
+                    big=craft.answer == "yes",
+                )
+                self.crafts.told(craft, now)
         return bool(heard)
 
     def _answer_text(self, craft: Craft) -> str:
@@ -1795,19 +1819,25 @@ class Loop:
         left no written work of its own. `place` is where the go was."""
         if activity.skill is None:
             return
-        before = self.practice.standing(activity.skill) if self.practice else None
-        after = self.practice.go(activity.skill, at) if self.practice else None
-        away = before.away(at) if before is not None else None
-        # Reaching a new level at a craft is a big moment.
-        new_level = climbed(before, after) if after is not None else None
-        if new_level is not None:
-            self.memory.note(at, "noticed", new_level, place, TIP_STRENGTH, big=True)
-        if self.know_how is not None:
-            # A rusty return makes a few tips hazy; each go after it brings one back.
-            if away is not None and away >= RUST_AFTER:
-                self.know_how.go_hazy(activity.skill)
-            else:
-                self.know_how.clear_one(activity.skill)
+        # The go, a new level, and its tips coming and going go in together; the note
+        # after it, which waits on the model, on its own.
+        with transaction(self.conn):
+            before = self.practice.standing(activity.skill) if self.practice else None
+            after = self.practice.go(activity.skill, at) if self.practice else None
+            away = before.away(at) if before is not None else None
+            # Reaching a new level at a craft is a big moment.
+            new_level = climbed(before, after) if after is not None else None
+            if new_level is not None:
+                self.memory.note(
+                    at, "noticed", new_level, place, TIP_STRENGTH, big=True
+                )
+            if self.know_how is not None:
+                # A rusty return makes a few tips hazy; each go after it brings one
+                # back.
+                if away is not None and away >= RUST_AFTER:
+                    self.know_how.go_hazy(activity.skill)
+                else:
+                    self.know_how.clear_one(activity.skill)
         if activity.writes is not None:
             return
         self._note_practice(
@@ -1986,11 +2016,12 @@ class Loop:
             standing = self.practice.standing(name) if self.practice else None
             return standing.last_go if standing is not None else None
 
-        for craft in self.crafts.set_aside_idle(at, last_go):
-            text = f"set {craft.name} aside for now"
-            self.memory.note(
-                at, "noticed", text, self.world.state.location, SET_ASIDE_STRENGTH
-            )
+        with transaction(self.conn):
+            for craft in self.crafts.set_aside_idle(at, last_go):
+                text = f"set {craft.name} aside for now"
+                self.memory.note(
+                    at, "noticed", text, self.world.state.location, SET_ASIDE_STRENGTH
+                )
 
     def _take_up(self, reflection: Reflection, at: datetime) -> None:
         """Take up again the set-aside craft a night's reflection named, if any."""
@@ -2034,10 +2065,10 @@ class Loop:
             know_how=self.know_how.described(craft) if self.know_how else (),
         )
         text = self.writer.write_practice_note(context)
-        self._end_read()
-        note = self.crafts.add_note(at, craft, text) if text is not None else None
-        if note is not None:
-            self.memory.add_feed(at, "did", f"made a note on how the {craft} went")
+        with transaction(self.conn):
+            note = self.crafts.add_note(at, craft, text) if text is not None else None
+            if note is not None:
+                self.memory.add_feed(at, "did", f"made a note on how the {craft} went")
 
     def _know_how_today(self, at: datetime) -> dict[str, list[str]]:
         """The tips it has for each craft it practiced today, in words."""

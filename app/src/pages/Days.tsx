@@ -6,27 +6,37 @@
 // they are open.
 
 import { Link, useSearchParams } from "react-router";
-import { ASK_EVERY_MS, type Days as DaysData, useAsked } from "../data";
+import { dataPath, type PageData } from "../data/asking";
+import type { Days as DaysData } from "../data/days";
 import {
+  AskedPage,
   DiaryArticle,
+  Items,
   ListedSection,
-  Page,
   SaidText,
   Status,
   ThoughtItem,
 } from "../shown";
 
+// The page's data, with today's thoughts while its address has them open
+// ("?thoughts=1").
+const DATA: PageData = { path: "/api/days", passes: ["thoughts"] };
+
 export function Days() {
   const [search] = useSearchParams();
   const open = search.get("thoughts") === "1";
-  const path = open ? "/api/days?thoughts=1" : "/api/days";
-  const shown = useAsked<DaysData>(path, ASK_EVERY_MS);
-  if (!shown) {
-    return <Page />;
-  }
+  return (
+    <AskedPage<DaysData> path={dataPath(DATA, search)}>
+      {(shown) => <DaysCards shown={shown} open={open} />}
+    </AskedPage>
+  );
+}
+
+// The page's cards, in its three columns.
+function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
   const { lastNight, diary } = shown;
   return (
-    <Page updated={shown.updated}>
+    <>
       <div className="column">
         <section className="looked-back">
           <h2>{lastNight.heading}</h2>
@@ -99,7 +109,7 @@ export function Days() {
           )}
         />
       </div>
-    </Page>
+    </>
   );
 }
 
@@ -131,9 +141,12 @@ function DayThoughts({
           </Link>
         </p>
         <ol className="thoughts">
-          {thoughts.items.map((thought) => (
-            <ThoughtItem key={thought.at.datetime} thought={thought} />
-          ))}
+          <Items
+            items={thoughts.items}
+            each={(thought) => (
+              <ThoughtItem key={thought.at.datetime} thought={thought} />
+            )}
+          />
         </ol>
       </>
     );

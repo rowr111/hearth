@@ -14,7 +14,6 @@ subtitle = "the {species}, at home in hearth"
 # The same, when the identity file names the town it lives in.
 subtitle_town = "the {species}, at home in {town}"
 updated = "Updated {time}."
-updated_reloading = { one = "Updated {time}. This page reloads every second.", other = "Updated {time}. This page reloads every {count} seconds." }
 
 [menu]
 town = "Town"
@@ -74,7 +73,7 @@ at = "{name} is {where}."
 doing = "{name} is {doing}."
 doing_at = "{name} is {doing}, {where}."
 somewhere = "somewhere"
-# When what it is doing began and ends, each a town time (as HTML, see when).
+# When what it is doing began and ends, each a town time (see Words.parts).
 span = "{start} to {end}"
 along = "How far along"
 
@@ -138,7 +137,7 @@ holding = "In its paws: {what}."
 [details]
 told = "What {name} is told"
 # Above what it was told, in another language than English: it is what it was told
-# at its latest turn, at {when} (a town time, as HTML).
+# at its latest turn, at {when} (a town time, see Words.parts).
 told_at = "As it was told at {when}"
 thinking = "Thinking"
 feed = "Feed"

@@ -25,14 +25,9 @@ from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame
 from hearth.site.api.memories import memories
+from hearth.site.context import load_page_context
 from hearth.site.language import COOKIE, language_cookie
-from hearth.site.pages import esc, load_page_context
-from hearth.site.web import (
-    HOST,
-    load_built_app,
-    render_letters_page,
-    start_page_server,
-)
+from hearth.site.web import HOST, error_page, esc, load_built_app, start_page_server
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
@@ -90,20 +85,11 @@ def test_the_details_show_what_juniper_is_told_thinking_and_doing(setup):
     assert "did" in [line["kind"] for line in shown["feed"]["lines"]]
 
 
-def test_everything_on_the_pages_made_here_is_escaped(setup):
-    conn, _, context = setup
-    Letters(conn).leave(KEEPER, MORNING, "<script>alert('hi')</script> & more")
-    risky = load_page_context(
-        context.database,
-        TOWN,
-        Identity(name="<b>Juniper</b>", species="raccoon", lines=()),
-        context.clock,
-    )
-    page = render_letters_page(risky)
+def test_everything_on_the_page_made_here_is_escaped(setup):
+    _, _, context = setup
+    page = error_page(context.words, 404, "<script>alert('hi')</script> & more")
     assert "<script>alert" not in page
     assert "&lt;script&gt;alert(&#x27;hi&#x27;)&lt;/script&gt; &amp; more" in page
-    assert "<b>Juniper</b>" not in page
-    assert "&lt;b&gt;Juniper&lt;/b&gt;" in page
 
 
 def test_showing_memories_does_not_count_as_recalling_them(setup):
@@ -123,26 +109,23 @@ def test_the_server_listens_only_on_this_machine(server):
     assert server.server_address[0] == "127.0.0.1"
 
 
-def test_the_page_and_stylesheet_are_served_with_safe_headers(server):
-    status, headers, body = get(server, "/letters")
+def test_the_stylesheet_is_served_with_safe_headers(server):
+    status, headers, body = get(server, "/style.css")
     assert status == 200
-    assert headers["Content-Type"] == "text/html; charset=utf-8"
+    assert headers["Content-Type"] == "text/css; charset=utf-8"
     assert headers["Content-Security-Policy"] == (
         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
     )
     assert headers["Cache-Control"] == "no-store"
-    assert b"Letters to and from Juniper" in body
-
-    status, headers, body = get(server, "/style.css")
-    assert status == 200
-    assert headers["Content-Type"] == "text/css; charset=utf-8"
     assert body == (PROJECT_ROOT / "web" / "style.css").read_bytes()
 
 
-def test_no_page_made_here_may_run_a_script(server):
-    # Only the app's pages may run scripts, and only its own (see test_the_app_s).
-    for path in ("/letters", "/friends"):
-        _, headers, _ = get(server, path)
+def test_the_page_made_here_may_run_no_script(server):
+    # Only the app's pages may run scripts, and only its own (see test_the_app_s);
+    # hearth's own error page, and the one saying the app is not built yet, none.
+    for path in ("/nowhere", "/letters"):
+        status, headers, _ = get(server, path)
+        assert status in (404, 503)
         assert "script-src" not in headers["Content-Security-Policy"]
 
 
@@ -154,7 +137,7 @@ def test_the_town_page_s_old_address_sends_the_browser_home(server):
 
 
 def test_phones_are_asked_not_to_make_links_of_numbers_or_addresses(server):
-    _, _, body = get(server, "/letters")
+    _, _, body = get(server, "/nowhere")
     assert (
         b'<meta name="format-detection" content="telephone=no, email=no, address=no">'
         in body
@@ -211,18 +194,18 @@ def test_a_language_hearth_does_not_have_is_refused(server, to):
     assert "Set-Cookie" not in headers
 
 
-@pytest.mark.parametrize("path", ["/letters", "/friends"])
-def test_a_page_comes_in_the_browser_s_language(server, path):
-    _, _, body = get(server, path, headers={"Accept-Language": "ja-JP,ja;q=0.9"})
+def test_a_page_comes_in_the_browser_s_language(server):
+    headers = {"Accept-Language": "ja-JP,ja;q=0.9"}
+    _, _, body = get(server, "/nowhere", headers=headers)
     assert b'<html lang="ja">' in body
-    _, _, body = get(server, path, headers={"Accept-Language": "fr-FR"})
+    _, _, body = get(server, "/nowhere", headers={"Accept-Language": "fr-FR"})
     assert b'<html lang="en">' in body
 
 
 def test_the_picker_s_choice_wins_over_the_browser_s(server):
     _, _, body = get(
         server,
-        "/friends",
+        "/nowhere",
         headers={"Accept-Language": "en-US", "Cookie": f"{COOKIE}=ja"},
     )
     assert b'<html lang="ja">' in body
@@ -398,9 +381,10 @@ def test_the_app_s_build_is_read_with_only_the_files_hearth_serves(built, tmp_pa
     assert load_built_app(tmp_path / "nowhere") is None
 
 
-@pytest.mark.parametrize(
-    "path", ["/", "/details", "/self", "/days", "/memories", "/note"]
-)
+APP_PAGES = ["/", "/details", "/self", "/days", "/memories", "/note", "/friends"]
+
+
+@pytest.mark.parametrize("path", [*APP_PAGES, "/letters"])
 def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server, path):
     status, headers, body = get(app_server, path)
     assert status == 200
@@ -413,17 +397,14 @@ def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server, path):
     assert headers["Cache-Control"] == "no-store"
 
 
-def test_the_pages_not_in_the_app_are_hearth_s_own_with_no_scripts(app_server):
-    status, headers, body = get(app_server, "/letters")
-    assert status == 200
-    assert b"Letters to and from Juniper" in body
+def test_hearth_s_own_page_with_the_app_built_may_still_run_no_script(app_server):
+    status, headers, _ = get(app_server, "/nowhere")
+    assert status == 404
     assert "script-src" not in headers["Content-Security-Policy"]
 
 
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
-@pytest.mark.parametrize(
-    "path", ["/", "/details", "/self", "/days", "/memories", "/note"]
-)
+@pytest.mark.parametrize("path", [*APP_PAGES, "/letters"])
 def test_the_app_s_pages_say_how_to_build_it_until_it_is_built(
     server, setup, path, browser, language
 ):
@@ -606,16 +587,10 @@ def post(
     body=None,
     language=None,
 ):
-    """Send a form as hearth's pages do: the app's as JSON, to its address under
-    /api/; the Friends page's as a form."""
-    as_json = path.startswith("/api/")
-    if content_type is None:
-        content_type = (
-            "application/json" if as_json else "application/x-www-form-urlencoded"
-        )
+    """Send a form as the app does: as JSON, to its address under /api/."""
     if body is None:
-        body = json.dumps(fields) if as_json else urlencode(fields)
-    headers = {"Content-Type": content_type}
+        body = json.dumps(fields)
+    headers = {"Content-Type": content_type or "application/json"}
     if language is not None:
         headers["Accept-Language"] = language
     if origin == "own":
@@ -643,8 +618,6 @@ def waiting(setup):
 def test_the_note_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
     assert {"path": "/note", "label": "Leave a note"} in frame(context)["menu"]
-    page = render_letters_page(context)
-    assert '<a href="/note">Leave a note</a>' in page
 
 
 def test_the_note_page_s_data_carries_the_token_for_its_forms(server, setup):
@@ -794,44 +767,38 @@ def friend(setup, username="Mossy"):
 def test_the_friends_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
     assert {"path": "/friends", "label": "Friends"} in frame(context)["menu"]
-    page = render_letters_page(context)
-    assert '<a href="/friends">Friends</a>' in page
 
 
-def test_the_friends_page_searches_by_name(server, setup):
-    friend(setup, "Mossy")
+def test_the_friends_page_s_data_carries_the_token_its_search_and_its_question(
+    server, setup
+):
+    _, _, context = setup
+    mossy, _ = friend(setup, "Mossy")
     friend(setup, "Bea")
-    status, _, page = get(server, "/friends?q=MOSS")
+    status, headers, body = get(server, f"/api/friends?q=MOSS&revoke={mossy.id}")
     assert status == 200
-    assert b"<strong>Mossy</strong>" in page
-    assert b"<strong>Bea</strong>" not in page
+    assert headers["Content-Type"] == "application/json"
+    shown = json.loads(body)
+    assert shown["token"] == context.token
+    assert [item["name"] for item in shown["friends"]["items"]] == ["Mossy"]
+    assert shown["confirm"]["person"] == mossy.id
 
 
-def test_a_friend_s_invite_is_revoked_through_the_form(server, setup):
+def test_a_friend_s_invite_is_revoked_and_says_so(server, setup):
     _, _, context = setup
     mossy, revoked = friend(setup)
-    _, _, page = get(server, f"/friends?revoke={mossy.id}")
-    assert b"Revoke Mossy&#x27;s invite?" in page
-    assert b'<input type="hidden" name="action" value="revoke">' in page
-    status, headers, _ = post(
-        server,
-        {"token": context.token, "action": "revoke", "person": mossy.id},
-        path="/friends",
-    )
-    assert status == 303
-    assert headers["Location"] == f"/friends?revoked={mossy.id}"
+    fields = {"token": context.token, "person": mossy.id}
+    status, _, body = post(server, fields, path="/api/revoke")
+    assert status == 200
+    assert json.loads(body) == {"said": "Mossy's invite is revoked."}
     assert revoked()
-    _, _, page = get(server, headers["Location"])
-    assert b"Mossy&#x27;s invite is revoked." in page
 
 
 @pytest.mark.parametrize("token", ["", "wrong"])
 def test_a_revoke_without_the_right_token_is_refused(server, setup, token):
     mossy, revoked = friend(setup)
     status, _, _ = post(
-        server,
-        {"token": token, "action": "revoke", "person": mossy.id},
-        path="/friends",
+        server, {"token": token, "person": mossy.id}, path="/api/revoke"
     )
     assert status == 403
     assert not revoked()
@@ -843,9 +810,9 @@ def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
     mossy, revoked = friend(setup)
     status, _, _ = post(
         server,
-        {"token": context.token, "action": "revoke", "person": mossy.id},
+        {"token": context.token, "person": mossy.id},
         origin=origin,
-        path="/friends",
+        path="/api/revoke",
     )
     assert status == 403
     assert not revoked()
@@ -853,25 +820,10 @@ def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
 
 def test_revoking_no_one_s_invite_says_so(server, setup):
     _, _, context = setup
-    status, _, body = post(
-        server,
-        {"token": context.token, "action": "revoke", "person": "nobody"},
-        path="/friends",
-    )
+    fields = {"token": context.token, "person": "nobody"}
+    status, _, body = post(server, fields, path="/api/revoke")
     assert status == 404
-    assert b"There is no one with that invite." in body
-
-
-def test_a_friends_form_asking_for_nothing_known_is_refused(server, setup):
-    _, _, context = setup
-    mossy, revoked = friend(setup)
-    status, _, _ = post(
-        server,
-        {"token": context.token, "action": "forget", "person": mossy.id},
-        path="/friends",
-    )
-    assert status == 400
-    assert not revoked()
+    assert json.loads(body) == {"refused": ["There is no one with that invite."]}
 
 
 # --- Notes held for the owner ---------------------------------------------------------
@@ -895,77 +847,48 @@ def screening_of(setup, note):
     return row[0]
 
 
-def test_a_held_note_is_shown_to_the_owner_with_why_and_the_menu_counts_it(
-    server, setup
-):
-    note, mossy = held_note(setup)
-    _, _, page = get(server, "/friends")
-    assert b"<h2>Held for you</h2>" in page
-    assert b"held: shares a phone number" in page
-    assert b"Call me on 555-0100!" in page
-    assert f'name="letter" value="{note.id}"'.encode() in page
-    assert b'value="let_through">Let it through</button>' in page
-    assert b'value="throw_away">Throw it away</button>' in page
-    assert f'href="/friends?revoke={mossy.id}">Revoke Mossy&#x27;s invite'.encode() in (
-        page
-    )
-    assert b'aria-current="page">Friends (1 held)</a>' in page
-    _, _, page = get(server, "/letters")
-    assert b'<a href="/friends">Friends (1 held)</a>' in page
-    _, _, frame = get(server, "/api/frame")
-    assert {"path": "/friends", "label": "Friends (1 held)"} in json.loads(frame)[
-        "menu"
-    ]
+def test_a_held_note_is_counted_in_the_menu(server, setup):
+    held_note(setup)
+    _, _, body = get(server, "/api/frame")
+    assert {"path": "/friends", "label": "Friends (1 held)"} in json.loads(body)["menu"]
 
 
-def test_a_note_not_checked_yet_waits_for_the_owner_too(server, setup):
+def test_a_note_not_checked_yet_waits_for_the_owner_on_the_note_page_too(server, setup):
     held_note(setup, "Hello!", checked=False)
-    _, _, page = get(server, "/friends")
-    assert b"not checked yet" in page
     _, _, body = get(server, "/api/note")
     assert b"from Mossy, waiting to be checked" in body
 
 
 @pytest.mark.parametrize(
-    ("action", "screening", "said"),
+    ("decision", "screening", "said"),
     [
-        ("let_through", "let through", b"The note is let through"),
-        ("throw_away", "thrown away", b"The note is thrown away."),
+        ("let_through", "let through", "The note is let through"),
+        ("throw_away", "thrown away", "The note is thrown away."),
     ],
 )
 def test_the_owner_lets_a_held_note_through_or_throws_it_away(
-    server, setup, action, screening, said
+    server, setup, decision, screening, said
 ):
     _, _, context = setup
     note, _ = held_note(setup)
-    status, headers, _ = post(
-        server,
-        {"token": context.token, "action": action, "letter": str(note.id)},
-        path="/friends",
-    )
-    assert status == 303
-    assert headers["Location"] == f"/friends?decided={action}"
+    fields = {"token": context.token, "letter": str(note.id), "decision": decision}
+    status, _, body = post(server, fields, path="/api/decide")
+    assert status == 200
+    assert json.loads(body)["said"].startswith(said)
     assert screening_of(setup, note) == screening
-    _, _, page = get(server, headers["Location"])
-    assert said in page
-    assert b"Held for you" not in page
     # Once decided, it cannot be decided again.
-    status, _, body = post(
-        server,
-        {"token": context.token, "action": action, "letter": str(note.id)},
-        path="/friends",
-    )
+    status, _, body = post(server, fields, path="/api/decide")
     assert status == 409
-    assert b"That note is no longer waiting for you." in body
+    assert json.loads(body) == {"refused": ["That note is no longer waiting for you."]}
 
 
-def test_a_note_thrown_away_is_shown_nowhere(server, setup):
-    conn, _, context = setup
+def test_a_note_let_through_says_so_on_the_note_page(server, setup):
+    _, _, context = setup
     note, _ = held_note(setup)
-    Letters(conn).throw_away(note.id, context.clock.now())
-    for path in ("/api/note", "/friends"):
-        _, _, page = get(server, path)
-        assert b"555-0100" not in page, path
+    fields = {"token": context.token, "letter": str(note.id), "decision": "let_through"}
+    assert post(server, fields, path="/api/decide")[0] == 200
+    _, _, body = get(server, "/api/note")
+    assert b"from Mossy, let through by you, in the mailbox" in body
 
 
 @pytest.mark.parametrize("token", ["", "wrong"])
@@ -973,12 +896,17 @@ def test_a_held_note_cannot_be_let_through_without_the_right_token(
     server, setup, token
 ):
     note, _ = held_note(setup)
-    status, _, _ = post(
-        server,
-        {"token": token, "action": "let_through", "letter": str(note.id)},
-        path="/friends",
-    )
+    fields = {"token": token, "letter": str(note.id), "decision": "let_through"}
+    status, _, _ = post(server, fields, path="/api/decide")
     assert status == 403
+    assert screening_of(setup, note) == "held"
+
+
+def test_a_decision_not_on_offer_is_refused(server, setup):
+    _, _, context = setup
+    note, _ = held_note(setup)
+    fields = {"token": context.token, "letter": str(note.id), "decision": "forget"}
+    assert post(server, fields, path="/api/decide")[0] == 400
     assert screening_of(setup, note) == "held"
 
 
@@ -1052,12 +980,8 @@ def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
     Memory(conn).remember(
         context.clock.now(), "home", "Mossy likes herons", 0.6, person=mossy.id
     )
-    status, _, _ = post(
-        server,
-        {"token": context.token, "action": "revoke", "person": mossy.id},
-        path="/friends",
-    )
-    assert status == 303
+    fields = {"token": context.token, "person": mossy.id}
+    assert post(server, fields, path="/api/revoke")[0] == 200
     assert not shown_on_the_note_page(server, setup, "Herons are")
     assert (
         conn.execute(
@@ -1066,8 +990,9 @@ def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
         ).fetchone()[0]
         == 0
     )
-    _, _, page = get(server, f"/friends?revoke={mossy.id}")
-    assert b"Revoke Mossy" not in page  # revoked already
+    # Revoked already, there is nothing to ask.
+    _, _, body = get(server, f"/api/friends?revoke={mossy.id}")
+    assert json.loads(body)["confirm"] is None
 
 
 # --- The noticeboard --------------------------------------------------------------
@@ -1078,16 +1003,6 @@ def test_the_noticeboard_is_on_the_days_page_as_text(setup):
     Board(conn).pin(context.clock.now(), "wish", "I wish for <b>cake</b> & tea")
     [pin] = days(context)["board"]["items"]
     assert pin["said"] == {"text": "I wish for <b>cake</b> & tea"}
-
-
-def test_the_friends_page_is_served_with_safe_headers(server):
-    status, headers, body = get(server, "/friends")
-    assert status == 200
-    assert headers["Content-Type"] == "text/html; charset=utf-8"
-    assert headers["Content-Security-Policy"] == (
-        "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
-    )
-    assert b'<a href="/friends" aria-current="page">' in body
 
 
 # --- Answering an ask to learn a craft ----------------------------------------------
@@ -1161,7 +1076,8 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
         "/api/town",
         "/api/town/state",
         "/api/town/cards",
-        "/friends",
+        "/api/friends",
+        "/api/letters",
     ],
 )
 def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):

@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
@@ -81,6 +82,28 @@ def test_saying_something_new_about_the_same_thing_replaces_it(settled):
         "SELECT replaced_at FROM settled WHERE id = ?", (old.id,)
     ).fetchall()
     assert row["replaced_at"] is not None
+
+
+def test_a_replacement_that_fails_partway_changes_nothing(settled, monkeypatch):
+    settled.revise([BLUE], OWN_WORDS, NIGHT)
+    before = settled.held()
+    green = ProposedStatement(
+        "Favorite colors", "My favorite color is green now.", "my favorite is green"
+    )
+
+    def locked(*_, **__):
+        raise sqlite3.OperationalError("database is locked")
+
+    # The new statement goes in before the old one fails to be replaced.
+    monkeypatch.setattr(Settled, "_replace", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        settled.revise(
+            [green],
+            ["I think my favorite is green these days."],
+            NIGHT + timedelta(days=2),
+        )
+    assert settled.held() == before
+    assert settled.conn.execute("SELECT count(*) FROM settled").fetchone()[0] == 1
 
 
 def test_saying_the_same_again_changes_nothing(settled):

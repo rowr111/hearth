@@ -25,7 +25,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 
 KEEPER = "keeper"
 # What the resident calls anyone it has no name for.
@@ -164,7 +164,7 @@ class People:
         name = clean_username(username, self.taken)
         person = Person(str(uuid.uuid4()), name, at)
         try:
-            with self.conn:
+            with transaction(self.conn):
                 self.conn.execute(
                     "INSERT INTO people (id, username, folded, came_at) "
                     "VALUES (?, ?, ?, ?)",
@@ -196,7 +196,7 @@ class People:
     def revoke(self, person_id: str, at: datetime) -> Person | None:
         """Revoke a person's invite at `at`, for good, and return them; one revoked
         already keeps when it was. None if there is no such person."""
-        with self.conn:
+        with transaction(self.conn):
             self.conn.execute(
                 "UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
                 (db_time(at), person_id),

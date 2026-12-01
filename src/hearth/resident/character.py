@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by, normalized
 from hearth.resident.identity import Identity
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 from hearth.words import one_line
 
 log = logging.getLogger(__name__)
@@ -132,7 +132,7 @@ class Character:
         held = {line.id: line for line in self.own_lines()}
         dropped, added = [], []
         seen: set[int] = set()
-        with self.conn:
+        with transaction(self.conn):
             for line_id in dict.fromkeys(let_go):
                 line = held.pop(line_id, None)
                 if line is not None:
@@ -186,7 +186,7 @@ class Character:
             for line in self.own_lines()
             if at - line.borne_out_at > UNSUPPORTED_FOR
         ]
-        with self.conn:
+        with transaction(self.conn):
             for line in faded:
                 self._drop(line.id, at)
         return faded
