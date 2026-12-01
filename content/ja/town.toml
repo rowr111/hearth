@@ -48,6 +48,7 @@ going = "小川沿いの小道へ歩いています"
 "wind the clock" = { label = "時計のねじを巻く", doing = "時計のねじを巻いています" }
 "tidy the den" = { label = "巣を片づける", doing = "巣を片づけています" }
 "write in the diary" = { label = "日記を書く", doing = "日記を書いています" }
+"write something of your own" = { label = "自分の作品を書く", doing = "机で書きものをしています" }
 "read the old diary" = { label = "古い日記を読む", doing = "古い日記を読んでいます" }
 "look over your finds" = { label = "見つけたものを眺める", doing = "見つけたものを眺めています" }
 "check the mailbox" = { label = "郵便受けを見る", doing = "郵便受けを見ています" }

@@ -35,6 +35,7 @@ from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
+from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
 from hearth.remembering.lookups import Lookups
@@ -655,6 +656,7 @@ def _run(args: argparse.Namespace) -> int:
             views=views,
             looker=looker,
             lookups=Lookups(conn),
+            works=Works(conn),
             screener=screener,
             translator=translator,
             translations=Translations(

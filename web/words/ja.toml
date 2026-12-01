@@ -241,6 +241,14 @@ nothing_closed = "まだ何も終わっていません。"
 board = "掲示板"
 nothing_pinned = "まだ何も貼られていません。"
 written = "（書いた日時：{when}）"
+works = "今日書いたもの"
+no_works = "今日はまだ自分の作品を書いていません。"
+
+[works]
+part = "「{serial}」の第{part}回"
+close = "閉じる"
+before = "前の回"
+after = "次の回"
 
 [days.outcomes]
 done = "完了"

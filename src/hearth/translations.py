@@ -132,6 +132,23 @@ SOURCES = (
     Source(
         "something Juniper pinned on the noticeboard", "SELECT at, text FROM wishes"
     ),
+    Source(
+        "the title of something Juniper wrote of its own",
+        "SELECT made_at, title FROM works",
+    ),
+    Source(
+        'the form of something Juniper wrote, named as in a sentence ("a poem")',
+        "SELECT made_at, form FROM works",
+    ),
+    Source(
+        "something Juniper wrote of its own, in whatever form it chose (keep its "
+        "lines and line breaks as they are)",
+        "SELECT made_at, body FROM works",
+    ),
+    Source(
+        "the title of a serial Juniper writes a part at a time",
+        "SELECT started_at, title FROM serials",
+    ),
 )
 # The kinds of the texts kept elsewhere: as JSON or in the state, in the diary's
 # files, in the identity file, and in what a craft of its own adds.

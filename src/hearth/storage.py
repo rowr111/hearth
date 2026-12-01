@@ -497,6 +497,41 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (device, nonce)
     ) STRICT;
     CREATE INDEX device_nonces_by_time ON device_nonces (signed_at);
+
+    -- The resident's serials, written a part at a time (see making.works): each
+    -- with its title and form, the summary of it so far, when it began and when it
+    -- was last written (town time), and, once it ended, when and how: finished,
+    -- put down, or let go after it went untouched too long.
+    CREATE TABLE serials (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        form TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        written_at TEXT NOT NULL,
+        ended_at TEXT,
+        ended TEXT CHECK (ended IN ('finished', 'put down', 'let go')),
+        CHECK ((ended_at IS NULL) = (ended IS NULL))
+    ) STRICT;
+
+    -- What the resident makes (see making.works): each work, of a kind ('writing'
+    -- for now), in the form it chose ("a poem"), with its title and its text, when
+    -- and where it made it (town time), and, for a part of a serial, which serial
+    -- and which part.
+    CREATE TABLE works (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('writing')),
+        form TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        made_at TEXT NOT NULL,
+        place TEXT NOT NULL,
+        serial INTEGER REFERENCES serials (id),
+        part INTEGER CHECK (part > 0),
+        CHECK ((serial IS NULL) = (part IS NULL)),
+        UNIQUE (serial, part)
+    ) STRICT;
+    CREATE INDEX works_by_time ON works (made_at);
     """,
 )
 

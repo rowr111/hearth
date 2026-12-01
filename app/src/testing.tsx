@@ -1,7 +1,7 @@
 // What the app's tests share: moments as hearth sends them; a list as hearth sends
-// it; the town's own words; hearth, as a page sees it, answering what the page asks
-// for and what it sends; what a page sent; a page shown at its address in the app;
-// and a page's cards, column by column.
+// it; the town's own words; popups the test browser can open; hearth, as a page
+// sees it, answering what the page asks for and what it sends; what a page sent; a
+// page shown at its address in the app; and a page's cards, column by column.
 
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -46,6 +46,20 @@ export const TOWN_WORDS: TownWords = {
     places: { home: "Home", workshop: "The workshop" },
   },
 };
+
+// The test browser has no dialogs to open as popups: here one opens and closes by
+// its open attribute, saying when it closes, as browsers do.
+export function popupDialogs() {
+  HTMLDialogElement.prototype.showModal = function showModal(
+    this: HTMLDialogElement,
+  ) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+}
 
 // A section that lists things, as hearth sends it.
 export function listed<T>(

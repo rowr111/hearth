@@ -10,6 +10,7 @@ from api_town import NOW, RESIDENT, TOWN, in_japanese, think, translate
 from hearth import storage
 from hearth.loop import Loop
 from hearth.mail.board import Board
+from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.nights import Nights
 from hearth.resident.threads import ProposedThread, Threads
@@ -133,3 +134,73 @@ def test_the_noticeboard_in_japanese_shows_translations(world):
     translate(conn, "a new spring", ja="atarashii bane")
     [pin] = days(in_japanese(context))["board"]["items"]
     assert pin["said"] == {"text": "atarashii bane"}
+
+
+# --- What it wrote today --------------------------------------------------------------
+
+
+def test_what_it_wrote_today_shows_by_title_with_each_whole_to_open(town):
+    conn, owner, _ = town
+    works = Works(conn)
+    works.piece("a poem", "Yesterday", "Old words.", NOW - timedelta(days=1), "home")
+    works.start_serial(
+        "The Lantern Keeper",
+        "a little fiction",
+        "A lamp.",
+        "The Lamp",
+        "It began.",
+        NOW - timedelta(days=1),
+        "home",
+    )
+    works.piece("a poem", "Moss", "Moss on the stones\nkeeps the rain.", NOW, "home")
+    works.next_part(1, "The Bridge", "Then a bridge.", "A lamp, a bridge.", NOW, "home")
+    shown = days(owner)["works"]
+    assert shown["heading"] == "Written today"
+    assert (shown["close"], shown["before"], shown["after"]) == (
+        "Close",
+        "The part before",
+        "The part after",
+    )
+    # Today's alone, newest first.
+    bridge, moss = shown["items"]
+    assert (moss["title"], moss["form"], moss["serial"]) == (
+        {"text": "Moss"},
+        {"text": "a poem"},
+        None,
+    )
+    assert moss["at"] == town_moment(owner.words, NOW, owner.clock)
+    assert moss["parts"] == [
+        {
+            "title": {"text": "Moss"},
+            "part": None,
+            "said": {"text": "Moss on the stones\nkeeps the rain."},
+        }
+    ]
+    assert moss["shown"] == 0
+    # A part of a serial comes with every part of it, to go back and forth through.
+    assert bridge["serial"] == {"text": "The Lantern Keeper"}
+    assert [part["title"]["text"] for part in bridge["parts"]] == [
+        "The Lamp",
+        "The Bridge",
+    ]
+    assert bridge["parts"][1]["part"] == "Part 2 of The Lantern Keeper"
+    assert bridge["shown"] == 1
+
+
+def test_with_nothing_written_today_it_says_so(town):
+    _, owner, _ = town
+    shown = days(owner)["works"]
+    assert shown["items"] == []
+    assert shown["nothing"] == "Nothing of its own written today yet."
+
+
+def test_what_it_wrote_shows_translated_in_japanese(town):
+    conn, owner, _ = town
+    Works(conn).piece("a poem", "Moss", "Moss on the stones.", NOW, "home")
+    translate(conn, "Moss", ja="koke")
+    translate(conn, "Moss on the stones.", ja="ishi no ue no koke.")
+    [moss] = days(in_japanese(owner))["works"]["items"]
+    assert moss["title"] == {"text": "koke"}
+    assert moss["parts"][0]["said"] == {"text": "ishi no ue no koke."}
+    # Not yet translated: as written, marked English.
+    assert moss["form"] == {"text": "a poem", "lang": "en"}

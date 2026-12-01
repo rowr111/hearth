@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, name_of
+from hearth.making.works import MOST_OPEN, Work, WorkError, Works
 from hearth.remembering.diary import Diary, Entry, excerpt
 from hearth.remembering.knowledge import (
     Knowledge,
@@ -82,6 +83,7 @@ from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
 from hearth.thinking.happener import Happener, HappeningContext
 from hearth.thinking.looking import Looker, LookupContext
 from hearth.thinking.mind import Decision, Mind
+from hearth.thinking.pieces import OpenSerial, PieceContext, PieceText
 from hearth.thinking.reflection import (
     OnMind,
     Reflection,
@@ -162,6 +164,11 @@ LOOK_OVER_MEMORY_STRENGTH = 0.5
 
 # How strong the memory of pinning something, or taking it down, starts.
 PIN_MEMORY_STRENGTH = 0.5
+
+# How strong the memory of writing something of its own starts; and how many of
+# its latest works the titles of which it is shown at the desk, besides the last.
+WORK_MEMORY_STRENGTH = 0.6
+TITLES_SHOWN = 8
 
 # How strong the memory of what it found out at the old terminal starts.
 LOOKUP_MEMORY_STRENGTH = 0.6
@@ -284,6 +291,7 @@ class Loop:
         translator: Translator | None = None,
         translations: Translations | None = None,
         screener: Screener | None = None,
+        works: Works | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -300,7 +308,8 @@ class Loop:
         `translations`, where what the mind is told each turn is kept too; without
         both, the pages stay in the language things were written in. `screener`
         checks friends' notes before the resident can find them; without one, each
-        waits for the owner."""
+        waits for the owner. `works` keeps what it makes; without it, it is not
+        offered the desk to write at."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -367,6 +376,10 @@ class Loop:
         # When to try again to check the notes waiting, in real time, after one
         # could not be checked.
         self._screen_after: datetime | None = None
+        self.works = works
+        # What it made at the desk just now, if anything, for the note on the go at
+        # writing that follows (see _practice_go).
+        self._made: Work | None = None
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -629,6 +642,8 @@ class Loop:
                             self._write_letter(event.at, place)
                         if event.move.writes == "pin":
                             self._pin(event.at, place)
+                        if event.move.writes == "work":
+                            self._write_piece(event.at, place, event.move.doing)
                         if event.move.removes == "pin":
                             self._take_down(event.at, place)
                         if event.move.may_find:
@@ -1082,6 +1097,9 @@ class Loop:
             self.finds,
             self.weather,
             something_to_look_up=self._to_look_up() is not None,
+            room_to_write=(
+                self.works is not None and self.works.room_today(self.clock.now())
+            ),
         )
 
     def _to_look_up(self) -> Topic | None:
@@ -1759,6 +1777,120 @@ class Loop:
         self.diary.write(at, text)
         log.info("Wrote a diary entry of %d words.", len(text.split()))
 
+    def _write_piece(self, at: datetime, place: str, writing: str) -> None:
+        """Write something of its own at the desk: a piece, or a serial begun or
+        gone on with (see making.works and thinking.pieces), from its day and its
+        own earlier writing; what it wrote, and what it makes of having written it,
+        go in together. Serials untouched too long are let go first. `writing` is
+        how the sitting reads ("writing at the desk")."""
+        self._made = None
+        if self.writer is None or self.works is None:
+            return
+        for serial in self.works.let_go(at):
+            self.memory.add_feed(
+                at, "did", f'let "{serial.title}" go, after leaving it so long'
+            )
+        day = reflection_day(at)
+        today = [
+            entry
+            for entry in self.memory.recent_feed(FEED_FOR_WRITING)
+            if reflection_day(entry.at) == day
+        ]
+        noticed = "\n".join(entry.text for entry in today if entry.kind == "noticed")
+        open_serials = self.works.open_serials()
+        latest = self.works.latest(TITLES_SHOWN + 1)
+        context = PieceContext(
+            now=at,
+            today=today,
+            feelings=self.needs.describe(),
+            doing=writing,
+            interests=self._described_interests(at),
+            threads=self._described_threads(),
+            # What it noticed today, and where it is, bring up what it knows;
+            # anyone may read what it writes, so nothing tied to a person.
+            known=self.knowledge.known(
+                Moment(text=noticed, place=place, public=True), at
+            ),
+            practice_notes=(
+                self.crafts.notes("writing", EARLIER_PRACTICE_NOTES)
+                if self.crafts
+                else ()
+            ),
+            serials=[
+                OpenSerial(serial, next(iter(self.works.parts(serial.id)[-1:]), None))
+                for serial in open_serials
+            ],
+            may_begin=len(open_serials) < MOST_OPEN,
+            last=latest[0] if latest else None,
+            older=self.works.one_older(self.rng, skip=1),
+            titles=[work.title for work in latest[1:]],
+        )
+        written = self.writer.write_piece(context)
+        with transaction(self.conn):
+            made = None
+            if written is not None:
+                try:
+                    made = self._keep_piece(written, at, place)
+                except WorkError as error:
+                    log.info("Nothing kept from the desk: %s", error)
+            if made is None:
+                self.memory.add_feed(
+                    at, "did", "sat at the desk but found no words of its own"
+                )
+                return
+            work, text = made
+            self.memory.note(at, "did", text, place, WORK_MEMORY_STRENGTH)
+        self._made = work
+        log.info("Wrote %s of %d words.", work.form, len(work.body.split()))
+
+    def _keep_piece(
+        self, written: PieceText, at: datetime, place: str
+    ) -> tuple[Work, str]:
+        """Keep what it wrote at the desk, putting down first the serial it said it
+        would: the work, and how having written it reads in its feed. Raises
+        WorkError if it cannot be kept (see making.works)."""
+        works = self.works
+        assert works is not None
+        if written.put_down is not None:
+            put_down = works.put_down(written.put_down, at)
+            if put_down is not None:
+                self.memory.add_feed(
+                    at, "did", f'put "{put_down.title}" down, not to go on with it'
+                )
+        if written.new_serial is not None:
+            work = works.start_serial(
+                written.new_serial,
+                written.form,
+                written.so_far,
+                written.title,
+                written.text,
+                at,
+                place,
+            )
+            return work, (
+                f'began {written.form}, "{written.new_serial}", with its first '
+                f'part, "{work.title}"'
+            )
+        if written.serial is not None:
+            work = works.next_part(
+                written.serial,
+                written.title,
+                written.text,
+                written.so_far,
+                at,
+                place,
+                finished=written.finished,
+            )
+            serial = works.serial(written.serial)
+            assert serial is not None
+            if serial.ended is not None:
+                return work, (
+                    f'finished "{serial.title}" with its last part, "{work.title}"'
+                )
+            return work, f'wrote part {work.part} of "{serial.title}", "{work.title}"'
+        work = works.piece(written.form, written.title, written.text, at, place)
+        return work, f'wrote {work.form}, "{work.title}"'
+
     # --- Crafts ---------------------------------------------------------------------
 
     def _own_activities(self, place: str) -> tuple[Activity, ...]:
@@ -1816,7 +1948,8 @@ class Loop:
 
     def _practice_go(self, at: datetime, activity: Activity, place: str) -> None:
         """Credit a go at a craft, and write itself a note on how it went if the go
-        left no written work of its own. `place` is where the go was."""
+        left no written work of its own, or, if it made a work of its own at the
+        desk, on what it made. `place` is where the go was."""
         if activity.skill is None:
             return
         # The go, a new level, and its tips coming and going go in together; the note
@@ -1838,14 +1971,23 @@ class Loop:
                     self.know_how.go_hazy(activity.skill)
                 else:
                     self.know_how.clear_one(activity.skill)
-        if activity.writes is not None:
+        if activity.writes is not None and activity.writes != "work":
             return
         self._note_practice(
             at,
             activity,
             standing=after.describe(at) if after is not None else "",
             away_days=away.days if away is not None and away >= RUST_AFTER else None,
+            made=self._made_lines(),
         )
+
+    def _made_lines(self) -> list[str]:
+        """What it made at the desk just now, if anything, as the note on the go is
+        told it."""
+        work = self._made
+        if work is None:
+            return []
+        return [f'What you just wrote, {work.form} called "{work.title}":', work.body]
 
     def _practiced(self, start: datetime, end: datetime) -> list[str]:
         """The crafts it had a go at from `start` up to `end`, the most practiced
@@ -2040,8 +2182,10 @@ class Loop:
         activity: Activity,
         standing: str = "",
         away_days: int | None = None,
+        made: Sequence[str] = (),
     ) -> None:
-        """Write itself a note on how a go at a craft went."""
+        """Write itself a note on how a go at a craft went, and on what it made, if
+        it made anything (`made`, as it is told it)."""
         if self.writer is None or self.crafts is None or activity.skill is None:
             return
         craft = activity.skill
@@ -2063,6 +2207,7 @@ class Loop:
             standing=standing,
             away_days=away_days,
             know_how=self.know_how.described(craft) if self.know_how else (),
+            made=made,
         )
         text = self.writer.write_practice_note(context)
         with transaction(self.conn):

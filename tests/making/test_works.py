@@ -1,0 +1,174 @@
+"""What the resident makes (see making.works): its pieces and serials, and the
+limits kept on them in code, whatever the writer says."""
+
+import random
+from datetime import datetime, timedelta
+
+import pytest
+
+from hearth.making.works import (
+    FINISHED,
+    LET_GO,
+    LET_GO_AFTER,
+    MOST_A_DAY,
+    MOST_OPEN,
+    MOST_PARTS,
+    MOST_WORDS,
+    PUT_DOWN,
+    TITLES_COMPARED,
+    WORDS_KEPT,
+    WorkError,
+    Works,
+)
+
+# A town morning, after the day began at 4 am.
+NOW = datetime(2026, 11, 27, 9).astimezone()
+
+
+def piece(works, title="Moss", at=NOW, body="Moss on the stones."):
+    return works.piece("a poem", title, body, at, "home")
+
+
+def serial(works, title="The Lantern Keeper", at=NOW, first="The Lamp"):
+    return works.start_serial(
+        title, "a little fiction", "A lamp is lit.", first, "It began.", at, "home"
+    )
+
+
+def test_a_piece_is_kept_as_written(conn):
+    works = Works(conn)
+    work = works.piece(" a poem ", " Moss ", " Moss on the stones.\n", NOW, "home")
+    assert (work.kind, work.form, work.title, work.body) == (
+        "writing",
+        "a poem",
+        "Moss",
+        "Moss on the stones.",
+    )
+    assert (work.serial, work.part) == (None, None)
+    assert works.latest(5) == [work]
+    assert works.made_on(NOW.date()) == [work]
+
+
+def test_a_piece_a_little_over_what_it_is_asked_for_is_kept(conn):
+    work = Works(conn).piece("a poem", "Moss", "word " * (MOST_WORDS + 50), NOW, "home")
+    assert len(work.body.split()) == MOST_WORDS + 50
+
+
+@pytest.mark.parametrize(
+    ("form", "title", "body", "why"),
+    [
+        ("a poem", "", "Words.", "A title cannot be empty"),
+        ("a poem", "x" * 81, "Words.", "at most 80"),
+        ("", "Moss", "Words.", "A form cannot be empty"),
+        ("x" * 41, "Moss", "Words.", "at most 40"),
+        ("a poem", "Moss", "   ", "needs some words"),
+        ("a poem", "Moss", "word " * (WORDS_KEPT + 1), f"over {WORDS_KEPT}"),
+    ],
+)
+def test_a_piece_empty_or_too_long_is_not_kept(conn, form, title, body, why):
+    works = Works(conn)
+    with pytest.raises(WorkError, match=why):
+        works.piece(form, title, body, NOW, "home")
+    assert works.latest(5) == []
+
+
+def test_a_title_used_lately_is_not_used_again(conn):
+    works = Works(conn)
+    piece(works, "Moss, after Rain")
+    with pytest.raises(WorkError, match="written lately"):
+        piece(works, "moss after rain!")
+    serial(works)
+    with pytest.raises(WorkError, match="written lately"):
+        piece(works, "The lantern keeper")
+    # A part's own title may come again: "The Lamp" begins the serial above.
+    works.next_part(1, "The Lamp", "Again.", "It goes on.", NOW, "home")
+    # Long enough ago, a title is free again.
+    for number in range(TITLES_COMPARED):
+        piece(works, f"Piece {number}", at=NOW + timedelta(minutes=number + 1))
+    piece(works, "Moss after rain", at=NOW + timedelta(hours=1))
+
+
+def test_it_writes_so_many_pieces_a_town_day(conn):
+    works = Works(conn)
+    for number in range(MOST_A_DAY):
+        assert works.room_today(NOW)
+        piece(works, f"Piece {number}", at=NOW + timedelta(minutes=number))
+    assert not works.room_today(NOW)
+    # The town day ends at 4 am, not midnight.
+    late = NOW.replace(hour=23, minute=30)
+    assert not works.room_today(late)
+    assert works.room_today(late + timedelta(hours=5))
+
+
+def test_a_serial_goes_on_a_part_at_a_time_with_its_summary(conn):
+    works = Works(conn)
+    first = serial(works)
+    assert (first.serial, first.part, first.form) == (1, 1, "a little fiction")
+    second = works.next_part(
+        1, "The Bridge", "Then the bridge.", "A lamp, a bridge.", NOW, "garden"
+    )
+    assert (second.part, second.form, second.place) == (2, "a little fiction", "garden")
+    [open_serial] = works.open_serials()
+    assert (open_serial.title, open_serial.parts, open_serial.summary) == (
+        "The Lantern Keeper",
+        2,
+        "A lamp, a bridge.",
+    )
+    assert [part.title for part in works.parts(1)] == ["The Lamp", "The Bridge"]
+    works.next_part(1, "The End", "And so.", "All of it.", NOW, "home", finished=True)
+    ended = works.serial(1)
+    assert ended is not None
+    assert (ended.ended, ended.parts) == (FINISHED, 3)
+    assert works.open_serials() == []
+    with pytest.raises(WorkError, match="not open"):
+        works.next_part(1, "More", "More.", "More.", NOW, "home")
+
+
+def test_so_many_serials_are_open_at_once(conn):
+    works = Works(conn)
+    for number in range(MOST_OPEN):
+        serial(works, f"Serial {number}")
+    with pytest.raises(WorkError, match="open already"):
+        serial(works, "One too many")
+    assert len(works.open_serials()) == MOST_OPEN
+
+
+def test_a_serial_ends_with_its_last_part_allowed(conn):
+    works = Works(conn)
+    serial(works)
+    for part in range(2, MOST_PARTS + 1):
+        works.next_part(1, f"Part {part}", "On.", "On and on.", NOW, "home")
+    ended = works.serial(1)
+    assert ended is not None
+    assert (ended.parts, ended.ended) == (MOST_PARTS, FINISHED)
+
+
+def test_a_serial_can_be_put_down_or_is_let_go_when_left(conn):
+    works = Works(conn)
+    serial(works, "Put Down")
+    serial(works, "Left", at=NOW + timedelta(days=1))
+    put = works.put_down(1, NOW)
+    assert put is not None
+    assert put.ended == PUT_DOWN
+    assert works.put_down(1, NOW) is None
+    assert works.let_go(NOW + LET_GO_AFTER) == []
+    [let_go] = works.let_go(NOW + timedelta(days=1) + LET_GO_AFTER)
+    assert (let_go.title, let_go.ended) == ("Left", LET_GO)
+    # Its parts are kept.
+    assert [part.title for part in works.parts(2)] == ["The Lamp"]
+
+
+def test_one_older_piece_is_any_but_the_latest(conn):
+    works = Works(conn)
+    assert works.one_older(random.Random(1), skip=1) is None
+    piece(works, "One")
+    assert works.one_older(random.Random(1), skip=1) is None
+    piece(works, "Two", at=NOW + timedelta(minutes=1))
+    piece(works, "Three", at=NOW + timedelta(minutes=2))
+    seen = {
+        older.title
+        for seed in range(20)
+        if (older := works.one_older(random.Random(seed), skip=1))
+    }
+    assert seen == {"One", "Two"}
+    assert [work.title for work in works.latest(2)] == ["Three", "Two"]

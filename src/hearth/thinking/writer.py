@@ -6,7 +6,9 @@ what actually happened today, how it feels, what it remembers, and a few of its 
 earlier entries, so its voice builds on itself. When the big model is no longer within
 the day's allowance it uses the small one, and when nothing is, it writes nothing.
 Letters are written the same way, from the letters being answered and what the
-resident remembers about the person who wrote them.
+resident remembers about the person who wrote them. So is what it writes of its own
+at the desk (see pieces), answered as a form, a title and the text, with which
+serial it goes on with, if any.
 """
 
 import json
@@ -27,6 +29,14 @@ from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask, writing_model
+from hearth.thinking.pieces import (
+    PIECE_SCHEMA,
+    PieceContext,
+    PieceText,
+    parse_piece,
+    piece_prompt,
+    piece_system_prompt,
+)
 from hearth.thinking.prompts import introduction, year_ago
 from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.clock import (
@@ -93,7 +103,9 @@ class PracticeContext:
     and its open projects in it, each described. `standing` is how it stands at the
     craft now, in words ("getting the hang of it"), and `away_days` how many days it
     had been since its last go, if long enough to have gone rusty. `know_how` holds
-    what it has worked out about the craft, hazy tips marked."""
+    what it has worked out about the craft, hazy tips marked. `made` is what the go
+    made, if anything, as it is to be told it ("the poem "Moss" you just wrote",
+    then its text), so the note can say what it thinks of it."""
 
     now: datetime
     craft: str
@@ -104,6 +116,7 @@ class PracticeContext:
     standing: str = ""
     away_days: int | None = None
     know_how: Sequence[str] = ()
+    made: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +177,11 @@ class Writer(Protocol):
         """A short note to itself on a go at a craft, or None if none gets written."""
         ...
 
+    def write_piece(self, context: PieceContext) -> PieceText | None:
+        """Something of its own, written at the desk, or None if nothing gets
+        written."""
+        ...
+
 
 class ScriptedWriter:
     """A plain summary of the day from the feed. Free, for testing."""
@@ -198,6 +216,27 @@ class ScriptedWriter:
             return f"My first go at {context.craft}. I have a lot to learn."
         return f"Another go at {context.craft}. It is coming along."
 
+    def write_piece(self, context: PieceContext) -> PieceText | None:
+        written = {work.title for work in (context.last, context.older) if work}
+        written |= set(context.titles)
+        return next(
+            (piece for piece in SCRIPTED_PIECES if piece.title not in written), None
+        )
+
+
+SCRIPTED_PIECES = (
+    PieceText(
+        "a poem",
+        "The Lamp",
+        "The lamp hums low,\nthe den is warm,\nand the night can wait outside.",
+    ),
+    PieceText("a list", "Things in the Stream", "A spoon. A button. A cloud, once."),
+    PieceText(
+        "a poem",
+        "Moss",
+        "Moss on the stones\nkeeps the rain\nlong after it has gone.",
+    ),
+)
 
 SCRIPTED_PINS = (
     PinText("question", "Does anyone know why the stream sounds louder at night?"),
@@ -265,6 +304,23 @@ class ModelWriter:
         )
         text = self._ask(request, "note the practice")
         return (text or "").strip() or None
+
+    def write_piece(self, context: PieceContext) -> PieceText | None:
+        model = writing_model(self.provider, self.budget)
+        if model is None:
+            log.info("Too tired to write: the day's allowance is spent.")
+            return None
+        request = Request(
+            model=model,
+            system=piece_system_prompt(self.identity, self._own_lines()),
+            prompt=piece_prompt(context),
+            max_tokens=MAX_TOKENS,
+            effort="medium",
+            schema=PIECE_SCHEMA,
+        )
+        text = self._ask(request, "write something of its own")
+        open_serials = {open_serial.serial.id for open_serial in context.serials}
+        return parse_piece(text, open_serials) if text is not None else None
 
     def _write(self, system: str, prompt: str) -> str | None:
         model = writing_model(self.provider, self.budget)
@@ -382,6 +438,8 @@ def practice_prompt(context: PracticeContext) -> str:
     if context.know_how:
         parts += ["", f"What you have worked out about {context.craft}:"]
         parts += [f"- {tip}" for tip in context.know_how]
+    if context.made:
+        parts += ["", *context.made]
     if context.earlier_notes:
         parts += ["", f"Your last notes on {context.craft}:"]
         parts += [

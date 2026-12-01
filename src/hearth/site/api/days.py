@@ -1,11 +1,16 @@
 """The Its days page: last night's look back, the days before in brief, today's
 diary and today's thoughts (only when asked for, since there can be a few hundred),
-what it found and kept, the threads it closed, and the noticeboard."""
+what it wrote of its own today, what it found and kept, the threads it closed, and
+the noticeboard.
+
+What it wrote shows by title alone, each opening whole on the page (in a popup),
+with every part of its serial, for a part of one, to go back and forth through."""
 
 import sqlite3
 from datetime import datetime
 
 from hearth.mail.board import Board
+from hearth.making.works import Serial, Work, Works
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.threads import Threads
@@ -17,6 +22,7 @@ from hearth.site.api.shared import (
     listed,
     page,
     thought,
+    town_moment,
     written,
 )
 from hearth.site.context import PageContext
@@ -76,6 +82,16 @@ def _days(
             words.say("days.nothing_written"),
         ),
         "thoughts": _day_thoughts(context, conn, said, now, thoughts),
+        "works": {
+            **listed(
+                words.say("days.works"),
+                _works_today(context, conn, said, now),
+                words.say("days.no_works"),
+            ),
+            "close": words.say("works.close"),
+            "before": words.say("works.before"),
+            "after": words.say("works.after"),
+        },
         "finds": listed(
             words.say("days.found", name=name),
             _kept_finds(context, conn, said),
@@ -130,6 +146,43 @@ def _day_thoughts(
         "show": words.say("days.show_thoughts", count=count),
         "hide": words.say("days.hide_thoughts"),
         "items": items,
+    }
+
+
+def _works_today(
+    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
+) -> list[object]:
+    """What it wrote of its own today, newest first: each by its title and form,
+    with when, and, to read it whole, its parts (every part of its serial, for a
+    part of one, or itself alone) and which of them it is."""
+    works, items = Works(conn), []
+    for work in reversed(works.made_on(reflection_day(now))):
+        serial = works.serial(work.serial) if work.serial is not None else None
+        parts = works.parts(serial.id) if serial is not None else [work]
+        items.append(
+            {
+                "title": written(said, work.title),
+                "form": written(said, work.form),
+                "at": town_moment(context.words, work.made_at, context.clock),
+                "serial": written(said, serial.title) if serial else None,
+                "parts": [_part(context.words, said, part, serial) for part in parts],
+                "shown": [part.id for part in parts].index(work.id),
+            }
+        )
+    return items
+
+
+def _part(words: Words, said: Translated, work: Work, serial: Serial | None) -> Data:
+    """Something it wrote, whole: its title, which part of its serial it is, if it
+    is one, and its text."""
+    return {
+        "title": written(said, work.title),
+        "part": (
+            words.say("works.part", part=work.part, serial=said.text(serial.title))
+            if serial is not None and work.part is not None
+            else None
+        ),
+        "said": written(said, work.body),
     }
 
 

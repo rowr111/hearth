@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished.
-WRITINGS = ("diary", "letter", "pin")
+WRITINGS = ("diary", "letter", "pin", "work")
 READINGS = ("diary", "mail", "finds", "notes", "web")
 REMOVALS = ("pin",)
 
@@ -32,6 +32,7 @@ CONDITIONS = {
     "has finds": "you have not kept anything you found yet",
     "has notes": "there are no notes to reread yet",
     "something to look up": "there is nothing you are wondering about to look up",
+    "room to write": "you have written all you can for today",
     "clear sky": "the sky is not clear",
     "dry": "it is wet out",
 }

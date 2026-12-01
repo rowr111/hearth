@@ -679,6 +679,52 @@ h3 {
   margin-top: 0;
 }
 
+/* A popup, to read something whole: warm white edged in ink over the page, the page
+   dimmed behind it, scrolling if it runs long, its close button at the top right.
+   Its inside has the room round it, so a click on the dialog itself is a click
+   outside it. What it wrote shows with its line breaks kept, as a poem needs. A
+   title that opens one reads as a link. */
+
+.popup {
+  max-width: min(40rem, 92vw);
+  max-height: 85vh;
+  padding: 0;
+  color: var(--ink);
+  background: var(--card);
+  border: 2px solid var(--ink);
+}
+
+.popup::backdrop {
+  background: rgb(47 42 53 / 0.55); /* ink */
+}
+
+.popup-inside {
+  padding: 1rem 1.25rem;
+}
+
+.popup-inside h2 {
+  margin-top: 0;
+}
+
+.popup-close {
+  margin: 0;
+  text-align: right;
+}
+
+.work-text {
+  white-space: pre-wrap;
+}
+
+.work-title {
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
 /* A letter on the mailbox's card: folded to who, when and its start, opening to the
    whole of it, line breaks kept. */
 

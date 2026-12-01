@@ -8,6 +8,7 @@ from datetime import datetime
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
+from hearth.making.works import Works
 from hearth.remembering.lookups import Lookups, what_to_look_up
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.crafts import Crafts
@@ -116,6 +117,7 @@ def what_it_is_told(
                 Finds(conn, ()),
                 weather,
                 something_to_look_up=topic is not None,
+                room_to_write=Works(conn).room_today(now),
             ),
             extras_source=Crafts(conn, context.town).activities_at,
             weather_source=lambda: weather,

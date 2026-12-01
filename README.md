@@ -2,7 +2,7 @@
 
 A warm place where a small creature lives.
 
-hearth is a small private town where an AI creature lives on its own. It decides what to do from moment to moment, keeps a diary, remembers what happened, works out what makes it feel better, and slowly changes who it is. You watch it on a few local web pages, and you can leave it notes, which it reads and answers.
+hearth is a small private town where an AI creature lives on its own. It decides what to do from moment to moment, keeps a diary, writes things of its own at the desk in its den (poems, essays, a serial a part at a time, whatever it likes), remembers what happened, works out what makes it feel better, and slowly changes who it is. You watch it on a few local web pages, and you can leave it notes, which it reads and answers.
 
 ## What you need
 
@@ -67,7 +67,7 @@ The pages are served only to your own machine, and need no login. The public vie
 
 - **Town**, the home page: its town, drawn in pixels, with it moving about live, by day and night and in the real weather. A newcomer sees a "?" over everything they can click, in the town and inside its buildings: each goes once its thing is clicked, and the rest stay until each has been. The "?" button on the town turns them off, or brings them all back. On a computer, each one's name shows by the mouse when it is over it.
 - **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the real day has cost.
-- **Its days**: last night's look back, the days before, today's diary and thoughts, what it found, and its noticeboard.
+- **Its days**: last night's look back, the days before, today's diary and thoughts, what it wrote of its own today, what it found, and its noticeboard. What it wrote shows by title, each opening whole in a popup; the part of a serial goes back and forth through all its parts there.
 - **Memories**: what it keeps for good, and what it remembers most just now.
 - **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens.
 - **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes in any 24 hours. A friend's note you let through on the Friends page says so here. Any letter here can be hidden, for good: it disappears from every page, a note takes your creature's reply to it with it, and your creature forgets what it remembered of them.
@@ -81,7 +81,7 @@ The pages come in English and Japanese. They follow your browser's language, and
 
 ## What it costs
 
-hearth thinks with two models: a small one for its moment-to-moment choices, and a big one for its diary, its letters and its nightly look back. Which two, and what they cost, depends on the provider (see Models and providers below). A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with its small model (see Looking things up below): with Claude's own web search, each search costs about a cent on top of the tokens; through SearXNG, the search is free, and only the tokens are paid for. It never spends more than the daily allowance, which is counted per real day, starting over at midnight your time (the town's own days are shorter): past three quarters of it, it uses only its small model, and once it is all spent it carries on with simple rules until the next real day. The Who it is page shows what the real day has cost so far.
+hearth thinks with two models: a small one for its moment-to-moment choices, and a big one for its diary, its letters, what it writes of its own and its nightly look back. Which two, and what they cost, depends on the provider (see Models and providers below). A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with its small model (see Looking things up below): with Claude's own web search, each search costs about a cent on top of the tokens; through SearXNG, the search is free, and only the tokens are paid for. It never spends more than the daily allowance, which is counted per real day, starting over at midnight your time (the town's own days are shorter): past three quarters of it, it uses only its small model, and once it is all spent it carries on with simple rules until the next real day. The Who it is page shows what the real day has cost so far.
 
 ## Models and providers
 

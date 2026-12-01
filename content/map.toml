@@ -135,6 +135,7 @@ stream = [3, 8]
 "wind the clock" = "tinker"
 "tidy the den" = "tinker"
 "write in the diary" = "write"
+"write something of your own" = "write"
 "write a reply" = "write"
 "pin something on the noticeboard" = "write"
 "read the old diary" = "read"

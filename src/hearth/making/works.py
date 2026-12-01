@@ -1,0 +1,330 @@
+"""What the resident makes, kept as works: for now its writing, written at the desk
+in the den (see the loop's _write_piece). A piece stands on its own, or is one part
+of a serial, written a part at a time, which keeps the summary of it so far, so the
+next part can go on from that and the last part alone, never every part before it.
+
+Some limits are kept here, in code, whatever the writer says: at most MOST_A_DAY
+pieces in a town day (see room_today), each asked to be up to MOST_WORDS words and
+kept up to WORDS_KEPT, so one that runs a little long is not thrown away; at most
+MOST_OPEN serials open at once, and MOST_PARTS parts to one, the last of which ends
+it; a title the same as one of the last TITLES_COMPARED (see same_title) is not
+taken, for a piece or a serial, since a part's own title may well be "Part one"
+again. A serial not written for LET_GO_AFTER is let go, its parts still kept.
+"""
+
+import random
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from hearth import storage
+from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.town.clock import reflection_day, reflection_span
+
+# The kinds of work, and the ways a serial ends.
+WRITING = "writing"
+FINISHED = "finished"
+PUT_DOWN = "put down"
+LET_GO = "let go"
+
+MOST_A_DAY = 3
+MOST_WORDS = 600
+WORDS_KEPT = 750
+MOST_TITLE_CHARS = 80
+MOST_FORM_CHARS = 40
+MOST_SUMMARY_CHARS = 1200
+MOST_OPEN = 2
+MOST_PARTS = 12
+LET_GO_AFTER = timedelta(days=14)
+TITLES_COMPARED = 20
+
+
+class WorkError(ValueError):
+    """A piece that cannot be kept: why, in a sentence."""
+
+
+@dataclass(frozen=True, slots=True)
+class Work:
+    """Something the resident made: its kind, its form in its own words ("a
+    poem"), its title and text, when and where it made it (town time), and, for a
+    part of a serial, which serial and which part."""
+
+    id: int
+    kind: str
+    form: str
+    title: str
+    body: str
+    made_at: datetime
+    place: str
+    serial: int | None = None
+    part: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Serial:
+    """A serial: its title and form, the summary of it so far, when it began and
+    was last written, how many parts it has, and, once it ended, when and how (one
+    of FINISHED, PUT_DOWN, LET_GO)."""
+
+    id: int
+    title: str
+    form: str
+    summary: str
+    started_at: datetime
+    written_at: datetime
+    parts: int
+    ended_at: datetime | None = None
+    ended: str | None = None
+
+
+class Works:
+    """The resident's works and serials (the works and serials tables)."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    def piece(self, form: str, title: str, body: str, at: datetime, place: str) -> Work:
+        """Keep a piece written on its own at `at`, in `place`. Raises WorkError for
+        one that cannot be kept (see the module)."""
+        form, title, body = self._checked(form, title, body)
+        if self.same_title(title):
+            raise WorkError(f'"{title}" is the title of something written lately.')
+        with storage.transaction(self.conn):
+            return self._add(form, title, body, at, place)
+
+    def start_serial(
+        self,
+        serial_title: str,
+        form: str,
+        summary: str,
+        title: str,
+        body: str,
+        at: datetime,
+        place: str,
+    ) -> Work:
+        """Begin a serial called `serial_title` with its first part, `title`, at `at`,
+        in `place`, with the summary of it so far. Raises WorkError if it cannot
+        begin (see the module)."""
+        form, title, body = self._checked(form, title, body)
+        serial_title = _within(serial_title, MOST_TITLE_CHARS, "A serial's title")
+        summary = _within(summary, MOST_SUMMARY_CHARS, "A serial's summary")
+        if self.same_title(serial_title):
+            raise WorkError(
+                f'"{serial_title}" is the title of something written lately.'
+            )
+        with storage.transaction(self.conn):
+            if len(self.open_serials()) >= MOST_OPEN:
+                raise WorkError(f"There are {MOST_OPEN} serials open already.")
+            serial = self.conn.execute(
+                "INSERT INTO serials (title, form, summary, started_at, written_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (serial_title, form, summary, db_time(at), db_time(at)),
+            ).lastrowid
+            return self._add(form, title, body, at, place, serial, 1)
+
+    def next_part(
+        self,
+        serial_id: int,
+        title: str,
+        body: str,
+        summary: str,
+        at: datetime,
+        place: str,
+        finished: bool = False,
+    ) -> Work:
+        """Write the next part of the open serial `serial_id`, at `at`, in `place`,
+        with the summary of it so far; it ends the serial if `finished`, or if it is
+        its MOST_PARTS-th. Raises WorkError if it cannot be written (see the
+        module)."""
+        summary = _within(summary, MOST_SUMMARY_CHARS, "A serial's summary")
+        with storage.transaction(self.conn):
+            serial = self.serial(serial_id)
+            if serial is None or serial.ended is not None:
+                raise WorkError("That serial is not open.")
+            form, title, body = self._checked(serial.form, title, body)
+            part = serial.parts + 1
+            work = self._add(form, title, body, at, place, serial.id, part)
+            self.conn.execute(
+                "UPDATE serials SET summary = ?, written_at = ? WHERE id = ?",
+                (summary, db_time(at), serial.id),
+            )
+            if finished or part >= MOST_PARTS:
+                self._end(serial.id, at, FINISHED)
+            return work
+
+    def put_down(self, serial_id: int, at: datetime) -> Serial | None:
+        """Put the open serial `serial_id` down at `at`, not to go on with it: the
+        serial, or None if none was open by that id."""
+        with storage.transaction(self.conn):
+            serial = self.serial(serial_id)
+            if serial is None or serial.ended is not None:
+                return None
+            self._end(serial.id, at, PUT_DOWN)
+        return self.serial(serial_id)
+
+    def let_go(self, now: datetime) -> list[Serial]:
+        """Let go every open serial not written for LET_GO_AFTER by `now`: those let
+        go."""
+        with storage.transaction(self.conn):
+            stale = [
+                serial
+                for serial in self.open_serials()
+                if now - serial.written_at >= LET_GO_AFTER
+            ]
+            for serial in stale:
+                self._end(serial.id, now, LET_GO)
+        return [ended for serial in stale if (ended := self.serial(serial.id))]
+
+    def serial(self, serial_id: int) -> Serial | None:
+        """The serial `serial_id`, if there is one."""
+        row = self.conn.execute(
+            f"{SERIALS} WHERE serials.id = ? GROUP BY serials.id", (serial_id,)
+        ).fetchone()
+        return _serial(row) if row is not None else None
+
+    def open_serials(self) -> list[Serial]:
+        """The serials not ended, the one written longest ago first."""
+        rows = self.conn.execute(
+            f"{SERIALS} WHERE serials.ended IS NULL GROUP BY serials.id "
+            "ORDER BY serials.written_at, serials.id"
+        )
+        return [_serial(row) for row in rows]
+
+    def parts(self, serial_id: int) -> list[Work]:
+        """The parts of the serial `serial_id`, in order."""
+        rows = self.conn.execute(
+            f"{WORKS} WHERE serial = ? ORDER BY part", (serial_id,)
+        )
+        return [_work(row) for row in rows]
+
+    def made_on(self, day: date) -> list[Work]:
+        """What it made on the town day `day` (see reflection_day), in order."""
+        start, end = reflection_span(day)
+        rows = self.conn.execute(
+            f"{WORKS} WHERE made_at >= ? AND made_at < ? ORDER BY made_at, id",
+            (db_time(start), db_time(end)),
+        )
+        return [_work(row) for row in rows]
+
+    def room_today(self, now: datetime) -> bool:
+        """Whether it may write more today: it has written fewer than MOST_A_DAY
+        pieces in the town day `now` is in."""
+        return len(self.made_on(reflection_day(now))) < MOST_A_DAY
+
+    def latest(self, limit: int) -> list[Work]:
+        """The last `limit` things it made, newest first."""
+        rows = self.conn.execute(
+            f"{WORKS} ORDER BY made_at DESC, id DESC LIMIT ?", (limit,)
+        )
+        return [_work(row) for row in rows]
+
+    def one_older(self, rng: random.Random, skip: int) -> Work | None:
+        """One thing it made, at random, but its last `skip`; or None if it has made
+        no more than those."""
+        rows = self.conn.execute(
+            f"{WORKS} ORDER BY made_at DESC, id DESC LIMIT -1 OFFSET ?", (skip,)
+        ).fetchall()
+        return _work(rng.choice(rows)) if rows else None
+
+    def same_title(self, title: str) -> bool:
+        """Whether `title` is, but for case, spaces and marks, the title of one of
+        the last TITLES_COMPARED pieces on their own or serials it began."""
+        rows = self.conn.execute(
+            "SELECT title FROM ("
+            " SELECT title, made_at AS at FROM works WHERE serial IS NULL"
+            " UNION ALL SELECT title, started_at AS at FROM serials"
+            ") ORDER BY at DESC LIMIT ?",
+            (TITLES_COMPARED,),
+        )
+        folded = _folded(title)
+        return any(_folded(row["title"]) == folded for row in rows)
+
+    def _add(
+        self,
+        form: str,
+        title: str,
+        body: str,
+        at: datetime,
+        place: str,
+        serial: int | None = None,
+        part: int | None = None,
+    ) -> Work:
+        work_id = self.conn.execute(
+            "INSERT INTO works (kind, form, title, body, made_at, place, serial, part)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (WRITING, form, title, body, db_time(at), place, serial, part),
+        ).lastrowid
+        assert work_id is not None
+        return Work(work_id, WRITING, form, title, body, at, place, serial, part)
+
+    def _end(self, serial_id: int, at: datetime, how: str) -> None:
+        self.conn.execute(
+            "UPDATE serials SET ended_at = ?, ended = ? WHERE id = ?",
+            (db_time(at), how, serial_id),
+        )
+
+    @staticmethod
+    def _checked(form: str, title: str, body: str) -> tuple[str, str, str]:
+        """A piece's form, title and text, trimmed; raises WorkError if any is empty
+        or too long."""
+        form = _within(form, MOST_FORM_CHARS, "A form")
+        title = _within(title, MOST_TITLE_CHARS, "A title")
+        body = body.strip()
+        if not body:
+            raise WorkError("A piece needs some words in it.")
+        words = len(body.split())
+        if words > WORDS_KEPT:
+            raise WorkError(f"A piece of {words} words is over {WORDS_KEPT}.")
+        return form, title, body
+
+
+# What the queries read: each work, and each serial with how many parts it has.
+WORKS = "SELECT id, kind, form, title, body, made_at, place, serial, part FROM works"
+SERIALS = (
+    "SELECT serials.id, serials.title, serials.form, serials.summary, "
+    "serials.started_at, serials.written_at, serials.ended_at, serials.ended, "
+    "COUNT(works.id) AS parts FROM serials LEFT JOIN works ON works.serial = serials.id"
+)
+
+
+def _within(text: str, most: int, what: str) -> str:
+    """`text`, trimmed; raises WorkError if it is empty or over `most` characters."""
+    text = text.strip()
+    if not text:
+        raise WorkError(f"{what} cannot be empty.")
+    if len(text) > most:
+        raise WorkError(f"{what} can be at most {most} characters.")
+    return text
+
+
+def _folded(title: str) -> str:
+    """A title as compared: its letters and digits alone, in one case."""
+    return "".join(char for char in title.casefold() if char.isalnum())
+
+
+def _work(row: sqlite3.Row) -> Work:
+    return Work(
+        id=row["id"],
+        kind=row["kind"],
+        form=row["form"],
+        title=row["title"],
+        body=row["body"],
+        made_at=parse_db_time(row["made_at"]),
+        place=row["place"],
+        serial=row["serial"],
+        part=row["part"],
+    )
+
+
+def _serial(row: sqlite3.Row) -> Serial:
+    return Serial(
+        id=row["id"],
+        title=row["title"],
+        form=row["form"],
+        summary=row["summary"],
+        started_at=parse_db_time(row["started_at"]),
+        written_at=parse_db_time(row["written_at"]),
+        parts=row["parts"],
+        ended_at=parse_db_time_or_none(row["ended_at"]),
+        ended=row["ended"],
+    )

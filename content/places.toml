@@ -32,7 +32,8 @@
 #                ahead of doing nothing when there is nothing left to ease
 #     writes     optional: what finishing it writes ("diary" for a diary entry,
 #                "letter" for a reply to a letter it has read, "pin" for a wish
-#                or question on the noticeboard)
+#                or question on the noticeboard, "work" for a piece of its own or
+#                the next part of a serial: see making/works.py)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox, "finds" to look over
 #                something it found and kept, "notes" to reread a note it has had,
@@ -42,7 +43,8 @@
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
 #                "holding a find", "has finds", "has notes", "something to look
-#                up", "clear sky", "dry", or a chore's condition); it is only on
+#                up", "room to write", "clear sky", "dry", or a chore's
+#                condition); it is only on
 #                offer while that is true
 #                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
@@ -182,6 +184,15 @@ doing = "writing in the diary"
 minutes = 10
 satisfies = { expression = 0.3, quiet = 0.2 }
 writes = "diary"
+skill = "writing"
+
+[[places.home.activities]]
+label = "write something of your own"
+doing = "writing at the desk"
+minutes = 40
+satisfies = { expression = 0.5, quiet = 0.2 }
+writes = "work"
+only_when = "room to write"
 skill = "writing"
 
 [[places.home.activities]]

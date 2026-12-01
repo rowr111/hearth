@@ -263,6 +263,17 @@ nothing_closed = "Nothing closed yet."
 board = "Noticeboard"
 nothing_pinned = "Nothing pinned yet."
 written = "(written {when})"
+# What it wrote of its own today, at the desk in the den.
+works = "Written today"
+no_works = "Nothing of its own written today yet."
+
+# Something it wrote, opened whole in a popup: which part of its serial it is, the
+# button that closes it, and those that go to the part before and after.
+[works]
+part = "Part {part} of {serial}"
+close = "Close"
+before = "The part before"
+after = "The part after"
 
 # How a thread ended, by the outcome's name in hearth.
 [days.outcomes]

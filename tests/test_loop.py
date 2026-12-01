@@ -25,6 +25,7 @@ from hearth.loop import (
 from hearth.mail.board import BOARD_SIZE, Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
+from hearth.making.works import LET_GO_AFTER, MOST_A_DAY, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import BREATHER, Lookups, Source
 from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
@@ -47,6 +48,7 @@ from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.happener import ScriptedHappener
 from hearth.thinking.looking import LookedUp
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
+from hearth.thinking.pieces import PieceText
 from hearth.thinking.reflection import Keep, Reflection, ReflectionUnavailable
 from hearth.thinking.screening import Verdict
 from hearth.thinking.translator import ScriptedTranslator
@@ -424,6 +426,188 @@ def test_when_no_words_come_the_feed_says_so(conn, tmp_path):
     loop.step()
     assert diary.entries_on(AFTERNOON.date()) == []
     assert "sat with the diary but found no words" in feed(conn, "did")
+
+
+# --- Writing of its own at the desk -------------------------------------------------
+
+
+class DeskWriter:
+    """A writer at the desk answering with `pieces`, in turn (nothing once they run
+    out), keeping what it was given; and noting each go at writing."""
+
+    def __init__(self, *pieces):
+        self.pieces = list(pieces)
+        self.contexts = []
+        self.practice = []
+
+    def write_piece(self, context):
+        self.contexts.append(context)
+        return self.pieces.pop(0) if self.pieces else None
+
+    def write_practice_note(self, context):
+        self.practice.append(context)
+        return "Shorter lines next time."
+
+
+def desk_loop(conn, writer):
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("write something of your own"),
+        writer=writer,
+        works=Works(conn),
+        crafts=Crafts(conn, TOWN),
+        practice=Practice(conn),
+    )
+    return loop, clock
+
+
+def sit_at_the_desk(loop, clock):
+    """Start writing at the desk, and finish."""
+    loop.step()
+    clock.advance(timedelta(minutes=40))
+    loop.step()
+
+
+def test_at_the_desk_it_writes_a_piece_and_notes_what_it_thinks_of_it(conn):
+    writer = DeskWriter(PieceText("a poem", "Heron", "Grey and still."))
+    loop, clock = desk_loop(conn, writer)
+    sit_at_the_desk(loop, clock)
+    [work] = Works(conn).latest(5)
+    assert (work.form, work.title, work.body, work.place) == (
+        "a poem",
+        "Heron",
+        "Grey and still.",
+        "home",
+    )
+    assert 'wrote a poem, "Heron"' in feed(conn, "did")
+    assert conn.execute(
+        "SELECT 1 FROM memories WHERE text = 'wrote a poem, \"Heron\"'"
+    ).fetchone()
+    [context] = writer.contexts
+    assert context.doing == "writing at the desk"
+    assert (context.last, context.older, context.serials) == (None, None, [])
+    # The note on the go at writing is told what it wrote.
+    [note] = writer.practice
+    assert note.craft == "writing"
+    assert note.made == [
+        'What you just wrote, a poem called "Heron":',
+        "Grey and still.",
+    ]
+
+
+def test_it_is_shown_its_own_writing_and_open_serials_at_the_desk(conn):
+    works = Works(conn)
+    works.piece("a poem", "Moss", "Moss on the stones.", MORNING, "home")
+    works.start_serial(
+        "The Lantern Keeper",
+        "a little fiction",
+        "A lamp.",
+        "The Lamp",
+        "Lit.",
+        MORNING + timedelta(minutes=1),
+        "home",
+    )
+    writer = DeskWriter(
+        PieceText(
+            "a little fiction",
+            "The Bridge",
+            "Then a bridge.",
+            serial=1,
+            so_far="A lamp, a bridge.",
+        )
+    )
+    loop, clock = desk_loop(conn, writer)
+    sit_at_the_desk(loop, clock)
+    [context] = writer.contexts
+    assert context.last is not None and context.last.title == "The Lamp"
+    assert context.older is not None and context.older.title == "Moss"
+    [open_serial] = context.serials
+    assert (open_serial.serial.title, open_serial.last.title) == (
+        "The Lantern Keeper",
+        "The Lamp",
+    )
+    assert 'wrote part 2 of "The Lantern Keeper", "The Bridge"' in feed(conn, "did")
+    assert works.serial(1).summary == "A lamp, a bridge."
+
+
+def test_a_serial_begun_put_down_and_finished_at_the_desk(conn):
+    works = Works(conn)
+    works.start_serial(
+        "Old Thing", "an essay", "It was.", "One", "Once.", MORNING, "home"
+    )
+    writer = DeskWriter(
+        PieceText(
+            "a little fiction",
+            "The Lamp",
+            "Lit.",
+            new_serial="The Lantern Keeper",
+            so_far="A lamp.",
+            put_down=1,
+        ),
+        PieceText(
+            "a little fiction",
+            "The End",
+            "Out.",
+            serial=2,
+            so_far="A lamp, out.",
+            finished=True,
+        ),
+    )
+    loop, clock = desk_loop(conn, writer)
+    sit_at_the_desk(loop, clock)
+    did = feed(conn, "did")
+    assert 'put "Old Thing" down, not to go on with it' in did
+    assert (
+        'began a little fiction, "The Lantern Keeper", with its first part, '
+        '"The Lamp"' in did
+    )
+    clock.advance(timedelta(hours=3))
+    sit_at_the_desk(loop, clock)
+    assert 'finished "The Lantern Keeper" with its last part, "The End"' in feed(
+        conn, "did"
+    )
+    assert works.open_serials() == []
+
+
+def test_when_nothing_it_writes_can_be_kept_the_feed_says_so(conn):
+    works = Works(conn)
+    works.piece("a poem", "Heron", "Earlier.", MORNING, "home")
+    loop, clock = desk_loop(
+        conn, DeskWriter(PieceText("a poem", "heron!", "Grey again."))
+    )
+    sit_at_the_desk(loop, clock)
+    assert "sat at the desk but found no words of its own" in feed(conn, "did")
+    assert [work.title for work in works.latest(5)] == ["Heron"]
+
+
+def test_the_desk_is_not_offered_once_it_has_written_its_fill_today(conn):
+    works = Works(conn)
+    for number in range(MOST_A_DAY):
+        works.piece("a poem", f"Piece {number}", "Words.", MORNING, "home")
+    loop, _ = desk_loop(conn, DeskWriter())
+    offered = [move.label for move in loop.world.offered_moves()]
+    assert "write something of your own" not in offered
+    assert "write in the diary" in offered
+
+
+def test_a_serial_left_too_long_is_let_go_at_the_desk(conn):
+    works = Works(conn)
+    works.start_serial(
+        "Old Thing",
+        "an essay",
+        "It was.",
+        "One",
+        "Once.",
+        AFTERNOON - LET_GO_AFTER,
+        "home",
+    )
+    loop, clock = desk_loop(conn, DeskWriter())
+    sit_at_the_desk(loop, clock)
+    assert 'let "Old Thing" go, after leaving it so long' in feed(conn, "did")
+    assert works.open_serials() == []
 
 
 class WaitsThenFails:

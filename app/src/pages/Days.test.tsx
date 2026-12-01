@@ -3,8 +3,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { Days as DaysData } from "../data/days";
 import type { Thought } from "../data/shared";
-import { columns, fakeHearth, inApp, listed, MORNING } from "../testing";
+import {
+  columns,
+  fakeHearth,
+  inApp,
+  listed,
+  MORNING,
+  popupDialogs,
+} from "../testing";
 import { Days } from "./Days";
+
+popupDialogs();
 
 const THOUGHT: Thought = {
   at: MORNING,
@@ -44,6 +53,50 @@ const CLOSED: DaysData = {
     show: "Show all 2 of today's thoughts",
     hide: "Hide today's thoughts",
     items: null,
+  },
+  works: {
+    ...listed(
+      "Written today",
+      [
+        {
+          title: { text: "Moss" },
+          form: { text: "a poem" },
+          at: MORNING,
+          serial: null,
+          parts: [
+            {
+              title: { text: "Moss" },
+              part: null,
+              said: { text: "Moss on the stones\nkeeps the rain." },
+            },
+          ],
+          shown: 0,
+        },
+        {
+          title: { text: "The Bridge" },
+          form: { text: "a little fiction" },
+          at: { ...MORNING, datetime: "2026-12-01T16:00:00+09:00" },
+          serial: { text: "The Lantern Keeper" },
+          parts: [
+            {
+              title: { text: "The Lamp" },
+              part: "Part 1 of The Lantern Keeper",
+              said: { text: "It began with a lamp." },
+            },
+            {
+              title: { text: "The Bridge" },
+              part: "Part 2 of The Lantern Keeper",
+              said: { text: "Then came the bridge." },
+            },
+          ],
+          shown: 1,
+        },
+      ],
+      "Nothing of its own written today yet.",
+    ),
+    close: "Close",
+    before: "The part before",
+    after: "The part after",
   },
   finds: listed("Found and kept", [
     { day: "Year 1, Day 2", text: "a blue feather, in the garden" },
@@ -105,9 +158,11 @@ it("shows its days, as text, each part where the stylesheet expects it", async (
   const entry = screen.getByText("Day one, and the <lamp> is lit.");
   expect(entry.className).toBe("entry");
   expect(entry.parentElement?.tagName).toBe("ARTICLE");
-  expect(screen.getByText(MORNING.shown).getAttribute("title")).toBe(
-    MORNING.title,
-  );
+  expect(
+    screen
+      .getByText(MORNING.shown, { selector: ".diary time" })
+      .getAttribute("title"),
+  ).toBe(MORNING.title);
   expect(
     screen.getByText("(written Tue, Dec 1, 2026, 3:00 PM)").className,
   ).toBe("status");
@@ -123,7 +178,7 @@ it("groups its parts in three columns: looking back, today, and its things", asy
   await screen.findByText("I fixed the lamp.");
   expect(columns()).toEqual([
     ["looked-back", "week"],
-    ["diary", "day-thoughts"],
+    ["diary", "works", "day-thoughts"],
     ["finds", "closed", "board"],
   ]);
 });
@@ -162,6 +217,7 @@ it("says when there is nothing yet", async () => {
     lastNight: { ...CLOSED.lastNight, day: null, said: null },
     diary: { ...CLOSED.diary, items: [] },
     thoughts: { ...CLOSED.thoughts, count: 0 },
+    works: { ...CLOSED.works, items: [] },
     finds: { ...CLOSED.finds, items: [] },
   });
   showAt("/days");
@@ -170,6 +226,49 @@ it("says when there is nothing yet", async () => {
   ).toBeTruthy();
   expect(screen.getByText("Nothing written today yet.").tagName).toBe("P");
   expect(screen.getByText("No thoughts yet today.").tagName).toBe("P");
+  expect(
+    screen.getByText("Nothing of its own written today yet.").tagName,
+  ).toBe("P");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Nothing yet.").tagName).toBe("LI");
+});
+
+it("shows what it wrote by title alone, each opening whole in a popup", async () => {
+  hearthSays(CLOSED);
+  showAt("/days");
+  const moss = await screen.findByRole("button", { name: "Moss" });
+  expect(moss.closest("li")?.textContent).toBe(`Moss a poem, ${MORNING.shown}`);
+  expect(screen.queryByText(/keeps the rain/)).toBeNull();
+  fireEvent.click(moss);
+  const text = screen.getByText(/keeps the rain/);
+  expect(text.className).toBe("work-text");
+  // Its lines as they were written, for a poem.
+  expect(text.textContent).toBe("Moss on the stones\nkeeps the rain.");
+  expect(text.closest("dialog")?.hasAttribute("open")).toBe(true);
+  // On its own: nothing before or after it.
+  expect(screen.queryByRole("button", { name: "The part before" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByText(/keeps the rain/)).toBeNull();
+});
+
+it("goes back and forth through a serial's parts in its popup", async () => {
+  hearthSays(CLOSED);
+  showAt("/days");
+  const bridge = await screen.findByRole("button", { name: "The Bridge" });
+  expect(bridge.closest("li")?.textContent).toContain(
+    "Part 2 of The Lantern Keeper",
+  );
+  fireEvent.click(bridge);
+  expect(screen.getByText("Then came the bridge.")).toBeTruthy();
+  const before = screen.getByRole("button", { name: "The part before" });
+  const after = screen.getByRole("button", { name: "The part after" });
+  expect((after as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(before);
+  expect(screen.getByText("It began with a lamp.")).toBeTruthy();
+  expect(screen.getByText("Part 1 of The Lantern Keeper").className).toBe(
+    "status",
+  );
+  expect((before as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(after);
+  expect(screen.getByText("Then came the bridge.")).toBeTruthy();
 });
