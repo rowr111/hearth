@@ -261,6 +261,15 @@ def test_a_front_door_address_not_at_the_top_of_its_site_is_refused(address):
         load_config({"HEARTH_FRONT_DOOR_URL": address})
 
 
+def test_a_front_door_is_reached_over_https_unless_it_is_on_this_machine():
+    for here in ("http://127.0.0.1:8780", "http://localhost:8780", "http://[::1]:8780"):
+        assert parse_front_door(here) == here
+    for elsewhere in ("http://example.org", "http://192.168.1.20:8780"):
+        with pytest.raises(ConfigError, match="must be https"):
+            parse_front_door(elsewhere)
+    assert parse_front_door("https://192.168.1.20") == "https://192.168.1.20"
+
+
 def test_the_front_door_run_here_and_the_secret_are_in_the_data_folder(tmp_path):
     paths = DataPaths(tmp_path)
     assert paths.front_door == tmp_path / "frontdoor"

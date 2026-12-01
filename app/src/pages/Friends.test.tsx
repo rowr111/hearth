@@ -54,6 +54,7 @@ const AT_THE_DOOR: FriendsPage = {
     label: "Their username",
     button: "Make an invite",
     newLink: "New link",
+    newLinkOut: "New link, and log out",
     copy: "Copy",
     copied: "Copied",
   },
@@ -340,6 +341,31 @@ it("at the front door, asks a new link for a friend, and shows it on the invite'
   );
 });
 
+it("at the front door, asks a new link that logs out the devices the old one logged in", async () => {
+  const asked = fakeHearth(() => AT_THE_DOOR, {
+    status: 200,
+    body: {
+      said: "A new link for Bea, the old devices logged out.",
+      link: LINK,
+    },
+  });
+  showAt("/friends");
+  await screen.findByText("Bea");
+  const bea = screen.getByText("Bea").closest("li");
+  const buttons = [...(bea?.querySelectorAll("button") ?? [])];
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    "New link",
+    "New link, and log out",
+  ]);
+  fireEvent.click(buttons[1] as HTMLButtonElement);
+  expect(
+    await screen.findByText("A new link for Bea, the old devices logged out."),
+  ).toBeTruthy();
+  expect(sent(asked)).toEqual([
+    ["/api/link", { token: "the-token", person: "bea-id", devices: "log_out" }],
+  ]);
+});
+
 it("says on the invite's card why a username cannot be one", async () => {
   fakeHearth(() => AT_THE_DOOR, {
     status: 400,
@@ -364,4 +390,5 @@ it("at home, neither invites nor asks new links, as links work at the front door
   await screen.findByText("Bea");
   expect(screen.queryByText("Make an invite")).toBeNull();
   expect(screen.queryByText("New link")).toBeNull();
+  expect(screen.queryByText("New link, and log out")).toBeNull();
 });

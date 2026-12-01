@@ -6,7 +6,15 @@ import sqlite3
 import time
 
 import pytest
-from front_door import FRIEND, NEEDS_PHP, enqueue, push, queued, running_front_door
+from front_door import (
+    FRIEND,
+    NEEDS_PHP,
+    at_front_door,
+    enqueue,
+    push,
+    queued,
+    running_front_door,
+)
 
 pytestmark = NEEDS_PHP
 
@@ -133,3 +141,11 @@ def test_only_what_hearth_can_be_given_is_queued(tmp_path, item, why):
     assert isinstance(said, str)
     assert why in said
     assert queued(tmp_path) == []
+
+
+def test_what_is_let_go_is_written_over_in_the_database(front_door, tmp_path):
+    done = at_front_door(
+        tmp_path, r"echo $store->query('PRAGMA secure_delete')->fetchColumn();"
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout == "1"

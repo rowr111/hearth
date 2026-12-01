@@ -40,6 +40,9 @@ DEFAULT_FRONT_DOOR_PHP = "php"
 # a place.
 _LOGIN = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+")
 _HOST_PATH = re.compile(r"/?[A-Za-z0-9_][A-Za-z0-9._/-]*")
+# The hosts that are this very machine, the one place a front door may be reached
+# over plain http.
+LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class ConfigError(Exception):
@@ -279,9 +282,11 @@ def _address(value: str | None, name: str) -> str | None:
 def parse_front_door(
     value: str | None, name: str = "the front door's address"
 ) -> str | None:
-    """The front door's address, http or https, at the top of its site (it answers
-    at fixed paths there, see frontdoor.sending) and with no login in it, such as
-    http://127.0.0.1:8780, without a "/" at its end; or None if empty."""
+    """The front door's address, at the top of its site (it answers at fixed paths
+    there, see frontdoor.sending) and with no login in it, without a "/" at its end;
+    or None if empty. It is https, as what hearth sends it, and what it gives hearth
+    to do, must not be read or changed on the way; or http only on this very machine
+    (LOOPBACK), as its own front door runs: http://127.0.0.1:8780."""
     address = _named(value)
     if address is None:
         return None
@@ -296,6 +301,11 @@ def parse_front_door(
         raise ConfigError(
             f"{name} must be the front door's http or https address, at the top of "
             f"its site, such as http://127.0.0.1:8780, not {value!r}."
+        )
+    if parts.scheme == "http" and parts.hostname not in LOOPBACK:
+        raise ConfigError(
+            f"{name} must be https, unless the front door runs on this machine "
+            f"(http://127.0.0.1 or http://localhost), not {value!r}."
         )
     return address.rstrip("/")
 

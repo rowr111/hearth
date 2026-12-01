@@ -108,7 +108,12 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
           invite
             ? {
                 label: invite.newLink,
-                ask: (person) => acting(true)("/api/link", { person }),
+                labelOut: invite.newLinkOut,
+                ask: (person, logOut) =>
+                  acting(true)(
+                    "/api/link",
+                    logOut ? { person, devices: "log_out" } : { person },
+                  ),
                 sending,
               }
             : null
@@ -224,8 +229,10 @@ function Held({
 
 // Everyone with an invite whose name has the search in it, each with when they came
 // and their notes, and the way to revoke their invite, and, at the front door, to
-// ask a new link for them (`newLink`); with the search, which `find`s what is typed
-// in it, and what it is showing, while it searches.
+// ask a new link for them (`newLink`), keeping the devices the one before logged in,
+// or logging them out (for a link that may have got into other hands); with the
+// search, which `find`s what is typed in it, and what it is showing, while it
+// searches.
 function Everyone({
   friends,
   outcome,
@@ -239,7 +246,8 @@ function Everyone({
   find: (words: string) => void;
   newLink: {
     label: string;
-    ask: (person: string) => Promise<boolean>;
+    labelOut: string;
+    ask: (person: string, logOut: boolean) => Promise<boolean>;
     sending: boolean;
   } | null;
 }) {
@@ -286,10 +294,17 @@ function Everyone({
                   {" "}
                   <button
                     type="button"
-                    onClick={() => newLink.ask(friend.id)}
+                    onClick={() => newLink.ask(friend.id, false)}
                     disabled={newLink.sending}
                   >
                     {newLink.label}
+                  </button>{" "}
+                  <button
+                    type="button"
+                    onClick={() => newLink.ask(friend.id, true)}
+                    disabled={newLink.sending}
+                  >
+                    {newLink.labelOut}
                   </button>
                 </>
               )}

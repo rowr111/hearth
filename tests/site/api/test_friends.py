@@ -399,6 +399,17 @@ def test_a_new_link_is_asked_for_a_friend_whose_invite_stands(town):
         "person": mossy.id,
         "name": "Mossy",
     }
+    # Logging out the devices the links before logged in, as the owner may ask: the
+    # answer says so, for the front door to do it.
+    assert new_link(owner, conn, {"person": mossy.id, "devices": "log_out"}) == {
+        "said": (
+            "A new link for Mossy, shown only now. The one before no longer works, "
+            "and every device it logged in is logged out:"
+        ),
+        "person": mossy.id,
+        "name": "Mossy",
+        "devices": "logged_out",
+    }
     People(conn).revoke(mossy.id, NOW)
     for person in (mossy.id, "nobody"):
         assert refused(new_link, owner, {"person": person})[0] == HTTPStatus.NOT_FOUND

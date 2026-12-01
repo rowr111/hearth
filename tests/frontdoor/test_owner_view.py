@@ -327,6 +327,29 @@ def test_a_new_link_stops_the_one_before_but_keeps_its_devices_in(
     assert log_in(front_door, token)[0] == 403
 
 
+def test_a_new_link_can_log_out_the_devices_the_one_before_logged_in(
+    front_door, tmp_path, owner
+):
+    before = invite(tmp_path)
+    device = device_of(log_in(front_door, before)[1])
+    item = queued_id(
+        form(front_door, owner, "/api/link", {"person": FRIEND, "devices": "log_out"})
+    )
+    said = {
+        "said": "A new link for Mossy, the old devices logged out.",
+        "person": FRIEND,
+        "name": "Mossy",
+        "devices": "logged_out",
+    }
+    turn(front_door, {item: {"status": 200, "body": said}})
+    # Logged out only once the new link is made, with it.
+    assert me(front_door, device)["name"] == "Mossy"
+    token = answer_to(front_door, owner, item)[1]["link"].split("invite=")[1]
+    assert me(front_door, device) == {"name": None}
+    assert log_in(front_door, before)[0] == 404
+    assert log_in(front_door, token)[0] == 303
+
+
 def test_no_link_is_made_for_a_refusal_or_an_answer_naming_no_friend(
     front_door, tmp_path, owner
 ):

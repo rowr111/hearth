@@ -201,10 +201,15 @@ def test_an_entry_is_one_line_of_plain_text_cut_short(
     assert at_door(tmp_path, code, entry) == line
 
 
-def test_the_health_check_says_which_version_is_deployed(front_door, tmp_path):
-    status, _, body = ask(front_door, "/health")
+def test_the_health_check_says_it_is_up_and_no_more_over_the_web(front_door, tmp_path):
+    status, headers, body = ask(front_door, "/health")
     assert status == 200
-    assert body == "ok not deployed\n"
+    assert body == "ok\n"
+    # Nor does any answer say which PHP it is.
+    assert "X-Powered-By" not in headers
+    # Asked on the host's command line, as deploy asks it, it says which version.
+    code = r"echo json_encode(\FrontDoor\health($config, 'cli'));"
+    assert at_door(tmp_path, code) == "ok not deployed\n"
 
 
 @pytest.mark.parametrize(

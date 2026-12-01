@@ -66,7 +66,7 @@ const NOTES_COUNTED_FOR_MS = 24 * 60 * 60 * 1000;
 // How many times one network address may try something that is limited (logging
 // in with a link, or sending a friend's form: see tried) in TRIES_COUNTED_FOR_MS; each
 // try is forgotten that long after it.
-const MOST_TRIES = 30;
+const MOST_TRIES = 10;
 const TRIES_COUNTED_FOR_MS = 10 * 60 * 1000;
 
 const STORE_SCHEMA = <<<'SQL'
@@ -125,6 +125,9 @@ function open_store(array $config): \PDO
         \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
         \PDO::ATTR_TIMEOUT => STORE_TIMEOUT,
     ]);
+    // What is let go is written over, not left where it was in the file (a note's
+    // words, an address scrambled), for anyone who could read the file later.
+    $store->exec('PRAGMA secure_delete = ON');
     $store->exec(STORE_SCHEMA);
     return $store;
 }
@@ -229,7 +232,8 @@ function answer_for(\PDO $store, string $id, string $device): ?array
  * The link for the friend hearth kept in answer to the item `$id` (one of
  * LINK_KINDS), whose answer is `$answer`: made now, the first time it is asked for,
  * and never again, as only its hash is kept; a new link stops the friend's link
- * before it (see replace_links). Null if it was made before, or the answer names no
+ * before it (see replace_links), and logs out the devices it logged in if the
+ * answer's `devices` is "logged_out". Null if it was made before, or the answer names no
  * friend, or one revoked since hearth answered. `$address` is the front door's own.
  */
 function link_made(\PDO $store, string $id, string $kind, object $answer, string $address): ?string
@@ -239,7 +243,8 @@ function link_made(\PDO $store, string $id, string $kind, object $answer, string
     if (!is_string($person) || !preg_match(FRIEND_ID, $person) || !is_string($name) || strlen($name) > 200) {
         return null;
     }
-    return whole($store, function () use ($store, $id, $kind, $person, $name, $address): ?string {
+    $logOut = ($answer->body->devices ?? null) === 'logged_out';
+    return whole($store, function () use ($store, $id, $kind, $person, $name, $address, $logOut): ?string {
         $revoked = $store->prepare('SELECT 1 FROM invites WHERE person = ? AND revoked_at IS NOT NULL LIMIT 1');
         $revoked->execute([$person]);
         if ($revoked->fetchColumn() !== false) {
@@ -251,7 +256,9 @@ function link_made(\PDO $store, string $id, string $kind, object $answer, string
             return null;
         }
         if ($kind === '/api/link') {
-            replace_links($store, $person);
+            // Logging out the devices the links before logged in too, if hearth's
+            // answer says the owner asked so.
+            replace_links($store, $person, $logOut);
         }
         return $address . WELCOME_PATH . '?invite=' . make_invite($store, $person, $name, FRIEND_DEVICES);
     });

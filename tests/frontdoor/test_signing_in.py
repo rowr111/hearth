@@ -192,8 +192,8 @@ def test_the_owner_s_link_made_anew_stops_the_one_before(front_door, tmp_path):
     second = owner_link(tmp_path)
     assert me(front_door, device) == {"name": None}
     assert welcome(front_door, first)[0] == 404
-    # The owner's logs in on five.
-    for _ in range(5):
+    # The owner's logs in on two.
+    for _ in range(2):
         assert log_in(front_door, second)[0] == 303
     assert log_in(front_door, second)[0] == 403
 
@@ -239,14 +239,16 @@ def test_how_logging_in_works_is_told_on_a_page_of_its_own(front_door, tmp_path)
     assert headers["Content-Security-Policy"] == DOOR_PAGE_POLICY
     assert "<h1>How logging in works</h1>" in body
     assert "A friend&apos;s link logs in on up to 3 devices" in body
-    assert "the owner&apos;s on up to 5" in body
+    assert "the owner&apos;s on up to 2" in body
     assert "Log out at the top right of any page" in body
     # What is kept, all of it: for the limits on trying too often too.
     assert "and nothing more" not in body
     assert "for ten minutes, the network address that logged in" in body
+    # And that the web host keeps its own logs, which the site cannot help.
+    assert "keeps its own logs of every visit, with full addresses" in body
     assert "{" not in body
     push(front_door, "/from-hearth/shell", SHELL)
-    assert "Kit&apos;s on up to 5" in ask(front_door, "/logging-in")[2]
+    assert "Kit&apos;s on up to 2" in ask(front_door, "/logging-in")[2]
 
 
 # --- Trying too often -------------------------------------------------------------
@@ -269,15 +271,68 @@ def tries(folder):
         conn.close()
 
 
+def test_a_device_logged_in_a_year_ago_is_logged_out(front_door, tmp_path):
+    device = device_of(log_in(front_door, invite(tmp_path))[1])
+    year = 365 * 24 * 60 * 60 * 1000
+    conn = sqlite3.connect(tmp_path / "store.sqlite3")
+    with conn:
+        conn.execute("UPDATE sessions SET made_at = made_at - ?", (year - 60_000,))
+    assert me(front_door, device)["name"] == "Mossy"
+    with conn:
+        conn.execute("UPDATE sessions SET made_at = made_at - 60000")
+    # Its cookie copied elsewhere logs in no longer than it would have.
+    assert me(front_door, device) == {"name": None}
+    (ended,) = conn.execute("SELECT ended_at FROM sessions").fetchone()
+    conn.close()
+    assert ended is not None
+
+
+def test_over_https_the_cookies_names_have_the_host_prefix(front_door, tmp_path):
+    token = "a" * 64
+    code = r"""
+    $_SERVER['HTTPS'] = 'on';
+    $_COOKIE = ['__Host-hearth_session' => $given, 'hearth_session' => 'b'];
+    $prefixed = \FrontDoor\device_token();
+    $_COOKIE = ['hearth_session' => $given];
+    echo json_encode([
+        \FrontDoor\session_cookie($given, 60),
+        $prefixed,
+        \FrontDoor\device_token(),
+        \FrontDoor\language_cookie('ja', 'en', true),
+        \FrontDoor\kept_language('hearth_language=en; __Host-hearth_language=ja', true),
+        \FrontDoor\kept_language('hearth_language=ja', true),
+        \FrontDoor\kept_language('hearth_language=ja', false),
+    ]);
+    """
+    assert php_at(tmp_path, code, token) == [
+        (
+            f"__Host-hearth_session={token}; Max-Age=60; Path=/; SameSite=Lax; "
+            "HttpOnly; Secure"
+        ),
+        token,
+        # One without the prefix, as another site under the domain could set, is
+        # not read over HTTPS.
+        None,
+        (
+            "__Host-hearth_language=ja; Max-Age=31536000; Path=/; SameSite=Lax; "
+            "HttpOnly; Secure"
+        ),
+        "ja",
+        None,
+        "ja",
+    ]
+
+
 def test_one_address_may_try_so_many_times_in_ten_minutes(front_door, tmp_path):
     code = (
-        r"$said = []; for ($n = 0; $n < 31; $n++) "
+        r"$said = []; for ($n = 0; $n < 11; $n++) "
         r"{ $said[] = \FrontDoor\tried($store, 'someone'); }"
         r"$said[] = \FrontDoor\tried($store, 'someone else'); echo json_encode($said);"
     )
-    assert php_at(tmp_path, code) == [True] * 30 + [False, True]
+    # Ten tries, and no more.
+    assert php_at(tmp_path, code) == [True] * 10 + [False, True]
     # A try refused is not counted.
-    assert tries(tmp_path) == 31
+    assert tries(tmp_path) == 11
     # Ten minutes on, every try is forgotten.
     conn = sqlite3.connect(tmp_path / "store.sqlite3")
     with conn:

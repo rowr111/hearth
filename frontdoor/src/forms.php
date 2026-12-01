@@ -43,7 +43,7 @@ function take_form(array $config, string $path): void
         respond(403, JSON, '{}');
         return;
     }
-    $language = chosen_language($_SERVER['HTTP_COOKIE'] ?? null, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null);
+    $language = request_language();
     if ($friend && !may_try($config)) {
         refuse_form($config, $language, 'too_often');
         return;

@@ -22,12 +22,23 @@ const LANGUAGE_KEPT_FOR = 365 * 24 * 60 * 60;
 
 /**
  * The language to answer a request in: the picker's choice in its Cookie header,
- * if it names one of the two, or else the browser's (see browser_language).
+ * if it names one of the two (in its cookie as named over HTTPS, if it came that
+ * way, `$secure`: see language_cookie_name), or else the browser's (see
+ * browser_language).
  */
-function chosen_language(?string $cookieHeader, ?string $acceptLanguage): string
+function chosen_language(?string $cookieHeader, ?string $acceptLanguage, bool $secure = false): string
 {
-    $kept = kept_language($cookieHeader);
+    $kept = kept_language($cookieHeader, $secure);
     return in_array($kept, LANGUAGES, true) ? $kept : browser_language($acceptLanguage);
+}
+
+/**
+ * The language to answer the request being served in (see chosen_language): by its
+ * Cookie and Accept-Language headers, and whether it came over HTTPS.
+ */
+function request_language(): string
+{
+    return chosen_language($_SERVER['HTTP_COOKIE'] ?? null, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null, over_https());
 }
 
 /**
@@ -74,14 +85,15 @@ function language_weight(string $parameters): ?float
 }
 
 /**
- * The picker's choice in a request's Cookie header, if there is one. Read by hand,
- * as hearth reads it, since other sites may set cookies of any shape at all.
+ * The picker's choice in a request's Cookie header, if there is one, in its cookie
+ * as named for a request over HTTPS or not (`$secure`). Read by hand, as hearth reads
+ * it, since other sites may set cookies of any shape at all.
  */
-function kept_language(?string $cookieHeader): ?string
+function kept_language(?string $cookieHeader, bool $secure = false): ?string
 {
     foreach (explode(';', $cookieHeader ?? '') as $part) {
         [$name, $value] = array_pad(explode('=', trim($part), 2), 2, '');
-        if ($name === LANGUAGE_COOKIE) {
+        if ($name === language_cookie_name($secure)) {
             return trim(trim($value), '"');
         }
     }
@@ -99,6 +111,15 @@ function language_cookie(string $choice, ?string $acceptLanguage, bool $secure):
 {
     $keep = $choice !== browser_language($acceptLanguage);
     [$value, $age] = $keep ? [$choice, LANGUAGE_KEPT_FOR] : ['', 0];
-    $cookie = LANGUAGE_COOKIE . "={$value}; Max-Age={$age}; Path=/; SameSite=Lax; HttpOnly";
+    $cookie = language_cookie_name($secure) . "={$value}; Max-Age={$age}; Path=/; SameSite=Lax; HttpOnly";
     return $secure ? $cookie . '; Secure' : $cookie;
+}
+
+/**
+ * What the picker's cookie is called: over HTTPS (`$secure`), with COOKIE_PREFIX,
+ * so no other site under the same domain can set it; otherwise as hearth names it.
+ */
+function language_cookie_name(bool $secure): string
+{
+    return $secure ? COOKIE_PREFIX . LANGUAGE_COOKIE : LANGUAGE_COOKIE;
 }

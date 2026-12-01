@@ -130,6 +130,7 @@ def _invite(context: PageContext) -> Data:
         "label": words.say("friends.invite_label"),
         "button": words.say("friends.invite_button"),
         "newLink": words.say("friends.new_link"),
+        "newLinkOut": words.say("friends.new_link_out"),
         "copy": words.say("friends.copy"),
         "copied": words.say("friends.copied"),
     }
@@ -364,13 +365,19 @@ def new_link(
 ) -> Data:
     """Say that a friend who lost their link (`person`, their id), whose invite is
     not revoked, is to have a new one, with who they are, for the front door to make
-    it, stopping the one before (see frontdoor.queue). Raises Refused if there is no
-    such friend."""
+    it, stopping the one before (see frontdoor.queue); and, if `devices` is
+    "log_out" (a link that may have got into other hands), logging out every device
+    the ones before logged in, which the answer's `devices` tells the front door.
+    Raises Refused if there is no such friend."""
     person = People(conn).get(fields.get("person", ""))
     if person is None or person.revoked_at is not None:
         raise refusal(context.words, HTTPStatus.NOT_FOUND, "no_friend")
+    made = {"person": person.id, "name": person.username}
+    if fields.get("devices") == "log_out":
+        said = context.words.say("friends.new_link_out_made", friend=person.username)
+        return {"said": said, **made, "devices": "logged_out"}
     said = context.words.say("friends.new_link_made", friend=person.username)
-    return {"said": said, "person": person.id, "name": person.username}
+    return {"said": said, **made}
 
 
 def _no_username(words: Words, error: PersonError) -> Refused:

@@ -32,9 +32,11 @@ const ME_PATH = '/api/me';
 // The cookie a device is logged in by, and how long it is kept, in seconds.
 const SESSION_COOKIE = 'hearth_session';
 const SESSION_KEPT_FOR = 365 * 24 * 60 * 60;
-// How many devices a friend's link may log in on, and the owner's.
+// How many devices a friend's link may log in on, and the owner's: few, as a link
+// is in its address, and so in browser history and the host's logs, and works on
+// whatever devices are left (a phone and a computer; another means a new link).
 const FRIEND_DEVICES = 3;
-const OWNER_DEVICES = 5;
+const OWNER_DEVICES = 2;
 // What a link's token, and a device's, look like.
 const TOKEN = '~^[0-9a-f]{64}$~';
 // How often a device is marked as seen, at most, in milliseconds; and how long after
@@ -128,13 +130,23 @@ function revoke_person(\PDO $store, string $person): void
 /**
  * Stop the links `$person` has, as a new one takes their place: they no longer log
  * anything in, but every device they logged in stays so (see revoke_person, which
- * logs those out too).
+ * logs those out too), unless `$logOut`, when those are logged out as well, as for
+ * a link that may have got into other hands.
  */
-function replace_links(\PDO $store, string $person): void
+function replace_links(\PDO $store, string $person, bool $logOut = false): void
 {
-    $store->prepare(
-        'UPDATE invites SET replaced_at = ? WHERE person = ? AND revoked_at IS NULL AND replaced_at IS NULL'
-    )->execute([now_ms(), $person]);
+    whole($store, function () use ($store, $person, $logOut): void {
+        $now = now_ms();
+        if ($logOut) {
+            $store->prepare(
+                'UPDATE sessions SET ended_at = ? WHERE ended_at IS NULL '
+                . 'AND invite IN (SELECT id FROM invites WHERE person = ?)'
+            )->execute([$now, $person]);
+        }
+        $store->prepare(
+            'UPDATE invites SET replaced_at = ? WHERE person = ? AND revoked_at IS NULL AND replaced_at IS NULL'
+        )->execute([$now, $person]);
+    });
 }
 
 /**
@@ -184,8 +196,8 @@ function log_in(\PDO $store, string $token): array
 /**
  * Who is logged in on the device whose token is `$device`: their person, their name
  * (none for the owner), whether they are the owner, and the device's token's hash
- * (what the queue knows it by); or null for no one. The device is marked as seen,
- * at most every SEEN_EVERY_MS.
+ * (what the queue knows it by); or null for no one, and for a session a year old,
+ * which then ends. The device is marked as seen, at most every SEEN_EVERY_MS.
  */
 function logged_in(\PDO $store, string $device): ?array
 {
@@ -193,7 +205,7 @@ function logged_in(\PDO $store, string $device): ?array
         return null;
     }
     $found = $store->prepare(
-        'SELECT sessions.id, sessions.seen_at, invites.person, invites.name '
+        'SELECT sessions.id, sessions.made_at, sessions.seen_at, invites.person, invites.name '
         . 'FROM sessions JOIN invites ON invites.id = sessions.invite '
         . 'WHERE sessions.token_hash = ? AND sessions.ended_at IS NULL '
         . 'AND invites.revoked_at IS NULL'
@@ -204,6 +216,13 @@ function logged_in(\PDO $store, string $device): ?array
         return null;
     }
     $now = now_ms();
+    // A year on, it ends, as its cookie would in the browser: a cookie copied
+    // elsewhere logs in no longer than the device it came from.
+    if ($now - (int) $session['made_at'] >= SESSION_KEPT_FOR * 1000) {
+        $store->prepare('UPDATE sessions SET ended_at = ? WHERE id = ?')
+            ->execute([$now, $session['id']]);
+        return null;
+    }
     if ($now - (int) $session['seen_at'] >= SEEN_EVERY_MS) {
         $store->prepare('UPDATE sessions SET seen_at = ? WHERE id = ?')
             ->execute([$now, $session['id']]);
@@ -248,7 +267,7 @@ function log_out(\PDO $store, string $device): void
  */
 function device_token(): ?string
 {
-    $device = $_COOKIE[SESSION_COOKIE] ?? null;
+    $device = $_COOKIE[session_cookie_name()] ?? null;
     return is_string($device) && preg_match(TOKEN, $device) ? $device : null;
 }
 
@@ -268,8 +287,19 @@ function visitor(array $config): ?array
  */
 function session_cookie(string $device, int $age): string
 {
-    return SESSION_COOKIE . '=' . $device . '; Max-Age=' . $age
+    return session_cookie_name() . '=' . $device . '; Max-Age=' . $age
         . '; Path=/; SameSite=Lax; HttpOnly' . (over_https() ? '; Secure' : '');
+}
+
+/**
+ * What the cookie a device is logged in by is called: over HTTPS, with the __Host-
+ * prefix, which browsers take only from this very site, sent only over HTTPS, for
+ * all of it (so no other site under the same domain can set one); over plain HTTP,
+ * as on the owner's own machine, as it is.
+ */
+function session_cookie_name(): string
+{
+    return over_https() ? COOKIE_PREFIX . SESSION_COOKIE : SESSION_COOKIE;
 }
 
 /**
@@ -484,7 +514,7 @@ function serve_door_page(array $words, int $status, string $title, string $body,
  */
 function visitor_words(array $config): array
 {
-    $language = chosen_language($_SERVER['HTTP_COOKIE'] ?? null, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null);
+    $language = request_language();
     return [
         ...door_words($config, $language),
         'lang' => $language,

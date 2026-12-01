@@ -9,8 +9,9 @@ declare(strict_types=1);
  * files it loads, and its data in each visitor's language (see language), which
  * the app asks for again every second or two. Until hearth has sent the app, its
  * pages say the town is opening soon. The language picker keeps a visitor's choice
- * in a cookie, as hearth's own does, and /health answers with the version deployed
- * (see the deploy command, which writes VERSION beside this file). What comes in at
+ * in a cookie, as hearth's own does, and /health answers that it is up, with the
+ * version deployed when the deploy command asks on the host (it writes VERSION
+ * beside this file; see health). What comes in at
  * the door waits in a queue for hearth to fetch, do and answer (see store and
  * from_hearth): the owner's forms, and a friend's note (see forms). The owner and
  * invited friends log in with links of their own, and
@@ -64,6 +65,10 @@ const SECURITY_HEADERS = [
 const HTTPS_ONLY_FOR = 365 * 24 * 60 * 60;
 // What a host may look like, as a request names it: a name, and maybe a port.
 const HOST = '~^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$~';
+// What the cookies' names begin with over HTTPS: browsers take a cookie so named
+// only from this very site, sent only over HTTPS, for all of it, so no other site
+// under the same domain can set one (see session_cookie_name, language_cookie).
+const COOKIE_PREFIX = '__Host-';
 
 // The pages the front door has of its own: the opening page, until hearth has sent
 // the app, and the one for anything not found.
@@ -172,7 +177,7 @@ function serve_asked(array $config, string $method, string $path): void
     $data = data_path($path);
     match (true) {
         in_array($path, pages_for($owner), true) => serve_app_page($config, $headersOnly),
-        $path === '/health' => respond(200, TEXT, 'ok ' . version($config) . "\n", [], $headersOnly),
+        $path === '/health' => respond(200, TEXT, health($config, PHP_SAPI), [], $headersOnly),
         $path === PICKER_PATH => choose_language($owner, $headersOnly),
         $path === WELCOME_PATH => serve_welcome($config, $headersOnly),
         $path === HOW_PATH => serve_how($config, $headersOnly),
@@ -225,7 +230,7 @@ function data_path(string $path): string
  */
 function serve_data(array $config, string $path, ?array $visitor, bool $headersOnly): void
 {
-    $language = chosen_language($_SERVER['HTTP_COOKIE'] ?? null, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null);
+    $language = request_language();
     if ($visitor !== null && $visitor['owner'] && take_owners_read($config, $path, $language, $visitor, $headersOnly)) {
         return;
     }
@@ -312,6 +317,16 @@ function security_headers(bool $https): array
 }
 
 /**
+ * What /health answers: "ok" and, asked from the host's command line (`$sapi`, as
+ * deploy asks it there), the version deployed; asked over the web, "ok" alone, as
+ * no one outside needs to know which version runs.
+ */
+function health(array $config, string $sapi): string
+{
+    return $sapi === 'cli' ? 'ok ' . version($config) . "\n" : "ok\n";
+}
+
+/**
  * The version deployed, as the deploy command wrote it, or "not deployed" when
  * the code was never deployed (as when it runs in the tests).
  */
@@ -332,6 +347,8 @@ function version(array $config): string
 function respond(int $status, string $type, string $body, array $more = [], bool $headersOnly = false): void
 {
     http_response_code($status);
+    // Which PHP it is, which a host may add, is no one's business.
+    header_remove('X-Powered-By');
     header('Content-Type: ' . $type);
     foreach ([...security_headers(over_https()), ...$more] as $name => $value) {
         header($name . ': ' . $value);
