@@ -39,8 +39,6 @@ inside = "中"
 outside = "外"
 show_town = "町を見る"
 show_inside = "中を見る"
-hints_about = "「?」のついたものはクリックできます。"
-hints_got_it = "わかった"
 hints_show = "クリックできるものを見る"
 
 [panels]

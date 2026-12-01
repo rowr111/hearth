@@ -68,26 +68,7 @@ it("keeps the town's frame unseen until there is a town to draw in it", () => {
   expect(document.querySelector(".frame")?.className).toBe("frame waiting");
 });
 
-it("tells a newcomer what can be clicked until they have it, and remembers", async () => {
-  town();
-  render(<TownView words={TOWN_WORDS} />);
-  expect(
-    await screen.findByText(/A \? shows what you can click\./),
-  ).toBeTruthy();
-  expect(toggle().getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(screen.getByText("Got it"));
-  expect(document.getElementById("hint-note")).toBeNull();
-  expect(toggle().getAttribute("aria-pressed")).toBe("false");
-  expect(window.localStorage.getItem("hearth seen hints")).toBe("seen");
-  // Seen once, never shown again of itself.
-  cleanup();
-  render(<TownView words={TOWN_WORDS} />);
-  await screen.findByRole("button", { name: "Show what can be clicked" });
-  expect(document.getElementById("hint-note")).toBeNull();
-});
-
-it("shows the hints again with the ? on the frame, and hides them with it", async () => {
-  window.localStorage.setItem("hearth seen hints", "seen");
+it("shows a newcomer what can be clicked until they turn it off, and remembers", async () => {
   town();
   render(<TownView words={TOWN_WORDS} />);
   const shows = await screen.findByRole("button", {
@@ -95,17 +76,25 @@ it("shows the hints again with the ? on the frame, and hides them with it", asyn
   });
   expect(shows.textContent).toBe("?");
   expect(shows.title).toBe("Show what can be clicked");
-  fireEvent.click(shows);
-  expect(screen.getByText(/A \? shows what you can click\./)).toBeTruthy();
   expect(shows.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(shows);
-  expect(document.getElementById("hint-note")).toBeNull();
+  expect(shows.getAttribute("aria-pressed")).toBe("false");
+  expect(window.localStorage.getItem("hearth seen hints")).toBe("seen");
+  // Seen once, never shown again of itself.
+  cleanup();
+  render(<TownView words={TOWN_WORDS} />);
+  const again = await screen.findByRole("button", {
+    name: "Show what can be clicked",
+  });
+  expect(again.getAttribute("aria-pressed")).toBe("false");
+  // But the ? shows them again.
+  fireEvent.click(again);
+  expect(again.getAttribute("aria-pressed")).toBe("true");
 });
 
 it("shows no hints until there is a town to show them on", () => {
   fakeHearth(() => undefined);
   render(<TownView words={TOWN_WORDS} />);
-  expect(document.getElementById("hint-note")).toBeNull();
   expect(toggle().hidden).toBe(true);
 });
 

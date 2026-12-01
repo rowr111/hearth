@@ -216,11 +216,7 @@ def test_the_town_s_own_parts_say_what_they_are(database):
             "off": "Sound off",
             "waiting": "Click anywhere to hear the sounds",
         },
-        "hints": {
-            "about": "A ? shows what you can click.",
-            "gotIt": "Got it",
-            "show": "Show what can be clicked",
-        },
+        "hints": {"show": "Show what can be clicked"},
         "names": {
             "cards": {
                 "mail": "The mailbox",
@@ -270,8 +266,6 @@ def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
         ("town.show_inside", said["showInside"]),
         ("speaker.off", said["speaker"]["off"]),
         ("speaker.waiting", said["speaker"]["waiting"]),
-        ("town.hints_about", said["hints"]["about"]),
-        ("town.hints_got_it", said["hints"]["gotIt"]),
         ("town.hints_show", said["hints"]["show"]),
         ("cards.mail.title", said["names"]["cards"]["mail"]),
     ]:

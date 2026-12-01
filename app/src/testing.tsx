@@ -40,11 +40,7 @@ export const TOWN_WORDS: TownWords = {
     off: "Sound off",
     waiting: "Wait",
   },
-  hints: {
-    about: "A ? shows what you can click.",
-    gotIt: "Got it",
-    show: "Show what can be clicked",
-  },
+  hints: { show: "Show what can be clicked" },
   names: {
     cards: { mail: "The mailbox", board: "The noticeboard" },
     places: { home: "Home", workshop: "The workshop" },

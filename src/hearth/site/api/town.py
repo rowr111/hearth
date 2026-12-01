@@ -139,9 +139,10 @@ def _words(context: PageContext) -> Data:
     """What the town's own parts say, in the page's language: what the drawing is,
     for whoever cannot see it (the town by its name, when the identity file gives it
     one); the button on the frame that shows inside or out; the speaker in the
-    header's corner, on, off, or waiting to be heard; the hints for newcomers; and
-    the names of what can be clicked, shown beside each on hover: a thing with a
-    card by its card's title, a building by its place's name."""
+    header's corner, on, off, or waiting to be heard; the title of the "?" button
+    that shows or hides the hints for newcomers; and the names of what can be
+    clicked, shown by the pointer on hover: a thing with a card by its card's
+    title, a building by its place's name."""
     words, names = context.words, context.names
     if names.town:
         canvas = words.say("town.canvas_town", name=names.name, town=names.town)
@@ -157,11 +158,7 @@ def _words(context: PageContext) -> Data:
             key: words.say(f"speaker.{key}")
             for key in ("label", "on", "off", "waiting")
         },
-        "hints": {
-            "about": words.say("town.hints_about"),
-            "gotIt": words.say("town.hints_got_it"),
-            "show": words.say("town.hints_show"),
-        },
+        "hints": {"show": words.say("town.hints_show")},
         "names": {
             "cards": {card: words.say(f"cards.{card}.title") for card in CARDS},
             "places": {

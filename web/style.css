@@ -640,41 +640,21 @@ h3 {
   border-color: #2f2a35; /* ink */
 }
 
-/* The hints' note, just under the frame, so it covers nothing of the town, and the
-   name of the thing the mouse is over, beside it over the frame: warm white edged
-   in ink, as the buttons are. The name lets the mouse through to the town under
-   it. */
-
-.hint-note,
-.town-name {
-  margin: 0;
-  padding: 0.1rem 0.5rem;
-  font-size: 0.8rem;
-  color: #2f2a35; /* ink */
-  background: #efe6d2; /* warm white */
-  border: 2px solid #2f2a35; /* ink */
-}
-
-.hint-note {
-  width: fit-content;
-  margin: 0.75rem auto 0;
-}
-
-.hint-note button {
-  margin-left: 0.25rem;
-  padding: 0 0.4rem;
-  font-size: 0.8rem;
-  color: #2f2a35; /* ink */
-  background: #d9c9a8; /* cream */
-  border: 2px solid #2f2a35; /* ink */
-  border-radius: 0;
-}
+/* The name of the thing the mouse is over, by the pointer, over the frame: warm
+   white edged in ink, as the buttons are. It lets the mouse through to the town
+   under it. */
 
 .town-name {
   position: absolute;
   z-index: 1;
+  margin: 0;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
   white-space: nowrap;
   pointer-events: none;
+  color: #2f2a35; /* ink */
+  background: #efe6d2; /* warm white */
+  border: 2px solid #2f2a35; /* ink */
 }
 
 /* The card a clickable thing on the town shows, beside it over the frame: warm white

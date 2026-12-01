@@ -12,10 +12,10 @@ import type {
 } from "./shared";
 
 // What the town's own parts say: what the drawing is, for whoever cannot see it; the
-// button on the frame that shows inside or out; the speaker; the hints for
-// newcomers (the note, its "Got it", and the "?" button's title); and the names of
-// what can be clicked, shown beside each on hover: a thing with a card by its card,
-// a building by its place.
+// button on the frame that shows inside or out; the speaker; the title of the "?"
+// button that shows or hides the hints for newcomers; and the names of what can be
+// clicked, shown by the pointer on hover: a thing with a card by its card, a
+// building by its place.
 export type TownWords = {
   canvas: string;
   inside: string;
@@ -23,7 +23,7 @@ export type TownWords = {
   showTown: string;
   showInside: string;
   speaker: { label: string; on: string; off: string; waiting: string };
-  hints: { about: string; gotIt: string; show: string };
+  hints: { show: string };
   names: { cards: Record<string, string>; places: Record<string, string> };
 };
 

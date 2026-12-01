@@ -44,10 +44,8 @@ inside = "Inside"
 outside = "Outside"
 show_town = "Show the town"
 show_inside = "Show inside"
-# The hints for newcomers: a "?" over each thing that can be clicked, with a note
-# saying so, and the "?" button on the frame that shows them again.
-hints_about = "A ? shows what you can click."
-hints_got_it = "Got it"
+# The hints for newcomers, a "?" over each thing that can be clicked: the "?"
+# button on the frame that shows them, or hides them.
 hints_show = "Show what can be clicked"
 
 [panels]

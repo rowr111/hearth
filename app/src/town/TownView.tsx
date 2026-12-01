@@ -32,13 +32,12 @@
 //
 // For newcomers, until this browser has seen them (see hints), a "?" bobs over each
 // clickable thing (held still on a device that asks for less motion), but over the
-// noticeboard while its "!" shows, with a note under the frame saying what it means.
-// A click on a marked thing takes away its own "?" alone (going into a building
-// too, so its room's things then show theirs), and this browser remembers which
-// have gone; once every one has, or the note's "Got it" is pressed, they are done,
-// and this browser remembers it has seen them. The "?" button on the frame shows
-// them all again, or hides them. On a computer, with the mouse over a clickable
-// thing, its name shows by the pointer.
+// noticeboard while its "!" shows. A click on a marked thing takes away its own "?"
+// alone (going into a building too, so its room's things then show theirs), and
+// this browser remembers which have gone; once every one has, or the "?" button on
+// the frame turns them off, they are done, and this browser remembers it has seen
+// them. That button shows them all again, too. On a computer, with the mouse over a
+// clickable thing, its name shows by the pointer.
 
 import {
   type MouseEvent,
@@ -379,83 +378,68 @@ export function TownView({ words }: { words?: TownWords }) {
       ? nameOf(words.names, hovered)
       : undefined;
   return (
-    <>
-      <div className={drawable ? "frame" : "frame waiting"} ref={frameRef}>
-        <canvas
-          id="town"
-          width={32}
-          height={32}
-          ref={canvasRef}
-          onClick={clicked}
-          onPointerMove={(event) => {
-            const placed = hit(event);
-            event.currentTarget.style.cursor = placed ? "pointer" : "";
-            // Its name, for a mouse alone: a touch has nothing to hover with.
-            setHovered(event.pointerType === "mouse" ? placed : null);
-            const box = frameRef.current?.getBoundingClientRect();
-            if (box) {
-              pointer.current = {
-                left: event.clientX - box.left,
-                top: event.clientY - box.top,
-              };
-              placeByPointer(
-                nameRef.current,
-                frameRef.current,
-                pointer.current,
-              );
-            }
-          }}
-          onPointerLeave={() => setHovered(null)}
-        >
-          {words?.canvas}
-        </canvas>
-        <button
-          type="button"
-          className="hint-toggle"
-          id="hint-toggle"
-          hidden={!words || !drawable}
-          aria-pressed={hinting}
-          aria-label={words?.hints.show}
-          title={words?.hints.show}
-          onClick={toggleHints}
-        >
-          ?
-        </button>
-        <button
-          type="button"
-          className="view-toggle"
-          id="view-toggle"
-          hidden={!words || (!room && !inRoom)}
-          title={room ? words?.showTown : words?.showInside}
-          onClick={toggleView}
-        >
-          {room ? words?.outside : words?.inside}
-        </button>
-        {name && (
-          <div className="town-name" aria-hidden="true" ref={nameRef}>
-            {name}
-          </div>
-        )}
-        <div
-          className="town-card"
-          id="town-card"
-          aria-live="polite"
-          hidden={!card}
-          ref={cardRef}
-        >
-          {card && <TownCard name={card.name} cards={card.cards} />}
+    <div className={drawable ? "frame" : "frame waiting"} ref={frameRef}>
+      <canvas
+        id="town"
+        width={32}
+        height={32}
+        ref={canvasRef}
+        onClick={clicked}
+        onPointerMove={(event) => {
+          const placed = hit(event);
+          event.currentTarget.style.cursor = placed ? "pointer" : "";
+          // Its name, for a mouse alone: a touch has nothing to hover with.
+          setHovered(event.pointerType === "mouse" ? placed : null);
+          const box = frameRef.current?.getBoundingClientRect();
+          if (box) {
+            pointer.current = {
+              left: event.clientX - box.left,
+              top: event.clientY - box.top,
+            };
+            placeByPointer(nameRef.current, frameRef.current, pointer.current);
+          }
+        }}
+        onPointerLeave={() => setHovered(null)}
+      >
+        {words?.canvas}
+      </canvas>
+      <button
+        type="button"
+        className="hint-toggle"
+        id="hint-toggle"
+        hidden={!words || !drawable}
+        aria-pressed={hinting}
+        aria-label={words?.hints.show}
+        title={words?.hints.show}
+        onClick={toggleHints}
+      >
+        ?
+      </button>
+      <button
+        type="button"
+        className="view-toggle"
+        id="view-toggle"
+        hidden={!words || (!room && !inRoom)}
+        title={room ? words?.showTown : words?.showInside}
+        onClick={toggleView}
+      >
+        {room ? words?.outside : words?.inside}
+      </button>
+      {name && (
+        <div className="town-name" aria-hidden="true" ref={nameRef}>
+          {name}
         </div>
-      </div>
-      {/* The hints' note, under the frame, so it covers nothing of the town. */}
-      {words && drawable && hinting && (
-        <p className="hint-note" id="hint-note">
-          {words.hints.about}{" "}
-          <button type="button" onClick={hintsDone}>
-            {words.hints.gotIt}
-          </button>
-        </p>
       )}
-    </>
+      <div
+        className="town-card"
+        id="town-card"
+        aria-live="polite"
+        hidden={!card}
+        ref={cardRef}
+      >
+        {card && <TownCard name={card.name} cards={card.cards} />}
+      </div>
+    </div>
   );
 }
 
