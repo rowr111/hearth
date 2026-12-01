@@ -1,32 +1,25 @@
 // Which things pinned on the noticeboard this browser has seen on the board's card,
 // so a "!" can bob over the board while something pinned is new to it.
 
+import { keepList, keptList } from "../data/kept";
+
 // Where this browser remembers them.
 const SEEN_PINS = "hearth seen pins";
 
 let seenPins = rememberedPins();
 
-// The pins seen on the noticeboard's card, as this browser remembers them.
+// The pins seen on the noticeboard's card, as this browser remembers them (none,
+// for something unreadable kept: see keptList).
 function rememberedPins(): Set<number> {
-  try {
-    const kept: unknown = JSON.parse(
-      window.localStorage.getItem(SEEN_PINS) ?? "[]",
-    );
-    return new Set(Array.isArray(kept) ? kept : []);
-  } catch {
-    return new Set(); // a browser that keeps nothing, or something unreadable kept
-  }
+  return new Set(keptList(SEEN_PINS).filter((pin) => typeof pin === "number"));
 }
 
 // Remember what is pinned now as seen (only those, so the list is never longer than
 // the board).
 export function seePins(pins: number[]) {
   seenPins = new Set(pins);
-  try {
-    window.localStorage.setItem(SEEN_PINS, JSON.stringify(pins));
-  } catch {
-    // a browser that keeps nothing: they stay seen until the page is left
-  }
+  // In a browser that keeps nothing: they stay seen until the page is left.
+  keepList(SEEN_PINS, pins);
 }
 
 // Whether anything pinned on the noticeboard is new to this browser.

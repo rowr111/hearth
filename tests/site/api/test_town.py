@@ -216,7 +216,47 @@ def test_the_town_s_own_parts_say_what_they_are(database):
             "off": "Sound off",
             "waiting": "Click anywhere to hear the sounds",
         },
+        "hints": {
+            "about": "A ? shows what you can click.",
+            "gotIt": "Got it",
+            "show": "Show what can be clicked",
+        },
+        "names": {
+            "cards": {
+                "mail": "The mailbox",
+                "board": "The noticeboard",
+                "finds": "On the shelf",
+                "diary": "Today's diary",
+                "terminal": "The old terminal",
+            },
+            "places": {
+                "home": "Home",
+                "workshop": "The workshop",
+                "garden": "The garden",
+                "stream": "The path by the stream",
+            },
+        },
     }
+
+
+def test_every_card_is_named_for_the_hover_and_every_clickable_thing_has_one(
+    database,
+):
+    words = now_panels(database)["words"]
+    path, _ = database
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
+    assert words["names"]["cards"].keys() == cards(context).keys() - {"updated"}
+    town_map = json.loads(context.town_map)
+    placed = [
+        thing
+        for view in (town_map, *town_map["rooms"].values())
+        for thing in view["objects"]
+    ]
+    for thing in placed:
+        if "card" in thing:
+            assert thing["card"] in words["names"]["cards"]
+        elif thing.get("place") in town_map["rooms"]:
+            assert thing["place"] in words["names"]["places"]
 
 
 def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
@@ -230,10 +270,19 @@ def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
         ("town.show_inside", said["showInside"]),
         ("speaker.off", said["speaker"]["off"]),
         ("speaker.waiting", said["speaker"]["waiting"]),
+        ("town.hints_about", said["hints"]["about"]),
+        ("town.hints_got_it", said["hints"]["gotIt"]),
+        ("town.hints_show", said["hints"]["show"]),
+        ("cards.mail.title", said["names"]["cards"]["mail"]),
     ]:
         assert shown == words.say(key)
         assert shown != english.say(key)
     assert said["canvas"] == words.say("town.canvas", name=JUNIPER_IN_JAPANESE)
+    # A building by its place's name in Japanese, as its name is, with no capital.
+    assert (
+        said["names"]["places"]["workshop"]
+        == context.town_words.places["workshop"].name
+    )
 
 
 def test_a_named_town_is_named_by_its_drawing_in_each_language(database):

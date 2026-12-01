@@ -13,7 +13,8 @@ export const SHADE_ALPHA = 0.3;
 export type Picture = HTMLCanvasElement;
 
 // The town as drawn: its map, the size of a tile, and its pictures. `litAt` is
-// where each object that has a lit picture glows (see litWindows).
+// where each object that has a lit picture glows (see litWindows), and `inked`
+// where each object's own pixels are in its picture (see inkedBoxes).
 export type Pictures = {
   map: TownMap;
   size: number;
@@ -26,7 +27,9 @@ export type Pictures = {
   thinking?: Picture;
   inside?: Picture;
   newMark?: Picture;
+  hintMark?: Picture;
   litAt: Record<string, Tile>;
+  inked?: Record<string, Inked>;
 };
 
 // A grid of palette characters, `width` by `height` pixels, as a small canvas of
@@ -120,6 +123,41 @@ export function litWindows(drawn: Record<string, Drawn>): Record<string, Tile> {
   return found;
 }
 
+// Where an object's own pixels are in its picture, which may have clear room around
+// it: from the top of the first of its rows with any, and from the first to the
+// last of its columns with any, in its own pixels. Shade pixels are its shadow, not
+// the thing itself, and do not count.
+export type Inked = { top: number; left: number; right: number };
+
+// Where each object's own pixels are in its picture (see Inked), by the object's
+// name; one with none, left out.
+export function inkedBoxes(
+  drawn: Record<string, Drawn>,
+): Record<string, Inked> {
+  const found: Record<string, Inked> = {};
+  for (const [name, thing] of Object.entries(drawn)) {
+    let top = -1;
+    let left = Number.POSITIVE_INFINITY;
+    let right = -1;
+    thing.rows.forEach((row, y) => {
+      [...row].forEach((char, x) => {
+        if (char === "." || char === SHADE) {
+          return;
+        }
+        if (top < 0) {
+          top = y;
+        }
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      });
+    });
+    if (top >= 0) {
+      found[name] = { top, left, right };
+    }
+  }
+  return found;
+}
+
 // The town's art and map as pictures, ready to draw.
 export function townPictures(art: Art, map: TownMap): Pictures {
   const size = art.tile;
@@ -145,6 +183,8 @@ export function townPictures(art: Art, map: TownMap): Pictures {
     thinking: sprites.thinking,
     inside: sprites.inside,
     newMark: sprites.new,
+    hintMark: sprites.hint,
     litAt: litWindows(art.objects),
+    inked: inkedBoxes(art.objects),
   };
 }

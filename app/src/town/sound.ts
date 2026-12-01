@@ -7,6 +7,8 @@
 // only after that: meanwhile the speaker shows dimmed, saying so. Nothing plays
 // while the tab is hidden.
 
+import { keep, kept } from "../data/kept";
+
 // Where the choice is remembered in this browser, and how loud the door is at most
 // (from 0 to 1).
 const KEPT = "hearth sound";
@@ -16,27 +18,12 @@ const VOLUME = 0.3;
 // the browser lets it play.
 export type Sound = "off" | "on" | "waiting";
 
-let on = remembered() === "on";
+// In a browser that keeps nothing: off each time (see kept).
+let on = kept(KEPT) === "on";
 // The browser's sound, made on the first click (browsers allow no sooner).
 let ear: AudioContext | null = null;
 // Who to tell when the sound's state changes (the speaker).
 const listeners = new Set<() => void>();
-
-function remembered(): string | null {
-  try {
-    return window.localStorage.getItem(KEPT);
-  } catch {
-    return null; // a browser that keeps nothing: off each time
-  }
-}
-
-function remember(choice: string) {
-  try {
-    window.localStorage.setItem(KEPT, choice);
-  } catch {
-    // a browser that keeps nothing: the choice lasts until the page is left
-  }
-}
 
 function changed() {
   for (const listener of listeners) {
@@ -85,7 +72,8 @@ export function wakeIfOn() {
 // once, so it is heard at once.
 export function toggleSound() {
   on = !on;
-  remember(on ? "on" : "off");
+  // In a browser that keeps nothing: the choice lasts until the page is left.
+  keep(KEPT, on ? "on" : "off");
   changed();
   if (on) {
     void wake().then(door);

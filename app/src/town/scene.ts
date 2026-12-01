@@ -1,8 +1,10 @@
 // Where everything is in the town, and how it shows, worked out without drawing:
 // the view that shows where the resident is (the town, or the room it is in), where
 // it stands and how it looks, which picture stands in for an object while something
-// is true, what a click on the town hits, and where a card goes beside it.
+// is true, what a click on the town hits, where a card goes beside it, and where the
+// hints' "?" marks go over what can be clicked, and what each is named on hover.
 
+import type { TownWords } from "../data/town";
 import { lowLight } from "./light";
 import type { Picture, Pictures } from "./pictures";
 import type { Placed, Tile, TownMap, TownState } from "./types";
@@ -290,6 +292,34 @@ function standing(
   };
 }
 
+// A clickable thing in a view, with how many tiles wide and high it is drawn.
+export type Clickable = { placed: Placed; wide: number; high: number };
+
+// The clickable things in `view`: each object with a card, or building that opens
+// its room, that has a picture to see and click.
+export function clickables(town: Pictures, view: TownMap): Clickable[] {
+  return view.objects.flatMap((placed) => {
+    const image = town.objects[placed.name];
+    if ((!placed.card && !opensRoom(town.map, placed)) || !image) {
+      return [];
+    }
+    return [
+      {
+        placed,
+        wide: image.width / town.size,
+        high: image.height / town.size,
+      },
+    ];
+  });
+}
+
+// The names of every clickable thing in the town and in all its rooms.
+export function everyClickable(town: Pictures): string[] {
+  return [town.map, ...Object.values(town.map.rooms)].flatMap((view) =>
+    clickables(town, view).map(({ placed }) => placed.name),
+  );
+}
+
 // The clickable thing (an object with a card, or a building that opens its room)
 // under a point on the canvas, in the page's pixels, in `view` drawn at `scale`
 // with the screen's `ratio`, or null.
@@ -304,21 +334,62 @@ export function clickableAt(
   const tile = (town.size * scale) / ratio;
   const x = Math.floor(offsetX / tile);
   const y = Math.floor(offsetY / tile);
-  const found = view.objects.find((placed) => {
-    const image = town.objects[placed.name];
-    if ((!placed.card && !opensRoom(town.map, placed)) || !image) {
-      return false;
-    }
-    const wide = image.width / town.size;
-    const high = image.height / town.size;
-    return (
+  const found = clickables(town, view).find(
+    ({ placed, wide, high }) =>
       x >= placed.x &&
       x < placed.x + wide &&
       y >= placed.y &&
-      y < placed.y + high
-    );
-  });
-  return found ?? null;
+      y < placed.y + high,
+  );
+  return found?.placed ?? null;
+}
+
+// The name of a clickable thing, shown beside it on hover, from `names` as the town's
+// words give them: a thing with a card by its card's title, a building by its
+// place's name; or none.
+export function nameOf(
+  names: TownWords["names"],
+  placed: Placed,
+): string | undefined {
+  if (placed.card) {
+    return names.cards[placed.card];
+  }
+  return placed.place ? names.places[placed.place] : undefined;
+}
+
+// Where the "?"'s point is, down from the top of its picture, in its pixels, and how
+// far it stays above what it marks.
+const HINT_POINT = 22;
+const HINT_GAP = 2;
+
+// Where a "?" shows over each clickable thing in `view` while the hints show, in the
+// town's pixels: its point just above the top of the thing's own pixels, in the
+// middle of them (see inkedBoxes: its picture may have clear room around it), and
+// no higher than the top of the view; but none over the things named in `skip` (as
+// those clicked, and the noticeboard while its "!" shows, so the two never sit on
+// each other).
+export function hintMarks(
+  town: Pictures,
+  view: TownMap,
+  skip: ReadonlySet<string> = new Set(),
+): { x: number; y: number }[] {
+  return clickables(town, view)
+    .filter(({ placed }) => !skip.has(placed.name))
+    .map(({ placed, wide }) => {
+      const inked = town.inked?.[placed.name] ?? {
+        top: 0,
+        left: 0,
+        right: wide * town.size - 1,
+      };
+      const middle = (inked.left + inked.right + 1) / 2;
+      return {
+        x: Math.round(placed.x * town.size + middle - town.size / 2),
+        y: Math.max(
+          0,
+          placed.y * town.size + inked.top - HINT_POINT - HINT_GAP,
+        ),
+      };
+    });
 }
 
 // Where a card goes beside the thing clicked, in the frame's pixels: to its right,

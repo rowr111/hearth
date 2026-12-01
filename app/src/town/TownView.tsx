@@ -29,6 +29,16 @@
 // things pinned on it, up to three, and while something pinned is new to this
 // browser (not yet seen on the board's card, which it remembers), a "!" bobs over
 // the board.
+//
+// For newcomers, until this browser has seen them (see hints), a "?" bobs over each
+// clickable thing (held still on a device that asks for less motion), but over the
+// noticeboard while its "!" shows, with a note under the frame saying what it means.
+// A click on a marked thing takes away its own "?" alone (going into a building
+// too, so its room's things then show theirs), and this browser remembers which
+// have gone; once every one has, or the note's "Got it" is pressed, they are done,
+// and this browser remembers it has seen them. The "?" button on the frame shows
+// them all again, or hides them. On a computer, with the mouse over a clickable
+// thing, its name shows by the pointer.
 
 import {
   type MouseEvent,
@@ -41,10 +51,25 @@ import {
 import { useAsked, useLoaded } from "../data/asking";
 import type { TownCards, TownWords } from "../data/town";
 import { type CardName, TownCard } from "./Cards";
-import { BUBBLE_MS, TownDrawing } from "./draw";
-import { townPictures } from "./pictures";
+import { BUBBLE_MS, type Drawn, TownDrawing } from "./draw";
+import {
+  clickedHints,
+  hintsSeen,
+  keepClickedHints,
+  lessMotion,
+  seeHints,
+} from "./hints";
+import { type Pictures, townPictures } from "./pictures";
 import { newPins, seePins } from "./pins";
-import { cardPlace, clickableAt, roomOf, viewOf, withAsked } from "./scene";
+import {
+  cardPlace,
+  clickableAt,
+  everyClickable,
+  nameOf,
+  roomOf,
+  viewOf,
+  withAsked,
+} from "./scene";
 import { door } from "./sound";
 import type { Art, Placed, TownMap, TownState } from "./types";
 
@@ -52,6 +77,9 @@ import type { Art, Placed, TownMap, TownState } from "./types";
 // first load of the art and map (hearth restarting), how long to wait to try again.
 export const STATE_EVERY_MS = 1000;
 const RETRY_MS = 2000;
+// How far below and to the right of the pointer a thing's name shows, in pixels,
+// clear of the pointer itself.
+const BY_POINTER = { left: 14, top: 20 };
 
 type Card = { placed: Placed; name: CardName; cards: TownCards };
 
@@ -73,21 +101,39 @@ export function TownView({ words }: { words?: TownWords }) {
   // goes in and out with the resident only while it shows where the resident is.
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
+  // Whether the hints show: at first, until this browser has seen them; and whether
+  // their marks hold still.
+  const [hinting, setHinting] = useState(() => !hintsSeen());
+  const [still] = useState(lessMotion);
+  // The things found (clicked) while the hints show, whose "?" is gone, by name.
+  const [found, setFound] = useState(clickedHints);
+  // The clickable thing the mouse is over, if any.
+  const [hovered, setHovered] = useState<Placed | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLDivElement>(null);
+  // Where the mouse last was over the frame, in its pixels, for the name by it.
+  const pointer = useRef({ left: 0, top: 0 });
   const drawing = useRef<TownDrawing | null>(null);
-  // What the drawing draws from, for each frame: how the resident is, the view, and
-  // until when the thought bubble shows (on the frames' clock); and, to tell what
-  // changed, the state before and when the latest choice was made (real time).
+  // What the drawing draws from, for each frame: how the resident is, the view,
+  // until when the thought bubble shows (on the frames' clock), and whether the
+  // hints show, held still or not; and, to tell what changed, the state before and
+  // when the latest choice was made (real time).
   const stateNow = useRef<TownState | null>(null);
   const viewNow = useRef<string | null>(null);
   const bubbleUntil = useRef(0);
+  const hintsNow = useRef(false);
+  const foundNow = useRef<ReadonlySet<string>>(new Set());
+  const stillNow = useRef(false);
   const before = useRef<TownState | null>(null);
   const lastThought = useRef<number | null>(null);
   stateNow.current = state ?? null;
   viewNow.current = chosen;
+  hintsNow.current = hinting;
+  foundNow.current = found;
+  stillNow.current = still;
 
   // A new state: the view goes in or out with it, and the door, and a choice just
   // made shows the thought bubble.
@@ -150,6 +196,9 @@ export function TownView({ words }: { words?: TownWords }) {
           view,
           news: newPins(shownState.pins),
           bubbleUntil: bubbleUntil.current,
+          hints: hintsNow.current,
+          clicked: foundNow.current,
+          still: stillNow.current,
         });
       }
     }
@@ -160,10 +209,11 @@ export function TownView({ words }: { words?: TownWords }) {
     };
   }, [town]);
 
-  // A change of view closes the card.
+  // A change of view closes the card, and forgets what the mouse was over.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on each change of view
   useEffect(() => {
     setCard(null);
+    setHovered(null);
   }, [chosen]);
 
   // A click anywhere else, or Escape, closes the card.
@@ -193,26 +243,59 @@ export function TownView({ words }: { words?: TownWords }) {
   // The card beside the thing clicked (to its right, or to its left where there is
   // no room).
   useLayoutEffect(() => {
-    const element = cardRef.current;
-    const canvas = canvasRef.current;
-    const frame = frameRef.current;
-    const drawn = drawing.current?.drawn;
-    const image = card && town?.objects[card.placed.name];
-    if (!card || !town || !element || !canvas || !frame || !drawn || !image) {
+    if (card && town) {
+      placeBeside(
+        cardRef.current,
+        card.placed,
+        town,
+        canvasRef.current,
+        frameRef.current,
+        drawing.current?.drawn,
+      );
+    }
+  }, [card, town]);
+
+  // The name of the thing the mouse is over, by the pointer, as soon as it shows.
+  useLayoutEffect(() => {
+    if (hovered) {
+      placeByPointer(nameRef.current, frameRef.current, pointer.current);
+    }
+  }, [hovered]);
+
+  // The hints seen: hidden, and this browser remembers it.
+  function hintsDone() {
+    setHinting(false);
+    seeHints();
+  }
+
+  // The things found, whose "?" is gone, kept so in this browser.
+  function keepFound(next: Set<string>) {
+    setFound(next);
+    keepClickedHints(next);
+  }
+
+  // A marked thing clicked: its "?" goes, and once every one in the town and its
+  // rooms has, the hints are done.
+  function hintFound(placed: Placed) {
+    if (!town || found.has(placed.name)) {
       return;
     }
-    const tile = (town.size * drawn.scale) / drawn.ratio;
-    const at = cardPlace(
-      card.placed,
-      image.width / town.size,
-      tile,
-      { left: canvas.offsetLeft, top: canvas.offsetTop },
-      element.offsetWidth,
-      frame.clientWidth,
-    );
-    element.style.left = `${at.left}px`;
-    element.style.top = `${at.top}px`;
-  }, [card, town]);
+    const next = new Set(found).add(placed.name);
+    keepFound(next);
+    if (everyClickable(town).every((name) => next.has(name))) {
+      hintsDone();
+    }
+  }
+
+  // The "?" on the frame: the hints hidden, or shown again, every one.
+  function toggleHints() {
+    if (hinting) {
+      hintsDone();
+    } else {
+      keepFound(new Set());
+      setHinting(true);
+    }
+  }
 
   // The clickable thing under the pointer, if any.
   function hit(event: MouseEvent<HTMLCanvasElement>): Placed | null {
@@ -255,6 +338,10 @@ export function TownView({ words }: { words?: TownWords }) {
 
   function clicked(event: MouseEvent<HTMLCanvasElement>) {
     const placed = hit(event);
+    // Something marked, clicked: its "?" goes, the rest stay.
+    if (placed && hinting) {
+      hintFound(placed);
+    }
     if (placed?.card) {
       void showCard(placed, placed.card);
     } else if (placed?.place) {
@@ -286,39 +373,133 @@ export function TownView({ words }: { words?: TownWords }) {
   // The frame shows once there is a town to draw in it (its art, its map, and where
   // the resident is): until then, it would be a small empty square.
   const drawable = town !== null && chosen !== null;
+  // The name shown beside what the mouse is over, but not beside its card.
+  const name =
+    hovered && words && card?.placed !== hovered
+      ? nameOf(words.names, hovered)
+      : undefined;
   return (
-    <div className={drawable ? "frame" : "frame waiting"} ref={frameRef}>
-      <canvas
-        id="town"
-        width={32}
-        height={32}
-        ref={canvasRef}
-        onClick={clicked}
-        onMouseMove={(event) => {
-          event.currentTarget.style.cursor = hit(event) ? "pointer" : "";
-        }}
-      >
-        {words?.canvas}
-      </canvas>
-      <button
-        type="button"
-        className="view-toggle"
-        id="view-toggle"
-        hidden={!words || (!room && !inRoom)}
-        title={room ? words?.showTown : words?.showInside}
-        onClick={toggleView}
-      >
-        {room ? words?.outside : words?.inside}
-      </button>
-      <div
-        className="town-card"
-        id="town-card"
-        aria-live="polite"
-        hidden={!card}
-        ref={cardRef}
-      >
-        {card && <TownCard name={card.name} cards={card.cards} />}
+    <>
+      <div className={drawable ? "frame" : "frame waiting"} ref={frameRef}>
+        <canvas
+          id="town"
+          width={32}
+          height={32}
+          ref={canvasRef}
+          onClick={clicked}
+          onPointerMove={(event) => {
+            const placed = hit(event);
+            event.currentTarget.style.cursor = placed ? "pointer" : "";
+            // Its name, for a mouse alone: a touch has nothing to hover with.
+            setHovered(event.pointerType === "mouse" ? placed : null);
+            const box = frameRef.current?.getBoundingClientRect();
+            if (box) {
+              pointer.current = {
+                left: event.clientX - box.left,
+                top: event.clientY - box.top,
+              };
+              placeByPointer(
+                nameRef.current,
+                frameRef.current,
+                pointer.current,
+              );
+            }
+          }}
+          onPointerLeave={() => setHovered(null)}
+        >
+          {words?.canvas}
+        </canvas>
+        <button
+          type="button"
+          className="hint-toggle"
+          id="hint-toggle"
+          hidden={!words || !drawable}
+          aria-pressed={hinting}
+          aria-label={words?.hints.show}
+          title={words?.hints.show}
+          onClick={toggleHints}
+        >
+          ?
+        </button>
+        <button
+          type="button"
+          className="view-toggle"
+          id="view-toggle"
+          hidden={!words || (!room && !inRoom)}
+          title={room ? words?.showTown : words?.showInside}
+          onClick={toggleView}
+        >
+          {room ? words?.outside : words?.inside}
+        </button>
+        {name && (
+          <div className="town-name" aria-hidden="true" ref={nameRef}>
+            {name}
+          </div>
+        )}
+        <div
+          className="town-card"
+          id="town-card"
+          aria-live="polite"
+          hidden={!card}
+          ref={cardRef}
+        >
+          {card && <TownCard name={card.name} cards={card.cards} />}
+        </div>
       </div>
-    </div>
+      {/* The hints' note, under the frame, so it covers nothing of the town. */}
+      {words && drawable && hinting && (
+        <p className="hint-note" id="hint-note">
+          {words.hints.about}{" "}
+          <button type="button" onClick={hintsDone}>
+            {words.hints.gotIt}
+          </button>
+        </p>
+      )}
+    </>
   );
+}
+
+// Put `element` beside `placed` in the frame, as the town is `drawn` on `canvas`
+// now: to its right, or to its left where there is no room (see cardPlace), as a
+// card is.
+function placeBeside(
+  element: HTMLElement | null,
+  placed: Placed,
+  town: Pictures,
+  canvas: HTMLCanvasElement | null,
+  frame: HTMLElement | null,
+  drawn: Drawn | null | undefined,
+) {
+  const image = town.objects[placed.name];
+  if (!element || !canvas || !frame || !drawn || !image) {
+    return;
+  }
+  const tile = (town.size * drawn.scale) / drawn.ratio;
+  const at = cardPlace(
+    placed,
+    image.width / town.size,
+    tile,
+    { left: canvas.offsetLeft, top: canvas.offsetTop },
+    element.offsetWidth,
+    frame.clientWidth,
+  );
+  element.style.left = `${at.left}px`;
+  element.style.top = `${at.top}px`;
+}
+
+// Put `element` (the name of what the mouse is over) just below and to the right of
+// the pointer, at `pointer` in `frame`'s pixels, as a tooltip is, but never past the
+// frame's right edge.
+function placeByPointer(
+  element: HTMLElement | null,
+  frame: HTMLElement | null,
+  pointer: { left: number; top: number },
+) {
+  if (!element || !frame) {
+    return;
+  }
+  const most = frame.clientWidth - element.offsetWidth;
+  const left = Math.max(0, Math.min(pointer.left + BY_POINTER.left, most));
+  element.style.left = `${left}px`;
+  element.style.top = `${pointer.top + BY_POINTER.top}px`;
 }

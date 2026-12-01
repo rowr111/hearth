@@ -68,6 +68,9 @@ LETTER_WORDS = 20
 LETTER_CHARS = 140
 # How many of its latest sittings at the old terminal its card shows.
 LOOKUPS_SHOWN = 5
+# The cards the town's clickable things show (see cards), each titled in the
+# wording files ([cards.<card>]).
+CARDS = ("mail", "board", "finds", "diary", "terminal")
 # Where the weather comes from, credited wherever it is shown.
 OPEN_METEO = "https://open-meteo.com/"
 # Each need as a gauge, named for what fills it: a full gauge means the need is well
@@ -90,6 +93,7 @@ def cards(context: PageContext) -> Data:
     resident), `board` (what is pinned, each with a way to answer it), `finds` (what
     it has kept), `diary` (today's diary) and `terminal` (what it has looked up
     lately)."""
+    # Each of CARDS, in its order.
     return page(
         context,
         lambda context, conn, said, now: {
@@ -134,8 +138,10 @@ def _panels(
 def _words(context: PageContext) -> Data:
     """What the town's own parts say, in the page's language: what the drawing is,
     for whoever cannot see it (the town by its name, when the identity file gives it
-    one); the button on the frame that shows inside or out; and the speaker in the
-    header's corner, on, off, or waiting to be heard."""
+    one); the button on the frame that shows inside or out; the speaker in the
+    header's corner, on, off, or waiting to be heard; the hints for newcomers; and
+    the names of what can be clicked, shown beside each on hover: a thing with a
+    card by its card's title, a building by its place's name."""
     words, names = context.words, context.names
     if names.town:
         canvas = words.say("town.canvas_town", name=names.name, town=names.town)
@@ -150,6 +156,18 @@ def _words(context: PageContext) -> Data:
         "speaker": {
             key: words.say(f"speaker.{key}")
             for key in ("label", "on", "off", "waiting")
+        },
+        "hints": {
+            "about": words.say("town.hints_about"),
+            "gotIt": words.say("town.hints_got_it"),
+            "show": words.say("town.hints_show"),
+        },
+        "names": {
+            "cards": {card: words.say(f"cards.{card}.title") for card in CARDS},
+            "places": {
+                key: place.name[:1].upper() + place.name[1:]
+                for key, place in context.town_words.places.items()
+            },
         },
     }
 

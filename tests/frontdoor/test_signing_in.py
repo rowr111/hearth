@@ -246,6 +246,9 @@ def test_how_logging_in_works_is_told_on_a_page_of_its_own(front_door, tmp_path)
     assert "for ten minutes, the network address that logged in" in body
     # And that the web host keeps its own logs, which the site cannot help.
     assert "keeps its own logs of every visit, with full addresses" in body
+    # And what the browser itself remembers for the town, which the site never sees.
+    assert "None of it is ever sent to the site." in body
+    assert body.index("The only other cookie") < body.index("remembers a little")
     assert "{" not in body
     push(front_door, "/from-hearth/shell", SHELL)
     assert "Kit&apos;s on up to 2" in ask(front_door, "/logging-in")[2]

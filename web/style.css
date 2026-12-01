@@ -606,12 +606,15 @@ h3 {
 
 /* The button over the frame's top right corner that, while it is inside, shows the
    town instead of the room, or the room again: small, square, warm white edged in
-   ink, as the frame's pixels are. (No display of its own, so "hidden" hides it.) */
+   ink, as the frame's pixels are. (No display of its own, so "hidden" hides it.)
+   Over the top left corner, the same, the "?" that shows the hints again, or hides
+   them, cream while they show: apart from the other, so the two never hide a "?"
+   over something in a corner. */
 
-.view-toggle {
+.view-toggle,
+.hint-toggle {
   position: absolute;
   top: 14px;
-  right: 14px;
   padding: 0.1rem 0.5rem;
   font-size: 0.8rem;
   color: #2f2a35; /* ink */
@@ -620,10 +623,58 @@ h3 {
   border-radius: 0;
 }
 
+.view-toggle {
+  right: 14px;
+}
+
+.hint-toggle {
+  left: 14px;
+}
+
 .view-toggle:hover,
-.view-toggle:focus-visible {
+.view-toggle:focus-visible,
+.hint-toggle:hover,
+.hint-toggle:focus-visible,
+.hint-toggle[aria-pressed="true"] {
   background: #d9c9a8; /* cream */
   border-color: #2f2a35; /* ink */
+}
+
+/* The hints' note, just under the frame, so it covers nothing of the town, and the
+   name of the thing the mouse is over, beside it over the frame: warm white edged
+   in ink, as the buttons are. The name lets the mouse through to the town under
+   it. */
+
+.hint-note,
+.town-name {
+  margin: 0;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+  color: #2f2a35; /* ink */
+  background: #efe6d2; /* warm white */
+  border: 2px solid #2f2a35; /* ink */
+}
+
+.hint-note {
+  width: fit-content;
+  margin: 0.75rem auto 0;
+}
+
+.hint-note button {
+  margin-left: 0.25rem;
+  padding: 0 0.4rem;
+  font-size: 0.8rem;
+  color: #2f2a35; /* ink */
+  background: #d9c9a8; /* cream */
+  border: 2px solid #2f2a35; /* ink */
+  border-radius: 0;
+}
+
+.town-name {
+  position: absolute;
+  z-index: 1;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* The card a clickable thing on the town shows, beside it over the frame: warm white

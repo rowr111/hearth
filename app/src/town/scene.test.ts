@@ -4,15 +4,19 @@ import type { Picture, Pictures } from "./pictures";
 import {
   cardPlace,
   clickableAt,
+  clickables,
+  everyClickable,
   figureAt,
+  hintMarks,
   inBed,
+  nameOf,
   shownAs,
   spotIn,
   viewOf,
   whereNow,
   withAsked,
 } from "./scene";
-import type { TownMap, TownState } from "./types";
+import type { Placed, TownMap, TownState } from "./types";
 
 // A picture as the scene sees it: only its size counts.
 function sized(width: number, height: number): Picture {
@@ -272,4 +276,64 @@ it("puts a card to the right of what was clicked, or to its left without room", 
     left: 0,
     top: 12 + 3 * 32,
   });
+});
+
+it("lists what can be clicked in a view, each with its size in tiles", () => {
+  expect(clickables(TOWN, MAP)).toEqual([
+    { placed: MAP.objects[0], wide: 2, high: 2 },
+    { placed: MAP.objects[2], wide: 1, high: 1 },
+  ]);
+  // Inside, the den's bed shows no card.
+  expect(clickables(TOWN, DEN)).toEqual([]);
+});
+
+it("puts a hint's point just above the middle of each clickable thing's own top", () => {
+  // The den's picture has clear room above and beside its tree, the mailbox's
+  // above and beside the box.
+  const inked = {
+    den: { top: 10, left: 8, right: 47 },
+    mailbox: { top: 12, left: 10, right: 21 },
+  };
+  const town = { ...TOWN, inked };
+  expect(hintMarks(town, MAP)).toEqual([
+    { x: 32 + 28 - 16, y: 32 + 10 - 24 },
+    { x: 4 * 32, y: 3 * 32 + 12 - 24 },
+  ]);
+  // Not over those it is told to skip (those clicked, and the noticeboard while
+  // its "!" shows).
+  expect(hintMarks(town, MAP, new Set(["mailbox"]))).toEqual([
+    { x: 32 + 28 - 16, y: 32 + 10 - 24 },
+  ]);
+  // A picture with nothing known of it counts as all its own.
+  expect(hintMarks(TOWN, MAP)[0]).toEqual({ x: 32 + 32 - 16, y: 32 - 24 });
+  // And never above the top of the view.
+  const [den] = MAP.objects;
+  const top = view({ objects: [{ ...den, y: 0 } as Placed] });
+  expect(hintMarks(town, top)).toEqual([{ x: 32 + 28 - 16, y: 0 }]);
+});
+
+it("lists every clickable thing in the town and its rooms", () => {
+  const desk = { name: "desk", x: 2, y: 1, card: "diary" };
+  const withDesk = view({
+    ...MAP,
+    rooms: { home: view({ ...DEN, objects: [...DEN.objects, desk] }) },
+  });
+  const town = {
+    ...TOWN,
+    map: withDesk,
+    objects: { ...TOWN.objects, desk: sized(32, 32) },
+  };
+  expect(everyClickable(town)).toEqual(["den", "mailbox", "desk"]);
+});
+
+it("names a clickable thing by its card, or a building by its place", () => {
+  const names = {
+    cards: { mail: "The mailbox" },
+    places: { home: "Home" },
+  };
+  const [den, shed, mailbox, bench] = MAP.objects as Placed[];
+  expect(nameOf(names, mailbox as Placed)).toBe("The mailbox");
+  expect(nameOf(names, den as Placed)).toBe("Home");
+  expect(nameOf(names, shed as Placed)).toBeUndefined();
+  expect(nameOf(names, bench as Placed)).toBeUndefined();
 });

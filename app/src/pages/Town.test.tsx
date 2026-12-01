@@ -3,26 +3,12 @@ import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { TownPanels } from "../data/town";
-import { fakeHearth, MORNING } from "../testing";
+import { fakeHearth, MORNING, TOWN_WORDS } from "../testing";
 import { Town } from "./Town";
-
-const WORDS = {
-  canvas: "Juniper's town, drawn in pixels.",
-  inside: "Inside",
-  outside: "Outside",
-  showTown: "Show the town",
-  showInside: "Show inside",
-  speaker: {
-    label: "Sound",
-    on: "Sound on",
-    off: "Sound off",
-    waiting: "Wait",
-  },
-};
 
 const PANELS: TownPanels = {
   updated: "Updated Tue, Dec 1, 2026, 3:00:05 PM.",
-  words: WORDS,
+  words: TOWN_WORDS,
   top: {
     when: [{ time: MORNING }, ", morning"],
     weather: {
@@ -159,7 +145,7 @@ it("draws the town in its frame, said in words for whoever cannot see it", async
   await screen.findByText("Rain, 6 degrees");
   const canvas = document.getElementById("town");
   expect(canvas?.tagName).toBe("CANVAS");
-  expect(canvas?.textContent).toBe(WORDS.canvas);
+  expect(canvas?.textContent).toBe(TOWN_WORDS.canvas);
   // In its frame, unseen here, as no art or map is given to draw the town with.
   expect(canvas?.parentElement?.className).toBe("frame waiting");
   // Until it is known to be inside, the button to go in or out is hidden.
@@ -181,7 +167,7 @@ it("says it is waking up until it has a state", async () => {
 it("offers the frame its speaker, and takes it back when the page goes", async () => {
   const shown = showTown(PANELS);
   await screen.findByText("Rain, 6 degrees");
-  expect(showSpeaker).toHaveBeenCalledWith(WORDS.speaker);
+  expect(showSpeaker).toHaveBeenCalledWith(TOWN_WORDS.speaker);
   shown.unmount();
   expect(showSpeaker).toHaveBeenLastCalledWith(null);
 });

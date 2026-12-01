@@ -1,0 +1,89 @@
+// What hearth sends the app (see hearth's site/api) that more than one page
+// shows: what was written, times, links, sentences with something in them,
+// lists, thoughts, lines of the feed, diary entries and letters. Everything hearth
+// sends is plain text, already worded in the reader's language: the app only lays
+// it out, and React escapes it as it does.
+
+// Something written by the resident or the owner, as the page's language shows it:
+// marked English (`lang`) while it has no translation yet.
+export type Said = { text: string; lang?: string };
+
+// A moment, as shown, with the moment itself for machines and, in its tooltip, the
+// real time it was (for a town time; a real time has none).
+export type Time = { shown: string; datetime: string; title?: string };
+
+// A link to one of hearth's pages.
+export type PageLink = { href: string; text: string };
+
+// A sentence in parts: its own words, and what goes into it, such as a time,
+// something written, or a link.
+export type Part =
+  | string
+  | { time: Time }
+  | { said: Said }
+  | { link: PageLink };
+
+// A section that lists things, and what it says when there is nothing to list.
+export type Listed<T> = { heading: string; items: T[]; nothing: string };
+
+// Something written, with a word on it, such as since when.
+export type Noted = { said: Said; status: string };
+
+// A thought, known by its moment: the resident thinks once a turn.
+export type Thought = {
+  at: Time;
+  madeBy: string | null;
+  where: string | null;
+  considered: Said;
+  chose: string;
+  because: Said;
+};
+
+export type FeedLine = {
+  id: number;
+  at: Time;
+  kind: string;
+  kindShown: string;
+  what: Said;
+};
+
+// A diary entry: its town time, when it was really written, if the diary knows, and
+// what it says.
+export type DiaryEntry = { at: Time; written: string | null; said: Said };
+
+// A choice in a form: what it sends, and what it shows. One of whom a note is from
+// may not be `able` to be chosen just now; one of the noticeboard's pins may say it
+// is `answered` already.
+export type Choice = { value: string; label: string };
+
+// The form to leave a note, on the note page, or on Letters for a friend at the
+// front door: whom it is from, if the owner could write as a friend; what it
+// answers on the noticeboard, if anything is pinned; and, for a friend who has left
+// the day's notes, when they can write again, shown in place of it.
+export type WriteCard = {
+  heading: string;
+  status: string;
+  from: { label: string; options: (Choice & { able: boolean })[] } | null;
+  about: {
+    legend: string;
+    choices: (Choice & { answered: string | null })[];
+  } | null;
+  label: string;
+  send: string;
+  max: number;
+  again: string | null;
+};
+
+// A letter on the note page or Letters: when it was written, in real time; a reply
+// of the resident's, or a note to it; what is said of it ("from Mossy, answered");
+// whether it is a note waiting to be checked, or held; what it answered on the
+// noticeboard, if anything; and what it says.
+export type LetterItem = {
+  id: number;
+  at: Time;
+  reply: boolean;
+  status: string;
+  waiting: boolean;
+  answering: string | null;
+  said: Said;
+};

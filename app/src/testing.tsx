@@ -1,12 +1,13 @@
 // What the app's tests share: moments as hearth sends them; a list as hearth sends
-// it; hearth, as a page sees it, answering what the page asks for and what it
-// sends; what a page sent; a page shown at its address in the app; and a page's
-// cards, column by column.
+// it; the town's own words; hearth, as a page sees it, answering what the page asks
+// for and what it sends; what a page sent; a page shown at its address in the app;
+// and a page's cards, column by column.
 
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { vi } from "vitest";
+import type { TownWords } from "./data/town";
 
 // A town moment, with the real moment it was in its tooltip.
 export const MORNING = {
@@ -24,6 +25,30 @@ export const EVENING = {
 export const MIDNIGHT = {
   shown: "Wed, Dec 2, 2026, 12:00 AM",
   datetime: "2026-12-02T00:00:00+09:00",
+};
+
+// What the town's own parts say, as hearth sends them with the Town page.
+export const TOWN_WORDS: TownWords = {
+  canvas: "Juniper's town, drawn in pixels.",
+  inside: "Inside",
+  outside: "Outside",
+  showTown: "Show the town",
+  showInside: "Show inside",
+  speaker: {
+    label: "Sound",
+    on: "Sound on",
+    off: "Sound off",
+    waiting: "Wait",
+  },
+  hints: {
+    about: "A ? shows what you can click.",
+    gotIt: "Got it",
+    show: "Show what can be clicked",
+  },
+  names: {
+    cards: { mail: "The mailbox", board: "The noticeboard" },
+    places: { home: "Home", workshop: "The workshop" },
+  },
 };
 
 // A section that lists things, as hearth sends it.

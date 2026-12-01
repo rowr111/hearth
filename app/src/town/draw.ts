@@ -2,7 +2,9 @@
 // place, then the bigger things (the den, the shed, the bench) over them, then the
 // resident, idling at its place's spot, walking the route between places, or asleep
 // with z's above it; for a moment after it chooses what to do next, a thought bubble
-// shows over it. Over it all go the weather and the light of the town's hour. In a
+// shows over it. While the hints show, a "?" bobs just above each thing that can be
+// clicked, until it is. Over it all go the weather and the light of the town's
+// hour. In a
 // room, the weather shows only through its windows, the hour's light reaches inside
 // more softly, and a lit lamp glows when it is low.
 //
@@ -16,7 +18,14 @@
 
 import { drawGlow, drawLight, drawLitWindows, INSIDE_LIGHT } from "./light";
 import { type Pictures, SHADE_ALPHA, SHADE_COLOR } from "./pictures";
-import { figureAt, inBed, roomOf, SLEEP_BOB_MS, shownAs } from "./scene";
+import {
+  figureAt,
+  hintMarks,
+  inBed,
+  roomOf,
+  SLEEP_BOB_MS,
+  shownAs,
+} from "./scene";
 import type { TownMap, TownState } from "./types";
 import { block, drawFlash, drawWeather } from "./weather";
 
@@ -44,13 +53,18 @@ const GLASS = [6, 5, 25, 23] as const;
 const FOOT_SHADOW = { x: 18, y: 29, wide: 11, high: 2 };
 
 // What is drawn this frame: how the resident is, the view chosen ("town", or a
-// room's place), whether something pinned is new to this browser, and until when
-// the thought bubble shows (on the frames' clock).
+// room's place), whether something pinned is new to this browser, until when the
+// thought bubble shows (on the frames' clock), and whether the hints' "?" marks show
+// over what can be clicked (but those clicked since, by their objects' names), and
+// hold still (for a device that asks for less motion) rather than bob.
 export type Shown = {
   state: TownState;
   view: string;
   news: boolean;
   bubbleUntil: number;
+  hints: boolean;
+  clicked: ReadonlySet<string>;
+  still: boolean;
 };
 
 // The view last drawn, its scale and the screen's ratio, so a click can be found on
@@ -260,6 +274,13 @@ export class TownDrawing {
       board && town.newMark && shown.news
         ? { x: board.x * size, y: (board.y - 1) * size - bob }
         : null;
+    // While the hints show, a "?" over each thing that can be clicked, but those
+    // clicked since, and the noticeboard while its "!" shows.
+    const hintBob = shown.still ? 0 : bob;
+    const skip =
+      news && board ? new Set([...shown.clicked, board.name]) : shown.clicked;
+    const hints =
+      shown.hints && town.hintMark ? hintMarks(town, view, skip) : [];
     const bubble = Boolean(
       figure &&
         town.thinking &&
@@ -276,6 +297,9 @@ export class TownDrawing {
       figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
       marker ? `inside ${marker.y}` : "",
       news ? `new ${news.y}` : "",
+      hints.length
+        ? `hints ${hintBob} ${hints.map((mark) => `${mark.x},${mark.y}`)}`
+        : "",
       bubble ? "thinking" : "",
       state.hour.toFixed(2),
       moving ? weatherTime : "",
@@ -317,6 +341,12 @@ export class TownDrawing {
     }
     if (news && town.newMark) {
       pen.drawImage(town.newMark, news.x * scale, news.y * scale, step, step);
+    }
+    for (const mark of hints) {
+      if (town.hintMark) {
+        const y = (mark.y - hintBob) * scale;
+        pen.drawImage(town.hintMark, mark.x * scale, y, step, step);
+      }
     }
     if (room) {
       // Inside, the weather shows only through the windows, the hour's light is
