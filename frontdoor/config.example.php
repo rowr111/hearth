@@ -9,4 +9,7 @@ return [
     'src' => __DIR__ . '/src',
     // Where it keeps what it is sent and what comes in.
     'data' => __DIR__ . '/data',
+    // The secret hearth signs what it sends with (see from_hearth.php). Until it is
+    // filled in, the front door takes nothing from anyone.
+    'secret' => '',
 ];

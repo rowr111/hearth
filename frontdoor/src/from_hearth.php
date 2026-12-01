@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * What hearth sends the front door (see sent): the shell, to /from-hearth/shell,
+ * and the public view's data, to /from-hearth/data. Each push is checked before
+ * anything is taken from it: no bigger than MAX_PUSH_BYTES; signed with the secret
+ * only hearth and the front door share (HMAC-SHA256 over its time, its path and its
+ * body, compared in constant time), so no one else can send one; within
+ * PUSH_WINDOW_MS of the front door's clock, and later than the last push taken, so
+ * none can be sent again. Until the front door has a secret, it takes nothing.
+ * Pushes are taken one at a time.
+ */
+
+namespace FrontDoor;
+
+const MAX_PUSH_BYTES = 4 * 1024 * 1024;
+const PUSH_WINDOW_MS = 5 * 60 * 1000;
+const PUSH_PATHS = ['/from-hearth/shell', '/from-hearth/data'];
+
+/**
+ * Take a push to `$path` (one of PUSH_PATHS): its status, and what to answer, which
+ * on success is the version of the shell the front door now serves.
+ */
+function take_push(array $config, string $path): array
+{
+    $secret = $config['secret'] ?? '';
+    if (!is_string($secret) || $secret === '') {
+        return [403, ['refused' => 'no secret here yet']];
+    }
+    if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > MAX_PUSH_BYTES) {
+        return [413, ['refused' => 'too big']];
+    }
+    $body = (string) file_get_contents('php://input', false, null, 0, MAX_PUSH_BYTES + 1);
+    if (strlen($body) > MAX_PUSH_BYTES) {
+        return [413, ['refused' => 'too big']];
+    }
+    $time = $_SERVER['HTTP_X_HEARTH_TIME'] ?? '';
+    $signature = $_SERVER['HTTP_X_HEARTH_SIGNATURE'] ?? '';
+    if (!is_string($time) || !preg_match('~^[0-9]{1,16}$~', $time) || !is_string($signature)) {
+        return [403, ['refused' => 'not signed']];
+    }
+    $expected = hash_hmac('sha256', $time . "\n" . $path . "\n" . $body, $secret);
+    if (!hash_equals($expected, $signature)) {
+        return [403, ['refused' => 'not signed']];
+    }
+    $sentAt = (int) $time;
+    if (abs(now_ms() - $sentAt) > PUSH_WINDOW_MS) {
+        return [403, ['refused' => 'not now']];
+    }
+    $sent = json_decode($body, true);
+    if (!is_array($sent)) {
+        return [400, ['refused' => 'not JSON']];
+    }
+    $shell = $path === '/from-hearth/shell';
+    $problem = $shell ? shell_problem($sent) : data_problem($sent);
+    if ($problem !== null) {
+        return [400, ['refused' => $problem]];
+    }
+    return one_at_a_time($config, function () use ($config, $sent, $sentAt, $shell): array {
+        $last = $config['data'] . '/last-push.txt';
+        if (is_file($last) && $sentAt <= (int) file_get_contents($last)) {
+            return [409, ['refused' => 'sent before']];
+        }
+        try {
+            if ($shell) {
+                keep_shell($config, $sent);
+            } else {
+                keep_data($config, $sent);
+            }
+            write_whole($last, (string) $sentAt);
+        } catch (\RuntimeException) {
+            return [503, ['refused' => 'cannot keep it just now']];
+        }
+        return [200, ['shell' => current_shell($config)['version'] ?? null]];
+    });
+}
+
+/**
+ * Do `$work` while holding the front door's lock on what it is sent, so two pushes
+ * never interleave; its answer.
+ */
+function one_at_a_time(array $config, callable $work): array
+{
+    if (!is_dir($config['data']) && !mkdir($config['data'], 0700, true) && !is_dir($config['data'])) {
+        return [503, ['refused' => 'cannot keep it just now']];
+    }
+    $lock = fopen($config['data'] . '/push.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) {
+        return [503, ['refused' => 'cannot keep it just now']];
+    }
+    try {
+        return $work();
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
+/**
+ * The front door's clock, in milliseconds since 1970, as hearth's pushes are timed.
+ */
+function now_ms(): int
+{
+    return (int) floor(microtime(true) * 1000);
+}
