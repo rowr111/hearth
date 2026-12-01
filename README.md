@@ -166,7 +166,7 @@ To set one up:
    uv run --env-file .env hearth front-door deploy
    ```
 
-Deploying copies two files into the website's folder (`index.php`, which answers every request, and an `.htaccess` that sends every request to it), and the rest of the code into the front door's own folder, outside the website's, where no request can reach it. It never touches the front door's settings (`config.php` in that folder, made from `config.example.php` the first time) or what it keeps (`data/`). It ends by asking the front door for its health there, which answers with the version deployed; `/health` on the website says only `ok`, as no one outside needs to know which version runs.
+Deploying copies two files into the website's folder (`index.php`, which answers every request, and an `.htaccess` that sends every request to it, but for the files your host puts under `/.well-known/acme-challenge/` to renew the site's certificate), and the rest of the code into the front door's own folder, outside the website's, where no request can reach it. It never touches the front door's settings (`config.php` in that folder, made from `config.example.php` the first time) or what it keeps (`data/`). It ends by asking the front door for its health there, which answers with the version deployed; `/health` on the website says only `ok`, as no one outside needs to know which version runs.
 
 ### Keeping it safe
 

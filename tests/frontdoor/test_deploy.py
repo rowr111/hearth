@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import replace
@@ -66,6 +67,34 @@ def test_the_code_goes_beside_the_web_folder_and_the_public_files_in_it():
     # Its code, with the version it is, and nothing else.
     assert host.copied["front_door.php"].startswith("<?php")
     assert host.copied["VERSION"] == "1234abc\n"
+
+
+def test_only_a_file_for_the_certificate_s_renewal_is_served_as_it_is():
+    """Apache alone reads the .htaccess, so its rules are read here: every request
+    goes to index.php, but one for a file the host puts in the web folder to renew
+    the site's certificate, by the name such a file has."""
+    rules = (FRONT_DOOR / "public" / ".htaccess").read_text(encoding="utf-8")
+    kept_out = [
+        re.compile(line.split(" !", 1)[1])
+        for line in rules.splitlines()
+        if line.startswith("RewriteCond %{REQUEST_URI} !")
+    ]
+
+    def served_as_it_is(path):
+        return any(pattern.search(path) for pattern in kept_out)
+
+    assert served_as_it_is("/.well-known/acme-challenge/Xy_9-tOkEn")
+    for path in (
+        "/",
+        "/health",
+        "/.well-known/acme-challenge/",
+        "/.well-known/acme-challenge/a/b",
+        "/.well-known/acme-challenge/../config.php",
+        "/.well-known/acme-challenge/shell.php",
+        "/.well-known/other",
+        "/x/.well-known/acme-challenge/token",
+    ):
+        assert not served_as_it_is(path), path
 
 
 def test_keys_only_and_no_waiting_on_a_host_that_does_not_answer():

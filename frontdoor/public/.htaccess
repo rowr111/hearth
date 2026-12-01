@@ -1,8 +1,11 @@
 # Every request goes to index.php, the one file here, which answers it: no other
-# file is ever served, hidden files included, and no folder is ever listed.
+# file is ever served, hidden files included, and no folder is ever listed. But a
+# file the host puts under /.well-known/acme-challenge/ to renew the site's
+# certificate is served as it is, as the renewal fetches it from here.
 Options -Indexes
 DirectoryIndex index.php
 
 RewriteEngine On
 RewriteCond %{REQUEST_URI} !^/index\.php$
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/[A-Za-z0-9_-]+$
 RewriteRule ^ index.php [L]
