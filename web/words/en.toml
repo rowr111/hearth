@@ -292,7 +292,8 @@ no_links = "Notes can't include links."
 # Whom a note is from: the owner, or a friend, so friends' notes can be tried here.
 from = "From"
 you = "{keeper} (you)"
-# A friend who has left today's notes, who cannot be chosen until {when}, a real time.
+# A friend who has left the day's notes, who cannot be chosen until {when}, a real
+# time.
 written_out = "{friend} (again from {when})"
 your_note = "Your note"
 send = "Leave it in the mailbox"
@@ -300,6 +301,10 @@ between = "Letters to and from {name}"
 sent = "Your note is in the mailbox."
 # A friend's note is checked before it goes in the mailbox.
 sent_friend = "{friend}'s note will be in the mailbox once it has been checked."
+# The same, said to the friend, who left it at the front door; and, once it has been
+# checked and let through, what their page says instead.
+sent_yours = "Your note will be in the mailbox once it has been checked."
+checked_yours = "Your note has been checked and is in the mailbox."
 no_notes = "No notes yet."
 answer_given = "Your answer is given. {name} will hear it in a moment."
 asking = "{name} is asking"
@@ -341,6 +346,15 @@ answering = "Answering: {pin}"
 # The Letters page, for anyone watching: every letter everyone may see.
 [letters]
 about = "Everyone who visits can read these. Writing to {name} needs an invite."
+# For a friend logged in at the front door, whose own notes are listed too, before
+# they have been checked.
+about_friend = "Everyone who visits can read these, once they have been checked."
+# Above a friend's form: their note is checked before it goes in the mailbox, and
+# everyone can read it.
+will_find = "{name} will find your note in the mailbox by the round door once it has been checked. Everyone who visits can read it, and {name}'s reply."
+# In place of a friend's form once they have left the day's notes: {when} is how long
+# until they can write again ("in about 4 hours").
+again = "You have written as many notes as a friend can for now. You can write again {when}."
 
 [friends]
 title = "Friends"
@@ -370,12 +384,25 @@ revoked = "{friend}'s invite is revoked."
 held_title = "Held for you"
 held_about = "These notes from friends have not gone to {name}. Let one through, and {name} will find it in the mailbox; throw one away, and no one will see it."
 held_why = "held: {why}"
+# After the heading's line, when more are held than are shown at once.
+held_more = { one = "1 more is waiting behind these, and comes up as these are decided.", other = "{count} more are waiting behind these, and come up as these are decided." }
 not_checked = "not checked yet"
 let_through = "Let it through"
 throw_away = "Throw it away"
 revoke_their = "Revoke {friend}'s invite"
 let_through_done = "The note is let through: {name} will find it in the mailbox."
 throw_away_done = "The note is thrown away."
+# At the front door alone: an invite for someone new, by the username they are to
+# have, and a new link for a friend who lost theirs; each link shown once.
+invite_title = "Invite a friend"
+invite_about = "They get a link of their own to log in with, to write to {name}. It is shown only once, here, so send it to them yourself."
+invite_label = "Their username"
+invite_button = "Make an invite"
+invite_made = "{friend}'s invite is made. Their link, shown only now:"
+new_link = "New link"
+new_link_made = "A new link for {friend}, shown only now. The one before no longer works; devices it logged in stay so:"
+copy = "Copy"
+copied = "Copied"
 
 # The pages hearth shows when it cannot do what was asked.
 [errors]
@@ -390,6 +417,8 @@ no_friend = "There is no one with that invite."
 note_gone = "That note is no longer waiting for you."
 letter_gone = "That letter is no longer shown."
 try_again = "Try again in a moment."
+# What hearth would have shown is too big to send through the front door.
+too_big = "That is too much to send through the front door just now."
 no_language = "Not a language hearth has."
 app_not_built = "This page is part of hearth's app, which is not built yet. In hearth's app folder, run npm ci, then npm run build, and start hearth again."
 
@@ -400,8 +429,21 @@ too_long = "A letter can be at most {max} characters."
 link = "Notes can't include links. Take out the link and send it again."
 unpinned = "That is no longer on the noticeboard."
 no_friend = "That friend's invite is revoked, so they can't leave a note."
-# {when} is the real moment the friend can write again: midnight, the owner's time.
-daily_limit = "{friend} has left {most} notes today, the most a friend can in a real day. They can write again from {when}."
+# {when} is the real moment the friend can write again: a day after the oldest of
+# the notes that count.
+daily_limit = "{friend} has left {most} notes in the last day, the most a friend can. They can write again from {when}."
+# The same, said to the friend at the front door: {when} is how long until they can
+# write again ("in about 4 hours").
+daily_limit_yours = "You have left {most} notes in the last day, the most a friend can. You can write again {when}."
+
+# Why a username cannot be one: {least} and {most} are how many characters one has
+# at least and at most.
+[errors.username]
+too_short = "A username needs at least {least} characters."
+too_long = "A username can be at most {most} characters."
+characters = "A username is letters and digits, with a single space, hyphen or underscore between them."
+refused = "That cannot be a username."
+taken = "That is someone else's username."
 
 # What went wrong, by the error's number, when there is nothing more to say.
 [errors.status]
@@ -420,6 +462,10 @@ town = "Year {year}, Day {day}, {time}"
 day = "Year {year}, Day {day}"
 day_in_sentence = "day {day} of year {year}"
 real = "{when} (real time)"
+# How long until a real moment, told in hours from now, for a friend who may live in
+# another time zone (see when).
+in_under_an_hour = "in less than an hour"
+in_hours = { one = "in about an hour", other = "in about {count} hours" }
 
 # The parts of the day, by their names in hearth.
 [time.parts]
@@ -460,3 +506,41 @@ expression = "Expression"
 quiet = "Calm"
 novelty = "Freshness"
 mood = "Mood"
+
+# The front door's own pages (see the frontdoor folder): the page a link to log in
+# opens, what it says when a link cannot be used, and the page on how logging in
+# works; and the words for logging out, which the front door gives the app. {name}
+# is who a link is for; {owner} and {resident} are the owner and the resident, as
+# the pages name them; {friend_devices} and {owner_devices} are how many devices a
+# friend's link and the owner's may log in on. The front door fills these in
+# itself, and until hearth has sent them it has its own copy of this English (see
+# DOOR_WORDS in its sent.php).
+[door]
+welcome_title = "Welcome"
+welcome = "Welcome, {name}."
+welcome_explain = "This link logs you in on this device, so the town knows it is you."
+log_in = "Log in on this device"
+link_gone = "This link no longer works. Ask {owner} for a new one."
+link_used_up = "This link has logged in on as many devices as it may. Ask {owner} for a new one."
+to_town = "To the town"
+# On the page on how logging in works, come from a link's page: back to it.
+back_to_log_in = "Back to log in"
+# On a link's page: to the town, to watch, without logging in.
+continue_without = "Continue to the town without logging in"
+log_out = "Log out"
+how_title = "How logging in works"
+how_watching = "Anyone can watch the town without logging in. Logging in is for the friends {owner} has invited to write to {resident}, and for {owner}."
+how_link = "Each of you has a link of your own. Opening it shows a page that asks whether to log in on that device. Nothing happens until you press its button, so a link opened only to show a preview, as mail and chat apps do, changes nothing."
+how_devices = "A friend's link logs in on up to {friend_devices} devices, and {owner}'s on up to {owner_devices}. Each device counts for good, even after you log out of it."
+how_cookie = "Logging in keeps one cookie on the device, for a year, which says only that it is you. The site keeps when the device logged in and when it was last seen. The only other cookie is the one that remembers your language, if you choose one."
+# What else the site keeps, for the limits on trying too often.
+how_tries = "To slow down anyone trying too often, the site also keeps, for ten minutes, the network address that logged in or sent a note, scrambled with a key that changes every day, so it cannot be read back to the address."
+how_log_out = "Log out at the top right of any page, and that device is logged out at once."
+how_new_link = "If your link stops working, or has logged in on all the devices it may, ask {owner} for a new one. {owner} can stop a link at any time, which logs out every device it logged in on."
+how_public = "Everything written to {resident}, and every reply, can be read by everyone who visits."
+# A friend's note the front door takes no more of, once they have left the day's
+# notes; the note page says when they can write again.
+written_out = "You have written as many notes as a friend can for now. The page says when you can write again."
+# Logging in, or a friend's note, tried too often from one network address in a few
+# minutes.
+too_often = "Too many tries from here just now. Wait a few minutes and try again."

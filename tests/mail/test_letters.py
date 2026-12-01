@@ -148,7 +148,7 @@ def test_a_note_thrown_away_is_never_read_or_shown(letters):
     assert letters.latest() == []
     assert letters.tallies() == {}
     # It still counts toward the day's notes.
-    assert letters.notes_since("friend", MORNING) == 1
+    assert letters.notes_since("friend", MORNING) == [MORNING]
 
 
 def test_only_what_everyone_may_see_is_public(letters):
@@ -164,6 +164,26 @@ def test_only_what_everyone_may_see_is_public(letters):
         waiting.id,
         held.id,
         reply.id,
+    ]
+
+
+def test_a_friend_s_own_notes_not_yet_public_are_shown_to_them(letters):
+    mine = letters.leave(KEEPER, MORNING, "Mine.")
+    waiting = letters.leave("friend", MORNING + timedelta(hours=1), "Waiting.")
+    held = letters.leave("friend", MORNING + timedelta(hours=2), "Held.")
+    letters.screened(held, False, MORNING, "rude")
+    thrown = letters.leave("friend", MORNING + timedelta(hours=3), "Thrown.")
+    letters.screened(thrown, False, MORNING, "rude")
+    letters.throw_away(thrown.id, MORNING)
+    others = letters.leave("other", MORNING + timedelta(hours=4), "Another's.")
+    assert [letter.id for letter in letters.latest(public=True, own="friend")] == [
+        mine.id,
+        waiting.id,
+        held.id,
+    ]
+    assert [letter.id for letter in letters.latest(public=True, own="other")] == [
+        mine.id,
+        others.id,
     ]
 
 
@@ -218,7 +238,7 @@ def test_a_hidden_letter_is_never_read_or_shown_but_still_counts_today(letters):
     assert letters.latest() == letters.latest(public=True) == []
     assert letters.people() == []
     assert letters.tallies() == {}
-    assert letters.notes_since("friend", MORNING) == 1
+    assert letters.notes_since("friend", MORNING) == [MORNING]
 
 
 def test_everything_to_and_from_a_person_can_be_taken_down(letters):
@@ -229,13 +249,16 @@ def test_everything_to_and_from_a_person_can_be_taken_down(letters):
     assert letters.hide_from("friend", MORNING) == []
 
 
-def test_notes_are_counted_from_a_moment_on(letters):
+def test_notes_are_counted_from_a_moment_on_oldest_first(letters):
+    letters.leave("friend", MORNING + timedelta(hours=1), "After.")
     letters.leave("friend", MORNING - timedelta(hours=1), "Before.")
     letters.leave("friend", MORNING, "At.")
-    letters.leave("friend", MORNING + timedelta(hours=1), "After.")
     letters.leave(KEEPER, MORNING + timedelta(hours=1), "Someone else's.")
-    assert letters.notes_since("friend", MORNING) == 2
-    assert letters.notes_since("nobody", MORNING) == 0
+    assert letters.notes_since("friend", MORNING) == [
+        MORNING,
+        MORNING + timedelta(hours=1),
+    ]
+    assert letters.notes_since("nobody", MORNING) == []
 
 
 def test_every_read_note_from_anyone_can_be_reread(letters):

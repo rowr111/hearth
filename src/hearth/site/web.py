@@ -16,14 +16,16 @@ The data is read from the database read-only, so watching never affects the
 resident. The only things that write are the forms: the note page's (see api.note)
 leave a letter in the mailbox, answer the resident's ask to learn a craft, or take a
 letter down (see hiding); the Friends page's (see api.friends) revoke a friend's
-invite, or let a note held for the owner through, or throw it away. Only fixed paths
+invite, or let a note held for the owner through, or throw it away. The same come in
+at the front door, and are done the same way (see frontdoor.queue). Only fixed paths
 are served, and no file is ever opened from a name in a request. The language
 picker's address keeps a choice of language in a cookie (see language) and sends the
 browser back to the page it was on, only ever one of hearth's own.
 
 A second server, on another port, serves the public view, what anyone watching sees
 (see PageContext.visitor): the same pages and Letters, but never the note page, the
-Friends page, their data or any form, so nothing there writes.
+Friends page, their data or any form, so nothing there writes. The front door is
+sent the same, made the same way (see PUBLIC_DATA and frontdoor.sending).
 
 The forms are protected even though only this machine can reach them, because any
 website open in a browser here could otherwise send them requests. Each carries a
@@ -41,6 +43,7 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -52,8 +55,8 @@ from hearth.config import PROJECT_ROOT
 from hearth.mail.letters import MAX_LETTER_CHARS
 from hearth.site.api.days import days
 from hearth.site.api.details import details
-from hearth.site.api.frame import frame
-from hearth.site.api.friends import decide, friends, revoke
+from hearth.site.api.frame import frame, me
+from hearth.site.api.friends import decide, friends, invite, new_link, revoke
 from hearth.site.api.letters import letters
 from hearth.site.api.memories import memories
 from hearth.site.api.note import answer_craft, hide, leave_note, note
@@ -130,6 +133,8 @@ APP_PAGES = frozenset(
 )
 APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]] = {
     "/api/frame": lambda context, _: frame(context),
+    # Who is logged in, for the top right corner: at the front door, the door says.
+    "/api/me": lambda context, _: me(context),
     "/api/details": lambda context, _: details(context),
     "/api/self": lambda context, _: who_it_is(context),
     # Today's thoughts, when the page has them open.
@@ -154,6 +159,39 @@ APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]]
     ),
     "/api/letters": lambda context, _: letters(context),
 }
+# The public view's data, as the front door is sent it to serve (see
+# frontdoor.sending), by the path and query the app asks for it at: what APP_DATA
+# makes there in the public view.
+PUBLIC_DATA: Mapping[str, Callable[[PageContext], object]] = {
+    "/api/frame": frame,
+    "/api/details": details,
+    "/api/self": who_it_is,
+    "/api/days": lambda context: days(context, thoughts=False),
+    "/api/days?thoughts=1": lambda context: days(context, thoughts=True),
+    "/api/memories": memories,
+    "/api/town": panels,
+    "/api/town/state": town_state,
+    "/api/town/cards": cards,
+    "/api/letters": letters,
+}
+# The owner's view's data, as the front door is sent it while the owner is watching
+# (see frontdoor.sending): every page's, as the owner's own page makes it, and the
+# note page's and the Friends page's, without a search or a question (those the
+# front door asks hearth for, see frontdoor.queue).
+OWNER_DATA: Mapping[str, Callable[[PageContext], object]] = {
+    **PUBLIC_DATA,
+    "/api/note": note,
+    "/api/friends": friends,
+}
+# A friend's view's data, as the front door is sent it while they are watching (see
+# frontdoor.sending): what of the public view is theirs alone (see
+# PageContext.friend), Letters with their form and their notes not yet shown to
+# everyone, and the town's cards with a way to answer the noticeboard; the rest
+# they see as anyone does.
+FRIEND_DATA: Mapping[str, Callable[[PageContext], object]] = {
+    "/api/town/cards": cards,
+    "/api/letters": letters,
+}
 # What the app asks hearth to do, by path, each with what it is, for the log, if
 # it cannot be saved: the note page's forms, and the Friends page's.
 APP_ACTIONS: Mapping[str, tuple[Action, str]] = {
@@ -162,6 +200,13 @@ APP_ACTIONS: Mapping[str, tuple[Action, str]] = {
     "/api/hide": (hide, "take the letter down"),
     "/api/revoke": (revoke, "revoke the invite"),
     "/api/decide": (decide, "let the note through or throw it away"),
+}
+# What the owner asks hearth to do at the front door alone, which makes the links
+# (see frontdoor.queue): an invite for someone new, and a new link for a friend who
+# lost theirs. Never asked at home, where a link would be no use.
+DOOR_ACTIONS: Mapping[str, tuple[Action, str]] = {
+    "/api/invite": (invite, "make the invite"),
+    "/api/link": (new_link, "make a new link"),
 }
 APP_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -255,6 +300,14 @@ def load_built_app(folder: Path = APP_DIR) -> BuiltApp | None:
     return BuiltApp(built, files, version)
 
 
+def served_version(context: PageContext, app: BuiltApp | None) -> str:
+    """The version of what is served from `context` with the `app`, if it is built:
+    the context's, with the app's build in it (see page_version)."""
+    if app is None:
+        return context.version
+    return page_version(context.version.encode(), app.version.encode())
+
+
 class PageServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -264,10 +317,7 @@ class PageServer(ThreadingHTTPServer):
         super().__init__((HOST, port), _Handler)
         # What it serves has one version, the app's build in it too, so an open
         # page loads itself again after a new build as after any other change.
-        if app is not None:
-            parts = (context.version.encode(), app.version.encode())
-            context = replace(context, version=page_version(*parts))
-        self.context = context
+        self.context = replace(context, version=served_version(context, app))
         self.app = app
 
 
@@ -364,7 +414,8 @@ class _Handler(BaseHTTPRequestHandler):
             return
         act, what = APP_ACTIONS[path]
         try:
-            done = act(self._context(), fields)
+            with closing(storage.connect(self.server.context.database)) as conn:
+                done = act(self._context(), conn, fields)
         except Refused as refused:
             self._send_json({"refused": refused.said}, refused.status)
             return

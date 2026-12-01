@@ -462,6 +462,18 @@ MIGRATIONS: tuple[str, ...] = (
         tries INTEGER NOT NULL CHECK (tries > 0),
         last_at TEXT NOT NULL
     ) STRICT;
+
+    -- What came in at the front door that hearth has done (see frontdoor.queue):
+    -- each item by the front door's own id for it, with hearth's answer (as JSON),
+    -- when it was done, and when the front door took the answer (none while it is
+    -- still to be sent).
+    CREATE TABLE front_door_answers (
+        id TEXT PRIMARY KEY,
+        answer TEXT NOT NULL,
+        done_at TEXT NOT NULL,
+        delivered_at TEXT
+    ) STRICT;
+    CREATE INDEX front_door_answers_by_delivery ON front_door_answers (delivered_at);
     """,
 )
 

@@ -10,24 +10,39 @@ declare(strict_types=1);
  * the app asks for again every second or two. Until hearth has sent the app, its
  * pages say the town is opening soon. The language picker keeps a visitor's choice
  * in a cookie, as hearth's own does, and /health answers with the version deployed
- * (see the deploy command, which writes VERSION beside this file). The owner's
- * pages are not here, nor anything else.
+ * (see the deploy command, which writes VERSION beside this file). What comes in at
+ * the door waits in a queue for hearth to fetch, do and answer (see store and
+ * from_hearth): the owner's forms, and a friend's note (see forms). The owner and
+ * invited friends log in with links of their own, and
+ * out again (see signing_in). Whoever is logged in is served their own view, as
+ * hearth sends it while they watch (see sent): the owner, every page as their own
+ * page has it, with their own pages (see owner); a friend, Letters with the form to
+ * write, and the town's cards. Nothing else is here.
  *
  * Every answer carries the same security headers as hearth's own pages: nothing
  * is loaded from anywhere else, and no other site may show these pages inside its
  * own. The app's pages may also run the app's own scripts, and those may ask the
- * front door itself for their data; nothing else.
+ * front door itself for their data; nothing else. It is reached over HTTPS alone:
+ * plain HTTP is sent there, and a browser that has come over HTTPS is told to come
+ * only that way for a year (HSTS).
  */
 
 namespace FrontDoor;
 
+require_once __DIR__ . '/errors.php';
 require_once __DIR__ . '/language.php';
 require_once __DIR__ . '/sent.php';
+require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/from_hearth.php';
+require_once __DIR__ . '/signing_in.php';
+require_once __DIR__ . '/forms.php';
+require_once __DIR__ . '/owner.php';
 
-// The public view's pages, all the app's, as hearth serves them; where the
-// language picker's links go; and the types of what is served.
+// The public view's pages, all the app's, as hearth serves them, and the owner's
+// own, served to the owner alone; where the language picker's links go; and the
+// types of what is served.
 const PUBLIC_PAGES = ['/', '/details', '/self', '/days', '/memories', '/letters'];
+const OWNER_PAGES = ['/note', '/friends'];
 const PICKER_PATH = '/language';
 const HTML = 'text/html; charset=utf-8';
 const TEXT = 'text/plain; charset=utf-8';
@@ -43,6 +58,12 @@ const SECURITY_HEADERS = [
     'Referrer-Policy' => 'same-origin',
     'Cache-Control' => 'no-store',
 ];
+// How long a browser is to come here only over HTTPS once it has been here that way
+// (HSTS), in seconds: a year. For this site alone, not every site under its domain,
+// which may have no HTTPS; and never preloaded into browsers.
+const HTTPS_ONLY_FOR = 365 * 24 * 60 * 60;
+// What a host may look like, as a request names it: a name, and maybe a port.
+const HOST = '~^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$~';
 
 // The pages the front door has of its own: the opening page, until hearth has sent
 // the app, and the one for anything not found.
@@ -85,15 +106,60 @@ const NOT_FOUND_PAGE = <<<'HTML'
     HTML;
 
 /**
- * Answer the request being served, with the front door's settings in `$config`.
+ * Answer the request being served, with the front door's settings in `$config`; or,
+ * for one over plain HTTP, send it to HTTPS (see https_address).
  */
 function serve(array $config): void
 {
+    // Plain HTTP is sent to HTTPS, but under PHP's own server, which runs the front
+    // door on this machine and in the tests.
+    if (!over_https() && PHP_SAPI !== 'cli-server') {
+        $to = https_address($_SERVER['HTTP_HOST'] ?? null, $_SERVER['REQUEST_URI'] ?? '/');
+        if ($to === null) {
+            respond(400, TEXT, "Not here.\n");
+            return;
+        }
+        respond(308, TEXT, '', ['Location' => $to]);
+        return;
+    }
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    // An address with no path that can be read (as "//") is nothing here.
+    if (!is_string($path)) {
+        respond(404, HTML, NOT_FOUND_PAGE);
+        return;
+    }
     if ($method === 'POST' && in_array($path, PUSH_PATHS, true)) {
         [$status, $answer] = take_push($config, $path);
         respond($status, JSON, json_encode($answer, JSON_THROW_ON_ERROR));
+        return;
+    }
+    // The database cannot be opened just now (see store): say so, and nothing more.
+    try {
+        serve_asked($config, $method, $path);
+    } catch (\RuntimeException) {
+        respond(503, TEXT, "Not just now. Try again in a moment.\n");
+    }
+}
+
+/**
+ * Answer a request that is not one of hearth's: logging in or out, a form (see
+ * forms), or looking, at what is there for whoever is logged in on the
+ * device it comes from (see visitor): the owner's pages for the owner alone, and
+ * each one's own view for them alone.
+ */
+function serve_asked(array $config, string $method, string $path): void
+{
+    if ($method === 'POST' && $path === WELCOME_PATH) {
+        take_welcome($config);
+        return;
+    }
+    if ($method === 'POST' && $path === LOG_OUT_PATH) {
+        take_log_out($config);
+        return;
+    }
+    if ($method === 'POST' && in_array($path, QUEUE_KINDS, true)) {
+        take_form($config, $path);
         return;
     }
     if ($method !== 'GET' && $method !== 'HEAD') {
@@ -101,14 +167,30 @@ function serve(array $config): void
         return;
     }
     $headersOnly = $method === 'HEAD';
+    $visitor = visitor($config);
+    $owner = $visitor !== null && $visitor['owner'];
     $data = data_path($path);
     match (true) {
-        in_array($path, PUBLIC_PAGES, true) => serve_app_page($config, $headersOnly),
+        in_array($path, pages_for($owner), true) => serve_app_page($config, $headersOnly),
         $path === '/health' => respond(200, TEXT, 'ok ' . version($config) . "\n", [], $headersOnly),
-        $path === PICKER_PATH => choose_language($headersOnly),
-        array_key_exists($data, SENT_DATA) => serve_data($config, $data, $headersOnly),
+        $path === PICKER_PATH => choose_language($owner, $headersOnly),
+        $path === WELCOME_PATH => serve_welcome($config, $headersOnly),
+        $path === HOW_PATH => serve_how($config, $headersOnly),
+        $path === ME_PATH => serve_me($config, $headersOnly),
+        $path === ANSWER_PATH => serve_answer($config, $visitor, $headersOnly),
+        array_key_exists($data, SENT_DATA)
+            || ($visitor !== null && array_key_exists($data, view_data($visitor['person'])))
+            => serve_data($config, $data, $visitor, $headersOnly),
         default => serve_shell_file($config, $path, $headersOnly),
     };
+}
+
+/**
+ * The app's pages there are for the owner (`$owner`), or for anyone else.
+ */
+function pages_for(bool $owner): array
+{
+    return $owner ? [...PUBLIC_PAGES, ...OWNER_PAGES] : PUBLIC_PAGES;
 }
 
 /**
@@ -136,12 +218,19 @@ function data_path(string $path): string
 
 /**
  * The data last sent for `$path`, in the visitor's language, or, before any has
- * been, that there is nothing yet (the app keeps asking).
+ * been, that there is nothing yet (the app keeps asking). For whoever is logged in
+ * on this device (`$visitor`), their own view of it, if their view has it (see
+ * view_data); and for the owner, their pages' data asked with a search or a
+ * question queued for hearth (see take_owners_read).
  */
-function serve_data(array $config, string $path, bool $headersOnly): void
+function serve_data(array $config, string $path, ?array $visitor, bool $headersOnly): void
 {
     $language = chosen_language($_SERVER['HTTP_COOKIE'] ?? null, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null);
-    $sent = sent_data($config, $language, $path);
+    if ($visitor !== null && $visitor['owner'] && take_owners_read($config, $path, $language, $visitor, $headersOnly)) {
+        return;
+    }
+    $theirs = $visitor !== null && array_key_exists($path, view_data($visitor['person']));
+    $sent = sent_data($config, $language, $path, $theirs ? $visitor['person'] : null);
     if ($sent === null) {
         respond(503, JSON, '{"refused": ["Nothing here yet."]}', [], $headersOnly);
         return;
@@ -170,10 +259,10 @@ function serve_shell_file(array $config, string $path, bool $headersOnly): void
 
 /**
  * Keep the language chosen on the picker (see language_cookie), and send the
- * visitor back to the page they were on, if it is one of the public pages, or else
- * to the town.
+ * visitor back to the page they were on, if it is one of the public pages (or, for
+ * the `$owner`, one of theirs), or else to the town.
  */
-function choose_language(bool $headersOnly): void
+function choose_language(bool $owner, bool $headersOnly): void
 {
     $choice = $_GET['to'] ?? '';
     if (!is_string($choice) || !in_array($choice, LANGUAGES, true)) {
@@ -181,11 +270,45 @@ function choose_language(bool $headersOnly): void
         return;
     }
     $back = $_GET['back'] ?? '';
-    $secure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
     respond(303, TEXT, '', [
-        'Location' => is_string($back) && in_array($back, PUBLIC_PAGES, true) ? $back : '/',
-        'Set-Cookie' => language_cookie($choice, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null, $secure),
+        'Location' => is_string($back) && in_array($back, pages_for($owner), true) ? $back : '/',
+        'Set-Cookie' => language_cookie($choice, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null, over_https()),
     ], $headersOnly);
+}
+
+/**
+ * Whether this request came over HTTPS.
+ */
+function over_https(): bool
+{
+    return !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+}
+
+/**
+ * Where a request that came over plain HTTP to `$host` (as it names the host), for
+ * `$uri`, is sent instead: the same address over HTTPS; or null if the host is not
+ * one this could be. The same way it was asked (308), so a form is sent again as it
+ * was.
+ */
+function https_address(?string $host, string $uri): ?string
+{
+    if ($host === null || !preg_match(HOST, $host)) {
+        return null;
+    }
+    return 'https://' . $host . (str_starts_with($uri, '/') ? $uri : '/');
+}
+
+/**
+ * The security headers every answer carries (see SECURITY_HEADERS), and, over
+ * HTTPS (`$https`), that browsers are to come here only that way for a while
+ * (HTTPS_ONLY_FOR).
+ */
+function security_headers(bool $https): array
+{
+    if (!$https) {
+        return SECURITY_HEADERS;
+    }
+    return [...SECURITY_HEADERS, 'Strict-Transport-Security' => 'max-age=' . HTTPS_ONLY_FOR];
 }
 
 /**
@@ -202,14 +325,15 @@ function version(array $config): string
 }
 
 /**
- * Send an answer: its status, its type, the security headers and any `$more`
- * headers, and its body, unless only the headers were asked for.
+ * Send an answer: its status, its type, the security headers (see
+ * security_headers) and any `$more` headers, and its body, unless only the headers
+ * were asked for.
  */
 function respond(int $status, string $type, string $body, array $more = [], bool $headersOnly = false): void
 {
     http_response_code($status);
     header('Content-Type: ' . $type);
-    foreach ([...SECURITY_HEADERS, ...$more] as $name => $value) {
+    foreach ([...security_headers(over_https()), ...$more] as $name => $value) {
         header($name . ': ' . $value);
     }
     if (!$headersOnly) {

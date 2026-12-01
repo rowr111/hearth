@@ -5,6 +5,7 @@ import pytest
 from hearth.config import PROJECT_ROOT
 from hearth.resident.identity import (
     CharacterLine,
+    Identity,
     IdentityError,
     Names,
     load_identity,
@@ -206,3 +207,14 @@ def test_bad_names_in_other_languages_are_reported(tmp_path, names, problem):
     write(tmp_path, "juniper.toml", 'name = "J"\nspecies = "r"\n' + names + "\n")
     with pytest.raises(IdentityError, match=re.escape(problem)):
         load_resident(tmp_path)
+
+
+def test_no_one_may_take_the_resident_s_name_or_the_owner_s_in_any_language():
+    named = Identity(
+        "Juniper",
+        "raccoon",
+        (),
+        keeper="Kit",
+        names={"ja": {"name": "June", "keeper": "Kitty"}, "fr": {"name": "Juni"}},
+    )
+    assert named.names_taken() == ["Juniper", "Kit", "June", "Kitty", "Juni", "Kit"]

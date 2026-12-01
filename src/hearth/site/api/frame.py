@@ -1,7 +1,7 @@
 """What every page has around it: the language it is in, its title, the resident's
 name and what it is, the menu for this view, and the language picker; and the
 version of what hearth serves, so an open page loads itself again when it
-changes."""
+changes. And who is logged in, for the top right corner (see me)."""
 
 from hearth.site.api.shared import Data
 from hearth.site.context import PageContext, held_count, menu_links, subtitle
@@ -35,3 +35,11 @@ def frame(context: PageContext) -> Data:
             ],
         },
     }
+
+
+def me(context: PageContext) -> Data:
+    """Who is logged in, for the top right corner of every page: on the owner's own
+    page here, the owner, by the name the pages give them, with nothing to log out
+    of; in the public view, no one. (At the front door, the door says who is, with
+    the words to log out; see its signing_in.php.)"""
+    return {"name": None if context.visitor else context.names.keeper}

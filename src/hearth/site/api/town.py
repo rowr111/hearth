@@ -337,7 +337,10 @@ def _mail_card(
             }
         )
     # The owner leaves a note; a visitor reads the letters.
-    if context.visitor:
+    if context.friend is not None:
+        # A friend leaves their notes on Letters.
+        link = {"href": "/letters", "text": words.say("cards.mail.leave_note")}
+    elif context.visitor:
         link = {"href": "/letters", "text": words.say("cards.mail.read_letters")}
     else:
         link = {"href": "/note", "text": words.say("cards.mail.leave_note")}
@@ -353,18 +356,22 @@ def _board_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
     """What is pinned on the noticeboard, each with whether a note answers it, or,
-    for the owner, a way to answer it."""
+    for the owner or a friend, a way to answer it."""
     words = context.words
     # Answered once the owner has sent a note about it, whether or not the
     # resident has read it yet.
     answered = Letters(conn).answered_pins()
+    # Where a note is left: the owner's on the note page, a friend's on Letters.
+    form = "/letters" if context.friend is not None else "/note"
     items = []
     for pin in Board(conn).pinned():
         answer = None
-        # Answering is by note, which a visitor cannot leave.
-        if pin.id not in answered and not context.visitor:
+        # Answering is by note, which a visitor cannot leave, but a friend can.
+        if pin.id not in answered and (
+            not context.visitor or context.friend is not None
+        ):
             answer = {
-                "href": f"/note?about={pin.id}",
+                "href": f"{form}?about={pin.id}",
                 "text": words.say("cards.board.answer"),
             }
         items.append(

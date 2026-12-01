@@ -1,13 +1,16 @@
 """The Letters page's data, for anyone watching (see api.letters): every letter
 everyone may see, newest first, each with who wrote it, or whom the resident wrote
-back to, when, in real time, and what it answered on the noticeboard."""
+back to, when, in real time, and what it answered on the noticeboard. And for a
+friend at the front door: the form to write, their own notes not yet shown to
+everyone, and when they can write again."""
 
+from dataclasses import replace
 from datetime import timedelta
 
-from api_town import NOW, in_japanese, translate
+from api_town import NOW, in_japanese, strings, translate
 
 from hearth.mail.board import Board
-from hearth.mail.letters import Letters
+from hearth.mail.letters import MAX_LETTER_CHARS, Letters
 from hearth.mail.people import KEEPER, People
 from hearth.site.api.letters import letters
 from hearth.site.api.shared import real_moment
@@ -71,3 +74,98 @@ def test_the_letters_in_japanese_are_translated_or_marked_english(town):
     reply, sent = letters(in_japanese(visitor))["items"]
     assert reply["said"] == {"text": "koke wa yawarakai"}
     assert sent["said"] == {"text": "How is the moss?", "lang": "en"}
+
+
+# --- For a friend at the front door --------------------------------------------------
+
+
+def for_friend(visitor, friend):
+    """The public view as `friend` sees it, logged in at the front door, as hearth
+    sends it them: without hearth's own page's form token."""
+    return replace(visitor, friend=friend.id, token="")
+
+
+def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
+    conn, _, visitor = town
+    store = Letters(conn)
+    people = People(conn)
+    mossy = people.add("Mossy", NOW - timedelta(days=1))
+    bea = people.add("Bea", NOW - timedelta(days=1))
+    # Over a day ago, so it no longer counts, and they may write once more.
+    passed = store.leave(mossy.id, NOW - timedelta(hours=25), "Hello from Mossy.")
+    store.screened(passed, True, NOW)
+    held = store.leave(mossy.id, NOW - timedelta(hours=3), "Call me on 555-0100.")
+    store.screened(held, False, NOW, "shares a phone number")
+    store.leave(mossy.id, NOW - timedelta(hours=2), "Not checked yet.")
+    beas = store.leave(bea.id, NOW - timedelta(hours=1), "Bea's, held.")
+    store.screened(beas, False, NOW, "asks for money")
+    shown = letters(for_friend(visitor, mossy))
+    assert shown["about"] == (
+        "Everyone who visits can read these, once they have been checked."
+    )
+    # Their own notes not yet shown to everyone are, to them, waiting to be checked,
+    # held or not, with no word of why or by whom; no one else's are listed.
+    assert statuses(shown) == [
+        ("Not checked yet.", "from Mossy, waiting to be checked"),
+        ("Call me on 555-0100.", "from Mossy, waiting to be checked"),
+        ("Hello from Mossy.", "from Mossy"),
+    ]
+    # Which are waiting, for their page to say when one sent has been checked.
+    assert [item["waiting"] for item in shown["items"]] == [True, True, False]
+    assert "shares a phone number" not in strings(shown)
+    assert (shown["token"], shown["trouble"]) == ("", "Try again in a moment.")
+    assert shown["write"] == {
+        "heading": "A note for Juniper",
+        "status": (
+            "Juniper will find your note in the mailbox by the round door once it has "
+            "been checked. Everyone who visits can read it, and Juniper's reply. "
+            "Notes can't include links."
+        ),
+        "from": None,
+        "about": None,
+        "label": "Your note",
+        "send": "Leave it in the mailbox",
+        "max": MAX_LETTER_CHARS,
+        "again": None,
+    }
+    # Everyone else sees none of their notes not yet shown.
+    assert statuses(letters(visitor)) == [("Hello from Mossy.", "from Mossy")]
+
+
+def test_a_friend_may_answer_what_is_on_the_noticeboard(town):
+    conn, _, visitor = town
+    mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
+    pin = Board(conn).pin(NOW, "wish", "I wish for a pond.")
+    about = letters(for_friend(visitor, mossy))["write"]["about"]
+    assert [choice["value"] for choice in about["choices"]] == ["", str(pin.id)]
+
+
+def test_a_friend_who_has_left_the_day_s_notes_is_told_when_they_can_write_again(
+    town,
+):
+    conn, _, visitor = town
+    mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
+    for hours in (3, 2, 1):
+        Letters(conn).leave(mossy.id, NOW - timedelta(hours=hours), "Hello again.")
+    # A day after the first of the three, in 21 hours.
+    write = letters(for_friend(visitor, mossy))["write"]
+    assert write["again"] == (
+        "You have written as many notes as a friend can for now. You can write "
+        "again in about 21 hours."
+    )
+    ja = visitor.wording["ja"]
+    japanese = letters(in_japanese(for_friend(visitor, mossy)))["write"]["again"]
+    assert japanese == ja.say("letters.again", when=ja.say("time.in_hours", count=21))
+
+
+def test_only_a_friend_whose_invite_stands_has_a_form(town):
+    conn, _, visitor = town
+    people = People(conn)
+    mossy = people.add("Mossy", NOW - timedelta(days=1))
+    Letters(conn).leave(mossy.id, NOW - timedelta(hours=1), "Not checked yet.")
+    people.revoke(mossy.id, NOW)
+    stranger = replace(visitor, friend="0b9f6a52-3c1e-4d7a-9f00-5e2b8c1d4a77")
+    for shown in (letters(for_friend(visitor, mossy)), letters(stranger)):
+        assert "write" not in shown
+        assert "token" not in shown
+        assert shown["items"] == []

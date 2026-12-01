@@ -283,8 +283,11 @@ export function TownView({ words }: { words?: TownWords }) {
   const room = town && chosen !== null ? roomOf(town.map, chosen) : null;
   const inRoom =
     town && state?.inside ? (town.map.rooms[state.inside] ?? null) : null;
+  // The frame shows once there is a town to draw in it (its art, its map, and where
+  // the resident is): until then, it would be a small empty square.
+  const drawable = town !== null && chosen !== null;
   return (
-    <div className="frame" ref={frameRef}>
+    <div className={drawable ? "frame" : "frame waiting"} ref={frameRef}>
       <canvas
         id="town"
         width={32}

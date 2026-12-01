@@ -1,12 +1,19 @@
 // How the app shows hearth's values (see data/): what was written, times, sentences
 // with something in them, links to hearth's pages, lists, thoughts, lines of the
 // feed, diary entries, letters, the question whether to do something that cannot
-// be undone, what hearth said to a form, and a page's body under the frame, made
-// from what hearth says.
+// be undone, what hearth said to a form, the form to leave a note, and a page's
+// body under the frame, made from what hearth says.
 
-import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import {
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router";
-import { ASK_EVERY_MS, type Outcome, useAsked } from "./data/asking";
+import { type Act, ASK_EVERY_MS, type Outcome, useAsked } from "./data/asking";
 import type {
   DiaryEntry,
   FeedLine,
@@ -17,6 +24,7 @@ import type {
   Said,
   Thought,
   Time,
+  WriteCard,
 } from "./data/shared";
 import { APP_PAGES } from "./paths";
 
@@ -251,6 +259,144 @@ export function FormOutcome({ outcome }: { outcome: Outcome }) {
     <p className="refused">
       <Sentence parts={outcome.refused} />
     </p>
+  );
+}
+
+// Whom a note is from, unless a friend is chosen: the owner.
+const KEEPER = "keeper";
+
+// What to say of a note just sent (`outcome`): what hearth said once it has been
+// checked, if hearth said what that would be and the note is in `letters` and no
+// longer waiting; or else what hearth said.
+function checkedYet(outcome: Outcome, letters?: LetterItem[]): Outcome {
+  if (!("said" in outcome) || outcome.checked === undefined) {
+    return outcome;
+  }
+  const sent = letters?.find((letter) => letter.id === outcome.letter);
+  return sent && !sent.waiting ? { said: outcome.checked } : outcome;
+}
+
+// The form to leave a note: whom it is from, if a friend could write, what it
+// answers on the noticeboard, if anything is pinned (the pin the address names, if
+// it is still pinned, until another is chosen), and the note itself. Once it is
+// left, the box is emptied and it is just a note again; the friend chosen stays, so
+// another is easy. One refused keeps what was written. A friend who has left the
+// day's notes is told when they can write again, in place of it. It is the note
+// page's, and Letters' for a friend at the front door, who writes only as
+// themselves. Given the page's `letters`, what hearth said of a friend's note (that
+// it will be in the mailbox once it has been checked) changes once it has been:
+// once the note is in the list and no longer waiting. While it waits (held, too, as
+// a friend sees it), or is not in the list at all, what was said stays.
+export function Write({
+  write,
+  outcome,
+  asked,
+  act,
+  sending,
+  letters,
+}: {
+  write: WriteCard;
+  outcome: Outcome | null;
+  asked: string | null;
+  act: Act;
+  sending: boolean;
+  letters?: LetterItem[];
+}) {
+  const [draft, setDraft] = useState("");
+  const [sender, setSender] = useState(KEEPER);
+  const [about, setAbout] = useState<string | null>(null);
+  // A friend who can no longer be chosen (one who has left today's notes) gives
+  // way to the owner, and a pin taken down to just a note.
+  const from = write.from?.options.some(
+    (option) => option.value === sender && option.able,
+  )
+    ? sender
+    : KEEPER;
+  const pins = new Set(write.about?.choices.map((choice) => choice.value));
+  const wanted = about ?? asked ?? "";
+  const pin = pins.has(wanted) ? wanted : "";
+
+  async function leave(event: FormEvent) {
+    event.preventDefault();
+    // Whom it is from goes only with a choice of whom.
+    const fields: Record<string, string> = { note: draft, about: pin };
+    if (write.from) {
+      fields.from = from;
+    }
+    if (await act("/api/note", fields)) {
+      setDraft("");
+      setAbout("");
+    }
+  }
+
+  return (
+    <section className="write">
+      <h2>{write.heading}</h2>
+      <p className="status">{write.again ?? write.status}</p>
+      {outcome && <FormOutcome outcome={checkedYet(outcome, letters)} />}
+      {write.again === null && (
+        <form onSubmit={leave}>
+          {write.from && (
+            <>
+              <label htmlFor="from">{write.from.label}</label>
+              <select
+                id="from"
+                value={from}
+                onChange={(event) => setSender(event.target.value)}
+              >
+                {write.from.options.map((option) => (
+                  <option
+                    key={option.value}
+                    value={option.value}
+                    disabled={!option.able}
+                  >
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {write.about && (
+            <fieldset className="answering">
+              <legend>{write.about.legend}</legend>
+              {write.about.choices.map((choice) => (
+                <label key={choice.value}>
+                  <input
+                    type="radio"
+                    name="about"
+                    value={choice.value}
+                    checked={pin === choice.value}
+                    onChange={() => setAbout(choice.value)}
+                  />{" "}
+                  <span>
+                    {choice.label}
+                    {choice.answered && (
+                      <>
+                        {" "}
+                        <span className="status">{choice.answered}</span>
+                      </>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <label htmlFor="note">{write.label}</label>
+          <textarea
+            id="note"
+            name="note"
+            rows={6}
+            maxLength={write.max}
+            required
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button type="submit" disabled={sending}>
+            {write.send}
+          </button>
+        </form>
+      )}
+    </section>
   );
 }
 

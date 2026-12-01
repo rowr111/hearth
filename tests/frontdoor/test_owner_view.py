@@ -1,0 +1,560 @@
+"""The owner at the front door (see its owner.php): their pages and their view,
+theirs alone; their forms, and their pages' data asked with a search or a question,
+queued for hearth and answered once it has; and a friend revoked there, or at home.
+And a friend's view, as the owner's is sent and served, theirs alone (see its
+sent.php)."""
+
+import hashlib
+import json
+import os
+import sqlite3
+import time
+
+import pytest
+from front_door import (
+    COOKIE,
+    FRIEND,
+    NEEDS_PHP,
+    SHELL,
+    ask,
+    device_of,
+    invite,
+    log_in,
+    me,
+    owner_link,
+    push,
+    queued,
+    revoke,
+    used_up,
+)
+
+pytestmark = NEEDS_PHP
+
+QUEUE = "/from-hearth/queue"
+PUBLIC_VIEW = {"en": {"/api/frame": '{"menu": "everyone"}'}}
+# The owner's view, with an empty object in it, which must stay one.
+OWNER_VIEW = {
+    "en": {
+        "/api/frame": '{"menu": "the owner"}',
+        "/api/note": '{"page": "note", "nothing": {}}',
+        "/api/friends": '{"page": "friends"}',
+    }
+}
+
+
+@pytest.fixture
+def owner(front_door, tmp_path):
+    """A device the owner is logged in on, at a front door hearth has sent its shell:
+    its token."""
+    push(front_door, "/from-hearth/shell", SHELL)
+    return device_of(log_in(front_door, owner_link(tmp_path))[1])
+
+
+@pytest.fixture
+def friend(front_door, tmp_path):
+    """A device a friend is logged in on: its token."""
+    return device_of(log_in(front_door, invite(tmp_path))[1])
+
+
+def on(device, **more):
+    """The headers a request from `device` comes with (none for no one's)."""
+    return {**({"Cookie": f"{COOKIE}={device}"} if device else {}), **more}
+
+
+def form(port, device, path, fields, **headers):
+    """Send a form, as the owner's page does, from `device`."""
+    sent = on(
+        device,
+        **{
+            "Origin": f"http://127.0.0.1:{port}",
+            "Content-Type": "application/json",
+            **headers,
+        },
+    )
+    body = fields if isinstance(fields, bytes) else json.dumps(fields).encode()
+    return ask(port, path, "POST", sent, body)
+
+
+def turn(port, answers=None, revoked=None):
+    """Hearth's turn at the queue: what the front door answers."""
+    sent = {"answers": answers or {}, "revoked": revoked or []}
+    status, said = push(port, QUEUE, sent)
+    assert status == 200
+    return said
+
+
+def queued_id(answer):
+    status, _, body = answer
+    assert status == 202
+    return json.loads(body)["queued"]
+
+
+def test_the_owner_s_pages_and_view_are_theirs_alone(front_door, owner, friend):
+    push(
+        front_door,
+        "/from-hearth/data",
+        {"data": PUBLIC_VIEW, "views": {"keeper": OWNER_VIEW}},
+    )
+    for page in ("/note", "/friends"):
+        assert ask(front_door, page, headers=on(owner))[2] == SHELL["page"]
+    assert (
+        ask(front_door, "/api/frame", headers=on(owner))[2] == '{"menu": "the owner"}'
+    )
+    assert (
+        ask(front_door, "/api/note", headers=on(owner))[2]
+        == OWNER_VIEW["en"]["/api/note"]
+    )
+    for someone in (friend, None):
+        for path in ("/note", "/friends", "/api/note", "/api/friends"):
+            assert ask(front_door, path, headers=on(someone))[0] == 404
+        assert ask(front_door, "/api/frame", headers=on(someone))[2] == (
+            '{"menu": "everyone"}'
+        )
+
+
+def test_the_owner_s_view_alone_may_be_sent_and_only_its_own_paths(front_door, owner):
+    owners = {"views": {"keeper": OWNER_VIEW}}
+    assert push(front_door, "/from-hearth/data", owners)[0] == 200
+    not_theirs = {"views": {"keeper": {"en": {"/api/me": "{}"}}}}
+    assert push(front_door, "/from-hearth/data", not_theirs)[0] == 400
+
+
+def test_the_owner_s_view_is_not_given_once_it_is_old(front_door, tmp_path, owner):
+    push(
+        front_door,
+        "/from-hearth/data",
+        {"data": PUBLIC_VIEW, "views": {"keeper": OWNER_VIEW}},
+    )
+    frame = tmp_path / "sent-views" / "keeper" / "en" / "frame.json"
+    long_ago = time.time() - 91
+    os.utime(frame, (long_ago, long_ago))
+    assert ask(front_door, "/api/frame", headers=on(owner))[0] == 503
+    # Hearth sends it again while the owner is watching.
+    push(front_door, "/from-hearth/data", {"views": {"keeper": OWNER_VIEW}})
+    assert ask(front_door, "/api/frame", headers=on(owner))[0] == 200
+
+
+def test_hearth_is_told_who_is_watching(front_door, tmp_path):
+    push(front_door, "/from-hearth/shell", SHELL)
+    assert turn(front_door)["watching"] == []
+    device = device_of(log_in(front_door, owner_link(tmp_path))[1])
+    assert turn(front_door)["watching"] == ["keeper"]
+    # Friends too, each once, however many devices they watch on.
+    for _ in range(2):
+        log_in(front_door, invite(tmp_path))
+    assert turn(front_door)["watching"] == [FRIEND, "keeper"]
+    conn = sqlite3.connect(tmp_path / "store.sqlite3")
+    with conn:
+        conn.execute("UPDATE sessions SET seen_at = seen_at - 120000")
+    conn.close()
+    assert turn(front_door)["watching"] == []
+    # Back again: anything asked from their device.
+    me(front_door, device)
+    assert turn(front_door)["watching"] == ["keeper"]
+    # A friend revoked is not watching.
+    friend = device_of(log_in(front_door, invite(tmp_path))[1])
+    me(front_door, friend)
+    revoke(tmp_path, FRIEND)
+    assert turn(front_door)["watching"] == ["keeper"]
+
+
+def test_the_owner_s_form_is_queued_and_answered_once_hearth_has(
+    front_door, tmp_path, owner
+):
+    item = queued_id(form(front_door, owner, "/api/note", {"note": "Hi!", "token": ""}))
+    (kept,) = queued(tmp_path)
+    assert {key: kept[key] for key in ("id", "kind", "method", "person", "device")} == {
+        "id": item,
+        "kind": "/api/note",
+        "method": "POST",
+        "person": "keeper",
+        "device": hashlib.sha256(owner.encode()).hexdigest(),
+    }
+    # The token hearth's own page sends its forms with stays out of the queue.
+    assert json.loads(kept["fields"]) == {"note": "Hi!"}
+    asking = f"/api/answer?id={item}"
+    assert queued_id(ask(front_door, asking, headers=on(owner))) == item
+    said = {"said": "It is in the mailbox.", "nothing": {}}
+    turn(front_door, {item: {"status": 200, "body": said}})
+    status, headers, body = ask(front_door, asking, headers=on(owner))
+    assert (status, headers["Content-Type"]) == (200, "application/json")
+    assert json.loads(body) == said
+    assert '"nothing":{}' in body
+    # Hearth's refusal, as hearth's own page gives it.
+    item = queued_id(form(front_door, owner, "/api/hide", {"letter": "9"}))
+    refused = {"refused": ["That letter is no longer shown."]}
+    turn(front_door, {item: {"status": 409, "body": refused}})
+    status, _, body = ask(front_door, f"/api/answer?id={item}", headers=on(owner))
+    assert (status, json.loads(body)) == (409, refused)
+
+
+def test_an_answer_is_told_only_to_the_device_that_asked(front_door, tmp_path, owner):
+    item = queued_id(form(front_door, owner, "/api/note", {"note": "Hi!"}))
+    turn(front_door, {item: {"status": 200, "body": {"said": "Done."}}})
+    another = device_of(log_in(front_door, owner_link(tmp_path))[1])
+    for device in (another, None):
+        assert ask(front_door, f"/api/answer?id={item}", headers=on(device))[0] == 404
+
+
+@pytest.mark.parametrize(
+    ("who", "fields", "headers", "status"),
+    [
+        (None, {"note": "Hi"}, {}, 404),
+        ("friend", {"note": "Hi"}, {"Origin": "https://elsewhere.example"}, 403),
+        ("owner", {"note": "Hi"}, {"Origin": "https://elsewhere.example"}, 403),
+        ("owner", {"note": "Hi"}, {"Origin": "null"}, 403),
+        ("owner", {"note": "Hi"}, {"Sec-Fetch-Site": "cross-site"}, 403),
+        ("friend", {"note": "Hi"}, {"Sec-Fetch-Site": "same-site"}, 403),
+        ("owner", {"note": "Hi"}, {"Content-Type": "text/plain"}, 415),
+        ("owner", b"not json", {}, 400),
+        ("owner", ["Hi"], {}, 400),
+        ("owner", {str(n): "" for n in range(6)}, {}, 400),
+        ("owner", {"note": 1}, {}, 400),
+        ("owner", {"note": "x" * 17_000}, {}, 400),
+    ],
+)
+def test_only_the_door_s_own_page_sends_forms_for_someone_logged_in(
+    front_door, tmp_path, owner, friend, who, fields, headers, status
+):
+    device = {"owner": owner, "friend": friend, None: None}[who]
+    assert form(front_door, device, "/api/note", fields, **headers)[0] == status
+    assert queued(tmp_path) == []
+
+
+def test_revoking_a_friend_at_the_door_logs_them_out_at_once(
+    front_door, tmp_path, owner, friend
+):
+    assert me(front_door, friend)["name"] == "Mossy"
+    queued_id(form(front_door, owner, "/api/revoke", {"person": FRIEND}))
+    assert me(front_door, friend) == {"name": None}
+    assert [item["kind"] for item in queued(tmp_path)] == ["/api/revoke"]
+
+
+def test_a_friend_revoked_at_home_is_logged_out_at_hearth_s_next_turn(
+    front_door, friend
+):
+    turn(front_door)
+    assert me(front_door, friend)["name"] == "Mossy"
+    turn(front_door, revoked=[FRIEND])
+    assert me(front_door, friend) == {"name": None}
+
+
+def test_the_owner_s_search_or_question_is_asked_of_hearth(
+    front_door, tmp_path, owner, friend
+):
+    push(front_door, "/from-hearth/data", {"views": {"keeper": OWNER_VIEW}})
+    item = queued_id(ask(front_door, "/api/friends?q=moss", headers=on(owner)))
+    # Asked again soon, as the page asks every two seconds: the same asking.
+    assert queued_id(ask(front_door, "/api/friends?q=moss", headers=on(owner))) == item
+    queued_id(
+        ask(front_door, f"/api/friends?q=moss&revoke={FRIEND}&x=1", headers=on(owner))
+    )
+    queued_id(ask(front_door, "/api/note?hide=4", headers=on(owner)))
+    asked = [
+        (row["kind"], row["method"], json.loads(row["fields"]))
+        for row in queued(tmp_path)
+    ]
+    assert asked == [
+        ("/api/friends", "GET", {"q": "moss"}),
+        ("/api/friends", "GET", {"q": "moss", "revoke": FRIEND}),
+        ("/api/note", "GET", {"hide": "4"}),
+    ]
+    # Without either, the owner's view, as sent.
+    assert (
+        ask(front_door, "/api/friends", headers=on(owner))[2] == '{"page": "friends"}'
+    )
+    turn(front_door, {item: {"status": 200, "body": {"found": ["Mossy"]}}})
+    status, _, body = ask(front_door, f"/api/answer?id={item}", headers=on(owner))
+    assert (status, json.loads(body)) == (200, {"found": ["Mossy"]})
+    for someone in (friend, None):
+        assert ask(front_door, "/api/friends?q=moss", headers=on(someone))[0] == 404
+
+
+def test_the_picker_goes_back_to_the_owner_s_pages_for_the_owner_alone(
+    front_door, owner, friend
+):
+    picking = "/language?to=en&back=/friends"
+    assert ask(front_door, picking, headers=on(owner))[1]["Location"] == "/friends"
+    for someone in (friend, None):
+        assert ask(front_door, picking, headers=on(someone))[1]["Location"] == "/"
+
+
+def answer_to(port, device, item):
+    status, _, body = ask(port, f"/api/answer?id={item}", headers=on(device))
+    return status, json.loads(body)
+
+
+def invites(folder):
+    conn = sqlite3.connect(folder / "store.sqlite3")
+    try:
+        return conn.execute("SELECT person, name FROM invites ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
+def test_an_invite_s_link_is_made_once_hearth_has_kept_the_friend(
+    front_door, tmp_path, owner
+):
+    item = queued_id(form(front_door, owner, "/api/invite", {"username": "Moss"}))
+    said = {"said": "Moss's invite is made.", "person": FRIEND, "name": "Moss"}
+    turn(front_door, {item: {"status": 200, "body": said}})
+    status, answer = answer_to(front_door, owner, item)
+    link = answer.pop("link")
+    assert (status, answer) == (200, said)
+    assert link.startswith(f"http://127.0.0.1:{front_door}/welcome?invite=")
+    # Given once: not again, nor kept.
+    assert "link" not in answer_to(front_door, owner, item)[1]
+    token = link.split("invite=")[1]
+    assert token.encode() not in (tmp_path / "store.sqlite3").read_bytes()
+    device = device_of(log_in(front_door, token)[1])
+    assert me(front_door, device)["name"] == "Moss"
+
+
+def test_a_new_link_stops_the_one_before_but_keeps_its_devices_in(
+    front_door, tmp_path, owner
+):
+    before = invite(tmp_path)
+    device = device_of(log_in(front_door, before)[1])
+    item = queued_id(form(front_door, owner, "/api/link", {"person": FRIEND}))
+    said = {"said": "A new link for Mossy.", "person": FRIEND, "name": "Mossy"}
+    turn(front_door, {item: {"status": 200, "body": said}})
+    token = answer_to(front_door, owner, item)[1]["link"].split("invite=")[1]
+    assert log_in(front_door, before)[0] == 404
+    assert me(front_door, device)["name"] == "Mossy"
+    # Its devices counted afresh.
+    for _ in range(3):
+        assert log_in(front_door, token)[0] == 303
+    assert log_in(front_door, token)[0] == 403
+
+
+def test_no_link_is_made_for_a_refusal_or_an_answer_naming_no_friend(
+    front_door, tmp_path, owner
+):
+    refusing = queued_id(form(front_door, owner, "/api/invite", {"username": "admin"}))
+    naming = queued_id(form(front_door, owner, "/api/invite", {"username": "Moss"}))
+    turn(
+        front_door,
+        {
+            refusing: {"status": 400, "body": {"refused": ["That cannot be one."]}},
+            naming: {"status": 200, "body": {"said": "Made.", "person": "someone"}},
+        },
+    )
+    assert answer_to(front_door, owner, refusing) == (
+        400,
+        {"refused": ["That cannot be one."]},
+    )
+    assert answer_to(front_door, owner, naming) == (
+        200,
+        {"said": "Made.", "person": "someone"},
+    )
+    assert invites(tmp_path) == [("keeper", None)]
+
+
+# --- A friend's view -----------------------------------------------------------------
+
+DATA = "/from-hearth/data"
+# Another friend; what everyone sees, and what of it is Mossy's alone.
+BEA = "5d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6"
+EVERYONE = {
+    "en": {
+        "/api/frame": '{"menu": "everyone"}',
+        "/api/letters": '{"page": "the letters"}',
+        "/api/town/cards": '{"board": "to read"}',
+    }
+}
+MOSSYS = {
+    "en": {
+        "/api/letters": '{"page": "the letters, with Mossy\'s form"}',
+        "/api/town/cards": '{"board": "to answer on Letters"}',
+    }
+}
+
+
+def test_a_friend_s_view_is_theirs_alone(front_door, tmp_path, friend):
+    push(front_door, DATA, {"data": EVERYONE, "views": {FRIEND: MOSSYS}})
+    for path in ("/api/letters", "/api/town/cards"):
+        assert ask(front_door, path, headers=on(friend))[2] == MOSSYS["en"][path]
+    # The rest of what they see is what everyone sees.
+    frame = ask(front_door, "/api/frame", headers=on(friend))[2]
+    assert frame == EVERYONE["en"]["/api/frame"]
+    # Another friend never sees it: theirs is not here until hearth sends it.
+    bea = device_of(log_in(front_door, invite(tmp_path, BEA, "Bea"))[1])
+    assert ask(front_door, "/api/letters", headers=on(bea))[0] == 503
+    for path in ("/api/letters", "/api/town/cards"):
+        assert ask(front_door, path)[2] == EVERYONE["en"][path]
+
+
+def test_a_friend_s_view_may_be_sent_with_only_their_own_paths(front_door, tmp_path):
+    assert push(front_door, DATA, {"views": {FRIEND: MOSSYS}})[0] == 200
+    for views in (
+        {FRIEND: {"en": {"/api/note": "{}"}}},
+        {FRIEND: {"en": {"/api/frame": "{}"}}},
+        {FRIEND: ["not a view"]},
+        {"../sent": MOSSYS},
+        {"someone": MOSSYS},
+        [MOSSYS],
+    ):
+        assert push(front_door, DATA, {"views": views})[0] == 400
+    # Kept apart, in a folder named by whom it is for, and nothing else.
+    assert [folder.name for folder in (tmp_path / "sent-views").iterdir()] == [FRIEND]
+
+
+def test_a_friend_s_view_is_not_given_once_it_is_old(front_door, tmp_path, friend):
+    push(front_door, DATA, {"views": {FRIEND: MOSSYS}})
+    letters = tmp_path / "sent-views" / FRIEND / "en" / "letters.json"
+    long_ago = time.time() - 91
+    os.utime(letters, (long_ago, long_ago))
+    assert ask(front_door, "/api/letters", headers=on(friend))[0] == 503
+    push(front_door, DATA, {"views": {FRIEND: MOSSYS}})
+    assert ask(front_door, "/api/letters", headers=on(friend))[0] == 200
+
+
+# --- A friend's note ----------------------------------------------------------------
+
+# What the front door says, in its own English, to a friend who has left the day's
+# notes.
+WRITTEN_OUT = (
+    "You have written as many notes as a friend can for now. The page says when you "
+    "can write again."
+)
+
+
+def age(folder, milliseconds):
+    """Make everything in the front door's queue `milliseconds` older."""
+    conn = sqlite3.connect(folder / "store.sqlite3")
+    with conn:
+        conn.execute(
+            "UPDATE queue SET asked_at = asked_at - ?, answered_at = answered_at - ?",
+            (milliseconds, milliseconds),
+        )
+    conn.close()
+
+
+def test_a_friend_s_note_is_queued_as_theirs_and_answered_once_hearth_has(
+    front_door, tmp_path, friend
+):
+    push(front_door, "/from-hearth/shell", SHELL)
+    fields = {"note": "Hello, Juniper!", "about": "", "token": ""}
+    item = queued_id(form(front_door, friend, "/api/note", fields))
+    (kept,) = queued(tmp_path)
+    assert (kept["kind"], kept["person"], kept["method"]) == (
+        "/api/note",
+        FRIEND,
+        "POST",
+    )
+    assert json.loads(kept["fields"]) == {"note": "Hello, Juniper!", "about": ""}
+    said = {"said": "Your note will be in the mailbox once it has been checked."}
+    turn(front_door, {item: {"status": 200, "body": said}})
+    assert answer_to(front_door, friend, item) == (200, said)
+
+
+def test_a_friend_may_send_only_a_note(front_door, tmp_path, friend):
+    push(front_door, "/from-hearth/shell", SHELL)
+    for path in (
+        "/api/hide",
+        "/api/craft",
+        "/api/revoke",
+        "/api/decide",
+        "/api/invite",
+        "/api/link",
+    ):
+        assert form(front_door, friend, path, {"person": FRIEND})[0] == 404
+    assert queued(tmp_path) == []
+    assert me(front_door, friend)["name"] == "Mossy"
+
+
+def test_a_friend_s_notes_are_counted_before_another_is_taken(
+    front_door, tmp_path, friend
+):
+    push(front_door, "/from-hearth/shell", SHELL)
+    notes = [
+        queued_id(form(front_door, friend, "/api/note", {"note": f"Note {n}"}))
+        for n in range(SHELL["notes_a_day"])
+    ]
+    status, _, body = form(front_door, friend, "/api/note", {"note": "One more"})
+    assert (status, json.loads(body)) == (429, {"refused": [WRITTEN_OUT]})
+    assert len(queued(tmp_path)) == SHELL["notes_a_day"]
+    # One hearth refused was never left, so it does not count; one it took does.
+    turn(
+        front_door,
+        {
+            notes[0]: {"status": 400, "body": {"refused": ["No links."]}},
+            notes[1]: {"status": 200, "body": {"said": "Checked first."}},
+        },
+    )
+    queued_id(form(front_door, friend, "/api/note", {"note": "Without the link"}))
+    assert form(front_door, friend, "/api/note", {"note": "And more"})[0] == 429
+    # Each counts for a day.
+    age(tmp_path, 24 * 60 * 60 * 1000)
+    queued_id(form(front_door, friend, "/api/note", {"note": "A day on"}))
+    # Another friend's notes are their own.
+    bea = device_of(log_in(front_door, invite(tmp_path, BEA, "Bea"))[1])
+    queued_id(form(front_door, bea, "/api/note", {"note": "Bea's first"}))
+
+
+def test_a_friend_s_note_waits_until_hearth_says_how_many_they_may_leave(
+    front_door, tmp_path, friend
+):
+    # hearth has sent no shell, so it has not said.
+    assert form(front_door, friend, "/api/note", {"note": "Hi"})[0] == 503
+    assert queued(tmp_path) == []
+
+
+def test_a_friend_s_notes_are_kept_a_day_to_be_counted(
+    front_door, tmp_path, owner, friend
+):
+    theirs = queued_id(form(front_door, friend, "/api/note", {"note": "Hi"}))
+    owners = queued_id(form(front_door, owner, "/api/note", {"note": "Mine"}))
+    done = {"status": 200, "body": {"said": "Done."}}
+    turn(front_door, {theirs: done, owners: done})
+    # Answered two hours ago: the owner's is let go, a friend's kept.
+    age(tmp_path, 2 * 60 * 60 * 1000)
+    turn(front_door)
+    assert [item["id"] for item in queued(tmp_path)] == [theirs]
+    # Once it was asked a day ago, it is let go too.
+    age(tmp_path, 22 * 60 * 60 * 1000)
+    turn(front_door)
+    assert queued(tmp_path) == []
+
+
+def test_a_friend_s_forms_too_often_from_one_address_are_refused_not_the_owner_s(
+    front_door, tmp_path, owner, friend
+):
+    used_up(tmp_path)
+    status, _, body = form(front_door, friend, "/api/note", {"note": "Hi"})
+    assert (status, json.loads(body)) == (
+        429,
+        {
+            "refused": [
+                "Too many tries from here just now. Wait a few minutes and try again."
+            ]
+        },
+    )
+    assert queued(tmp_path) == []
+    # The owner's are not counted.
+    queued_id(form(front_door, owner, "/api/hide", {"letter": "3"}))
+
+
+def test_a_read_left_unanswered_is_let_go_after_thirty_seconds(
+    front_door, tmp_path, owner
+):
+    # The owner's search, while hearth is away; and a note, which waits for it.
+    read = queued_id(ask(front_door, "/api/friends?q=moss", headers=on(owner)))
+    note = queued_id(form(front_door, owner, "/api/note", {"note": "Hi"}))
+    age(tmp_path, 31 * 1000)
+    turn(front_door)
+    assert [item["id"] for item in queued(tmp_path)] == [note]
+    assert ask(front_door, f"/api/answer?id={read}", headers=on(owner))[0] == 404
+
+
+def test_no_link_is_made_for_a_friend_revoked_since_hearth_answered(
+    front_door, tmp_path, owner
+):
+    invite(tmp_path)
+    item = queued_id(form(front_door, owner, "/api/link", {"person": FRIEND}))
+    said = {"said": "A new link for Mossy.", "person": FRIEND, "name": "Mossy"}
+    turn(front_door, {item: {"status": 200, "body": said}})
+    # Revoked at home meanwhile, and the front door told at hearth's turn.
+    turn(front_door, revoked=[FRIEND])
+    assert answer_to(front_door, owner, item) == (200, said)
+    assert [person for person, _ in invites(tmp_path)].count(FRIEND) == 1

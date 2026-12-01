@@ -2,6 +2,9 @@
 // pages and the language picker, in the reader's language, from hearth's frame; and,
 // on the Town page, the speaker beside the picker. When hearth's version changes (a
 // restart with new files, or a new build of the app), the page loads itself again.
+// Whoever is logged in on this device is named at the top right of every page, with
+// a way to log out at the front door. Until the frame has come, the page is covered
+// by a few blinking dots (see Loading), while it asks for its own data under them.
 
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, ScrollRestoration, useLocation } from "react-router";
@@ -11,6 +14,7 @@ import {
   type Frame as FrameData,
   type MenuLink,
 } from "./data/frame";
+import { HOW_LOGGING_IN_WORKS, LOG_OUT, ME_DATA, type Me } from "./data/me";
 import { APP_PAGES } from "./paths";
 import { Speaker, type SpeakerWords } from "./town/Speaker";
 
@@ -46,6 +50,9 @@ function reloadPage() {
 
 export function Frame() {
   const frame = useAsked<FrameData>(FRAME_DATA, FRAME_EVERY_MS);
+  // Who is logged in seldom changes but by logging in or out, which loads the page
+  // again; asked again as the frame is, it shows a link stopped soon after.
+  const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
   const [speaker, showSpeaker] = useState<SpeakerWords | null>(null);
   useReloadWhenChanged(frame?.version, reloadPage);
 
@@ -62,22 +69,37 @@ export function Frame() {
   // to where the reader was.
   return (
     <>
-      {frame && <Header frame={frame} speaker={speaker} />}
+      {frame ? <Header frame={frame} speaker={speaker} me={me} /> : <Loading />}
       <Outlet context={{ showSpeaker } satisfies FrameSlots} />
       <ScrollRestoration />
     </>
   );
 }
 
+// What covers the page until the frame has come: three small dots that light in
+// turn, shown only if it takes a moment, so a quick load does not flash them. No
+// words, as the words come with the frame.
+function Loading() {
+  return (
+    <div className="loading" aria-busy="true">
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
 function Header({
   frame,
   speaker,
+  me,
 }: {
   frame: FrameData;
   speaker: SpeakerWords | null;
+  me: Me | undefined;
 }) {
   return (
-    <header>
+    <header className={me?.name ? "with-me" : undefined}>
       <h1>{frame.name}</h1>
       <p className="subtitle">{frame.subtitle}</p>
       <nav className="menu">
@@ -86,10 +108,29 @@ function Header({
         ))}
       </nav>
       <div className="corner">
+        {me?.name && <LoggedIn name={me.name} me={me} />}
         <Languages frame={frame} />
         {speaker && <Speaker words={speaker} />}
       </div>
     </header>
+  );
+}
+
+// Who is logged in on this device, by `name`. At the front door, the name links to
+// how logging in works, and a button beside it logs out: a plain form, which the
+// front door takes with no script, and answers by going to the town. At home, the
+// owner's name alone, as there is nothing to log out of.
+function LoggedIn({ name, me }: { name: string; me: Me }) {
+  if (me.logOut === undefined) {
+    return <span className="me">{name}</span>;
+  }
+  return (
+    <form className="me" method="post" action={LOG_OUT}>
+      <a href={HOW_LOGGING_IN_WORKS} title={me.how}>
+        {name}
+      </a>
+      <button type="submit">{me.logOut}</button>
+    </form>
   );
 }
 

@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 import pytest
+from fakes import RESIDENT as IDENTITY
 
 from hearth import storage
 from hearth.resident.character import (
@@ -11,10 +12,8 @@ from hearth.resident.character import (
     ProposedLine,
 )
 from hearth.resident.evidence import borne_out_by
-from hearth.resident.identity import CharacterLine, Identity
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
-IDENTITY = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
 DAY = [
     "I hummed the whole time I fixed the lamp.",
     "read a note from the Keeper, for the first time",

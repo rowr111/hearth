@@ -6,8 +6,10 @@ full with the town's year and day: "Year 1, Day 3, 9:40 AM". What crosses from t
 reader's world (letters either way and when they were read, when the page was
 made, the diary's note of when it was really written) is told in real time, in
 full, as a browser would write it in the page's language: "Sun, Nov 29, 2026,
-2:05 PM". Nothing is told relative to now. A town time carries the real moment it
-was, in its tooltip, so the two can always be lined up.
+2:05 PM". Nothing is told relative to now, but for when a friend can write again,
+told to them in hours ("in about 4 hours"), as they may live in another time zone
+than hearth's. A town time carries the real moment it was, in its tooltip, so the
+two can always be lined up.
 
 Dates and times are written with Babel, from the same Unicode locale data browsers
 use, in hearth's own time zone. The town's days and the parts of the day are
@@ -15,7 +17,8 @@ counted by clock, as the resident counts them, so the pages and the resident
 always agree; only their words come from the wording files.
 """
 
-from datetime import datetime
+import math
+from datetime import datetime, timedelta
 
 from babel.dates import format_skeleton, format_time, get_datetime_format
 
@@ -36,6 +39,16 @@ def real_when(words: Words, moment: datetime, seconds: bool = False) -> str:
     day = format_skeleton(DATE_IN_FULL, local, locale=locale)
     clock = format_time(local, "medium" if seconds else "short", locale=locale)
     return get_datetime_format("medium", locale=locale).format(clock, day)
+
+
+def real_in(words: Words, moment: datetime, now: datetime) -> str:
+    """How long from the real `now` until the real `moment`, in hours, for a reader
+    who may live in another time zone: "in less than an hour", or "in about 4
+    hours", to the nearest hour (a half hour up)."""
+    hours = math.floor((moment - now) / timedelta(hours=1) + 0.5)
+    if hours < 1:
+        return words.say("time.in_under_an_hour")
+    return words.say("time.in_hours", count=hours)
 
 
 def town_when(words: Words, moment: datetime) -> str:

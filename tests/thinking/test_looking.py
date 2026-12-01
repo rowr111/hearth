@@ -17,10 +17,10 @@ from fakes import (
     html_page,
     usage,
 )
+from fakes import RESIDENT as IDENTITY
 
 from hearth import storage
 from hearth.remembering.lookups import Source, Topic
-from hearth.resident.identity import CharacterLine, Identity
 from hearth.searching.opening import OpenError
 from hearth.searching.searxng import Result, SearchError
 from hearth.thinking.budget import Budget, Usage
@@ -61,7 +61,6 @@ from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 28, 14).astimezone()
 REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-IDENTITY = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
 MOSS = Topic("question", "7", "why does moss grow thickest on the shady side?")
 WIKI = "https://en.wikipedia.org/wiki/Moss"
 

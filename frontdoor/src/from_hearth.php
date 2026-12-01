@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 /*
  * What hearth sends the front door (see sent): the shell, to /from-hearth/shell,
- * and the public view's data, to /from-hearth/data. Each push is checked before
+ * and the public view's data, to /from-hearth/data; and hearth's turn at the queue
+ * (see store), at /from-hearth/queue, which brings the answers to what it did and
+ * the friends it has revoked, and is answered with what is waiting for it, and
+ * who is watching, the owner or friends. Each push is checked before
  * anything is taken from it: no bigger than MAX_PUSH_BYTES; signed with the secret
  * only hearth and the front door share (HMAC-SHA256 over its time, its path and its
  * body, compared in constant time), so no one else can send one; within
@@ -17,11 +20,12 @@ namespace FrontDoor;
 
 const MAX_PUSH_BYTES = 4 * 1024 * 1024;
 const PUSH_WINDOW_MS = 5 * 60 * 1000;
-const PUSH_PATHS = ['/from-hearth/shell', '/from-hearth/data'];
+const PUSH_PATHS = ['/from-hearth/shell', '/from-hearth/data', '/from-hearth/queue'];
 
 /**
  * Take a push to `$path` (one of PUSH_PATHS): its status, and what to answer, which
- * on success is the version of the shell the front door now serves.
+ * on success is the version of the shell the front door now serves, or, for hearth's
+ * turn at the queue, what is waiting for it there, and who is watching.
  */
 function take_push(array $config, string $path): array
 {
@@ -53,27 +57,39 @@ function take_push(array $config, string $path): array
     if (!is_array($sent)) {
         return [400, ['refused' => 'not JSON']];
     }
-    $shell = $path === '/from-hearth/shell';
-    $problem = $shell ? shell_problem($sent) : data_problem($sent);
+    $problem = match ($path) {
+        '/from-hearth/shell' => shell_problem($sent),
+        '/from-hearth/data' => data_problem($sent),
+        '/from-hearth/queue' => turn_problem($sent),
+    };
     if ($problem !== null) {
         return [400, ['refused' => $problem]];
     }
-    return one_at_a_time($config, function () use ($config, $sent, $sentAt, $shell): array {
+    return one_at_a_time($config, function () use ($config, $path, $sent, $sentAt, $body): array {
         $last = $config['data'] . '/last-push.txt';
         if (is_file($last) && $sentAt <= (int) file_get_contents($last)) {
             return [409, ['refused' => 'sent before']];
         }
+        // A PDOException, from the queue's database, is a RuntimeException too.
         try {
-            if ($shell) {
-                keep_shell($config, $sent);
+            if ($path === '/from-hearth/queue') {
+                // Its answers kept as hearth sent them, so an empty object in one
+                // stays one.
+                $answers = json_decode($body)->answers;
+                $answer = exchange($config, [...$sent, 'answers' => $answers]);
             } else {
-                keep_data($config, $sent);
+                if ($path === '/from-hearth/shell') {
+                    keep_shell($config, $sent);
+                } else {
+                    keep_data($config, $sent);
+                }
+                $answer = ['shell' => current_shell($config)['version'] ?? null];
             }
             write_whole($last, (string) $sentAt);
         } catch (\RuntimeException) {
             return [503, ['refused' => 'cannot keep it just now']];
         }
-        return [200, ['shell' => current_shell($config)['version'] ?? null]];
+        return [200, $answer];
     });
 }
 

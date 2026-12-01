@@ -1,24 +1,17 @@
 import http.client
 import json
 from dataclasses import replace
-from datetime import datetime
 
 import pytest
-from fakes import built_app
+from fakes import NOW, RESIDENT, TOWN, built_app
 
 from hearth import storage
 from hearth.cli import DEFAULT_PUBLIC_PORT, build_parser
-from hearth.config import PROJECT_ROOT
 from hearth.mail.letters import Letters
-from hearth.resident.identity import CharacterLine, Identity
+from hearth.site.api.frame import me
 from hearth.site.context import load_page_context
 from hearth.site.web import HOST, start_page_server
 from hearth.town.clock import ManualClock
-from hearth.town.world import load_town
-
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
-RESIDENT = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
-NOW = datetime(2026, 11, 30, 15).astimezone()
 
 
 @pytest.fixture
@@ -130,3 +123,11 @@ def test_the_public_view_is_served_on_its_own_port_by_default():
     assert (
         build_parser().parse_args(["run", "--public-port", "9000"]).public_port == 9000
     )
+
+
+def test_who_is_logged_in_here_is_the_owner_and_in_the_public_view_no_one(town, public):
+    _, owner, visitor = town
+    assert me(owner) == {"name": owner.names.keeper}
+    assert me(visitor) == {"name": None}
+    status, body = get(public, "/api/me")
+    assert (status, json.loads(body)) == (200, {"name": None})

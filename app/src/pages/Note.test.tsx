@@ -39,6 +39,7 @@ const WRITE: NotePage["write"] = {
   label: "Your note",
   send: "Leave it in the mailbox",
   max: 2000,
+  again: null,
 };
 
 const SHOWN: NotePage = {
@@ -56,6 +57,7 @@ const SHOWN: NotePage = {
         at: EVENING,
         reply: true,
         status: "Juniper wrote back to Wren",
+        waiting: false,
         answering: null,
         said: { text: "Herons are tall, Wren." },
       },
@@ -64,6 +66,7 @@ const SHOWN: NotePage = {
         at: EVENING,
         reply: false,
         status: "from Wren, let through by you, answered",
+        waiting: false,
         answering: "Answering: I wish for a pond.",
         said: { text: "Herons!", lang: "en" },
       },

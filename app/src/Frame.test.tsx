@@ -4,6 +4,7 @@ import {
   render,
   renderHook,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { useEffect } from "react";
 import {
@@ -13,7 +14,8 @@ import {
 } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "./data/asking";
-import type { Frame as FrameData } from "./data/frame";
+import { FRAME_DATA, type Frame as FrameData } from "./data/frame";
+import { ME_DATA, type Me } from "./data/me";
 import { Frame, type FrameSlots, useReloadWhenChanged } from "./Frame";
 import { fakeHearth } from "./testing";
 
@@ -51,8 +53,8 @@ const FRAME: FrameData = {
   },
 };
 
-function showAt(path: string) {
-  fakeHearth(() => FRAME);
+function showAt(path: string, me: Me = { name: null }) {
+  fakeHearth((asked) => (asked === ME_DATA ? me : FRAME));
   // jsdom lays nothing out, so it cannot scroll: the frame keeps the reader's
   // place as they move between pages (see ScrollRestoration).
   vi.stubGlobal("scrollTo", vi.fn());
@@ -84,8 +86,11 @@ it("names the resident, and says the page's language and title", async () => {
   expect(fetch).toHaveBeenCalledWith("/api/frame", expect.anything());
   expect(screen.getByText(FRAME.subtitle).className).toBe("subtitle");
   expect(screen.getByText("The page")).toBeTruthy();
-  expect(document.documentElement.lang).toBe("en");
-  expect(document.title).toBe("hearth: Juniper");
+  // Said once the frame is shown, which may be a moment after it is.
+  await waitFor(() => {
+    expect(document.documentElement.lang).toBe("en");
+    expect(document.title).toBe("hearth: Juniper");
+  });
 });
 
 it("marks the page shown in the menu, and links to hearth's other pages", async () => {
@@ -118,8 +123,8 @@ it("goes to another of the app's pages without loading anything", async () => {
   expect(await screen.findByText("Who it is")).toBeTruthy();
   expect(screen.queryByText("The page")).toBeNull();
   expect(self.getAttribute("aria-current")).toBe("page");
-  // The frame stays as it is: asked for once.
-  expect(fetch).toHaveBeenCalledTimes(1);
+  // The frame stays as it is: asked for once, as is who is logged in.
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it("shows the speaker in the corner only while a page puts it there", async () => {
@@ -137,6 +142,70 @@ it("marks only the page shown, the Town page's address too", async () => {
   expect(town.getAttribute("aria-current")).toBe("page");
   const details = screen.getByRole("link", { name: "Details" });
   expect(details.getAttribute("aria-current")).toBeNull();
+});
+
+it("covers the page with dots until the frame has come, asking under them", async () => {
+  // hearth cannot give the frame yet, as at the front door just after logging in.
+  fakeHearth((asked) => (asked === FRAME_DATA ? undefined : { name: null }));
+  vi.stubGlobal("scrollTo", vi.fn());
+  const router = createMemoryRouter(
+    [
+      {
+        Component: Frame,
+        children: [{ path: "/details", element: <main>The page</main> }],
+      },
+    ],
+    { initialEntries: ["/details"] },
+  );
+  render(<RouterProvider router={router} />);
+  const loading = document.querySelector(".loading");
+  expect(loading?.querySelectorAll("span")).toHaveLength(3);
+  expect(loading?.getAttribute("aria-busy")).toBe("true");
+  expect(document.querySelector("header")).toBeNull();
+  // The page is already there, under the dots.
+  expect(screen.getByText("The page")).toBeTruthy();
+});
+
+it("shows no dots once the frame has come", async () => {
+  showAt("/details");
+  await screen.findByText("Juniper");
+  expect(document.querySelector(".loading")).toBeNull();
+});
+
+it("names no one in the corner while no one is logged in", async () => {
+  showAt("/details");
+  await screen.findByText("The page");
+  await screen.findByRole("link", { name: "ENG" });
+  expect(fetch).toHaveBeenCalledWith(ME_DATA, expect.anything());
+  expect(document.querySelector(".me")).toBeNull();
+  expect(document.querySelector("header")?.className).toBe("");
+});
+
+it("names the owner at home, with nothing to log out of", async () => {
+  showAt("/details", { name: "Kit" });
+  const kit = await screen.findByText("Kit");
+  expect(kit.closest(".corner")).toBeTruthy();
+  expect(kit.tagName).toBe("SPAN");
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+});
+
+it("names who is logged in at the front door, on every page, with a way out", async () => {
+  showAt("/details", {
+    name: "Mossy",
+    logOut: "Log out",
+    how: "How logging in works",
+  });
+  const mossy = await screen.findByRole("link", { name: "Mossy" });
+  expect(mossy.getAttribute("href")).toBe("/logging-in");
+  expect(mossy.getAttribute("title")).toBe("How logging in works");
+  const logOut = screen.getByRole("button", { name: "Log out" });
+  const form = logOut.closest("form");
+  expect(form?.getAttribute("method")).toBe("post");
+  expect(form?.getAttribute("action")).toBe("/logout");
+  expect(document.querySelector("header")?.className).toBe("with-me");
+  fireEvent.click(screen.getByRole("link", { name: "Who Juniper is" }));
+  await screen.findByText("Who it is");
+  expect(screen.getByRole("link", { name: "Mossy" })).toBeTruthy();
 });
 
 it("loads the page again once hearth gives another version", () => {

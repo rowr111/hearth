@@ -7,6 +7,7 @@ import anthropic
 import httpx2
 import pytest
 from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeClient, claude
+from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
 from hearth.mail.board import Pin
@@ -16,7 +17,6 @@ from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.character import Character, ProposedLine
 from hearth.resident.crafts import PracticeNote
-from hearth.resident.identity import CharacterLine, Identity
 from hearth.resident.needs import Needs
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.providers.claude import FALLBACK_BETA
@@ -41,7 +41,6 @@ from hearth.town.clock import ManualClock, day_of, day_text
 from hearth.town.moves import NEEDS
 
 EVENING = datetime(2026, 11, 27, 21).astimezone()
-IDENTITY = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
 REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 

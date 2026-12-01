@@ -9,6 +9,10 @@ since it cannot be undone, and takes down everything to and from the friend (see
 hiding). The page asks with the token its data carries, as the note page does (see
 web for how the requests are checked). A revoked friend is listed apart, with when
 it was, and keeps their name.
+
+At the front door, the page also invites someone new, and asks a new link for a
+friend who lost theirs (see invite and new_link): the front door makes the links,
+which only it checks, so they are not asked for at home.
 """
 
 import sqlite3
@@ -20,8 +24,16 @@ from urllib.parse import urlencode
 from hearth import storage
 from hearth.mail.hiding import take_down
 from hearth.mail.letters import Letter, Letters, Tally
-from hearth.mail.people import People, Person, fold, name_of
-from hearth.site.api.shared import Data, listed, page, real_moment, refusal
+from hearth.mail.people import (
+    MAX_USERNAME_CHARS,
+    MIN_USERNAME_CHARS,
+    People,
+    Person,
+    PersonError,
+    fold,
+    name_of,
+)
+from hearth.site.api.shared import Data, Refused, listed, page, real_moment, refusal
 from hearth.site.context import PageContext
 from hearth.site.language import ENGLISH
 from hearth.site.translated import Translated
@@ -31,6 +43,10 @@ from hearth.town.clock import Clock, real_time
 PATH = "/friends"
 # What the owner can do with a note held for them.
 DECISIONS = ("let_through", "throw_away")
+# How many notes held for the owner are shown at once, oldest first, so the page
+# stays small enough to send through the front door whatever comes in: the rest
+# come up as these are decided.
+HELD_SHOWN = 20
 
 
 def friends(context: PageContext, search: str = "", revoking: str = "") -> Data:
@@ -99,6 +115,23 @@ def _friends(
             "showing": showing,
         },
         "revoked": _revoked(words, clock, gone, tallies),
+        # Invites, and new links for friends: made at the front door alone.
+        "invite": _invite(context) if context.door else None,
+    }
+
+
+def _invite(context: PageContext) -> Data:
+    """What the page needs to make an invite at the front door, and a new link for a
+    friend, and to show the link once it is made."""
+    words = context.words
+    return {
+        "heading": words.say("friends.invite_title"),
+        "about": words.say("friends.invite_about", name=context.names.name),
+        "label": words.say("friends.invite_label"),
+        "button": words.say("friends.invite_button"),
+        "newLink": words.say("friends.new_link"),
+        "copy": words.say("friends.copy"),
+        "copied": words.say("friends.copied"),
     }
 
 
@@ -110,18 +143,22 @@ def _held(
     search: str,
 ) -> Data | None:
     """The notes waiting for the owner, in a section of their own, if any: held, or
-    not checked yet, oldest first, each with the answers to give it, and a way to
-    revoke the invite of who wrote it, if it is not revoked yet (keeping the
-    `search`)."""
+    not checked yet, oldest first, HELD_SHOWN at most (with how many more there
+    are), each with the answers to give it, and a way to revoke the invite of who
+    wrote it, if it is not revoked yet (keeping the `search`)."""
     if not held:
         return None
     words = context.words
+    about = words.say("friends.held_about", name=context.names.name)
+    if len(held) > HELD_SHOWN:
+        more = words.say("friends.held_more", count=len(held) - HELD_SHOWN)
+        about = f"{about} {more}"
     return {
         "heading": words.say("friends.held_title"),
-        "about": words.say("friends.held_about", name=context.names.name),
+        "about": about,
         "items": [
             _held_note(context, letter, name_of(letter.person, known), everyone, search)
-            for letter in held
+            for letter in held[:HELD_SHOWN]
         ],
         "letThrough": words.say("friends.let_through"),
         "throwAway": words.say("friends.throw_away"),
@@ -263,47 +300,86 @@ def _when(words: Words, clock: Clock, at: datetime) -> dict[str, str]:
 # --- What its forms do --------------------------------------------------------------
 
 
-def revoke(context: PageContext, fields: Mapping[str, str]) -> Data:
+def revoke(
+    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
+) -> Data:
     """Revoke a friend's invite (`person`, their id), for good, take down everything
-    to and from them (see hiding), all at once, and say so; raises Refused if there
-    is no one with that id."""
+    to and from them (see hiding), all at once, through `conn`, and say so; raises
+    Refused if there is no one with that id."""
     person_id = fields.get("person", "")
     person = None
     if person_id:
-        conn = storage.connect(context.database)
-        try:
-            now = context.clock.now()
-            with storage.transaction(conn):
-                person = People(conn).revoke(person_id, now)
-                if person is not None:
-                    take_down(conn, person.id, now)
-        finally:
-            conn.close()
+        now = context.clock.now()
+        with storage.transaction(conn):
+            person = People(conn).revoke(person_id, now)
+            if person is not None:
+                take_down(conn, person.id, now)
     if person is None:
         raise refusal(context.words, HTTPStatus.NOT_FOUND, "no_friend")
     return {"said": context.words.say("friends.revoked", friend=person.username)}
 
 
-def decide(context: PageContext, fields: Mapping[str, str]) -> Data:
+def decide(
+    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
+) -> Data:
     """Let a note held for the owner (`letter`, its id) through to the resident, or
-    throw it away, for good (`decision`, one of DECISIONS), and say so; raises
-    Refused if that is not one of them, or no such note is waiting for the
-    owner."""
+    throw it away, for good (`decision`, one of DECISIONS), through `conn`, and say
+    so; raises Refused if that is not one of them, or no such note is waiting for
+    the owner."""
     words, decision = context.words, fields.get("decision", "")
     letter_id = fields.get("letter", "")
     if decision not in DECISIONS:
         raise refusal(words, HTTPStatus.BAD_REQUEST, "status.400")
     decided = None
     if letter_id.isdecimal():
-        conn = storage.connect(context.database)
-        try:
-            letters, now = Letters(conn), context.clock.now()
-            if decision == "let_through":
-                decided = letters.let_through(int(letter_id), now)
-            else:
-                decided = letters.throw_away(int(letter_id), now)
-        finally:
-            conn.close()
+        letters, now = Letters(conn), context.clock.now()
+        if decision == "let_through":
+            decided = letters.let_through(int(letter_id), now)
+        else:
+            decided = letters.throw_away(int(letter_id), now)
     if decided is None:
         raise refusal(words, HTTPStatus.CONFLICT, "note_gone")
     return {"said": words.say(f"friends.{decision}_done", name=context.names.name)}
+
+
+def invite(
+    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
+) -> Data:
+    """Invite someone new by the username they are to have (`username`), checked as
+    every username is (see clean_username), the resident's names and the owner's in
+    any language taken (see Identity.names_taken), and keep them, through `conn`; and
+    say so, with who they are, for the front door to make their link (see
+    frontdoor.queue). Raises Refused, saying why, for a username that cannot be."""
+    people = People(conn, taken=context.resident.names_taken())
+    try:
+        person = people.add(fields.get("username", ""), context.clock.now())
+    except PersonError as error:
+        raise _no_username(context.words, error) from error
+    said = context.words.say("friends.invite_made", friend=person.username)
+    return {"said": said, "person": person.id, "name": person.username}
+
+
+def new_link(
+    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
+) -> Data:
+    """Say that a friend who lost their link (`person`, their id), whose invite is
+    not revoked, is to have a new one, with who they are, for the front door to make
+    it, stopping the one before (see frontdoor.queue). Raises Refused if there is no
+    such friend."""
+    person = People(conn).get(fields.get("person", ""))
+    if person is None or person.revoked_at is not None:
+        raise refusal(context.words, HTTPStatus.NOT_FOUND, "no_friend")
+    said = context.words.say("friends.new_link_made", friend=person.username)
+    return {"said": said, "person": person.id, "name": person.username}
+
+
+def _no_username(words: Words, error: PersonError) -> Refused:
+    """Why a username cannot be one, as the page says it."""
+    status = HTTPStatus.CONFLICT if error.reason == "taken" else HTTPStatus.BAD_REQUEST
+    return refusal(
+        words,
+        status,
+        f"username.{error.reason}",
+        least=MIN_USERNAME_CHARS,
+        most=MAX_USERNAME_CHARS,
+    )

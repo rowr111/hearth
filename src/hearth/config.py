@@ -96,6 +96,15 @@ class DataPaths:
     def logs(self) -> Path:
         return self.root / "logs"
 
+    @property
+    def front_door(self) -> Path:
+        """The front door run on this machine: its settings, and what it keeps."""
+        return self.root / "frontdoor"
+
+    @property
+    def front_door_secret(self) -> Path:
+        return self.root / "front-door-secret"
+
     def folders(self) -> tuple[Path, ...]:
         return (
             self.identity,
@@ -125,7 +134,8 @@ class Config:
     and `routine_model` the models chosen in place of its own, if any (see
     models). `search` is the way it looks things up (one of SEARCH_WAYS), or None
     to leave it to what can be done (see cli), and `searxng_address` where SearXNG
-    is reached, if anywhere."""
+    is reached, if anywhere. `front_door` is the front door's address, to send it
+    the public view (see frontdoor.sending), or None to send nothing."""
 
     paths: DataPaths
     daily_allowance_usd: float
@@ -137,6 +147,7 @@ class Config:
     routine_model: str | None = None
     search: str | None = None
     searxng_address: str | None = None
+    front_door: str | None = None
 
 
 def load_config(environ: Mapping[str, str] = os.environ) -> Config:
@@ -158,6 +169,9 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         search=parse_search(environ.get("HEARTH_SEARCH"), "HEARTH_SEARCH"),
         searxng_address=_address(
             environ.get("HEARTH_SEARXNG_ADDRESS"), "HEARTH_SEARXNG_ADDRESS"
+        ),
+        front_door=parse_front_door(
+            environ.get("HEARTH_FRONT_DOOR_URL"), "HEARTH_FRONT_DOOR_URL"
         ),
     )
 
@@ -260,6 +274,30 @@ def _address(value: str | None, name: str) -> str | None:
             f"http://localhost:8888, not {value!r}."
         )
     return address
+
+
+def parse_front_door(
+    value: str | None, name: str = "the front door's address"
+) -> str | None:
+    """The front door's address, http or https, at the top of its site (it answers
+    at fixed paths there, see frontdoor.sending) and with no login in it, such as
+    http://127.0.0.1:8780, without a "/" at its end; or None if empty."""
+    address = _named(value)
+    if address is None:
+        return None
+    parts = urlsplit(address) if _is_web_address(address) else None
+    if (
+        parts is None
+        or parts.username is not None
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+    ):
+        raise ConfigError(
+            f"{name} must be the front door's http or https address, at the top of "
+            f"its site, such as http://127.0.0.1:8780, not {value!r}."
+        )
+    return address.rstrip("/")
 
 
 def _is_web_address(address: str) -> bool:

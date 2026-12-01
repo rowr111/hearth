@@ -160,7 +160,8 @@ it("draws the town in its frame, said in words for whoever cannot see it", async
   const canvas = document.getElementById("town");
   expect(canvas?.tagName).toBe("CANVAS");
   expect(canvas?.textContent).toBe(WORDS.canvas);
-  expect(canvas?.parentElement?.className).toBe("frame");
+  // In its frame, unseen here, as no art or map is given to draw the town with.
+  expect(canvas?.parentElement?.className).toBe("frame waiting");
   // Until it is known to be inside, the button to go in or out is hidden.
   expect(
     (document.getElementById("view-toggle") as HTMLButtonElement).hidden,

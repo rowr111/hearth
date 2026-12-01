@@ -73,6 +73,15 @@ class Identity:
             town=given.get("town", self.town) if self.town else None,
         )
 
+    def names_taken(self) -> list[str]:
+        """The names no one may take as their own: the resident's and the owner's, in
+        every language it is named in."""
+        taken = [self.name, self.keeper]
+        for language in self.names:
+            names = self.names_in(language)
+            taken += [names.name, names.keeper]
+        return taken
+
 
 def load_resident(identity_dir: Path) -> Identity:
     """Load the one resident's identity from the identity folder."""

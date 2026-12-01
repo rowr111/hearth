@@ -9,14 +9,21 @@ from datetime import timedelta
 from http import HTTPStatus
 
 import pytest
-from api_town import NOW
+from api_town import JUNIPER_IN_JAPANESE, NOW, fresh, refused
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.remembering.memory import Memory
-from hearth.site.api.friends import decide, friends, revoke
+from hearth.site.api.friends import (
+    HELD_SHOWN,
+    decide,
+    friends,
+    invite,
+    new_link,
+    revoke,
+)
 from hearth.site.api.note import note
-from hearth.site.api.shared import Refused, real_moment
+from hearth.site.api.shared import real_moment
 from hearth.translations import Translations
 
 
@@ -37,19 +44,6 @@ def held_note(conn, text="Call me on 555-0100!", checked=True):
     if checked:
         letters.screened(sent, False, NOW, "shares a phone number")
     return sent, mossy
-
-
-def fresh(conn):
-    """The test's connection, seeing what an action wrote through its own."""
-    conn.commit()
-    return conn
-
-
-def refused(act, context, fields):
-    """Why `act` refused what `fields` asked, and with what status."""
-    with pytest.raises(Refused) as caught:
-        act(context, fields)
-    return caught.value.status, caught.value.said
 
 
 # --- What the page shows ------------------------------------------------------------
@@ -208,6 +202,20 @@ def test_a_held_note_is_shown_to_the_owner_with_why_and_a_way_to_revoke(town):
     assert friends(owner)["held"]["items"][0]["revoke"] is None
 
 
+def test_so_many_held_notes_are_shown_at_once_the_oldest(town):
+    conn, owner, _ = town
+    mossy = People(conn).add("Mossy", NOW)
+    letters = Letters(conn)
+    for number in range(HELD_SHOWN + 5):
+        letters.leave(mossy.id, NOW + timedelta(minutes=number), f"Note {number}.")
+    held = friends(owner)["held"]
+    shown = [item["said"]["text"] for item in held["items"]]
+    assert shown == [f"Note {number}." for number in range(HELD_SHOWN)]
+    assert held["about"].endswith(
+        " 5 more are waiting behind these, and come up as these are decided."
+    )
+
+
 def test_a_note_not_checked_yet_waits_for_the_owner_too(town):
     conn, owner, _ = town
     held_note(conn, "Hello!", checked=False)
@@ -245,7 +253,9 @@ def test_a_held_note_shows_as_written_and_on_a_japanese_page_marked_english(town
 def test_revoking_an_invite_is_for_good_and_says_so(town):
     conn, owner, _ = town
     mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
-    assert revoke(owner, {"person": mossy.id}) == {"said": "Mossy's invite is revoked."}
+    assert revoke(owner, conn, {"person": mossy.id}) == {
+        "said": "Mossy's invite is revoked."
+    }
     assert People(fresh(conn)).get(mossy.id).revoked_at == NOW
     for nobody in ("nobody", ""):
         status, said = refused(revoke, owner, {"person": nobody})
@@ -275,11 +285,13 @@ def test_a_revoke_that_fails_partway_changes_nothing_and_can_be_tried_again(
     # The invite is revoked and the note hidden before this fails.
     monkeypatch.setattr(Memory, "forget_person", fail)
     with pytest.raises(sqlite3.OperationalError):
-        revoke(owner, {"person": mossy.id})
+        revoke(owner, conn, {"person": mossy.id})
     assert People(fresh(conn)).get(mossy.id).revoked_at is None
     assert not hidden()
     monkeypatch.undo()
-    assert revoke(owner, {"person": mossy.id}) == {"said": "Mossy's invite is revoked."}
+    assert revoke(owner, conn, {"person": mossy.id}) == {
+        "said": "Mossy's invite is revoked."
+    }
     assert People(fresh(conn)).get(mossy.id).revoked_at == NOW
     assert hidden()
 
@@ -301,7 +313,7 @@ def test_the_owner_lets_a_held_note_through_or_throws_it_away(
     conn, owner, _ = town
     sent, _ = held_note(conn)
     fields = {"letter": str(sent.id), "decision": decision}
-    assert decide(owner, fields) == {"said": said}
+    assert decide(owner, conn, fields) == {"said": said}
     assert Letters(fresh(conn)).get(sent.id).screening == screening
     assert friends(owner)["held"] is None
     # Once decided, it cannot be decided again.
@@ -327,7 +339,74 @@ def test_a_decision_not_on_offer_is_refused(town):
 def test_a_note_thrown_away_is_shown_nowhere(town):
     conn, owner, _ = town
     sent, _ = held_note(conn)
-    decide(owner, {"letter": str(sent.id), "decision": "throw_away"})
+    decide(owner, conn, {"letter": str(sent.id), "decision": "throw_away"})
     fresh(conn)
     assert "555-0100" not in str(friends(owner))
     assert "555-0100" not in str(note(owner))
+
+
+# --- Invites, made at the front door ---------------------------------------------------
+
+
+def test_an_invite_keeps_someone_new_and_says_who_for_the_front_door_s_link(town):
+    conn, owner, _ = town
+    said = invite(owner, conn, {"username": "  Moss  "})
+    (moss,) = People(fresh(conn)).everyone()
+    assert said == {
+        "said": "Moss's invite is made. Their link, shown only now:",
+        "person": moss.id,
+        "name": "Moss",
+    }
+    assert moss.came_at == NOW
+
+
+@pytest.mark.parametrize(
+    ("username", "status", "why"),
+    [
+        ("M", HTTPStatus.BAD_REQUEST, "A username needs at least 2 characters."),
+        ("M" * 21, HTTPStatus.BAD_REQUEST, "A username can be at most 20 characters."),
+        ("Moss!", HTTPStatus.BAD_REQUEST, "A username is letters and digits"),
+        ("admin", HTTPStatus.BAD_REQUEST, "That cannot be a username."),
+        # The resident's name, and the owner's, in any language.
+        ("juniper", HTTPStatus.BAD_REQUEST, "That cannot be a username."),
+        (JUNIPER_IN_JAPANESE, HTTPStatus.BAD_REQUEST, "That cannot be a username."),
+        ("MOSSY", HTTPStatus.CONFLICT, "That is someone else's username."),
+    ],
+)
+def test_an_invite_refuses_a_username_that_cannot_be_and_keeps_no_one(
+    town, username, status, why
+):
+    conn, owner, _ = town
+    People(conn).add("Mossy", NOW)
+    named = replace(
+        owner,
+        resident=replace(owner.resident, names={"ja": {"name": JUNIPER_IN_JAPANESE}}),
+    )
+    refusing, said = refused(invite, named, {"username": username})
+    assert refusing == status
+    assert said[0].startswith(why)
+    assert [person.username for person in People(fresh(conn)).everyone()] == ["Mossy"]
+
+
+def test_a_new_link_is_asked_for_a_friend_whose_invite_stands(town):
+    conn, owner, _ = town
+    mossy = People(conn).add("Mossy", NOW)
+    assert new_link(owner, conn, {"person": mossy.id}) == {
+        "said": (
+            "A new link for Mossy, shown only now. The one before no longer works; "
+            "devices it logged in stay so:"
+        ),
+        "person": mossy.id,
+        "name": "Mossy",
+    }
+    People(conn).revoke(mossy.id, NOW)
+    for person in (mossy.id, "nobody"):
+        assert refused(new_link, owner, {"person": person})[0] == HTTPStatus.NOT_FOUND
+
+
+def test_invites_are_offered_at_the_front_door_alone(town):
+    _, owner, _ = town
+    assert friends(owner)["invite"] is None
+    offered = friends(replace(owner, door=True))["invite"]
+    assert offered["button"] == "Make an invite"
+    assert offered["newLink"] == "New link"

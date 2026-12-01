@@ -6,7 +6,9 @@
 // revoked. A column is there only when it has a card, and the page with only the
 // friends' card shows it in the middle. It is asked for every few seconds, as every
 // page is, and what is typed in the search stays as it is. What hearth says to a
-// form is said on the friends' card.
+// form is said on the friends' card. At the front door, the first column also has a
+// card to invite someone new, where a new link for a friend is shown too, with
+// what hearth says to either: the link, shown once, with a way to copy it.
 
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -48,6 +50,15 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   const [search, setSearch] = useSearchParams();
   const words = search.get("q") ?? "";
   const { outcome, sending, act } = useForms(DATA, shown);
+  // Whether the last form sent was an invite or a new link, whose outcome the
+  // invite's card shows, rather than the friends' card.
+  const [inviting, setInviting] = useState(false);
+  const acting =
+    (invites: boolean): Act =>
+    (to, fields, then) => {
+      setInviting(invites);
+      return act(to, fields, then);
+    };
 
   // Search for `found` (everyone, for nothing), keeping the question, if it asks.
   function find(found: string) {
@@ -64,27 +75,44 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   const settled = words
     ? `${FRIENDS}?${new URLSearchParams({ q: words })}`
     : FRIENDS;
-  const { confirm, held, revoked } = shown;
+  const { confirm, held, revoked, invite } = shown;
   return (
     <>
-      {(confirm || held) && (
+      {(confirm || held || invite) && (
         <div className="column">
+          {invite && (
+            <Invite
+              invite={invite}
+              act={acting(true)}
+              sending={sending}
+              outcome={inviting ? outcome : null}
+            />
+          )}
           {confirm && (
             <RevokeQuestion
               confirm={confirm}
               settled={settled}
-              act={act}
+              act={acting(false)}
               sending={sending}
             />
           )}
-          {held && <Held held={held} act={act} sending={sending} />}
+          {held && <Held held={held} act={acting(false)} sending={sending} />}
         </div>
       )}
       <Everyone
         friends={shown.friends}
-        outcome={outcome}
+        outcome={inviting ? null : outcome}
         words={words}
         find={find}
+        newLink={
+          invite
+            ? {
+                label: invite.newLink,
+                ask: (person) => acting(true)("/api/link", { person }),
+                sending,
+              }
+            : null
+        }
       />
       {revoked && (
         <ListedSection
@@ -195,18 +223,25 @@ function Held({
 }
 
 // Everyone with an invite whose name has the search in it, each with when they came
-// and their notes, and the way to revoke their invite; with the search, which
-// `find`s what is typed in it, and what it is showing, while it searches.
+// and their notes, and the way to revoke their invite, and, at the front door, to
+// ask a new link for them (`newLink`); with the search, which `find`s what is typed
+// in it, and what it is showing, while it searches.
 function Everyone({
   friends,
   outcome,
   words,
   find,
+  newLink,
 }: {
   friends: FriendsPage["friends"];
   outcome: Outcome | null;
   words: string;
   find: (words: string) => void;
+  newLink: {
+    label: string;
+    ask: (person: string) => Promise<boolean>;
+    sending: boolean;
+  } | null;
 }) {
   const [typed, setTyped] = useState(words);
   // A search ended by a link ("Show everyone") empties the box too.
@@ -246,6 +281,18 @@ function Everyone({
           each={(friend) => (
             <li key={friend.id}>
               <strong>{friend.name}</strong> <ToPage link={friend.revoke} />
+              {newLink && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    onClick={() => newLink.ask(friend.id)}
+                    disabled={newLink.sending}
+                  >
+                    {newLink.label}
+                  </button>
+                </>
+              )}
               <p className="status">
                 <Sentence parts={friend.about} />
               </p>
@@ -254,5 +301,88 @@ function Everyone({
         />
       </ul>
     </section>
+  );
+}
+
+// Inviting someone new, at the front door: the username they are to have, sent to
+// hearth, which checks it and keeps them; with what hearth says to it, or to a new
+// link for a friend (see Made).
+function Invite({
+  invite,
+  act,
+  sending,
+  outcome,
+}: {
+  invite: NonNullable<FriendsPage["invite"]>;
+  act: Act;
+  sending: boolean;
+  outcome: Outcome | null;
+}) {
+  const [username, setUsername] = useState("");
+
+  async function made(event: FormEvent) {
+    event.preventDefault();
+    if (await act("/api/invite", { username: username.trim() })) {
+      setUsername("");
+    }
+  }
+
+  return (
+    <section className="invite">
+      <h2>{invite.heading}</h2>
+      <p className="status">{invite.about}</p>
+      {outcome && <Made outcome={outcome} invite={invite} />}
+      <form className="search" onSubmit={made}>
+        <input
+          value={username}
+          maxLength={40}
+          aria-label={invite.label}
+          placeholder={invite.label}
+          onChange={(event) => setUsername(event.target.value)}
+        />
+        <button type="submit" disabled={sending}>
+          {invite.button}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+// What hearth said to an invite, or a new link: why not; or that it is made, with
+// the link, shown only now, in a box that selects it all, and a button that copies
+// it, where the browser lets it.
+function Made({
+  outcome,
+  invite,
+}: {
+  outcome: Outcome;
+  invite: NonNullable<FriendsPage["invite"]>;
+}) {
+  const [copied, setCopied] = useState(false);
+  const link = "link" in outcome ? outcome.link : undefined;
+  if (link === undefined) {
+    return <FormOutcome outcome={outcome} />;
+  }
+
+  async function copy(text: string) {
+    await navigator.clipboard?.writeText(text);
+    setCopied(true);
+  }
+
+  return (
+    <div className="made">
+      <FormOutcome outcome={outcome} />
+      <div className="answer">
+        <input
+          readOnly
+          value={link}
+          aria-label={invite.heading}
+          onFocus={(event) => event.target.select()}
+        />
+        <button type="button" onClick={() => copy(link)}>
+          {copied ? invite.copied : invite.copy}
+        </button>
+      </div>
+    </div>
   );
 }

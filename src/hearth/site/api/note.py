@@ -11,10 +11,9 @@ for how the requests are checked)."""
 
 import sqlite3
 from collections.abc import Mapping
-from datetime import datetime, time, timedelta
+from datetime import datetime
 from http import HTTPStatus
 
-from hearth import storage
 from hearth.mail.board import Board, Pin
 from hearth.mail.hiding import hide_letter
 from hearth.mail.letters import (
@@ -30,9 +29,11 @@ from hearth.site.api.shared import (
     NOTES_SHOWN,
     Data,
     Refused,
+    about_choice,
     answering,
     letter_line,
     listed,
+    notes_again,
     page,
     real_moment,
     refusal,
@@ -40,9 +41,9 @@ from hearth.site.api.shared import (
 )
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
-from hearth.site.when import real_when
+from hearth.site.when import real_in, real_when
 from hearth.site.words import Words
-from hearth.town.clock import Clock, real_clock, real_time, town_at
+from hearth.town.clock import Clock, real_clock, real_time
 
 # The answers the owner can give an ask to learn a craft.
 ANSWERS = {"yes": True, "no": False}
@@ -84,19 +85,29 @@ def _note_page(
         "write": {
             "heading": words.say("note.title", name=names.name),
             "status": f"{will_find} {words.say('note.no_links')}",
-            "from": _sender_choice(
+            # Whom it is from, on this machine alone: at the front door, the owner
+            # writes only as themselves (see frontdoor.queue).
+            "from": None
+            if context.door
+            else _sender_choice(
                 words,
                 names.keeper,
                 friends,
-                _written_out(conn, clock, friends),
-                _midnights(clock)[1],
+                {
+                    friend.id: again
+                    for friend in friends
+                    if (again := notes_again(conn, clock, friend.id)) is not None
+                },
             ),
-            "about": _about_choice(
+            "about": about_choice(
                 words, said, Board(conn).pinned(), letters.answered_pins()
             ),
             "label": words.say("note.your_note"),
             "send": words.say("note.send"),
             "max": MAX_LETTER_CHARS,
+            # When the writer can write again, in place of the form: never, for the
+            # owner (see letters, for a friend's).
+            "again": None,
         },
         "letters": {
             **listed(
@@ -163,53 +174,26 @@ def _ask(context: PageContext, said: Translated, craft: Craft | None) -> Data | 
     }
 
 
-def _about_choice(
-    words: Words, said: Translated, pinned: list[Pin], answered: set[int]
-) -> Data | None:
-    """A choice of which pin on the noticeboard a note answers, if anything is
-    pinned, or else just a note (the first choice), one already answered saying so
-    (`answered`, the ids of those a note has been sent about, read yet or not)."""
-    if not pinned:
-        return None
-    marked = words.say("note.pin_answered")
-    choices = [{"value": "", "label": words.say("note.just_a_note"), "answered": None}]
-    choices += [
-        {
-            "value": str(pin.id),
-            "label": words.say(
-                "note.pin_option",
-                kind=words.say(f"cards.board.kinds.{pin.kind}"),
-                text=said.text(pin.text),
-            ),
-            "answered": marked if pin.id in answered else None,
-        }
-        for pin in pinned
-    ]
-    return {"legend": words.say("note.about"), "choices": choices}
-
-
 def _sender_choice(
     words: Words,
     keeper: str,
     friends: list[Person],
-    written_out: set[str],
-    again: datetime,
+    again: Mapping[str, datetime],
 ) -> Data | None:
     """A choice of whom a note is from, if any friend may write: the Keeper (the
     first choice), or a friend whose invite is not revoked, so friends' notes can be
-    tried on this machine. A friend who has left today's notes (`written_out`, by
-    id) is shown but cannot be chosen, with when they can write again (`again`, a
-    real moment)."""
+    tried on this machine. A friend who has left the day's notes (in `again`, by
+    id, with the real moment they can write again) is shown but cannot be chosen,
+    with when they can write again."""
     if not friends:
         return None
     options = [
         {"value": KEEPER, "label": words.say("note.you", keeper=keeper), "able": True}
     ]
     for friend in friends:
-        if friend.id in written_out:
-            shown = words.say(
-                "note.written_out", friend=friend.username, when=real_when(words, again)
-            )
+        if friend.id in again:
+            when = real_when(words, again[friend.id])
+            shown = words.say("note.written_out", friend=friend.username, when=when)
             options.append({"value": friend.id, "label": shown, "able": False})
         else:
             options.append({"value": friend.id, "label": friend.username, "able": True})
@@ -261,61 +245,44 @@ def _status(words: Words, letter: Letter, clock: Clock) -> str:
     return status
 
 
-def _midnights(clock: Clock) -> tuple[datetime, datetime]:
-    """The real midnights, the owner's time, that began today and begin tomorrow:
-    a friend's notes are counted between them."""
-    today = real_clock(clock).now().astimezone().date()
-    return (
-        datetime.combine(today, time()).astimezone(),
-        datetime.combine(today + timedelta(days=1), time()).astimezone(),
-    )
-
-
-def _written_out(
-    conn: sqlite3.Connection, clock: Clock, friends: list[Person]
-) -> set[str]:
-    """The ids of the friends who have left FRIEND_NOTES_A_DAY notes today (letters
-    keep the town's time, so midnight is counted from in the town's time)."""
-    since = town_at(clock, _midnights(clock)[0])
-    letters = Letters(conn)
-    return {
-        friend.id
-        for friend in friends
-        if letters.notes_since(friend.id, since) >= FRIEND_NOTES_A_DAY
-    }
-
-
 # --- What its forms do --------------------------------------------------------------
 
 
-def leave_note(context: PageContext, fields: Mapping[str, str]) -> Data:
+def leave_note(
+    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
+) -> Data:
     """Leave a note (`note`) in the mailbox from `from` (the Keeper, by default, or
     a friend by their id), answering a pin on the noticeboard if `about` names one.
     A friend's invite must not be revoked, and a friend may leave FRIEND_NOTES_A_DAY
-    notes a real day, starting over at midnight, the owner's time. Says it is in the
-    mailbox, or, for a friend's, that it will be once it is checked; raises Refused
-    if it cannot be left, saying why."""
+    notes in any real day (see notes_again). Says it is in the mailbox, or, for a
+    friend's, that it will be once it is checked, to the friend themselves if it is
+    theirs at the front door (see PageContext.friend), with the note's id, and what
+    to say once it has been checked, so their page can say so when it is; raises
+    Refused if it cannot be left, saying why. It is written through `conn`."""
     sender = fields.get("from", KEEPER)
     words = context.words
-    conn = storage.connect(context.database)
     try:
-        try:
-            _leave(
-                conn,
-                context.clock,
-                fields.get("note", ""),
-                fields.get("about", ""),
-                sender,
-            )
-        except LetterError as error:
-            raise _refused(context, conn, error, sender) from error
-        if sender == KEEPER:
-            return {"said": words.say("note.sent")}
-        # A friend's note is checked before it goes in the mailbox; the owner's is not.
-        friend = name_of(sender, People(conn).known(context.names.keeper))
-        return {"said": words.say("note.sent_friend", friend=friend)}
-    finally:
-        conn.close()
+        left = _leave(
+            conn,
+            context.clock,
+            fields.get("note", ""),
+            fields.get("about", ""),
+            sender,
+        )
+    except LetterError as error:
+        raise _refused(context, conn, error, sender) from error
+    if sender == KEEPER:
+        return {"said": words.say("note.sent")}
+    # A friend's note is checked before it goes in the mailbox; the owner's is not.
+    if context.friend == sender:
+        # Said to the friend themselves, who left it at the front door.
+        return {
+            "said": words.say("note.sent_yours"),
+            "letter": left.id,
+            "checked": words.say("note.checked_yours"),
+        }
+    friend = name_of(sender, People(conn).known(context.names.keeper))
+    return {"said": words.say("note.sent_friend", friend=friend)}
 
 
 def _leave(
@@ -338,13 +305,13 @@ def _leave(
 def _may_write(conn: sqlite3.Connection, clock: Clock, sender: str) -> None:
     """Raise LetterError unless the friend whose id is `sender` may leave a note now:
     their invite is not revoked, and they have left fewer than FRIEND_NOTES_A_DAY
-    since midnight, the owner's real time (letters keep the town's time)."""
+    in the last day, real time (see notes_again)."""
     friend = People(conn).get(sender)
     if friend is None or friend.revoked_at is not None:
         raise LetterError("No friend with that invite may write.", reason="no_friend")
-    if _written_out(conn, clock, [friend]):
+    if notes_again(conn, clock, friend.id) is not None:
         raise LetterError(
-            f"{friend.username} has left {FRIEND_NOTES_A_DAY} notes today.",
+            f"{friend.username} has left {FRIEND_NOTES_A_DAY} notes in the last day.",
             reason="daily_limit",
         )
 
@@ -352,22 +319,33 @@ def _may_write(conn: sqlite3.Connection, clock: Clock, sender: str) -> None:
 def _refused(
     context: PageContext, conn: sqlite3.Connection, error: LetterError, sender: str
 ) -> Refused:
-    """Why a note could not be left: for a friend who has left today's notes, who,
-    and the real moment they can write again (and they have asked too often); for
-    anything else its writer can fix, what; or else that it could not be read."""
+    """Why a note could not be left: for a friend who has left the day's notes, who,
+    and the real moment they can write again (and they have asked too often), or,
+    said to the friend themselves at the front door, in how many hours; for anything
+    else its writer can fix, what; or else that it could not be read."""
     words, reason = context.words, error.reason
     if reason is None:
         return refusal(words, HTTPStatus.BAD_REQUEST, "status.400")
     if reason == "daily_limit":
+        now = real_clock(context.clock).now()
+        again = notes_again(conn, context.clock, sender) or now
+        if context.friend == sender:
+            return Refused(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                words.parts(
+                    "errors.letter.daily_limit_yours",
+                    most=FRIEND_NOTES_A_DAY,
+                    when=real_in(words, again, now),
+                ),
+            )
         friend = name_of(sender, People(conn).known(context.names.keeper))
-        again = real_moment(words, _midnights(context.clock)[1])
         return Refused(
             HTTPStatus.TOO_MANY_REQUESTS,
             words.parts(
                 "errors.letter.daily_limit",
                 friend=friend,
                 most=FRIEND_NOTES_A_DAY,
-                when={"time": again},
+                when={"time": real_moment(words, again)},
             ),
         )
     return refusal(
@@ -375,36 +353,33 @@ def _refused(
     )
 
 
-def answer_craft(context: PageContext, fields: Mapping[str, str]) -> Data:
+def answer_craft(
+    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
+) -> Data:
     """Give the Keeper's answer (`answer`, one of ANSWERS) to the resident's ask to
-    learn a craft (`craft`, its id), and say it is given; raises Refused if that
-    answer is not one on offer or that ask is no longer waiting."""
+    learn a craft (`craft`, its id), through `conn`, and say it is given; raises
+    Refused if that answer is not one on offer or that ask is no longer waiting."""
     craft, answer = fields.get("craft", ""), fields.get("answer", "")
     answered = None
     if answer in ANSWERS and craft.isdecimal():
-        conn = storage.connect(context.database)
-        try:
-            answered = Crafts(conn, context.town).answer(
-                int(craft), ANSWERS[answer], context.clock.now()
-            )
-        finally:
-            conn.close()
+        answered = Crafts(conn, context.town).answer(
+            int(craft), ANSWERS[answer], context.clock.now()
+        )
     if answered is None:
         raise refusal(context.words, HTTPStatus.CONFLICT, "ask_gone")
     return {"said": context.words.say("note.answer_given", name=context.names.name)}
 
 
-def hide(context: PageContext, fields: Mapping[str, str]) -> Data:
+def hide(
+    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
+) -> Data:
     """Take a letter (`letter`, its id) down, for good, at the owner's word (see
-    hiding), and say so; raises Refused if there is no such letter shown."""
+    hiding), through `conn`, and say so; raises Refused if there is no such letter
+    shown."""
     letter = fields.get("letter", "")
     hidden: list[int] = []
     if letter.isdecimal():
-        conn = storage.connect(context.database)
-        try:
-            hidden = hide_letter(conn, int(letter), context.clock.now())
-        finally:
-            conn.close()
+        hidden = hide_letter(conn, int(letter), context.clock.now())
     if not hidden:
         raise refusal(context.words, HTTPStatus.CONFLICT, "letter_gone")
     return {"said": context.words.say("note.hidden")}

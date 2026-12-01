@@ -8,6 +8,7 @@ import anthropic
 import httpx2
 import pytest
 from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeClient, claude
+from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
 from hearth.remembering.diary import Entry
@@ -27,7 +28,6 @@ from hearth.resident.crafts import (
     ProposedCraft,
 )
 from hearth.resident.growth import MAX_BELIEFS, ActivityStats, Belief
-from hearth.resident.identity import CharacterLine, Identity
 from hearth.resident.interests import (
     MAX_INTERESTS,
     TIRED_CAP,
@@ -66,7 +66,6 @@ from hearth.town.clock import (
 )
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
-IDENTITY = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
 REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 STATS = [

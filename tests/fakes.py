@@ -3,12 +3,16 @@ answers it gives, a provider that answers as it is told, a mind that always make
 the same choice, a search service and a page opener that never reach the network,
 and a screener that gives every note the same verdict; and Claude's own models and
 every model's prices, as models/models.toml lists them. And the app as small as a
-build could leave it, for the pages it shows."""
+build could leave it, for the pages it shows; and a town, its resident and a
+moment, for the tests that need just one."""
 
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from hearth.config import PROJECT_ROOT
+from hearth.resident.identity import CharacterLine, Identity
 from hearth.searching.opening import Fetched, OpenError
 from hearth.searching.searxng import Result
 from hearth.site.web import BuiltApp, load_built_app
@@ -18,6 +22,7 @@ from hearth.thinking.models import load_models
 from hearth.thinking.providers.claude import ClaudeProvider
 from hearth.thinking.providers.request import Answer, Bill, Request
 from hearth.thinking.screening import Verdict
+from hearth.town.world import load_town
 
 MODELS = load_models()
 CLAUDE = MODELS.choose("claude")
@@ -196,3 +201,11 @@ def built_app(folder: Path) -> BuiltApp:
     app = load_built_app(folder)
     assert app is not None
     return app
+
+
+# A town and its resident, at a moment: the resident the tests of its character
+# and its thinking use, and what the public view's pages, and what hearth sends the
+# front door, are made from.
+TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+RESIDENT = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
+NOW = datetime(2026, 11, 30, 15).astimezone()

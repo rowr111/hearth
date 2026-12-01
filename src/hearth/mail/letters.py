@@ -251,15 +251,16 @@ class Letters:
             "direction = 'to resident' AND read_at IS NOT NULL ORDER BY at, id"
         )
 
-    def notes_since(self, person: str, since: datetime) -> int:
-        """How many notes a person has left the resident from `since` on, hidden or
-        thrown away too: they were still sent."""
-        row = self.conn.execute(
-            "SELECT COUNT(*) FROM letters "
-            "WHERE direction = 'to resident' AND person = ? AND at >= ?",
+    def notes_since(self, person: str, since: datetime) -> list[datetime]:
+        """When a person left each note to the resident from `since` on, oldest
+        first, hidden or thrown away too: they were still sent."""
+        rows = self.conn.execute(
+            "SELECT at FROM letters "
+            "WHERE direction = 'to resident' AND person = ? AND at >= ? "
+            "ORDER BY at, id",
             (person, db_time(since)),
-        ).fetchone()
-        return row[0]
+        )
+        return [parse_db_time(row[0]) for row in rows]
 
     def read_from(self, person: str) -> list[Letter]:
         """The letters from a person that the resident has read, oldest first, so it
@@ -377,14 +378,27 @@ class Letters:
         )
         return list(reversed(rows))
 
-    def latest(self, limit: int = 20, public: bool = False) -> list[Letter]:
+    def latest(
+        self, limit: int = 20, public: bool = False, own: str | None = None
+    ) -> list[Letter]:
         """The latest letters to and from anyone, oldest first, but none thrown
         away; if `public`, only what everyone may see: the resident's letters, and
-        the notes that passed or were let through."""
+        the notes that passed or were let through, with the notes of the person
+        `own` names, if any, that are not checked yet or are held, as they alone
+        see them."""
         where = "(screening IS NULL OR screening != 'thrown away')"
+        params: tuple = ()
         if public:
             where = f"(screening IS NULL OR {CLEARED_SQL})"
-        rows = self._select(f"{where} ORDER BY at DESC, id DESC LIMIT ?", (limit,))
+        if public and own is not None:
+            where = (
+                f"(screening IS NULL OR {CLEARED_SQL} "
+                f"OR (person = ? AND {FOR_THE_OWNER_SQL}))"
+            )
+            params = (own,)
+        rows = self._select(
+            f"{where} ORDER BY at DESC, id DESC LIMIT ?", (*params, limit)
+        )
         return list(reversed(rows))
 
     def _decide(

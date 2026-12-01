@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -6,6 +6,7 @@ from hearth.site.when import (
     day_in_sentence,
     day_label,
     part_words,
+    real_in,
     real_when,
     town_clock,
     town_when,
@@ -41,6 +42,28 @@ def test_a_real_moment_can_be_written_to_the_second():
 
 def test_a_real_moment_is_written_in_this_machine_s_time_zone():
     assert real_when(ENGLISH, SUNDAY.astimezone(UTC)) == real_when(ENGLISH, SUNDAY)
+
+
+@pytest.mark.parametrize(
+    ("until", "said"),
+    [
+        (timedelta(minutes=20), "in less than an hour"),
+        (timedelta(minutes=40), "in about an hour"),
+        (timedelta(hours=1, minutes=20), "in about an hour"),
+        (timedelta(hours=4, minutes=10), "in about 4 hours"),
+        (timedelta(hours=8, minutes=30), "in about 9 hours"),
+    ],
+)
+def test_how_long_until_a_real_moment_is_told_in_hours(until, said):
+    assert real_in(ENGLISH, SUNDAY + until, SUNDAY) == said
+
+
+def test_how_long_until_a_real_moment_is_told_in_japanese_too():
+    four = real_in(JAPANESE, SUNDAY + timedelta(hours=4), SUNDAY)
+    assert four == JAPANESE.say("time.in_hours", count=4)
+    assert "4" in four
+    soon = real_in(JAPANESE, SUNDAY + timedelta(minutes=10), SUNDAY)
+    assert soon == JAPANESE.say("time.in_under_an_hour")
 
 
 def test_a_town_moment_is_written_in_full_with_the_town_s_year_and_day():

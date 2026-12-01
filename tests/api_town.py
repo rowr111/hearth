@@ -1,15 +1,21 @@
 """The town the app's data tests look at (tests/site/api), seeded through the real
 stores: its places, the moment it is, the resident and a day of its, a model with
 prices of its own; small ways to seed it; and a way to read every piece of text in
-what comes back. The towns themselves, before anything has happened and after a
-turn, are those tests' fixtures (see their conftest)."""
+what comes back. And for the pages' actions: a test's connection seeing what one
+wrote, and why one refused. The towns themselves, before anything has happened and
+after a turn, are those tests' fixtures (see their conftest)."""
 
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime
 
+import pytest
+
+from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import CharacterLine, Identity
+from hearth.site.api.shared import Refused
 from hearth.thinking.budget import Prices, Rates
 from hearth.town.world import load_town
 from hearth.translations import Translations
@@ -57,3 +63,17 @@ def strings(data):
     if isinstance(data, list):
         return [text for value in data for text in strings(value)]
     return []
+
+
+def fresh(conn):
+    """The test's connection, seeing what an action wrote through its own."""
+    conn.commit()
+    return conn
+
+
+def refused(act, context, fields):
+    """Why `act` refused what `fields` asked, and with what status."""
+    conn = storage.connect(context.database)
+    with closing(conn), pytest.raises(Refused) as caught:
+        act(context, conn, fields)
+    return caught.value.status, caught.value.said

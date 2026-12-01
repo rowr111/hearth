@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 /*
  * What hearth sent the front door to serve, kept in its data folder, out of the web
- * folder's reach: the public view's data in each language, and the shell (the
- * app's page and files, the stylesheet, and the town's art and map) with the
- * version they make. Nothing here takes a file name from what it is sent: data is
- * kept only for the paths in SENT_DATA, each in a file named there, and the app's
+ * folder's reach: the public view's data in each language, the view of each who is
+ * watching, the owner's or a friend's (each kept apart, and given only to them), and
+ * the shell (the app's page and files, the stylesheet, the town's art and map, the
+ * front door's own words in each language, and how many notes a friend may leave in
+ * a day) with the version they make. Until
+ * hearth has sent its words, the front door has its own, in English (DOOR_WORDS).
+ * Nothing here takes a file name from what it is sent: data is
+ * kept only for the paths in SENT_DATA, each in a file named there, and a view's
+ * only for those in its view_data, in a folder named by whom it is for, the owner or
+ * a friend's id, each checked first; and the app's
  * files are listed under names the front door gives them. Every file is written
  * whole, beside the one it replaces and renamed over it, so a visitor never reads
  * half of one; a new shell goes in a folder of its own, the one before it kept a
@@ -30,6 +36,15 @@ const SENT_DATA = [
     '/api/town/cards' => 'town-cards',
     '/api/letters' => 'letters',
 ];
+// The views hearth sends of who is watching, only while they are (see watching): the
+// owner's view's data, every page's, as the owner's own page has it, with the note
+// page's and the Friends page's too; a friend's, what of the public view is theirs
+// alone (Letters, with their form and their notes not yet shown to everyone, and the
+// town's cards); and how long a piece of a view is given after it was sent, in
+// seconds.
+const OWNER_DATA = [...SENT_DATA, '/api/note' => 'note', '/api/friends' => 'friends'];
+const FRIEND_DATA = ['/api/town/cards' => 'town-cards', '/api/letters' => 'letters'];
+const VIEW_FRESH_FOR = 90;
 
 // The types of the app's files that are kept, by extension, as hearth serves them;
 // what an app's file may be called (in its build's assets folder, of one of those
@@ -42,27 +57,75 @@ const APP_FILE = '~^/assets/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(js|css)$~';
 const MOST_APP_FILES = 100;
 // What a shell's version may look like (hearth's are twelve hex digits).
 const SHELL_VERSION = '~^[A-Za-z0-9._-]{1,64}$~';
+// What the key of one of the front door's words may look like.
+const WORD_KEY = '~^[a-z_]{1,40}$~';
+// The front door's own words, until hearth sends them: the English of the [door]
+// wording in hearth's web/words/en.toml (the tests keep the two the same), and the
+// owner and the resident, named as hearth's pages name them.
+const DOOR_WORDS = [
+    'owner' => 'the owner',
+    'resident' => 'the resident',
+    'welcome_title' => 'Welcome',
+    'welcome' => 'Welcome, {name}.',
+    'welcome_explain' => 'This link logs you in on this device, so the town knows it is you.',
+    'log_in' => 'Log in on this device',
+    'link_gone' => 'This link no longer works. Ask {owner} for a new one.',
+    'link_used_up' => 'This link has logged in on as many devices as it may. Ask {owner} for a new one.',
+    'to_town' => 'To the town',
+    'back_to_log_in' => 'Back to log in',
+    'continue_without' => 'Continue to the town without logging in',
+    'log_out' => 'Log out',
+    'how_title' => 'How logging in works',
+    'how_watching' => 'Anyone can watch the town without logging in. Logging in is for the friends {owner} has invited to write to {resident}, and for {owner}.',
+    'how_link' => 'Each of you has a link of your own. Opening it shows a page that asks whether to log in on that device. Nothing happens until you press its button, so a link opened only to show a preview, as mail and chat apps do, changes nothing.',
+    'how_devices' => "A friend's link logs in on up to {friend_devices} devices, and {owner}'s on up to {owner_devices}. Each device counts for good, even after you log out of it.",
+    'how_cookie' => 'Logging in keeps one cookie on the device, for a year, which says only that it is you. The site keeps when the device logged in and when it was last seen. The only other cookie is the one that remembers your language, if you choose one.',
+    'how_tries' => 'To slow down anyone trying too often, the site also keeps, for ten minutes, the network address that logged in or sent a note, scrambled with a key that changes every day, so it cannot be read back to the address.',
+    'how_log_out' => 'Log out at the top right of any page, and that device is logged out at once.',
+    'how_new_link' => 'If your link stops working, or has logged in on all the devices it may, ask {owner} for a new one. {owner} can stop a link at any time, which logs out every device it logged in on.',
+    'how_public' => 'Everything written to {resident}, and every reply, can be read by everyone who visits.',
+    'written_out' => 'You have written as many notes as a friend can for now. The page says when you can write again.',
+    'too_often' => 'Too many tries from here just now. Wait a few minutes and try again.',
+];
+// The most notes a friend may leave in a day that hearth may name (it names how many
+// in the shell; see notes_a_day).
+const MOST_NOTES_A_DAY = 100;
 
 /**
- * Why data hearth sent (`$sent`, as {"data": {language: {path: JSON text}}}) cannot
- * be taken, or null if it can.
+ * Why data hearth sent cannot be taken, or null if it can: the public view's
+ * (`data`, as {language: {path: JSON text}}, its paths in SENT_DATA), the views of
+ * who is watching (`views`, each the same, by whom it is for, the owner or a friend
+ * by id, its paths in their view_data), or both, and not nothing.
  */
 function data_problem(array $sent): ?string
 {
-    $data = $sent['data'] ?? null;
-    if (!is_array($data) || $data === []) {
+    $public = $sent['data'] ?? [];
+    $views = $sent['views'] ?? [];
+    if (!is_array($public) || !is_array($views) || ($public === [] && $views === [])) {
         return 'no data';
     }
-    foreach ($data as $language => $paths) {
-        if (!in_array($language, LANGUAGES, true) || !is_array($paths)) {
-            return 'not a language here';
+    $all = [[$public, SENT_DATA]];
+    foreach ($views as $person => $view) {
+        if (!is_string($person) || ($person !== OWNER && !preg_match(FRIEND_ID, $person))) {
+            return 'no one here';
         }
-        foreach ($paths as $path => $text) {
-            if (!array_key_exists($path, SENT_DATA)) {
-                return 'not a path here';
+        if (!is_array($view)) {
+            return 'not a view';
+        }
+        $all[] = [$view, view_data($person)];
+    }
+    foreach ($all as [$view, $kept]) {
+        foreach ($view as $language => $paths) {
+            if (!in_array($language, LANGUAGES, true) || !is_array($paths)) {
+                return 'not a language here';
             }
-            if (!is_string($text) || !json_validate($text)) {
-                return 'not JSON';
+            foreach ($paths as $path => $text) {
+                if (!array_key_exists($path, $kept)) {
+                    return 'not a path here';
+                }
+                if (!is_string($text) || !json_validate($text)) {
+                    return 'not JSON';
+                }
             }
         }
     }
@@ -70,42 +133,100 @@ function data_problem(array $sent): ?string
 }
 
 /**
- * Keep data hearth sent (see data_problem), each in its own file.
+ * Keep data hearth sent (see data_problem), each in its own file, each view apart
+ * from the public view's and from every other.
  */
 function keep_data(array $config, array $sent): void
 {
-    foreach ($sent['data'] as $language => $paths) {
+    foreach ($sent['data'] ?? [] as $language => $paths) {
         foreach ($paths as $path => $text) {
             write_whole(data_file($config, $language, $path), $text);
+        }
+    }
+    foreach ($sent['views'] ?? [] as $person => $view) {
+        foreach ($view as $language => $paths) {
+            foreach ($paths as $path => $text) {
+                write_whole(data_file($config, $language, $path, $person), $text);
+            }
         }
     }
 }
 
 /**
- * The data last sent for `$path` in `$language`, as JSON text, or null if none has
- * been.
+ * The data last sent for `$path` in `$language`, as JSON text, in the view of
+ * `$person` (the owner, or a friend by id) if one is given, else the public view; or
+ * null if none has been. A view is sent only while its person is watching, and its
+ * every piece at least once a minute then, so a piece sent longer ago than
+ * VIEW_FRESH_FOR is not given, but asked again until hearth sends it anew.
  */
-function sent_data(array $config, string $language, string $path): ?string
+function sent_data(array $config, string $language, string $path, ?string $person = null): ?string
 {
-    if (!in_array($language, LANGUAGES, true) || !array_key_exists($path, SENT_DATA)) {
+    $kept = $person === null ? SENT_DATA : view_data($person);
+    if (!in_array($language, LANGUAGES, true) || !array_key_exists($path, $kept)) {
         return null;
     }
-    $file = data_file($config, $language, $path);
-    return is_file($file) ? (string) file_get_contents($file) : null;
+    $file = data_file($config, $language, $path, $person);
+    if (!is_file($file) || ($person !== null && filemtime($file) < time() - VIEW_FRESH_FOR)) {
+        return null;
+    }
+    return (string) file_get_contents($file);
 }
 
-function data_file(array $config, string $language, string $path): string
+/**
+ * The data of the view of `$person`, by path, each with the name of the file it is
+ * kept in: the owner's, or a friend's, by their id. Raises InvalidArgumentException
+ * for anyone else, so no folder is ever named from anything but those.
+ */
+function view_data(string $person): array
 {
-    return $config['data'] . '/sent/' . $language . '/' . SENT_DATA[$path] . '.json';
+    if ($person === OWNER) {
+        return OWNER_DATA;
+    }
+    if (preg_match(FRIEND_ID, $person)) {
+        return FRIEND_DATA;
+    }
+    throw new \InvalidArgumentException('no one here');
+}
+
+/**
+ * The file the data for `$path` in `$language` is kept in: the public view's, or, for
+ * `$person`, their view's, in a folder of its own.
+ */
+function data_file(array $config, string $language, string $path, ?string $person = null): string
+{
+    if ($person === null) {
+        return $config['data'] . '/sent/' . $language . '/' . SENT_DATA[$path] . '.json';
+    }
+    $name = view_data($person)[$path];
+    return $config['data'] . '/sent-views/' . $person . '/' . $language . '/' . $name . '.json';
 }
 
 /**
  * Why a shell hearth sent cannot be taken, or null if it can: its version, the
  * app's page, its files by path, the stylesheet, and the town's art and map, all as
- * text, the art and map as JSON.
+ * text, the art and map as JSON; the front door's words, by language and key, as
+ * text; and how many notes a friend may leave in a day.
  */
 function shell_problem(array $shell): ?string
 {
+    $notes = $shell['notes_a_day'] ?? null;
+    if (!is_int($notes) || $notes < 1 || $notes > MOST_NOTES_A_DAY) {
+        return 'no notes a day';
+    }
+    $words = $shell['words'] ?? null;
+    if (!is_array($words)) {
+        return 'no words';
+    }
+    foreach ($words as $language => $said) {
+        if (!in_array($language, LANGUAGES, true) || !is_array($said)) {
+            return 'not a language here';
+        }
+        foreach ($said as $key => $text) {
+            if (!is_string($key) || !preg_match(WORD_KEY, $key) || !is_string($text)) {
+                return 'not words';
+            }
+        }
+    }
     if (!is_string($shell['version'] ?? null) || !preg_match(SHELL_VERSION, $shell['version'])) {
         return 'no version';
     }
@@ -142,6 +263,8 @@ function keep_shell(array $config, array $shell): void
     write_whole($folder . '/style.css', $shell['stylesheet']);
     write_whole($folder . '/art.json', $shell['art']);
     write_whole($folder . '/map.json', $shell['map']);
+    write_whole($folder . '/words.json', json_encode($shell['words'], JSON_THROW_ON_ERROR));
+    write_whole($folder . '/rules.json', json_encode(['notes_a_day' => $shell['notes_a_day']], JSON_THROW_ON_ERROR));
     $listed = [];
     foreach (array_values(array_keys($shell['files'])) as $number => $path) {
         $extension = pathinfo($path, PATHINFO_EXTENSION);
@@ -179,7 +302,8 @@ function current_shell(array $config): ?array
 
 /**
  * A part of the shell served now (`$part`: 'page.html', 'style.css', 'art.json' or
- * 'map.json'), or null before hearth has sent one.
+ * 'map.json', or what else it keeps: 'words.json', 'files.json' or 'rules.json'), or
+ * null before hearth has sent one.
  */
 function shell_part(array $config, string $part): ?string
 {
@@ -208,6 +332,30 @@ function app_file(array $config, string $path): ?array
     }
     $body = shells_folder($config) . '/' . $current['folder'] . '/files/' . $file;
     return is_file($body) ? [(string) file_get_contents($body), APP_TYPES[$match[1]]] : null;
+}
+
+/**
+ * The front door's own words in `$language`, by key: as hearth last sent them, over
+ * its own in English (DOOR_WORDS), so none is ever missing.
+ */
+function door_words(array $config, string $language): array
+{
+    $sent = shell_part($config, 'words.json');
+    $words = $sent === null ? [] : json_decode($sent, true);
+    $said = is_array($words) ? ($words[$language] ?? $words[ENGLISH] ?? []) : [];
+    return [...DOOR_WORDS, ...(is_array($said) ? $said : [])];
+}
+
+/**
+ * How many notes a friend may leave in a day, as hearth last said in its shell, or
+ * null before it has sent one: until then no friend's note is taken.
+ */
+function notes_a_day(array $config): ?int
+{
+    $sent = shell_part($config, 'rules.json');
+    $rules = $sent === null ? null : json_decode($sent, true);
+    $notes = is_array($rules) ? ($rules['notes_a_day'] ?? null) : null;
+    return is_int($notes) ? $notes : null;
 }
 
 function shells_folder(array $config): string

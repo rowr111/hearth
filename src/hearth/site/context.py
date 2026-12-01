@@ -51,7 +51,12 @@ class PageContext:
     places, activities and finds (see townwords). `visitor` makes the pages the
     public view, what anyone watching sees: without what is the owner's alone (the
     note page and the Friends page, what the resident is told, what the day costs,
-    how strong a memory is), and with the owner named, not "you"."""
+    how strong a memory is), and with the owner named, not "you". `door` makes them
+    the owner's view at the front door (see frontdoor.sending), with what only the
+    front door can do: invites, whose links it makes. `friend`, the id of a friend
+    logged in at the front door, makes the public view theirs: with the form to
+    write on Letters, their own notes not yet shown to everyone, and a way to
+    answer what is on the noticeboard."""
 
     database: Path
     town: Town
@@ -68,6 +73,8 @@ class PageContext:
     wording: Mapping[str, Words] = field(default_factory=dict)
     town_wording: Mapping[str, TownWords] = field(default_factory=dict)
     visitor: bool = False
+    door: bool = False
+    friend: str | None = None
 
     @property
     def words(self) -> Words:

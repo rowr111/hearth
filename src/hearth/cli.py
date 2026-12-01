@@ -18,10 +18,16 @@ from hearth.config import (
     choose_search,
     load_config,
     load_front_door_host,
+    parse_front_door,
     parse_pace,
     parse_search,
 )
 from hearth.frontdoor.deploy import DeployError, current_version, deploy
+from hearth.frontdoor.local import DEFAULT_PORT as DEFAULT_FRONT_DOOR_PORT
+from hearth.frontdoor.local import LocalError, find_php, start_front_door
+from hearth.frontdoor.owner_link import owner_link_here, owner_link_on_host
+from hearth.frontdoor.secret import load_secret
+from hearth.frontdoor.sending import Sender
 from hearth.logs import setup_logging
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -174,6 +180,18 @@ def build_parser() -> argparse.ArgumentParser:
             "own web search, searxng searches through SearXNG"
         ),
     )
+    run.add_argument(
+        "--front-door",
+        type=_front_door,
+        default=None,
+        metavar="URL",
+        help=(
+            "the front door's address, to send it what visitors see, for this run "
+            "(default: HEARTH_FRONT_DOOR_URL, or none), such as "
+            f"http://{HOST}:{DEFAULT_FRONT_DOOR_PORT} for the one `hearth "
+            "front-door serve` runs"
+        ),
+    )
     run.set_defaults(handler=_run)
 
     front_door = commands.add_parser(
@@ -188,6 +206,45 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     deploy_door.set_defaults(handler=_deploy_front_door)
+    serve_door = doors.add_parser(
+        "serve",
+        help=(
+            "run the front door on this machine, with PHP's own server, to send it "
+            "what visitors see before it goes live"
+        ),
+    )
+    serve_door.add_argument(
+        "--port",
+        type=_port,
+        default=DEFAULT_FRONT_DOOR_PORT,
+        help=f"port for it on {HOST} (default {DEFAULT_FRONT_DOOR_PORT})",
+    )
+    serve_door.set_defaults(handler=_serve_front_door)
+    owner_link = doors.add_parser(
+        "owner-link",
+        help=(
+            "make your link to the front door anew, and print it: the one before "
+            "stops, and logs out every device it logged in"
+        ),
+    )
+    owner_link.add_argument(
+        "--host",
+        action="store_true",
+        help=(
+            "make it on the front door on its web host, over SSH, as .env's "
+            "HEARTH_FRONT_DOOR_* settings say (default: the one run here)"
+        ),
+    )
+    owner_link.add_argument(
+        "--port",
+        type=_port,
+        default=DEFAULT_FRONT_DOOR_PORT,
+        help=(
+            f"the port the front door run here answers at, on {HOST} (default "
+            f"{DEFAULT_FRONT_DOOR_PORT})"
+        ),
+    )
+    owner_link.set_defaults(handler=_owner_link)
     return parser
 
 
@@ -204,6 +261,79 @@ def _deploy_front_door(args: argparse.Namespace) -> int:
         return 1
     print(f"Deployed. Its health check says: {answer}")
     return 0
+
+
+def _owner_link(args: argparse.Namespace) -> int:
+    """Make the owner's link to the front door anew (see frontdoor.owner_link), on
+    the one run here or, with --host, on its web host, and print it."""
+    config = load_config()
+    try:
+        if args.host:
+            if config.front_door is None:
+                print(
+                    "hearth: making your link on the host needs HEARTH_FRONT_DOOR_URL, "
+                    "the front door's own address.",
+                    file=sys.stderr,
+                )
+                return 1
+            link = owner_link_on_host(load_front_door_host(), config.front_door)
+        else:
+            php = _local_php()
+            if php is None:
+                return 1
+            address = f"http://{HOST}:{args.port}"
+            link = owner_link_here(php, config.paths.front_door, address)
+    except (DeployError, LocalError) as error:
+        print(f"hearth: {error}", file=sys.stderr)
+        return 1
+    print(
+        "Your link to the front door. It is shown only now, so keep it, and keep it "
+        "to yourself; making another stops this one, and logs out every device it "
+        f"logged in.\n  {link}"
+    )
+    return 0
+
+
+def _local_php() -> str | None:
+    """The PHP command for the front door run here, or None, having said that one
+    is needed."""
+    php = find_php()
+    if php is None:
+        print(
+            "hearth: running the front door here needs PHP: put php on the PATH, or "
+            "set HEARTH_PHP to its command.",
+            file=sys.stderr,
+        )
+    return php
+
+
+def _serve_front_door(args: argparse.Namespace) -> int:
+    """Run the front door on this machine (see frontdoor.local) until Ctrl+C."""
+    config = load_config()
+    php = _local_php()
+    if php is None:
+        return 1
+    secret = load_secret(config.paths.front_door_secret)
+    try:
+        server = start_front_door(php, config.paths.front_door, secret, args.port)
+    except LocalError as error:
+        print(f"hearth: {error}", file=sys.stderr)
+        return 1
+    address = f"http://{HOST}:{args.port}"
+    print(
+        f"The front door is at {address}/, and keeps what it is sent in "
+        f"{config.paths.front_door}. Send it what visitors see with:\n"
+        f"  uv run --env-file .env hearth run --front-door {address}\n"
+        "Press Ctrl+C to stop.",
+        # Said at once, as the front door then runs until stopped.
+        flush=True,
+    )
+    try:
+        return server.wait()
+    except KeyboardInterrupt:
+        server.terminate()
+        server.wait()
+        return 0
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -275,11 +405,7 @@ def _run(args: argparse.Namespace) -> int:
             log.info('Starting out interested in "%s".', name)
         letters = Letters(conn)
         # No one may take its name, or the owner's, in any language, as their own.
-        taken = [resident.name, resident.keeper]
-        for language in resident.names:
-            names = resident.names_in(language)
-            taken += [names.name, names.keeper]
-        people = People(conn, taken=taken)
+        people = People(conn, taken=resident.names_taken())
         board = Board(conn)
         crafts = Crafts(conn, town, real_time=clock.real_of)
         settled = Settled(conn, names=(resident.name, resident.keeper))
@@ -476,6 +602,18 @@ def _run(args: argparse.Namespace) -> int:
             )
         else:
             log.info("The app is built, and shows %s.", ", ".join(sorted(APP_PAGES)))
+        # The front door, if it has one, is sent what visitors see, the app with it.
+        front_door = args.front_door or config.front_door
+        sender = None
+        if front_door is not None:
+            if app is None:
+                log.warning(
+                    "The app is not built, so the front door at %s is sent nothing.",
+                    front_door,
+                )
+            else:
+                secret = load_secret(config.paths.front_door_secret)
+                sender = Sender(front_door, secret, context, app)
         try:
             server = start_page_server(context, args.port, app)
         except OSError as error:
@@ -501,10 +639,15 @@ def _run(args: argparse.Namespace) -> int:
             return 1
         log.info("Watch %s at http://%s:%d/", resident.name, HOST, server.server_port)
         log.info("What visitors will see is at http://%s:%d/", HOST, public.server_port)
+        if sender is not None:
+            sender.start()
+            log.info("The front door at %s is sent what visitors see.", front_door)
         log.info("Press Ctrl+C to stop.")
         try:
             loop.run()
         finally:
+            if sender is not None:
+                sender.stop()
             for page_server in (server, public):
                 page_server.shutdown()
                 page_server.server_close()
@@ -547,6 +690,13 @@ def _real_span(span: timedelta) -> str:
 def _pace(value: str) -> float:
     try:
         return parse_pace(value, "--pace")
+    except ConfigError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _front_door(value: str) -> str | None:
+    try:
+        return parse_front_door(value, "--front-door")
     except ConfigError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
 

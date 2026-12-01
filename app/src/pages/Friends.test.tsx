@@ -42,7 +42,23 @@ const QUIET: FriendsPage = {
   held: null,
   friends: EVERYONE,
   revoked: null,
+  invite: null,
 };
+
+// The page at the front door, where it invites someone new.
+const AT_THE_DOOR: FriendsPage = {
+  ...QUIET,
+  invite: {
+    heading: "Invite a friend",
+    about: "They get a link of their own to log in with.",
+    label: "Their username",
+    button: "Make an invite",
+    newLink: "New link",
+    copy: "Copy",
+    copied: "Copied",
+  },
+};
+const LINK = "https://example.org/welcome?invite=abc";
 
 const BUSY: FriendsPage = {
   ...QUIET,
@@ -264,4 +280,88 @@ it("what hearth said goes once the page moves on, as with a new search", async (
   await waitFor(() =>
     expect(screen.queryByText("Mossy's invite is revoked.")).toBeNull(),
   );
+});
+
+// The browser's clipboard, written to as a page copies to it.
+function clipboard() {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  return writeText;
+}
+
+it("at the front door, invites someone new, and shows their link once, to copy", async () => {
+  const asked = fakeHearth(() => AT_THE_DOOR, {
+    status: 200,
+    body: { said: "Moss's invite is made.", link: LINK },
+  });
+  const writeText = clipboard();
+  showAt("/friends");
+  const box = await screen.findByLabelText("Their username");
+  expect(columns()).toEqual([["invite"], "friends"]);
+  fireEvent.change(box, { target: { value: " Moss " } });
+  fireEvent.click(screen.getByText("Make an invite"));
+  expect(await screen.findByText("Moss's invite is made.")).toBeTruthy();
+  expect(sent(asked)).toEqual([
+    ["/api/invite", { token: "the-token", username: "Moss" }],
+  ]);
+  const link = screen.getByDisplayValue(LINK);
+  expect(link.closest("section")?.className).toBe("invite");
+  expect((box as HTMLInputElement).value).toBe("");
+  fireEvent.click(screen.getByText("Copy"));
+  expect(await screen.findByText("Copied")).toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith(LINK);
+  // Said on the invite's card alone.
+  expect(document.querySelector(".friends .sent")).toBeNull();
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+it("at the front door, asks a new link for a friend, and shows it on the invite's card", async () => {
+  const asked = fakeHearth(() => AT_THE_DOOR, {
+    status: 200,
+    body: { said: "A new link for Bea.", link: LINK },
+  });
+  showAt("/friends");
+  await screen.findByText("Bea");
+  const bea = screen.getByText("Bea").closest("li");
+  const ask = bea?.querySelector("button");
+  expect(ask?.textContent).toBe("New link");
+  if (ask) {
+    fireEvent.click(ask);
+  }
+  expect(await screen.findByText("A new link for Bea.")).toBeTruthy();
+  expect(sent(asked)).toEqual([
+    ["/api/link", { token: "the-token", person: "bea-id" }],
+  ]);
+  expect(screen.getByDisplayValue(LINK).closest("section")?.className).toBe(
+    "invite",
+  );
+});
+
+it("says on the invite's card why a username cannot be one", async () => {
+  fakeHearth(() => AT_THE_DOOR, {
+    status: 400,
+    body: { refused: ["That cannot be a username."] },
+  });
+  showAt("/friends");
+  fireEvent.change(await screen.findByLabelText("Their username"), {
+    target: { value: "admin" },
+  });
+  fireEvent.click(screen.getByText("Make an invite"));
+  const why = await screen.findByText("That cannot be a username.");
+  expect(why.closest("section")?.className).toBe("invite");
+  // What was typed stays, to mend.
+  expect(
+    (screen.getByLabelText("Their username") as HTMLInputElement).value,
+  ).toBe("admin");
+});
+
+it("at home, neither invites nor asks new links, as links work at the front door", async () => {
+  hearth();
+  showAt("/friends");
+  await screen.findByText("Bea");
+  expect(screen.queryByText("Make an invite")).toBeNull();
+  expect(screen.queryByText("New link")).toBeNull();
 });

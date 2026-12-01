@@ -70,7 +70,7 @@ The pages are served only to your own machine, and need no login. The public vie
 - **Its days**: last night's look back, the days before, today's diary and thoughts, what it found, and its noticeboard.
 - **Memories**: what it keeps for good, and what it remembers most just now.
 - **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens.
-- **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes a day. A friend's note you let through on the Friends page says so here. Any letter here can be hidden, for good: it disappears from every page, a note takes your creature's reply to it with it, and your creature forgets what it remembered of them.
+- **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes in any 24 hours. A friend's note you let through on the Friends page says so here. Any letter here can be hidden, for good: it disappears from every page, a note takes your creature's reply to it with it, and your creature forgets what it remembered of them.
 - **Friends**: everyone who has an invite to write to your creature, with a search by name, and a way to revoke an invite, for good. Revoking takes down everything they wrote and every reply to them, and your creature forgets what it remembered of them; what it wrote in its own words, such as its diary, stays. A friend's note is checked by the small model before your creature can find it, for a fraction of a cent; one that doesn't suit a town anyone of any age might be watching, or that shares someone's personal details, advertises, asks for money or tries to tell your creature what to do, is held for you here, to let through or throw away. A note that can't be checked yet (with no model, or once the day's allowance is spent) waits here too.
 
 Every page is the app (see Setup): they keep themselves up to date as your creature lives, every two seconds (the town itself every second), without reloading, and going between them loads nothing new; what you are writing on the note page, or searching for on the Friends page, stays as it is. An open page loads itself again when hearth restarts with new files or a new build of the app.
@@ -154,7 +154,7 @@ SearXNG can run on another machine too, such as a small server on your home netw
 
 ## Front door
 
-The pages are served only to your own machine. For anyone else to visit, hearth has a front door: a small website of plain PHP, in the `frontdoor` folder, that runs on a web host of your own (any host with PHP 8.1 or newer and SSH, such as a shared hosting plan), so no one ever reaches your machine. For now the front door only says the town is opening soon; later it shows what visitors see (see the public view above), and lets invited friends write.
+The pages are served only to your own machine. For anyone else to visit, hearth has a front door: a small website of plain PHP, in the `frontdoor` folder, that runs on a web host of your own (any host with PHP 8.3 or newer, with PDO SQLite, and SSH, such as a shared hosting plan), so no one ever reaches your machine. It shows what visitors see (the public view above), as hearth sends it while it runs, and says the town is opening soon until hearth has; later it lets invited friends write too.
 
 To set one up:
 
@@ -167,6 +167,49 @@ To set one up:
    ```
 
 Deploying copies two files into the website's folder (`index.php`, which answers every request, and an `.htaccess` that sends every request to it), and the rest of the code into the front door's own folder, outside the website's, where no request can reach it. It never touches the front door's settings (`config.php` in that folder, made from `config.example.php` the first time) or what it keeps (`data/`). It ends by asking the front door for its health there, which answers with the version deployed; `/health` on the website says the same.
+
+### Keeping it safe
+
+The front door is the only part of hearth anyone else can reach, so it takes nothing on trust:
+
+- **HTTPS only**: a request over plain HTTP is sent to the same address over HTTPS, and every answer over HTTPS tells the browser to come back only that way for a year (HSTS, for this website alone, not every site on your domain). The website on your host needs HTTPS on for this; the front door on your own machine (below) stays on plain HTTP.
+- **Only its own pages can send it anything**: logging in, logging out and every form must come from the front door's own address, from a page the browser says is on this very site, and forms come only as JSON, which no other site can send it. The cookie a device is logged in by never goes with a form another site sends, is never shown to the page's scripts, and is sent only over HTTPS.
+- **hearth's own requests are signed** with the secret only the two share, and each is taken once, within five minutes of being sent.
+- **Trying too often is slowed down**: logging in with a link and a friend's notes take 30 tries from one network address in 10 minutes (logging out is never held back). To count them, the front door keeps the address for 10 minutes, scrambled with a key that changes every day, and its page on how logging in works tells visitors so. A friend's notes are counted too, before anything reaches hearth: three in any 24 hours.
+- **Nothing that goes wrong is shown**: a visitor sees only that something failed. What went wrong is logged in the front door's data folder (`errors.log`), one short line an entry and a few at most for each request, and past a megabyte the log is moved aside (`errors.old.log`), so the two stay small whatever happens.
+- **What it keeps is out of the website's reach**, in its own folder beside it: its settings, its database, and what hearth sends it.
+
+### Trying it on this machine
+
+The front door can run on your own machine too, with PHP's own server, to see it as visitors will before it goes live. It needs PHP 8.3 or newer: `php` on the PATH, or `HEARTH_PHP` set to its command. Its PDO SQLite is turned on for it if it is off, as it is in PHP for Windows without a php.ini.
+
+```shell
+uv run --env-file .env hearth front-door serve
+```
+
+It answers at <http://127.0.0.1:8780/> (`--port` picks another port), and says the town is opening soon until hearth sends it something. In another terminal, run hearth with it:
+
+```shell
+uv run --env-file .env hearth run --front-door http://127.0.0.1:8780
+```
+
+hearth then sends it what visitors see as it changes, the town every second and the rest every two seconds, and its pages show what the public view shows, in each visitor's language. To send it every run, set `HEARTH_FRONT_DOOR_URL` in `.env` instead. What hearth sends is signed with a secret only the two share, made the first time it is needed and kept in the data folder (`front-door-secret`): the front door here is given it as it starts, and the one on your host will need it in its settings when it goes live. The front door here keeps what it is sent in the data folder too (`frontdoor/`).
+
+To log in at the front door, make your own link to it:
+
+```shell
+uv run --env-file .env hearth front-door owner-link
+```
+
+It prints a link, shown only then, so keep it. Opening it shows a page with a button that logs you in on that device for a year; nothing happens until you press it, so a mail or chat app opening the link to show a preview changes nothing. Your link logs in on up to five devices and a friend's on up to three, each counted for good, even after it logs out; making another link stops the one before and logs out every device it logged in. Whoever is logged in is named at the top right of every page, with a button to log out (your own page here names you too), and the front door's page at `/logging-in` tells visitors how it all works, in their language. `--host` makes your link on the front door on your web host, over SSH, once it is there.
+
+Logged in with your link, the front door shows you what your own page here does, the note page and Friends with it, and no one else sees them. hearth sends it your view only while you are looking. What you send there, or search for, goes to hearth, which does it within a second or two, and the page says how it went, as here; if hearth is off, the page says it could not be sent. Revoking a friend there logs them out at once; revoking them here does so at hearth's next turn at the front door.
+
+A friend logged in with their link has Letters as their own page there: the note form beside the letters, with their own notes among them while they wait to be checked (it says only that they are waiting, not why or by whom). The front door counts their notes and takes no more than three in any 24 hours, before anything reaches hearth; once they have left those, the page tells them in about how many hours they can write again, as they may live in another time zone. hearth sends a friend their own view only while they are looking, as it does yours.
+
+Friends are invited there too, on the Friends page, by the username they are to have: hearth checks it as it checks every username, and the front door shows their link, only then, with a button to copy it, for you to send them yourself. A friend who lost their link gets a new one there ("New link"): the one before stops working, and the devices it logged in stay logged in. Invites are made only at the front door, as only it checks links.
+
+What comes in at the front door waits there in a queue, and every second hearth takes what is waiting and does it as your own pages would, with the same checks: a note left there goes in the mailbox, or is refused saying why, in the language it was written from. The front door is told how each went, and each is done once, even if hearth stops partway.
 
 The front door's tests run it with PHP's own test server, if PHP is installed (`php` on the PATH, or set `HEARTH_PHP` to its command); without PHP they are skipped.
 

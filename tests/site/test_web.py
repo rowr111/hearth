@@ -735,7 +735,7 @@ def test_a_refusal_comes_with_its_status_and_why_in_parts(server, setup):
     # A friend who has written their notes for the day has asked too often.
     assert status == 429
     first, when, last = json.loads(body)["refused"]
-    assert first.startswith("Mossy has left 3 notes today")
+    assert first.startswith("Mossy has left 3 notes in the last day")
     assert list(when) == ["time"]
     assert last == "."
 
@@ -1135,3 +1135,13 @@ def test_an_answer_from_anywhere_but_this_page_is_refused(server, setup, origin)
     craft = ask(setup)
     assert answer(server, setup, craft, origin=origin)[0] == 403
     assert still_waiting(setup) == craft
+
+
+@pytest.mark.parametrize("path", ["/api/invite", "/api/link"])
+def test_invites_and_new_links_are_not_made_at_home(server, setup, path):
+    """Only the front door checks links, so only it makes them (see DOOR_ACTIONS)."""
+    conn, _, context = setup
+    fields = {"token": context.token, "username": "Moss", "person": "x"}
+    assert post(server, fields, path=path)[0] == 404
+    conn.commit()
+    assert People(conn).everyone() == []

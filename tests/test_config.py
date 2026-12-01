@@ -9,6 +9,7 @@ from hearth.config import (
     choose_search,
     load_config,
     load_front_door_host,
+    parse_front_door,
 )
 
 
@@ -228,3 +229,39 @@ def test_a_folder_that_is_not_a_plain_path_is_refused(web):
                 "HEARTH_FRONT_DOOR_WEB": web,
             }
         )
+
+
+# --- The front door's address -------------------------------------------------------
+
+
+def test_the_front_door_s_address_is_read_without_a_slash_at_its_end():
+    assert load_config({}).front_door is None
+    assert load_config({"HEARTH_FRONT_DOOR_URL": " "}).front_door is None
+    for address in ("http://127.0.0.1:8780", "http://127.0.0.1:8780/"):
+        config = load_config({"HEARTH_FRONT_DOOR_URL": address})
+        assert config.front_door == "http://127.0.0.1:8780"
+    assert parse_front_door("https://example.org/") == "https://example.org"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.0.0.1:8780",
+        "ftp://example.org",
+        "http://",
+        "http://[::1",
+        "https://example.org/door",
+        "https://example.org/?x=1",
+        "https://example.org/#top",
+        "https://keeper:secret@example.org",
+    ],
+)
+def test_a_front_door_address_not_at_the_top_of_its_site_is_refused(address):
+    with pytest.raises(ConfigError, match="HEARTH_FRONT_DOOR_URL"):
+        load_config({"HEARTH_FRONT_DOOR_URL": address})
+
+
+def test_the_front_door_run_here_and_the_secret_are_in_the_data_folder(tmp_path):
+    paths = DataPaths(tmp_path)
+    assert paths.front_door == tmp_path / "frontdoor"
+    assert paths.front_door_secret == tmp_path / "front-door-secret"

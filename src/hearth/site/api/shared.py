@@ -6,18 +6,21 @@ page shows: a thought (Details, Its days, the Town page), a line of the feed
 (Details, the Town page), today's diary (Its days, the Town page's diary card) and
 a letter (the note page, Letters), with what they are made of: the weather it last
 heard, a find's name and where it was found, a thought's choice in words, the
-feed's newest lines, and what letters answered on the noticeboard.
+feed's newest lines, and what letters answered on the noticeboard. And what the
+forms to leave a note share (the note page, and Letters for a friend): the choice
+of what on the noticeboard a note answers, and when a friend who has left a day's
+notes, counted over the last day, may write again.
 
 And what every action a page asks for shares (see web): what it is given, and
 why it can be refused."""
 
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from http import HTTPStatus
 
 from hearth.mail.board import Board, Pin
-from hearth.mail.letters import Letter
+from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letter, Letters
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
 from hearth.site.context import PageContext, connect_read_only
@@ -33,6 +36,7 @@ from hearth.town.clock import (
     real_time,
     reflection_day,
     to_local,
+    town_at,
 )
 from hearth.town.finds import Found
 from hearth.town.weather import Weather, still_counts, weather_from_json
@@ -41,12 +45,16 @@ from hearth.town.weather import Weather, still_counts, weather_from_json
 FEED_LIMIT = 40
 # How many of the newest letters the note page and Letters show.
 NOTES_SHOWN = 10
+# How long a friend's notes count toward their FRIEND_NOTES_A_DAY, in real time.
+NOTES_COUNTED_FOR = timedelta(days=1)
+# How a note is screened while it is not yet shown to everyone (see Letters).
+NOT_YET_SHOWN = ("waiting", "held")
 
 type Data = dict[str, object]
 type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
-# Something a page asks hearth to do, with the fields it sent: it answers with what
-# to say, or raises Refused.
-type Action = Callable[[PageContext, Mapping[str, str]], Data]
+# Something a page asks hearth to do, with the fields it sent, writing through the
+# connection it is given: it answers with what to say, or raises Refused.
+type Action = Callable[[PageContext, sqlite3.Connection, Mapping[str, str]], Data]
 
 
 class Refused(Exception):
@@ -181,8 +189,9 @@ def letter_line(
     """A letter, as the note page and Letters show it: at the real time it was
     written, not the town's (the reader lives in real time); a reply of the
     resident's, or a note to it; what is said of it (`status`, "from Mossy,
-    answered"); what it answered on the noticeboard, if anything (`pins`, by id:
-    see answering); and what it says, in the page's language as far as the
+    answered"); whether it is a note waiting to be checked, or held (see
+    NOT_YET_SHOWN); what it answered on the noticeboard, if anything (`pins`, by
+    id: see answering); and what it says, in the page's language as far as the
     translations go."""
     pin = pins.get(letter.about_wish) if letter.about_wish is not None else None
     return {
@@ -190,6 +199,7 @@ def letter_line(
         "at": real_moment(words, real_time(clock, letter.at)),
         "reply": letter.direction == "from resident",
         "status": status,
+        "waiting": letter.screening in NOT_YET_SHOWN,
         "answering": (
             None
             if pin is None
@@ -272,3 +282,44 @@ def answering(
         for letter in letters
         if letter.about_wish is not None
     }
+
+
+def about_choice(
+    words: Words, said: Translated, pinned: list[Pin], answered: set[int]
+) -> Data | None:
+    """A choice of which pin on the noticeboard a note answers, if anything is
+    pinned, or else just a note (the first choice), one already answered saying so
+    (`answered`, the ids of those a note has been sent about, read yet or not)."""
+    if not pinned:
+        return None
+    marked = words.say("note.pin_answered")
+    choices = [{"value": "", "label": words.say("note.just_a_note"), "answered": None}]
+    choices += [
+        {
+            "value": str(pin.id),
+            "label": words.say(
+                "note.pin_option",
+                kind=words.say(f"cards.board.kinds.{pin.kind}"),
+                text=said.text(pin.text),
+            ),
+            "answered": marked if pin.id in answered else None,
+        }
+        for pin in pinned
+    ]
+    return {"legend": words.say("note.about"), "choices": choices}
+
+
+def notes_again(conn: sqlite3.Connection, clock: Clock, friend: str) -> datetime | None:
+    """When the friend whose id is `friend` may leave a note again, as a real moment,
+    if they have left FRIEND_NOTES_A_DAY in the last NOTES_COUNTED_FOR, real time
+    (letters keep the town's time, so it is counted back to in the town's time):
+    once the oldest of those that count is that long ago. None if they may now. The
+    same wherever they are, as friends may live in other time zones than the
+    owner's."""
+    now = real_clock(clock).now()
+    left = Letters(conn).notes_since(friend, town_at(clock, now - NOTES_COUNTED_FOR))
+    if len(left) < FRIEND_NOTES_A_DAY:
+        return None
+    again = real_time(clock, left[-FRIEND_NOTES_A_DAY]) + NOTES_COUNTED_FOR
+    # One just that long ago no longer counts.
+    return again if again > now else None

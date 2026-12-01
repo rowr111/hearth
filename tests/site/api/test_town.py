@@ -570,6 +570,17 @@ def test_the_noticeboard_card_offers_visitors_no_way_to_answer(database):
     assert pin["answer"]["href"].startswith("/note?about=")
 
 
+def test_a_friend_answers_the_noticeboard_and_leaves_notes_on_letters(database):
+    path, conn = database
+    mossy = People(conn).add("Mossy", NOW)
+    pin = Board(conn).pin(NOW, "wish", "I wish for a lantern.")
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
+    friends = cards(replace(context, visitor=True, friend=mossy.id))
+    [item] = friends["board"]["items"]
+    assert item["answer"] == {"href": f"/letters?about={pin.id}", "text": "Answer this"}
+    assert friends["mail"]["link"] == {"href": "/letters", "text": "Leave a note"}
+
+
 def test_the_shelf_card_shows_what_it_kept_newest_first(database):
     _, conn = database
     finds = Finds(
