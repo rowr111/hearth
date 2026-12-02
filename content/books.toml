@@ -1,0 +1,424 @@
+# The books on the den's bookshelf: public-domain books, in English from Standard
+# Ebooks (standardebooks.org), which dedicates its editions to the public domain
+# (CC0), and in Japanese from Aozora Bunko (aozora.gr.jp), whose files may be copied
+# and shared freely, and which asks that the credits at the end of each are kept.
+# Each is also out of copyright in Japan, where the owner lives: its author, and its
+# translator if it has one, died long enough ago there too.
+#
+# Each [[books]] has:
+#   title       its title, in English
+#   author      who wrote it, as the source names them
+#   translator  optional: who translated it into English, for a translation
+#   about       a line about it
+#   kind        nature, childrens, poetry, tales, crafts, adventure, essays or
+#               fiction
+#   language    the language it is written in: "en" or "ja"
+#   source      its page at its source: a Standard Ebooks ebook, or an Aozora
+#               Bunko card
+
+# --- In English, from Standard Ebooks ---------------------------------------------
+
+[[books]]
+title = "Walden"
+author = "Henry David Thoreau"
+about = "Two years in a cabin the author built himself by Walden Pond, with beans, ants, ice and the turning year."
+kind = "nature"
+language = "en"
+source = "https://standardebooks.org/ebooks/henry-david-thoreau/walden"
+
+[[books]]
+title = "My First Summer in the Sierra"
+author = "John Muir"
+about = "A summer herding sheep in the mountains, kept as a diary of rocks, trees, bears and weather."
+kind = "nature"
+language = "en"
+source = "https://standardebooks.org/ebooks/john-muir/my-first-summer-in-the-sierra"
+
+[[books]]
+title = "Essays"
+author = "Henry David Thoreau"
+about = "Walking, wild apples, autumn colors and night: Thoreau's shorter pieces about being out of doors."
+kind = "nature"
+language = "en"
+source = "https://standardebooks.org/ebooks/henry-david-thoreau/essays"
+
+[[books]]
+title = "Elizabeth and Her German Garden"
+author = "Elizabeth von Arnim"
+about = "A year of making a garden on an old country estate, and of how much happier its maker is out in it."
+kind = "nature"
+language = "en"
+source = "https://standardebooks.org/ebooks/elizabeth-von-arnim/elizabeth-and-her-german-garden"
+
+[[books]]
+title = "The Book of Tea"
+author = "Okakura Kakuzo"
+about = "A short book on tea, flowers, rooms and art, and what they say about living simply."
+kind = "essays"
+language = "en"
+source = "https://standardebooks.org/ebooks/okakura-kakuzo/the-book-of-tea"
+
+[[books]]
+title = "Travel Essays"
+author = "Robert Louis Stevenson"
+about = "Journeys by canoe, and with a stubborn donkey, through France, and other trips, told with good humor."
+kind = "essays"
+language = "en"
+source = "https://standardebooks.org/ebooks/robert-louis-stevenson/travel-essays"
+
+[[books]]
+title = "Three Men in a Boat"
+author = "Jerome K. Jerome"
+about = "Three friends and a dog take a boat up the Thames, and almost nothing goes to plan."
+kind = "fiction"
+language = "en"
+source = "https://standardebooks.org/ebooks/jerome-k-jerome/three-men-in-a-boat"
+
+[[books]]
+title = "The Autobiography of Benjamin Franklin"
+author = "Benjamin Franklin"
+about = "A printer's own account of his life: learning a trade, inventing things, and trying to improve himself."
+kind = "crafts"
+language = "en"
+source = "https://standardebooks.org/ebooks/benjamin-franklin/the-autobiography-of-benjamin-franklin"
+
+[[books]]
+title = "Alice's Adventures in Wonderland"
+author = "Lewis Carroll"
+about = "A girl follows a rabbit down a hole into a world of riddles, croquet and nonsense."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/lewis-carroll/alices-adventures-in-wonderland"
+
+[[books]]
+title = "Through the Looking-Glass"
+author = "Lewis Carroll"
+about = "Alice steps through a mirror into a country laid out like a game of chess."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/lewis-carroll/through-the-looking-glass"
+
+[[books]]
+title = "The Wind in the Willows"
+author = "Kenneth Grahame"
+about = "Mole, Rat, Badger and the reckless Toad, on the riverbank and in the Wild Wood."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/kenneth-grahame/the-wind-in-the-willows"
+
+[[books]]
+title = "The Secret Garden"
+author = "Frances Hodgson Burnett"
+about = "A lonely girl finds a locked garden, and brings it, and two others, back to life."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/frances-hodgson-burnett/the-secret-garden"
+
+[[books]]
+title = "Anne of Green Gables"
+author = "L. M. Montgomery"
+about = "A chatty, imaginative orphan comes to live on a farm on Prince Edward Island."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/l-m-montgomery/anne-of-green-gables"
+
+[[books]]
+title = "The Wonderful Wizard of Oz"
+author = "L. Frank Baum"
+about = "Dorothy, a scarecrow, a tin woodman and a lion follow the yellow brick road."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/l-frank-baum/the-wonderful-wizard-of-oz"
+
+[[books]]
+title = "Black Beauty"
+author = "Anna Sewell"
+about = "A horse tells his own life, from a happy foal to hard work in London, and the kindness that matters."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/anna-sewell/black-beauty"
+
+[[books]]
+title = "The Jungle Book"
+author = "Rudyard Kipling"
+about = "Mowgli raised by wolves, and other tales of animals, from a mongoose to the white seal."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/rudyard-kipling/the-jungle-book"
+
+[[books]]
+title = "Short Fiction"
+author = "Beatrix Potter"
+about = "The tales of Peter Rabbit, Jemima Puddle-Duck, Mrs. Tiggy-Winkle and their neighbors."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/beatrix-potter/short-fiction"
+
+[[books]]
+title = "The Railway Children"
+author = "E. Nesbit"
+about = "Three children move to the country and make friends all along the railway line."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/e-nesbit/the-railway-children"
+
+[[books]]
+title = "Winnie-the-Pooh"
+author = "A. A. Milne"
+about = "A bear of very little brain and his friends in the Hundred Acre Wood."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/a-a-milne/winnie-the-pooh"
+
+[[books]]
+title = "The House at Pooh Corner"
+author = "A. A. Milne"
+about = "More of Pooh and his friends, with Tigger, a house for Eeyore, and Poohsticks."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/a-a-milne/the-house-at-pooh-corner"
+
+[[books]]
+title = "The Princess and the Goblin"
+author = "George MacDonald"
+about = "A princess, a miner's boy, and the goblins who live under the mountain."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/george-macdonald/the-princess-and-the-goblin"
+
+[[books]]
+title = "Little Women"
+author = "Louisa May Alcott"
+about = "Four sisters growing up: writing plays, quarreling, and looking after one another."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/louisa-may-alcott/little-women"
+
+[[books]]
+title = "Heidi"
+author = "Johanna Spyri"
+translator = "Elisabeth P. Stork"
+about = "A girl sent to live with her grandfather high in the Alps, among goats and meadows."
+kind = "childrens"
+language = "en"
+source = "https://standardebooks.org/ebooks/johanna-spyri/heidi/elisabeth-p-stork"
+
+[[books]]
+title = "Fables"
+author = "Aesop"
+translator = "V. S. Vernon Jones"
+about = "Short tales of foxes, crows, tortoises and hares, each with its lesson."
+kind = "tales"
+language = "en"
+source = "https://standardebooks.org/ebooks/aesop/fables/v-s-vernon-jones"
+
+[[books]]
+title = "Bulfinch's Mythology"
+author = "Thomas Bulfinch"
+about = "The myths of Greece and Rome, and the legends of King Arthur and Charlemagne, retold."
+kind = "tales"
+language = "en"
+source = "https://standardebooks.org/ebooks/thomas-bulfinch/bulfinchs-mythology"
+
+[[books]]
+title = "Indian Fairy Tales"
+author = "Joseph Jacobs"
+about = "Folk tales from India, of clever jackals, foolish tigers and kind-hearted kings, gathered by a Victorian collector."
+kind = "tales"
+language = "en"
+source = "https://standardebooks.org/ebooks/joseph-jacobs/indian-fairy-tales"
+
+[[books]]
+title = "Poetry"
+author = "Robert Louis Stevenson"
+about = "With A Child's Garden of Verses: shadows, swings, rain and bedtime."
+kind = "poetry"
+language = "en"
+source = "https://standardebooks.org/ebooks/robert-louis-stevenson/poetry"
+
+[[books]]
+title = "Poetry"
+author = "John Keats"
+about = "Odes to a nightingale, to autumn and to a Grecian urn, and more."
+kind = "poetry"
+language = "en"
+source = "https://standardebooks.org/ebooks/john-keats/poetry"
+
+[[books]]
+title = "Nonsense Books"
+author = "Edward Lear"
+about = "Limericks, nonsense songs and the Owl and the Pussy-cat, with Lear's own drawings."
+kind = "poetry"
+language = "en"
+source = "https://standardebooks.org/ebooks/edward-lear/nonsense"
+
+[[books]]
+title = "Lyrical Ballads"
+author = "William Wordsworth and Samuel Taylor Coleridge"
+about = "Poems of plain country life, and the Ancient Mariner's long voyage."
+kind = "poetry"
+language = "en"
+source = "https://standardebooks.org/ebooks/william-wordsworth_samuel-taylor-coleridge/lyrical-ballads"
+
+[[books]]
+title = "Poetry"
+author = "Edward Thomas"
+about = "Quiet poems of English lanes, birds, rain and weather."
+kind = "poetry"
+language = "en"
+source = "https://standardebooks.org/ebooks/edward-thomas/poetry"
+
+[[books]]
+title = "How to Tell the Birds from the Flowers"
+author = "Robert Williams Wood"
+about = "Comic verses and drawings on telling apart things that look alike, such as the plover and the clover."
+kind = "poetry"
+language = "en"
+source = "https://standardebooks.org/ebooks/robert-williams-wood/how-to-tell-the-birds-from-the-flowers-and-other-woodcuts"
+
+[[books]]
+title = "Treasure Island"
+author = "Robert Louis Stevenson"
+about = "A boy, a map, a ship, and Long John Silver."
+kind = "adventure"
+language = "en"
+source = "https://standardebooks.org/ebooks/robert-louis-stevenson/treasure-island"
+
+[[books]]
+title = "Kidnapped"
+author = "Robert Louis Stevenson"
+about = "A young man is carried off to sea, and escapes across the Scottish Highlands."
+kind = "adventure"
+language = "en"
+source = "https://standardebooks.org/ebooks/robert-louis-stevenson/kidnapped"
+
+[[books]]
+title = "Around the World in Eighty Days"
+author = "Jules Verne"
+translator = "George Makepeace Towle"
+about = "Phileas Fogg bets he can go round the world in eighty days, by steamer, train and elephant."
+kind = "adventure"
+language = "en"
+source = "https://standardebooks.org/ebooks/jules-verne/around-the-world-in-eighty-days/george-makepeace-towle"
+
+# --- In Japanese, from Aozora Bunko -----------------------------------------------
+
+[[books]]
+title = "The Restaurant of Many Orders"
+author = "Miyazawa Kenji"
+about = "Two hunters lost in the hills find a fine restaurant, whose orders grow stranger at every door."
+kind = "childrens"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000081/card43754.html"
+
+[[books]]
+title = "Gauche the Cellist"
+author = "Miyazawa Kenji"
+about = "A struggling cellist practices every night, and the animals who visit him teach him to play."
+kind = "childrens"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000081/card470.html"
+
+[[books]]
+title = "Night on the Galactic Railroad"
+author = "Miyazawa Kenji"
+about = "Two boys ride a train through the stars on the night of a summer festival."
+kind = "childrens"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000081/card456.html"
+
+[[books]]
+title = "Wildcat and the Acorns"
+author = "Miyazawa Kenji"
+about = "A wildcat invites a boy to settle an argument among the acorns."
+kind = "childrens"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000081/card43752.html"
+
+[[books]]
+title = "Unbeaten by the Rain"
+author = "Miyazawa Kenji"
+about = "A short poem about living plainly, kindly and strong."
+kind = "poetry"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000081/card45630.html"
+
+[[books]]
+title = "Buying Mittens"
+author = "Niimi Nankichi"
+about = "A fox cub goes into town on a snowy night to buy mittens for his cold paws."
+kind = "childrens"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000121/card637.html"
+
+[[books]]
+title = "Grandpa's Lamp"
+author = "Niimi Nankichi"
+about = "A boy who sold oil lamps, and what he did when electric light came to the village."
+kind = "childrens"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000121/card635.html"
+
+[[books]]
+title = "The Spider's Thread"
+author = "Akutagawa Ryunosuke"
+about = "The Buddha lowers a spider's thread to a thief in hell, who once spared a spider's life."
+kind = "tales"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000879/card92.html"
+
+[[books]]
+title = "The Handcar"
+author = "Akutagawa Ryunosuke"
+about = "A boy who longs to push the little railway cart rides it farther from home than he meant to."
+kind = "fiction"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000879/card43016.html"
+
+[[books]]
+title = "Botchan"
+author = "Natsume Soseki"
+about = "A hot-headed young teacher from Tokyo takes a post at a country school."
+kind = "fiction"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000148/card752.html"
+
+[[books]]
+title = "The Steam from a Teacup"
+author = "Terada Torahiko"
+about = "A physicist shows the clouds, winds and weather to be seen in the steam over a cup of tea."
+kind = "nature"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000042/card2363.html"
+
+[[books]]
+title = "Persimmon Seeds"
+author = "Terada Torahiko"
+about = "Short notes on small things noticed: insects, sounds, weather and people."
+kind = "essays"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000042/card1684.html"
+
+[[books]]
+title = "The Dragonfly's Eyes"
+author = "Kitahara Hakushu"
+about = "Songs for children, of dragonflies, rain, crickets and the seasons."
+kind = "poetry"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000106/card55787.html"
+
+[[books]]
+title = "The Wild Rose"
+author = "Ogawa Mimei"
+about = "An old soldier and a young one keep a quiet border together, with a wild rose between them."
+kind = "tales"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/001475/card51034.html"
+
+[[books]]
+title = "Momotaro, the Peach Boy"
+author = "Kusuyama Masao"
+about = "The boy born from a peach sets out with a dog, a monkey and a pheasant, as Kusuyama retold it."
+kind = "tales"
+language = "ja"
+source = "https://www.aozora.gr.jp/cards/000329/card18376.html"

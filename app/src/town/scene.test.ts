@@ -8,8 +8,10 @@ import {
   everyClickable,
   figureAt,
   hintMarks,
+  IDLE_FRAME_MS,
   inBed,
   nameOf,
+  seatOf,
   shownAs,
   spotIn,
   viewOf,
@@ -36,6 +38,7 @@ function view(more: Partial<TownMap> = {}): TownMap {
     rooms: {},
     in_bed: [],
     bed: "bed",
+    seats: [],
     activity_spots: {},
     poses: {},
     ...more,
@@ -43,9 +46,19 @@ function view(more: Partial<TownMap> = {}): TownMap {
 }
 
 const DEN = view({
-  objects: [{ name: "bed", x: 1, y: 1 }],
+  objects: [
+    { name: "bed", x: 1, y: 1 },
+    { name: "beanbag", x: 6, y: 4 },
+  ],
   spots: { door: [4, 6], middle: [5, 4], "tidy the den": [2, 3] },
   in_bed: ["sleep"],
+  seats: [
+    {
+      object: "beanbag",
+      activities: ["read a book"],
+      frames: ["beanbag reading 1", "beanbag reading 2", "beanbag reading 3"],
+    },
+  ],
 });
 
 const MAP = view({
@@ -139,6 +152,31 @@ it("lies in the bed only in the room it is in, doing what is done there", () => 
   ).toBe(false);
   expect(inBed(MAP, { ...sleeping, inside: null }, DEN)).toBe(false);
   expect(inBed(MAP, sleeping, null)).toBe(false);
+});
+
+it("reads in its seat in the room it is in, the seat's frames taking turns", () => {
+  const reading = state({ inside: "home", activity: "read a book" });
+  expect(seatOf(MAP, reading, DEN)?.object).toBe("beanbag");
+  expect(seatOf(MAP, { ...reading, inside: null }, DEN)).toBeUndefined();
+  expect(seatOf(MAP, state({ inside: "home", activity: "sleep" }), DEN)).toBe(
+    undefined,
+  );
+  // The first frame most of the time, a page turned now and then, a blink.
+  const at = (frames: number) =>
+    shownAs(TOWN, reading, DEN, DEN, frames * IDLE_FRAME_MS).beanbag;
+  expect([0, 1, 2, 3, 4, 7].map(at)).toEqual([
+    "beanbag reading 1",
+    "beanbag reading 1",
+    "beanbag reading 1",
+    "beanbag reading 2",
+    "beanbag reading 1",
+    "beanbag reading 3",
+  ]);
+  // It is drawn in the seat, not standing.
+  expect(figureAt(TOWN, reading, DEN, 0, 0, 1).figure).toBeNull();
+  expect(shownAs(TOWN, state({ inside: "home" }), DEN, DEN).beanbag).toBe(
+    undefined,
+  );
 });
 
 it("walks its route at the pace of the walk's real times, facing the way it goes", () => {

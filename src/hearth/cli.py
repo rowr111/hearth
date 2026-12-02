@@ -36,6 +36,8 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.making.works import Works
+from hearth.reading.books import BooksError, Shelf, load_books
+from hearth.reading.fetching import fetch_books
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
 from hearth.remembering.lookups import Lookups
@@ -72,6 +74,7 @@ from hearth.thinking.looking import (
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, load_models
 from hearth.thinking.providers.connect import connect
+from hearth.thinking.reading import ModelReader, Reader, ScriptedReader
 from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflector
 from hearth.thinking.screening import ModelScreener, Screener
 from hearth.thinking.translator import Glossary, ModelTranslator, Translator
@@ -116,6 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return args.handler(args)
     except (
         ArtError,
+        BooksError,
         ConfigError,
         FindsError,
         HappeningsError,
@@ -271,7 +275,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     forget_device.add_argument("name", help="the device's name")
     forget_device.set_defaults(handler=_forget_device)
+
+    books = commands.add_parser("books", help="the books on the den's bookshelf")
+    shelf = books.add_subparsers(dest="action", required=True)
+    fetch_shelf = shelf.add_parser(
+        "fetch",
+        help=(
+            "fetch the books listed in content/books.toml into the data folder, "
+            "once, so reading never touches the web; those already fetched are "
+            "let be"
+        ),
+    )
+    fetch_shelf.set_defaults(handler=_fetch_books)
     return parser
+
+
+def _fetch_books(args: argparse.Namespace) -> int:
+    """Fetch the books on the shelf that are not fetched yet, saying how each went."""
+    config = load_config()
+    books = load_books()
+    print(f"Fetching into {config.paths.books}, a few seconds apart.")
+    failed = fetch_books(books, config.paths.books)
+    if failed:
+        print(f"{failed} could not be fetched: run this again later for those.")
+        return 1
+    print("The shelf is full.")
+    return 0
 
 
 def _deploy_front_door(args: argparse.Namespace) -> int:
@@ -439,6 +468,7 @@ def _run(args: argparse.Namespace) -> int:
     town = load_town(TOWN_FILE)
     finds_list = load_finds(FINDS_FILE, town)
     happenings = load_happenings(HAPPENINGS_FILE, town)
+    books = load_books()
     models = load_models()
     # The provider and models the model mind thinks with, checked before anything
     # starts: listed, priced, reachable somewhere, and with its key set if it needs
@@ -507,6 +537,7 @@ def _run(args: argparse.Namespace) -> int:
         writer: Writer = ScriptedWriter()
         reflector: Reflector = ScriptedReflector()
         looker: Looker | None = ScriptedLooker()
+        reader: Reader = ScriptedReader()
         # With the scripted mind, what happens and what it comes across come from
         # the lists.
         happener: Happener = ScriptedHappener(happenings)
@@ -593,6 +624,8 @@ def _run(args: argparse.Namespace) -> int:
             )
             # A note is checked in a moment, as a move is chosen.
             screener = ModelScreener(quick, resident, budget)
+            # A few pages and a sentence or two on them: the small model reads.
+            reader = ModelReader(writing, resident, budget, character=character)
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
                 config.daily_allowance_usd,
@@ -657,6 +690,8 @@ def _run(args: argparse.Namespace) -> int:
             looker=looker,
             lookups=Lookups(conn),
             works=Works(conn),
+            shelf=Shelf(conn, books, config.paths.books),
+            reader=reader,
             screener=screener,
             translator=translator,
             translations=Translations(
@@ -687,6 +722,8 @@ def _run(args: argparse.Namespace) -> int:
             diary=Diary(config.paths.diary, real_time=clock.real_of),
             allowance=config.daily_allowance_usd,
             look=look,
+            books=books,
+            books_folder=config.paths.books,
         )
         app = load_built_app()
         if app is None:

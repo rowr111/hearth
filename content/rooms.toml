@@ -21,8 +21,16 @@
 #   bed         optional: the object in_bed happen in, if not "bed" (the
 #               workshop's "armchair", shown as "armchair asleep"); its picture in
 #               use is in the resident's look (see art/creatures/)
+#   seats       optional: furniture the resident does some of the place's
+#               activities in, each a [[seats]] table: the `object`, what it is
+#               `doing` there, and its `activities`; while one is under way, the
+#               object is shown as its frames with the resident in it, "<object>
+#               <doing> 1", "<object> <doing> 2" and so on, taking turns (in the
+#               resident's look, see art/creatures/), as the den's beanbag is while
+#               it reads; these need no spot
 #   spots       where the resident stands: "door" where it comes in, one for each of
-#               the place's activities in places.toml (but those in the bed), by its
+#               the place's activities in places.toml (but those in the bed and the
+#               seats), by its
 #               label, and "middle" for anything else (what can be done anywhere, a
 #               craft of its own); each on a tile that can be walked on
 
@@ -36,6 +44,19 @@
 "." = { tile = "floor", walk = true, variants = ["floor", "floor 2", "floor", "floor 3"] }
 "_" = { tile = "floor", variants = ["floor", "floor 2", "floor", "floor 3"] }
 "r" = { tile = "rug", walk = true, edges = "rug" }
+# The gallery's own: its back wall, three tiles high (its top, middle and bottom);
+# its way out, two tiles wide; its parquet floor (to walk on, and under its
+# furniture); and its runners (to walk on, and under its furniture), which join up
+# as the rug does.
+"^" = { tile = "gallery wall top" }
+"m" = { tile = "gallery wall" }
+"-" = { tile = "gallery wall bottom" }
+"[" = { tile = "double door west", walk = true }
+"]" = { tile = "double door east", walk = true }
+":" = { tile = "parquet", walk = true, variants = ["parquet", "parquet 2", "parquet", "parquet 3"] }
+";" = { tile = "parquet", variants = ["parquet", "parquet 2", "parquet", "parquet 3"] }
+"u" = { tile = "runner", walk = true, edges = "runner" }
+"n" = { tile = "runner", edges = "runner" }
 
 # --- The den ----------------------------------------------------------------------
 
@@ -44,10 +65,10 @@ rows = """
 |===ww====ww===|
 |__.___.._..__.|
 |__............|
-|..............|
-|....rrrrr.....|
-|.__.rrrrr.....|
-|....rrrrr.....|
+|............__|
+|....rrrrr...__|
+|.__.rrrrr...__|
+|....rrrrr...__|
 |_.............|
 |..............|
 |||||||d||||||||
@@ -95,6 +116,20 @@ at = [2, 5]
 [[rooms.home.objects]]
 name = "picture"
 at = [13, 0]
+
+[[rooms.home.objects]]
+name = "bookshelf"
+at = [13, 3]
+card = "books"
+
+[[rooms.home.objects]]
+name = "beanbag"
+at = [13, 5]
+
+[[rooms.home.seats]]
+object = "beanbag"
+doing = "reading"
+activities = ["read a book"]
 
 [rooms.home.spots]
 door = [7, 8]
@@ -169,3 +204,78 @@ middle = [7, 5]
 "sort the jars of parts" = [2, 2]
 "look over the half-mended things" = [10, 2]
 "look something up at the old terminal" = [13, 5]
+
+# --- The gallery ------------------------------------------------------------------
+
+[rooms.gallery]
+rows = """
+|^^^^^^^^^^^^^^|
+|mmmmmmmmmmmmmm|
+|--------------|
+|;:::::;;:::;:;|
+|::::::::::::::|
+|unnnu:nn:uuuuu|
+|unnnu:uu:unnnu|
+|uuuuu:uu:uuuuu|
+|::::::uu::::::|
+|||||||[]|||||||
+"""
+
+[[rooms.gallery.objects]]
+name = "frame"
+at = [2, 0]
+
+[[rooms.gallery.objects]]
+name = "frame"
+at = [4, 0]
+
+[[rooms.gallery.objects]]
+name = "frame"
+at = [6, 0]
+
+[[rooms.gallery.objects]]
+name = "frame"
+at = [8, 0]
+
+[[rooms.gallery.objects]]
+name = "frame"
+at = [10, 0]
+
+[[rooms.gallery.objects]]
+name = "frame"
+at = [12, 0]
+
+[[rooms.gallery.objects]]
+name = "plinth"
+at = [1, 2]
+
+[[rooms.gallery.objects]]
+name = "plinth"
+at = [14, 2]
+
+[[rooms.gallery.objects]]
+name = "jukebox"
+at = [12, 2]
+card = "jukebox"
+
+[[rooms.gallery.objects]]
+name = "cabinet"
+at = [7, 3]
+card = "writing"
+
+[[rooms.gallery.objects]]
+name = "museum bench"
+at = [7, 5]
+
+[[rooms.gallery.objects]]
+name = "sofa"
+at = [2, 5]
+
+[[rooms.gallery.objects]]
+name = "floor cushions"
+at = [11, 6]
+
+[rooms.gallery.spots]
+door = [7, 8]
+middle = [7, 7]
+"look over your work" = [7, 4]

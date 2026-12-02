@@ -62,12 +62,16 @@ def conditions_now(
     weather: Weather | None,
     something_to_look_up: bool = False,
     room_to_write: bool = False,
+    has_works: bool = False,
+    room_to_read: bool = False,
 ) -> frozenset[str]:
     """Which conditions are true right now, from what is in the database, for the
     loop's world and the Details page's alike. `older_diary` is whether the diary
     has an entry from an earlier day, `something_to_look_up` whether it could look
-    something up now (see to_look_up), and `room_to_write` whether it may write
-    more of its own today (see making.works)."""
+    something up now (see to_look_up), `room_to_write` whether it may write more of
+    its own today, `has_works` whether it has written anything of its own (see
+    making.works), and `room_to_read` whether there are books on the shelf and it
+    may read more today (see reading.books)."""
     conditions = set()
     if older_diary:
         conditions.add("older diary")
@@ -75,6 +79,10 @@ def conditions_now(
         conditions.add("something to look up")
     if room_to_write:
         conditions.add("room to write")
+    if has_works:
+        conditions.add("has works")
+    if room_to_read:
+        conditions.add("room to read")
     if letters is not None and letters.unread():
         conditions.add("mail waiting")
     if letters is not None and letters.unanswered():

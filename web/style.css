@@ -725,6 +725,21 @@ h3 {
   cursor: pointer;
 }
 
+/* The den's bookshelf, in a popup: a book by its title, a little bolder (not in
+   italics, which Japanese does not use), and a line from its notebook set off as a
+   quotation, its line breaks kept. */
+
+.book-title {
+  font-weight: 600;
+}
+
+.copied {
+  margin: 0.25rem 0 0.1rem;
+  padding-left: 0.6rem;
+  white-space: pre-wrap;
+  border-left: 3px solid var(--accent);
+}
+
 /* A letter on the mailbox's card: folded to who, when and its start, opening to the
    whole of it, line breaks kept. */
 

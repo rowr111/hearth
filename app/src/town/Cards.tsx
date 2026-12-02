@@ -1,8 +1,13 @@
 // What a clickable thing on the town shows when clicked, by card (see hearth's
-// api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, and
-// the workshop's old terminal's.
+// api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, the
+// workshop's old terminal's, and the gallery's jukebox's; and those that open in a
+// popup instead (POPUPS): the gallery's cabinet, which shows what it has written
+// (WritingPopup), and the den's bookshelf (BookshelfPopup).
 
+import { useState } from "react";
+import type { WrittenWork } from "../data/shared";
 import type { TownCards } from "../data/town";
+import { Popup } from "../Popup";
 import {
   DiaryArticle,
   Items,
@@ -12,8 +17,13 @@ import {
   ToPage,
   When,
 } from "../shown";
+import { WorkReader, WorkTitles } from "../Works";
 
-export type CardName = keyof TownCards;
+// The cards that open in a popup over the page, and those shown as cards, beside
+// what was clicked.
+export const POPUPS = ["writing", "books"] as const;
+export type PopupName = (typeof POPUPS)[number];
+export type CardName = Exclude<keyof TownCards, PopupName>;
 
 export function TownCard({
   name,
@@ -33,7 +43,72 @@ export function TownCard({
       return <DiaryCard card={cards.diary} />;
     case "terminal":
       return <TerminalCard card={cards.terminal} />;
+    case "jukebox":
+      return <JukeboxCard card={cards.jukebox} />;
   }
+}
+
+// What it has written of its own, in the gallery's cabinet, while `card` is given:
+// a popup listing it by title, newest first, a title opening it whole there, with a
+// button back to the list. Closing it tells `onClose`, and it opens at its list
+// again next time.
+export function WritingPopup({
+  card,
+  onClose,
+}: {
+  card: TownCards["writing"] | null;
+  onClose: () => void;
+}) {
+  // The piece open, and which of its parts shows; none while the list shows.
+  const [reading, setReading] = useState<{
+    work: WrittenWork;
+    part: number;
+  } | null>(null);
+  function close() {
+    setReading(null);
+    onClose();
+  }
+  let shown = (
+    <>
+      <h2>{card?.title}</h2>
+      {card?.items.length ? (
+        <WorkTitles
+          works={card.items}
+          open={(work) => setReading({ work, part: work.shown })}
+        />
+      ) : (
+        <p>{card?.nothing}</p>
+      )}
+    </>
+  );
+  if (card && reading) {
+    shown = (
+      <>
+        <p>
+          <button type="button" onClick={() => setReading(null)}>
+            {card.back}
+          </button>
+        </p>
+        <WorkReader
+          parts={reading.work.parts}
+          part={reading.part}
+          go={(part) => setReading({ ...reading, part })}
+          before={card.before}
+          after={card.after}
+        />
+      </>
+    );
+  }
+  return (
+    <Popup
+      open={card !== null}
+      onClose={close}
+      close={card?.close ?? ""}
+      top={reading ? `${reading.work.at.datetime} ${reading.part}` : null}
+    >
+      {shown}
+    </Popup>
+  );
 }
 
 // How much is waiting in the mailbox, and the latest letters, each folded to who,
@@ -147,6 +222,81 @@ function DiaryCard({ card }: { card: TownCards["diary"] }) {
       <p>
         <ToPage link={card.link} />
       </p>
+    </>
+  );
+}
+
+// The den's bookshelf, while `card` is given: a popup with the book it is reading
+// now and how far along, the books it has finished, and its notebook of lines it
+// loved, newest first, each with which book it is from and when. Closing it tells
+// `onClose`.
+export function BookshelfPopup({
+  card,
+  onClose,
+}: {
+  card: TownCards["books"] | null;
+  onClose: () => void;
+}) {
+  return (
+    <Popup open={card !== null} onClose={onClose} close={card?.close ?? ""}>
+      {card && (
+        <>
+          <h2>{card.title}</h2>
+          <h3>{card.readingHeading}</h3>
+          {card.reading ? (
+            <p className="book">
+              <span className="book-title">{card.reading.title}</span>{" "}
+              <span className="status">{card.reading.by}</span>
+              <br />
+              <span className="status">{card.reading.howFar}</span>
+            </p>
+          ) : (
+            <p>{card.nothingReading}</p>
+          )}
+          <h3>{card.finishedHeading}</h3>
+          {card.finished.length ? (
+            <ul>
+              {card.finished.map((book) => (
+                <li key={book.title}>
+                  <span className="book-title">{book.title}</span>{" "}
+                  <span className="status">{book.by}</span>
+                  <Status text={book.times} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{card.nothingFinished}</p>
+          )}
+          <h3>{card.notebookHeading}</h3>
+          {card.notebook.length ? (
+            <ul className="notebook">
+              {card.notebook.map((copied, n) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: newest first, as sent
+                <li key={n}>
+                  <blockquote className="copied">
+                    <SaidText said={copied.said} />
+                  </blockquote>
+                  <span className="status">
+                    <Sentence parts={copied.from} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{card.nothingCopied}</p>
+          )}
+        </>
+      )}
+    </Popup>
+  );
+}
+
+// The gallery's jukebox, which has no tunes on it.
+function JukeboxCard({ card }: { card: TownCards["jukebox"] }) {
+  return (
+    <>
+      <h3>{card.title}</h3>
+      <p>{card.nothing}</p>
     </>
   );
 }

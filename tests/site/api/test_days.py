@@ -163,12 +163,11 @@ def test_what_it_wrote_today_shows_by_title_with_each_whole_to_open(town):
     )
     # Today's alone, newest first.
     bridge, moss = shown["items"]
-    assert (moss["title"], moss["form"], moss["serial"]) == (
-        {"text": "Moss"},
-        {"text": "a poem"},
-        None,
-    )
-    assert moss["at"] == town_moment(owner.words, NOW, owner.clock)
+    at = town_moment(owner.words, NOW, owner.clock)
+    # By its title, its form and when under it.
+    assert moss["title"] == {"text": "Moss"}
+    assert moss["status"] == [{"said": {"text": "a poem"}}, ", ", {"time": at}]
+    assert moss["at"] == at
     assert moss["parts"] == [
         {
             "title": {"text": "Moss"},
@@ -177,8 +176,14 @@ def test_what_it_wrote_today_shows_by_title_with_each_whole_to_open(town):
         }
     ]
     assert moss["shown"] == 0
-    # A part of a serial comes with every part of it, to go back and forth through.
-    assert bridge["serial"] == {"text": "The Lantern Keeper"}
+    # A part of a serial comes with every part of it, to go back and forth through,
+    # by its own title, saying which part it is.
+    assert bridge["title"] == {"text": "The Bridge"}
+    assert bridge["status"] == [
+        {"said": {"text": "a little fiction"}},
+        ", Part 2 of The Lantern Keeper, ",
+        {"time": at},
+    ]
     assert [part["title"]["text"] for part in bridge["parts"]] == [
         "The Lamp",
         "The Bridge",
@@ -202,5 +207,8 @@ def test_what_it_wrote_shows_translated_in_japanese(town):
     [moss] = days(in_japanese(owner))["works"]["items"]
     assert moss["title"] == {"text": "koke"}
     assert moss["parts"][0]["said"] == {"text": "ishi no ue no koke."}
-    # Not yet translated: as written, marked English.
-    assert moss["form"] == {"text": "a poem", "lang": "en"}
+    # Not yet translated: as written, marked English, in a line worded in Japanese,
+    # with its own comma.
+    form, comma, _ = moss["status"]
+    assert form == {"said": {"text": "a poem", "lang": "en"}}
+    assert comma == chr(0x3001)

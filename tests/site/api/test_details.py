@@ -10,6 +10,7 @@ from api_town import DAY, NOW, TOWN, in_japanese, think, translate
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
+from hearth.reading.books import load_books
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, Snapshot
@@ -150,6 +151,18 @@ def test_between_choices_it_is_offered_what_the_loop_would(world):
     told = observation(context)
     assert "- check the mailbox" in told  # only while mail is waiting
     assert "- practice whittling" in told  # a craft of its own
+
+
+def test_it_is_offered_a_book_only_once_books_are_on_the_shelf(world, tmp_path):
+    conn, context = world
+    with conn:  # at home, between one choice and the next
+        save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
+    folder = tmp_path / "books"
+    folder.mkdir()
+    shelved = replace(context, books=load_books(), books_folder=folder)
+    assert "- read a book" not in observation(shelved)
+    (folder / f"{shelved.books[0].key}.txt").write_text("A page.", encoding="utf-8")
+    assert "- read a book" in observation(shelved)
 
 
 def test_the_weather_is_only_in_what_it_is_told(world):

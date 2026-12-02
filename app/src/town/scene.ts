@@ -7,7 +7,7 @@
 import type { TownWords } from "../data/town";
 import { lowLight } from "./light";
 import type { Picture, Pictures } from "./pictures";
-import type { Placed, Tile, TownMap, TownState } from "./types";
+import type { Placed, Seat, Tile, TownMap, TownState } from "./types";
 
 // How long each frame shows.
 export const IDLE_FRAME_MS = 700;
@@ -83,6 +83,33 @@ export function inBed(
   );
 }
 
+// The seat in the room where what the resident is doing happens (its seats: reading
+// in the den's beanbag), so it is drawn in the seat instead of standing at a spot;
+// only ever in the room it is in.
+export function seatOf(
+  map: TownMap,
+  state: TownState,
+  room: TownMap | null,
+): Seat | undefined {
+  const here = state.inside ? map.rooms[state.inside] : undefined;
+  const activity = state.activity;
+  if (!room || room !== here || activity === null) {
+    return undefined;
+  }
+  return room.seats.find((seat) => seat.activities.includes(activity));
+}
+
+// Which of a seat's frames shows at `time` on the frames' clock: the first, most of
+// the time, and each of the others in turn, now and then, for a frame's time (a page
+// turned, a blink, as it reads).
+export function seatFrame(seat: Seat, time: number): string {
+  const [first, ...others] = seat.frames;
+  const order = others.length
+    ? others.flatMap((frame) => [first, first, first, frame])
+    : seat.frames;
+  return order[Math.floor(time / IDLE_FRAME_MS) % order.length] as string;
+}
+
 // Where in a room the resident stands: at the spot of what it is doing, by the door
 // when nothing is under way (as when it has just come in), and in the middle for
 // anything without a spot of its own.
@@ -113,7 +140,9 @@ export function lookOf(
 // with its flag up while mail is waiting, the noticeboard with a slip for each thing
 // pinned on it (up to three), the lamp lit while it has oil, the shelf
 // with finds on it once something is kept, the room's bed (the bed, the armchair)
-// with it asleep in it while it sleeps or naps there (see inBed), and a building of
+// with it asleep in it while it sleeps or naps there (see inBed), a seat with it
+// in it, its frames taking turns by `time` on the frames' clock, while it does
+// something there (see seatOf), and a building of
 // the `view` lit when the light
 // is low: one lit by a chore (as the den by its lamp) while that chore is going,
 // whether or not it is home or awake, since a lamp left burning lights the window;
@@ -123,10 +152,15 @@ export function shownAs(
   state: TownState,
   room: TownMap | null,
   view: TownMap,
+  time = 0,
 ): Record<string, string> {
   const shown: Record<string, string> = {};
   if (room && inBed(town.map, state, room)) {
     shown[room.bed] = `${room.bed} asleep`;
+  }
+  const seat = seatOf(town.map, state, room);
+  if (seat) {
+    shown[seat.object] = seatFrame(seat, time);
   }
   const dark = lowLight(state.hour);
   for (const placed of view.objects) {
@@ -217,6 +251,10 @@ export function figureAt(
       facing: 1,
     };
     return { figure, facing };
+  }
+  if (room && seatOf(town.map, state, room)) {
+    // In a seat, it is drawn as part of the seat (see shownAs).
+    return { figure: null, facing };
   }
   if (room) {
     const [x, y] = spotIn(room, state);

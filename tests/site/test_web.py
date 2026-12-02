@@ -27,6 +27,7 @@ from hearth.site.api.frame import frame
 from hearth.site.api.memories import memories
 from hearth.site.context import load_page_context
 from hearth.site.language import COOKIE, language_cookie
+from hearth.site.townmap import CARDS
 from hearth.site.web import HOST, error_page, esc, load_built_app, start_page_server
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock
@@ -344,14 +345,7 @@ def test_the_town_s_cards_are_served_fresh_each_time(server):
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
-    assert set(json.loads(body)) == {
-        "updated",
-        "mail",
-        "board",
-        "finds",
-        "diary",
-        "terminal",
-    }
+    assert set(json.loads(body)) == {"updated", *CARDS}
 
 
 # --- The app ------------------------------------------------------------------------

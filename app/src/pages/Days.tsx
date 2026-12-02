@@ -2,7 +2,7 @@
 // the days before in brief); today (today's diary, what it wrote of its own, and
 // today's thoughts); and its things (what it found and kept, the threads it closed,
 // and the noticeboard). What it wrote shows by title alone, each opening whole in a
-// popup, which goes back and forth through the parts of a serial.
+// popup, which goes back and forth through the parts of a serial (see Works).
 // Today's thoughts can number a few hundred, so they open with a
 // link, which keeps them open in the page's address; hearth only sends them while
 // they are open.
@@ -10,7 +10,8 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { dataPath, type PageData } from "../data/asking";
-import type { Days as DaysData, WorkPart, WrittenWork } from "../data/days";
+import type { Days as DaysData } from "../data/days";
+import type { WrittenWork } from "../data/shared";
 import { Popup } from "../Popup";
 import {
   AskedPage,
@@ -20,8 +21,8 @@ import {
   SaidText,
   Status,
   ThoughtItem,
-  When,
 } from "../shown";
+import { WorkReader, WorkTitles } from "../Works";
 
 // The page's data, with today's thoughts while its address has them open
 // ("?thoughts=1").
@@ -177,26 +178,10 @@ function WrittenToday({ works }: { works: DaysData["works"] }) {
     <section className="works">
       <h2>{works.heading}</h2>
       {works.items.length ? (
-        <ul>
-          {works.items.map((work) => {
-            const part = work.parts[work.shown]?.part;
-            return (
-              <li key={work.at.datetime}>
-                <button
-                  type="button"
-                  className="work-title"
-                  onClick={() => setReading({ work, part: work.shown })}
-                >
-                  <SaidText said={work.title} />
-                </button>{" "}
-                <span className="status">
-                  <SaidText said={work.form} />
-                  {part && `, ${part}`}, <When time={work.at} />
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <WorkTitles
+          works={works.items}
+          open={(work) => setReading({ work, part: work.shown })}
+        />
       ) : (
         <p>{works.nothing}</p>
       )}
@@ -217,56 +202,5 @@ function WrittenToday({ works }: { works: DaysData["works"] }) {
         )}
       </Popup>
     </section>
-  );
-}
-
-// Something it wrote, whole: the part `part` of `parts`, by its title, which part
-// it is, and its text, line breaks kept; with buttons to the part before and after
-// it, where there are any.
-function WorkReader({
-  parts,
-  part,
-  go,
-  before,
-  after,
-}: {
-  parts: WorkPart[];
-  part: number;
-  go: (part: number) => void;
-  before: string;
-  after: string;
-}) {
-  const shown = parts[part];
-  if (!shown) {
-    return null;
-  }
-  return (
-    <article className="work">
-      <h2>
-        <SaidText said={shown.title} />
-      </h2>
-      {shown.part && <p className="status">{shown.part}</p>}
-      <p className="work-text">
-        <SaidText said={shown.said} />
-      </p>
-      {parts.length > 1 && (
-        <p className="answer">
-          <button
-            type="button"
-            disabled={part === 0}
-            onClick={() => go(part - 1)}
-          >
-            {before}
-          </button>{" "}
-          <button
-            type="button"
-            disabled={part === parts.length - 1}
-            onClick={() => go(part + 1)}
-          >
-            {after}
-          </button>
-        </p>
-      )}
-    </article>
   );
 }

@@ -1,6 +1,7 @@
 // What hearth sends the app (see hearth's site/api) that more than one page
 // shows: what was written, times, links, sentences with something in them,
-// lists, thoughts, lines of the feed, diary entries and letters. Everything hearth
+// lists, thoughts, lines of the feed, diary entries, what it wrote of its own and
+// letters. Everything hearth
 // sends is plain text, already worded in the reader's language: the app only lays
 // it out, and React escapes it as it does.
 
@@ -50,6 +51,34 @@ export type FeedLine = {
 // A diary entry: its town time, when it was really written, if the diary knows, and
 // what it says.
 export type DiaryEntry = { at: Time; written: string | null; said: Said };
+
+// Something it wrote, whole: its title, which part of its serial it is, if it is
+// one, and its text.
+export type WorkPart = { title: Said; part: string | null; said: Said };
+
+// Something it wrote of its own, as Its days and the gallery's cabinet list it: its
+// title; when; the line under its title (`status`), worded in the page's language,
+// with its form, which part of its serial it is or for a whole serial how many
+// parts it has, and when; and, to read it whole, its parts (every part of its
+// serial, for a part of one, or itself alone), with which of them it opens at
+// (`shown`).
+export type WrittenWork = {
+  title: Said;
+  at: Time;
+  status: Part[];
+  parts: WorkPart[];
+  shown: number;
+};
+
+// The words of the popup something it wrote opens in: the button that closes it,
+// those that go to the part before and after, and the one back to the list it was
+// chosen from, where there is one.
+export type WorksWords = {
+  close: string;
+  before: string;
+  after: string;
+  back: string;
+};
 
 // A choice in a form: what it sends, and what it shows. One of whom a note is from
 // may not be `able` to be chosen just now; one of the noticeboard's pins may say it

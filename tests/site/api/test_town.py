@@ -15,6 +15,8 @@ from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
+from hearth.making.works import Works
+from hearth.reading.books import Shelf, load_books
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Source, Topic
 from hearth.remembering.memory import Memory
@@ -224,10 +226,14 @@ def test_the_town_s_own_parts_say_what_they_are(database):
                 "finds": "On the shelf",
                 "diary": "Today's diary",
                 "terminal": "The old terminal",
+                "writing": "The writing cabinet",
+                "jukebox": "The jukebox",
+                "books": "The bookshelf",
             },
             "places": {
                 "home": "Home",
                 "workshop": "The workshop",
+                "gallery": "The gallery",
                 "garden": "The garden",
                 "stream": "The path by the stream",
             },
@@ -472,20 +478,36 @@ def test_the_mailbox_card_counts_the_letters_waiting_in_each_language(database):
 def test_the_cards_in_japanese_are_worded_in_japanese(database):
     _, conn = database
     Board(conn).pin(NOW, "wish", "a new spring")
+    Works(conn).start_serial(
+        "The Lantern Keeper",
+        "a little fiction",
+        "A lamp.",
+        "The Lamp",
+        "It began.",
+        NOW,
+        "home",
+    )
     context = japanese(database)
     english, words = context.wording["en"], context.words
     shown = cards(context)
+    # The cabinet's line under a title is worded in Japanese, with its own commas.
+    [lantern] = shown["writing"]["items"]
+    comma = chr(0x3001)
+    assert lantern["status"][1] == comma + words.say("works.parts", count=1) + comma
     for card, keys in {
         "mail": ("title", "nothing", "leave_note"),
         "board": ("title", "answer"),
         "finds": ("title", "nothing"),
         "diary": ("title", "nothing"),
         "terminal": ("title", "nothing"),
+        "writing": ("title", "nothing"),
+        "jukebox": ("title", "nothing"),
     }.items():
         texts = strings(shown[card])
         for key in keys:
             assert words.say(f"cards.{card}.{key}") in texts
             assert english.say(f"cards.{card}.{key}") not in texts
+    assert shown["writing"]["back"] == words.say("works.back")
     days = words.say("cards.diary.days", name=JUNIPER_IN_JAPANESE)
     assert shown["diary"]["link"] == {"href": "/days", "text": days}
     # The kind of pin is worded, but keeps its own name for the page's colors.
@@ -705,6 +727,66 @@ def test_the_terminal_card_shows_only_the_latest_few(database):
     assert f"topic number {LOOKUPS_SHOWN}" not in json.dumps(items)  # the oldest
 
 
+def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(database):
+    _, conn = database
+    works = Works(conn)
+    works.start_serial(
+        "The Lantern Keeper",
+        "a little fiction",
+        "A lamp.",
+        "The Lamp",
+        "It began.",
+        NOW - timedelta(days=3),
+        "home",
+    )
+    works.piece(
+        "a poem", "Moss", "Moss on the stones.", NOW - timedelta(days=2), "home"
+    )
+    works.next_part(
+        1,
+        "The Bridge",
+        "Then a bridge.",
+        "A lamp, a bridge.",
+        NOW - timedelta(days=1),
+        "home",
+    )
+    card = shown_cards(database)["writing"]
+    assert card["title"] == "The writing cabinet"
+    assert (card["close"], card["before"], card["after"], card["back"]) == (
+        "Close",
+        "The part before",
+        "The part after",
+        "Back to the list",
+    )
+    lantern, moss = card["items"]
+    # A serial shows once, by its own title, placed by its newest part, with how
+    # many parts it has, opening at its first.
+    newest = town_moment(ENGLISH, NOW - timedelta(days=1), ManualClock(NOW))
+    assert lantern["title"] == {"text": "The Lantern Keeper"}
+    assert lantern["status"] == [
+        {"said": {"text": "a little fiction"}},
+        ", 2 parts, ",
+        {"time": newest},
+    ]
+    assert lantern["at"] == newest
+    assert [part["title"]["text"] for part in lantern["parts"]] == [
+        "The Lamp",
+        "The Bridge",
+    ]
+    assert lantern["parts"][0]["part"] == "Part 1 of The Lantern Keeper"
+    assert lantern["shown"] == 0
+    # A piece on its own, by its title, with its form and when.
+    assert (moss["title"], moss["shown"]) == ({"text": "Moss"}, 0)
+    assert moss["status"][:2] == [{"said": {"text": "a poem"}}, ", "]
+    assert moss["parts"] == [
+        {
+            "title": {"text": "Moss"},
+            "part": None,
+            "said": {"text": "Moss on the stones."},
+        }
+    ]
+
+
 def test_each_card_says_when_there_is_nothing_in_it(database):
     shown = shown_cards(database, None)
     assert shown["mail"]["waiting"] == "Nothing waiting."
@@ -714,8 +796,86 @@ def test_each_card_says_when_there_is_nothing_in_it(database):
         ("finds", "Nothing kept yet."),
         ("diary", "Nothing written today yet."),
         ("terminal", "Nothing looked up yet."),
+        ("writing", "Nothing written of its own yet."),
     ]:
         assert (shown[card]["items"], shown[card]["nothing"]) == ([], nothing)
+    # The jukebox has no tunes on it.
+    assert shown["jukebox"] == {"title": "The jukebox", "nothing": "No tunes yet."}
+
+
+def shelved_cards(database, tmp_path, japanese=False):
+    """The cards, with a shelf of the real books, two of them fetched: Walden being
+    read, a line copied from it; and Buying Mittens finished, a line copied from it
+    too, after."""
+    path, conn = database
+    books = load_books()
+    folder = tmp_path / "books"
+    folder.mkdir()
+    walden = next(book for book in books if book.title == "Walden")
+    mittens = next(book for book in books if book.title == "Buying Mittens")
+    stop = chr(0x3002)
+    (folder / f"{walden.key}.txt").write_text(
+        "\n\n".join(["I went to the woods. " + "word " * 1500] * 4), encoding="utf-8"
+    )
+    (folder / f"{mittens.key}.txt").write_text(
+        chr(0x304D) * 20 + stop, encoding="utf-8"
+    )
+    shelf = Shelf(conn, books, folder)
+    pages = shelf.next_pages(walden)
+    shelf.read(pages, NOW - timedelta(hours=2), "Woods.", "I went to the woods.", True)
+    pages = shelf.next_pages(mittens)
+    line = chr(0x304D) * 5
+    shelf.read(pages, NOW - timedelta(hours=1), "Snow.", line, True)
+    context = load_page_context(
+        path, TOWN, RESIDENT, ManualClock(NOW), books=books, books_folder=folder
+    )
+    if japanese:
+        context = in_japanese(context)
+    return cards(context)["books"], walden, mittens, line, context
+
+
+def test_the_bookshelf_shows_what_it_reads_has_finished_and_copied_out(
+    database, tmp_path
+):
+    card, _, _, line, _ = shelved_cards(database, tmp_path)
+    assert card["title"] == "The bookshelf"
+    assert card["reading"] == {
+        "title": "Walden",
+        "by": "by Henry David Thoreau",
+        "howFar": "50% of the way through",
+    }
+    assert card["finished"] == [
+        {"title": "Buying Mittens", "by": "by Niimi Nankichi", "times": None}
+    ]
+    # Newest first, each as copied, in its own language, with where from and when.
+    newest, older = card["notebook"]
+    assert newest["said"] == {"text": line, "lang": "ja"}
+    assert newest["from"] == [
+        "from Buying Mittens, ",
+        {"time": town_moment(ENGLISH, NOW - timedelta(hours=1), ManualClock(NOW))},
+    ]
+    assert older["said"] == {"text": "I went to the woods."}
+    assert card["notebookHeading"] == "Juniper's notebook"
+
+
+def test_the_bookshelf_in_japanese_names_the_books_in_japanese(database, tmp_path):
+    card, walden, mittens, _, context = shelved_cards(database, tmp_path, True)
+    words = context.words
+    assert card["title"] == words.say("cards.books.title")
+    assert card["reading"]["title"] == context.book_words[walden.key].title
+    assert card["finished"][0]["title"] == context.book_words[mittens.key].title
+    # A line from a book in English is marked so on a Japanese page.
+    assert card["notebook"][1]["said"] == {"text": "I went to the woods.", "lang": "en"}
+
+
+def test_the_bookshelf_says_when_it_has_nothing_to_show(database):
+    card = shown_cards(database)["books"]
+    assert (card["reading"], card["finished"], card["notebook"]) == (None, [], [])
+    assert (card["nothingReading"], card["nothingFinished"], card["nothingCopied"]) == (
+        "Not reading anything just now.",
+        "Nothing finished yet.",
+        "Nothing copied out yet.",
+    )
 
 
 def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
@@ -733,11 +893,14 @@ def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
         f"It is {RISKY}.",
         [Source(f"All about {RISKY}", "https://example.org/")],
     )
+    Works(conn).piece("a poem", f"On {RISKY}", f"I wrote {RISKY}.", NOW, "home")
     shown = shown_cards(database, diary)
     assert "&lt;" not in json.dumps(shown)
     for name in ("board", "mail", "diary"):
         assert any(RISKY in text for text in strings(shown[name]))
     assert sum(RISKY in text for text in strings(shown["terminal"])) == 3
+    # Its title, as listed and as read, and its text.
+    assert sum(RISKY in text for text in strings(shown["writing"])) == 3
 
 
 # --- The town's own words in Japanese ------------------------------------------------

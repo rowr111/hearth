@@ -10,7 +10,7 @@ import sqlite3
 from datetime import datetime
 
 from hearth.mail.board import Board
-from hearth.making.works import Serial, Work, Works
+from hearth.making.works import Works
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.threads import Threads
@@ -22,8 +22,9 @@ from hearth.site.api.shared import (
     listed,
     page,
     thought,
-    town_moment,
+    works_words,
     written,
+    written_work,
 )
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
@@ -88,9 +89,7 @@ def _days(
                 _works_today(context, conn, said, now),
                 words.say("days.no_works"),
             ),
-            "close": words.say("works.close"),
-            "before": words.say("works.before"),
-            "after": words.say("works.after"),
+            **works_words(words),
         },
         "finds": listed(
             words.say("days.found", name=name),
@@ -154,36 +153,13 @@ def _works_today(
 ) -> list[object]:
     """What it wrote of its own today, newest first: each by its title and form,
     with when, and, to read it whole, its parts (every part of its serial, for a
-    part of one, or itself alone) and which of them it is."""
+    part of one, or itself alone) and which of them it is (see written_work)."""
     works, items = Works(conn), []
     for work in reversed(works.made_on(reflection_day(now))):
         serial = works.serial(work.serial) if work.serial is not None else None
         parts = works.parts(serial.id) if serial is not None else [work]
-        items.append(
-            {
-                "title": written(said, work.title),
-                "form": written(said, work.form),
-                "at": town_moment(context.words, work.made_at, context.clock),
-                "serial": written(said, serial.title) if serial else None,
-                "parts": [_part(context.words, said, part, serial) for part in parts],
-                "shown": [part.id for part in parts].index(work.id),
-            }
-        )
+        items.append(written_work(context, said, serial, parts, shown=work))
     return items
-
-
-def _part(words: Words, said: Translated, work: Work, serial: Serial | None) -> Data:
-    """Something it wrote, whole: its title, which part of its serial it is, if it
-    is one, and its text."""
-    return {
-        "title": written(said, work.title),
-        "part": (
-            words.say("works.part", part=work.part, serial=said.text(serial.title))
-            if serial is not None and work.part is not None
-            else None
-        ),
-        "said": written(said, work.body),
-    }
 
 
 def _kept_finds(

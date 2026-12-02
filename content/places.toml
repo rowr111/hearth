@@ -37,14 +37,16 @@
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox, "finds" to look over
 #                something it found and kept, "notes" to reread a note it has had,
-#                "web" to look one thing up on the web, read-only)
+#                "web" to look one thing up on the web, read-only, "works" to
+#                reread something of its own, "book" to read a few pages of a book
+#                from the den's bookshelf)
 #     removes    optional: what finishing it takes away ("pin" takes one thing
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
 #                "holding a find", "has finds", "has notes", "something to look
-#                up", "room to write", "clear sky", "dry", or a chore's
-#                condition); it is only on
+#                up", "room to write", "has works", "room to read", "clear sky",
+#                "dry", or a chore's condition); it is only on
 #                offer while that is true
 #                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
@@ -131,7 +133,7 @@ things = [
     "a basket of odds and ends",
     "a mailbox by the round door",
 ]
-exits = { garden = 2, workshop = 3 }
+exits = { garden = 2, workshop = 3, gallery = 2 }
 
 [[places.home.activities]]
 label = "sleep"
@@ -204,6 +206,14 @@ reads = "diary"
 only_when = "older diary"
 
 [[places.home.activities]]
+label = "read a book"
+doing = "reading a book"
+minutes = 40
+satisfies = { curiosity = 0.3, quiet = 0.3 }
+reads = "book"
+only_when = "room to read"
+
+[[places.home.activities]]
 label = "look over your finds"
 doing = "looking over the finds"
 minutes = 15
@@ -252,7 +262,7 @@ things = [
   "a stack of crates full of odds and ends",
   "an old, half-mended armchair",
 ]
-exits = { home = 3, garden = 2 }
+exits = { home = 3, garden = 2, gallery = 2 }
 
 [[places.workshop.activities]]
 label = "tinker at the workbench"
@@ -290,6 +300,30 @@ minutes = 40
 when = ["early morning", "morning", "afternoon", "evening"]
 satisfies = { rest = 0.25 }
 
+# --- Gallery ----------------------------------------------------------------------
+
+[places.gallery]
+name = "the gallery"
+where = "in the gallery"
+description = "A little gallery under a skylight, between the den and the workshop, with berry walls and a polished parquet floor."
+things = [
+    "six gilt frames along the wall, still blank",
+    "a wooden cabinet of drawers, where the writing is kept",
+    "an old jukebox, salvaged and polished",
+    "a long velvet bench",
+    "a green sofa piled with cushions",
+    "a fern on a white plinth",
+]
+exits = { home = 2, workshop = 2, garden = 1 }
+
+[[places.gallery.activities]]
+label = "look over your work"
+doing = "looking over past work"
+minutes = 15
+satisfies = { quiet = 0.2, curiosity = 0.1 }
+reads = "works"
+only_when = "has works"
+
 # --- Garden -----------------------------------------------------------------------
 
 [places.garden]
@@ -302,7 +336,7 @@ things = [
     "a bed of herbs",
     "a noticeboard on the stone wall",
 ]
-exits = { home = 2, workshop = 2, stream = 5 }
+exits = { home = 2, workshop = 2, gallery = 1, stream = 5 }
 outdoors = true
 in_sight = ["home"]
 

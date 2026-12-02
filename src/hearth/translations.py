@@ -149,6 +149,10 @@ SOURCES = (
         "the title of a serial Juniper writes a part at a time",
         "SELECT started_at, title FROM serials",
     ),
+    Source(
+        "what struck Juniper as it read a few pages of a book",
+        "SELECT read_at, struck FROM readings",
+    ),
 )
 # The kinds of the texts kept elsewhere: as JSON or in the state, in the diary's
 # files, in the identity file, and in what a craft of its own adds.

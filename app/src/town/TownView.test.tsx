@@ -27,6 +27,7 @@ const MAP: TownMap = {
   rooms: {},
   in_bed: [],
   bed: "bed",
+  seats: [],
   activity_spots: {},
   poses: {},
 };

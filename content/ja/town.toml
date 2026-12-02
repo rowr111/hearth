@@ -28,6 +28,12 @@ where = "作業場"
 go = "作業場へ行く"
 going = "作業場へ歩いています"
 
+[places.gallery]
+name = "ギャラリー"
+where = "ギャラリー"
+go = "ギャラリーへ行く"
+going = "ギャラリーへ歩いています"
+
 [places.garden]
 name = "庭"
 where = "庭"
@@ -50,6 +56,7 @@ going = "小川沿いの小道へ歩いています"
 "write in the diary" = { label = "日記を書く", doing = "日記を書いています" }
 "write something of your own" = { label = "自分の作品を書く", doing = "机で書きものをしています" }
 "read the old diary" = { label = "古い日記を読む", doing = "古い日記を読んでいます" }
+"read a book" = { label = "本を読む", doing = "本を読んでいます" }
 "look over your finds" = { label = "見つけたものを眺める", doing = "見つけたものを眺めています" }
 "check the mailbox" = { label = "郵便受けを見る", doing = "郵便受けを見ています" }
 "reread your old notes" = { label = "古い手紙を読み返す", doing = "古い手紙を読み返しています" }
@@ -59,6 +66,7 @@ going = "小川沿いの小道へ歩いています"
 "look over the half-mended things" = { label = "直しかけのものを眺める", doing = "直しかけのものを眺めています" }
 "look something up at the old terminal" = { label = "古い端末で調べものをする", doing = "古い端末で調べものをしています" }
 "nap in the old armchair" = { label = "古い肘掛け椅子で昼寝する", doing = "古い肘掛け椅子で昼寝しています" }
+"look over your work" = { label = "自分の作品を見返す", doing = "これまでの作品を見返しています" }
 "pin something on the noticeboard" = { label = "掲示板に何かを貼る", doing = "掲示板に何かを貼っています" }
 "take something down from the noticeboard" = { label = "掲示板から何かをはがす", doing = "掲示板から何かをはがしています" }
 "sit on the bench and watch" = { label = "ベンチに座って眺める", doing = "ベンチに座って眺めています" }

@@ -38,9 +38,13 @@ MAX_OBJECT_TILES = 8
 # over the place it is in while it is indoors and the town is shown. (The poses the
 # map uses, and its bed in use, are checked with the map.)
 LOOK_NEEDS = ("resident idle 1", "resident walk 1", "inside")
-# A look's picture whose name ends so is furniture with the resident asleep in it,
-# standing in for that furniture, so it joins the objects.
+# The ending of a look's picture of furniture with the resident asleep in it ("bed
+# asleep"). A look's own frames are named "resident ..." or "inside" (FRAMES); any
+# other picture in it is furniture with the resident in it, asleep or doing
+# something (see rooms.toml's in_bed and seats), standing in for that furniture,
+# so it joins the objects.
 IN_USE = " asleep"
+FRAMES = ("resident ", "inside")
 
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _HEADING = re.compile(r"== *(.+?) *==")
@@ -116,9 +120,9 @@ def load_art(look: Path, directory: Path = ART_DIR) -> Art:
         raise ArtError(f"Could not read the look in {look}: {error}") from None
     except ArtError as error:
         raise ArtError(f"In the look {look.name}: {error}") from None
-    in_use = {name: s for name, s in drawn.items() if name.endswith(IN_USE)}
-    frames = {name: s for name, s in drawn.items() if name not in in_use}
-    clash = sorted((set(frames) & set(sprites)) | (set(in_use) & set(objects)))
+    frames = {name: s for name, s in drawn.items() if name.startswith(FRAMES)}
+    in_use = {name: s for name, s in drawn.items() if name not in frames}
+    clash = sorted(set(drawn) & (set(sprites) | set(objects)))
     if clash:
         raise ArtError(
             f"The look {look.name} draws {clash}, which the town's art draws already."

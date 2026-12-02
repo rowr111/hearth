@@ -36,8 +36,9 @@ export type Placed = {
 // any edges over it), the objects on it, where the resident stands at each place
 // (in a room, at each of its activities, by the door and in the middle), the walk
 // along each path ("from>to"), and the indoor places' rooms; in a room, what is done
-// in its bed and which object that is; where it is while doing an outdoor activity
-// with a spot of its own; and the pose of each activity with one.
+// in its bed and which object that is, and its seats (see Seat); where it is while
+// doing an outdoor activity with a spot of its own; and the pose of each activity
+// with one.
 export type TownMap = {
   width: number;
   height: number;
@@ -50,9 +51,15 @@ export type TownMap = {
   rooms: Record<string, TownMap>;
   in_bed: string[];
   bed: string;
+  seats: Seat[];
   activity_spots: Record<string, Tile>;
   poses: Record<string, string>;
 };
+
+// A piece of a room's furniture the resident does some activities in, as it reads
+// in the den's beanbag: the object, those activities, and the pictures of it with
+// the resident in it, which take turns while one is under way.
+export type Seat = { object: string; activities: string[]; frames: string[] };
 
 export type Weather = { kind: string; wind: string | null };
 

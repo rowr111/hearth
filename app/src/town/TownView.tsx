@@ -25,7 +25,9 @@
 // Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
 // see map.toml): the pointer becomes a hand over them, and a click shows a card
 // beside one with what is in it, asked of hearth fresh. A click elsewhere, Escape,
-// or a change of view closes it. The noticeboard shows as many slips as there are
+// or a change of view closes it. The gallery's cabinet (what it has written) and the
+// den's bookshelf (what it reads) open in a popup instead, over the page. The
+// noticeboard shows as many slips as there are
 // things pinned on it, up to three, and while something pinned is new to this
 // browser (not yet seen on the board's card, which it remembers), a "!" bobs over
 // the board.
@@ -49,7 +51,14 @@ import {
 } from "react";
 import { useAsked, useLoaded } from "../data/asking";
 import type { TownCards, TownWords } from "../data/town";
-import { type CardName, TownCard } from "./Cards";
+import {
+  BookshelfPopup,
+  type CardName,
+  POPUPS,
+  type PopupName,
+  TownCard,
+  WritingPopup,
+} from "./Cards";
 import { BUBBLE_MS, type Drawn, TownDrawing } from "./draw";
 import {
   clickedHints,
@@ -100,6 +109,12 @@ export function TownView({ words }: { words?: TownWords }) {
   // goes in and out with the resident only while it shows where the resident is.
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
+  // The popup open (the gallery's cabinet's, the den's bookshelf's), if one is,
+  // with the cards hearth sent.
+  const [popup, setPopup] = useState<{
+    name: PopupName;
+    cards: TownCards;
+  } | null>(null);
   // Whether the hints show: at first, until this browser has seen them; and whether
   // their marks hold still.
   const [hinting, setHinting] = useState(() => !hintsSeen());
@@ -328,6 +343,11 @@ export function TownView({ words }: { words?: TownWords }) {
     if (!(name in cards)) {
       return;
     }
+    if (isPopup(name)) {
+      setCard(null);
+      setPopup({ name, cards });
+      return;
+    }
     setCard({ placed, name: name as CardName, cards });
     // The noticeboard's card shows what is pinned: none of it is new any more.
     if (placed.name === "noticeboard" && stateNow.current) {
@@ -439,8 +459,21 @@ export function TownView({ words }: { words?: TownWords }) {
       >
         {card && <TownCard name={card.name} cards={card.cards} />}
       </div>
+      <WritingPopup
+        card={popup?.name === "writing" ? popup.cards.writing : null}
+        onClose={() => setPopup(null)}
+      />
+      <BookshelfPopup
+        card={popup?.name === "books" ? popup.cards.books : null}
+        onClose={() => setPopup(null)}
+      />
     </div>
   );
+}
+
+// Whether a card opens in a popup (see POPUPS), not beside what was clicked.
+function isPopup(name: string): name is PopupName {
+  return (POPUPS as readonly string[]).includes(name);
 }
 
 // Put `element` beside `placed` in the frame, as the town is `drawn` on `canvas`

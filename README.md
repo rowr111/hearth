@@ -2,7 +2,7 @@
 
 A warm place where a small creature lives.
 
-hearth is a small private town where an AI creature lives on its own. It decides what to do from moment to moment, keeps a diary, writes things of its own at the desk in its den (poems, essays, a serial a part at a time, whatever it likes), remembers what happened, works out what makes it feel better, and slowly changes who it is. You watch it on a few local web pages, and you can leave it notes, which it reads and answers.
+hearth is a small private town where an AI creature lives on its own. It decides what to do from moment to moment, keeps a diary, writes things of its own at the desk in its den (poems, essays, a serial a part at a time, whatever it likes) and keeps them in its gallery for anyone to read, remembers what happened, works out what makes it feel better, and slowly changes who it is. You watch it on a few local web pages, and you can leave it notes, which it reads and answers.
 
 ## What you need
 
@@ -65,7 +65,7 @@ What anyone watching will see, the public view, is at <http://127.0.0.1:8766/> (
 
 The pages are served only to your own machine, and need no login. The public view shows the same pages as anyone watching will see them: you are named as your creature names you, and the note page becomes a Letters page with every letter that passed and no form, while the Friends page, what your creature is told on the Details page, what the day costs, and how strong each memory is (as a number; everyone sees it in a word) are yours alone.
 
-- **Town**, the home page: its town, drawn in pixels, with it moving about live, by day and night and in the real weather. A newcomer sees a "?" over everything they can click, in the town and inside its buildings: each goes once its thing is clicked, and the rest stay until each has been. The "?" button on the town turns them off, or brings them all back. On a computer, each one's name shows by the mouse when it is over it.
+- **Town**, the home page: its town, drawn in pixels, with it moving about live, by day and night and in the real weather. Inside the gallery, the cabinet holds everything it has written of its own, newest first, by title, each opening whole in a popup. In the den, the bookshelf opens in a popup too, with the book it is reading, those it has finished, and its notebook of lines it loved; while it reads, it is curled up in the beanbag beside it. A newcomer sees a "?" over everything they can click, in the town and inside its buildings: each goes once its thing is clicked, and the rest stay until each has been. The "?" button on the town turns them off, or brings them all back. On a computer, each one's name shows by the mouse when it is over it.
 - **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the real day has cost.
 - **Its days**: last night's look back, the days before, today's diary and thoughts, what it wrote of its own today, what it found, and its noticeboard. What it wrote shows by title, each opening whole in a popup; the part of a serial goes back and forth through all its parts there.
 - **Memories**: what it keeps for good, and what it remembers most just now.
@@ -151,6 +151,18 @@ Its Wikipedia and Wikidata engines stay off unless you give it a way to contact 
 To check it, open <http://localhost:8888/search?q=moss&format=json> in a browser: it should show results, not "Forbidden". Then set `HEARTH_SEARXNG_ADDRESS=http://localhost:8888` in `.env`. hearth always asks SearXNG for its strictest safe search. To update SearXNG later, run `docker pull docker.io/searxng/searxng:latest`, then remove the container (`docker rm -f searxng`) and start it again as above; your settings stay in `~/searxng/config`.
 
 SearXNG can run on another machine too, such as a small server on your home network: start it with `-p 8888:8080` instead, so other machines can reach it, and set `HEARTH_SEARXNG_ADDRESS` to its address. See [SearXNG's own documentation](https://docs.searxng.org/admin/installation-docker.html) for more.
+
+## Reading
+
+Your creature has a bookshelf in its den, with the books listed in `content/books.toml`: old books, out of copyright in the US and in Japan, from [Standard Ebooks](https://standardebooks.org/), which gives its editions to the public domain, and [Aozora Bunko](https://www.aozora.gr.jp/), whose files may be shared freely with the credits at their end kept. It reads them for real, a few pages at a sitting, up to four sittings a day, with a bookmark: which book, whether to go on with it, and whether to put it down are its own choice. What struck it goes into its feed and memories, and a line it loved into its notebook. The small model reads, for about a twentieth of a cent a sitting. The Japanese pages name the books as `content/ja/books.toml` does.
+
+Fetch the books once before it can read them, into the data folder:
+
+```shell
+uv run hearth books fetch
+```
+
+It takes a few minutes, as it waits a few seconds between books. Run it again to fetch any that could not be fetched, or any added to the list: those already on the shelf are let be. Reading never touches the web.
 
 ## Front door
 
@@ -248,7 +260,7 @@ If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for 
 
 ## Where things live
 
-Everything your creature lives through is in the data folder (`data/` by default): its database, its diary, its identity and the logs. The data folder is git-ignored. Never commit it, or `.env`.
+Everything your creature lives through is in the data folder (`data/` by default): its database, its diary, its identity, the logs and the books on its shelf. The data folder is git-ignored. Never commit it, or `.env`.
 
 The town itself is in `content/`: `places.toml` holds the places, what can be done in each and how they connect, `finds.toml` the things it can come across, and `happenings.toml` the small things that can happen to it now and then. Those last two are what it finds, and what happens, when it runs on simple rules: with a model, the model makes them up as they come, from where it is, the time and the weather, and the lists fill in when the model cannot be asked. What it keeps goes on the shelf in its home, which holds twelve things: to keep a thirteenth, it chooses one to put back. Each file explains its fields at the top, and you can change them. The models it can think with, and their prices, are in `models/models.toml` (see Models and providers above).
 

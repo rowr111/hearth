@@ -9,6 +9,8 @@ import type {
   Said,
   Thought,
   Time,
+  WorksWords,
+  WrittenWork,
 } from "./shared";
 
 // What the town's own parts say: what the drawing is, for whoever cannot see it; the
@@ -106,5 +108,29 @@ export type TownCards = {
     }[];
     nothing: string;
     readHeading: string;
+  };
+  // The gallery's cabinet, which opens in a popup, not a card: what it has written
+  // of its own, with the popup's words.
+  writing: {
+    title: string;
+    items: WrittenWork[];
+    nothing: string;
+  } & WorksWords;
+  jukebox: { title: string; nothing: string };
+  // The den's bookshelf, which opens in a popup too: the book it is reading now,
+  // those it has finished, and its notebook of lines it loved, each with which book
+  // it is from and when (`from`, a sentence).
+  books: {
+    title: string;
+    readingHeading: string;
+    reading: { title: string; by: string; howFar: string } | null;
+    nothingReading: string;
+    finishedHeading: string;
+    finished: { title: string; by: string; times: string | null }[];
+    nothingFinished: string;
+    notebookHeading: string;
+    notebook: { said: Said; from: Part[] }[];
+    nothingCopied: string;
+    close: string;
   };
 };

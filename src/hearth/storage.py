@@ -532,6 +532,43 @@ MIGRATIONS: tuple[str, ...] = (
         UNIQUE (serial, part)
     ) STRICT;
     CREATE INDEX works_by_time ON works (made_at);
+
+    -- How the resident stands with each book on the den's bookshelf it has opened
+    -- (see reading.books), by the book's key: its bookmark (how far into the book's
+    -- text it has read), whether it is reading it, put it down or finished it,
+    -- when it began it and last read it (town time), and how many times it has
+    -- finished it.
+    CREATE TABLE bookmarks (
+        book TEXT PRIMARY KEY,
+        place INTEGER NOT NULL CHECK (place >= 0),
+        status TEXT NOT NULL CHECK (status IN ('reading', 'put down', 'finished')),
+        started_at TEXT NOT NULL,
+        read_at TEXT NOT NULL,
+        finished INTEGER NOT NULL DEFAULT 0 CHECK (finished >= 0)
+    ) STRICT;
+
+    -- Each sitting with a book (see reading.books): which book, from where to
+    -- where in its text, what struck the resident, and when (town time).
+    CREATE TABLE readings (
+        id INTEGER PRIMARY KEY,
+        book TEXT NOT NULL,
+        start INTEGER NOT NULL CHECK (start >= 0),
+        end INTEGER NOT NULL,
+        struck TEXT NOT NULL,
+        read_at TEXT NOT NULL,
+        CHECK (end > start)
+    ) STRICT;
+    CREATE INDEX readings_by_time ON readings (read_at);
+
+    -- The resident's notebook (see reading.books): each line it loved and copied
+    -- out, word for word, from the pages of a sitting, with when (town time).
+    CREATE TABLE notebook (
+        id INTEGER PRIMARY KEY,
+        book TEXT NOT NULL,
+        line TEXT NOT NULL,
+        copied_at TEXT NOT NULL,
+        reading INTEGER NOT NULL REFERENCES readings (id)
+    ) STRICT;
     """,
 )
 

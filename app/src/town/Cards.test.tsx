@@ -1,8 +1,14 @@
-import { cleanup, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import type { TownCards } from "../data/town";
-import { inApp, MORNING } from "../testing";
-import { type CardName, TownCard } from "./Cards";
+import { inApp, MORNING, popupDialogs } from "../testing";
+import { BookshelfPopup, type CardName, TownCard, WritingPopup } from "./Cards";
+
+popupDialogs();
+
+// The comma Japanese sentences use, written as its code so this file stays plain
+// ASCII.
+const JAPANESE_COMMA = String.fromCharCode(0x3001);
 
 const SENT = {
   shown: "Tue, Dec 1, 2026, 3:00 PM",
@@ -76,6 +82,86 @@ const CARDS: TownCards = {
     nothing: "Nothing looked up yet.",
     readHeading: "Pages it read:",
   },
+  writing: {
+    title: "The writing cabinet",
+    items: [
+      {
+        title: { text: "The Lantern Keeper" },
+        at: MORNING,
+        status: [
+          { said: { text: "a little fiction" } },
+          ", 2 parts, ",
+          { time: MORNING },
+        ],
+        parts: [
+          {
+            title: { text: "The Lamp" },
+            part: "Part 1 of The Lantern Keeper",
+            said: { text: "It began with a lamp." },
+          },
+          {
+            title: { text: "The Bridge" },
+            part: "Part 2 of The Lantern Keeper",
+            said: { text: "Then came the bridge." },
+          },
+        ],
+        shown: 0,
+      },
+      {
+        title: { text: "Moss" },
+        at: { ...MORNING, datetime: "2026-12-01T14:00:00+09:00" },
+        // As a Japanese page has it: worded by hearth, with its own comma.
+        status: [
+          { said: { text: "a poem", lang: "en" } },
+          JAPANESE_COMMA,
+          { time: MORNING },
+        ],
+        parts: [
+          {
+            title: { text: "Moss" },
+            part: null,
+            said: { text: "Moss on the stones\nkeeps the rain." },
+          },
+        ],
+        shown: 0,
+      },
+    ],
+    nothing: "Nothing written of its own yet.",
+    close: "Close",
+    before: "The part before",
+    after: "The part after",
+    back: "Back to the list",
+  },
+  jukebox: { title: "The jukebox", nothing: "No tunes yet." },
+  books: {
+    title: "The bookshelf",
+    readingHeading: "Reading now",
+    reading: {
+      title: "Walden",
+      by: "by Henry David Thoreau",
+      howFar: "40% of the way through",
+    },
+    nothingReading: "Not reading anything just now.",
+    finishedHeading: "Finished",
+    finished: [
+      { title: "Winnie-the-Pooh", by: "by A. A. Milne", times: "read 2 times" },
+      { title: "Buying Mittens", by: "by Niimi Nankichi", times: null },
+    ],
+    nothingFinished: "Nothing finished yet.",
+    notebookHeading: "Juniper's notebook",
+    notebook: [
+      {
+        said: { text: "I went to the woods." },
+        from: ["from Walden, ", { time: MORNING }],
+      },
+      {
+        said: { text: "Ichi, ni, san.", lang: "ja" },
+        from: ["from Buying Mittens, ", { time: MORNING }],
+      },
+    ],
+    nothingCopied: "Nothing copied out yet.",
+    close: "Close",
+  },
 };
 
 // The card in a router, as on the page, since its links may be the app's.
@@ -142,4 +228,95 @@ it("says when a card has nothing in it", () => {
   cleanup();
   show("terminal", empty);
   expect(screen.getByText("Nothing looked up yet.").tagName).toBe("P");
+});
+
+it("shows the jukebox, with no tunes on it", () => {
+  show("jukebox");
+  expect(screen.getByText("The jukebox").tagName).toBe("H3");
+  expect(screen.getByText("No tunes yet.").tagName).toBe("P");
+});
+
+it("opens the cabinet's writing in a popup, by title, each read whole there", () => {
+  const closed = vi.fn();
+  inApp(<WritingPopup card={CARDS.writing} onClose={closed} />);
+  const dialog = screen.getByText("The writing cabinet").closest("dialog");
+  expect(dialog?.hasAttribute("open")).toBe(true);
+  // A serial once, by its own title, with how many parts it has.
+  const lantern = screen.getByRole("button", { name: "The Lantern Keeper" });
+  expect(lantern.closest("li")?.textContent).toBe(
+    `The Lantern Keeper a little fiction, 2 parts, ${MORNING.shown}`,
+  );
+  expect(screen.queryByText("It began with a lamp.")).toBeNull();
+  // A title opens it at its first part, to go on through the rest.
+  fireEvent.click(lantern);
+  expect(screen.getByText("It began with a lamp.").className).toBe("work-text");
+  expect(screen.queryByText("The writing cabinet")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "The part after" }));
+  expect(screen.getByText("Then came the bridge.")).toBeTruthy();
+  // And back to the list, for another.
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  // Each line under a title as hearth worded it, commas and all.
+  const moss = screen.getByRole("button", { name: "Moss" });
+  expect(moss.closest("li")?.textContent).toBe(
+    `Moss a poem${JAPANESE_COMMA}${MORNING.shown}`,
+  );
+  expect(screen.getByText("a poem").getAttribute("lang")).toBe("en");
+  fireEvent.click(moss);
+  expect(screen.getByText(/keeps the rain/).textContent).toBe(
+    "Moss on the stones\nkeeps the rain.",
+  );
+  expect(screen.queryByRole("button", { name: "The part before" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(closed).toHaveBeenCalledOnce();
+});
+
+it("opens the bookshelf in a popup: reading now, finished, and the notebook", () => {
+  const closed = vi.fn();
+  inApp(<BookshelfPopup card={CARDS.books} onClose={closed} />);
+  const dialog = screen.getByText("The bookshelf").closest("dialog");
+  expect(dialog?.hasAttribute("open")).toBe(true);
+  expect(screen.getByText("Walden").closest("p")?.textContent).toBe(
+    "Walden by Henry David Thoreau40% of the way through",
+  );
+  expect(screen.getByText("Winnie-the-Pooh").closest("li")?.textContent).toBe(
+    "Winnie-the-Pooh by A. A. Milne read 2 times",
+  );
+  // Each line as it was copied out, in its book's own language, with where from.
+  const line = screen.getByText("Ichi, ni, san.");
+  expect(line.getAttribute("lang")).toBe("ja");
+  expect(line.closest("li")?.textContent).toBe(
+    `Ichi, ni, san.from Buying Mittens, ${MORNING.shown}`,
+  );
+  expect(
+    screen.getByText("I went to the woods.").closest("blockquote"),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(closed).toHaveBeenCalledOnce();
+});
+
+it("says when the bookshelf has nothing to show yet", () => {
+  const empty = {
+    ...CARDS.books,
+    reading: null,
+    finished: [],
+    notebook: [],
+  };
+  inApp(<BookshelfPopup card={empty} onClose={() => {}} />);
+  for (const nothing of [
+    "Not reading anything just now.",
+    "Nothing finished yet.",
+    "Nothing copied out yet.",
+  ]) {
+    expect(screen.getByText(nothing).tagName).toBe("P");
+  }
+});
+
+it("says when the cabinet has nothing in it, and stays shut until opened", () => {
+  const empty = { ...CARDS.writing, items: [] };
+  inApp(<WritingPopup card={empty} onClose={() => {}} />);
+  expect(screen.getByText("Nothing written of its own yet.").tagName).toBe("P");
+  cleanup();
+  inApp(<WritingPopup card={null} onClose={() => {}} />);
+  expect(document.querySelector("dialog")?.hasAttribute("open")).toBe(false);
+  expect(screen.queryByText("Nothing written of its own yet.")).toBeNull();
 });

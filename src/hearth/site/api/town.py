@@ -14,7 +14,8 @@ The panels (see panels), with what the town's own parts say (see _words):
 Before the resident has a saved state, all but the top say it is waking up.
 
 The cards (see cards): the mailbox's, the noticeboard's, the den's shelf's and desk's,
-and the workshop's old terminal's (see CARDS in townmap).
+the workshop's old terminal's, the gallery's cabinet's and jukebox's, and the den's
+bookshelf's (see CARDS in townmap).
 """
 
 import sqlite3
@@ -23,6 +24,8 @@ from datetime import datetime
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People, name_of
+from hearth.making.works import Works
+from hearth.reading.books import Book, Shelf
 from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
 from hearth.remembering.thoughts import Thoughts
@@ -38,9 +41,12 @@ from hearth.site.api.shared import (
     real_moment,
     thought,
     town_moment,
+    works_words,
     written,
+    written_work,
 )
 from hearth.site.context import PageContext
+from hearth.site.townmap import CARDS
 from hearth.site.translated import Translated
 from hearth.site.when import part_words
 from hearth.site.words import Words
@@ -68,9 +74,8 @@ LETTER_WORDS = 20
 LETTER_CHARS = 140
 # How many of its latest sittings at the old terminal its card shows.
 LOOKUPS_SHOWN = 5
-# The cards the town's clickable things show (see cards), each titled in the
-# wording files ([cards.<card>]).
-CARDS = ("mail", "board", "finds", "diary", "terminal")
+# How many of the newest lines of its notebook the bookshelf shows.
+NOTEBOOK_SHOWN = 30
 # Where the weather comes from, credited wherever it is shown.
 OPEN_METEO = "https://open-meteo.com/"
 # Each need as a gauge, named for what fills it: a full gauge means the need is well
@@ -91,8 +96,9 @@ def cards(context: PageContext) -> Data:
     """What the Town page's clickable things show, by card: `mail` (how much is
     waiting in the mailbox, and the latest letters between the owner and the
     resident), `board` (what is pinned, each with a way to answer it), `finds` (what
-    it has kept), `diary` (today's diary) and `terminal` (what it has looked up
-    lately)."""
+    it has kept), `diary` (today's diary), `terminal` (what it has looked up
+    lately), `writing` (what it has written of its own, in the gallery's cabinet),
+    `jukebox` (the gallery's jukebox) and `books` (the den's bookshelf)."""
     # Each of CARDS, in its order.
     return page(
         context,
@@ -102,6 +108,9 @@ def cards(context: PageContext) -> Data:
             "finds": _finds_card(context, conn, said),
             "diary": _diary_card(context, said, now),
             "terminal": _terminal_card(context, conn, said),
+            "writing": _writing_card(context, conn, said),
+            "jukebox": _jukebox_card(context),
+            "books": _books_card(context, conn),
         },
     )
 
@@ -472,3 +481,105 @@ def _terminal_card(
         "nothing": words.say("cards.terminal.nothing"),
         "readHeading": words.say("cards.terminal.read"),
     }
+
+
+def _writing_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """What it has written of its own, as the gallery's cabinet keeps it (see
+    in_cabinet): newest first, a serial once, each by its title, opening whole in a
+    popup; with the popup's words."""
+    words = context.words
+    return {
+        "title": words.say("cards.writing.title"),
+        "items": [
+            written_work(context, said, kept.serial, kept.parts)
+            for kept in Works(conn).in_cabinet()
+        ],
+        "nothing": words.say("cards.writing.nothing"),
+        **works_words(words),
+    }
+
+
+def _jukebox_card(context: PageContext) -> Data:
+    """The gallery's jukebox, which has no tunes on it."""
+    words = context.words
+    return {
+        "title": words.say("cards.jukebox.title"),
+        "nothing": words.say("cards.jukebox.nothing"),
+    }
+
+
+def _books_card(context: PageContext, conn: sqlite3.Connection) -> Data:
+    """The den's bookshelf (see reading.books): the book it is reading, by its title
+    and who it is by in the page's language, with how far along it is; those it
+    has finished, the one it read last first, with how many times, past once; and
+    the newest NOTEBOOK_SHOWN lines of its notebook, each as it was copied out,
+    marked with its book's language where that is not the page's, with which book
+    it is from and when, in a sentence."""
+    words, name = context.words, context.names.name
+    reading, finished, notebook = None, [], []
+    if context.books_folder is not None:
+        shelf = Shelf(conn, context.books, context.books_folder)
+        book = shelf.open_book()
+        if book is not None:
+            percent = round(100 * (shelf.how_far(book) or 0))
+            reading = {
+                **_named(context, book),
+                "howFar": words.say("cards.books.how_far", percent=percent),
+            }
+        for book, standing in shelf.finished_books():
+            times = standing.finished
+            finished.append(
+                {
+                    **_named(context, book),
+                    "times": (
+                        words.say("cards.books.times", count=times)
+                        if times > 1
+                        else None
+                    ),
+                }
+            )
+        for copied in shelf.notebook(NOTEBOOK_SHOWN):
+            line: dict[str, str] = {"text": copied.line}
+            if copied.book.language != context.language:
+                line["lang"] = copied.book.language
+            when = {"time": town_moment(words, copied.at, context.clock)}
+            notebook.append(
+                {
+                    "said": line,
+                    "from": words.parts(
+                        "cards.books.from",
+                        book=_named(context, copied.book)["title"],
+                        when=when,
+                    ),
+                }
+            )
+    return {
+        "title": words.say("cards.books.title"),
+        "readingHeading": words.say("cards.books.reading"),
+        "reading": reading,
+        "nothingReading": words.say("cards.books.nothing_reading"),
+        "finishedHeading": words.say("cards.books.finished"),
+        "finished": finished,
+        "nothingFinished": words.say("cards.books.nothing_finished"),
+        "notebookHeading": words.say("cards.books.notebook", name=name),
+        "notebook": notebook,
+        "nothingCopied": words.say("cards.books.nothing_copied"),
+        "close": words.say("cards.books.close"),
+    }
+
+
+def _named(context: PageContext, book: Book) -> Data:
+    """A book's title, and who it is by, in words, as the page's language names
+    them (see load_book_words), or as the list does."""
+    named = context.book_words.get(book.key)
+    title, author = (
+        (book.title, book.author)
+        if named is None
+        else (
+            named.title,
+            named.author,
+        )
+    )
+    return {"title": title, "by": context.words.say("cards.books.by", author=author)}

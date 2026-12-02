@@ -60,9 +60,8 @@ const CLOSED: DaysData = {
       [
         {
           title: { text: "Moss" },
-          form: { text: "a poem" },
           at: MORNING,
-          serial: null,
+          status: [{ said: { text: "a poem" } }, ", ", { time: MORNING }],
           parts: [
             {
               title: { text: "Moss" },
@@ -74,9 +73,12 @@ const CLOSED: DaysData = {
         },
         {
           title: { text: "The Bridge" },
-          form: { text: "a little fiction" },
           at: { ...MORNING, datetime: "2026-12-01T16:00:00+09:00" },
-          serial: { text: "The Lantern Keeper" },
+          status: [
+            { said: { text: "a little fiction" } },
+            ", Part 2 of The Lantern Keeper, ",
+            { time: MORNING },
+          ],
           parts: [
             {
               title: { text: "The Lamp" },
@@ -97,6 +99,7 @@ const CLOSED: DaysData = {
     close: "Close",
     before: "The part before",
     after: "The part after",
+    back: "Back to the list",
   },
   finds: listed("Found and kept", [
     { day: "Year 1, Day 2", text: "a blue feather, in the garden" },

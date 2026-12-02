@@ -104,6 +104,28 @@ read = "読んだページ："
 declined = "考え直してやめました"
 hummed = "端末はうなるだけでした"
 
+[cards.writing]
+title = "書きものの引き出し"
+nothing = "まだ自分の作品を書いていません。"
+
+[cards.jukebox]
+title = "ジュークボックス"
+nothing = "まだ曲がありません。"
+
+[cards.books]
+title = "本棚"
+by = "{author}"
+from = "『{book}』より、{when}"
+reading = "いま読んでいる本"
+nothing_reading = "いまは何も読んでいません。"
+how_far = "{percent}%まで読みました"
+finished = "読み終えた本"
+times = "{count}回読みました"
+nothing_finished = "まだ読み終えた本はありません。"
+notebook = "{name}のノート"
+nothing_copied = "まだ何も書き写していません。"
+close = "閉じる"
+
 [thoughts]
 nothing = "まだ何もありません。"
 chose = "{moves}ことにしました。"
@@ -246,9 +268,13 @@ no_works = "今日はまだ自分の作品を書いていません。"
 
 [works]
 part = "「{serial}」の第{part}回"
+parts = "{count}回分"
+status = "{form}、{when}"
+status_detail = "{form}、{detail}、{when}"
 close = "閉じる"
 before = "前の回"
 after = "次の回"
+back = "一覧に戻る"
 
 [days.outcomes]
 done = "完了"

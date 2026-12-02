@@ -92,6 +92,10 @@ class DataPaths:
         return self.root / "uploads"
 
     @property
+    def books(self) -> Path:
+        return self.root / "books"
+
+    @property
     def backups(self) -> Path:
         return self.root / "backups"
 

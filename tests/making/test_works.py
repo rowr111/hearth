@@ -172,3 +172,46 @@ def test_one_older_piece_is_any_but_the_latest(conn):
     }
     assert seen == {"One", "Two"}
     assert [work.title for work in works.latest(2)] == ["Three", "Two"]
+
+
+def test_the_cabinet_shows_the_newest_first_a_serial_once_with_all_its_parts(conn):
+    works = Works(conn)
+    assert works.in_cabinet() == []
+    serial(works, at=NOW)
+    piece(works, "Moss", at=NOW + timedelta(minutes=1))
+    works.next_part(
+        1, "The Bridge", "Then a bridge.", "So far.", NOW + timedelta(minutes=2), "home"
+    )
+    piece(works, "Rain", at=NOW + timedelta(minutes=3))
+    rain, lantern, moss = works.in_cabinet()
+    assert (rain.serial, [part.title for part in rain.parts]) == (None, ["Rain"])
+    # The serial is placed by its newest part, ahead of the piece written between.
+    assert lantern.serial is not None
+    assert lantern.serial.title == "The Lantern Keeper"
+    assert [part.title for part in lantern.parts] == ["The Lamp", "The Bridge"]
+    assert [part.title for part in moss.parts] == ["Moss"]
+
+
+def test_the_cabinet_shows_so_many_a_serial_counting_as_one(conn):
+    works = Works(conn)
+    serial(works, at=NOW)
+    for minute in range(1, 4):
+        works.next_part(
+            1,
+            f"Part {minute}",
+            "More.",
+            "So far.",
+            NOW + timedelta(minutes=minute),
+            "home",
+        )
+    for minute in range(4, 8):
+        piece(works, f"Piece {minute}", at=NOW + timedelta(minutes=minute))
+    assert len(works.in_cabinet(5)) == 5
+    shown = works.in_cabinet(4)
+    assert [kept.parts[0].title for kept in shown] == [
+        "Piece 7",
+        "Piece 6",
+        "Piece 5",
+        "Piece 4",
+    ]
+    assert len(works.in_cabinet()) == 5

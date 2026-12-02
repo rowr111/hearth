@@ -119,6 +119,32 @@ read = "Read:"
 declined = "thought better of it"
 hummed = "the terminal only hummed"
 
+# The gallery's cabinet, which opens what it has written of its own in a popup.
+[cards.writing]
+title = "The writing cabinet"
+nothing = "Nothing written of its own yet."
+
+[cards.jukebox]
+title = "The jukebox"
+nothing = "No tunes yet."
+
+# The den's bookshelf, which opens in a popup: the book it is reading now and how
+# far along it is, the books it has finished (and how many times, past once), and
+# its notebook of lines it loved, each with its book and when it copied it out.
+[cards.books]
+title = "The bookshelf"
+by = "by {author}"
+from = "from {book}, {when}"
+reading = "Reading now"
+nothing_reading = "Not reading anything just now."
+how_far = "{percent}% of the way through"
+finished = "Finished"
+times = "read {count} times"
+nothing_finished = "Nothing finished yet."
+notebook = "{name}'s notebook"
+nothing_copied = "Nothing copied out yet."
+close = "Close"
+
 [thoughts]
 nothing = "Nothing yet."
 chose = "Chose to {moves}."
@@ -268,12 +294,19 @@ works = "Written today"
 no_works = "Nothing of its own written today yet."
 
 # Something it wrote, opened whole in a popup: which part of its serial it is, the
-# button that closes it, and those that go to the part before and after.
+# button that closes it, and those that go to the part before and after. Listed
+# in the gallery's cabinet, a whole serial says how many parts it has, and the
+# popup has a button back to the list. Listed by title, each has a line under it:
+# its form and when, with which part it is, or how many parts, between (`detail`).
 [works]
 part = "Part {part} of {serial}"
+parts = { one = "{count} part", other = "{count} parts" }
+status = "{form}, {when}"
+status_detail = "{form}, {detail}, {when}"
 close = "Close"
 before = "The part before"
 after = "The part after"
+back = "Back to the list"
 
 # How a thread ended, by the outcome's name in hearth.
 [days.outcomes]

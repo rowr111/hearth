@@ -10,6 +10,10 @@ MOST_OPEN serials open at once, and MOST_PARTS parts to one, the last of which e
 it; a title the same as one of the last TITLES_COMPARED (see same_title) is not
 taken, for a piece or a serial, since a part's own title may well be "Part one"
 again. A serial not written for LET_GO_AFTER is let go, its parts still kept.
+
+Everything it writes is kept in the cabinet at the gallery, where anyone may read
+it; the cabinet shows the newest IN_CABINET (see in_cabinet), a serial counting as
+one.
 """
 
 import random
@@ -37,6 +41,7 @@ MOST_OPEN = 2
 MOST_PARTS = 12
 LET_GO_AFTER = timedelta(days=14)
 TITLES_COMPARED = 20
+IN_CABINET = 50
 
 
 class WorkError(ValueError):
@@ -75,6 +80,15 @@ class Serial:
     parts: int
     ended_at: datetime | None = None
     ended: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Kept:
+    """Something in the gallery's cabinet: a piece on its own (no `serial`, and
+    `parts` the piece alone), or a serial with its parts so far, in order."""
+
+    serial: Serial | None
+    parts: tuple[Work, ...]
 
 
 class Works:
@@ -217,6 +231,25 @@ class Works:
             f"{WORKS} ORDER BY made_at DESC, id DESC LIMIT ?", (limit,)
         )
         return [_work(row) for row in rows]
+
+    def in_cabinet(self, most: int = IN_CABINET) -> list[Kept]:
+        """Its writing as the gallery's cabinet shows it: newest first, by when a
+        piece, or a serial's newest part, was written; a serial once, with all its
+        parts; at most `most`."""
+        kept: list[Kept] = []
+        seen: set[int] = set()
+        for row in self.conn.execute(f"{WORKS} ORDER BY made_at DESC, id DESC"):
+            if len(kept) >= most:
+                break
+            work = _work(row)
+            if work.serial is None:
+                kept.append(Kept(None, (work,)))
+            elif work.serial not in seen:
+                seen.add(work.serial)
+                serial = self.serial(work.serial)
+                assert serial is not None
+                kept.append(Kept(serial, tuple(self.parts(serial.id))))
+        return kept
 
     def one_older(self, rng: random.Random, skip: int) -> Work | None:
         """One thing it made, at random, but its last `skip`; or None if it has made

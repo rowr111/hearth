@@ -18,6 +18,7 @@ from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, name_of
 from hearth.making.works import MOST_OPEN, Work, WorkError, Works
+from hearth.reading.books import FINISHED, PUT_DOWN, Book, Shelf
 from hearth.remembering.diary import Diary, Entry, excerpt
 from hearth.remembering.knowledge import (
     Knowledge,
@@ -84,6 +85,12 @@ from hearth.thinking.happener import Happener, HappeningContext
 from hearth.thinking.looking import Looker, LookupContext
 from hearth.thinking.mind import Decision, Mind
 from hearth.thinking.pieces import OpenSerial, PieceContext, PieceText
+from hearth.thinking.reading import (
+    ChoiceContext,
+    OnShelf,
+    Reader,
+    SittingContext,
+)
 from hearth.thinking.reflection import (
     OnMind,
     Reflection,
@@ -152,6 +159,8 @@ VOICE_ENTRIES = 3
 
 # How strong the memory of rereading an old entry starts.
 REREAD_MEMORY_STRENGTH = 0.5
+# How strong the memory of a sitting with a book starts.
+READ_MEMORY_STRENGTH = 0.5
 
 # How strong the memory of reading a letter starts: letters matter.
 LETTER_MEMORY_STRENGTH = 0.7
@@ -292,6 +301,8 @@ class Loop:
         translations: Translations | None = None,
         screener: Screener | None = None,
         works: Works | None = None,
+        shelf: Shelf | None = None,
+        reader: Reader | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -309,7 +320,9 @@ class Loop:
         both, the pages stay in the language things were written in. `screener`
         checks friends' notes before the resident can find them; without one, each
         waits for the owner. `works` keeps what it makes; without it, it is not
-        offered the desk to write at."""
+        offered the desk to write at. `shelf` is the den's bookshelf, and `reader`
+        reads from it; without both, or with no books fetched onto the shelf, it is
+        not offered a book to read."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -380,6 +393,8 @@ class Loop:
         # What it made at the desk just now, if anything, for the note on the go at
         # writing that follows (see _practice_go).
         self._made: Work | None = None
+        self.shelf = shelf
+        self.reader = reader
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -638,6 +653,10 @@ class Loop:
                             self._reread_notes(event.at, place)
                         if event.move.reads == "web":
                             self._look_up(event.at, place)
+                        if event.move.reads == "works":
+                            self._reread_work(event.at, place)
+                        if event.move.reads == "book":
+                            self._read_book(event.at, place)
                         if event.move.writes == "letter":
                             self._write_letter(event.at, place)
                         if event.move.writes == "pin":
@@ -1099,6 +1118,12 @@ class Loop:
             something_to_look_up=self._to_look_up() is not None,
             room_to_write=(
                 self.works is not None and self.works.room_today(self.clock.now())
+            ),
+            has_works=self.works is not None and bool(self.works.latest(1)),
+            room_to_read=(
+                self.shelf is not None
+                and self.reader is not None
+                and self.shelf.room_to_read(self.clock.now())
             ),
         )
 
@@ -1736,6 +1761,117 @@ class Loop:
         log.info(
             "Reread an old entry; %d memories from that day came back.", brought_back
         )
+
+    def _reread_work(self, at: datetime, place: str) -> None:
+        """Reread something of its own, at random, as the gallery's cabinet keeps
+        it: note what it was and what it said, and bring back the day it was
+        written."""
+        if self.works is None:
+            return
+        work = self.works.one_older(self.rng, skip=0)
+        if work is None:
+            return
+        serial = self.works.serial(work.serial) if work.serial is not None else None
+        if serial is not None:
+            what = f'part {work.part} of "{serial.title}", "{work.title}"'
+        else:
+            what = f'{work.form}, "{work.title}"'
+        text = (
+            f"reread {what}, written {when_text(work.made_at, at)}: "
+            f'"{excerpt(work.body)}"'
+        )
+        with transaction(self.conn):
+            self.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
+            brought_back = self.memory.strengthen_day(reflection_day(work.made_at), at)
+        log.info(
+            "Reread a piece of its own; %d memories from that day came back.",
+            brought_back,
+        )
+
+    def _read_book(self, at: datetime, place: str) -> None:
+        """Read a few pages at the den's bookshelf: of the book it has open, or of
+        one it chooses from the shelf (see reading.books and thinking.reading).
+        What struck it goes into its feed and memories, with the line it copied
+        into its notebook, if one moved it; and whether it put the book down or
+        finished it, so the night's look back can make something of it."""
+        if self.shelf is None or self.reader is None:
+            return
+        shelf = self.shelf
+        book: Book | None = shelf.open_book()
+        if book is None:
+            choice = ChoiceContext(
+                now=at,
+                feelings=self.needs.describe(),
+                interests=self._described_interests(at),
+                shelf=self._on_shelf(),
+            )
+            book = self.reader.choose_book(choice)
+            if book is None:
+                self.memory.add_feed(
+                    at, "did", "looked along the bookshelf, but nothing appealed"
+                )
+                return
+        pages = shelf.next_pages(book)
+        if pages is None:
+            return
+        sitting = self.reader.read(
+            SittingContext(
+                now=at,
+                feelings=self.needs.describe(),
+                interests=self._described_interests(at),
+                pages=pages,
+                last_time=shelf.last_struck(book),
+            )
+        )
+        if sitting is None:
+            self.memory.add_feed(
+                at, "did", f'sat with "{book.title}" but could not settle to it'
+            )
+            return
+        with transaction(self.conn):
+            reading = shelf.read(pages, at, sitting.struck, sitting.line, sitting.go_on)
+            began = "began" if pages.first else "read on in"
+            text = f'{began} "{book.title}" by {book.author}: {sitting.struck}'
+            self.memory.note(at, "noticed", text, place, READ_MEMORY_STRENGTH)
+            if reading.line is not None:
+                self.memory.add_feed(
+                    at,
+                    "did",
+                    f'copied a line from "{book.title}" into its notebook: '
+                    f'"{reading.line}"',
+                )
+            if reading.standing.status == FINISHED:
+                self.memory.note(
+                    at,
+                    "did",
+                    f'finished "{book.title}" by {book.author}',
+                    place,
+                    READ_MEMORY_STRENGTH,
+                )
+            elif reading.standing.status == PUT_DOWN:
+                self.memory.add_feed(at, "did", f'put "{book.title}" down')
+        log.info("Read %d characters of %s.", pages.end - pages.start, book.key)
+
+    def _on_shelf(self) -> list[OnShelf]:
+        """The books on the shelf, as the resident sees them when choosing one: how
+        far into each it has read, and how it stands with it."""
+        if self.shelf is None:
+            return []
+        books = []
+        for book in self.shelf.on_shelf():
+            standing = self.shelf.standing(book)
+            if standing is None:
+                books.append(OnShelf(book))
+                continue
+            books.append(
+                OnShelf(
+                    book,
+                    self.shelf.how_far(book),
+                    standing.status,
+                    standing.finished,
+                )
+            )
+        return books
 
     def _write_diary(self, at: datetime, place: str, writing: str) -> None:
         """Write today's diary entry, from what happened today and how it feels.

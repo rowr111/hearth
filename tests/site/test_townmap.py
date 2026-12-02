@@ -98,7 +98,7 @@ def test_the_real_clickable_things_name_their_cards():
     inside = {o.name: o.card for o in town_map.rooms["home"].objects if o.card}
     workshop = {o.name: o.card for o in town_map.rooms["workshop"].objects if o.card}
     assert outside == {"mailbox": "mail", "noticeboard": "board"}
-    assert inside == {"desk": "diary", "shelf": "finds"}
+    assert inside == {"desk": "diary", "shelf": "finds", "bookshelf": "books"}
     assert workshop == {"terminal": "terminal"}
 
 
@@ -375,12 +375,20 @@ def test_the_real_rooms_fit_the_real_town_and_art():
     town = load_town(PROJECT_ROOT / "content" / "places.toml")
     rooms = load_map(load_art(RACCOON), town).rooms
     indoor = {key for key, place in town.places.items() if not place.outdoors}
-    assert set(rooms) == indoor == {"home", "workshop"}
+    assert set(rooms) == indoor == {"home", "workshop", "gallery"}
     for key, room in rooms.items():
         labels = {activity.label for activity in town.places[key].activities}
-        assert set(room.spots) == (labels - set(room.in_bed)) | {DOOR, MIDDLE}
+        seated = {label for seat in room.seats for label in seat.activities}
+        assert set(room.spots) == (labels - set(room.in_bed) - seated) | {
+            DOOR,
+            MIDDLE,
+        }
         assert (room.width, room.height) == (16, 10)
     assert rooms["home"].in_bed == ("sleep", "take a nap")
+    # It reads in the den's beanbag, its three frames in the look.
+    [beanbag] = rooms["home"].seats
+    assert (beanbag.object, beanbag.activities) == ("beanbag", ("read a book",))
+    assert beanbag.frames == tuple(f"beanbag reading {n}" for n in (1, 2, 3))
 
 
 def test_a_room_is_read_with_its_furniture_and_a_spot_for_each_activity():
@@ -465,6 +473,79 @@ def with_bed(change=lambda d: None):
         change(d)
 
     return broken_rooms(bedded)
+
+
+SEAT_ART = Art(
+    palette=ART.palette,
+    tiles=ART.tiles,
+    objects={
+        **ART.objects,
+        "cushion": Sprite(1, 1, GRID),
+        "cushion napping 1": Sprite(1, 1, GRID),
+        "cushion napping 2": Sprite(1, 1, GRID),
+        "cushion napping 4": Sprite(1, 1, GRID),
+    },
+)
+
+
+def with_seat(change=lambda d: None):
+    """The rooms with the den's nap done in a cushion, changed by `change`."""
+
+    def seated(d):
+        den = d["rooms"]["den"]
+        den["objects"].append({"name": "cushion", "at": [3, 0]})
+        den["seats"] = [
+            {"object": "cushion", "doing": "napping", "activities": ["nap"]}
+        ]
+        den["spots"].pop("nap")
+        change(d)
+
+    return broken_rooms(seated)
+
+
+def test_what_is_done_in_a_seat_needs_no_spot_and_takes_its_frames_in_order():
+    room = parse_rooms(with_seat(), SEAT_ART, ROOM_TOWN)["den"]
+    [seat] = room.seats
+    # Its frames from the first, until one is missing.
+    assert seat.frames == ("cushion napping 1", "cushion napping 2")
+    assert "nap" not in room.spots
+    assert room.as_data()["seats"] == [
+        {
+            "object": "cushion",
+            "activities": ["nap"],
+            "frames": ["cushion napping 1", "cushion napping 2"],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "art", "problem"),
+    [
+        (
+            lambda d: d["rooms"]["den"]["seats"][0].update({"object": "sofa"}),
+            SEAT_ART,
+            "an object in the room",
+        ),
+        (
+            lambda d: d["rooms"]["den"]["seats"][0].update({"activities": ["fly"]}),
+            SEAT_ART,
+            "'fly'",
+        ),
+        (
+            lambda d: d["rooms"]["den"]["seats"][0].pop("doing"),
+            SEAT_ART,
+            "what it is doing there",
+        ),
+        (
+            lambda d: None,
+            Art(ART.palette, ART.tiles, {**ART.objects, "cushion": Sprite(1, 1, GRID)}),
+            "needs cushion napping 1 drawn",
+        ),
+    ],
+)
+def test_a_broken_seat_is_refused(change, art, problem):
+    with pytest.raises(MapError, match=problem):
+        parse_rooms(with_seat(change), art, ROOM_TOWN)
 
 
 def test_what_is_done_in_the_bed_needs_no_spot():

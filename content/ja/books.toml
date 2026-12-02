@@ -1,0 +1,257 @@
+# The books on the den's bookshelf (see content/books.toml) in Japanese: each book's
+# title, author (and translator, for a translation) and the line about it, as the
+# Japanese pages show them, keyed by the book's key (made from its page at its
+# source: see reading/books.py). hearth checks this file against the list when it
+# starts: every book is here, with all its words, and nothing else. A book written
+# in Japanese has its own title and author as written. This file, like the town's
+# Japanese words, is not plain ASCII.
+
+[books."henry-david-thoreau-walden"]
+title = "森の生活（ウォールデン）"
+author = "ヘンリー・デイヴィッド・ソロー"
+about = "ウォールデン湖のほとりに自分で建てた小屋での二年間。豆畑、アリ、氷、めぐる季節。"
+
+[books."john-muir-my-first-summer-in-the-sierra"]
+title = "はじめてのシエラの夏"
+author = "ジョン・ミューア"
+about = "羊の番をしながら山で過ごしたひと夏の日記。岩、木、クマ、空模様。"
+
+[books."henry-david-thoreau-essays"]
+title = "ソロー随筆集"
+author = "ヘンリー・デイヴィッド・ソロー"
+about = "歩くこと、野生のリンゴ、秋の色、夜。外で過ごすことをめぐる短い文章。"
+
+[books."elizabeth-von-arnim-elizabeth-and-her-german-garden"]
+title = "エリザベスとドイツの庭"
+author = "エリザベス・フォン・アーニム"
+about = "古い屋敷に庭をつくる一年と、外にいるとどれほど幸せかということ。"
+
+[books."okakura-kakuzo-the-book-of-tea"]
+title = "茶の本"
+author = "岡倉覚三"
+about = "茶、花、部屋、芸術、そしてそれらが語る簡素な暮らしについての小さな本。"
+
+[books."robert-louis-stevenson-travel-essays"]
+title = "旅の随筆"
+author = "ロバート・ルイス・スティーヴンソン"
+about = "カヌーで、そして頑固なロバと、フランスを旅する。ほかの旅も、ユーモアたっぷりに。"
+
+[books."jerome-k-jerome-three-men-in-a-boat"]
+title = "ボートの三人男"
+author = "ジェローム・K・ジェローム"
+about = "三人の友だちと一匹の犬がボートでテムズ川をさかのぼる。何ひとつ計画どおりにいかない。"
+
+[books."benjamin-franklin-the-autobiography-of-benjamin-franklin"]
+title = "フランクリン自伝"
+author = "ベンジャミン・フランクリン"
+about = "印刷工が語る自分の一生。仕事を覚え、ものを発明し、自分を磨こうとする。"
+
+[books."lewis-carroll-alices-adventures-in-wonderland"]
+title = "不思議の国のアリス"
+author = "ルイス・キャロル"
+about = "ウサギを追って穴に落ちた女の子が、なぞなぞとクロッケーとナンセンスの世界へ。"
+
+[books."lewis-carroll-through-the-looking-glass"]
+title = "鏡の国のアリス"
+author = "ルイス・キャロル"
+about = "アリスが鏡を抜けて、チェス盤のような国へ。"
+
+[books."kenneth-grahame-the-wind-in-the-willows"]
+title = "たのしい川べ"
+author = "ケネス・グレーアム"
+about = "モグラ、ネズミ、アナグマ、そして向こう見ずなヒキガエル。川べと荒れ森での日々。"
+
+[books."frances-hodgson-burnett-the-secret-garden"]
+title = "秘密の花園"
+author = "フランシス・ホジソン・バーネット"
+about = "ひとりぼっちの女の子が鍵のかかった庭を見つけ、庭とふたりの人をよみがえらせる。"
+
+[books."l-m-montgomery-anne-of-green-gables"]
+title = "赤毛のアン"
+author = "L・M・モンゴメリ"
+about = "おしゃべりで想像力ゆたかな孤児が、プリンス・エドワード島の農場にやってくる。"
+
+[books."l-frank-baum-the-wonderful-wizard-of-oz"]
+title = "オズの魔法使い"
+author = "L・フランク・ボーム"
+about = "ドロシーと、かかし、ブリキの木こり、ライオンが黄色いれんがの道をゆく。"
+
+[books."anna-sewell-black-beauty"]
+title = "黒馬物語"
+author = "アンナ・シューウェル"
+about = "馬が自分の一生を語る。幸せな子馬の日々からロンドンでのつらい仕事まで、そして大切な思いやり。"
+
+[books."rudyard-kipling-the-jungle-book"]
+title = "ジャングル・ブック"
+author = "ラドヤード・キプリング"
+about = "オオカミに育てられたモーグリ、そしてマングースから白いアザラシまで、動物たちのお話。"
+
+[books."beatrix-potter-short-fiction"]
+title = "ピーターラビットのおはなし集"
+author = "ビアトリクス・ポター"
+about = "ピーターラビット、あひるのジマイマ、ティギーおばさんと、その近所のなかまたち。"
+
+[books."e-nesbit-the-railway-children"]
+title = "鉄道きょうだい"
+author = "E・ネズビット"
+about = "田舎へ越してきた三人きょうだいが、線路沿いで友だちをつくる。"
+
+[books."a-a-milne-winnie-the-pooh"]
+title = "クマのプーさん"
+author = "A・A・ミルン"
+about = "頭のよくないクマと、百エーカーの森のなかまたち。"
+
+[books."a-a-milne-the-house-at-pooh-corner"]
+title = "プー横丁にたった家"
+author = "A・A・ミルン"
+about = "プーとなかまたちのつづき。トラーがやってきて、イーヨーの家と棒投げ。"
+
+[books."george-macdonald-the-princess-and-the-goblin"]
+title = "お姫さまとゴブリンの物語"
+author = "ジョージ・マクドナルド"
+about = "お姫さまと鉱夫の少年、そして山の下に住むゴブリンたち。"
+
+[books."louisa-may-alcott-little-women"]
+title = "若草物語"
+author = "ルイーザ・メイ・オルコット"
+about = "四人の姉妹が大きくなっていく。劇を書き、けんかをし、助け合う。"
+
+[books."johanna-spyri-heidi-elisabeth-p-stork"]
+title = "ハイジ"
+author = "ヨハンナ・シュピリ（英訳：エリザベス・P・ストーク）"
+about = "アルプスの高いところに住むおじいさんのもとへ送られた女の子。ヤギと牧場のあいだで。"
+
+[books."aesop-fables-v-s-vernon-jones"]
+title = "イソップ寓話"
+author = "イソップ（英訳：V・S・ヴァーノン・ジョーンズ）"
+about = "キツネ、カラス、カメ、ウサギの短いお話。それぞれに教えがひとつ。"
+
+[books."thomas-bulfinch-bulfinchs-mythology"]
+title = "ギリシア・ローマ神話"
+author = "トマス・ブルフィンチ"
+about = "ギリシアとローマの神話、アーサー王とシャルルマーニュの伝説の語り直し。"
+
+[books."joseph-jacobs-indian-fairy-tales"]
+title = "インドの昔話"
+author = "ジョーゼフ・ジェイコブズ"
+about = "かしこいジャッカル、まぬけなトラ、心やさしい王さまの出てくるインドの昔話。ヴィクトリア朝の収集家が集めたもの。"
+
+[books."robert-louis-stevenson-poetry"]
+title = "スティーヴンソン詩集"
+author = "ロバート・ルイス・スティーヴンソン"
+about = "『子どもの詩の園』も入っている。影、ぶらんこ、雨、おやすみの時間。"
+
+[books."john-keats-poetry"]
+title = "キーツ詩集"
+author = "ジョン・キーツ"
+about = "ナイチンゲールに、秋に、ギリシアの壺に寄せる頌歌など。"
+
+[books."edward-lear-nonsense"]
+title = "ナンセンスの本"
+author = "エドワード・リア"
+about = "リメリック、ナンセンスな歌、『フクロウと子ネコ』。リア自身の絵つき。"
+
+[books."william-wordsworth-samuel-taylor-coleridge-lyrical-ballads"]
+title = "抒情歌謡集"
+author = "ウィリアム・ワーズワース、サミュエル・テイラー・コールリッジ"
+about = "素朴な田舎の暮らしの詩と、老水夫の長い航海。"
+
+[books."edward-thomas-poetry"]
+title = "エドワード・トマス詩集"
+author = "エドワード・トマス"
+about = "イギリスの小道、鳥、雨、空模様の静かな詩。"
+
+[books."robert-williams-wood-how-to-tell-the-birds-from-the-flowers-and-other-woodcuts"]
+title = "鳥と花の見分けかた"
+author = "ロバート・ウィリアムズ・ウッド"
+about = "チドリ（プローバー）とクローバーのように、似たものを見分けるおかしな詩と絵。"
+
+[books."robert-louis-stevenson-treasure-island"]
+title = "宝島"
+author = "ロバート・ルイス・スティーヴンソン"
+about = "少年と地図と船、そしてのっぽのジョン・シルヴァー。"
+
+[books."robert-louis-stevenson-kidnapped"]
+title = "さらわれたデービッド"
+author = "ロバート・ルイス・スティーヴンソン"
+about = "海へさらわれた若者が、スコットランドの高地を越えて逃げる。"
+
+[books."jules-verne-around-the-world-in-eighty-days-george-makepeace-towle"]
+title = "八十日間世界一周"
+author = "ジュール・ヴェルヌ（英訳：ジョージ・メイクピース・タウル）"
+about = "フィリアス・フォッグは八十日で世界を一周できると賭けをする。汽船で、汽車で、ゾウで。"
+
+[books."aozora-43754"]
+title = "注文の多い料理店"
+author = "宮沢賢治"
+about = "山で道に迷った二人の狩人が見つけた立派な料理店。扉ごとに注文が奇妙になっていく。"
+
+[books."aozora-470"]
+title = "セロ弾きのゴーシュ"
+author = "宮沢賢治"
+about = "うまく弾けないセロ弾きが毎晩練習し、訪ねてくる動物たちに弾きかたを教わる。"
+
+[books."aozora-456"]
+title = "銀河鉄道の夜"
+author = "宮沢賢治"
+about = "夏のお祭りの夜、ふたりの少年が星々のあいだを走る汽車に乗る。"
+
+[books."aozora-43752"]
+title = "どんぐりと山猫"
+author = "宮沢賢治"
+about = "山猫に招かれた少年が、どんぐりたちの言い争いをおさめる。"
+
+[books."aozora-45630"]
+title = "雨ニモマケズ"
+author = "宮沢賢治"
+about = "つましく、やさしく、強く生きることをうたった短い詩。"
+
+[books."aozora-637"]
+title = "手袋を買いに"
+author = "新美南吉"
+about = "冷たい手のために、子ぎつねが雪の夜に町へ手袋を買いにいく。"
+
+[books."aozora-635"]
+title = "おじいさんのランプ"
+author = "新美南吉"
+about = "ランプを売っていた少年と、村に電気が来たときに彼がしたこと。"
+
+[books."aozora-92"]
+title = "蜘蛛の糸"
+author = "芥川竜之介"
+about = "地獄にいる泥棒に、お釈迦さまが一本の蜘蛛の糸をたらす。かつて蜘蛛を助けた男に。"
+
+[books."aozora-43016"]
+title = "トロッコ"
+author = "芥川竜之介"
+about = "トロッコを押してみたくてたまらない少年が、思ったより遠くまで乗っていってしまう。"
+
+[books."aozora-752"]
+title = "坊っちゃん"
+author = "夏目漱石"
+about = "向こう見ずな東京の若い先生が、田舎の学校に赴任する。"
+
+[books."aozora-2363"]
+title = "茶わんの湯"
+author = "寺田寅彦"
+about = "物理学者が、一杯のお茶の湯気に見える雲や風や天気を語る。"
+
+[books."aozora-1684"]
+title = "柿の種"
+author = "寺田寅彦"
+about = "虫や音や天気や人など、気づいた小さなことの短い覚え書き。"
+
+[books."aozora-55787"]
+title = "とんぼの眼玉"
+author = "北原白秋"
+about = "とんぼ、雨、こおろぎ、季節をうたった子どものための歌。"
+
+[books."aozora-51034"]
+title = "野ばら"
+author = "小川未明"
+about = "老いた兵士と若い兵士が静かな国境を守る。ふたりのあいだに一本の野ばら。"
+
+[books."aozora-18376"]
+title = "桃太郎"
+author = "楠山正雄"
+about = "桃から生まれた男の子が、犬と猿と雉を連れて旅立つ。楠山正雄の再話。"

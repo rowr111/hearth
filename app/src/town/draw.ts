@@ -1,7 +1,8 @@
 // Drawing the town on its canvas, a frame at a time: the town map, each tile in its
 // place, then the bigger things (the den, the shed, the bench) over them, then the
-// resident, idling at its place's spot, walking the route between places, or asleep
-// with z's above it; for a moment after it chooses what to do next, a thought bubble
+// resident, idling at its place's spot, walking the route between places, asleep
+// with z's above it, or drawn in a seat (see shownAs); for a moment after it
+// chooses what to do next, a thought bubble
 // shows over it. While the hints show, a "?" bobs just above each thing that can be
 // clicked, until it is. Over it all go the weather and the light of the town's
 // hour. In a
@@ -238,7 +239,7 @@ export class TownDrawing {
     const ratio = window.devicePixelRatio || 1;
     const scale = this.scaleToFit(view.width * size, view.height * size, ratio);
     this.drawn = { view, scale, ratio };
-    const standsIn = shownAs(town, state, room, view);
+    const standsIn = shownAs(town, state, room, view, time);
     const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(standsIn)}`;
     if (key !== this.groundKey || this.ground === null) {
       this.ground = this.background(view, scale, standsIn);

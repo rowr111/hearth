@@ -9,6 +9,7 @@ from datetime import datetime
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.making.works import Works
+from hearth.reading.books import Shelf
 from hearth.remembering.lookups import Lookups, what_to_look_up
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.crafts import Crafts
@@ -118,6 +119,13 @@ def what_it_is_told(
                 weather,
                 something_to_look_up=topic is not None,
                 room_to_write=Works(conn).room_today(now),
+                has_works=bool(Works(conn).latest(1)),
+                room_to_read=(
+                    context.books_folder is not None
+                    and Shelf(conn, context.books, context.books_folder).room_to_read(
+                        now
+                    )
+                ),
             ),
             extras_source=Crafts(conn, context.town).activities_at,
             weather_source=lambda: weather,

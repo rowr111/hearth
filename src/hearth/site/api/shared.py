@@ -3,8 +3,10 @@ with when it was made; a section that lists things; what was written, marked
 English while it has no translation; a town moment with the real moment it was,
 and a real moment; the label of the day a moment fell on; and what more than one
 page shows: a thought (Details, Its days, the Town page), a line of the feed
-(Details, the Town page), today's diary (Its days, the Town page's diary card) and
-a letter (the note page, Letters), with what they are made of: the weather it last
+(Details, the Town page), today's diary (Its days, the Town page's diary card),
+something it wrote of its own, with the words of the popup it opens in (Its days,
+the gallery's cabinet on the Town page) and a letter (the note page, Letters),
+with what they are made of: the weather it last
 heard, a find's name and where it was found, a thought's choice in words, the
 feed's newest lines, and what letters answered on the noticeboard. And what the
 forms to leave a note share (the note page, and Letters for a friend): the choice
@@ -21,6 +23,7 @@ from http import HTTPStatus
 
 from hearth.mail.board import Board, Pin
 from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letter, Letters
+from hearth.making.works import Serial, Work
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
 from hearth.site.context import PageContext, connect_read_only
@@ -176,6 +179,79 @@ def diary_today(context: PageContext, said: Translated, now: datetime) -> list[o
         }
         for entry in reversed(context.diary.entries_on(reflection_day(now)))
     ]
+
+
+def written_work(
+    context: PageContext,
+    said: Translated,
+    serial: Serial | None,
+    parts: Sequence[Work],
+    shown: Work | None = None,
+) -> Data:
+    """Something it wrote of its own, as Its days and the gallery's cabinet list it,
+    by title, each opening whole in a popup: a piece; a part of a serial (`shown`,
+    one of its `parts`), by its own title, with which part it is; or, with nothing
+    `shown`, the whole serial, by its title, with how many parts it has, opening at
+    its first. Each with when it was written (for a whole serial, its newest part);
+    a line under its title (`status`), worded in the page's language, with its form,
+    which part it is or how many parts, and that time; and, to read it whole, its
+    parts (every part of its serial, or the piece alone) and which of them it opens
+    at."""
+    words = context.words
+    if serial is None or shown is not None:
+        work = shown if shown is not None else parts[0]
+        title, form, at = work.title, work.form, work.made_at
+        detail = _part_of(words, said, work, serial)
+        opens = [part.id for part in parts].index(work.id)
+    else:
+        title, form, at = serial.title, serial.form, parts[-1].made_at
+        detail = words.say("works.parts", count=len(parts))
+        opens = 0
+    when = town_moment(words, at, context.clock)
+    form_said = {"said": written(said, form)}
+    if detail is None:
+        status = words.parts("works.status", form=form_said, when={"time": when})
+    else:
+        status = words.parts(
+            "works.status_detail", form=form_said, detail=detail, when={"time": when}
+        )
+    return {
+        "title": written(said, title),
+        "at": when,
+        "status": status,
+        "parts": [_work_part(words, said, part, serial) for part in parts],
+        "shown": opens,
+    }
+
+
+def works_words(words: Words) -> Data:
+    """The words of the popup something it wrote opens in: the button that closes
+    it, those that go to the part before and after, and the one back to the list it
+    was chosen from, where there is one (the gallery's cabinet)."""
+    return {
+        key: words.say(f"works.{key}") for key in ("close", "before", "after", "back")
+    }
+
+
+def _work_part(
+    words: Words, said: Translated, work: Work, serial: Serial | None
+) -> Data:
+    """Something it wrote, whole: its title, which part of its serial it is, if it
+    is one, and its text."""
+    return {
+        "title": written(said, work.title),
+        "part": _part_of(words, said, work, serial),
+        "said": written(said, work.body),
+    }
+
+
+def _part_of(
+    words: Words, said: Translated, work: Work, serial: Serial | None
+) -> str | None:
+    """Which part of its serial `work` is, in words, if it is one."""
+    if serial is None or work.part is None:
+        return None
+    return words.say("works.part", part=work.part, serial=said.text(serial.title))
 
 
 def letter_line(
