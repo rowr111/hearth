@@ -1,7 +1,9 @@
 // A popup over the page, to read or look at something whole (a piece of writing),
 // shown while `open`: the browser's own dialog, so Escape closes it and the
-// keyboard stays in it while it is open. Its button (`close` says it), at its top,
-// closes it too, as does a click outside it; each tells `onClose`. The browser
+// keyboard stays in it while it is open. Its button (`close` says it), at its top
+// right, closes it too, as does a click outside it; each tells `onClose`. Where
+// what it shows has a way back (to a list it was chosen from), that button (`back`)
+// sits at the top left, in the same row. The browser
 // puts the keyboard on its first button as it opens, so the button comes first,
 // and what it shows opens at its start, not scrolled to its end. Whenever `top`
 // changes (as for the next part of a serial), it goes back to its start.
@@ -12,12 +14,14 @@ export function Popup({
   open,
   onClose,
   close,
+  back,
   top,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   close: string;
+  back?: { label: string; onClick: () => void } | null;
   top?: unknown;
   children: ReactNode;
 }) {
@@ -56,11 +60,18 @@ export function Popup({
       }}
     >
       <div className="popup-inside">
-        <p className="popup-close">
-          <button type="button" onClick={onClose}>
-            {close}
-          </button>
-        </p>
+        <div className="popup-top">
+          {back && (
+            <button type="button" className="popup-back" onClick={back.onClick}>
+              {back.label}
+            </button>
+          )}
+          <p className="popup-close">
+            <button type="button" onClick={onClose}>
+              {close}
+            </button>
+          </p>
+        </div>
         {open && children}
       </div>
     </dialog>

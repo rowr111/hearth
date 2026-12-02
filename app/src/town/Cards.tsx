@@ -86,20 +86,13 @@ export function WritingPopup({
   );
   if (card && reading) {
     shown = (
-      <>
-        <p>
-          <button type="button" onClick={() => setReading(null)}>
-            {card.back}
-          </button>
-        </p>
-        <WorkReader
-          parts={reading.work.parts}
-          part={reading.part}
-          go={(part) => setReading({ ...reading, part })}
-          before={card.before}
-          after={card.after}
-        />
-      </>
+      <WorkReader
+        parts={reading.work.parts}
+        part={reading.part}
+        go={(part) => setReading({ ...reading, part })}
+        before={card.before}
+        after={card.after}
+      />
     );
   }
   return (
@@ -107,6 +100,11 @@ export function WritingPopup({
       open={card !== null}
       onClose={close}
       close={card?.close ?? ""}
+      back={
+        card && reading
+          ? { label: card.back, onClick: () => setReading(null) }
+          : null
+      }
       top={reading ? `${reading.work.at.datetime} ${reading.part}` : null}
     >
       {shown}
@@ -200,39 +198,31 @@ export function StoragePopup({
       )}
     </>
   );
+  // The way back: from a drawing to the month it was in, or from an earlier month
+  // to the list; none from the list itself.
+  let back: { label: string; onClick: () => void } | null = null;
   if (card && opened && !looking) {
     shown = (
       <>
-        <p>
-          <button type="button" onClick={() => setMonth(null)}>
-            {card.back}
-          </button>
-        </p>
         <h2>{opened.month}</h2>
         <DrawnPreviews drawings={opened.items} open={setLooking} />
       </>
     );
+    back = { label: card.back, onClick: () => setMonth(null) };
   }
   if (card && looking) {
-    shown = (
-      <>
-        <p>
-          <button type="button" onClick={() => setLooking(null)}>
-            {card.back}
-          </button>
-        </p>
-        <DrawingShown drawing={looking} />
-      </>
-    );
+    shown = <DrawingShown drawing={looking} />;
+    back = { label: card.back, onClick: () => setLooking(null) };
   }
   return (
     <Popup
       open={card !== null}
       onClose={close}
       close={card?.close ?? ""}
+      back={back}
       top={looking?.picture ?? month}
     >
-      {shown}
+      <div className="storage">{shown}</div>
     </Popup>
   );
 }
