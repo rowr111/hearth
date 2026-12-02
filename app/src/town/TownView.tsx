@@ -54,8 +54,10 @@ import type { TownCards, TownWords } from "../data/town";
 import {
   BookshelfPopup,
   type CardName,
+  FramePopup,
   POPUPS,
   type PopupName,
+  StoragePopup,
   TownCard,
   WritingPopup,
 } from "./Cards";
@@ -73,6 +75,7 @@ import {
   cardPlace,
   clickableAt,
   everyClickable,
+  frameNumber,
   nameOf,
   roomOf,
   viewOf,
@@ -109,11 +112,13 @@ export function TownView({ words }: { words?: TownWords }) {
   // goes in and out with the resident only while it shows where the resident is.
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
-  // The popup open (the gallery's cabinet's, the den's bookshelf's), if one is,
-  // with the cards hearth sent.
+  // The popup open (the gallery's cabinet's, the den's bookshelf's, a gallery
+  // frame's, the art storage's), if one is, with the cards hearth sent, and, for a
+  // frame, which it is (see frameNumber).
   const [popup, setPopup] = useState<{
     name: PopupName;
     cards: TownCards;
+    frame: number;
   } | null>(null);
   // Whether the hints show: at first, until this browser has seen them; and whether
   // their marks hold still.
@@ -345,7 +350,8 @@ export function TownView({ words }: { words?: TownWords }) {
     }
     if (isPopup(name)) {
       setCard(null);
-      setPopup({ name, cards });
+      const view = drawing.current?.drawn?.view;
+      setPopup({ name, cards, frame: view ? frameNumber(view, placed) : 0 });
       return;
     }
     setCard({ placed, name: name as CardName, cards });
@@ -465,6 +471,15 @@ export function TownView({ words }: { words?: TownWords }) {
       />
       <BookshelfPopup
         card={popup?.name === "books" ? popup.cards.books : null}
+        onClose={() => setPopup(null)}
+      />
+      <FramePopup
+        card={popup?.name === "frame" ? popup.cards.frame : null}
+        frame={popup?.frame ?? 0}
+        onClose={() => setPopup(null)}
+      />
+      <StoragePopup
+        card={popup?.name === "storage" ? popup.cards.storage : null}
         onClose={() => setPopup(null)}
       />
     </div>

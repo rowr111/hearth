@@ -2,10 +2,13 @@
 // api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, the
 // workshop's old terminal's, and the gallery's jukebox's; and those that open in a
 // popup instead (POPUPS): the gallery's cabinet, which shows what it has written
-// (WritingPopup), and the den's bookshelf (BookshelfPopup).
+// (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame, which
+// shows the drawing hanging in it (FramePopup), and the gallery's art storage, which
+// shows the drawings kept in it (StoragePopup).
 
 import { useState } from "react";
-import type { WrittenWork } from "../data/shared";
+import { DrawingShown, DrawnPreviews } from "../Drawing";
+import type { DrawnWork, WrittenWork } from "../data/shared";
 import type { TownCards } from "../data/town";
 import { Popup } from "../Popup";
 import {
@@ -21,7 +24,7 @@ import { WorkReader, WorkTitles } from "../Works";
 
 // The cards that open in a popup over the page, and those shown as cards, beside
 // what was clicked.
-export const POPUPS = ["writing", "books"] as const;
+export const POPUPS = ["writing", "books", "frame", "storage"] as const;
 export type PopupName = (typeof POPUPS)[number];
 export type CardName = Exclude<keyof TownCards, PopupName>;
 
@@ -105,6 +108,81 @@ export function WritingPopup({
       onClose={close}
       close={card?.close ?? ""}
       top={reading ? `${reading.work.at.datetime} ${reading.part}` : null}
+    >
+      {shown}
+    </Popup>
+  );
+}
+
+// One of the gallery's frames (`frame`, counting from 1, left to right): the
+// drawing hanging in it, large, or that nothing hangs there yet.
+export function FramePopup({
+  card,
+  frame,
+  onClose,
+}: {
+  card: TownCards["frame"] | null;
+  frame: number;
+  onClose: () => void;
+}) {
+  const drawing = card?.frames[frame - 1] ?? null;
+  return (
+    <Popup open={card !== null} onClose={onClose} close={card?.close ?? ""}>
+      {drawing ? (
+        <DrawingShown drawing={drawing} />
+      ) : (
+        <>
+          <h2>{card?.title}</h2>
+          <p>{card?.nothing}</p>
+        </>
+      )}
+    </Popup>
+  );
+}
+
+// The gallery's art storage: the drawings kept in it, not hanging, newest first, as
+// small previews, each opening large, with a way back to them all.
+export function StoragePopup({
+  card,
+  onClose,
+}: {
+  card: TownCards["storage"] | null;
+  onClose: () => void;
+}) {
+  // The drawing open, if one is; none while they all show.
+  const [looking, setLooking] = useState<DrawnWork | null>(null);
+  function close() {
+    setLooking(null);
+    onClose();
+  }
+  let shown = (
+    <>
+      <h2>{card?.title}</h2>
+      {card?.items.length ? (
+        <DrawnPreviews drawings={card.items} open={setLooking} />
+      ) : (
+        <p>{card?.nothing}</p>
+      )}
+    </>
+  );
+  if (card && looking) {
+    shown = (
+      <>
+        <p>
+          <button type="button" onClick={() => setLooking(null)}>
+            {card.back}
+          </button>
+        </p>
+        <DrawingShown drawing={looking} />
+      </>
+    );
+  }
+  return (
+    <Popup
+      open={card !== null}
+      onClose={close}
+      close={card?.close ?? ""}
+      top={looking?.picture ?? null}
     >
       {shown}
     </Popup>

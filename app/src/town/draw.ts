@@ -1,5 +1,6 @@
 // Drawing the town on its canvas, a frame at a time: the town map, each tile in its
-// place, then the bigger things (the den, the shed, the bench) over them, then the
+// place, then the bigger things (the den, the shed, the bench) over them, and in the
+// gallery's frames the drawings hanging there, smoothed, as paintings; then the
 // resident, idling at its place's spot, walking the route between places, asleep
 // with z's above it, or drawn in a seat (see shownAs); for a moment after it
 // chooses what to do next, a thought bubble
@@ -21,6 +22,7 @@ import { drawGlow, drawLight, drawLitWindows, INSIDE_LIGHT } from "./light";
 import { type Pictures, SHADE_ALPHA, SHADE_COLOR } from "./pictures";
 import {
   figureAt,
+  framesOf,
   hintMarks,
   inBed,
   roomOf,
@@ -52,6 +54,9 @@ const GLASS = [6, 5, 25, 23] as const;
 // The resident casts a shadow, drawn under its feet while it stands, walks or sits:
 // an oval so many town pixels from its frame's left and top, so wide and so high.
 const FOOT_SHADOW = { x: 18, y: 29, wide: 11, high: 2 };
+// Where a gallery frame's canvas is in its picture, in the town's pixels: its top
+// left, and how far it is across and down (see art/objects.txt).
+const PAINTING = { left: 12, top: 14, size: 40 };
 
 // What is drawn this frame: how the resident is, the view chosen ("town", or a
 // room's place), whether something pinned is new to this browser, until when the
@@ -76,6 +81,8 @@ export class TownDrawing {
   private readonly pen: Pen;
   private ground: HTMLCanvasElement | null = null;
   private groundKey = "";
+  // The pictures hanging in the gallery's frames, by address, loaded once.
+  private readonly paintings = new Map<string, HTMLImageElement>();
   // What the last frame drawn showed, so one that would show the same is not drawn.
   private drawnKey = "";
   // Which view was drawn last, and, while the view fades from one to the other, the
@@ -119,6 +126,7 @@ export class TownDrawing {
     view: TownMap,
     scale: number,
     shown: Record<string, string>,
+    hung: (HTMLImageElement | null)[],
   ): HTMLCanvasElement {
     const town = this.town;
     const step = town.size * scale;
@@ -155,7 +163,36 @@ export class TownDrawing {
         );
       }
     }
+    // The drawings hanging in the gallery's frames, each on its canvas: smoothed, as
+    // they are paintings, not pixel art.
+    brush.imageSmoothingEnabled = true;
+    brush.imageSmoothingQuality = "high";
+    framesOf(view).forEach((frame, i) => {
+      const picture = hung[i];
+      if (picture) {
+        brush.drawImage(
+          picture,
+          (frame.x * town.size + PAINTING.left) * scale,
+          (frame.y * town.size + PAINTING.top) * scale,
+          PAINTING.size * scale,
+          PAINTING.size * scale,
+        );
+      }
+    });
+    brush.imageSmoothingEnabled = false;
     return ground;
+  }
+
+  // The picture at `address`, once it has loaded; asked for the first time, it
+  // starts loading, and the town is drawn again with it once it has (see draw).
+  private painting(address: string): HTMLImageElement | null {
+    let picture = this.paintings.get(address);
+    if (!picture) {
+      picture = new Image();
+      picture.src = address;
+      this.paintings.set(address, picture);
+    }
+    return picture.complete && picture.naturalWidth > 0 ? picture : null;
   }
 
   // The resident's shadow under its feet, its frame's top left at (x, y) in the
@@ -240,9 +277,15 @@ export class TownDrawing {
     const scale = this.scaleToFit(view.width * size, view.height * size, ratio);
     this.drawn = { view, scale, ratio };
     const standsIn = shownAs(town, state, room, view, time);
-    const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(standsIn)}`;
+    const hung = framesOf(view).map((_, i) => {
+      const address = state.frames?.[i];
+      return address ? this.painting(address) : null;
+    });
+    const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(standsIn)} ${hung
+      .map((picture) => picture?.src ?? "-")
+      .join(" ")}`;
     if (key !== this.groundKey || this.ground === null) {
-      this.ground = this.background(view, scale, standsIn);
+      this.ground = this.background(view, scale, standsIn, hung);
       this.groundKey = key;
       canvas.width = this.ground.width;
       canvas.height = this.ground.height;

@@ -3,8 +3,9 @@ making.drawings for what a drawing is), with the big model, and never the small 
 what the resident has to go on (DrawingContext), drawing (answered as DRAW_SCHEMA
 asks: its form, title and subject, and the drawing), then stepping back to look at
 it, painted (LookContext, answered as LOOK_SCHEMA asks: what it makes of it, its
-title, and any lines to take out or add), with the prompts that ask for them, and
-reading the answers.
+title, any lines to change or add, and whether to hang it in the gallery, and what
+to take down for it when every frame is full), with the prompts that ask for them,
+and reading the answers. Which frame it goes in is kept to in code (see the loop).
 
 What it has to go on is its day, its notes on drawing, its last drawing in full, the
 titles and subjects of the ones before, and the subjects resting for now (see
@@ -15,7 +16,7 @@ What it draws, and in what colors, is its own choice: no way of drawing is asked
 it.
 
 The scripted drawer, for running without a model, draws a plain little landscape,
-of a subject not resting, and leaves it as it is. It costs nothing.
+of a subject not resting, and leaves it as it is, hung nowhere. It costs nothing.
 """
 
 import json
@@ -38,7 +39,7 @@ from hearth.making.drawings import (
     Unread,
     subject_words,
 )
-from hearth.making.works import Work
+from hearth.making.works import FRAMES, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
@@ -70,7 +71,9 @@ MOST_IMPRESSION_CHARS = 400
 # "thoughts" is refused by Anthropic's filter against drawing out a model's
 # reasoning), its title (the same, or a new one), any lines to change in their
 # place among the layers (each by its number, with what it becomes, "" to take it
-# out), and any lines to add, painted over all the rest ("" for none).
+# out), any lines to add, painted over all the rest ("" for none), whether to hang
+# it in the gallery, and, its walls full, which frame's drawing to take down to art
+# storage for it (0 for none).
 DRAW_SCHEMA = {
     "type": "object",
     "properties": {
@@ -100,8 +103,10 @@ LOOK_SCHEMA = {
             },
         },
         "add": {"type": "string"},
+        "hang": {"type": "boolean"},
+        "take_down": {"type": "integer"},
     },
-    "required": ["impression", "title", "changes", "add"],
+    "required": ["impression", "title", "changes", "add", "hang", "take_down"],
     "additionalProperties": False,
 }
 
@@ -181,26 +186,31 @@ class Drawn:
 @dataclass(frozen=True, slots=True)
 class LookContext:
     """Stepping back to look: what it drew, the drawing as it was read (its lines
-    numbered as Drawing.lines are), the lines that could not be read, and the
-    picture, as painted (see making.drawings)."""
+    numbered as Drawing.lines are), the lines that could not be read, the
+    picture, as painted (see making.drawings), and what hangs on the gallery's
+    walls, by frame (1 to FRAMES)."""
 
     drawn: Drawn
     drawing: Drawing
     unread: Sequence[Unread]
     picture: bytes
+    hanging: Mapping[int, Work] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
 class Looked:
     """What it made of its drawing, in a sentence or two (its impression); its
     title, now it has seen it; the lines it changes in their place, each by its
-    number, with what it becomes ("" to take it out); and the lines it adds,
-    painted over all the rest ("" for none)."""
+    number, with what it becomes ("" to take it out); the lines it adds, painted
+    over all the rest ("" for none); whether it hangs it in the gallery; and, its
+    walls full, the frame whose drawing it takes down for it (None for none)."""
 
     impression: str
     title: str
     changes: Mapping[int, str] = field(default_factory=dict)
     add: str = ""
+    hang: bool = False
+    take_down: int | None = None
 
 
 class Drawer(Protocol):
@@ -423,6 +433,12 @@ def look_prompt(context: LookContext) -> str:
     if context.unread:
         parts += ["", "These lines of what you wrote could not be drawn:"]
         parts += [f'- "{u.line}": {u.why}' for u in context.unread]
+    parts += ["", f"The {FRAMES} frames on your gallery's wall, left to right:"]
+    for frame in range(1, FRAMES + 1):
+        work = context.hanging.get(frame)
+        shown = f'"{work.title}", of {work.subject}' if work else "empty"
+        parts.append(f"{frame}: {shown}")
+    full = len(context.hanging) >= FRAMES
     parts += [
         "",
         (
@@ -431,7 +447,16 @@ def look_prompt(context: LookContext) -> str:
             "it. As changes, any lines to change where they are, each by its number "
             'with the line it becomes ("" to take it out), none to leave them all '
             "as they are; as add, any lines to paint over everything else "
-            '("" for none).'
+            '("" for none). As hang, whether to hang it in your gallery, for anyone '
+            "who visits to see; whatever does not hang is kept in the gallery's art "
+            "storage. As take_down, "
+            + (
+                "as every frame is full, the number of the frame whose drawing goes "
+                "to art storage to make room for this one, if you hang it (0 if "
+                "you do not)."
+                if full
+                else "0, as there is a frame free."
+            )
         ),
     ]
     return "\n".join(parts)
@@ -457,11 +482,13 @@ def parse_looked(text: str) -> Looked | None:
     asked for."""
     try:
         data = json.loads(text)
-        impression, title, changes, add = (
+        impression, title, changes, add, hang, take_down = (
             data["impression"],
             data["title"],
             data["changes"],
             data["add"],
+            data["hang"],
+            data["take_down"],
         )
         if not (
             isinstance(impression, str)
@@ -469,6 +496,9 @@ def parse_looked(text: str) -> Looked | None:
             and isinstance(add, str)
             and isinstance(changes, list)
             and all(_a_change(change) for change in changes)
+            and isinstance(hang, bool)
+            and isinstance(take_down, int)
+            and not isinstance(take_down, bool)
         ):
             raise TypeError("not the shape asked for")
     except (ValueError, KeyError, TypeError) as error:
@@ -479,6 +509,8 @@ def parse_looked(text: str) -> Looked | None:
         title.strip(),
         {change["line"]: change["becomes"] for change in changes},
         add,
+        hang,
+        take_down or None,
     )
 
 

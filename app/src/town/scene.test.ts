@@ -7,6 +7,8 @@ import {
   clickables,
   everyClickable,
   figureAt,
+  frameNumber,
+  framesOf,
   hintMarks,
   IDLE_FRAME_MS,
   inBed,
@@ -111,6 +113,7 @@ function state(more: Partial<TownState> = {}): TownState {
     mail: false,
     chores: { lamp: "going", clock: "going" },
     finds: 0,
+    frames: [null, null, null, null, null, null],
     pins: [],
     thought: null,
     hour: 12,
@@ -374,4 +377,20 @@ it("names a clickable thing by its card, or a building by its place", () => {
   expect(nameOf(names, den as Placed)).toBe("Home");
   expect(nameOf(names, shed as Placed)).toBeUndefined();
   expect(nameOf(names, bench as Placed)).toBeUndefined();
+});
+
+it("counts the gallery's frames left to right, as hearth does", () => {
+  const frame = (x: number): Placed => ({
+    name: "frame",
+    x,
+    y: 0,
+    card: "frame",
+  });
+  const room = {
+    ...MAP,
+    objects: [frame(6), { name: "frame", x: 4, y: 0 }, frame(2), frame(10)],
+  } as TownMap;
+  expect(framesOf(room).map((placed) => placed.x)).toEqual([2, 6, 10]);
+  expect(frameNumber(room, frame(6))).toBe(2);
+  expect(frameNumber(room, frame(4))).toBe(0);
 });

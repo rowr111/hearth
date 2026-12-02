@@ -79,6 +79,9 @@ export type TownState = {
   mail: boolean;
   chores: Record<string, string>;
   finds: number;
+  // The picture hanging in each of the gallery's frames, left to right, by its
+  // address, or null for an empty frame.
+  frames: (string | null)[];
   pins: number[];
   thought: number | null;
   hour: number;

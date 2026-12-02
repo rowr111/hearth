@@ -3,6 +3,7 @@
 
 import type {
   DiaryEntry,
+  DrawnWork,
   FeedLine,
   PageLink,
   Part,
@@ -132,5 +133,21 @@ export type TownCards = {
     notebook: { said: Said; from: Part[] }[];
     nothingCopied: string;
     close: string;
+  };
+  // The gallery's frames, left to right, each the drawing hanging in it or null,
+  // the one clicked opening large in a popup; and its art storage, the drawings not
+  // hanging, newest first, which opens in a popup too.
+  frame: {
+    title: string;
+    frames: (DrawnWork | null)[];
+    nothing: string;
+    close: string;
+  };
+  storage: {
+    title: string;
+    items: DrawnWork[];
+    nothing: string;
+    close: string;
+    back: string;
   };
 };

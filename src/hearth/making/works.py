@@ -5,8 +5,10 @@ of a serial, written a part at a time, which keeps the summary of it so far, so 
 next part can go on from that and the last part alone, never every part before it.
 A drawing is kept as its text (see making.drawings), with what it is of, its
 subject, in a few words; its picture is kept beside the database, as a WebP named by
-its number (see config's DataPaths.drawings). What is said here of its writing,
-and every query of writing, is of writing alone.
+its number (see config's DataPaths.drawings). A drawing hangs in one of the
+gallery's FRAMES frames, one to a frame, as the resident chooses (see the loop's
+_draw), or is kept in art storage. What is said here of its writing, and every
+query of writing, is of writing alone.
 
 Some limits are kept here, in code, whatever the writer says: at most MOST_A_DAY
 pieces in a town day (see room_today), each asked to be up to MOST_WORDS words and
@@ -41,6 +43,8 @@ PUT_DOWN = "put down"
 LET_GO = "let go"
 
 MOST_A_DAY = 3
+# How many frames hang on the gallery's walls, each a drawing at most.
+FRAMES = 6
 MOST_WORDS = 600
 WORDS_KEPT = 750
 MOST_TITLE_CHARS = 80
@@ -62,7 +66,8 @@ class Work:
     """Something the resident made: its kind, its form in its own words ("a
     poem"), its title and text, when and where it made it (town time), for a part
     of a serial, which serial and which part, and for a drawing, its subject (its
-    text is the drawing's, see making.drawings)."""
+    text is the drawing's, see making.drawings) and the gallery's frame it hangs in,
+    if it hangs (1 to FRAMES, left to right; None, in art storage)."""
 
     id: int
     kind: str
@@ -74,6 +79,7 @@ class Work:
     serial: int | None = None
     part: int | None = None
     subject: str | None = None
+    hung: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +154,38 @@ class Works:
             (DRAWING, limit),
         )
         return [_work(row) for row in rows]
+
+    def hanging(self) -> dict[int, Work]:
+        """The drawings on the gallery's walls, by the frame each hangs in."""
+        rows = self.conn.execute(f"{WORKS} WHERE hung IS NOT NULL")
+        return {work.hung: work for work in map(_work, rows) if work.hung}
+
+    def in_storage(self) -> list[Work]:
+        """The drawings in art storage, not hanging: newest first."""
+        rows = self.conn.execute(
+            f"{WORKS} WHERE kind = ? AND hung IS NULL ORDER BY made_at DESC, id DESC",
+            (DRAWING,),
+        )
+        return [_work(row) for row in rows]
+
+    def hang(self, drawing_id: int, frame: int) -> Work | None:
+        """Hang the drawing `drawing_id` in the gallery's frame `frame` (1 to
+        FRAMES), taking down to art storage whatever hung there: what was taken
+        down, if anything. Raises WorkError if that is no drawing, or no frame."""
+        if not 1 <= frame <= FRAMES:
+            raise WorkError(f"There is no frame {frame}; there are {FRAMES}.")
+        with storage.transaction(self.conn):
+            row = self.conn.execute(
+                f"{WORKS} WHERE id = ? AND kind = ?", (drawing_id, DRAWING)
+            ).fetchone()
+            if row is None:
+                raise WorkError("There is no such drawing to hang.")
+            down = self.hanging().get(frame)
+            self.conn.execute("UPDATE works SET hung = NULL WHERE hung = ?", (frame,))
+            self.conn.execute(
+                "UPDATE works SET hung = ? WHERE id = ?", (frame, drawing_id)
+            )
+        return down if down is not None and down.id != drawing_id else None
 
     def drawing_numbers(self) -> list[int]:
         """The number of every drawing it kept, oldest first."""
@@ -387,7 +425,7 @@ class Works:
 
 # What the queries read: each work, and each serial with how many parts it has.
 WORKS = (
-    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject "
+    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject, hung "
     "FROM works"
 )
 SERIALS = (
@@ -424,6 +462,7 @@ def _work(row: sqlite3.Row) -> Work:
         serial=row["serial"],
         part=row["part"],
         subject=row["subject"],
+        hung=row["hung"],
     )
 
 

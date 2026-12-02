@@ -2,7 +2,14 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { TownCards } from "../data/town";
 import { inApp, MORNING, popupDialogs } from "../testing";
-import { BookshelfPopup, type CardName, TownCard, WritingPopup } from "./Cards";
+import {
+  BookshelfPopup,
+  type CardName,
+  FramePopup,
+  StoragePopup,
+  TownCard,
+  WritingPopup,
+} from "./Cards";
 
 popupDialogs();
 
@@ -162,6 +169,44 @@ const CARDS: TownCards = {
     nothingCopied: "Nothing copied out yet.",
     close: "Close",
   },
+  frame: {
+    title: "A frame",
+    frames: [
+      null,
+      {
+        title: { text: "Noon" },
+        at: MORNING,
+        status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
+        picture: "/drawings/4.webp",
+      },
+      null,
+      null,
+      null,
+      null,
+    ],
+    nothing: "Nothing hangs here yet.",
+    close: "Close",
+  },
+  storage: {
+    title: "Art storage",
+    items: [
+      {
+        title: { text: "The Pond" },
+        at: MORNING,
+        status: [{ said: { text: "a study" } }, ", ", { time: MORNING }],
+        picture: "/drawings/3.webp",
+      },
+      {
+        title: { text: "Moss" },
+        at: MORNING,
+        status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
+        picture: "/drawings/1.webp",
+      },
+    ],
+    nothing: "No drawings in art storage yet.",
+    close: "Close",
+    back: "Back to the list",
+  },
 };
 
 // The card in a router, as on the page, since its links may be the app's.
@@ -309,6 +354,49 @@ it("says when the bookshelf has nothing to show yet", () => {
   ]) {
     expect(screen.getByText(nothing).tagName).toBe("P");
   }
+});
+
+it("opens a frame's drawing large in a popup, or says nothing hangs there", () => {
+  const closed = vi.fn();
+  inApp(<FramePopup card={CARDS.frame} frame={2} onClose={closed} />);
+  const picture = screen.getByRole("img", { name: "Noon" });
+  expect(picture.getAttribute("src")).toBe("/drawings/4.webp");
+  expect(picture.closest("dialog")?.hasAttribute("open")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(closed).toHaveBeenCalledOnce();
+  cleanup();
+  inApp(<FramePopup card={CARDS.frame} frame={1} onClose={() => {}} />);
+  expect(screen.getByText("Nothing hangs here yet.").tagName).toBe("P");
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("opens art storage's drawings as previews, each opening large", () => {
+  const closed = vi.fn();
+  inApp(<StoragePopup card={CARDS.storage} onClose={closed} />);
+  expect(screen.getByRole("heading", { name: "Art storage" })).toBeTruthy();
+  const previews = [...document.querySelectorAll(".previews img")];
+  expect(previews.map((img) => img.getAttribute("src"))).toEqual([
+    "/drawings/3.webp",
+    "/drawings/1.webp",
+  ]);
+  // Loaded only as they come near the view, as there may be many.
+  expect(previews.every((img) => img.getAttribute("loading") === "lazy")).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "The Pond" }));
+  expect(
+    screen.getByRole("img", { name: "The Pond" }).getAttribute("src"),
+  ).toBe("/drawings/3.webp");
+  expect(screen.queryByRole("heading", { name: "Art storage" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  expect(screen.getByRole("heading", { name: "Art storage" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(closed).toHaveBeenCalledOnce();
+  cleanup();
+  inApp(
+    <StoragePopup card={{ ...CARDS.storage, items: [] }} onClose={() => {}} />,
+  );
+  expect(screen.getByText("No drawings in art storage yet.").tagName).toBe("P");
 });
 
 it("says when the cabinet has nothing in it, and stays shut until opened", () => {

@@ -237,8 +237,13 @@ def drawn_work(context: PageContext, said: Translated, work: Work) -> Data:
         "status": context.words.parts(
             "works.status", form={"said": written(said, work.form)}, when={"time": when}
         ),
-        "picture": f"/drawings/{work.id}{PICTURE_SUFFIX}",
+        "picture": picture_address(work.id),
     }
+
+
+def picture_address(number: int) -> str:
+    """Where the picture of the drawing `number` is served (see web's DRAWING)."""
+    return f"/drawings/{number}{PICTURE_SUFFIX}"
 
 
 def works_words(words: Words) -> Data:

@@ -229,6 +229,8 @@ def test_the_town_s_own_parts_say_what_they_are(database):
                 "writing": "The writing cabinet",
                 "jukebox": "The jukebox",
                 "books": "The bookshelf",
+                "frame": "A frame",
+                "storage": "Art storage",
             },
             "places": {
                 "home": "Home",
@@ -725,6 +727,46 @@ def test_the_terminal_card_shows_only_the_latest_few(database):
     items = shown_cards(database)["terminal"]["items"]
     assert len(items) == LOOKUPS_SHOWN
     assert f"topic number {LOOKUPS_SHOWN}" not in json.dumps(items)  # the oldest
+
+
+def test_each_frame_shows_what_hangs_in_it_and_art_storage_the_rest(database):
+    _, conn = database
+    works = Works(conn)
+    sun = "circle 1 1 1 fill #000"
+    old = works.drawing(
+        "a sketch", "Old", "the moon", sun, NOW - timedelta(days=2), "workshop"
+    )
+    pond = works.drawing(
+        "a study", "Pond", "the pond", sun, NOW - timedelta(days=1), "workshop"
+    )
+    hung = works.drawing("a sketch", "Noon", "the sun", sun, NOW, "workshop")
+    works.hang(hung.id, 2)
+    shown = shown_cards(database)
+    frames = shown["frame"]
+    assert (frames["title"], frames["nothing"], frames["close"]) == (
+        "A frame",
+        "Nothing hangs here yet.",
+        "Close",
+    )
+    assert [frame and frame["title"]["text"] for frame in frames["frames"]] == [
+        None,
+        "Noon",
+        None,
+        None,
+        None,
+        None,
+    ]
+    assert frames["frames"][1]["picture"] == f"/drawings/{hung.id}.webp"
+    storage = shown["storage"]
+    assert (storage["title"], storage["nothing"]) == (
+        "Art storage",
+        "No drawings in art storage yet.",
+    )
+    # What does not hang, newest first.
+    assert [item["picture"] for item in storage["items"]] == [
+        f"/drawings/{pond.id}.webp",
+        f"/drawings/{old.id}.webp",
+    ]
 
 
 def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(database):

@@ -518,7 +518,9 @@ MIGRATIONS: tuple[str, ...] = (
     -- or 'drawing'), in the form it chose ("a poem"), with its title and its text
     -- (a drawing's, for a drawing: see making.drawings), when and where it made it
     -- (town time), for a part of a serial, which serial and which part, and for a
-    -- drawing, its subject, in a few words. Only writing comes in serials.
+    -- drawing, its subject, in a few words, and the gallery's frame it hangs in,
+    -- if any (1 to 6, left to right; none, in art storage). Only writing comes
+    -- in serials, and only drawings hang, one to a frame.
     CREATE TABLE works (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL CHECK (kind IN ('writing', 'drawing')),
@@ -530,9 +532,11 @@ MIGRATIONS: tuple[str, ...] = (
         serial INTEGER REFERENCES serials (id),
         part INTEGER CHECK (part > 0),
         subject TEXT,
+        hung INTEGER UNIQUE CHECK (hung BETWEEN 1 AND 6),
         CHECK ((serial IS NULL) = (part IS NULL)),
         CHECK (kind = 'writing' OR serial IS NULL),
         CHECK ((kind = 'drawing') = (subject IS NOT NULL)),
+        CHECK (kind = 'drawing' OR hung IS NULL),
         UNIQUE (serial, part)
     ) STRICT;
     CREATE INDEX works_by_time ON works (made_at);

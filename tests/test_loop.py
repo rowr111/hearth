@@ -27,7 +27,7 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.making.drawings import MOST_A_DAY as MOST_DRAWN_A_DAY
 from hearth.making.drawings import painted, read_drawing
-from hearth.making.works import LET_GO_AFTER, MOST_A_DAY, Works
+from hearth.making.works import FRAMES, LET_GO_AFTER, MOST_A_DAY, Works
 from hearth.reading.books import MOST_A_DAY as MOST_READINGS_A_DAY
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.diary import Diary
@@ -4057,3 +4057,75 @@ def test_the_easel_is_not_offered_without_it_in_it_to_draw(conn, tmp_path):
     assert "draw something" not in [m.label for m in loop.world.offered_moves()]
     loop, _ = easel_loop(conn, tmp_path, EaselDrawer())
     assert "draw something" in [m.label for m in loop.world.offered_moves()]
+
+
+def hung(conn):
+    return {frame: work.title for frame, work in Works(conn).hanging().items()}
+
+
+def test_it_hangs_what_it_chose_to_in_the_first_frame_free(conn, tmp_path):
+    works = Works(conn)
+    first = works.drawing("a sketch", "Old", "the moon", SUN, MORNING, "workshop")
+    works.hang(first.id, 1)
+    drawer = EaselDrawer(
+        Drawn("a sketch", "Noon", "the sun", SUN),
+        looked=Looked("Bright.", "Noon", hang=True),
+    )
+    loop, clock = easel_loop(conn, tmp_path, drawer)
+    draw_at_the_easel(loop, clock)
+    # It was shown what hung, as it looked.
+    assert {f: w.title for f, w in drawer.looks[0].hanging.items()} == {1: "Old"}
+    assert hung(conn) == {1: "Old", 2: "Noon"}
+    assert 'hung "Noon" in the gallery' in feed(conn, "did")
+
+
+def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
+    works = Works(conn)
+    for frame in range(1, FRAMES + 1):
+        work = works.drawing(
+            "a sketch",
+            f"Old {frame}",
+            f"thing {frame}",
+            SUN,
+            MORNING - timedelta(days=1),
+            "workshop",
+        )
+        works.hang(work.id, frame)
+    drawer = EaselDrawer(
+        Drawn("a sketch", "Noon", "the sun", SUN),
+        looked=Looked("Bright.", "Noon", hang=True, take_down=4),
+    )
+    loop, clock = easel_loop(conn, tmp_path, drawer)
+    draw_at_the_easel(loop, clock)
+    assert hung(conn)[4] == "Noon"
+    assert [work.title for work in works.in_storage()] == ["Old 4"]
+    assert 'took "Old 4" down to art storage, and hung "Noon" in its place' in feed(
+        conn, "did"
+    )
+
+
+def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path):
+    works = Works(conn)
+    for frame in range(1, FRAMES + 1):
+        work = works.drawing(
+            "a sketch",
+            f"Old {frame}",
+            f"thing {frame}",
+            SUN,
+            MORNING - timedelta(days=1),
+            "workshop",
+        )
+        works.hang(work.id, frame)
+    drawer = EaselDrawer(
+        Drawn("a sketch", "Noon", "the sun", SUN),
+        Drawn("a sketch", "Dusk", "the dusk", SUN),
+        looked=Looked("Bright.", "Noon", hang=True, take_down=FRAMES + 3),
+    )
+    loop, clock = easel_loop(conn, tmp_path, drawer)
+    draw_at_the_easel(loop, clock)
+    drawer.looked = Looked("Quiet.", "Dusk", hang=False)
+    clock.advance(timedelta(hours=1))
+    draw_at_the_easel(loop, clock)
+    assert "Noon" not in hung(conn).values() and "Dusk" not in hung(conn).values()
+    assert [work.title for work in works.in_storage()] == ["Dusk", "Noon"]
+    assert not [line for line in feed(conn, "did") if line.startswith("hung")]

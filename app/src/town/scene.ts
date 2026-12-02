@@ -382,6 +382,24 @@ export function clickableAt(
   return found?.placed ?? null;
 }
 
+// The gallery's frames in `view` (the things showing the "frame" card), left to
+// right, as hearth counts them.
+export function framesOf(view: TownMap): Placed[] {
+  return view.objects
+    .filter((placed) => placed.card === "frame")
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+}
+
+// Which of the gallery's frames `placed` is, counting from 1, left to right, as
+// hearth counts them (see framesOf); 0 for anything else.
+export function frameNumber(view: TownMap, placed: Placed): number {
+  return (
+    framesOf(view).findIndex(
+      (frame) => frame.x === placed.x && frame.y === placed.y,
+    ) + 1
+  );
+}
+
 // The name of a clickable thing, shown beside it on hover, from `names` as the town's
 // words give them: a thing with a card by its card's title, a building by its
 // place's name; or none.

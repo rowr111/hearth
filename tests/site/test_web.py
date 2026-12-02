@@ -312,6 +312,7 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
         "mail",
         "chores",
         "finds",
+        "frames",
         "pins",
         "thought",
         "hour",

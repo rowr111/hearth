@@ -1,7 +1,8 @@
 // What it drew of its own, as Its days shows it: by title alone (DrawnTitles), each
 // opening large in a popup (DrawingShown), as its picture, which hearth painted
 // from the drawing and serves from its own site; the page may show hearth's
-// pictures and no others.
+// pictures and no others. The gallery's art storage shows them as small previews
+// instead (DrawnPreviews).
 
 import type { DrawnWork } from "./data/shared";
 import { SaidText, Sentence } from "./shown";
@@ -33,6 +34,36 @@ export function DrawnTitles({
           <span className="status">
             <Sentence parts={drawing.status} />
           </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// What it drew, as small previews in a grid, each with its title under it: a
+// preview opens it large (`open`). Each picture loads only as it comes near the
+// page's view, as there may be many.
+export function DrawnPreviews({
+  drawings,
+  open,
+}: {
+  drawings: DrawnWork[];
+  open: (drawing: DrawnWork) => void;
+}) {
+  return (
+    <ul className="previews">
+      {drawings.map((drawing) => (
+        <li key={drawing.picture}>
+          <button type="button" onClick={() => open(drawing)}>
+            <img
+              src={drawing.picture}
+              alt=""
+              loading="lazy"
+              width={PICTURE_SIZE}
+              height={PICTURE_SIZE}
+            />
+            <SaidText said={drawing.title} />
+          </button>
         </li>
       ))}
     </ul>

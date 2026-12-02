@@ -5,7 +5,8 @@ hour, the weather, and when it last chose what to do next (for the thought bubbl
 frame's version, see frame.) While it is in an indoor place it is told which, and
 what it is doing there, so the page can show the room with it at that activity's
 spot; and how the chores stand and how many finds it has kept, which the room
-shows; and what is pinned on the noticeboard, which the town shows.
+shows; what is pinned on the noticeboard, which the town shows; and what hangs in
+the gallery's frames, which its room shows.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
@@ -20,8 +21,9 @@ from typing import Any
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
+from hearth.making.works import FRAMES, Works
 from hearth.remembering.thoughts import Thoughts
-from hearth.site.api.shared import known_weather
+from hearth.site.api.shared import known_weather, picture_address
 from hearth.site.context import PageContext, connect_read_only
 from hearth.state import load_state
 from hearth.town.chores import Chores
@@ -45,8 +47,10 @@ def town_state(context: PageContext) -> dict[str, Any]:
     or walking (a walk always shows on the town), and `activity` the label of what
     it is doing, or None when nothing is under way or it is walking. `chores` says
     how each chore stands ("going", "low" or "out", see chores), `finds` how
-    many things it has kept, and `pins` the ids of what is pinned on the
-    noticeboard, for the page to show them, and to tell what is new to it."""
+    many things it has kept, `pins` the ids of what is pinned on the
+    noticeboard, for the page to show them, and to tell what is new to it, and
+    `frames` the picture hanging in each of the gallery's frames, left to right,
+    by its address, or None for an empty frame, for the room to paint."""
     now = context.clock.now()
     conn = connect_read_only(context.database)
     try:
@@ -57,12 +61,17 @@ def town_state(context: PageContext) -> dict[str, Any]:
         latest = Thoughts(conn).latest(1)
         chores = Chores(conn, context.town).states(now)
         finds = len(Finds(conn, ()).kept())
+        hanging = Works(conn).hanging()
     finally:
         conn.close()
     local = to_local(now)
     around = {
         "chores": chores,
         "finds": finds,
+        "frames": [
+            picture_address(hanging[frame].id) if frame in hanging else None
+            for frame in range(1, FRAMES + 1)
+        ],
         "pins": pins,
         "thought": _real_ms(context.clock, latest[0].at) if latest else None,
         "hour": local.hour + local.minute / 60 + local.second / 3600,

@@ -3,6 +3,7 @@ shown, drawing, stepping back to look at it painted, and reading the answers."""
 
 import base64
 import json
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -121,6 +122,8 @@ def test_the_big_model_draws_then_looks_at_the_picture(conn):
             "title": "Noon Sun",
             "changes": [{"line": 1, "becomes": ""}],
             "add": "",
+            "hang": True,
+            "take_down": 0,
         }
     )
     client = FakeClient(
@@ -129,7 +132,7 @@ def test_the_big_model_draws_then_looks_at_the_picture(conn):
     drawer, budget = make(conn, client)
     assert drawer.draw(context()) == Drawn("a sketch", "Noon", "the sun", TEXT)
     look = looking()
-    assert drawer.look(look) == Looked("Too plain.", "Noon Sun", {1: ""}, "")
+    assert drawer.look(look) == Looked("Too plain.", "Noon Sun", {1: ""}, "", hang=True)
     draw_call, look_call = client.beta.messages.calls
     for call in (draw_call, look_call):
         assert call["model"] == WRITING_MODEL
@@ -185,6 +188,8 @@ def test_what_it_made_of_its_drawing_is_read_and_kept_short():
                 {"line": 3, "becomes": "circle 1 1 1 fill #fff"},
             ],
             "add": "a",
+            "hang": True,
+            "take_down": 4,
         }
     )
     assert parse_looked(answer) == Looked(
@@ -192,6 +197,8 @@ def test_what_it_made_of_its_drawing_is_read_and_kept_short():
         "Noon",
         {2: "", 3: "circle 1 1 1 fill #fff"},
         "a",
+        hang=True,
+        take_down=4,
     )
 
 
@@ -243,3 +250,13 @@ def test_the_scripted_drawer_draws_a_subject_not_resting_under_a_new_title():
 def test_lines_it_could_not_draw_are_shown_by_what_they_said():
     look = LookContext(DRAWN, read_drawing(TEXT)[0], [Unread(4, "star 1 2", "no")], b"")
     assert '- "star 1 2": no' in look_prompt(look)
+
+
+def test_looking_shows_the_gallery_s_walls_and_asks_whether_to_hang_it():
+    look = looking()
+    prompt = look_prompt(replace(look, hanging={2: LAST}))
+    assert "The 6 frames on your gallery's wall, left to right:" in prompt
+    assert '1: empty\n2: "The Pond", of the pond at dusk\n3: empty' in prompt
+    assert "As take_down, 0, as there is a frame free." in prompt
+    full = look_prompt(replace(look, hanging=dict.fromkeys(range(1, 7), LAST)))
+    assert "as every frame is full, the number of the frame" in full

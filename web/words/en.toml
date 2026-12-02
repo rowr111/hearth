@@ -128,6 +128,16 @@ nothing = "Nothing written of its own yet."
 title = "The jukebox"
 nothing = "No tunes yet."
 
+# One of the gallery's frames, which opens the drawing hanging in it large in a
+# popup; and art storage, which opens the drawings kept in it, not hanging.
+[cards.frame]
+title = "A frame"
+nothing = "Nothing hangs here yet."
+
+[cards.storage]
+title = "Art storage"
+nothing = "No drawings in art storage yet."
+
 # The den's bookshelf, which opens in a popup: the book it is reading now and how
 # far along it is, the books it has finished (and how many times, past once), and
 # its notebook of lines it loved, each with its book and when it copied it out.

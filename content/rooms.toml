@@ -221,7 +221,7 @@ rows = """
 |^^^^^^^^^^^^^^|
 |mmmmmmmmmmmmmm|
 |--------------|
-|;:::::;;:::;:;|
+|;:;;::;;:::;:;|
 |::::::::::::::|
 |unnnu:nn:uuuuu|
 |unnnu:uu:unnnu|
@@ -233,26 +233,32 @@ rows = """
 [[rooms.gallery.objects]]
 name = "frame"
 at = [2, 0]
+card = "frame"
 
 [[rooms.gallery.objects]]
 name = "frame"
 at = [4, 0]
+card = "frame"
 
 [[rooms.gallery.objects]]
 name = "frame"
 at = [6, 0]
+card = "frame"
 
 [[rooms.gallery.objects]]
 name = "frame"
 at = [8, 0]
+card = "frame"
 
 [[rooms.gallery.objects]]
 name = "frame"
 at = [10, 0]
+card = "frame"
 
 [[rooms.gallery.objects]]
 name = "frame"
 at = [12, 0]
+card = "frame"
 
 [[rooms.gallery.objects]]
 name = "plinth"
@@ -271,6 +277,11 @@ card = "jukebox"
 name = "cabinet"
 at = [7, 3]
 card = "writing"
+
+[[rooms.gallery.objects]]
+name = "art storage"
+at = [3, 3]
+card = "storage"
 
 [[rooms.gallery.objects]]
 name = "museum bench"

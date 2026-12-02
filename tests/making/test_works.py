@@ -11,6 +11,7 @@ from hearth.making.drawings import MOST_SUBJECT_CHARS
 from hearth.making.works import (
     DRAWING,
     FINISHED,
+    FRAMES,
     LET_GO,
     LET_GO_AFTER,
     MOST_A_DAY,
@@ -289,3 +290,34 @@ def test_it_draws_so_many_a_real_day(conn):
     later = NOW + timedelta(hours=MOST_DRAWN_A_DAY)
     assert not works.room_to_draw(later, lambda moment: moment)
     assert works.room_to_draw(later + timedelta(days=1), lambda moment: moment)
+
+
+def test_a_drawing_hangs_in_a_frame_one_to_a_frame_the_rest_in_storage(conn):
+    works = Works(conn)
+    pond = drawing(works)
+    moon = drawing(works, "The Moon", NOW + timedelta(minutes=1), "the moon")
+    assert works.hanging() == {}
+    assert [work.title for work in works.in_storage()] == ["The Moon", "The Pond"]
+    assert works.hang(pond.id, 3) is None
+    assert {frame: work.title for frame, work in works.hanging().items()} == {
+        3: "The Pond"
+    }
+    assert [work.title for work in works.in_storage()] == ["The Moon"]
+    # Hung in its place, what was there goes to storage.
+    down = works.hang(moon.id, 3)
+    assert down is not None and down.title == "The Pond"
+    assert works.hanging()[3].title == "The Moon"
+    assert [work.title for work in works.in_storage()] == ["The Pond"]
+    # Moved to another frame, it leaves the first free.
+    assert works.hang(moon.id, FRAMES) is None
+    assert list(works.hanging()) == [FRAMES]
+
+
+def test_only_a_drawing_hangs_and_only_in_a_frame_there_is(conn):
+    works = Works(conn)
+    written = piece(works)
+    drawn = drawing(works)
+    for work_id, frame in ((written.id, 1), (drawn.id, 0), (drawn.id, FRAMES + 1)):
+        with pytest.raises(WorkError):
+            works.hang(work_id, frame)
+    assert works.hanging() == {}

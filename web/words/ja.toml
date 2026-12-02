@@ -112,6 +112,14 @@ nothing = "まだ自分の作品を書いていません。"
 title = "ジュークボックス"
 nothing = "まだ曲がありません。"
 
+[cards.frame]
+title = "額縁"
+nothing = "まだ何も飾られていません。"
+
+[cards.storage]
+title = "絵の収納"
+nothing = "絵の収納にはまだ絵がありません。"
+
 [cards.books]
 title = "本棚"
 by = "{author}"

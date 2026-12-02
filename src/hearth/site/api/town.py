@@ -24,7 +24,7 @@ from datetime import datetime
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People, name_of
-from hearth.making.works import Works
+from hearth.making.works import FRAMES, Works
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
@@ -33,6 +33,7 @@ from hearth.resident.needs import Needs
 from hearth.site.api.shared import (
     Data,
     diary_today,
+    drawn_work,
     feed_line,
     found_words,
     known_weather,
@@ -98,7 +99,9 @@ def cards(context: PageContext) -> Data:
     resident), `board` (what is pinned, each with a way to answer it), `finds` (what
     it has kept), `diary` (today's diary), `terminal` (what it has looked up
     lately), `writing` (what it has written of its own, in the gallery's cabinet),
-    `jukebox` (the gallery's jukebox) and `books` (the den's bookshelf)."""
+    `jukebox` (the gallery's jukebox), `books` (the den's bookshelf), `frame` (what
+    hangs in each of the gallery's frames) and `storage` (the drawings in the
+    gallery's art storage)."""
     # Each of CARDS, in its order.
     return page(
         context,
@@ -111,6 +114,8 @@ def cards(context: PageContext) -> Data:
             "writing": _writing_card(context, conn, said),
             "jukebox": _jukebox_card(context),
             "books": _books_card(context, conn),
+            "frame": _frame_card(context, conn, said),
+            "storage": _storage_card(context, conn, said),
         },
     )
 
@@ -498,6 +503,39 @@ def _writing_card(
         ],
         "nothing": words.say("cards.writing.nothing"),
         **works_words(words),
+    }
+
+
+def _frame_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """The gallery's frames, left to right: the drawing hanging in each (see
+    drawn_work), or None for an empty one, for the frame clicked to open large in a
+    popup; with what an empty one says, and the popup's words."""
+    words, hanging = context.words, Works(conn).hanging()
+    return {
+        "title": words.say("cards.frame.title"),
+        "frames": [
+            drawn_work(context, said, hanging[frame]) if frame in hanging else None
+            for frame in range(1, FRAMES + 1)
+        ],
+        "nothing": words.say("cards.frame.nothing"),
+        "close": words.say("works.close"),
+    }
+
+
+def _storage_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """The gallery's art storage: every drawing not hanging, newest first (see
+    drawn_work), each opening large in a popup; with the popup's words."""
+    words = context.words
+    return {
+        "title": words.say("cards.storage.title"),
+        "items": [drawn_work(context, said, work) for work in Works(conn).in_storage()],
+        "nothing": words.say("cards.storage.nothing"),
+        "close": words.say("works.close"),
+        "back": words.say("works.back"),
     }
 
 

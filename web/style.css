@@ -744,6 +744,38 @@ h3 {
   border: 2px solid var(--ink);
 }
 
+/* The gallery's art storage, in a popup: its drawings as small previews in a grid,
+   each its picture edged in ink with its title under it. */
+
+.previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.previews button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.previews img {
+  width: 100%;
+  height: auto;
+  border: 2px solid var(--ink);
+}
+
 /* The den's bookshelf, in a popup: a book by its title, a little bolder (not in
    italics, which Japanese does not use), and a line from its notebook set off as a
    quotation, its line breaks kept. */

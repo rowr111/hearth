@@ -28,7 +28,7 @@ from hearth.making.drawings import (
     revised,
     subject_words,
 )
-from hearth.making.works import DRAWING, MOST_OPEN, Work, WorkError, Works
+from hearth.making.works import DRAWING, FRAMES, MOST_OPEN, Work, WorkError, Works
 from hearth.reading.books import FINISHED, PUT_DOWN, Book, Shelf
 from hearth.remembering.diary import Diary, Entry, excerpt
 from hearth.remembering.knowledge import (
@@ -2075,7 +2075,8 @@ class Loop:
         to look at it, painted, and mend it if it likes. It is kept, with its
         picture, only if its subject is not resting (see making.drawings' resting)
         and the picture passes its check (see screening); what it drew goes in its
-        memory as it is kept. `doing` is how the sitting reads ("drawing at the
+        memory as it is kept, and up on the gallery's wall if it chose so, looking
+        at it (see _hang). `doing` is how the sitting reads ("drawing at the
         easel")."""
         self._made = None
         self._looked = None
@@ -2137,7 +2138,9 @@ class Loop:
             log.info("%d lines of a drawing could not be drawn.", len(unread))
         picture = painted(drawing)
         title = drawn.title
-        looked = drawer.look(LookContext(drawn, drawing, unread, picture))
+        looked = drawer.look(
+            LookContext(drawn, drawing, unread, picture, works.hanging())
+        )
         if looked is not None:
             self._looked = looked.impression or None
             title = looked.title or title
@@ -2176,6 +2179,8 @@ class Loop:
                     place,
                     DRAWING_MEMORY_STRENGTH,
                 )
+                if looked is not None and looked.hang:
+                    self._hang(work, looked.take_down, at)
         except (WorkError, OSError) as error:
             log.info("Nothing kept from the easel: %s", error)
             self._looked = None
@@ -2185,6 +2190,31 @@ class Loop:
             return
         self._made = work
         log.info("Drew %s of %d shapes.", work.form, len(drawing.shapes))
+
+    def _hang(self, work: Work, take_down: int | None, at: datetime) -> None:
+        """Hang the drawing `work` in the gallery, as it chose: in the first frame
+        free, left to right, or, every frame full, in place of the one it named in
+        `take_down`, whose drawing goes to art storage. Named no frame there is,
+        with none free, it stays in art storage. The feed says what went up, and
+        what came down."""
+        works = self.works
+        assert works is not None
+        hanging = works.hanging()
+        free = next((f for f in range(1, FRAMES + 1) if f not in hanging), None)
+        frame = free if free is not None else take_down
+        if frame not in range(1, FRAMES + 1):
+            log.info('"%s" was kept in art storage: no frame was free.', work.title)
+            return
+        down = works.hang(work.id, frame)
+        if down is None:
+            self.memory.add_feed(at, "did", f'hung "{work.title}" in the gallery')
+        else:
+            self.memory.add_feed(
+                at,
+                "did",
+                f'took "{down.title}" down to art storage, and hung '
+                f'"{work.title}" in its place',
+            )
 
     def _keep_picture(self, number: int, picture: bytes) -> None:
         """Keep a drawing's picture as <number>.webp (see making.drawings'
