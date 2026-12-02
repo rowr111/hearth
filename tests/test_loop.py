@@ -27,7 +27,14 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import painted, read_painting
-from hearth.making.works import FRAMES, LET_GO_AFTER, MOST_A_DAY, Works
+from hearth.making.works import (
+    FRAMES,
+    LET_GO_AFTER,
+    MOST_A_DAY,
+    PAINTING,
+    WRITING,
+    Works,
+)
 from hearth.reading.books import MOST_A_DAY as MOST_READINGS_A_DAY
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.diary import Diary
@@ -587,12 +594,15 @@ def test_when_nothing_it_writes_can_be_kept_the_feed_says_so(conn):
     sit_at_the_desk(loop, clock)
     assert "sat at the desk but found no words of its own" in feed(conn, "did")
     assert [work.title for work in works.latest(5)] == ["Heron"]
+    # The go still counts toward the day's, as it cost.
+    [(at,)] = conn.execute("SELECT at FROM making_goes WHERE kind = 'writing'")
+    assert at is not None
 
 
-def test_the_desk_is_not_offered_once_it_has_written_its_fill_today(conn):
+def test_the_desk_is_not_offered_once_it_has_had_its_goes_today(conn):
     works = Works(conn)
     for number in range(MOST_A_DAY):
-        works.piece("a poem", f"Piece {number}", "Words.", MORNING, "home")
+        works.went(WRITING, MORNING + timedelta(minutes=number))
     loop, _ = desk_loop(conn, DeskWriter())
     offered = [move.label for move in loop.world.offered_moves()]
     assert "write something of your own" not in offered
@@ -4031,6 +4041,8 @@ def test_a_painting_that_does_not_pass_its_check_is_not_kept(conn, tmp_path):
     assert Works(conn).paintings(5) == []
     assert "painted at the easel, but did not keep what it painted" in feed(conn, "did")
     assert not (tmp_path / "paintings").exists()
+    # The go still counts toward the day's, as it cost.
+    assert goes_at_the_easel(conn) == 1
     # Nor is one that could not be checked.
     screener.verdict = None
     clock.advance(timedelta(hours=1))
@@ -4051,14 +4063,21 @@ def test_when_nothing_comes_at_the_easel_the_feed_says_so(conn, tmp_path):
     clock2.advance(timedelta(hours=1))
     paint_at_the_easel(loop2, clock2)
     assert Works(conn).paintings(5) == []
+    # Each go counted all the same.
+    assert goes_at_the_easel(conn) == 2
 
 
-def test_the_easel_is_not_offered_once_it_has_painted_its_fill_today(conn, tmp_path):
+def goes_at_the_easel(conn):
+    [(count,)] = conn.execute(
+        "SELECT COUNT(*) FROM making_goes WHERE kind = 'painting'"
+    )
+    return count
+
+
+def test_the_easel_is_not_offered_once_it_has_had_its_goes_today(conn, tmp_path):
     works = Works(conn)
     for number in range(MOST_PAINTED_A_DAY):
-        works.painting(
-            "a sketch", f"Sun {number}", f"sun {number}", SUN, MORNING, "workshop"
-        )
+        works.went(PAINTING, MORNING + timedelta(minutes=number))
     loop, _ = easel_loop(conn, tmp_path, EaselPainter())
     offered = [move.label for move in loop.world.offered_moves()]
     assert "paint something" not in offered

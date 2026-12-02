@@ -48,8 +48,9 @@ and grain through their color (BRUSHWORK), and a canvas's faint weave over all
 painting always comes out the same, and the picture the resident looks at is the
 one kept.
 
-Some limits are on painting itself, also kept here: at most MOST_A_DAY paintings in
-a real day (not a town day; see room_to_paint), and, so one subject does not take
+Some limits are on painting itself, also kept here: at most MOST_A_DAY goes at the
+easel in a real day (not a town day; see room_to_paint), kept or not, as each costs,
+and, so one subject does not take
 over, a word of a subject may be in at most SUBJECT_LIMIT of the last
 SUBJECTS_COMPARED paintings' subjects (see resting): past that, the word rests until
 older paintings make room for it again.
@@ -589,11 +590,11 @@ def resting(recent: Iterable[str]) -> frozenset[str]:
 
 
 def room_to_paint(
-    made: Sequence[datetime], now: datetime, real_time: Callable[[datetime], datetime]
+    goes: Sequence[datetime], now: datetime, real_time: Callable[[datetime], datetime]
 ) -> bool:
     """Whether it may paint again at `now` (town time): fewer than MOST_A_DAY of its
-    last paintings, made at the town moments `made`, were made on the real day it is
-    now, by the local clock. `real_time` is the real moment of a town moment."""
+    last goes at the easel, had at the town moments `goes`, were on the real day it
+    is now, by the local clock. `real_time` is the real moment of a town moment."""
     today = to_local(real_time(now)).date()
-    made_today = sum(1 for at in made if to_local(real_time(at)).date() == today)
-    return made_today < MOST_A_DAY
+    goes_today = sum(1 for at in goes if to_local(real_time(at)).date() == today)
+    return goes_today < MOST_A_DAY

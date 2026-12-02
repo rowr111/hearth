@@ -28,7 +28,15 @@ from hearth.making.paintings import (
     revised,
     subject_words,
 )
-from hearth.making.works import FRAMES, MOST_OPEN, PAINTING, Work, WorkError, Works
+from hearth.making.works import (
+    FRAMES,
+    MOST_OPEN,
+    PAINTING,
+    WRITING,
+    Work,
+    WorkError,
+    Works,
+)
 from hearth.reading.books import FINISHED, PUT_DOWN, Book, Shelf
 from hearth.remembering.diary import Diary, Entry, excerpt
 from hearth.remembering.knowledge import (
@@ -2003,6 +2011,8 @@ class Loop:
             older=self.works.one_older(self.rng, skip=1),
             titles=[work.title for work in latest[1:]],
         )
+        # The go counts toward the day's, whatever comes of it, as it costs.
+        self.works.went(WRITING, at)
         written = self.writer.write_piece(context)
         with transaction(self.conn):
             made = None
@@ -2118,6 +2128,8 @@ class Loop:
             earlier=recent[1 : PAINTINGS_SHOWN + 1],
             resting=resting_now,
         )
+        # The go counts toward the day's, whatever comes of it, as it costs.
+        works.went(PAINTING, at)
         made = painter.paint(context)
         if made is None:
             self.memory.add_feed(at, "did", "stood at the easel but nothing came")

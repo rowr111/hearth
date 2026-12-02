@@ -23,6 +23,7 @@ from hearth.making.works import (
     PUT_DOWN,
     TITLES_COMPARED,
     WORDS_KEPT,
+    WRITING,
     WorkError,
     Works,
 )
@@ -94,12 +95,14 @@ def test_a_title_used_lately_is_not_used_again(conn):
     piece(works, "Moss after rain", at=NOW + timedelta(hours=1))
 
 
-def test_it_writes_so_many_pieces_a_town_day(conn):
+def test_it_has_so_many_goes_at_the_desk_a_town_day_kept_or_not(conn):
     works = Works(conn)
     for number in range(MOST_A_DAY):
         assert works.room_today(NOW)
-        piece(works, f"Piece {number}", at=NOW + timedelta(minutes=number))
+        works.went(WRITING, NOW + timedelta(minutes=number))
     assert not works.room_today(NOW)
+    # What it kept does not count of itself: its goes do.
+    assert works.latest(5) == []
     # The town day ends at 4 am, not midnight.
     late = NOW.replace(hour=23, minute=30)
     assert not works.room_today(late)
@@ -298,19 +301,27 @@ def test_its_writing_and_its_paintings_are_kept_apart(conn):
     assert works.one_older(random.Random(1), skip=0) == written
     assert works.paintings(5) == [painted]
     assert works.painted_on(NOW.date()) == [painted]
-    # Paintings never count against how much it may write in a day.
-    for minute in range(2, MOST_A_DAY + 1):
-        painting(works, title=f"Pond {minute}", at=NOW + timedelta(minutes=minute))
+    # Goes at the easel never count against how much it may write in a day, nor
+    # goes at the desk against how much it may paint.
+    for minute in range(MOST_A_DAY):
+        works.went(PAINTING, NOW + timedelta(minutes=minute))
     assert works.room_today(NOW)
+    for minute in range(MOST_A_DAY):
+        works.went(WRITING, NOW + timedelta(hours=1, minutes=minute))
+    assert not works.room_today(NOW)
+    assert not works.room_to_paint(NOW + timedelta(hours=2), lambda moment: moment)
 
 
-def test_it_paints_so_many_a_real_day(conn):
+def test_it_has_so_many_goes_at_the_easel_a_real_day_kept_or_not(conn):
     works = Works(conn)
     for hour in range(MOST_PAINTED_A_DAY):
-        painting(works, title=f"Pond {hour}", at=NOW + timedelta(hours=hour))
+        assert works.room_to_paint(NOW + timedelta(hours=hour), lambda moment: moment)
+        works.went(PAINTING, NOW + timedelta(hours=hour))
     later = NOW + timedelta(hours=MOST_PAINTED_A_DAY)
     assert not works.room_to_paint(later, lambda moment: moment)
     assert works.room_to_paint(later + timedelta(days=1), lambda moment: moment)
+    # What it kept does not count of itself: its goes do.
+    assert works.paintings(5) == []
 
 
 def test_a_painting_hangs_in_a_frame_one_to_a_frame_the_rest_in_storage(conn):

@@ -541,6 +541,16 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     CREATE INDEX works_by_time ON works (made_at);
 
+    -- Each go the resident has had at making something of its own (see
+    -- making.works): at the desk ('writing') or the easel ('painting'), and when
+    -- (town time), kept or not, as each costs; what its limits a day count.
+    CREATE TABLE making_goes (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting')),
+        at TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX making_goes_by_time ON making_goes (kind, at);
+
     -- How the resident stands with each book on the den's bookshelf it has opened
     -- (see reading.books), by the book's key: its bookmark (how far into the book's
     -- text it has read), whether it is reading it, put it down or finished it,

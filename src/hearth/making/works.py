@@ -12,8 +12,11 @@ long is cut at a word to fit, not refused, so a painting is never lost for its
 name. What is said here of its writing, and every query of writing, is of writing
 alone.
 
+Every go at the desk or the easel is kept as it begins (see went), kept or not, as
+each costs: the limits a day count goes, not what was kept.
+
 Some limits are kept here, in code, whatever the writer says: at most MOST_A_DAY
-pieces in a town day (see room_today), each asked to be up to MOST_WORDS words and
+goes at the desk in a town day (see room_today), each piece asked to be up to MOST_WORDS words and
 kept up to WORDS_KEPT, so one that runs a little long is not thrown away; at most
 MOST_OPEN serials open at once, and MOST_PARTS parts to one, the last of which ends
 it; a title the same as one of the last TITLES_COMPARED (see same_title) is not
@@ -111,7 +114,8 @@ class Kept:
 
 
 class Works:
-    """The resident's works and serials (the works and serials tables)."""
+    """The resident's works and serials, and its goes at making them (the works,
+    serials and making_goes tables)."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -211,9 +215,21 @@ class Works:
         self, now: datetime, real_time: Callable[[datetime], datetime]
     ) -> bool:
         """Whether it may paint again at `now` (see making.paintings'
-        room_to_paint): `real_time` is the real moment of a town moment."""
-        made = [work.made_at for work in self.paintings(MOST_PAINTED_A_DAY)]
-        return room_to_paint(made, now, real_time)
+        room_to_paint), by its last goes at the easel: `real_time` is the real
+        moment of a town moment."""
+        rows = self.conn.execute(
+            "SELECT at FROM making_goes WHERE kind = ? ORDER BY at DESC LIMIT ?",
+            (PAINTING, MOST_PAINTED_A_DAY),
+        )
+        return room_to_paint([parse_db_time(row["at"]) for row in rows], now, real_time)
+
+    def went(self, kind: str, at: datetime) -> None:
+        """Keep a go at making something of `kind` (WRITING, at the desk, or
+        PAINTING, at the easel), begun at `at`, whatever comes of it."""
+        with storage.transaction(self.conn):
+            self.conn.execute(
+                "INSERT INTO making_goes (kind, at) VALUES (?, ?)", (kind, db_time(at))
+            )
 
     def start_serial(
         self,
@@ -331,9 +347,14 @@ class Works:
         return [_work(row) for row in rows]
 
     def room_today(self, now: datetime) -> bool:
-        """Whether it may write more today: it has written fewer than MOST_A_DAY
-        pieces in the town day `now` is in."""
-        return len(self.made_on(reflection_day(now))) < MOST_A_DAY
+        """Whether it may write more today: it has had fewer than MOST_A_DAY goes
+        at the desk in the town day `now` is in, kept or not."""
+        start, end = reflection_span(reflection_day(now))
+        [goes] = self.conn.execute(
+            "SELECT COUNT(*) FROM making_goes WHERE kind = ? AND at >= ? AND at < ?",
+            (WRITING, db_time(start), db_time(end)),
+        ).fetchone()
+        return goes < MOST_A_DAY
 
     def latest(self, limit: int) -> list[Work]:
         """The last `limit` things it wrote, newest first."""
