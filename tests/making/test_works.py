@@ -6,7 +6,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from hearth.making.drawings import MOST_A_DAY as MOST_DRAWN_A_DAY
+from hearth.making.drawings import MOST_SUBJECT_CHARS
 from hearth.making.works import (
+    DRAWING,
     FINISHED,
     LET_GO,
     LET_GO_AFTER,
@@ -215,3 +218,74 @@ def test_the_cabinet_shows_so_many_a_serial_counting_as_one(conn):
         "Piece 4",
     ]
     assert len(works.in_cabinet()) == 5
+
+
+DRAWN = "background #e9eef2\ncircle 760 220 80 fill #f2c14e"
+
+
+def drawing(works, title="The Pond", at=NOW, subject="the pond at dusk"):
+    return works.drawing("a sketch", title, subject, DRAWN, at, "workshop")
+
+
+def test_a_drawing_is_kept_with_its_subject(conn):
+    works = Works(conn)
+    work = works.drawing(
+        " a sketch ", " The Pond ", " the pond ", DRAWN, NOW, "workshop"
+    )
+    assert (work.kind, work.form, work.title, work.subject) == (
+        DRAWING,
+        "a sketch",
+        "The Pond",
+        "the pond",
+    )
+    assert works.drawings(5) == [work]
+    assert works.drawing_numbers() == [work.id]
+    assert works.drawn_on(NOW.date()) == [work]
+
+
+@pytest.mark.parametrize(
+    ("form", "title", "subject"),
+    [
+        ("", "The Pond", "the pond"),
+        ("a sketch", " ", "the pond"),
+        ("a sketch", "The Pond", ""),
+        ("a sketch", "The Pond", "x" * (MOST_SUBJECT_CHARS + 1)),
+    ],
+)
+def test_a_drawing_needs_its_form_title_and_subject(conn, form, title, subject):
+    with pytest.raises(WorkError):
+        Works(conn).drawing(form, title, subject, DRAWN, NOW, "workshop")
+
+
+def test_a_drawing_takes_no_title_of_one_drawn_lately(conn):
+    works = Works(conn)
+    drawing(works)
+    with pytest.raises(WorkError):
+        drawing(works, title="the pond!", at=NOW + timedelta(minutes=1))
+    # A piece of writing may still have it.
+    piece(works, title="The Pond")
+
+
+def test_its_writing_and_its_drawings_are_kept_apart(conn):
+    works = Works(conn)
+    written = piece(works)
+    drawn = drawing(works, at=NOW + timedelta(minutes=1))
+    assert works.latest(5) == [written]
+    assert works.made_on(NOW.date()) == [written]
+    assert [kept.parts for kept in works.in_cabinet()] == [(written,)]
+    assert works.one_older(random.Random(1), skip=0) == written
+    assert works.drawings(5) == [drawn]
+    assert works.drawn_on(NOW.date()) == [drawn]
+    # Drawings never count against how much it may write in a day.
+    for minute in range(2, MOST_A_DAY + 1):
+        drawing(works, title=f"Pond {minute}", at=NOW + timedelta(minutes=minute))
+    assert works.room_today(NOW)
+
+
+def test_it_draws_so_many_a_real_day(conn):
+    works = Works(conn)
+    for hour in range(MOST_DRAWN_A_DAY):
+        drawing(works, title=f"Pond {hour}", at=NOW + timedelta(hours=hour))
+    later = NOW + timedelta(hours=MOST_DRAWN_A_DAY)
+    assert not works.room_to_draw(later, lambda moment: moment)
+    assert works.room_to_draw(later + timedelta(days=1), lambda moment: moment)

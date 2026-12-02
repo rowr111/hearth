@@ -39,8 +39,9 @@ from hearth.situation import (
 )
 from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
+from hearth.thinking.budget import WRITING_SHARE, Budget
 from hearth.town.chores import Chores
-from hearth.town.clock import real_clock, reflection_day
+from hearth.town.clock import real_clock, real_time, reflection_day
 from hearth.town.finds import Finds
 from hearth.town.world import World
 from hearth.translations import TOLD
@@ -126,6 +127,12 @@ def what_it_is_told(
                         now
                     )
                 ),
+                room_to_draw=(
+                    Works(conn).room_to_draw(
+                        now, lambda moment: real_time(context.clock, moment)
+                    )
+                    and _drawing_allowed(conn, context)
+                ),
             ),
             extras_source=Crafts(conn, context.town).activities_at,
             weather_source=lambda: weather,
@@ -147,6 +154,16 @@ def what_it_is_told(
     if told is None:
         return Told(observation, feelings)
     return Told(told["observation"], told["feelings"], parse_db_time(told["at"]))
+
+
+def _drawing_allowed(conn: sqlite3.Connection, context: PageContext) -> bool:
+    """Whether the big model, which draws, is still within the day's allowance, as
+    the loop's drawer asks (see thinking.drawing): always, when the allowance is
+    not known."""
+    if context.allowance is None:
+        return True
+    spent = Budget(conn, real_clock(context.clock), context.allowance).spent_today()
+    return spent < context.allowance * WRITING_SHARE
 
 
 def holding_words(context: PageContext, conn: sqlite3.Connection) -> str | None:

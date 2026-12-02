@@ -70,6 +70,16 @@ export type WrittenWork = {
   shown: number;
 };
 
+// Something it drew of its own, as Its days lists it: its title; when; the line
+// under its title (`status`), worded in the page's language, with its form and
+// when; and the address of its picture, on hearth's own site.
+export type DrawnWork = {
+  title: Said;
+  at: Time;
+  status: Part[];
+  picture: string;
+};
+
 // The words of the popup something it wrote opens in: the button that closes it,
 // those that go to the part before and after, and the one back to the list it was
 // chosen from, where there is one.

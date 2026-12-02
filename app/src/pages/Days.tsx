@@ -1,17 +1,19 @@
 // The Its days page, in three columns: looking back (last night's look back, and
-// the days before in brief); today (today's diary, what it wrote of its own, and
-// today's thoughts); and its things (what it found and kept, the threads it closed,
-// and the noticeboard). What it wrote shows by title alone, each opening whole in a
-// popup, which goes back and forth through the parts of a serial (see Works).
+// the days before in brief); today (today's diary, what it wrote and drew of its
+// own, and today's thoughts); and its things (what it found and kept, the threads
+// it closed, and the noticeboard). What it wrote shows by title alone, each opening
+// whole in a popup, which goes back and forth through the parts of a serial (see
+// Works); what it drew by title too, each opening large in a popup (see Drawing).
 // Today's thoughts can number a few hundred, so they open with a
 // link, which keeps them open in the page's address; hearth only sends them while
 // they are open.
 
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { DrawingShown, DrawnTitles } from "../Drawing";
 import { dataPath, type PageData } from "../data/asking";
 import type { Days as DaysData } from "../data/days";
-import type { WrittenWork } from "../data/shared";
+import type { DrawnWork, WrittenWork } from "../data/shared";
 import { Popup } from "../Popup";
 import {
   AskedPage,
@@ -81,6 +83,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
           )}
         </section>
         <WrittenToday works={shown.works} />
+        <DrawnToday drawings={shown.drawings} />
         <DayThoughts thoughts={shown.thoughts} open={open} />
       </div>
       <div className="column">
@@ -162,6 +165,31 @@ function DayThoughts({
     <section className="day-thoughts">
       <h2>{thoughts.heading}</h2>
       {shown}
+    </section>
+  );
+}
+
+// What it drew of its own today, by title, each with its form and when: a title
+// opens it large in a popup.
+function DrawnToday({ drawings }: { drawings: DaysData["drawings"] }) {
+  // The drawing open in the popup.
+  const [looking, setLooking] = useState<DrawnWork | null>(null);
+  return (
+    <section className="drawings">
+      <h2>{drawings.heading}</h2>
+      {drawings.items.length ? (
+        <DrawnTitles drawings={drawings.items} open={setLooking} />
+      ) : (
+        <p>{drawings.nothing}</p>
+      )}
+      <Popup
+        open={looking !== null}
+        onClose={() => setLooking(null)}
+        close={drawings.close}
+        top={looking?.picture}
+      >
+        {looking && <DrawingShown drawing={looking} />}
+      </Popup>
     </section>
   );
 }

@@ -18,6 +18,11 @@ started afresh. After any failure everything is sent again, the shell too, as wh
 the front door kept is not known then. That it cannot be reached, or refuses what
 it is sent, is logged once, and once more when it takes it again.
 
+The pictures of the resident's drawings go once each, as the front door keeps them
+(see works and DataPaths.drawings): taking the shell, it says which it has, and
+with the rest of the data, before it, so a page never names one it does not have
+yet, those it does not have go, a few a round (see _send_drawings).
+
 And every round, after sending, hearth takes its turn at the front door's queue of
 what came in at the door (see queue): it brings the answers the front door does not
 have yet, and every friend whose invite is revoked, whose links the front door then
@@ -38,6 +43,7 @@ one's time is later than the last one's, as the front door asks, so none can be
 sent again.
 """
 
+import base64
 import hashlib
 import hmac
 import http.client
@@ -56,6 +62,8 @@ from hearth import storage
 from hearth.frontdoor.queue import ITEM_ID, Answers, do_item
 from hearth.mail.letters import FRIEND_NOTES_A_DAY
 from hearth.mail.people import KEEPER, People
+from hearth.making.drawings import PICTURE_SUFFIX
+from hearth.making.works import Works
 from hearth.site.context import PageContext
 from hearth.site.language import LANGUAGES
 from hearth.site.web import (
@@ -72,6 +80,10 @@ from hearth.town.clock import real_clock
 SHELL_PATH = "/from-hearth/shell"
 DATA_PATH = "/from-hearth/data"
 QUEUE_PATH = "/from-hearth/queue"
+# Where the front door takes a drawing's picture; and the most sent in a round, so
+# a round stays short when many are due, as after the front door started afresh.
+DRAWING_PATH = "/from-hearth/drawing"
+MOST_DRAWINGS_A_ROUND = 3
 # The most turns at the queue in a round: each after the first brings the answers
 # to what the one before was given.
 MOST_TURNS = 5
@@ -159,8 +171,11 @@ class Sender:
         self._sent_views: dict[str, Sent] = {}
         self._came: set[str] = set()
         # The version of the shell the front door said it has, or None while that
-        # is not known, or it has none.
+        # is not known, or it has none; and the numbers of the drawings it has, as
+        # it said when it took the shell, and those sent it since, or None while
+        # that is not known.
         self._front_door_shell: str | None = None
+        self._front_door_drawings: set[int] | None = None
         # How many rounds have been sent, the time the last request was signed with,
         # and why the front door last did not take what it was sent, while it still
         # does not.
@@ -186,8 +201,9 @@ class Sender:
     def send_round(self) -> None:
         """One round: the town's state, and, every REST_EVERY rounds, the rest of the
         data, each sent if it changed or is due again, the view of each who is
-        watching too; the shell first, if the front door does not have this one;
-        then hearth's turn at the queue."""
+        watching too; the shell first, if the front door does not have this one,
+        and, with the rest of the data, before it, the drawings it does not have
+        (see _send_drawings); then hearth's turn at the queue."""
         everything = self._rounds % REST_EVERY == 0
         self._rounds += 1
         try:
@@ -204,7 +220,11 @@ class Sender:
             return
         try:
             if self._front_door_shell != self._version:
-                self._front_door_shell = _shell_of(self._push(SHELL_PATH, self._shell))
+                said = self._push(SHELL_PATH, self._shell)
+                self._front_door_shell = _shell_of(said)
+                self._front_door_drawings = _drawings_of(said)
+            if everything:
+                self._send_drawings()
             due = self._due(made, self._sent)
             views_due = {
                 person: view_due
@@ -280,6 +300,31 @@ class Sender:
             if sent is None or sent[0] != said or now - sent[1] >= RESEND_AFTER:
                 due[key] = (text, said)
         return due
+
+    def _send_drawings(self) -> None:
+        """Send the front door the pictures of the drawings it does not have yet,
+        oldest first, MOST_DRAWINGS_A_ROUND at most, each in a push of its own: once
+        it has said which it has (see send_round). A picture missing from the
+        drawings folder is passed over. Raises NotTaken, or sqlite3.Error."""
+        held, folder = self._front_door_drawings, self._context.drawings_folder
+        if held is None or folder is None:
+            return
+        with closing(storage.connect(self._context.database)) as conn:
+            numbers = Works(conn).drawing_numbers()
+        sent = 0
+        for number in numbers:
+            if number in held:
+                continue
+            if sent >= MOST_DRAWINGS_A_ROUND:
+                return
+            try:
+                picture = (folder / f"{number}{PICTURE_SUFFIX}").read_bytes()
+            except OSError:
+                continue
+            body = {"number": number, "picture": base64.b64encode(picture).decode()}
+            self._push(DRAWING_PATH, json.dumps(body).encode("utf-8"))
+            held.add(number)
+            sent += 1
 
     def _take_turns(self) -> None:
         """hearth's turns at the queue (see queue): with each, the answers the front
@@ -376,6 +421,7 @@ class Sender:
         for sent in self._sent_views.values():
             sent.clear()
         self._front_door_shell = None
+        self._front_door_drawings = None
 
 
 def shell(context: PageContext, app: BuiltApp) -> dict[str, object]:
@@ -501,6 +547,15 @@ def _shell_of(said: Mapping[str, object]) -> str | None:
     the shell or the data), or None if it has none."""
     version = said.get("shell")
     return version if isinstance(version, str) else None
+
+
+def _drawings_of(said: Mapping[str, object]) -> set[int] | None:
+    """The numbers of the drawings the front door says it has (`said`, its answer to
+    the shell), or None if it does not say, so none is sent it."""
+    numbers = said.get("drawings")
+    if not isinstance(numbers, list):
+        return None
+    return {n for n in numbers if isinstance(n, int) and not isinstance(n, bool)}
 
 
 def _answer(answer: bytes) -> dict[str, object] | None:

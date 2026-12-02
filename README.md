@@ -67,7 +67,7 @@ The pages are served only to your own machine, and need no login. The public vie
 
 - **Town**, the home page: its town, drawn in pixels, with it moving about live, by day and night and in the real weather. Inside the gallery, the cabinet holds everything it has written of its own, newest first, by title, each opening whole in a popup. In the den, the bookshelf opens in a popup too, with the book it is reading, those it has finished, and its notebook of lines it loved; while it reads, it is curled up in the beanbag beside it. A newcomer sees a "?" over everything they can click, in the town and inside its buildings: each goes once its thing is clicked, and the rest stay until each has been. The "?" button on the town turns them off, or brings them all back. On a computer, each one's name shows by the mouse when it is over it.
 - **Who it is**: what is on its mind, your character lines beside the ones it added itself, how it has changed, what it believes, what it is into, its crafts, and what the real day has cost.
-- **Its days**: last night's look back, the days before, today's diary and thoughts, what it wrote of its own today, what it found, and its noticeboard. What it wrote shows by title, each opening whole in a popup; the part of a serial goes back and forth through all its parts there.
+- **Its days**: last night's look back, the days before, today's diary and thoughts, what it wrote and drew of its own today, what it found, and its noticeboard. What it wrote shows by title, each opening whole in a popup; the part of a serial goes back and forth through all its parts there. What it drew shows by title too, each opening large in a popup.
 - **Memories**: what it keeps for good, and what it remembers most just now.
 - **Details**: what it is told, what it is thinking and holding, and the feed of everything that happens.
 - **Leave a note**: write to it. It finds your note in its mailbox and may write back. It also asks you here when it wants to learn a new craft. Notes can't include links. Once you have friends, you can write here as one of them too, to see how their notes go: a friend can leave three notes in any 24 hours. A friend's note you let through on the Friends page says so here. Any letter here can be hidden, for good: it disappears from every page, a note takes your creature's reply to it with it, and your creature forgets what it remembered of them.
@@ -81,7 +81,7 @@ The pages come in English and Japanese. They follow your browser's language, and
 
 ## What it costs
 
-hearth thinks with two models: a small one for its moment-to-moment choices, and a big one for its diary, its letters, what it writes of its own and its nightly look back. Which two, and what they cost, depends on the provider (see Models and providers below). A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with its small model (see Looking things up below): with Claude's own web search, each search costs about a cent on top of the tokens; through SearXNG, the search is free, and only the tokens are paid for. It never spends more than the daily allowance, which is counted per real day, starting over at midnight your time (the town's own days are shorter): past three quarters of it, it uses only its small model, and once it is all spent it carries on with simple rules until the next real day. The Who it is page shows what the real day has cost so far.
+hearth thinks with two models: a small one for its moment-to-moment choices, and a big one for its diary, its letters, what it writes and draws of its own and its nightly look back. Which two, and what they cost, depends on the provider (see Models and providers below). A few times a day it can also look something up on the web at the old terminal in its workshop, read-only, with its small model (see Looking things up below): with Claude's own web search, each search costs about a cent on top of the tokens; through SearXNG, the search is free, and only the tokens are paid for. It never spends more than the daily allowance, which is counted per real day, starting over at midnight your time (the town's own days are shorter): past three quarters of it, it uses only its small model, and once it is all spent it carries on with simple rules until the next real day. The Who it is page shows what the real day has cost so far.
 
 ## Models and providers
 
@@ -164,9 +164,17 @@ uv run hearth books fetch
 
 It takes a few minutes, as it waits a few seconds between books. Run it again to fetch any that could not be fetched, or any added to the list: those already on the shelf are let be. Reading never touches the web.
 
+## Drawing
+
+Your creature has an easel in its workshop, where it draws something of its own, up to three times a real day. It draws in shapes, written a line each (rectangles, ellipses, circles, polygons, lines, smooth curves and blobs, in any colors it likes), which hearth paints into a picture 1000 pixels square: unlike the town, its drawings are not pixel art, but painted as a painting is, with a brush's slightly uneven edges, brushwork through the colors and a canvas's faint weave. Then it steps back to look at the picture, and may mend it, and rename it, before it is kept. What it draws, and how, is its own choice: no way of drawing is asked of it, and its notes on each go carry into the next. So one subject does not take over, a word of a subject that is in two of its last six drawings rests until older drawings make room for it again.
+
+The big model draws, at medium effort, for about 7 to 11 cents a drawing, looking at it included, so at most about a third of a dollar a day. Once the big model's share of the day's allowance is spent, it does not draw until the next real day.
+
+Every drawing is checked by the small model before it is kept, for about a tenth of a cent, as anyone may see it: one that doesn't suit a town anyone of any age might be watching is not kept. Its drawings show on the Its days page, and their pictures are kept in the data folder, in `works/drawings/`.
+
 ## Front door
 
-The pages are served only to your own machine. For anyone else to visit, hearth has a front door: a small website of plain PHP, in the `frontdoor` folder, that runs on a web host of your own (any host with PHP 8.3 or newer, with PDO SQLite, and SSH, such as a shared hosting plan), so no one ever reaches your machine. It shows what visitors see (the public view above), as hearth sends it while it runs, and says the town is opening soon until hearth has; later it lets invited friends write too.
+The pages are served only to your own machine. For anyone else to visit, hearth has a front door: a small website of plain PHP, in the `frontdoor` folder, that runs on a web host of your own (any host with PHP 8.3 or newer, with PDO SQLite, and SSH, such as a shared hosting plan), so no one ever reaches your machine. It shows what visitors see (the public view above), as hearth sends it while it runs, the pictures of its drawings with it, and says the town is opening soon until hearth has; later it lets invited friends write too.
 
 To set one up:
 
@@ -260,7 +268,7 @@ If you set your location, hearth asks [Open-Meteo](https://open-meteo.com/) for 
 
 ## Where things live
 
-Everything your creature lives through is in the data folder (`data/` by default): its database, its diary, its identity, the logs and the books on its shelf. The data folder is git-ignored. Never commit it, or `.env`.
+Everything your creature lives through is in the data folder (`data/` by default): its database, its diary, its identity, the logs, the pictures it has drawn and the books on its shelf. The data folder is git-ignored. Never commit it, or `.env`.
 
 The town itself is in `content/`: `places.toml` holds the places, what can be done in each and how they connect, `finds.toml` the things it can come across, and `happenings.toml` the small things that can happen to it now and then. Those last two are what it finds, and what happens, when it runs on simple rules: with a model, the model makes them up as they come, from where it is, the time and the weather, and the lists fill in when the model cannot be asked. What it keeps goes on the shelf in its home, which holds twelve things: to keep a thirteenth, it chooses one to put back. Each file explains its fields at the top, and you can change them. The models it can think with, and their prices, are in `models/models.toml` (see Models and providers above).
 

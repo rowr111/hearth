@@ -3,8 +3,11 @@
 A job builds a Request: the model, the system prompt (and whether it comes again
 unchanged call after call, so a provider that can keep it between calls should), the
 one prompt, how long the answer may be, how much effort to spend on it, and, when
-the job needs them, a JSON schema the answer must follow and limits for looking
-things up on the web while answering. The provider sends it its own way and gives
+the job needs them, a JSON schema the answer must follow, limits for looking things
+up on the web while answering, and a picture to look at, with its kind, which goes
+before the prompt (a model that cannot see one answers with an error, as Unreachable
+says).
+The provider sends it its own way and gives
 back an Answer: the text, how it stopped, and, for a look-up, the pages it read or
 found and how many searches and pages it took.
 
@@ -44,11 +47,20 @@ class LookUp:
 
 
 @dataclass(frozen=True, slots=True)
+class Picture:
+    """A picture to look at: its bytes, and their kind ("image/webp")."""
+
+    data: bytes
+    kind: str
+
+
+@dataclass(frozen=True, slots=True)
 class Request:
     """`repeated` says the system prompt comes again unchanged call after call, so
     a provider that can keep it between calls should. `schema` is the JSON schema
-    the answer must follow, if any, and `look_up` the limits for looking things up
-    on the web while answering, if it may."""
+    the answer must follow, if any, `look_up` the limits for looking things up on
+    the web while answering, if it may, and `image` a picture to look at with the
+    prompt, if any."""
 
     model: str
     system: str
@@ -58,6 +70,7 @@ class Request:
     schema: Mapping[str, Any] | None = None
     repeated: bool = False
     look_up: LookUp | None = None
+    image: Picture | None = None
 
 
 @dataclass(frozen=True, slots=True)

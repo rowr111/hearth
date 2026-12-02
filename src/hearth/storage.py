@@ -515,12 +515,13 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
 
     -- What the resident makes (see making.works): each work, of a kind ('writing'
-    -- for now), in the form it chose ("a poem"), with its title and its text, when
-    -- and where it made it (town time), and, for a part of a serial, which serial
-    -- and which part.
+    -- or 'drawing'), in the form it chose ("a poem"), with its title and its text
+    -- (a drawing's, for a drawing: see making.drawings), when and where it made it
+    -- (town time), for a part of a serial, which serial and which part, and for a
+    -- drawing, its subject, in a few words. Only writing comes in serials.
     CREATE TABLE works (
         id INTEGER PRIMARY KEY,
-        kind TEXT NOT NULL CHECK (kind IN ('writing')),
+        kind TEXT NOT NULL CHECK (kind IN ('writing', 'drawing')),
         form TEXT NOT NULL,
         title TEXT NOT NULL,
         body TEXT NOT NULL,
@@ -528,7 +529,10 @@ MIGRATIONS: tuple[str, ...] = (
         place TEXT NOT NULL,
         serial INTEGER REFERENCES serials (id),
         part INTEGER CHECK (part > 0),
+        subject TEXT,
         CHECK ((serial IS NULL) = (part IS NULL)),
+        CHECK (kind = 'writing' OR serial IS NULL),
+        CHECK ((kind = 'drawing') = (subject IS NOT NULL)),
         UNIQUE (serial, part)
     ) STRICT;
     CREATE INDEX works_by_time ON works (made_at);

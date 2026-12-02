@@ -1,6 +1,7 @@
 """Models behind an OpenAI-style API, with a fake client: these tests never call a
 real server."""
 
+import base64
 import json
 import logging
 from datetime import datetime
@@ -20,7 +21,7 @@ from hearth.thinking.providers.openai_compatible import (
     openai_request,
     usage_of,
 )
-from hearth.thinking.providers.request import LookUp, Request, Unreachable
+from hearth.thinking.providers.request import LookUp, Picture, Request, Unreachable
 from hearth.thinking.translator import Glossary, ModelTranslator
 from hearth.town.clock import ManualClock
 
@@ -104,6 +105,22 @@ def test_a_request_goes_out_as_chat_messages_with_its_length_and_effort():
         ],
         "max_completion_tokens": 100,
         "reasoning_effort": "low",
+    }
+
+
+def test_a_picture_goes_before_the_prompt_as_a_data_url_of_its_kind():
+    image = Picture(b"RIFF", "image/webp")
+    sent = openai_request(request(image=image), True, "max_tokens", {})
+    picture = base64.b64encode(b"RIFF").decode()
+    assert sent["messages"][1] == {
+        "role": "user",
+        "content": [
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/webp;base64,{picture}"},
+            },
+            {"type": "text", "text": "Say hello."},
+        ],
     }
 
 

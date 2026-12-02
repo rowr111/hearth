@@ -2,6 +2,7 @@
 
 import type {
   DiaryEntry,
+  DrawnWork,
   Listed,
   Said,
   Thought,
@@ -30,6 +31,9 @@ export type Days = {
   };
   // What it wrote of its own today, with the words of the popup each opens in.
   works: Listed<WrittenWork> & WorksWords;
+  // What it drew today, with the word of the button that closes the popup each
+  // opens in.
+  drawings: Listed<DrawnWork> & { close: string };
   finds: Listed<{ day: string; text: string }>;
   closed: Listed<{ day: string; outcome: string; said: Said }>;
   board: Listed<{

@@ -161,15 +161,21 @@ PASSES = Verdict(True)
 
 
 class FakeScreener:
-    """Gives every note it checks the same verdict (None: it cannot be checked yet),
-    keeping the text of each note it was asked to check."""
+    """Gives every note, and every drawing, it checks the same verdict (None: it
+    cannot be checked yet), keeping the text of each note, and the picture and
+    title of each drawing, it was asked to check."""
 
     def __init__(self, verdict: Verdict | None = PASSES) -> None:
         self.verdict = verdict
         self.checked: list[str] = []
+        self.pictures: list[tuple[bytes, str]] = []
 
     def screen(self, text: str) -> Verdict | None:
         self.checked.append(text)
+        return self.verdict
+
+    def screen_picture(self, picture: bytes, title: str) -> Verdict | None:
+        self.pictures.append((picture, title))
         return self.verdict
 
 

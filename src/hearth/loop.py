@@ -13,11 +13,22 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, name_of
-from hearth.making.works import MOST_OPEN, Work, WorkError, Works
+from hearth.making.drawings import (
+    PICTURE_SUFFIX,
+    SUBJECTS_COMPARED,
+    DrawingError,
+    painted,
+    read_drawing,
+    resting,
+    revised,
+    subject_words,
+)
+from hearth.making.works import DRAWING, MOST_OPEN, Work, WorkError, Works
 from hearth.reading.books import FINISHED, PUT_DOWN, Book, Shelf
 from hearth.remembering.diary import Diary, Entry, excerpt
 from hearth.remembering.knowledge import (
@@ -80,6 +91,7 @@ from hearth.state import (
     world_to_json,
 )
 from hearth.storage import load_state_value, save_state, transaction
+from hearth.thinking.drawing import Drawer, DrawingContext, LookContext
 from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
 from hearth.thinking.happener import Happener, HappeningContext
 from hearth.thinking.looking import Looker, LookupContext
@@ -100,7 +112,7 @@ from hearth.thinking.reflection import (
     Written,
     memorable,
 )
-from hearth.thinking.screening import Screener
+from hearth.thinking.screening import PictureScreener, Screener
 from hearth.thinking.translator import Translator
 from hearth.thinking.writer import (
     DiaryContext,
@@ -118,6 +130,7 @@ from hearth.town.clock import (
     day_of,
     part_of_day,
     real_clock,
+    real_time,
     reflection_day,
     reflection_span,
     to_local,
@@ -178,6 +191,11 @@ PIN_MEMORY_STRENGTH = 0.5
 # its latest works the titles of which it is shown at the desk, besides the last.
 WORK_MEMORY_STRENGTH = 0.6
 TITLES_SHOWN = 8
+
+# How strong the memory of drawing something of its own starts; and how many of its
+# drawings before the last it is shown at the easel, by title and subject.
+DRAWING_MEMORY_STRENGTH = 0.6
+DRAWINGS_SHOWN = 8
 
 # How strong the memory of what it found out at the old terminal starts.
 LOOKUP_MEMORY_STRENGTH = 0.6
@@ -303,6 +321,9 @@ class Loop:
         works: Works | None = None,
         shelf: Shelf | None = None,
         reader: Reader | None = None,
+        drawer: Drawer | None = None,
+        picture_screener: PictureScreener | None = None,
+        drawings_folder: Path | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -322,7 +343,10 @@ class Loop:
         waits for the owner. `works` keeps what it makes; without it, it is not
         offered the desk to write at. `shelf` is the den's bookshelf, and `reader`
         reads from it; without both, or with no books fetched onto the shelf, it is
-        not offered a book to read."""
+        not offered a book to read. `drawer` draws at the workshop's easel,
+        `picture_screener` checks each drawing before it is kept, and
+        `drawings_folder` is where their pictures are kept; without all three, and
+        `works`, it is not offered the easel."""
         self.conn = conn
         self.clock = clock
         self.mind = mind
@@ -390,11 +414,17 @@ class Loop:
         # could not be checked.
         self._screen_after: datetime | None = None
         self.works = works
-        # What it made at the desk just now, if anything, for the note on the go at
-        # writing that follows (see _practice_go).
+        # What it made at the desk or the easel just now, if anything, for the note
+        # on the go at writing or drawing that follows (see _practice_go).
         self._made: Work | None = None
+        # What it made of what it drew just now, looking at it, if anything, for
+        # the note on the go at drawing that follows.
+        self._looked: str | None = None
         self.shelf = shelf
         self.reader = reader
+        self.drawer = drawer
+        self.picture_screener = picture_screener
+        self.drawings_folder = drawings_folder
         self.chores = chores
         if chores is not None:
             chores.start(clock.now())
@@ -663,6 +693,8 @@ class Loop:
                             self._pin(event.at, place)
                         if event.move.writes == "work":
                             self._write_piece(event.at, place, event.move.doing)
+                        if event.move.writes == "drawing":
+                            self._draw(event.at, place, event.move.doing)
                         if event.move.removes == "pin":
                             self._take_down(event.at, place)
                         if event.move.may_find:
@@ -1124,6 +1156,16 @@ class Loop:
                 self.shelf is not None
                 and self.reader is not None
                 and self.shelf.room_to_read(self.clock.now())
+            ),
+            room_to_draw=(
+                self.works is not None
+                and self.drawer is not None
+                and self.picture_screener is not None
+                and self.drawings_folder is not None
+                and self.works.room_to_draw(
+                    self.clock.now(), lambda moment: real_time(self.clock, moment)
+                )
+                and self.drawer.can_draw()
             ),
         )
 
@@ -2027,6 +2069,134 @@ class Loop:
         work = works.piece(written.form, written.title, written.text, at, place)
         return work, f'wrote {work.form}, "{work.title}"'
 
+    def _draw(self, at: datetime, place: str, doing: str) -> None:
+        """Draw something of its own at the easel (see making.drawings and
+        thinking.drawing), from its day and its own earlier drawings, then step back
+        to look at it, painted, and mend it if it likes. It is kept, with its
+        picture, only if its subject is not resting (see making.drawings' resting)
+        and the picture passes its check (see screening); what it drew goes in its
+        memory as it is kept. `doing` is how the sitting reads ("drawing at the
+        easel")."""
+        self._made = None
+        self._looked = None
+        works, drawer = self.works, self.drawer
+        if (
+            works is None
+            or drawer is None
+            or self.picture_screener is None
+            or self.drawings_folder is None
+        ):
+            return
+        day = reflection_day(at)
+        today = [
+            entry
+            for entry in self.memory.recent_feed(FEED_FOR_WRITING)
+            if reflection_day(entry.at) == day
+        ]
+        noticed = "\n".join(entry.text for entry in today if entry.kind == "noticed")
+        recent = works.drawings(max(SUBJECTS_COMPARED, DRAWINGS_SHOWN + 1))
+        resting_now = resting(work.subject or "" for work in recent[:SUBJECTS_COMPARED])
+        context = DrawingContext(
+            now=at,
+            feelings=self.needs.describe(),
+            doing=doing,
+            today=today,
+            # What it noticed today, and where it is, bring up what it knows;
+            # anyone may see what it draws, so nothing tied to a person.
+            known=self.knowledge.known(
+                Moment(text=noticed, place=place, public=True), at
+            ),
+            interests=self._described_interests(at),
+            threads=self._described_threads(),
+            practice_notes=(
+                self.crafts.notes("drawing", EARLIER_PRACTICE_NOTES)
+                if self.crafts
+                else ()
+            ),
+            last=recent[0] if recent else None,
+            earlier=recent[1 : DRAWINGS_SHOWN + 1],
+            resting=resting_now,
+        )
+        drawn = drawer.draw(context)
+        if drawn is None:
+            self.memory.add_feed(at, "did", "stood at the easel but nothing came")
+            return
+        if subject_words(drawn.subject) & resting_now:
+            log.info("Nothing kept from the easel: %s is resting.", drawn.subject)
+            self.memory.add_feed(
+                at, "did", "stood at the easel but only the same old things came"
+            )
+            return
+        try:
+            drawing, unread = read_drawing(drawn.text)
+        except DrawingError as error:
+            log.info("Nothing kept from the easel: %s", error)
+            self.memory.add_feed(at, "did", "stood at the easel but nothing came")
+            return
+        if unread:
+            log.info("%d lines of a drawing could not be drawn.", len(unread))
+        picture = painted(drawing)
+        title = drawn.title
+        looked = drawer.look(LookContext(drawn, drawing, unread, picture))
+        if looked is not None:
+            self._looked = looked.impression or None
+            title = looked.title or title
+            if looked.changes or looked.add.strip():
+                try:
+                    drawing, unread = revised(drawing, looked.changes, looked.add)
+                    picture = painted(drawing)
+                    if unread:
+                        log.info(
+                            "%d lines it changed or added could not be drawn.",
+                            len(unread),
+                        )
+                except DrawingError as error:
+                    log.info("Its drawing was left as it was: %s", error)
+        verdict = self.picture_screener.screen_picture(picture, title)
+        if verdict is None or not verdict.passes:
+            log.info(
+                "A drawing was not kept: %s.",
+                verdict.why if verdict is not None else "it could not be checked",
+            )
+            self._looked = None
+            self.memory.add_feed(
+                at, "did", "drew at the easel, but did not keep what it drew"
+            )
+            return
+        try:
+            with transaction(self.conn):
+                work = works.drawing(
+                    drawn.form, title, drawn.subject, drawing.text(), at, place
+                )
+                self._keep_picture(work.id, picture)
+                self.memory.note(
+                    at,
+                    "did",
+                    f'drew {work.form}, "{work.title}", of {work.subject}',
+                    place,
+                    DRAWING_MEMORY_STRENGTH,
+                )
+        except (WorkError, OSError) as error:
+            log.info("Nothing kept from the easel: %s", error)
+            self._looked = None
+            self.memory.add_feed(
+                at, "did", "drew at the easel, but did not keep what it drew"
+            )
+            return
+        self._made = work
+        log.info("Drew %s of %d shapes.", work.form, len(drawing.shapes))
+
+    def _keep_picture(self, number: int, picture: bytes) -> None:
+        """Keep a drawing's picture as <number>.webp (see making.drawings'
+        PICTURE_SUFFIX) in the drawings folder, written whole beside it first, so
+        none is ever half written."""
+        folder = self.drawings_folder
+        assert folder is not None
+        folder.mkdir(parents=True, exist_ok=True)
+        beside = folder / f"{number}{PICTURE_SUFFIX}.part"
+        beside.write_bytes(picture)
+        beside.replace(folder / f"{number}{PICTURE_SUFFIX}")
+
     # --- Crafts ---------------------------------------------------------------------
 
     def _own_activities(self, place: str) -> tuple[Activity, ...]:
@@ -2085,7 +2255,7 @@ class Loop:
     def _practice_go(self, at: datetime, activity: Activity, place: str) -> None:
         """Credit a go at a craft, and write itself a note on how it went if the go
         left no written work of its own, or, if it made a work of its own at the
-        desk, on what it made. `place` is where the go was."""
+        desk or the easel, on what it made. `place` is where the go was."""
         if activity.skill is None:
             return
         # The go, a new level, and its tips coming and going go in together; the note
@@ -2107,7 +2277,7 @@ class Loop:
                     self.know_how.go_hazy(activity.skill)
                 else:
                     self.know_how.clear_one(activity.skill)
-        if activity.writes is not None and activity.writes != "work":
+        if activity.writes is not None and activity.writes not in ("work", "drawing"):
             return
         self._note_practice(
             at,
@@ -2118,11 +2288,19 @@ class Loop:
         )
 
     def _made_lines(self) -> list[str]:
-        """What it made at the desk just now, if anything, as the note on the go is
-        told it."""
+        """What it made at the desk or the easel just now, if anything, as the note
+        on the go is told it: a drawing by its title and subject, and what it made
+        of it, looking at it, as the note's model cannot see it."""
         work = self._made
         if work is None:
             return []
+        if work.kind == DRAWING:
+            lines = [
+                f'What you just drew, {work.form} of {work.subject} called "{work.title}".'
+            ]
+            if self._looked:
+                lines.append(f"What you made of it, looking at it: {self._looked}")
+            return lines
         return [f'What you just wrote, {work.form} called "{work.title}":', work.body]
 
     def _practiced(self, start: datetime, end: datetime) -> list[str]:

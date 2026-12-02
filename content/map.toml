@@ -144,6 +144,7 @@ stream = [3, 8]
 "fill the lamp" = "tinker"
 "wind the clock" = "tinker"
 "tidy the den" = "tinker"
+"draw something" = "tinker"
 "write in the diary" = "write"
 "write something of your own" = "write"
 "write a reply" = "write"

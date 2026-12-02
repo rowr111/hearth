@@ -6,7 +6,9 @@ Untested against a real server: written from the openai SDK (3.60) and the serve
 own documents, and checked only with a fake client (see its tests). Try it with a
 short run before relying on it.
 
-A request goes out as chat messages, the system prompt and then the prompt. A schema
+A request goes out as chat messages, the system prompt and then the prompt, with any
+picture before it, as a data URL (a model that cannot see one answers with an
+error). A schema
 asks for JSON in exactly that shape (`response_format`, strict), how much effort to
 spend goes as `reasoning_effort` where the server takes it, and the fields a server
 takes beyond the usual ones (such as one turning a model's thinking off) go with
@@ -22,6 +24,7 @@ the web, so the old terminal stays quiet with it (see looking). If the model can
 be reached, or answers with an error, nothing is paid and Unreachable is raised.
 """
 
+import base64
 import logging
 import re
 from collections.abc import Mapping
@@ -122,11 +125,19 @@ def openai_request(
     request: Request, effort: bool, length: str, extra: Mapping[str, Any]
 ) -> dict[str, Any]:
     """A request as an OpenAI-style API takes it."""
+    content: str | list[dict[str, Any]] = request.prompt
+    if request.image is not None:
+        picture = base64.b64encode(request.image.data).decode("ascii")
+        address = f"data:{request.image.kind};base64,{picture}"
+        content = [
+            {"type": "image_url", "image_url": {"url": address}},
+            {"type": "text", "text": request.prompt},
+        ]
     params: dict[str, Any] = {
         "model": request.model,
         "messages": [
             {"role": "system", "content": request.system},
-            {"role": "user", "content": request.prompt},
+            {"role": "user", "content": content},
         ],
         length: request.max_tokens,
     }

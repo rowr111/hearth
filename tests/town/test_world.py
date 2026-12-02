@@ -426,7 +426,10 @@ def test_activities_can_write_something():
         a for a in town.places["home"].activities if a.label == "write in the diary"
     ]
     assert diary.writes == "diary"
-    assert all(a.writes is None for a in town.places["workshop"].activities)
+    workshop = town.places["workshop"].activities
+    [easel] = [a for a in workshop if a.label == "draw something"]
+    assert easel.writes == "drawing"
+    assert all(a.writes is None for a in workshop if a is not easel)
 
 
 def test_an_unknown_kind_of_writing_is_a_mistake():

@@ -3,6 +3,8 @@ then the app's page and files and the public view's data, as hearth last sent
 them, in each visitor's language; and nothing else. And over HTTPS alone, plain
 HTTP sent there."""
 
+import base64
+import http.client
 import json
 import shutil
 import subprocess
@@ -27,7 +29,7 @@ from hearth.site.language import chosen
 # The app's own content security policy, as hearth sends it.
 APP_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
-    "form-action 'self'; frame-ancestors 'none'"
+    "img-src 'self'; form-action 'self'; frame-ancestors 'none'"
 )
 
 pytestmark = NEEDS_PHP
@@ -260,7 +262,10 @@ def test_before_hearth_sends_anything_its_pages_say_the_town_is_opening(front_do
 
 
 def test_a_signed_shell_is_taken_and_the_app_served(front_door):
-    assert push(front_door, "/from-hearth/shell", SHELL) == (200, {"shell": "abc123"})
+    assert push(front_door, "/from-hearth/shell", SHELL) == (
+        200,
+        {"shell": "abc123", "drawings": []},
+    )
     for page in ("/", "/details", "/self", "/days", "/memories", "/letters"):
         status, headers, body = ask(front_door, page)
         assert (status, body) == (200, SHELL["page"])
@@ -290,7 +295,10 @@ def test_a_signed_shell_is_taken_and_the_app_served(front_door):
 def test_a_new_shell_takes_the_place_of_the_old(front_door, tmp_path):
     push(front_door, "/from-hearth/shell", SHELL)
     newer = {**SHELL, "version": "def456", "files": {"/assets/index-2.js": "2"}}
-    assert push(front_door, "/from-hearth/shell", newer) == (200, {"shell": "def456"})
+    assert push(front_door, "/from-hearth/shell", newer) == (
+        200,
+        {"shell": "def456", "drawings": []},
+    )
     assert ask(front_door, "/assets/index-1.js")[0] == 404
     assert ask(front_door, "/assets/index-2.js")[2] == "2"
     push(front_door, "/from-hearth/shell", {**newer, "version": "ghi789"})
@@ -369,3 +377,61 @@ def test_an_address_with_no_path_that_can_be_read_is_not_here(
     assert "There is nothing here." in body
     # Nothing went wrong to log.
     assert not (tmp_path / "errors.log").exists()
+
+
+# --- The resident's drawings --------------------------------------------------------
+
+PICTURE = b"RIFF\x10\x00\x00\x00WEBPVP8 a picture"
+
+
+def picture_at(port, path):
+    """The status, type and bytes of what the front door serves at `path`."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        return response.status, response.getheader("Content-Type"), response.read()
+    finally:
+        connection.close()
+
+
+def drawing(number, picture=PICTURE):
+    return {"number": number, "picture": base64.b64encode(picture).decode()}
+
+
+def test_a_drawing_is_kept_by_its_number_and_served_to_anyone(front_door):
+    assert push(front_door, "/from-hearth/drawing", drawing(7))[0] == 200
+    assert picture_at(front_door, "/drawings/7.webp") == (200, "image/webp", PICTURE)
+    for path in (
+        "/drawings/8.webp",
+        "/drawings/07.webp",
+        "/drawings/0.webp",
+        "/drawings/7.png",
+    ):
+        assert picture_at(front_door, path)[0] == 404, path
+    # Taking the shell, it says which drawings it has.
+    push(front_door, "/from-hearth/drawing", drawing(3))
+    assert push(front_door, "/from-hearth/shell", SHELL) == (
+        200,
+        {"shell": "abc123", "drawings": [3, 7]},
+    )
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        {"number": "7", "picture": base64.b64encode(PICTURE).decode()},
+        {"number": 0, "picture": base64.b64encode(PICTURE).decode()},
+        {"number": 7, "picture": base64.b64encode(b"<svg/>").decode()},
+        {"number": 7, "picture": base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()},
+        {
+            "number": 7,
+            "picture": base64.b64encode(b"RIFF\x10\x00\x00\x00WAVE").decode(),
+        },
+        {"number": 7, "picture": "not base64!"},
+        {"number": 7},
+    ],
+)
+def test_a_drawing_that_is_not_a_numbered_picture_is_refused(front_door, sent):
+    assert push(front_door, "/from-hearth/drawing", sent)[0] == 400
+    assert picture_at(front_door, "/drawings/7.webp")[0] == 404

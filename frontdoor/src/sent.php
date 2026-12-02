@@ -8,13 +8,15 @@ declare(strict_types=1);
  * watching, the owner's or a friend's (each kept apart, and given only to them), and
  * the shell (the app's page and files, the stylesheet, the town's art and map, the
  * front door's own words in each language, and how many notes a friend may leave in
- * a day) with the version they make. Until
+ * a day) with the version they make; and the pictures of the resident's drawings,
+ * each once, by its number. Until
  * hearth has sent its words, the front door has its own, in English (DOOR_WORDS).
  * Nothing here takes a file name from what it is sent: data is
  * kept only for the paths in SENT_DATA, each in a file named there, and a view's
  * only for those in its view_data, in a folder named by whom it is for, the owner or
- * a friend's id, each checked first; and the app's
- * files are listed under names the front door gives them. Every file is written
+ * a friend's id, each checked first; the app's
+ * files are listed under names the front door gives them; and a drawing's picture
+ * is named by its number alone, checked to be one first. Every file is written
  * whole, beside the one it replaces and renamed over it, so a visitor never reads
  * half of one; a new shell goes in a folder of its own, the one before it kept a
  * while for visitors still reading it.
@@ -57,6 +59,12 @@ const APP_FILE = '~^/assets/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(js|css)$~';
 const MOST_APP_FILES = 100;
 // What a shell's version may look like (hearth's are twelve hex digits).
 const SHELL_VERSION = '~^[A-Za-z0-9._-]{1,64}$~';
+// The resident's drawings, each a picture hearth painted, kept by its number as a
+// WebP: what a number may look like, the file's ending, how a WebP begins (RIFF,
+// four bytes of its size, then WEBP), and the most one may be.
+const DRAWING_NUMBER = '~^[1-9][0-9]{0,9}$~';
+const DRAWING_SUFFIX = '.webp';
+const MOST_DRAWING_BYTES = 2 * 1024 * 1024;
 // What the key of one of the front door's words may look like.
 const WORD_KEY = '~^[a-z_]{1,40}$~';
 // The front door's own words, until hearth sends them: the English of the [door]
@@ -362,6 +370,82 @@ function notes_a_day(array $config): ?int
 function shells_folder(array $config): string
 {
     return $config['data'] . '/shells';
+}
+
+/**
+ * Why a drawing hearth sent cannot be taken, or null if it can: its number, and its
+ * picture, a WebP of at most MOST_DRAWING_BYTES, as base64.
+ */
+function drawing_problem(array $sent): ?string
+{
+    $number = $sent['number'] ?? null;
+    if (!is_int($number) || !preg_match(DRAWING_NUMBER, (string) $number)) {
+        return 'no number';
+    }
+    $picture = is_string($sent['picture'] ?? null) ? base64_decode($sent['picture'], true) : false;
+    if (
+        $picture === false
+        || strlen($picture) > MOST_DRAWING_BYTES
+        || substr($picture, 0, 4) !== 'RIFF'
+        || substr($picture, 8, 4) !== 'WEBP'
+    ) {
+        return 'not a picture';
+    }
+    return null;
+}
+
+/**
+ * Keep a drawing hearth sent (see drawing_problem), as <number>.webp, a name made
+ * here from its number alone.
+ */
+function keep_drawing(array $config, array $sent): void
+{
+    $picture = base64_decode($sent['picture'], true);
+    write_whole(drawings_folder($config) . '/' . $sent['number'] . DRAWING_SUFFIX, $picture);
+}
+
+/**
+ * The numbers of the drawings kept here, in order, so hearth sends only those it
+ * does not have.
+ *
+ * @return list<int>
+ */
+function drawings_held(array $config): array
+{
+    $folder = drawings_folder($config);
+    if (!is_dir($folder)) {
+        return [];
+    }
+    $held = [];
+    foreach (scandir($folder) ?: [] as $name) {
+        if (preg_match('~^([1-9][0-9]{0,9})\.webp$~', $name, $found)) {
+            $held[] = (int) $found[1];
+        }
+    }
+    sort($held);
+    return $held;
+}
+
+/**
+ * The picture of the drawing `$number` (as DRAWING_NUMBER says a number is), or
+ * null if none is kept by it.
+ */
+function drawing_picture(array $config, string $number): ?string
+{
+    if (!preg_match(DRAWING_NUMBER, $number)) {
+        return null;
+    }
+    $file = drawings_folder($config) . '/' . $number . DRAWING_SUFFIX;
+    if (!is_file($file)) {
+        return null;
+    }
+    $picture = file_get_contents($file);
+    return $picture === false ? null : $picture;
+}
+
+function drawings_folder(array $config): string
+{
+    return $config['data'] . '/drawings';
 }
 
 /**

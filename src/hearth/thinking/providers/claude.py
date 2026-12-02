@@ -2,8 +2,8 @@
 
 A request goes out as Anthropic's own: a system prompt that comes again unchanged is
 kept in Anthropic's cache for an hour, the effort and any JSON schema go in its
-output settings, and a look-up gets its web search and web fetch tools, with their
-limits. A request to the big model that it refuses is re-run on Anthropic's own
+output settings, a look-up gets its web search and web fetch tools, with their
+limits, and a picture goes before the prompt, as an image. A request to the big model that it refuses is re-run on Anthropic's own
 fallback model within the same call, instead of simply stopping. When searching runs
 long, the API pauses the turn, and it is carried on.
 
@@ -12,6 +12,7 @@ rates (see attempts). If the model cannot be reached, or answers with an error,
 nothing is paid and Unreachable is raised.
 """
 
+import base64
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
@@ -149,11 +150,25 @@ def anthropic_request(request: Request) -> dict[str, Any]:
     output: dict[str, Any] = {"effort": request.effort}
     if request.schema is not None:
         output["format"] = {"type": "json_schema", "schema": dict(request.schema)}
+    content: str | list[dict[str, Any]] = request.prompt
+    if request.image is not None:
+        picture = base64.b64encode(request.image.data).decode("ascii")
+        content = [
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": request.image.kind,
+                    "data": picture,
+                },
+            },
+            {"type": "text", "text": request.prompt},
+        ]
     params: dict[str, Any] = {
         "model": request.model,
         "max_tokens": request.max_tokens,
         "system": system,
-        "messages": [{"role": "user", "content": request.prompt}],
+        "messages": [{"role": "user", "content": content}],
         "output_config": output,
     }
     if request.look_up is not None:

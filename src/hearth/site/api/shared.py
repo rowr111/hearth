@@ -23,6 +23,7 @@ from http import HTTPStatus
 
 from hearth.mail.board import Board, Pin
 from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letter, Letters
+from hearth.making.drawings import PICTURE_SUFFIX
 from hearth.making.works import Serial, Work
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
@@ -221,6 +222,22 @@ def written_work(
         "status": status,
         "parts": [_work_part(words, said, part, serial) for part in parts],
         "shown": opens,
+    }
+
+
+def drawn_work(context: PageContext, said: Translated, work: Work) -> Data:
+    """Something it drew, listed by title, opening large in a popup: with when it
+    was drawn, the line under its title (`status`, its form and that time, worded in
+    the page's language, as written_work's), and the address of its picture (see
+    web's DRAWING), made from its number alone."""
+    when = town_moment(context.words, work.made_at, context.clock)
+    return {
+        "title": written(said, work.title),
+        "at": when,
+        "status": context.words.parts(
+            "works.status", form={"said": written(said, work.form)}, when={"time": when}
+        ),
+        "picture": f"/drawings/{work.id}{PICTURE_SUFFIX}",
     }
 
 

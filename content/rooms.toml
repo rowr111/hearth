@@ -201,6 +201,11 @@ at = [3, 5]
 name = "easel"
 at = [9, 3]
 
+[[rooms.workshop.seats]]
+object = "easel"
+doing = "drawing"
+activities = ["draw something"]
+
 [rooms.workshop.spots]
 door = [7, 8]
 middle = [7, 5]

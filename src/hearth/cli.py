@@ -63,6 +63,7 @@ from hearth.site.townwords import load_town_words
 from hearth.site.web import APP_PAGES, HOST, load_built_app, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
+from hearth.thinking.drawing import Drawer, ModelDrawer, ScriptedDrawer
 from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
 from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
 from hearth.thinking.looking import (
@@ -76,7 +77,12 @@ from hearth.thinking.models import ModelsError, load_models
 from hearth.thinking.providers.connect import connect
 from hearth.thinking.reading import ModelReader, Reader, ScriptedReader
 from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflector
-from hearth.thinking.screening import ModelScreener, Screener
+from hearth.thinking.screening import (
+    ModelScreener,
+    PictureScreener,
+    Screener,
+    ScriptedPictureScreener,
+)
 from hearth.thinking.translator import Glossary, ModelTranslator, Translator
 from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
@@ -109,6 +115,9 @@ API_RETRIES = 1
 # back that could not be done is tried again later (see loop).
 WRITING_TIMEOUT = 180.0
 WRITING_RETRIES = 0
+# Drawing takes the big model longer still: a whole drawing, after thinking it over.
+# It is tried only once too: a drawing that did not come waits for another go.
+DRAWING_TIMEOUT = 300.0
 
 log = logging.getLogger("hearth")
 
@@ -538,6 +547,10 @@ def _run(args: argparse.Namespace) -> int:
         reflector: Reflector = ScriptedReflector()
         looker: Looker | None = ScriptedLooker()
         reader: Reader = ScriptedReader()
+        # With the scripted mind, the drawer's plain drawings are its own, and pass
+        # their check.
+        drawer: Drawer = ScriptedDrawer()
+        picture_screener: PictureScreener = ScriptedPictureScreener()
         # With the scripted mind, what happens and what it comes across come from
         # the lists.
         happener: Happener = ScriptedHappener(happenings)
@@ -622,10 +635,19 @@ def _run(args: argparse.Namespace) -> int:
             translator = ModelTranslator(
                 writing, budget, _glossary(resident, town, finds_list)
             )
-            # A note is checked in a moment, as a move is chosen.
-            screener = ModelScreener(quick, resident, budget)
+            # A note is checked in a moment, as a move is chosen, and so is a
+            # drawing.
+            model_screener = ModelScreener(quick, resident, budget)
+            screener = model_screener
+            picture_screener = model_screener
             # A few pages and a sentence or two on them: the small model reads.
             reader = ModelReader(writing, resident, budget, character=character)
+            drawer = ModelDrawer(
+                connect(chosen, DRAWING_TIMEOUT, WRITING_RETRIES),
+                resident,
+                budget,
+                character=character,
+            )
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
                 config.daily_allowance_usd,
@@ -692,6 +714,9 @@ def _run(args: argparse.Namespace) -> int:
             works=Works(conn),
             shelf=Shelf(conn, books, config.paths.books),
             reader=reader,
+            drawer=drawer,
+            picture_screener=picture_screener,
+            drawings_folder=config.paths.drawings,
             screener=screener,
             translator=translator,
             translations=Translations(
@@ -724,6 +749,7 @@ def _run(args: argparse.Namespace) -> int:
             look=look,
             books=books,
             books_folder=config.paths.books,
+            drawings_folder=config.paths.drawings,
         )
         app = load_built_app()
         if app is None:

@@ -1,6 +1,7 @@
 """Claude through Anthropic's API, with a fake client: these tests never call the
 real API."""
 
+import base64
 import logging
 from datetime import datetime
 from types import SimpleNamespace
@@ -28,6 +29,7 @@ from hearth.thinking.providers.claude import (
 from hearth.thinking.providers.request import (
     LookUp,
     Page,
+    Picture,
     Request,
     Unreachable,
 )
@@ -97,6 +99,26 @@ def test_a_repeated_system_prompt_is_cached_for_an_hour():
     assert CACHED == {"type": "ephemeral", "ttl": "1h"}
     assert sent["system"] == [
         {"type": "text", "text": "Be brief.", "cache_control": CACHED}
+    ]
+
+
+def test_a_picture_goes_before_the_prompt_as_an_image_of_its_kind():
+    sent = anthropic_request(request(image=Picture(b"RIFF picture", "image/webp")))
+    assert sent["messages"] == [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/webp",
+                        "data": base64.b64encode(b"RIFF picture").decode(),
+                    },
+                },
+                {"type": "text", "text": "Say hello."},
+            ],
+        }
     ]
 
 

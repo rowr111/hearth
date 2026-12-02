@@ -386,7 +386,8 @@ def test_the_app_s_pages_are_its_own_and_may_run_its_scripts(app_server, path):
     assert headers["Content-Type"] == "text/html; charset=utf-8"
     assert headers["Content-Security-Policy"] == (
         "default-src 'none'; style-src 'self'; script-src 'self'; "
-        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
+        "connect-src 'self'; img-src 'self'; form-action 'self'; "
+        "frame-ancestors 'none'"
     )
     assert headers["Cache-Control"] == "no-store"
 
@@ -395,6 +396,38 @@ def test_hearth_s_own_page_with_the_app_built_may_still_run_no_script(app_server
     status, headers, _ = get(app_server, "/nowhere")
     assert status == 404
     assert "script-src" not in headers["Content-Security-Policy"]
+
+
+def test_a_drawing_s_picture_is_served_by_its_number_alone(setup, tmp_path):
+    _, _, context = setup
+    folder = tmp_path / "drawings"
+    folder.mkdir()
+    (folder / "7.webp").write_bytes(b"RIFF picture")
+    (folder / "7.png").write_bytes(b"another picture")
+    (tmp_path / "secret.webp").write_bytes(b"not for anyone")
+    page_server = start_page_server(replace(context, drawings_folder=folder), port=0)
+    try:
+        status, headers, body = get(page_server, "/drawings/7.webp")
+        assert (status, body) == (200, b"RIFF picture")
+        assert headers["Content-Type"] == "image/webp"
+        assert headers["X-Content-Type-Options"] == "nosniff"
+        for path in (
+            "/drawings/8.webp",
+            "/drawings/07.webp",
+            "/drawings/0.webp",
+            "/drawings/7.png",
+            "/drawings/../secret.webp",
+            "/drawings/%2e%2e/secret.webp",
+            "/drawings/7.webp.part",
+        ):
+            assert get(page_server, path)[0] == 404, path
+    finally:
+        page_server.shutdown()
+        page_server.server_close()
+
+
+def test_without_a_drawings_folder_no_picture_is_served(server):
+    assert get(server, "/drawings/1.webp")[0] == 404
 
 
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])

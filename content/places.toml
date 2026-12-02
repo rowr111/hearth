@@ -261,6 +261,7 @@ things = [
   "a three-legged stool",
   "a stack of crates full of odds and ends",
   "an old, half-mended armchair",
+  "a wooden easel, its canvas ready",
 ]
 exits = { home = 3, garden = 2, gallery = 2 }
 
@@ -292,6 +293,15 @@ minutes = 30
 satisfies = { curiosity = 0.4 }
 reads = "web"
 only_when = "something to look up"
+
+[[places.workshop.activities]]
+label = "draw something"
+doing = "drawing at the easel"
+minutes = 45
+satisfies = { expression = 0.5, quiet = 0.2 }
+writes = "drawing"
+only_when = "room to draw"
+skill = "drawing"
 
 [[places.workshop.activities]]
 label = "nap in the old armchair"

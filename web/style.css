@@ -725,6 +725,25 @@ h3 {
   cursor: pointer;
 }
 
+/* Something it drew, in a popup a little wider than one to read in: its picture as
+   large as the popup is wide and the screen is tall, edged in ink. */
+
+.popup:has(.drawing) {
+  max-width: min(48rem, 92vw);
+}
+
+.drawing {
+  margin: 0;
+}
+
+.drawing img {
+  display: block;
+  width: min(100%, 62vh);
+  height: auto;
+  margin: 0 auto;
+  border: 2px solid var(--ink);
+}
+
 /* The den's bookshelf, in a popup: a book by its title, a little bolder (not in
    italics, which Japanese does not use), and a line from its notebook set off as a
    quotation, its line breaks kept. */

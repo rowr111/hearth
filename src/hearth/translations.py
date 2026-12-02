@@ -134,16 +134,24 @@ SOURCES = (
     ),
     Source(
         "the title of something Juniper wrote of its own",
-        "SELECT made_at, title FROM works",
+        "SELECT made_at, title FROM works WHERE kind = 'writing'",
     ),
     Source(
         'the form of something Juniper wrote, named as in a sentence ("a poem")',
-        "SELECT made_at, form FROM works",
+        "SELECT made_at, form FROM works WHERE kind = 'writing'",
     ),
     Source(
         "something Juniper wrote of its own, in whatever form it chose (keep its "
         "lines and line breaks as they are)",
-        "SELECT made_at, body FROM works",
+        "SELECT made_at, body FROM works WHERE kind = 'writing'",
+    ),
+    Source(
+        "the title of something Juniper drew of its own",
+        "SELECT made_at, title FROM works WHERE kind = 'drawing'",
+    ),
+    Source(
+        'the form of something Juniper drew, named as in a sentence ("a sketch")',
+        "SELECT made_at, form FROM works WHERE kind = 'drawing'",
     ),
     Source(
         "the title of a serial Juniper writes a part at a time",

@@ -4,6 +4,7 @@ from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
+from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
@@ -38,6 +39,24 @@ def test_every_source_can_be_read_and_a_new_town_has_nothing_waiting(conn):
     for source in SOURCES:
         conn.execute(source.query).fetchall()
     assert Translations(conn).waiting(1000) == []
+
+
+def test_a_drawing_s_title_and_form_wait_but_never_its_lines(conn):
+    works = Works(conn)
+    works.drawing(
+        "a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", at(1), "workshop"
+    )
+    works.piece("a poem", "Moss", "Moss on the stones.", at(2), "home")
+    waiting = dict(Translations(conn).waiting(1000))
+    assert waiting["Noon"] == "the title of something Juniper drew of its own"
+    assert waiting["a sketch"] == (
+        'the form of something Juniper drew, named as in a sentence ("a sketch")'
+    )
+    assert waiting["Moss"] == "the title of something Juniper wrote of its own"
+    assert "Moss on the stones." in waiting
+    assert not any(text.startswith(("circle", "background")) for text in waiting)
+    # Its subject is its own to compare, never shown, so never translated.
+    assert "the sun" not in waiting
 
 
 def test_what_waits_is_newest_first_each_text_once_with_its_kind(conn):

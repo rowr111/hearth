@@ -1,6 +1,7 @@
 """Sending the front door the public view (see frontdoor.sending), to a front door
 faked here, which checks every request as the real one does."""
 
+import base64
 import hashlib
 import hmac
 import json
@@ -20,6 +21,8 @@ from hearth.config import PROJECT_ROOT
 from hearth.frontdoor import sending as sending_module
 from hearth.frontdoor.sending import (
     DATA_PATH,
+    DRAWING_PATH,
+    MOST_DRAWINGS_A_ROUND,
     MOST_TURNS,
     QUEUE_PATH,
     RESEND_AFTER,
@@ -30,6 +33,7 @@ from hearth.frontdoor.sending import (
 )
 from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letters
 from hearth.mail.people import KEEPER, People
+from hearth.making.works import Works
 from hearth.site.context import PageContext, load_page_context
 from hearth.site.language import LANGUAGES
 from hearth.site.web import (
@@ -56,10 +60,15 @@ class FakeFrontDoor:
     turn's answers in `turns`, and the friends it named as revoked in `revoked`), it
     keeps each answer once (in `answers`), unless it is `forgetful`, gives what in
     its `queue` has no answer yet, and says who is `watching` (the owner, as hearth
-    names them, and friends by id)."""
+    names them, and friends by id).
+
+    It keeps the numbers of the drawings it is sent, in `drawings`, and says which
+    it has when it takes the shell; unless `drawings` is None, as a front door that
+    keeps none says nothing of them."""
 
     def __init__(self) -> None:
         self.shell: str | None = None
+        self.drawings: list[int] | None = []
         self.sent: list[tuple[str, dict]] = []
         self.last_at = 0
         self.down = False
@@ -98,9 +107,14 @@ class FakeFrontDoor:
             said = {"waiting": waiting, "watching": self.watching}
             return 200, json.dumps(said).encode()
         self.sent.append((path, sent))
+        said: dict[str, object] = {}
         if path == SHELL_PATH:
             self.shell = sent["version"]
-        return 200, json.dumps({"shell": self.shell}).encode()
+            if self.drawings is not None:
+                said["drawings"] = list(self.drawings)
+        if path == DRAWING_PATH and self.drawings is not None:
+            self.drawings.append(sent["number"])
+        return 200, json.dumps({"shell": self.shell, **said}).encode()
 
     def paths(self) -> list[str]:
         return [path for path, _ in self.sent]
@@ -189,6 +203,89 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
     frame = json.loads(data["ja"]["/api/frame"])
     assert (frame["version"], frame["lang"]) == (version, "ja")
     assert "/note" not in [link["path"] for link in frame["menu"]]
+
+
+def drawn(sending, tmp_path, count):
+    """`count` drawings kept, each with its picture, and a sender that knows where
+    their pictures are: their numbers, and the sender."""
+    folder = tmp_path / "drawings"
+    folder.mkdir(exist_ok=True)
+    works, numbers = Works(sending.conn), []
+    for number in range(count):
+        work = works.drawing(
+            "a sketch",
+            f"Sun {number}",
+            "the sun",
+            "circle 1 1 1 fill #000",
+            NOW,
+            "workshop",
+        )
+        (folder / f"{work.id}.webp").write_bytes(b"RIFF " + bytes([work.id]))
+        numbers.append(work.id)
+    context = replace(sending.context, drawings_folder=folder)
+    sender = Sender(
+        "http://127.0.0.1:8780",
+        SECRET,
+        context,
+        sending.app,
+        post=sending.door,
+        clock=sending.ticking,
+    )
+    return numbers, sender
+
+
+def test_its_drawings_go_once_each_before_the_data_that_shows_them(sending, tmp_path):
+    [number], sender = drawn(sending, tmp_path, 1)
+    sender.send_round()
+    assert sending.door.paths() == [SHELL_PATH, DRAWING_PATH, DATA_PATH]
+    sent = sending.door.sent[1][1]
+    assert sent == {
+        "number": number,
+        "picture": base64.b64encode(b"RIFF " + bytes([number])).decode(),
+    }
+    # Sent once: not again, though the data is.
+    sending.tick(RESEND_AFTER)
+    sender.send_round()
+    assert sending.door.paths().count(DRAWING_PATH) == 1
+
+
+def test_only_the_drawings_the_front_door_does_not_have_go_a_few_a_round(
+    sending, tmp_path
+):
+    numbers, sender = drawn(sending, tmp_path, MOST_DRAWINGS_A_ROUND + 2)
+    sending.door.drawings = [numbers[0]]
+    sender.send_round()
+    first = [sent["number"] for path, sent in sending.door.sent if path == DRAWING_PATH]
+    assert first == numbers[1 : MOST_DRAWINGS_A_ROUND + 1]
+    # The rest with the rest of the data, a round later.
+    sending.tick()
+    sender.send_round()
+    sending.tick()
+    sender.send_round()
+    assert sorted(sending.door.drawings) == numbers
+
+
+def test_a_front_door_that_says_nothing_of_drawings_is_sent_none(sending, tmp_path):
+    _, sender = drawn(sending, tmp_path, 1)
+    sending.door.drawings = None
+    sender.send_round()
+    assert DRAWING_PATH not in sending.door.paths()
+
+
+def test_after_a_failure_it_asks_again_which_drawings_the_front_door_has(
+    sending, tmp_path
+):
+    numbers, sender = drawn(sending, tmp_path, 1)
+    sender.send_round()
+    # The front door started afresh, with none kept.
+    sending.door.down = True
+    sender.send_round()
+    sending.door.down = False
+    sending.door.drawings = []
+    sending.tick()
+    sender.send_round()
+    assert sending.door.drawings == numbers
+    assert sending.door.paths().count(DRAWING_PATH) == 2
 
 
 def test_only_what_changed_is_sent_again(sending):

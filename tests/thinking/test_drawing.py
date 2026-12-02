@@ -1,0 +1,245 @@
+"""Drawing at the workshop's easel with the big model (see thinking.drawing): what it is
+shown, drawing, stepping back to look at it painted, and reading the answers."""
+
+import base64
+import json
+from datetime import datetime
+
+import pytest
+from fakes import PRICES, WRITING_MODEL, FakeClient, claude
+from fakes import RESIDENT as IDENTITY
+from fakes import reply as fake_reply
+
+from hearth.making.drawings import Unread, painted, read_drawing
+from hearth.making.works import DRAWING, Work
+from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
+from hearth.thinking.drawing import (
+    MOST_IMPRESSION_CHARS,
+    SCRIPTED,
+    DrawingContext,
+    Drawn,
+    LookContext,
+    Looked,
+    ModelDrawer,
+    ScriptedDrawer,
+    draw_prompt,
+    draw_system_prompt,
+    look_prompt,
+    parse_drawn,
+    parse_looked,
+)
+from hearth.town.clock import ManualClock
+
+AFTERNOON = datetime(2026, 12, 2, 15).astimezone()
+TEXT = "background #e9eef2\n# the sun\ncircle 760 220 80 fill #f2c14e"
+DRAWN = Drawn("a sketch", "Noon", "the sun over the hill", TEXT)
+LAST = Work(
+    id=7,
+    kind=DRAWING,
+    form="a sketch",
+    title="The Pond",
+    body="background #000000\nellipse 500 500 200 100 fill #5f8a99",
+    made_at=AFTERNOON,
+    place="workshop",
+    subject="the pond at dusk",
+)
+OLDER = Work(
+    id=6,
+    kind=DRAWING,
+    form="a study",
+    title="Moss",
+    body="circle 1 1 1 fill #000",
+    made_at=AFTERNOON,
+    place="workshop",
+    subject="moss on a stone",
+)
+
+
+def context(**more):
+    return DrawingContext(AFTERNOON, "You feel content.", **more)
+
+
+def looking():
+    drawing, unread = read_drawing(TEXT + "\ntriangle 1 2 3")
+    return LookContext(DRAWN, drawing, unread, painted(drawing))
+
+
+def make(conn, client, allowance=3.0):
+    budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
+    return ModelDrawer(claude(client), IDENTITY, budget), budget
+
+
+def test_it_is_told_how_to_draw_and_to_keep_to_a_gentle_town():
+    system = draw_system_prompt(IDENTITY)
+    assert "You are at the easel in your workshop" in system
+    assert "anyone, of any age, might look" in system
+    assert "blob X Y X Y X Y" in system
+    assert "Colors are any color you like" in system
+
+
+def test_it_is_shown_its_last_drawing_whole_and_the_ones_before_by_title():
+    prompt = draw_prompt(
+        context(
+            doing="drawing at the easel",
+            interests=["ponds"],
+            last=LAST,
+            earlier=[OLDER],
+            resting=frozenset({"pond", "dusk"}),
+        )
+    )
+    assert "You are drawing at the easel." in prompt
+    assert (
+        'The last thing you drew:\n"The Pond", a sketch of the pond at dusk:' in prompt
+    )
+    assert "ellipse 500 500 200 100 fill #5f8a99" in prompt
+    assert '- "Moss", of moss on a stone' in prompt
+    assert "Resting for now" in prompt and "dusk and pond" in prompt
+    assert "You have not drawn anything before." not in prompt
+
+
+def test_its_first_drawing_says_so():
+    assert "You have not drawn anything before." in draw_prompt(context())
+    assert "Resting" not in draw_prompt(context())
+
+
+def test_looking_shows_its_lines_numbered_and_those_that_could_not_be_drawn():
+    prompt = look_prompt(looking())
+    assert '"Noon", a sketch of the sun over the hill' in prompt
+    assert (
+        "background #e9eef2\n1: # the sun\n2: circle 760 220 80 fill #f2c14e" in prompt
+    )
+    assert '- "triangle 1 2 3": "triangle" is not a shape' in prompt
+
+
+def test_the_big_model_draws_then_looks_at_the_picture(conn):
+    drawn = json.dumps(
+        {"form": "a sketch", "title": "Noon", "subject": "the sun", "drawing": TEXT}
+    )
+    looked = json.dumps(
+        {
+            "impression": "Too plain.",
+            "title": "Noon Sun",
+            "changes": [{"line": 1, "becomes": ""}],
+            "add": "",
+        }
+    )
+    client = FakeClient(
+        fake_reply(drawn, model=WRITING_MODEL), fake_reply(looked, model=WRITING_MODEL)
+    )
+    drawer, budget = make(conn, client)
+    assert drawer.draw(context()) == Drawn("a sketch", "Noon", "the sun", TEXT)
+    look = looking()
+    assert drawer.look(look) == Looked("Too plain.", "Noon Sun", {1: ""}, "")
+    draw_call, look_call = client.beta.messages.calls
+    for call in (draw_call, look_call):
+        assert call["model"] == WRITING_MODEL
+        assert call["output_config"]["effort"] == "medium"
+    assert draw_call["output_config"]["format"]["schema"]["required"] == [
+        "form",
+        "title",
+        "subject",
+        "drawing",
+    ]
+    # It sees the picture, before what it is told of it.
+    picture, said = look_call["messages"][0]["content"]
+    assert picture["type"] == "image"
+    assert picture["source"]["media_type"] == "image/webp"
+    assert base64.b64decode(picture["source"]["data"]) == look.picture
+    assert said["text"].startswith("The picture is your drawing")
+    assert budget.calls_today() == 2
+
+
+def test_it_does_not_draw_once_the_big_model_is_past_its_share(conn):
+    client = FakeClient()
+    drawer, budget = make(conn, client, allowance=1.0)
+    assert drawer.can_draw()
+    # Spending most of the day on the big model leaves the small one room, but not
+    # for drawing.
+    while budget.spent_today() < WRITING_SHARE:
+        budget.record(WRITING_MODEL, Usage(100_000, 10_000))
+    assert not drawer.can_draw()
+    assert drawer.draw(context()) is None
+    assert client.messages.calls == client.beta.messages.calls == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "not json",
+        '{"form": "a sketch", "title": "Noon", "subject": "the sun"}',
+        '{"form": "a sketch", "title": " ", "subject": "the sun", "drawing": "x"}',
+        '{"form": 3, "title": "Noon", "subject": "the sun", "drawing": "x"}',
+    ],
+)
+def test_a_drawing_it_did_not_answer_as_asked_is_not_read(answer):
+    assert parse_drawn(answer) is None
+
+
+def test_what_it_made_of_its_drawing_is_read_and_kept_short():
+    answer = json.dumps(
+        {
+            "impression": " " + "x" * 500,
+            "title": " Noon ",
+            "changes": [
+                {"line": 2, "becomes": ""},
+                {"line": 3, "becomes": "circle 1 1 1 fill #fff"},
+            ],
+            "add": "a",
+        }
+    )
+    assert parse_looked(answer) == Looked(
+        "x" * MOST_IMPRESSION_CHARS,
+        "Noon",
+        {2: "", 3: "circle 1 1 1 fill #fff"},
+        "a",
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "not json",
+        '{"impression": "ok", "title": "Noon", "changes": "1", "add": ""}',
+        '{"impression": "ok", "title": "Noon", "changes": [1], "add": ""}',
+        (
+            '{"impression": "ok", "title": "Noon", '
+            '"changes": [{"line": true, "becomes": ""}], "add": ""}'
+        ),
+        (
+            '{"impression": "ok", "title": "Noon", '
+            '"changes": [{"line": 1, "becomes": 2}], "add": ""}'
+        ),
+        '{"impression": "ok", "title": "Noon", "changes": []}',
+        # Never asked for its thoughts, which Anthropic's filter refuses.
+        '{"thoughts": "ok", "title": "Noon", "changes": [], "add": ""}',
+    ],
+)
+def test_a_look_it_did_not_answer_as_asked_is_not_read(answer):
+    assert parse_looked(answer) is None
+
+
+def test_the_scripted_drawer_draws_a_subject_not_resting_under_a_new_title():
+    drawer = ScriptedDrawer()
+    first = drawer.draw(context())
+    assert first is not None and first.subject == SCRIPTED[0][0]
+    read_drawing(first.text)
+    taken = Work(
+        1,
+        DRAWING,
+        "a sketch",
+        first.title,
+        first.text,
+        AFTERNOON,
+        "workshop",
+        subject=first.subject,
+    )
+    second = drawer.draw(context(last=taken, resting=frozenset({"hill"})))
+    assert second is not None
+    assert second.subject == SCRIPTED[1][0]
+    assert second.title != first.title or second.subject != first.subject
+    assert drawer.look(LookContext(first, *read_drawing(first.text), b"")) is None
+
+
+def test_lines_it_could_not_draw_are_shown_by_what_they_said():
+    look = LookContext(DRAWN, read_drawing(TEXT)[0], [Unread(4, "star 1 2", "no")], b"")
+    assert '- "star 1 2": no' in look_prompt(look)

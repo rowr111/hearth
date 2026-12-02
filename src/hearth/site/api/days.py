@@ -1,10 +1,11 @@
 """The Its days page: last night's look back, the days before in brief, today's
 diary and today's thoughts (only when asked for, since there can be a few hundred),
-what it wrote of its own today, what it found and kept, the threads it closed, and
-the noticeboard.
+what it wrote and drew of its own today, what it found and kept, the threads it
+closed, and the noticeboard.
 
 What it wrote shows by title alone, each opening whole on the page (in a popup),
-with every part of its serial, for a part of one, to go back and forth through."""
+with every part of its serial, for a part of one, to go back and forth through; and
+what it drew by title too, each opening large in a popup."""
 
 import sqlite3
 from datetime import datetime
@@ -17,6 +18,7 @@ from hearth.resident.threads import Threads
 from hearth.site.api.shared import (
     Data,
     diary_today,
+    drawn_work,
     find_name,
     label_day,
     listed,
@@ -91,6 +93,14 @@ def _days(
             ),
             **works_words(words),
         },
+        "drawings": {
+            **listed(
+                words.say("days.drawings"),
+                _drawings_today(context, conn, said, now),
+                words.say("days.no_drawings"),
+            ),
+            "close": words.say("works.close"),
+        },
         "finds": listed(
             words.say("days.found", name=name),
             _kept_finds(context, conn, said),
@@ -160,6 +170,16 @@ def _works_today(
         parts = works.parts(serial.id) if serial is not None else [work]
         items.append(written_work(context, said, serial, parts, shown=work))
     return items
+
+
+def _drawings_today(
+    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
+) -> list[object]:
+    """What it drew today, newest first (see drawn_work)."""
+    return [
+        drawn_work(context, said, work)
+        for work in reversed(Works(conn).drawn_on(reflection_day(now)))
+    ]
 
 
 def _kept_finds(

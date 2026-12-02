@@ -292,6 +292,9 @@ written = "(written {when})"
 # What it wrote of its own today, at the desk in the den.
 works = "Written today"
 no_works = "Nothing of its own written today yet."
+# What it drew today, at the workshop's easel, each opening large in a popup.
+drawings = "Drawn today"
+no_drawings = "Nothing drawn today yet."
 
 # Something it wrote, opened whole in a popup: which part of its serial it is, the
 # button that closes it, and those that go to the part before and after. Listed

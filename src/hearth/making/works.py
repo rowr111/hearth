@@ -1,7 +1,12 @@
-"""What the resident makes, kept as works: for now its writing, written at the desk
-in the den (see the loop's _write_piece). A piece stands on its own, or is one part
+"""What the resident makes, kept as works: its writing, written at the desk in the
+den (see the loop's _write_piece), and its drawings, drawn at the workshop's easel
+(see the loop's _draw and making.drawings). A piece stands on its own, or is one part
 of a serial, written a part at a time, which keeps the summary of it so far, so the
 next part can go on from that and the last part alone, never every part before it.
+A drawing is kept as its text (see making.drawings), with what it is of, its
+subject, in a few words; its picture is kept beside the database, as a WebP named by
+its number (see config's DataPaths.drawings). What is said here of its writing,
+and every query of writing, is of writing alone.
 
 Some limits are kept here, in code, whatever the writer says: at most MOST_A_DAY
 pieces in a town day (see room_today), each asked to be up to MOST_WORDS words and
@@ -18,15 +23,19 @@ one.
 
 import random
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from hearth import storage
+from hearth.making.drawings import MOST_A_DAY as MOST_DRAWN_A_DAY
+from hearth.making.drawings import MOST_SUBJECT_CHARS, room_to_draw
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.clock import reflection_day, reflection_span
 
 # The kinds of work, and the ways a serial ends.
 WRITING = "writing"
+DRAWING = "drawing"
 FINISHED = "finished"
 PUT_DOWN = "put down"
 LET_GO = "let go"
@@ -51,8 +60,9 @@ class WorkError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Work:
     """Something the resident made: its kind, its form in its own words ("a
-    poem"), its title and text, when and where it made it (town time), and, for a
-    part of a serial, which serial and which part."""
+    poem"), its title and text, when and where it made it (town time), for a part
+    of a serial, which serial and which part, and for a drawing, its subject (its
+    text is the drawing's, see making.drawings)."""
 
     id: int
     kind: str
@@ -63,6 +73,7 @@ class Work:
     place: str
     serial: int | None = None
     part: int | None = None
+    subject: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +116,63 @@ class Works:
             raise WorkError(f'"{title}" is the title of something written lately.')
         with storage.transaction(self.conn):
             return self._add(form, title, body, at, place)
+
+    def drawing(
+        self, form: str, title: str, subject: str, text: str, at: datetime, place: str
+    ) -> Work:
+        """Keep a drawing, its text read and checked already (see
+        making.drawings), drawn at `at`, in `place`. Raises WorkError if it cannot
+        be kept: an empty or overlong form, title or subject, or the title of one of
+        the last TITLES_COMPARED drawings."""
+        form = _within(form, MOST_FORM_CHARS, "A form")
+        title = _within(title, MOST_TITLE_CHARS, "A title")
+        subject = _within(subject, MOST_SUBJECT_CHARS, "A subject")
+        folded = _folded(title)
+        if any(
+            _folded(work.title) == folded for work in self.drawings(TITLES_COMPARED)
+        ):
+            raise WorkError(f'"{title}" is the title of something drawn lately.')
+        with storage.transaction(self.conn):
+            work_id = self.conn.execute(
+                "INSERT INTO works (kind, form, title, body, made_at, place, subject)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (DRAWING, form, title, text, db_time(at), place, subject),
+            ).lastrowid
+        assert work_id is not None
+        return Work(work_id, DRAWING, form, title, text, at, place, subject=subject)
+
+    def drawings(self, limit: int) -> list[Work]:
+        """Its last `limit` drawings, newest first."""
+        rows = self.conn.execute(
+            f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC LIMIT ?",
+            (DRAWING, limit),
+        )
+        return [_work(row) for row in rows]
+
+    def drawing_numbers(self) -> list[int]:
+        """The number of every drawing it kept, oldest first."""
+        rows = self.conn.execute(
+            "SELECT id FROM works WHERE kind = ? ORDER BY id", (DRAWING,)
+        )
+        return [row["id"] for row in rows]
+
+    def drawn_on(self, day: date) -> list[Work]:
+        """What it drew on the town day `day` (see reflection_day), in order."""
+        start, end = reflection_span(day)
+        rows = self.conn.execute(
+            f"{WORKS} WHERE kind = ? AND made_at >= ? AND made_at < ? "
+            "ORDER BY made_at, id",
+            (DRAWING, db_time(start), db_time(end)),
+        )
+        return [_work(row) for row in rows]
+
+    def room_to_draw(
+        self, now: datetime, real_time: Callable[[datetime], datetime]
+    ) -> bool:
+        """Whether it may draw again at `now` (see making.drawings' room_to_draw):
+        `real_time` is the real moment of a town moment."""
+        drawn = [work.made_at for work in self.drawings(MOST_DRAWN_A_DAY)]
+        return room_to_draw(drawn, now, real_time)
 
     def start_serial(
         self,
@@ -212,11 +280,12 @@ class Works:
         return [_work(row) for row in rows]
 
     def made_on(self, day: date) -> list[Work]:
-        """What it made on the town day `day` (see reflection_day), in order."""
+        """What it wrote on the town day `day` (see reflection_day), in order."""
         start, end = reflection_span(day)
         rows = self.conn.execute(
-            f"{WORKS} WHERE made_at >= ? AND made_at < ? ORDER BY made_at, id",
-            (db_time(start), db_time(end)),
+            f"{WORKS} WHERE kind = ? AND made_at >= ? AND made_at < ? "
+            "ORDER BY made_at, id",
+            (WRITING, db_time(start), db_time(end)),
         )
         return [_work(row) for row in rows]
 
@@ -226,9 +295,10 @@ class Works:
         return len(self.made_on(reflection_day(now))) < MOST_A_DAY
 
     def latest(self, limit: int) -> list[Work]:
-        """The last `limit` things it made, newest first."""
+        """The last `limit` things it wrote, newest first."""
         rows = self.conn.execute(
-            f"{WORKS} ORDER BY made_at DESC, id DESC LIMIT ?", (limit,)
+            f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC LIMIT ?",
+            (WRITING, limit),
         )
         return [_work(row) for row in rows]
 
@@ -238,7 +308,9 @@ class Works:
         parts; at most `most`."""
         kept: list[Kept] = []
         seen: set[int] = set()
-        for row in self.conn.execute(f"{WORKS} ORDER BY made_at DESC, id DESC"):
+        for row in self.conn.execute(
+            f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC", (WRITING,)
+        ):
             if len(kept) >= most:
                 break
             work = _work(row)
@@ -252,10 +324,11 @@ class Works:
         return kept
 
     def one_older(self, rng: random.Random, skip: int) -> Work | None:
-        """One thing it made, at random, but its last `skip`; or None if it has made
-        no more than those."""
+        """One thing it wrote, at random, but its last `skip`; or None if it has
+        written no more than those."""
         rows = self.conn.execute(
-            f"{WORKS} ORDER BY made_at DESC, id DESC LIMIT -1 OFFSET ?", (skip,)
+            f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC LIMIT -1 OFFSET ?",
+            (WRITING, skip),
         ).fetchall()
         return _work(rng.choice(rows)) if rows else None
 
@@ -264,7 +337,8 @@ class Works:
         the last TITLES_COMPARED pieces on their own or serials it began."""
         rows = self.conn.execute(
             "SELECT title FROM ("
-            " SELECT title, made_at AS at FROM works WHERE serial IS NULL"
+            " SELECT title, made_at AS at FROM works"
+            " WHERE kind = 'writing' AND serial IS NULL"
             " UNION ALL SELECT title, started_at AS at FROM serials"
             ") ORDER BY at DESC LIMIT ?",
             (TITLES_COMPARED,),
@@ -312,7 +386,10 @@ class Works:
 
 
 # What the queries read: each work, and each serial with how many parts it has.
-WORKS = "SELECT id, kind, form, title, body, made_at, place, serial, part FROM works"
+WORKS = (
+    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject "
+    "FROM works"
+)
 SERIALS = (
     "SELECT serials.id, serials.title, serials.form, serials.summary, "
     "serials.started_at, serials.written_at, serials.ended_at, serials.ended, "
@@ -346,6 +423,7 @@ def _work(row: sqlite3.Row) -> Work:
         place=row["place"],
         serial=row["serial"],
         part=row["part"],
+        subject=row["subject"],
     )
 
 

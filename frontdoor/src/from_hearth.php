@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 /*
  * What hearth sends the front door (see sent): the shell, to /from-hearth/shell,
- * and the public view's data, to /from-hearth/data; and hearth's turn at the queue
+ * answered with the numbers of the drawings kept here, so hearth sends only those
+ * it does not have; the public view's data, to /from-hearth/data; each drawing's
+ * picture, once, to /from-hearth/drawing; and hearth's turn at the queue
  * (see store), at /from-hearth/queue, which brings the answers to what it did and
  * the friends it has revoked, and is answered with what is waiting for it, and
  * who is watching, the owner or friends. Each push is checked before
@@ -20,7 +22,7 @@ namespace FrontDoor;
 
 const MAX_PUSH_BYTES = 4 * 1024 * 1024;
 const PUSH_WINDOW_MS = 5 * 60 * 1000;
-const PUSH_PATHS = ['/from-hearth/shell', '/from-hearth/data', '/from-hearth/queue'];
+const PUSH_PATHS = ['/from-hearth/shell', '/from-hearth/data', '/from-hearth/queue', '/from-hearth/drawing'];
 
 /**
  * Take a push to `$path` (one of PUSH_PATHS): its status, and what to answer, which
@@ -61,6 +63,7 @@ function take_push(array $config, string $path): array
         '/from-hearth/shell' => shell_problem($sent),
         '/from-hearth/data' => data_problem($sent),
         '/from-hearth/queue' => turn_problem($sent),
+        '/from-hearth/drawing' => drawing_problem($sent),
     };
     if ($problem !== null) {
         return [400, ['refused' => $problem]];
@@ -78,12 +81,15 @@ function take_push(array $config, string $path): array
                 $answers = json_decode($body)->answers;
                 $answer = exchange($config, [...$sent, 'answers' => $answers]);
             } else {
-                if ($path === '/from-hearth/shell') {
-                    keep_shell($config, $sent);
-                } else {
-                    keep_data($config, $sent);
-                }
+                match ($path) {
+                    '/from-hearth/shell' => keep_shell($config, $sent),
+                    '/from-hearth/drawing' => keep_drawing($config, $sent),
+                    default => keep_data($config, $sent),
+                };
                 $answer = ['shell' => current_shell($config)['version'] ?? null];
+                if ($path === '/from-hearth/shell') {
+                    $answer['drawings'] = drawings_held($config);
+                }
             }
             write_whole($last, (string) $sentAt);
         } catch (\RuntimeException) {
