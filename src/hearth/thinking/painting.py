@@ -1,4 +1,4 @@
-"""Painting something of its own at the workshop's easel (see the loop's _paint, and
+"""Painting something of its own at the workshop's easel (see loop.easel, and
 making.paintings for what a painting is), with the big model, and never the small
 one: what the resident has to go on (PaintingContext), painting (answered as
 PAINT_SCHEMA asks: its form, title and subject, and the painting), then stepping

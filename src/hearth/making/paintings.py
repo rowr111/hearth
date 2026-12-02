@@ -1,4 +1,4 @@
-"""Painting at the workshop's easel (see the loop's _paint and thinking.painting):
+"""Painting at the workshop's easel (see loop.easel and thinking.painting):
 what a painting is, how it is read and checked, and how it is painted.
 
 A painting is written as plain text, a line for each shape, painted in order, each

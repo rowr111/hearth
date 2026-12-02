@@ -1,4 +1,4 @@
-"""Reading a book from the den's bookshelf (see the loop's _read_book and
+"""Reading a book from the den's bookshelf (see loop.reading and
 reading.books), with the small model: choosing a book from the shelf when it has
 none open (ChoiceContext, answered as CHOICE_SCHEMA asks), and a sitting with the
 next pages of the book it has open (SittingContext, answered as SITTING_SCHEMA

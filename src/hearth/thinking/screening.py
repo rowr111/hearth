@@ -14,8 +14,8 @@ reached, or its answer does not hold up), there is no verdict: the note waits to
 tried again, and the owner can let it through, or throw it away, meanwhile. Without
 a model nothing is checked, and every friend's note waits for the owner.
 
-The resident's own paintings are checked the same way before they are kept (see the
-loop's _paint), the picture shown to the small model with its title, as anyone may
+The resident's own paintings are checked the same way before they are kept (see
+loop.easel), the picture shown to the small model with its title, as anyone may
 see them: a separate model judges them, so judging stays out of the resident's own
 thinking. One that does not pass, or cannot be checked, is not kept. Without a
 model, the scripted painter's own plain paintings are all there are, and every one

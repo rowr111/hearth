@@ -1,13 +1,13 @@
 """What the resident makes, kept as works: its writing, written at the desk in the
-den (see the loop's _write_piece), and its paintings, painted at the workshop's
-easel (see the loop's _paint and making.paintings). A piece stands on its own, or is
+den (see loop.desk), and its paintings, painted at the workshop's
+easel (see loop.easel and making.paintings). A piece stands on its own, or is
 one part of a serial, written a part at a time, which keeps the summary of it so
 far, so the next part can go on from that and the last part alone, never every part
 before it. A painting is kept as its text (see making.paintings), with what it is
 of, its subject, in a few words; its picture is kept beside the database, as a WebP
 named by its number (see config's DataPaths.paintings). A painting hangs in one of
-the gallery's FRAMES frames, one to a frame, as the resident chooses (see the
-loop's _paint), or is kept in art storage. A painting's title or subject that runs
+the gallery's FRAMES frames, one to a frame, as the resident chooses (see
+loop.easel), or is kept in art storage. A painting's title or subject that runs
 long is cut at a word to fit, not refused, so a painting is never lost for its
 name. What is said here of its writing, and every query of writing, is of writing
 alone.

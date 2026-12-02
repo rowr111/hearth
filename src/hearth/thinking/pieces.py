@@ -1,5 +1,5 @@
-"""Writing something of its own at the desk in the den (see the loop's _write_piece
-and making.works): what the resident has to go on (PieceContext), what it answers
+"""Writing something of its own at the desk in the den (see loop.desk and
+making.works): what the resident has to go on (PieceContext), what it answers
 (PieceText, as PIECE_SCHEMA asks), the prompts that ask for it, and reading the
 answer.
 
