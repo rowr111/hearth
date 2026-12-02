@@ -49,7 +49,7 @@ from hearth.site.api.shared import (
 from hearth.site.context import PageContext
 from hearth.site.townmap import CARDS
 from hearth.site.translated import Translated
-from hearth.site.when import part_words
+from hearth.site.when import part_words, real_month
 from hearth.site.words import Words
 from hearth.state import load_state
 from hearth.town.clock import (
@@ -527,13 +527,33 @@ def _frame_card(
 def _storage_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """The gallery's art storage: every drawing not hanging, newest first (see
-    drawn_work), each opening large in a popup; with the popup's words."""
+    """The gallery's art storage: every drawing not hanging, by the real month it
+    was made in (by the local clock, not the town's), the newest month first, each
+    with its name, a link to it saying how many it holds, whether it is this
+    month, and its drawings, newest first (see drawn_work), each opening large in
+    a popup; with the popup's words. This month is shown open; the earlier ones
+    by their links."""
     words = context.words
+    this_month = real_month(words, real_clock(context.clock).now())
+    months: dict[str, list[Data]] = {}
+    for work in Works(conn).in_storage():
+        month = real_month(words, real_time(context.clock, work.made_at))
+        months.setdefault(month, []).append(drawn_work(context, said, work))
     return {
         "title": words.say("cards.storage.title"),
-        "items": [drawn_work(context, said, work) for work in Works(conn).in_storage()],
+        "months": [
+            {
+                "month": month,
+                "link": words.say("cards.storage.month", month=month, count=len(items)),
+                "current": month == this_month,
+                "items": items,
+            }
+            for month, items in months.items()
+        ],
+        "thisMonth": this_month,
         "nothing": words.say("cards.storage.nothing"),
+        "nothingThisMonth": words.say("cards.storage.nothing_this_month"),
+        "earlier": words.say("cards.storage.earlier"),
         "close": words.say("works.close"),
         "back": words.say("works.back"),
     }

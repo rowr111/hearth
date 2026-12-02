@@ -189,21 +189,44 @@ const CARDS: TownCards = {
   },
   storage: {
     title: "Art storage",
-    items: [
+    months: [
       {
-        title: { text: "The Pond" },
-        at: MORNING,
-        status: [{ said: { text: "a study" } }, ", ", { time: MORNING }],
-        picture: "/drawings/3.webp",
+        month: "December 2026",
+        link: "December 2026 (2 drawings)",
+        current: true,
+        items: [
+          {
+            title: { text: "The Pond" },
+            at: MORNING,
+            status: [{ said: { text: "a study" } }, ", ", { time: MORNING }],
+            picture: "/drawings/3.webp",
+          },
+          {
+            title: { text: "Moss" },
+            at: MORNING,
+            status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
+            picture: "/drawings/2.webp",
+          },
+        ],
       },
       {
-        title: { text: "Moss" },
-        at: MORNING,
-        status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
-        picture: "/drawings/1.webp",
+        month: "November 2026",
+        link: "November 2026 (1 drawing)",
+        current: false,
+        items: [
+          {
+            title: { text: "The Hill" },
+            at: MORNING,
+            status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
+            picture: "/drawings/1.webp",
+          },
+        ],
       },
     ],
+    thisMonth: "December 2026",
     nothing: "No drawings in art storage yet.",
+    nothingThisMonth: "None this month yet.",
+    earlier: "Earlier months",
     close: "Close",
     back: "Back to the list",
   },
@@ -374,11 +397,15 @@ it("opens art storage's drawings as previews, each opening large", () => {
   const closed = vi.fn();
   inApp(<StoragePopup card={CARDS.storage} onClose={closed} />);
   expect(screen.getByRole("heading", { name: "Art storage" })).toBeTruthy();
+  // This month's, open; the earlier months by their links.
+  expect(screen.getByRole("heading", { name: "December 2026" })).toBeTruthy();
   const previews = [...document.querySelectorAll(".previews img")];
   expect(previews.map((img) => img.getAttribute("src"))).toEqual([
     "/drawings/3.webp",
-    "/drawings/1.webp",
+    "/drawings/2.webp",
   ]);
+  expect(screen.getByRole("heading", { name: "Earlier months" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "The Hill" })).toBeNull();
   // Loaded only as they come near the view, as there may be many.
   expect(previews.every((img) => img.getAttribute("loading") === "lazy")).toBe(
     true,
@@ -394,9 +421,39 @@ it("opens art storage's drawings as previews, each opening large", () => {
   expect(closed).toHaveBeenCalledOnce();
   cleanup();
   inApp(
-    <StoragePopup card={{ ...CARDS.storage, items: [] }} onClose={() => {}} />,
+    <StoragePopup card={{ ...CARDS.storage, months: [] }} onClose={() => {}} />,
   );
   expect(screen.getByText("No drawings in art storage yet.").tagName).toBe("P");
+});
+
+it("opens an earlier month of art storage by its link, and back", () => {
+  inApp(<StoragePopup card={CARDS.storage} onClose={() => {}} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "November 2026 (1 drawing)" }),
+  );
+  expect(screen.getByRole("heading", { name: "November 2026" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Art storage" })).toBeNull();
+  // A drawing opened from it goes back to the month, and the month to the list.
+  fireEvent.click(screen.getByRole("button", { name: "The Hill" }));
+  expect(
+    screen.getByRole("img", { name: "The Hill" }).getAttribute("src"),
+  ).toBe("/drawings/1.webp");
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  expect(screen.getByRole("heading", { name: "November 2026" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  expect(screen.getByRole("heading", { name: "Art storage" })).toBeTruthy();
+});
+
+it("says when nothing is stored this month, with the earlier months below", () => {
+  const earlierOnly = {
+    ...CARDS.storage,
+    months: CARDS.storage.months.filter((month) => !month.current),
+  };
+  inApp(<StoragePopup card={earlierOnly} onClose={() => {}} />);
+  expect(screen.getByText("None this month yet.").tagName).toBe("P");
+  expect(
+    screen.getByRole("button", { name: "November 2026 (1 drawing)" }),
+  ).toBeTruthy();
 });
 
 it("says when the cabinet has nothing in it, and stays shut until opened", () => {

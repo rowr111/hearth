@@ -137,6 +137,11 @@ nothing = "Nothing hangs here yet."
 [cards.storage]
 title = "Art storage"
 nothing = "No drawings in art storage yet."
+# Its drawings by the real month each was made in: this month's shown open, the
+# earlier months each a link saying how many it holds.
+month = { one = "{month} (1 drawing)", other = "{month} ({count} drawings)" }
+nothing_this_month = "None this month yet."
+earlier = "Earlier months"
 
 # The den's bookshelf, which opens in a popup: the book it is reading now and how
 # far along it is, the books it has finished (and how many times, past once), and

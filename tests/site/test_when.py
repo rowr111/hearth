@@ -7,6 +7,7 @@ from hearth.site.when import (
     day_label,
     part_words,
     real_in,
+    real_month,
     real_when,
     town_clock,
     town_when,
@@ -96,3 +97,9 @@ def test_the_part_of_the_day_is_named_as_the_resident_counts_it(hour, part):
     moment = datetime(2026, 11, 29, hour).astimezone()
     assert part_words(ENGLISH, moment) == part
     assert part_words(JAPANESE, moment) == JAPANESE.say(f"time.parts.{part}")
+
+
+def test_a_real_month_is_written_with_its_year_in_each_language():
+    moment = datetime(2026, 11, 5, 9).astimezone()
+    assert real_month(ENGLISH, moment) == "November 2026"
+    assert real_month(JAPANESE, moment) == "2026" + chr(0x5E74) + "11" + chr(0x6708)

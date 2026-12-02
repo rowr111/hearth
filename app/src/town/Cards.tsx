@@ -140,8 +140,11 @@ export function FramePopup({
   );
 }
 
-// The gallery's art storage: the drawings kept in it, not hanging, newest first, as
-// small previews, each opening large, with a way back to them all.
+// The gallery's art storage: the drawings kept in it, not hanging, by the real
+// month each was made in. This month's show open, as small previews, newest first;
+// the earlier months below, the newest first, each a link opening its own
+// previews. A preview opens its drawing large; a way back goes to the month it was
+// in, and from an earlier month, back to the list.
 export function StoragePopup({
   card,
   onClose,
@@ -149,22 +152,67 @@ export function StoragePopup({
   card: TownCards["storage"] | null;
   onClose: () => void;
 }) {
-  // The drawing open, if one is; none while they all show.
+  // The earlier month open, by its name, if one is; and the drawing open, if one
+  // is.
+  const [month, setMonth] = useState<string | null>(null);
   const [looking, setLooking] = useState<DrawnWork | null>(null);
   function close() {
+    setMonth(null);
     setLooking(null);
     onClose();
   }
+  const months = card?.months ?? [];
+  const current = months.find((shown) => shown.current);
+  const earlier = months.filter((shown) => !shown.current);
+  const opened = earlier.find((shown) => shown.month === month);
   let shown = (
     <>
       <h2>{card?.title}</h2>
-      {card?.items.length ? (
-        <DrawnPreviews drawings={card.items} open={setLooking} />
+      {months.length ? (
+        <>
+          <h3>{card?.thisMonth}</h3>
+          {current ? (
+            <DrawnPreviews drawings={current.items} open={setLooking} />
+          ) : (
+            <p>{card?.nothingThisMonth}</p>
+          )}
+          {earlier.length > 0 && (
+            <>
+              <h3>{card?.earlier}</h3>
+              <ul className="months">
+                {earlier.map((shown) => (
+                  <li key={shown.month}>
+                    <button
+                      type="button"
+                      className="work-title"
+                      onClick={() => setMonth(shown.month)}
+                    >
+                      {shown.link}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
       ) : (
         <p>{card?.nothing}</p>
       )}
     </>
   );
+  if (card && opened && !looking) {
+    shown = (
+      <>
+        <p>
+          <button type="button" onClick={() => setMonth(null)}>
+            {card.back}
+          </button>
+        </p>
+        <h2>{opened.month}</h2>
+        <DrawnPreviews drawings={opened.items} open={setLooking} />
+      </>
+    );
+  }
   if (card && looking) {
     shown = (
       <>
@@ -182,7 +230,7 @@ export function StoragePopup({
       open={card !== null}
       onClose={close}
       close={card?.close ?? ""}
-      top={looking?.picture ?? null}
+      top={looking?.picture ?? month}
     >
       {shown}
     </Popup>

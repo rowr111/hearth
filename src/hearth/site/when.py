@@ -27,8 +27,10 @@ from hearth.site.words import Words
 from hearth.town.clock import day_number, part_of_day, to_local, year_and_day
 
 # A date in full, as Unicode's locale data names the pattern: the year, the month
-# shortened, the weekday shortened, and the day ("Sun, Nov 29, 2026").
+# shortened, the weekday shortened, and the day ("Sun, Nov 29, 2026"); and a month
+# of a year, the month in full ("November 2026").
 DATE_IN_FULL = "yMMMEd"
+MONTH_OF_YEAR = "yMMMM"
 
 
 def real_when(words: Words, moment: datetime, seconds: bool = False) -> str:
@@ -39,6 +41,12 @@ def real_when(words: Words, moment: datetime, seconds: bool = False) -> str:
     day = format_skeleton(DATE_IN_FULL, local, locale=locale)
     clock = format_time(local, "medium" if seconds else "short", locale=locale)
     return get_datetime_format("medium", locale=locale).format(clock, day)
+
+
+def real_month(words: Words, moment: datetime) -> str:
+    """The real month a real moment was in, with its year, as a browser would write
+    it in the page's language ("November 2026")."""
+    return format_skeleton(MONTH_OF_YEAR, to_local(moment), locale=_locale(words))
 
 
 def real_in(words: Words, moment: datetime, now: datetime) -> str:

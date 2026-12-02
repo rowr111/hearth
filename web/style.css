@@ -776,6 +776,18 @@ h3 {
   border: 2px solid var(--ink);
 }
 
+/* Its earlier months, below this month's, a link each. */
+
+.months {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.months li + li {
+  margin-top: 0.3rem;
+}
+
 /* The den's bookshelf, in a popup: a book by its title, a little bolder (not in
    italics, which Japanese does not use), and a line from its notebook set off as a
    quotation, its line breaks kept. */

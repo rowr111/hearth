@@ -119,6 +119,9 @@ nothing = "まだ何も飾られていません。"
 [cards.storage]
 title = "絵の収納"
 nothing = "絵の収納にはまだ絵がありません。"
+month = "{month}（{count}枚）"
+nothing_this_month = "今月はまだありません。"
+earlier = "これまでの月"
 
 [cards.books]
 title = "本棚"

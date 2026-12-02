@@ -143,10 +143,21 @@ export type TownCards = {
     nothing: string;
     close: string;
   };
+  // Art storage's drawings come by the real month each was made in, the newest
+  // first: each month by its name, a link saying how many it holds, and whether
+  // it is this month (`thisMonth` names it), shown open.
   storage: {
     title: string;
-    items: DrawnWork[];
+    months: {
+      month: string;
+      link: string;
+      current: boolean;
+      items: DrawnWork[];
+    }[];
+    thisMonth: string;
     nothing: string;
+    nothingThisMonth: string;
+    earlier: string;
     close: string;
     back: string;
   };
