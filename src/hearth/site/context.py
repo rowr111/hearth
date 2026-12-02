@@ -60,8 +60,8 @@ class PageContext:
     answer what is on the noticeboard. `books` are the books on the den's
     bookshelf, and `books_folder` where their texts are fetched to (see
     reading.books); `book_wording` how each is named in every language, and
-    `book_words` in the page's. `drawings_folder` is where the pictures of its
-    drawings are kept (see making.works), served as they are."""
+    `book_words` in the page's. `paintings_folder` is where the pictures of its
+    paintings are kept (see making.works), served as they are."""
 
     database: Path
     town: Town
@@ -73,7 +73,7 @@ class PageContext:
     books: tuple[Book, ...] = ()
     books_folder: Path | None = None
     book_wording: Mapping[str, Mapping[str, BookWords]] = field(default_factory=dict)
-    drawings_folder: Path | None = None
+    paintings_folder: Path | None = None
     allowance: float | None = None
     art: bytes = b"{}"
     town_map: bytes = b"{}"
@@ -112,14 +112,14 @@ def load_page_context(
     look: Path | None = None,
     books: tuple[Book, ...] = (),
     books_folder: Path | None = None,
-    drawings_folder: Path | None = None,
+    paintings_folder: Path | None = None,
 ) -> PageContext:
     """Everything the pages need, the town's art and map and the pages' wording
     among them, checked as they load. The forms' secret token is new each run, and
     the version is a fingerprint of what an open page holds on to (see
     page_version). `look` is the file of the resident's look (see find_look); by
     default, the one hearth comes with for it. `books` and `books_folder` are the
-    den's bookshelf, and `drawings_folder` where its drawings' pictures are kept
+    den's bookshelf, and `paintings_folder` where its paintings' pictures are kept
     (see PageContext). Raises IdentityError if the identity names the resident in a
     language the pages do not have."""
     others = sorted(set(LANGUAGES) - {ENGLISH})
@@ -146,7 +146,7 @@ def load_page_context(
         books=books,
         books_folder=books_folder,
         book_wording=load_book_words(books) if books else {},
-        drawings_folder=drawings_folder,
+        paintings_folder=paintings_folder,
         allowance=allowance,
         art=art_json,
         town_map=town_map,

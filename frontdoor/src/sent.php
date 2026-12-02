@@ -8,14 +8,14 @@ declare(strict_types=1);
  * watching, the owner's or a friend's (each kept apart, and given only to them), and
  * the shell (the app's page and files, the stylesheet, the town's art and map, the
  * front door's own words in each language, and how many notes a friend may leave in
- * a day) with the version they make; and the pictures of the resident's drawings,
+ * a day) with the version they make; and the pictures of the resident's paintings,
  * each once, by its number. Until
  * hearth has sent its words, the front door has its own, in English (DOOR_WORDS).
  * Nothing here takes a file name from what it is sent: data is
  * kept only for the paths in SENT_DATA, each in a file named there, and a view's
  * only for those in its view_data, in a folder named by whom it is for, the owner or
  * a friend's id, each checked first; the app's
- * files are listed under names the front door gives them; and a drawing's picture
+ * files are listed under names the front door gives them; and a painting's picture
  * is named by its number alone, checked to be one first. Every file is written
  * whole, beside the one it replaces and renamed over it, so a visitor never reads
  * half of one; a new shell goes in a folder of its own, the one before it kept a
@@ -59,12 +59,12 @@ const APP_FILE = '~^/assets/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(js|css)$~';
 const MOST_APP_FILES = 100;
 // What a shell's version may look like (hearth's are twelve hex digits).
 const SHELL_VERSION = '~^[A-Za-z0-9._-]{1,64}$~';
-// The resident's drawings, each a picture hearth painted, kept by its number as a
+// The resident's paintings, each a picture hearth painted, kept by its number as a
 // WebP: what a number may look like, the file's ending, how a WebP begins (RIFF,
 // four bytes of its size, then WEBP), and the most one may be.
-const DRAWING_NUMBER = '~^[1-9][0-9]{0,9}$~';
-const DRAWING_SUFFIX = '.webp';
-const MOST_DRAWING_BYTES = 2 * 1024 * 1024;
+const PAINTING_NUMBER = '~^[1-9][0-9]{0,9}$~';
+const PAINTING_SUFFIX = '.webp';
+const MOST_PAINTING_BYTES = 2 * 1024 * 1024;
 // What the key of one of the front door's words may look like.
 const WORD_KEY = '~^[a-z_]{1,40}$~';
 // The front door's own words, until hearth sends them: the English of the [door]
@@ -373,19 +373,19 @@ function shells_folder(array $config): string
 }
 
 /**
- * Why a drawing hearth sent cannot be taken, or null if it can: its number, and its
- * picture, a WebP of at most MOST_DRAWING_BYTES, as base64.
+ * Why a painting hearth sent cannot be taken, or null if it can: its number, and
+ * its picture, a WebP of at most MOST_PAINTING_BYTES, as base64.
  */
-function drawing_problem(array $sent): ?string
+function painting_problem(array $sent): ?string
 {
     $number = $sent['number'] ?? null;
-    if (!is_int($number) || !preg_match(DRAWING_NUMBER, (string) $number)) {
+    if (!is_int($number) || !preg_match(PAINTING_NUMBER, (string) $number)) {
         return 'no number';
     }
     $picture = is_string($sent['picture'] ?? null) ? base64_decode($sent['picture'], true) : false;
     if (
         $picture === false
-        || strlen($picture) > MOST_DRAWING_BYTES
+        || strlen($picture) > MOST_PAINTING_BYTES
         || substr($picture, 0, 4) !== 'RIFF'
         || substr($picture, 8, 4) !== 'WEBP'
     ) {
@@ -395,24 +395,24 @@ function drawing_problem(array $sent): ?string
 }
 
 /**
- * Keep a drawing hearth sent (see drawing_problem), as <number>.webp, a name made
+ * Keep a painting hearth sent (see painting_problem), as <number>.webp, a name made
  * here from its number alone.
  */
-function keep_drawing(array $config, array $sent): void
+function keep_painting(array $config, array $sent): void
 {
     $picture = base64_decode($sent['picture'], true);
-    write_whole(drawings_folder($config) . '/' . $sent['number'] . DRAWING_SUFFIX, $picture);
+    write_whole(paintings_folder($config) . '/' . $sent['number'] . PAINTING_SUFFIX, $picture);
 }
 
 /**
- * The numbers of the drawings kept here, in order, so hearth sends only those it
+ * The numbers of the paintings kept here, in order, so hearth sends only those it
  * does not have.
  *
  * @return list<int>
  */
-function drawings_held(array $config): array
+function paintings_held(array $config): array
 {
-    $folder = drawings_folder($config);
+    $folder = paintings_folder($config);
     if (!is_dir($folder)) {
         return [];
     }
@@ -427,15 +427,15 @@ function drawings_held(array $config): array
 }
 
 /**
- * The picture of the drawing `$number` (as DRAWING_NUMBER says a number is), or
+ * The picture of the painting `$number` (as PAINTING_NUMBER says a number is), or
  * null if none is kept by it.
  */
-function drawing_picture(array $config, string $number): ?string
+function painting_picture(array $config, string $number): ?string
 {
-    if (!preg_match(DRAWING_NUMBER, $number)) {
+    if (!preg_match(PAINTING_NUMBER, $number)) {
         return null;
     }
-    $file = drawings_folder($config) . '/' . $number . DRAWING_SUFFIX;
+    $file = paintings_folder($config) . '/' . $number . PAINTING_SUFFIX;
     if (!is_file($file)) {
         return null;
     }
@@ -443,9 +443,9 @@ function drawing_picture(array $config, string $number): ?string
     return $picture === false ? null : $picture;
 }
 
-function drawings_folder(array $config): string
+function paintings_folder(array $config): string
 {
-    return $config['data'] . '/drawings';
+    return $config['data'] . '/paintings';
 }
 
 /**

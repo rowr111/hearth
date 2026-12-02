@@ -41,16 +41,16 @@ def test_every_source_can_be_read_and_a_new_town_has_nothing_waiting(conn):
     assert Translations(conn).waiting(1000) == []
 
 
-def test_a_drawing_s_title_and_form_wait_but_never_its_lines(conn):
+def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
     works = Works(conn)
-    works.drawing(
+    works.painting(
         "a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", at(1), "workshop"
     )
     works.piece("a poem", "Moss", "Moss on the stones.", at(2), "home")
     waiting = dict(Translations(conn).waiting(1000))
-    assert waiting["Noon"] == "the title of something Juniper drew of its own"
+    assert waiting["Noon"] == "the title of something Juniper painted of its own"
     assert waiting["a sketch"] == (
-        'the form of something Juniper drew, named as in a sentence ("a sketch")'
+        'the form of something Juniper painted, named as in a sentence ("a sketch")'
     )
     assert waiting["Moss"] == "the title of something Juniper wrote of its own"
     assert "Moss on the stones." in waiting

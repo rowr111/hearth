@@ -8,7 +8,7 @@ load_built_app); and with them, the data it asks for (see api), the town's art a
 map among it, and what it asks hearth to do (APP_ACTIONS), which answers in JSON, as
 any refusal at one of its addresses does. Those pages may run the app's scripts,
 which may ask hearth itself for data, and show hearth's own pictures, which are the
-resident's drawings alone, each served by its number (see DRAWING); nothing else,
+resident's paintings alone, each served by its number (see PAINTING); nothing else,
 and nothing from anywhere else.
 While the app is not built, those addresses say how to build it. The only page
 hearth makes itself is its error page, which needs no JavaScript and may run none,
@@ -20,7 +20,7 @@ leave a letter in the mailbox, answer the resident's ask to learn a craft, or ta
 letter down (see hiding); the Friends page's (see api.friends) revoke a friend's
 invite, or let a note held for the owner through, or throw it away. The same come in
 at the front door, and are done the same way (see frontdoor.queue). Only fixed paths
-are served, and no file is ever opened from a name in a request: a drawing's picture
+are served, and no file is ever opened from a name in a request: a painting's picture
 is opened by a name made here from its number alone. The language
 picker's address keeps a choice of language in a cookie (see language) and sends the
 browser back to the page it was on, only ever one of hearth's own.
@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlsplit
 from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.mail.letters import MAX_LETTER_CHARS
-from hearth.making.drawings import PICTURE_SUFFIX, PICTURE_TYPE
+from hearth.making.paintings import PICTURE_SUFFIX, PICTURE_TYPE
 from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame, me
@@ -114,14 +114,14 @@ SECURITY_HEADERS = {
 
 # The app's pages may also run the app's own scripts, and those may ask hearth itself
 # for their data (the town's art, map and state among it), and show its pictures,
-# which are the resident's drawings and nothing else (see DRAWING); nothing else, and
+# which are the resident's paintings and nothing else (see PAINTING); nothing else, and
 # nothing from anywhere else.
 APP_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
     "img-src 'self'; form-action 'self'; frame-ancestors 'none'"
 )
-# Where a drawing's picture is served, by its number (see making.works).
-DRAWING = re.compile(rf"/drawings/([1-9][0-9]{{0,9}}){re.escape(PICTURE_SUFFIX)}")
+# Where a painting's picture is served, by its number (see making.works).
+PAINTING = re.compile(rf"/paintings/([1-9][0-9]{{0,9}}){re.escape(PICTURE_SUFFIX)}")
 
 # Where the app's build puts it; the pages it shows; the data it asks for, by
 # path; and the types of file its build makes that are served, each with its
@@ -381,8 +381,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(context.art, "application/json")
         elif url.path == "/api/town/map":
             self._send(context.town_map, "application/json")
-        elif drawing := DRAWING.fullmatch(url.path):
-            self._send_drawing(context, int(drawing[1]))
+        elif painting := PAINTING.fullmatch(url.path):
+            self._send_painting(context, int(painting[1]))
         elif app is not None and url.path in app.files:
             body, content_type = app.files[url.path]
             self._send(body, content_type)
@@ -589,15 +589,15 @@ class _Handler(BaseHTTPRequestHandler):
         port = self.server.server_port
         return {f"{scheme}{HOST}:{port}", f"{scheme}localhost:{port}"}
 
-    def _send_drawing(self, context: PageContext, number: int) -> None:
-        """The picture of the drawing `number`, as it was kept, or not found. The
+    def _send_painting(self, context: PageContext, number: int) -> None:
+        """The picture of the painting `number`, as it was kept, or not found. The
         file's name is made here from the number alone."""
-        if context.drawings_folder is None:
+        if context.paintings_folder is None:
             self._refuse(HTTPStatus.NOT_FOUND)
             return
         try:
             picture = (
-                context.drawings_folder / f"{number}{PICTURE_SUFFIX}"
+                context.paintings_folder / f"{number}{PICTURE_SUFFIX}"
             ).read_bytes()
         except OSError:
             self._refuse(HTTPStatus.NOT_FOUND)

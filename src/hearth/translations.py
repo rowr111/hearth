@@ -146,12 +146,12 @@ SOURCES = (
         "SELECT made_at, body FROM works WHERE kind = 'writing'",
     ),
     Source(
-        "the title of something Juniper drew of its own",
-        "SELECT made_at, title FROM works WHERE kind = 'drawing'",
+        "the title of something Juniper painted of its own",
+        "SELECT made_at, title FROM works WHERE kind = 'painting'",
     ),
     Source(
-        'the form of something Juniper drew, named as in a sentence ("a sketch")',
-        "SELECT made_at, form FROM works WHERE kind = 'drawing'",
+        'the form of something Juniper painted, named as in a sentence ("a sketch")',
+        "SELECT made_at, form FROM works WHERE kind = 'painting'",
     ),
     Source(
         "the title of a serial Juniper writes a part at a time",

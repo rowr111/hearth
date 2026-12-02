@@ -1,14 +1,16 @@
 """What the resident makes, kept as works: its writing, written at the desk in the
-den (see the loop's _write_piece), and its drawings, drawn at the workshop's easel
-(see the loop's _draw and making.drawings). A piece stands on its own, or is one part
-of a serial, written a part at a time, which keeps the summary of it so far, so the
-next part can go on from that and the last part alone, never every part before it.
-A drawing is kept as its text (see making.drawings), with what it is of, its
-subject, in a few words; its picture is kept beside the database, as a WebP named by
-its number (see config's DataPaths.drawings). A drawing hangs in one of the
-gallery's FRAMES frames, one to a frame, as the resident chooses (see the loop's
-_draw), or is kept in art storage. What is said here of its writing, and every
-query of writing, is of writing alone.
+den (see the loop's _write_piece), and its paintings, painted at the workshop's
+easel (see the loop's _paint and making.paintings). A piece stands on its own, or is
+one part of a serial, written a part at a time, which keeps the summary of it so
+far, so the next part can go on from that and the last part alone, never every part
+before it. A painting is kept as its text (see making.paintings), with what it is
+of, its subject, in a few words; its picture is kept beside the database, as a WebP
+named by its number (see config's DataPaths.paintings). A painting hangs in one of
+the gallery's FRAMES frames, one to a frame, as the resident chooses (see the
+loop's _paint), or is kept in art storage. A painting's title or subject that runs
+long is cut at a word to fit, not refused, so a painting is never lost for its
+name. What is said here of its writing, and every query of writing, is of writing
+alone.
 
 Some limits are kept here, in code, whatever the writer says: at most MOST_A_DAY
 pieces in a town day (see room_today), each asked to be up to MOST_WORDS words and
@@ -30,20 +32,20 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from hearth import storage
-from hearth.making.drawings import MOST_A_DAY as MOST_DRAWN_A_DAY
-from hearth.making.drawings import MOST_SUBJECT_CHARS, room_to_draw
+from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
+from hearth.making.paintings import MOST_SUBJECT_CHARS, room_to_paint
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.clock import reflection_day, reflection_span
 
 # The kinds of work, and the ways a serial ends.
 WRITING = "writing"
-DRAWING = "drawing"
+PAINTING = "painting"
 FINISHED = "finished"
 PUT_DOWN = "put down"
 LET_GO = "let go"
 
 MOST_A_DAY = 3
-# How many frames hang on the gallery's walls, each a drawing at most.
+# How many frames hang on the gallery's walls, each a painting at most.
 FRAMES = 6
 MOST_WORDS = 600
 WORDS_KEPT = 750
@@ -65,8 +67,8 @@ class WorkError(ValueError):
 class Work:
     """Something the resident made: its kind, its form in its own words ("a
     poem"), its title and text, when and where it made it (town time), for a part
-    of a serial, which serial and which part, and for a drawing, its subject (its
-    text is the drawing's, see making.drawings) and the gallery's frame it hangs in,
+    of a serial, which serial and which part, and for a painting, its subject (its
+    text is the painting's, see making.paintings) and the gallery's frame it hangs in,
     if it hangs (1 to FRAMES, left to right; None, in art storage)."""
 
     id: int
@@ -123,94 +125,95 @@ class Works:
         with storage.transaction(self.conn):
             return self._add(form, title, body, at, place)
 
-    def drawing(
+    def painting(
         self, form: str, title: str, subject: str, text: str, at: datetime, place: str
     ) -> Work:
-        """Keep a drawing, its text read and checked already (see
-        making.drawings), drawn at `at`, in `place`. Raises WorkError if it cannot
-        be kept: an empty or overlong form, title or subject, or the title of one of
-        the last TITLES_COMPARED drawings."""
-        form = _within(form, MOST_FORM_CHARS, "A form")
-        title = _within(title, MOST_TITLE_CHARS, "A title")
-        subject = _within(subject, MOST_SUBJECT_CHARS, "A subject")
+        """Keep a painting, its text read and checked already (see
+        making.paintings), painted at `at`, in `place`: its form, title and subject
+        cut at a word to fit if they run long (see _fitted). Raises WorkError if it
+        cannot be kept: an empty form, title or subject, or the title of one of the
+        last TITLES_COMPARED paintings."""
+        form = _fitted(form, MOST_FORM_CHARS, "A form")
+        title = _fitted(title, MOST_TITLE_CHARS, "A title")
+        subject = _fitted(subject, MOST_SUBJECT_CHARS, "A subject")
         folded = _folded(title)
         if any(
-            _folded(work.title) == folded for work in self.drawings(TITLES_COMPARED)
+            _folded(work.title) == folded for work in self.paintings(TITLES_COMPARED)
         ):
-            raise WorkError(f'"{title}" is the title of something drawn lately.')
+            raise WorkError(f'"{title}" is the title of something painted lately.')
         with storage.transaction(self.conn):
             work_id = self.conn.execute(
                 "INSERT INTO works (kind, form, title, body, made_at, place, subject)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (DRAWING, form, title, text, db_time(at), place, subject),
+                (PAINTING, form, title, text, db_time(at), place, subject),
             ).lastrowid
         assert work_id is not None
-        return Work(work_id, DRAWING, form, title, text, at, place, subject=subject)
+        return Work(work_id, PAINTING, form, title, text, at, place, subject=subject)
 
-    def drawings(self, limit: int) -> list[Work]:
-        """Its last `limit` drawings, newest first."""
+    def paintings(self, limit: int) -> list[Work]:
+        """Its last `limit` paintings, newest first."""
         rows = self.conn.execute(
             f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC LIMIT ?",
-            (DRAWING, limit),
+            (PAINTING, limit),
         )
         return [_work(row) for row in rows]
 
     def hanging(self) -> dict[int, Work]:
-        """The drawings on the gallery's walls, by the frame each hangs in."""
+        """The paintings on the gallery's walls, by the frame each hangs in."""
         rows = self.conn.execute(f"{WORKS} WHERE hung IS NOT NULL")
         return {work.hung: work for work in map(_work, rows) if work.hung}
 
     def in_storage(self) -> list[Work]:
-        """The drawings in art storage, not hanging: newest first."""
+        """The paintings in art storage, not hanging: newest first."""
         rows = self.conn.execute(
             f"{WORKS} WHERE kind = ? AND hung IS NULL ORDER BY made_at DESC, id DESC",
-            (DRAWING,),
+            (PAINTING,),
         )
         return [_work(row) for row in rows]
 
-    def hang(self, drawing_id: int, frame: int) -> Work | None:
-        """Hang the drawing `drawing_id` in the gallery's frame `frame` (1 to
+    def hang(self, painting_id: int, frame: int) -> Work | None:
+        """Hang the painting `painting_id` in the gallery's frame `frame` (1 to
         FRAMES), taking down to art storage whatever hung there: what was taken
-        down, if anything. Raises WorkError if that is no drawing, or no frame."""
+        down, if anything. Raises WorkError if that is no painting, or no frame."""
         if not 1 <= frame <= FRAMES:
             raise WorkError(f"There is no frame {frame}; there are {FRAMES}.")
         with storage.transaction(self.conn):
             row = self.conn.execute(
-                f"{WORKS} WHERE id = ? AND kind = ?", (drawing_id, DRAWING)
+                f"{WORKS} WHERE id = ? AND kind = ?", (painting_id, PAINTING)
             ).fetchone()
             if row is None:
-                raise WorkError("There is no such drawing to hang.")
+                raise WorkError("There is no such painting to hang.")
             down = self.hanging().get(frame)
             self.conn.execute("UPDATE works SET hung = NULL WHERE hung = ?", (frame,))
             self.conn.execute(
-                "UPDATE works SET hung = ? WHERE id = ?", (frame, drawing_id)
+                "UPDATE works SET hung = ? WHERE id = ?", (frame, painting_id)
             )
-        return down if down is not None and down.id != drawing_id else None
+        return down if down is not None and down.id != painting_id else None
 
-    def drawing_numbers(self) -> list[int]:
-        """The number of every drawing it kept, oldest first."""
+    def painting_numbers(self) -> list[int]:
+        """The number of every painting it kept, oldest first."""
         rows = self.conn.execute(
-            "SELECT id FROM works WHERE kind = ? ORDER BY id", (DRAWING,)
+            "SELECT id FROM works WHERE kind = ? ORDER BY id", (PAINTING,)
         )
         return [row["id"] for row in rows]
 
-    def drawn_on(self, day: date) -> list[Work]:
-        """What it drew on the town day `day` (see reflection_day), in order."""
+    def painted_on(self, day: date) -> list[Work]:
+        """What it painted on the town day `day` (see reflection_day), in order."""
         start, end = reflection_span(day)
         rows = self.conn.execute(
             f"{WORKS} WHERE kind = ? AND made_at >= ? AND made_at < ? "
             "ORDER BY made_at, id",
-            (DRAWING, db_time(start), db_time(end)),
+            (PAINTING, db_time(start), db_time(end)),
         )
         return [_work(row) for row in rows]
 
-    def room_to_draw(
+    def room_to_paint(
         self, now: datetime, real_time: Callable[[datetime], datetime]
     ) -> bool:
-        """Whether it may draw again at `now` (see making.drawings' room_to_draw):
-        `real_time` is the real moment of a town moment."""
-        drawn = [work.made_at for work in self.drawings(MOST_DRAWN_A_DAY)]
-        return room_to_draw(drawn, now, real_time)
+        """Whether it may paint again at `now` (see making.paintings'
+        room_to_paint): `real_time` is the real moment of a town moment."""
+        made = [work.made_at for work in self.paintings(MOST_PAINTED_A_DAY)]
+        return room_to_paint(made, now, real_time)
 
     def start_serial(
         self,
@@ -443,6 +446,19 @@ def _within(text: str, most: int, what: str) -> str:
     if len(text) > most:
         raise WorkError(f"{what} can be at most {most} characters.")
     return text
+
+
+def _fitted(text: str, most: int, what: str) -> str:
+    """`text`, trimmed, and cut at its last whole word to fit `most` characters if it
+    runs long (or at `most` itself, for one long word, or writing without spaces);
+    raises WorkError if it is empty."""
+    text = " ".join(text.split())
+    if not text:
+        raise WorkError(f"{what} cannot be empty.")
+    if len(text) <= most:
+        return text
+    cut = text[: most + 1].rsplit(" ", 1)[0] if " " in text[: most + 1] else text[:most]
+    return cut[:most].rstrip(" ,;:-")
 
 
 def _folded(title: str) -> str:

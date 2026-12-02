@@ -177,7 +177,7 @@ const CARDS: TownCards = {
         title: { text: "Noon" },
         at: MORNING,
         status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
-        picture: "/drawings/4.webp",
+        picture: "/paintings/4.webp",
       },
       null,
       null,
@@ -192,39 +192,39 @@ const CARDS: TownCards = {
     months: [
       {
         month: "December 2026",
-        link: "December 2026 (2 drawings)",
+        link: "December 2026 (2 paintings)",
         current: true,
         items: [
           {
             title: { text: "The Pond" },
             at: MORNING,
             status: [{ said: { text: "a study" } }, ", ", { time: MORNING }],
-            picture: "/drawings/3.webp",
+            picture: "/paintings/3.webp",
           },
           {
             title: { text: "Moss" },
             at: MORNING,
             status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
-            picture: "/drawings/2.webp",
+            picture: "/paintings/2.webp",
           },
         ],
       },
       {
         month: "November 2026",
-        link: "November 2026 (1 drawing)",
+        link: "November 2026 (1 painting)",
         current: false,
         items: [
           {
             title: { text: "The Hill" },
             at: MORNING,
             status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
-            picture: "/drawings/1.webp",
+            picture: "/paintings/1.webp",
           },
         ],
       },
     ],
     thisMonth: "December 2026",
-    nothing: "No drawings in art storage yet.",
+    nothing: "No paintings in art storage yet.",
     nothingThisMonth: "None this month yet.",
     earlier: "Earlier months",
     close: "Close",
@@ -379,11 +379,11 @@ it("says when the bookshelf has nothing to show yet", () => {
   }
 });
 
-it("opens a frame's drawing large in a popup, or says nothing hangs there", () => {
+it("opens a frame's painting large in a popup, or says nothing hangs there", () => {
   const closed = vi.fn();
   inApp(<FramePopup card={CARDS.frame} frame={2} onClose={closed} />);
   const picture = screen.getByRole("img", { name: "Noon" });
-  expect(picture.getAttribute("src")).toBe("/drawings/4.webp");
+  expect(picture.getAttribute("src")).toBe("/paintings/4.webp");
   expect(picture.closest("dialog")?.hasAttribute("open")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(closed).toHaveBeenCalledOnce();
@@ -393,7 +393,7 @@ it("opens a frame's drawing large in a popup, or says nothing hangs there", () =
   expect(screen.queryByRole("img")).toBeNull();
 });
 
-it("opens art storage's drawings as previews, each opening large", () => {
+it("opens art storage's paintings as previews, each opening large", () => {
   const closed = vi.fn();
   inApp(<StoragePopup card={CARDS.storage} onClose={closed} />);
   expect(screen.getByRole("heading", { name: "Art storage" })).toBeTruthy();
@@ -401,8 +401,8 @@ it("opens art storage's drawings as previews, each opening large", () => {
   expect(screen.getByRole("heading", { name: "December 2026" })).toBeTruthy();
   const previews = [...document.querySelectorAll(".previews img")];
   expect(previews.map((img) => img.getAttribute("src"))).toEqual([
-    "/drawings/3.webp",
-    "/drawings/2.webp",
+    "/paintings/3.webp",
+    "/paintings/2.webp",
   ]);
   expect(screen.getByRole("heading", { name: "Earlier months" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "The Hill" })).toBeNull();
@@ -413,7 +413,7 @@ it("opens art storage's drawings as previews, each opening large", () => {
   fireEvent.click(screen.getByRole("button", { name: "The Pond" }));
   expect(
     screen.getByRole("img", { name: "The Pond" }).getAttribute("src"),
-  ).toBe("/drawings/3.webp");
+  ).toBe("/paintings/3.webp");
   expect(screen.queryByRole("heading", { name: "Art storage" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
   expect(screen.getByRole("heading", { name: "Art storage" })).toBeTruthy();
@@ -423,21 +423,23 @@ it("opens art storage's drawings as previews, each opening large", () => {
   inApp(
     <StoragePopup card={{ ...CARDS.storage, months: [] }} onClose={() => {}} />,
   );
-  expect(screen.getByText("No drawings in art storage yet.").tagName).toBe("P");
+  expect(screen.getByText("No paintings in art storage yet.").tagName).toBe(
+    "P",
+  );
 });
 
 it("opens an earlier month of art storage by its link, and back", () => {
   inApp(<StoragePopup card={CARDS.storage} onClose={() => {}} />);
   fireEvent.click(
-    screen.getByRole("button", { name: "November 2026 (1 drawing)" }),
+    screen.getByRole("button", { name: "November 2026 (1 painting)" }),
   );
   expect(screen.getByRole("heading", { name: "November 2026" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Art storage" })).toBeNull();
-  // A drawing opened from it goes back to the month, and the month to the list.
+  // A painting opened from it goes back to the month, and the month to the list.
   fireEvent.click(screen.getByRole("button", { name: "The Hill" }));
   expect(
     screen.getByRole("img", { name: "The Hill" }).getAttribute("src"),
-  ).toBe("/drawings/1.webp");
+  ).toBe("/paintings/1.webp");
   fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
   expect(screen.getByRole("heading", { name: "November 2026" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
@@ -452,7 +454,7 @@ it("says when nothing is stored this month, with the earlier months below", () =
   inApp(<StoragePopup card={earlierOnly} onClose={() => {}} />);
   expect(screen.getByText("None this month yet.").tagName).toBe("P");
   expect(
-    screen.getByRole("button", { name: "November 2026 (1 drawing)" }),
+    screen.getByRole("button", { name: "November 2026 (1 painting)" }),
   ).toBeTruthy();
 });
 

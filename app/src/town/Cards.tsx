@@ -3,13 +3,13 @@
 // workshop's old terminal's, and the gallery's jukebox's; and those that open in a
 // popup instead (POPUPS): the gallery's cabinet, which shows what it has written
 // (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame, which
-// shows the drawing hanging in it (FramePopup), and the gallery's art storage, which
-// shows the drawings kept in it (StoragePopup).
+// shows the painting hanging in it (FramePopup), and the gallery's art storage,
+// which shows the paintings kept in it (StoragePopup).
 
 import { useState } from "react";
-import { DrawingShown, DrawnPreviews } from "../Drawing";
-import type { DrawnWork, WrittenWork } from "../data/shared";
+import type { PaintedWork, WrittenWork } from "../data/shared";
 import type { TownCards } from "../data/town";
+import { PaintedPreviews, PaintingShown } from "../Painting";
 import { Popup } from "../Popup";
 import {
   DiaryArticle,
@@ -113,7 +113,7 @@ export function WritingPopup({
 }
 
 // One of the gallery's frames (`frame`, counting from 1, left to right): the
-// drawing hanging in it, large, or that nothing hangs there yet.
+// painting hanging in it, large, or that nothing hangs there yet.
 export function FramePopup({
   card,
   frame,
@@ -123,11 +123,11 @@ export function FramePopup({
   frame: number;
   onClose: () => void;
 }) {
-  const drawing = card?.frames[frame - 1] ?? null;
+  const painting = card?.frames[frame - 1] ?? null;
   return (
     <Popup open={card !== null} onClose={onClose} close={card?.close ?? ""}>
-      {drawing ? (
-        <DrawingShown drawing={drawing} />
+      {painting ? (
+        <PaintingShown painting={painting} />
       ) : (
         <>
           <h2>{card?.title}</h2>
@@ -138,10 +138,10 @@ export function FramePopup({
   );
 }
 
-// The gallery's art storage: the drawings kept in it, not hanging, by the real
+// The gallery's art storage: the paintings kept in it, not hanging, by the real
 // month each was made in. This month's show open, as small previews, newest first;
 // the earlier months below, the newest first, each a link opening its own
-// previews. A preview opens its drawing large; a way back goes to the month it was
+// previews. A preview opens its painting large; a way back goes to the month it was
 // in, and from an earlier month, back to the list.
 export function StoragePopup({
   card,
@@ -150,10 +150,10 @@ export function StoragePopup({
   card: TownCards["storage"] | null;
   onClose: () => void;
 }) {
-  // The earlier month open, by its name, if one is; and the drawing open, if one
+  // The earlier month open, by its name, if one is; and the painting open, if one
   // is.
   const [month, setMonth] = useState<string | null>(null);
-  const [looking, setLooking] = useState<DrawnWork | null>(null);
+  const [looking, setLooking] = useState<PaintedWork | null>(null);
   function close() {
     setMonth(null);
     setLooking(null);
@@ -170,7 +170,7 @@ export function StoragePopup({
         <>
           <h3>{card?.thisMonth}</h3>
           {current ? (
-            <DrawnPreviews drawings={current.items} open={setLooking} />
+            <PaintedPreviews paintings={current.items} open={setLooking} />
           ) : (
             <p>{card?.nothingThisMonth}</p>
           )}
@@ -198,20 +198,20 @@ export function StoragePopup({
       )}
     </>
   );
-  // The way back: from a drawing to the month it was in, or from an earlier month
+  // The way back: from a painting to the month it was in, or from an earlier month
   // to the list; none from the list itself.
   let back: { label: string; onClick: () => void } | null = null;
   if (card && opened && !looking) {
     shown = (
       <>
         <h2>{opened.month}</h2>
-        <DrawnPreviews drawings={opened.items} open={setLooking} />
+        <PaintedPreviews paintings={opened.items} open={setLooking} />
       </>
     );
     back = { label: card.back, onClick: () => setMonth(null) };
   }
   if (card && looking) {
-    shown = <DrawingShown drawing={looking} />;
+    shown = <PaintingShown painting={looking} />;
     back = { label: card.back, onClick: () => setLooking(null) };
   }
   return (

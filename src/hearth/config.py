@@ -72,8 +72,8 @@ class DataPaths:
         return self.root / "works"
 
     @property
-    def drawings(self) -> Path:
-        return self.works / "drawings"
+    def paintings(self) -> Path:
+        return self.works / "paintings"
 
     @property
     def tunes(self) -> Path:
@@ -116,7 +116,7 @@ class DataPaths:
         return (
             self.identity,
             self.diary,
-            self.drawings,
+            self.paintings,
             self.tunes,
             self.writing,
             self.instruments,

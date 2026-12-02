@@ -128,18 +128,18 @@ nothing = "Nothing written of its own yet."
 title = "The jukebox"
 nothing = "No tunes yet."
 
-# One of the gallery's frames, which opens the drawing hanging in it large in a
-# popup; and art storage, which opens the drawings kept in it, not hanging.
+# One of the gallery's frames, which opens the painting hanging in it large in a
+# popup; and art storage, which opens the paintings kept in it, not hanging.
 [cards.frame]
 title = "A frame"
 nothing = "Nothing hangs here yet."
 
 [cards.storage]
 title = "Art storage"
-nothing = "No drawings in art storage yet."
-# Its drawings by the real month each was made in: this month's shown open, the
+nothing = "No paintings in art storage yet."
+# Its paintings by the real month each was made in: this month's shown open, the
 # earlier months each a link saying how many it holds.
-month = { one = "{month} (1 drawing)", other = "{month} ({count} drawings)" }
+month = { one = "{month} (1 painting)", other = "{month} ({count} paintings)" }
 nothing_this_month = "None this month yet."
 earlier = "Earlier months"
 
@@ -307,9 +307,9 @@ written = "(written {when})"
 # What it wrote of its own today, at the desk in the den.
 works = "Written today"
 no_works = "Nothing of its own written today yet."
-# What it drew today, at the workshop's easel, each opening large in a popup.
-drawings = "Drawn today"
-no_drawings = "Nothing drawn today yet."
+# What it painted today, at the workshop's easel, each opening large in a popup.
+paintings = "Painted today"
+no_paintings = "Nothing painted today yet."
 
 # Something it wrote, opened whole in a popup: which part of its serial it is, the
 # button that closes it, and those that go to the part before and after. Listed

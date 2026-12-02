@@ -161,9 +161,9 @@ PASSES = Verdict(True)
 
 
 class FakeScreener:
-    """Gives every note, and every drawing, it checks the same verdict (None: it
+    """Gives every note, and every painting, it checks the same verdict (None: it
     cannot be checked yet), keeping the text of each note, and the picture and
-    title of each drawing, it was asked to check."""
+    title of each painting, it was asked to check."""
 
     def __init__(self, verdict: Verdict | None = PASSES) -> None:
         self.verdict = verdict

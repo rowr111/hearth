@@ -192,37 +192,37 @@ def test_what_it_wrote_today_shows_by_title_with_each_whole_to_open(town):
     assert bridge["shown"] == 1
 
 
-def test_what_it_drew_today_shows_by_title_with_its_picture_to_open(town):
+def test_what_it_painted_today_shows_by_title_with_its_picture_to_open(town):
     conn, owner, _ = town
     works = Works(conn)
     sun = "circle 1 1 1 fill #000000"
-    works.drawing(
+    works.painting(
         "a sketch", "Old", "the moon", sun, NOW - timedelta(days=1), "workshop"
     )
-    works.drawing("a sketch", "Noon", "the sun", sun, NOW, "workshop")
-    later = works.drawing("a study", "Dusk", "the hill", sun, NOW, "workshop")
+    works.painting("a sketch", "Noon", "the sun", sun, NOW, "workshop")
+    later = works.painting("a study", "Dusk", "the hill", sun, NOW, "workshop")
     works.piece("a poem", "Moss", "Moss on the stones.", NOW, "home")
-    shown = days(owner)["drawings"]
-    assert (shown["heading"], shown["close"]) == ("Drawn today", "Close")
-    # Today's drawings alone, newest first, never its writing.
+    shown = days(owner)["paintings"]
+    assert (shown["heading"], shown["close"]) == ("Painted today", "Close")
+    # Today's paintings alone, newest first, never its writing.
     dusk, noon = shown["items"]
     at = town_moment(owner.words, NOW, owner.clock)
     assert dusk == {
         "title": {"text": "Dusk"},
         "at": at,
         "status": [{"said": {"text": "a study"}}, ", ", {"time": at}],
-        "picture": f"/drawings/{later.id}.webp",
+        "picture": f"/paintings/{later.id}.webp",
     }
     assert noon["title"] == {"text": "Noon"}
-    # Its drawings are never among what it wrote.
+    # Its paintings are never among what it wrote.
     assert [item["title"]["text"] for item in days(owner)["works"]["items"]] == ["Moss"]
 
 
-def test_with_nothing_drawn_today_it_says_so(town):
+def test_with_nothing_painted_today_it_says_so(town):
     _, owner, _ = town
-    shown = days(owner)["drawings"]
+    shown = days(owner)["paintings"]
     assert shown["items"] == []
-    assert shown["nothing"] == "Nothing drawn today yet."
+    assert shown["nothing"] == "Nothing painted today yet."
 
 
 def test_with_nothing_written_today_it_says_so(town):

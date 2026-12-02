@@ -1,7 +1,7 @@
-"""Drawing at the workshop's easel (see the loop's _draw and thinking.drawing): what a
-drawing is, how it is read and checked, and how it is painted.
+"""Painting at the workshop's easel (see the loop's _paint and thinking.painting):
+what a painting is, how it is read and checked, and how it is painted.
 
-A drawing is written as plain text, a line for each shape, painted in order, each
+A painting is written as plain text, a line for each shape, painted in order, each
 over the ones before, on a square canvas SIZE across, (0, 0) at its top left:
 
     background #f4efe4
@@ -29,30 +29,30 @@ middle). A shape needs a fill or a stroke, and a line or a curve a stroke. Color
 are any color, written as #rgb or #rrggbb; `fill none` or `stroke none` says it has
 none, as leaving it out does. `background COLOR`, at most once, colors
 the whole canvas first (DEFAULT_BACKGROUND unless it says). A line beginning with #
-is a note to itself, kept with the drawing but never painted.
+is a note to itself, kept with the painting but never painted.
 
-Reading a drawing (read_drawing) keeps every line it can, and says which it could
+Reading a painting (read_painting) keeps every line it can, and says which it could
 not, and why, so the resident can be shown and mend them; within limits kept here,
 in code, whatever it writes: at most MOST_SHAPES shapes, MOST_POINTS points to a
 shape and MOST_NOTES notes, numbers within MARGIN of the canvas, and so on (see the
 constants). What is kept is written back the same way, the one way each shape is
-written (Drawing.text), and painted from that alone (painted): an SVG made here, of
+written (Painting.text), and painted from that alone (painted): an SVG made here, of
 numbers and colors only, which resvg paints, SIZE pixels across, kept as a WebP
 (PICTURE_TYPE), as small as a flat picture though it is full of brushwork. Nothing
 it writes is ever run, or shown as anything but a picture.
 
-It is painted as a painting is, the same way for every drawing, so no way of
-drawing is asked of the resident: its shapes with a brush's slightly uneven edges
-(BRUSH_EDGES), streaks and grain through their color (BRUSHWORK), and a canvas's
-faint weave over all (CANVAS_WEAVE). The brush's wander is seeded from the drawing
-itself, so a drawing always paints the same, and the picture the resident looks at
-is the one kept.
+It is painted the same way every time, so no way of painting is asked of the
+resident: its shapes with a brush's slightly uneven edges (BRUSH_EDGES), streaks
+and grain through their color (BRUSHWORK), and a canvas's faint weave over all
+(CANVAS_WEAVE). The brush's wander is seeded from the painting itself, so a
+painting always comes out the same, and the picture the resident looks at is the
+one kept.
 
-Some limits are on drawing itself, also kept here: at most MOST_A_DAY drawings in a
-real day (not a town day; see room_to_draw), and, so one subject does not take over,
-a word of a subject may be in at most SUBJECT_LIMIT of the last SUBJECTS_COMPARED
-drawings' subjects (see resting): past that, the word rests until older drawings
-make room for it again.
+Some limits are on painting itself, also kept here: at most MOST_A_DAY paintings in
+a real day (not a town day; see room_to_paint), and, so one subject does not take
+over, a word of a subject may be in at most SUBJECT_LIMIT of the last
+SUBJECTS_COMPARED paintings' subjects (see resting): past that, the word rests until
+older paintings make room for it again.
 """
 
 import hashlib
@@ -79,7 +79,7 @@ MOST_SHAPES = 400
 MOST_POINTS = 100
 MOST_NOTES = 100
 MOST_NOTE_CHARS = 100
-# How many lines a drawing may be, notes and all, before the rest is not read.
+# How many lines a painting may be, notes and all, before the rest is not read.
 MOST_LINES = MOST_SHAPES + MOST_NOTES + 1
 
 # How it is painted (see the module): how many pixels a shape's edge may wander, as
@@ -136,8 +136,8 @@ COLOR = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{6})")
 NONE = "none"
 
 
-class DrawingError(ValueError):
-    """A drawing that cannot be kept: why, in a sentence."""
+class PaintingError(ValueError):
+    """A painting that cannot be kept: why, in a sentence."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +155,7 @@ class Shape:
     turn: float = 0.0
 
     def text(self) -> str:
-        """The shape as a line of a drawing, written the one way it is kept."""
+        """The shape as a line of a painting, written the one way it is kept."""
         words = [self.kind, *(_number(n) for n in self.numbers)]
         if self.fill is not None:
             words += ["fill", self.fill]
@@ -169,8 +169,8 @@ class Shape:
 
 
 @dataclass(frozen=True, slots=True)
-class Drawing:
-    """A drawing: its background, and its lines in order, each a shape or a note
+class Painting:
+    """A painting: its background, and its lines in order, each a shape or a note
     to itself (a str, its # included)."""
 
     background: str
@@ -181,7 +181,7 @@ class Drawing:
         return tuple(line for line in self.lines if isinstance(line, Shape))
 
     def text(self) -> str:
-        """The drawing as it is kept: its background, then each line in order."""
+        """The painting as it is kept: its background, then each line in order."""
         lines = [f"background {self.background}"]
         lines += [line if isinstance(line, str) else line.text() for line in self.lines]
         return "\n".join(lines)
@@ -189,7 +189,7 @@ class Drawing:
 
 @dataclass(frozen=True, slots=True)
 class Unread:
-    """A line of a drawing that could not be read: which line (counting from 1),
+    """A line of a painting that could not be read: which line (counting from 1),
     what it said, and why, in a few words."""
 
     number: int
@@ -197,31 +197,31 @@ class Unread:
     why: str
 
 
-def read_drawing(text: str) -> tuple[Drawing, list[Unread]]:
-    """A drawing from its text, and each line of it that could not be read, and
-    why. Raises DrawingError if it has no shape that could be read."""
+def read_painting(text: str) -> tuple[Painting, list[Unread]]:
+    """A painting from its text, and each line of it that could not be read, and
+    why. Raises PaintingError if it has no shape that could be read."""
     background, lines, unread = _read_lines(text)
-    drawing = Drawing(background or DEFAULT_BACKGROUND, tuple(lines))
-    if not drawing.shapes:
-        raise DrawingError("A drawing needs at least one shape that can be drawn.")
-    return drawing, unread
+    painting = Painting(background or DEFAULT_BACKGROUND, tuple(lines))
+    if not painting.shapes:
+        raise PaintingError("A painting needs at least one shape that can be painted.")
+    return painting, unread
 
 
 def revised(
-    drawing: Drawing, changes: Mapping[int, str], add: str
-) -> tuple[Drawing, list[Unread]]:
-    """`drawing` mended: each of its lines numbered in `changes` (counting from
-    1, as Drawing.lines are, the background not counted) changed in its place,
+    painting: Painting, changes: Mapping[int, str], add: str
+) -> tuple[Painting, list[Unread]]:
+    """`painting` mended: each of its lines numbered in `changes` (counting from
+    1, as Painting.lines are, the background not counted) changed in its place,
     among the layers, to what `changes` says it becomes, or taken out if that is
     empty; and the lines of `add` painted over all the rest, a background among
     them coloring the canvas instead. With each line that could not be read, and
     why: a change by the number of the line it was to change (which then stays as
-    it was), and an added line numbered as in `add`. Raises DrawingError if no
+    it was), and an added line numbered as in `add`. Raises PaintingError if no
     shape would be left."""
     kept: list[Shape | str] = []
     unread: list[Unread] = []
-    shapes = len(drawing.shapes)
-    for number, line in enumerate(drawing.lines, start=1):
+    shapes = len(painting.shapes)
+    for number, line in enumerate(painting.lines, start=1):
         if number not in changes:
             kept.append(line)
             continue
@@ -233,30 +233,30 @@ def revised(
             changed = _read_line(becomes)
             if isinstance(changed, Shape) and not isinstance(line, Shape):
                 if shapes >= MOST_SHAPES:
-                    raise DrawingError(f"over {MOST_SHAPES} shapes")
+                    raise PaintingError(f"over {MOST_SHAPES} shapes")
                 shapes += 1
             elif isinstance(line, Shape) and not isinstance(changed, Shape):
                 shapes -= 1
             kept.append(changed)
-        except DrawingError as error:
+        except PaintingError as error:
             unread.append(Unread(number, becomes, str(error)))
             kept.append(line)
     background, added, added_unread = _read_lines(add, shapes, len(kept) - shapes)
-    mended = Drawing(background or drawing.background, (*kept, *added))
+    mended = Painting(background or painting.background, (*kept, *added))
     if not mended.shapes:
-        raise DrawingError("A drawing needs at least one shape that can be drawn.")
+        raise PaintingError("A painting needs at least one shape that can be painted.")
     return mended, unread + added_unread
 
 
 def _read_line(line: str) -> Shape | str:
     """One line in place of another: a shape, or a note to itself (its # and all,
-    cut to MOST_NOTE_CHARS). Raises DrawingError, with why, if it cannot be read,
+    cut to MOST_NOTE_CHARS). Raises PaintingError, with why, if it cannot be read,
     or is a background, which is not a line in its place but the canvas's color."""
     if line.startswith("#"):
         return line[:MOST_NOTE_CHARS]
     words = line.split()
     if words[0].lower() == "background":
-        raise DrawingError("a background is added, not changed in a line's place")
+        raise PaintingError("a background is added, not changed in a line's place")
     return _shape(words)
 
 
@@ -287,26 +287,26 @@ def _read_lines(
             words = line.split()
             if words[0].lower() == "background":
                 if background is not None:
-                    raise DrawingError("a second background")
+                    raise PaintingError("a second background")
                 if len(words) != 2:
-                    raise DrawingError("a background is one color")
+                    raise PaintingError("a background is one color")
                 background = _color(words[1])
                 continue
             if shapes >= MOST_SHAPES:
-                raise DrawingError(f"over {MOST_SHAPES} shapes")
+                raise PaintingError(f"over {MOST_SHAPES} shapes")
             lines.append(_shape(words))
             shapes += 1
-        except DrawingError as error:
+        except PaintingError as error:
             unread.append(Unread(number, line, str(error)))
     return background, lines, unread
 
 
 def _shape(words: Sequence[str]) -> Shape:
-    """A shape from the words of its line; raises DrawingError, with why, if it
+    """A shape from the words of its line; raises PaintingError, with why, if it
     cannot be read."""
     kind = words[0].lower()
     if kind not in SHAPES:
-        raise DrawingError(f'"{words[0]}" is not a shape')
+        raise PaintingError(f'"{words[0]}" is not a shape')
     at = 1
     numbers: list[float] = []
     while at < len(words) and _is_number(words[at]):
@@ -319,7 +319,7 @@ def _shape(words: Sequence[str]) -> Shape:
     while at < len(words):
         option = words[at].lower()
         if option in seen:
-            raise DrawingError(f"{option} said twice")
+            raise PaintingError(f"{option} said twice")
         seen.add(option)
         match option:
             case "fill":
@@ -328,7 +328,7 @@ def _shape(words: Sequence[str]) -> Shape:
                 if value.lower() == NONE:
                     continue
                 if kind in OPEN:
-                    raise DrawingError(f"a {kind} has no fill")
+                    raise PaintingError(f"a {kind} has no fill")
                 fill = _color(value)
             case "stroke":
                 value = _next(words, at, option)
@@ -342,64 +342,64 @@ def _shape(words: Sequence[str]) -> Shape:
                 if at < len(words) and _is_number(words[at]):
                     width = float(words[at])
                     if not 0 < width <= MOST_WIDTH:
-                        raise DrawingError(
+                        raise PaintingError(
                             f"a stroke's width is over 0, up to {MOST_WIDTH:g}"
                         )
                     at += 1
             case "opacity":
                 opacity = _number_after(words, at, option)
                 if not 0 <= opacity <= 1:
-                    raise DrawingError("opacity is from 0 to 1")
+                    raise PaintingError("opacity is from 0 to 1")
                 at += 2
             case "turn":
                 if kind not in TURNING:
-                    raise DrawingError(f"a {kind} does not turn")
+                    raise PaintingError(f"a {kind} does not turn")
                 turn = _number_after(words, at, option)
                 if not -360 <= turn <= 360:
-                    raise DrawingError("a turn is from -360 to 360 degrees")
+                    raise PaintingError("a turn is from -360 to 360 degrees")
                 at += 2
             case _:
-                raise DrawingError(f'"{words[at]}" is not something a shape has')
+                raise PaintingError(f'"{words[at]}" is not something a shape has')
     if fill is None and stroke is None:
-        raise DrawingError(
+        raise PaintingError(
             "it needs a stroke" if kind in OPEN else "it needs a fill or a stroke"
         )
     return Shape(kind, tuple(numbers), fill, stroke, width, opacity, turn)
 
 
 def _check_numbers(kind: str, numbers: Sequence[float]) -> None:
-    """Raises DrawingError if a `kind` of shape cannot have these numbers."""
+    """Raises PaintingError if a `kind` of shape cannot have these numbers."""
     if kind in FIXED:
         if len(numbers) != FIXED[kind]:
-            raise DrawingError(f"a {kind} takes {FIXED[kind]} numbers")
+            raise PaintingError(f"a {kind} takes {FIXED[kind]} numbers")
         places, sizes = numbers[:2], numbers[2:]
         if kind == "rectangle":
             places, sizes = numbers, ()
     else:
         least = LEAST_POINTS[kind]
         if len(numbers) % 2:
-            raise DrawingError("its points need two numbers each")
+            raise PaintingError("its points need two numbers each")
         if not least <= len(numbers) // 2 <= MOST_POINTS:
-            raise DrawingError(f"a {kind} takes {least} to {MOST_POINTS} points")
+            raise PaintingError(f"a {kind} takes {least} to {MOST_POINTS} points")
         places, sizes = numbers, ()
     if any(not -MARGIN <= n <= SIZE + MARGIN for n in places):
-        raise DrawingError(
+        raise PaintingError(
             f"a point is too far off the canvas (from -{MARGIN} to {SIZE + MARGIN})"
         )
     if any(not 0 < n <= SIZE + MARGIN for n in sizes):
-        raise DrawingError(f"a size is over 0, up to {SIZE + MARGIN}")
+        raise PaintingError(f"a size is over 0, up to {SIZE + MARGIN}")
 
 
 def _next(words: Sequence[str], at: int, option: str) -> str:
     if at + 1 >= len(words):
-        raise DrawingError(f"{option} needs something after it")
+        raise PaintingError(f"{option} needs something after it")
     return words[at + 1]
 
 
 def _number_after(words: Sequence[str], at: int, option: str) -> float:
     word = _next(words, at, option)
     if not _is_number(word):
-        raise DrawingError(f"{option} needs a number")
+        raise PaintingError(f"{option} needs a number")
     return float(word)
 
 
@@ -411,18 +411,18 @@ def _is_number(word: str) -> bool:
 
 
 def _color(word: str) -> str:
-    """A color as #rrggbb, from #rgb or #rrggbb; raises DrawingError for anything
+    """A color as #rrggbb, from #rgb or #rrggbb; raises PaintingError for anything
     else."""
     word = word.lower()
     if not COLOR.fullmatch(word):
-        raise DrawingError(f'"{word}" is not a color (#rgb or #rrggbb)')
+        raise PaintingError(f'"{word}" is not a color (#rgb or #rrggbb)')
     if len(word) == 4:
         word = "#" + "".join(char * 2 for char in word[1:])
     return word
 
 
 def _number(value: float, places: int = 1) -> str:
-    """A number as a drawing writes it: rounded, with no needless zeros."""
+    """A number as a painting writes it: rounded, with no needless zeros."""
     rounded = round(value, places)
     return f"{rounded:g}" if rounded else "0"
 
@@ -430,8 +430,8 @@ def _number(value: float, places: int = 1) -> str:
 # --- Painting --------------------------------------------------------------------
 
 
-def svg(drawing: Drawing) -> str:
-    """The drawing as an SVG: numbers and colors alone, made here, never anything
+def svg(painting: Painting) -> str:
+    """The painting as an SVG: numbers and colors alone, made here, never anything
     it wrote as it was; its background, its shapes painted with a brush, and the
     canvas's weave over all (see the module)."""
     parts = [
@@ -439,11 +439,11 @@ def svg(drawing: Drawing) -> str:
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" '
             f'viewBox="0 0 {SIZE} {SIZE}">'
         ),
-        _brush_and_canvas(_seed(drawing)),
-        f'<rect width="{SIZE}" height="{SIZE}" fill="{drawing.background}"/>',
+        _brush_and_canvas(_seed(painting)),
+        f'<rect width="{SIZE}" height="{SIZE}" fill="{painting.background}"/>',
         '<g filter="url(#brush)">',
     ]
-    parts += [_element(shape) for shape in drawing.shapes]
+    parts += [_element(shape) for shape in painting.shapes]
     parts += [
         "</g>",
         f'<rect width="{SIZE}" height="{SIZE}" fill="#000000" filter="url(#canvas)"/>',
@@ -452,23 +452,23 @@ def svg(drawing: Drawing) -> str:
     return "\n".join(parts)
 
 
-def painted(drawing: Drawing) -> bytes:
-    """The drawing painted, SIZE pixels across, as a WebP."""
-    png = resvg_py.svg_to_bytes(svg_string=svg(drawing), skip_system_fonts=True)
+def painted(painting: Painting) -> bytes:
+    """The painting painted, SIZE pixels across, as a WebP."""
+    png = resvg_py.svg_to_bytes(svg_string=svg(painting), skip_system_fonts=True)
     kept = io.BytesIO()
     with Image.open(io.BytesIO(bytes(png))) as picture:
         picture.convert("RGB").save(kept, "WEBP", quality=PICTURE_QUALITY)
     return kept.getvalue()
 
 
-def _seed(drawing: Drawing) -> int:
-    """Where the brush's wander begins for `drawing`: its own, from its text."""
-    digest = hashlib.sha256(drawing.text().encode("utf-8")).digest()
+def _seed(painting: Painting) -> int:
+    """Where the brush's wander begins for `painting`: its own, from its text."""
+    digest = hashlib.sha256(painting.text().encode("utf-8")).digest()
     return int.from_bytes(digest[:2], "big")
 
 
 def _brush_and_canvas(seed: int) -> str:
-    """The filters a drawing is painted through (see the module): `brush` moves its
+    """The filters a painting is painted through (see the module): `brush` moves its
     shapes' edges by a soft noise, then streaks their color mostly across and
     grains it finely, each within the shapes alone; `canvas` is the weave, two
     fine noises crossed, laid faintly over all."""
@@ -565,7 +565,7 @@ def _smooth(points: Sequence[tuple[float, float]], closed: bool) -> str:
     return " ".join(path)
 
 
-# --- Limits on drawing -------------------------------------------------------------
+# --- Limits on painting ------------------------------------------------------------
 
 
 def subject_words(subject: str) -> frozenset[str]:
@@ -583,17 +583,17 @@ def subject_words(subject: str) -> frozenset[str]:
 
 def resting(recent: Iterable[str]) -> frozenset[str]:
     """The subject words that rest for now: each in SUBJECT_LIMIT or more of the
-    `recent` subjects (the last SUBJECTS_COMPARED drawings')."""
+    `recent` subjects (the last SUBJECTS_COMPARED paintings')."""
     counts = Counter(word for subject in recent for word in subject_words(subject))
     return frozenset(word for word, count in counts.items() if count >= SUBJECT_LIMIT)
 
 
-def room_to_draw(
-    drawn: Sequence[datetime], now: datetime, real_time: Callable[[datetime], datetime]
+def room_to_paint(
+    made: Sequence[datetime], now: datetime, real_time: Callable[[datetime], datetime]
 ) -> bool:
-    """Whether it may draw again at `now` (town time): fewer than MOST_A_DAY of its
-    last drawings, made at the town moments `drawn`, were made on the real day it is
+    """Whether it may paint again at `now` (town time): fewer than MOST_A_DAY of its
+    last paintings, made at the town moments `made`, were made on the real day it is
     now, by the local clock. `real_time` is the real moment of a town moment."""
     today = to_local(real_time(now)).date()
-    made_today = sum(1 for at in drawn if to_local(real_time(at)).date() == today)
+    made_today = sum(1 for at in made if to_local(real_time(at)).date() == today)
     return made_today < MOST_A_DAY

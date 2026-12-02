@@ -515,15 +515,15 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
 
     -- What the resident makes (see making.works): each work, of a kind ('writing'
-    -- or 'drawing'), in the form it chose ("a poem"), with its title and its text
-    -- (a drawing's, for a drawing: see making.drawings), when and where it made it
-    -- (town time), for a part of a serial, which serial and which part, and for a
-    -- drawing, its subject, in a few words, and the gallery's frame it hangs in,
+    -- or 'painting'), in the form it chose ("a poem"), with its title and its text
+    -- (a painting's, for a painting: see making.paintings), when and where it made
+    -- it (town time), for a part of a serial, which serial and which part, and for
+    -- a painting, its subject, in a few words, and the gallery's frame it hangs in,
     -- if any (1 to 6, left to right; none, in art storage). Only writing comes
-    -- in serials, and only drawings hang, one to a frame.
+    -- in serials, and only paintings hang, one to a frame.
     CREATE TABLE works (
         id INTEGER PRIMARY KEY,
-        kind TEXT NOT NULL CHECK (kind IN ('writing', 'drawing')),
+        kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting')),
         form TEXT NOT NULL,
         title TEXT NOT NULL,
         body TEXT NOT NULL,
@@ -535,8 +535,8 @@ MIGRATIONS: tuple[str, ...] = (
         hung INTEGER UNIQUE CHECK (hung BETWEEN 1 AND 6),
         CHECK ((serial IS NULL) = (part IS NULL)),
         CHECK (kind = 'writing' OR serial IS NULL),
-        CHECK ((kind = 'drawing') = (subject IS NOT NULL)),
-        CHECK (kind = 'drawing' OR hung IS NULL),
+        CHECK ((kind = 'painting') = (subject IS NOT NULL)),
+        CHECK (kind = 'painting' OR hung IS NULL),
         UNIQUE (serial, part)
     ) STRICT;
     CREATE INDEX works_by_time ON works (made_at);

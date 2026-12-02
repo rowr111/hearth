@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
-# What an activity can write, or read, when it is finished: a drawing counts as
+# What an activity can write, or read, when it is finished: a painting counts as
 # something it makes, as a work written at the desk does.
-WRITINGS = ("diary", "letter", "pin", "work", "drawing")
+WRITINGS = ("diary", "letter", "pin", "work", "painting")
 READINGS = ("diary", "mail", "finds", "notes", "web", "works", "book")
 REMOVALS = ("pin",)
 
@@ -19,7 +19,7 @@ REMOVALS = ("pin",)
 WITH_FIND = ("keep", "leave")
 
 # The crafts an activity can be practice at.
-SKILLS = ("tinkering", "writing", "drawing", "music")
+SKILLS = ("tinkering", "writing", "painting", "music")
 
 # Things that can be true or not, depending on what has happened, and the reason an
 # activity that needs one is refused while it is not true.
@@ -36,7 +36,7 @@ CONDITIONS = {
     "room to write": "you have written all you can for today",
     "has works": "you have not written anything of your own yet",
     "room to read": "you have read all you can for today",
-    "room to draw": "you have drawn all you can for today",
+    "room to paint": "you have painted all you can for today",
     "clear sky": "the sky is not clear",
     "dry": "it is wet out",
 }

@@ -23,7 +23,7 @@ from http import HTTPStatus
 
 from hearth.mail.board import Board, Pin
 from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letter, Letters
-from hearth.making.drawings import PICTURE_SUFFIX
+from hearth.making.paintings import PICTURE_SUFFIX
 from hearth.making.works import Serial, Work
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
@@ -225,11 +225,11 @@ def written_work(
     }
 
 
-def drawn_work(context: PageContext, said: Translated, work: Work) -> Data:
-    """Something it drew, listed by title, opening large in a popup: with when it
-    was drawn, the line under its title (`status`, its form and that time, worded in
-    the page's language, as written_work's), and the address of its picture (see
-    web's DRAWING), made from its number alone."""
+def painted_work(context: PageContext, said: Translated, work: Work) -> Data:
+    """Something it painted, listed by title, opening large in a popup: with when
+    it was painted, the line under its title (`status`, its form and that time,
+    worded in the page's language, as written_work's), and the address of its
+    picture (see web's PAINTING), made from its number alone."""
     when = town_moment(context.words, work.made_at, context.clock)
     return {
         "title": written(said, work.title),
@@ -242,8 +242,8 @@ def drawn_work(context: PageContext, said: Translated, work: Work) -> Data:
 
 
 def picture_address(number: int) -> str:
-    """Where the picture of the drawing `number` is served (see web's DRAWING)."""
-    return f"/drawings/{number}{PICTURE_SUFFIX}"
+    """Where the picture of the painting `number` is served (see web's PAINTING)."""
+    return f"/paintings/{number}{PICTURE_SUFFIX}"
 
 
 def works_words(words: Words) -> Data:

@@ -63,14 +63,14 @@ def test_the_gallery_s_frames_show_the_picture_hanging_in_each(database):
     path, conn = database
     works = Works(conn)
     sun = "circle 1 1 1 fill #000"
-    pond = works.drawing("a sketch", "Pond", "the pond", sun, AFTERNOON, "workshop")
-    works.drawing("a sketch", "Moon", "the moon", sun, AFTERNOON, "workshop")
+    pond = works.painting("a sketch", "Pond", "the pond", sun, AFTERNOON, "workshop")
+    works.painting("a sketch", "Moon", "the moon", sun, AFTERNOON, "workshop")
     works.hang(pond.id, 3)
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
     assert town_state(context)["frames"] == [
         None,
         None,
-        f"/drawings/{pond.id}.webp",
+        f"/paintings/{pond.id}.webp",
         None,
         None,
         None,

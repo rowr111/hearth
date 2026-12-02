@@ -1556,7 +1556,7 @@ kbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-
 .......------..........................................------...
 ........----............................................----....
 
-# The workshop's easel, it draws at.
+# The workshop's easel, it paints at.
 
 == easel 2x2 ==
 ................................................................
@@ -1625,7 +1625,7 @@ kbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk-
 ...........................------.......................------..
 
 # Inside the gallery: a frame for each picture it hangs, blank, with a light over
-# it; its jukebox; the cabinet its writing is kept in; the art storage its drawings
+# it; its jukebox; the cabinet its writing is kept in; the art storage its paintings
 # are stored in; a bench to sit and look from; a sofa with cushions; cushions for
 # the floor; and a fern on a plinth.
 

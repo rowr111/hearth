@@ -101,20 +101,20 @@ const CLOSED: DaysData = {
     after: "The part after",
     back: "Back to the list",
   },
-  drawings: {
+  paintings: {
     ...listed(
-      "Drawn today",
+      "Painted today",
       [
         {
           title: { text: "The Pond at Dusk" },
           at: MORNING,
           status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
-          picture: "/drawings/3.webp",
+          picture: "/paintings/3.webp",
         },
       ],
-      "Nothing drawn today yet.",
+      "Nothing painted today yet.",
     ),
-    close: "Close the drawing",
+    close: "Close the painting",
   },
   finds: listed("Found and kept", [
     { day: "Year 1, Day 2", text: "a blue feather, in the garden" },
@@ -196,7 +196,7 @@ it("groups its parts in three columns: looking back, today, and its things", asy
   await screen.findByText("I fixed the lamp.");
   expect(columns()).toEqual([
     ["looked-back", "week"],
-    ["diary", "works", "drawings", "day-thoughts"],
+    ["diary", "works", "paintings", "day-thoughts"],
     ["finds", "closed", "board"],
   ]);
 });
@@ -236,7 +236,7 @@ it("says when there is nothing yet", async () => {
     diary: { ...CLOSED.diary, items: [] },
     thoughts: { ...CLOSED.thoughts, count: 0 },
     works: { ...CLOSED.works, items: [] },
-    drawings: { ...CLOSED.drawings, items: [] },
+    paintings: { ...CLOSED.paintings, items: [] },
     finds: { ...CLOSED.finds, items: [] },
   });
   showAt("/days");
@@ -248,7 +248,7 @@ it("says when there is nothing yet", async () => {
   expect(
     screen.getByText("Nothing of its own written today yet.").tagName,
   ).toBe("P");
-  expect(screen.getByText("Nothing drawn today yet.").tagName).toBe("P");
+  expect(screen.getByText("Nothing painted today yet.").tagName).toBe("P");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Nothing yet.").tagName).toBe("LI");
 });
@@ -271,7 +271,7 @@ it("shows what it wrote by title alone, each opening whole in a popup", async ()
   expect(screen.queryByText(/keeps the rain/)).toBeNull();
 });
 
-it("shows what it drew by title alone, each opening large in a popup", async () => {
+it("shows what it painted by title alone, each opening large in a popup", async () => {
   hearthSays(CLOSED);
   showAt("/days");
   const pond = await screen.findByRole("button", { name: "The Pond at Dusk" });
@@ -282,12 +282,12 @@ it("shows what it drew by title alone, each opening large in a popup", async () 
   fireEvent.click(pond);
   // Its picture, from hearth's own site, its title for those who cannot see it.
   const picture = screen.getByRole("img", { name: "The Pond at Dusk" });
-  expect(picture.getAttribute("src")).toBe("/drawings/3.webp");
+  expect(picture.getAttribute("src")).toBe("/paintings/3.webp");
   expect(picture.closest("dialog")?.hasAttribute("open")).toBe(true);
   expect(
     screen.getByRole("heading", { name: "The Pond at Dusk" }).tagName,
   ).toBe("H2");
-  fireEvent.click(screen.getByRole("button", { name: "Close the drawing" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close the painting" }));
   expect(screen.queryByRole("img")).toBeNull();
 });
 

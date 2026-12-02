@@ -733,13 +733,13 @@ def test_each_frame_shows_what_hangs_in_it_and_art_storage_the_rest(database):
     _, conn = database
     works = Works(conn)
     sun = "circle 1 1 1 fill #000"
-    old = works.drawing(
+    old = works.painting(
         "a sketch", "Old", "the moon", sun, NOW - timedelta(days=2), "workshop"
     )
-    pond = works.drawing(
+    pond = works.painting(
         "a study", "Pond", "the pond", sun, NOW - timedelta(days=1), "workshop"
     )
-    hung = works.drawing("a sketch", "Noon", "the sun", sun, NOW, "workshop")
+    hung = works.painting("a sketch", "Noon", "the sun", sun, NOW, "workshop")
     works.hang(hung.id, 2)
     shown = shown_cards(database)
     frames = shown["frame"]
@@ -756,23 +756,23 @@ def test_each_frame_shows_what_hangs_in_it_and_art_storage_the_rest(database):
         None,
         None,
     ]
-    assert frames["frames"][1]["picture"] == f"/drawings/{hung.id}.webp"
+    assert frames["frames"][1]["picture"] == f"/paintings/{hung.id}.webp"
     storage = shown["storage"]
     assert (storage["title"], storage["nothing"]) == (
         "Art storage",
-        "No drawings in art storage yet.",
+        "No paintings in art storage yet.",
     )
     # What does not hang, newest first, this month's (November's, as it is now).
     [month] = storage["months"]
     assert (month["month"], month["link"], month["current"]) == (
         "November 2026",
-        "November 2026 (2 drawings)",
+        "November 2026 (2 paintings)",
         True,
     )
     assert storage["thisMonth"] == "November 2026"
     assert [item["picture"] for item in month["items"]] == [
-        f"/drawings/{pond.id}.webp",
-        f"/drawings/{old.id}.webp",
+        f"/paintings/{pond.id}.webp",
+        f"/paintings/{old.id}.webp",
     ]
 
 
@@ -785,14 +785,14 @@ def test_art_storage_keeps_each_real_month_apart_the_newest_first(database):
         ("October", datetime(2026, 10, 2, 12).astimezone()),
         ("October 2", datetime(2026, 10, 20, 12).astimezone()),
     ):
-        works.drawing("a sketch", title, title.lower(), sun, at, "workshop")
+        works.painting("a sketch", title, title.lower(), sun, at, "workshop")
     storage = shown_cards(database)["storage"]
     assert [
         (month["link"], month["current"], [i["title"]["text"] for i in month["items"]])
         for month in storage["months"]
     ] == [
-        ("October 2026 (2 drawings)", False, ["October 2", "October"]),
-        ("September 2026 (1 drawing)", False, ["September"]),
+        ("October 2026 (2 paintings)", False, ["October 2", "October"]),
+        ("September 2026 (1 painting)", False, ["September"]),
     ]
     assert storage["nothingThisMonth"] == "None this month yet."
     assert storage["earlier"] == "Earlier months"
@@ -801,7 +801,7 @@ def test_art_storage_keeps_each_real_month_apart_the_newest_first(database):
 def test_art_storage_s_months_are_named_in_the_page_s_language(database):
     _, conn = database
     sun = "circle 1 1 1 fill #000"
-    Works(conn).drawing("a sketch", "Noon", "noon", sun, NOW, "workshop")
+    Works(conn).painting("a sketch", "Noon", "noon", sun, NOW, "workshop")
     path, _ = database
     context = in_japanese(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     [month] = cards(context)["storage"]["months"]

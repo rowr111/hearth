@@ -63,7 +63,6 @@ from hearth.site.townwords import load_town_words
 from hearth.site.web import APP_PAGES, HOST, load_built_app, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
-from hearth.thinking.drawing import Drawer, ModelDrawer, ScriptedDrawer
 from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
 from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
 from hearth.thinking.looking import (
@@ -74,6 +73,7 @@ from hearth.thinking.looking import (
 )
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, load_models
+from hearth.thinking.painting import ModelPainter, Painter, ScriptedPainter
 from hearth.thinking.providers.connect import connect
 from hearth.thinking.reading import ModelReader, Reader, ScriptedReader
 from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflector
@@ -115,9 +115,9 @@ API_RETRIES = 1
 # back that could not be done is tried again later (see loop).
 WRITING_TIMEOUT = 180.0
 WRITING_RETRIES = 0
-# Drawing takes the big model longer still: a whole drawing, after thinking it over.
-# It is tried only once too: a drawing that did not come waits for another go.
-DRAWING_TIMEOUT = 300.0
+# Painting takes the big model longer still: a whole painting, after thinking it
+# over. It is tried only once too: a painting that did not come waits for another go.
+PAINTING_TIMEOUT = 300.0
 
 log = logging.getLogger("hearth")
 
@@ -547,9 +547,9 @@ def _run(args: argparse.Namespace) -> int:
         reflector: Reflector = ScriptedReflector()
         looker: Looker | None = ScriptedLooker()
         reader: Reader = ScriptedReader()
-        # With the scripted mind, the drawer's plain drawings are its own, and pass
-        # their check.
-        drawer: Drawer = ScriptedDrawer()
+        # With the scripted mind, the painter's plain paintings are its own, and
+        # pass their check.
+        painter: Painter = ScriptedPainter()
         picture_screener: PictureScreener = ScriptedPictureScreener()
         # With the scripted mind, what happens and what it comes across come from
         # the lists.
@@ -636,14 +636,14 @@ def _run(args: argparse.Namespace) -> int:
                 writing, budget, _glossary(resident, town, finds_list)
             )
             # A note is checked in a moment, as a move is chosen, and so is a
-            # drawing.
+            # painting.
             model_screener = ModelScreener(quick, resident, budget)
             screener = model_screener
             picture_screener = model_screener
             # A few pages and a sentence or two on them: the small model reads.
             reader = ModelReader(writing, resident, budget, character=character)
-            drawer = ModelDrawer(
-                connect(chosen, DRAWING_TIMEOUT, WRITING_RETRIES),
+            painter = ModelPainter(
+                connect(chosen, PAINTING_TIMEOUT, WRITING_RETRIES),
                 resident,
                 budget,
                 character=character,
@@ -714,9 +714,9 @@ def _run(args: argparse.Namespace) -> int:
             works=Works(conn),
             shelf=Shelf(conn, books, config.paths.books),
             reader=reader,
-            drawer=drawer,
+            painter=painter,
             picture_screener=picture_screener,
-            drawings_folder=config.paths.drawings,
+            paintings_folder=config.paths.paintings,
             screener=screener,
             translator=translator,
             translations=Translations(
@@ -749,7 +749,7 @@ def _run(args: argparse.Namespace) -> int:
             look=look,
             books=books,
             books_folder=config.paths.books,
-            drawings_folder=config.paths.drawings,
+            paintings_folder=config.paths.paintings,
         )
         app = load_built_app()
         if app is None:

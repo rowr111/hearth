@@ -70,10 +70,10 @@ export type WrittenWork = {
   shown: number;
 };
 
-// Something it drew of its own, as Its days lists it: its title; when; the line
-// under its title (`status`), worded in the page's language, with its form and
-// when; and the address of its picture, on hearth's own site.
-export type DrawnWork = {
+// Something it painted of its own, as Its days lists it: its title; when; the
+// line under its title (`status`), worded in the page's language, with its form
+// and when; and the address of its picture, on hearth's own site.
+export type PaintedWork = {
   title: Said;
   at: Time;
   status: Part[];

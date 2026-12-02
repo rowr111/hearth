@@ -399,27 +399,27 @@ def test_hearth_s_own_page_with_the_app_built_may_still_run_no_script(app_server
     assert "script-src" not in headers["Content-Security-Policy"]
 
 
-def test_a_drawing_s_picture_is_served_by_its_number_alone(setup, tmp_path):
+def test_a_painting_s_picture_is_served_by_its_number_alone(setup, tmp_path):
     _, _, context = setup
-    folder = tmp_path / "drawings"
+    folder = tmp_path / "paintings"
     folder.mkdir()
     (folder / "7.webp").write_bytes(b"RIFF picture")
     (folder / "7.png").write_bytes(b"another picture")
     (tmp_path / "secret.webp").write_bytes(b"not for anyone")
-    page_server = start_page_server(replace(context, drawings_folder=folder), port=0)
+    page_server = start_page_server(replace(context, paintings_folder=folder), port=0)
     try:
-        status, headers, body = get(page_server, "/drawings/7.webp")
+        status, headers, body = get(page_server, "/paintings/7.webp")
         assert (status, body) == (200, b"RIFF picture")
         assert headers["Content-Type"] == "image/webp"
         assert headers["X-Content-Type-Options"] == "nosniff"
         for path in (
-            "/drawings/8.webp",
-            "/drawings/07.webp",
-            "/drawings/0.webp",
-            "/drawings/7.png",
-            "/drawings/../secret.webp",
-            "/drawings/%2e%2e/secret.webp",
-            "/drawings/7.webp.part",
+            "/paintings/8.webp",
+            "/paintings/07.webp",
+            "/paintings/0.webp",
+            "/paintings/7.png",
+            "/paintings/../secret.webp",
+            "/paintings/%2e%2e/secret.webp",
+            "/paintings/7.webp.part",
         ):
             assert get(page_server, path)[0] == 404, path
     finally:
@@ -427,8 +427,8 @@ def test_a_drawing_s_picture_is_served_by_its_number_alone(setup, tmp_path):
         page_server.server_close()
 
 
-def test_without_a_drawings_folder_no_picture_is_served(server):
-    assert get(server, "/drawings/1.webp")[0] == 404
+def test_without_a_paintings_folder_no_picture_is_served(server):
+    assert get(server, "/paintings/1.webp")[0] == 404
 
 
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])

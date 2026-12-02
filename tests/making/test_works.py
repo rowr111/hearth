@@ -6,18 +6,20 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth.making.drawings import MOST_A_DAY as MOST_DRAWN_A_DAY
-from hearth.making.drawings import MOST_SUBJECT_CHARS
+from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
+from hearth.making.paintings import MOST_SUBJECT_CHARS
 from hearth.making.works import (
-    DRAWING,
     FINISHED,
     FRAMES,
     LET_GO,
     LET_GO_AFTER,
     MOST_A_DAY,
+    MOST_FORM_CHARS,
     MOST_OPEN,
     MOST_PARTS,
+    MOST_TITLE_CHARS,
     MOST_WORDS,
+    PAINTING,
     PUT_DOWN,
     TITLES_COMPARED,
     WORDS_KEPT,
@@ -221,27 +223,27 @@ def test_the_cabinet_shows_so_many_a_serial_counting_as_one(conn):
     assert len(works.in_cabinet()) == 5
 
 
-DRAWN = "background #e9eef2\ncircle 760 220 80 fill #f2c14e"
+PAINTED = "background #e9eef2\ncircle 760 220 80 fill #f2c14e"
 
 
-def drawing(works, title="The Pond", at=NOW, subject="the pond at dusk"):
-    return works.drawing("a sketch", title, subject, DRAWN, at, "workshop")
+def painting(works, title="The Pond", at=NOW, subject="the pond at dusk"):
+    return works.painting("a sketch", title, subject, PAINTED, at, "workshop")
 
 
-def test_a_drawing_is_kept_with_its_subject(conn):
+def test_a_painting_is_kept_with_its_subject(conn):
     works = Works(conn)
-    work = works.drawing(
-        " a sketch ", " The Pond ", " the pond ", DRAWN, NOW, "workshop"
+    work = works.painting(
+        " a sketch ", " The Pond ", " the pond ", PAINTED, NOW, "workshop"
     )
     assert (work.kind, work.form, work.title, work.subject) == (
-        DRAWING,
+        PAINTING,
         "a sketch",
         "The Pond",
         "the pond",
     )
-    assert works.drawings(5) == [work]
-    assert works.drawing_numbers() == [work.id]
-    assert works.drawn_on(NOW.date()) == [work]
+    assert works.paintings(5) == [work]
+    assert works.painting_numbers() == [work.id]
+    assert works.painted_on(NOW.date()) == [work]
 
 
 @pytest.mark.parametrize(
@@ -250,52 +252,71 @@ def test_a_drawing_is_kept_with_its_subject(conn):
         ("", "The Pond", "the pond"),
         ("a sketch", " ", "the pond"),
         ("a sketch", "The Pond", ""),
-        ("a sketch", "The Pond", "x" * (MOST_SUBJECT_CHARS + 1)),
     ],
 )
-def test_a_drawing_needs_its_form_title_and_subject(conn, form, title, subject):
+def test_a_painting_needs_its_form_title_and_subject(conn, form, title, subject):
     with pytest.raises(WorkError):
-        Works(conn).drawing(form, title, subject, DRAWN, NOW, "workshop")
+        Works(conn).painting(form, title, subject, PAINTED, NOW, "workshop")
 
 
-def test_a_drawing_takes_no_title_of_one_drawn_lately(conn):
+def test_a_long_form_title_or_subject_is_cut_at_a_word_to_fit(conn):
+    subject = "the heron standing very still at the edge of the pond, " * 3
+    work = Works(conn).painting(
+        "a quick study " * 10, "Heron " * 30, subject, PAINTED, NOW, "workshop"
+    )
+    assert work.subject == "the heron standing very still at the edge of the pond, the"
+    assert len(work.subject) <= MOST_SUBJECT_CHARS
+    # Each cut at its last whole word that fits.
+    assert work.title == " ".join(["Heron"] * (MOST_TITLE_CHARS // len("Heron ")))
+    assert work.form == "a quick study a quick study a quick"
+    assert len(work.form) <= MOST_FORM_CHARS
+
+
+def test_one_long_word_is_cut_where_it_must_be(conn):
+    work = Works(conn).painting(
+        "a sketch", "The Pond", "x" * (MOST_SUBJECT_CHARS + 5), PAINTED, NOW, "home"
+    )
+    assert work.subject == "x" * MOST_SUBJECT_CHARS
+
+
+def test_a_painting_takes_no_title_of_one_painted_lately(conn):
     works = Works(conn)
-    drawing(works)
+    painting(works)
     with pytest.raises(WorkError):
-        drawing(works, title="the pond!", at=NOW + timedelta(minutes=1))
+        painting(works, title="the pond!", at=NOW + timedelta(minutes=1))
     # A piece of writing may still have it.
     piece(works, title="The Pond")
 
 
-def test_its_writing_and_its_drawings_are_kept_apart(conn):
+def test_its_writing_and_its_paintings_are_kept_apart(conn):
     works = Works(conn)
     written = piece(works)
-    drawn = drawing(works, at=NOW + timedelta(minutes=1))
+    painted = painting(works, at=NOW + timedelta(minutes=1))
     assert works.latest(5) == [written]
     assert works.made_on(NOW.date()) == [written]
     assert [kept.parts for kept in works.in_cabinet()] == [(written,)]
     assert works.one_older(random.Random(1), skip=0) == written
-    assert works.drawings(5) == [drawn]
-    assert works.drawn_on(NOW.date()) == [drawn]
-    # Drawings never count against how much it may write in a day.
+    assert works.paintings(5) == [painted]
+    assert works.painted_on(NOW.date()) == [painted]
+    # Paintings never count against how much it may write in a day.
     for minute in range(2, MOST_A_DAY + 1):
-        drawing(works, title=f"Pond {minute}", at=NOW + timedelta(minutes=minute))
+        painting(works, title=f"Pond {minute}", at=NOW + timedelta(minutes=minute))
     assert works.room_today(NOW)
 
 
-def test_it_draws_so_many_a_real_day(conn):
+def test_it_paints_so_many_a_real_day(conn):
     works = Works(conn)
-    for hour in range(MOST_DRAWN_A_DAY):
-        drawing(works, title=f"Pond {hour}", at=NOW + timedelta(hours=hour))
-    later = NOW + timedelta(hours=MOST_DRAWN_A_DAY)
-    assert not works.room_to_draw(later, lambda moment: moment)
-    assert works.room_to_draw(later + timedelta(days=1), lambda moment: moment)
+    for hour in range(MOST_PAINTED_A_DAY):
+        painting(works, title=f"Pond {hour}", at=NOW + timedelta(hours=hour))
+    later = NOW + timedelta(hours=MOST_PAINTED_A_DAY)
+    assert not works.room_to_paint(later, lambda moment: moment)
+    assert works.room_to_paint(later + timedelta(days=1), lambda moment: moment)
 
 
-def test_a_drawing_hangs_in_a_frame_one_to_a_frame_the_rest_in_storage(conn):
+def test_a_painting_hangs_in_a_frame_one_to_a_frame_the_rest_in_storage(conn):
     works = Works(conn)
-    pond = drawing(works)
-    moon = drawing(works, "The Moon", NOW + timedelta(minutes=1), "the moon")
+    pond = painting(works)
+    moon = painting(works, "The Moon", NOW + timedelta(minutes=1), "the moon")
     assert works.hanging() == {}
     assert [work.title for work in works.in_storage()] == ["The Moon", "The Pond"]
     assert works.hang(pond.id, 3) is None
@@ -313,11 +334,15 @@ def test_a_drawing_hangs_in_a_frame_one_to_a_frame_the_rest_in_storage(conn):
     assert list(works.hanging()) == [FRAMES]
 
 
-def test_only_a_drawing_hangs_and_only_in_a_frame_there_is(conn):
+def test_only_a_painting_hangs_and_only_in_a_frame_there_is(conn):
     works = Works(conn)
     written = piece(works)
-    drawn = drawing(works)
-    for work_id, frame in ((written.id, 1), (drawn.id, 0), (drawn.id, FRAMES + 1)):
+    painted = painting(works)
+    for work_id, frame in (
+        (written.id, 1),
+        (painted.id, 0),
+        (painted.id, FRAMES + 1),
+    ):
         with pytest.raises(WorkError):
             works.hang(work_id, frame)
     assert works.hanging() == {}

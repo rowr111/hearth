@@ -33,12 +33,12 @@ from hearth.resident.needs import Needs
 from hearth.site.api.shared import (
     Data,
     diary_today,
-    drawn_work,
     feed_line,
     found_words,
     known_weather,
     newest_feed,
     page,
+    painted_work,
     real_moment,
     thought,
     town_moment,
@@ -100,7 +100,7 @@ def cards(context: PageContext) -> Data:
     it has kept), `diary` (today's diary), `terminal` (what it has looked up
     lately), `writing` (what it has written of its own, in the gallery's cabinet),
     `jukebox` (the gallery's jukebox), `books` (the den's bookshelf), `frame` (what
-    hangs in each of the gallery's frames) and `storage` (the drawings in the
+    hangs in each of the gallery's frames) and `storage` (the paintings in the
     gallery's art storage)."""
     # Each of CARDS, in its order.
     return page(
@@ -509,14 +509,14 @@ def _writing_card(
 def _frame_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """The gallery's frames, left to right: the drawing hanging in each (see
-    drawn_work), or None for an empty one, for the frame clicked to open large in a
-    popup; with what an empty one says, and the popup's words."""
+    """The gallery's frames, left to right: the painting hanging in each (see
+    painted_work), or None for an empty one, for the frame clicked to open large in
+    a popup; with what an empty one says, and the popup's words."""
     words, hanging = context.words, Works(conn).hanging()
     return {
         "title": words.say("cards.frame.title"),
         "frames": [
-            drawn_work(context, said, hanging[frame]) if frame in hanging else None
+            painted_work(context, said, hanging[frame]) if frame in hanging else None
             for frame in range(1, FRAMES + 1)
         ],
         "nothing": words.say("cards.frame.nothing"),
@@ -527,18 +527,18 @@ def _frame_card(
 def _storage_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """The gallery's art storage: every drawing not hanging, by the real month it
-    was made in (by the local clock, not the town's), the newest month first, each
-    with its name, a link to it saying how many it holds, whether it is this
-    month, and its drawings, newest first (see drawn_work), each opening large in
-    a popup; with the popup's words. This month is shown open; the earlier ones
+    """The gallery's art storage: every painting not hanging, by the real month
+    it was made in (by the local clock, not the town's), the newest month first,
+    each with its name, a link to it saying how many it holds, whether it is this
+    month, and its paintings, newest first (see painted_work), each opening large
+    in a popup; with the popup's words. This month is shown open; the earlier ones
     by their links."""
     words = context.words
     this_month = real_month(words, real_clock(context.clock).now())
     months: dict[str, list[Data]] = {}
     for work in Works(conn).in_storage():
         month = real_month(words, real_time(context.clock, work.made_at))
-        months.setdefault(month, []).append(drawn_work(context, said, work))
+        months.setdefault(month, []).append(painted_work(context, said, work))
     return {
         "title": words.say("cards.storage.title"),
         "months": [

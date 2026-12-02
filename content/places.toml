@@ -50,7 +50,7 @@
 #                offer while that is true
 #                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
-#                drawing, music)
+#                painting, music)
 #     sleep      optional: true for sleeping, when the day's reflection happens
 #     until_dawn optional: true to end at dawn if that comes first, as sleep does
 #     tends      optional: the chore one go keeps going (see Chores below)
@@ -295,13 +295,13 @@ reads = "web"
 only_when = "something to look up"
 
 [[places.workshop.activities]]
-label = "draw something"
-doing = "drawing at the easel"
+label = "paint something"
+doing = "painting at the easel"
 minutes = 45
 satisfies = { expression = 0.5, quiet = 0.2 }
-writes = "drawing"
-only_when = "room to draw"
-skill = "drawing"
+writes = "painting"
+only_when = "room to paint"
+skill = "painting"
 
 [[places.workshop.activities]]
 label = "nap in the old armchair"

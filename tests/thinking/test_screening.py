@@ -121,10 +121,10 @@ def test_why_is_kept_short_and_never_empty():
     assert parse_verdict(json.dumps({"passes": True, "why": "fine"})) == Verdict(True)
 
 
-# --- Its own drawings -----------------------------------------------------------
+# --- Its own paintings ----------------------------------------------------------
 
 
-def test_a_drawing_is_checked_by_its_picture_and_title_with_the_small_model(budget):
+def test_a_painting_is_checked_by_its_picture_and_title_with_the_small_model(budget):
     checker, provider = screener(budget, verdict(True))
     assert checker.screen_picture(b"\x89PNG picture", "Noon") == Verdict(True)
     [request] = provider.requests
@@ -148,20 +148,20 @@ def test_the_picture_rules_are_in_what_the_model_is_told():
         assert rule in told
 
 
-def test_a_drawing_that_does_not_pass_says_why(budget):
+def test_a_painting_that_does_not_pass_says_why(budget):
     checker, _ = screener(budget, verdict(False, "looks gory"))
     assert checker.screen_picture(b"\x89PNG", "Noon") == Verdict(False, "looks gory")
 
 
-def test_a_drawing_the_model_will_not_check_does_not_pass(budget):
+def test_a_painting_the_model_will_not_check_does_not_pass(budget):
     checker, _ = screener(budget, Answer("", "refused", "refusal"))
     assert checker.screen_picture(b"\x89PNG", "Noon") == Verdict(False, REFUSED)
 
 
-def test_a_drawing_that_cannot_be_checked_has_no_verdict(budget):
+def test_a_painting_that_cannot_be_checked_has_no_verdict(budget):
     checker, _ = screener(budget, Unreachable())
     assert checker.screen_picture(b"\x89PNG", "Noon") is None
 
 
-def test_without_a_model_every_drawing_passes():
+def test_without_a_model_every_painting_passes():
     assert ScriptedPictureScreener().screen_picture(b"", "Noon") == Verdict(True)

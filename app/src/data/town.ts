@@ -3,9 +3,9 @@
 
 import type {
   DiaryEntry,
-  DrawnWork,
   FeedLine,
   PageLink,
+  PaintedWork,
   Part,
   Said,
   Thought,
@@ -134,16 +134,16 @@ export type TownCards = {
     nothingCopied: string;
     close: string;
   };
-  // The gallery's frames, left to right, each the drawing hanging in it or null,
-  // the one clicked opening large in a popup; and its art storage, the drawings not
-  // hanging, newest first, which opens in a popup too.
+  // The gallery's frames, left to right, each the painting hanging in it or null,
+  // the one clicked opening large in a popup; and its art storage, the paintings
+  // not hanging, newest first, which opens in a popup too.
   frame: {
     title: string;
-    frames: (DrawnWork | null)[];
+    frames: (PaintedWork | null)[];
     nothing: string;
     close: string;
   };
-  // Art storage's drawings come by the real month each was made in, the newest
+  // Art storage's paintings come by the real month each was made in, the newest
   // first: each month by its name, a link saying how many it holds, and whether
   // it is this month (`thisMonth` names it), shown open.
   storage: {
@@ -152,7 +152,7 @@ export type TownCards = {
       month: string;
       link: string;
       current: boolean;
-      items: DrawnWork[];
+      items: PaintedWork[];
     }[];
     thisMonth: string;
     nothing: string;

@@ -1,5 +1,5 @@
-"""Drawing at the workshop's easel with the big model (see thinking.drawing): what it is
-shown, drawing, stepping back to look at it painted, and reading the answers."""
+"""Painting at the workshop's easel with the big model (see thinking.painting): what it
+is shown, painting, stepping back to look at it, and reading the answers."""
 
 import base64
 import json
@@ -11,32 +11,32 @@ from fakes import PRICES, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
-from hearth.making.drawings import Unread, painted, read_drawing
-from hearth.making.works import DRAWING, Work
+from hearth.making.paintings import MOST_SUBJECT_CHARS, Unread, painted, read_painting
+from hearth.making.works import MOST_TITLE_CHARS, PAINTING, Work
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
-from hearth.thinking.drawing import (
+from hearth.thinking.painting import (
     MOST_IMPRESSION_CHARS,
     SCRIPTED,
-    DrawingContext,
-    Drawn,
     LookContext,
     Looked,
-    ModelDrawer,
-    ScriptedDrawer,
-    draw_prompt,
-    draw_system_prompt,
+    ModelPainter,
+    Painted,
+    PaintingContext,
+    ScriptedPainter,
     look_prompt,
-    parse_drawn,
+    paint_prompt,
+    paint_system_prompt,
     parse_looked,
+    parse_painted,
 )
 from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 2, 15).astimezone()
 TEXT = "background #e9eef2\n# the sun\ncircle 760 220 80 fill #f2c14e"
-DRAWN = Drawn("a sketch", "Noon", "the sun over the hill", TEXT)
+PAINTED = Painted("a sketch", "Noon", "the sun over the hill", TEXT)
 LAST = Work(
     id=7,
-    kind=DRAWING,
+    kind=PAINTING,
     form="a sketch",
     title="The Pond",
     body="background #000000\nellipse 500 500 200 100 fill #5f8a99",
@@ -46,7 +46,7 @@ LAST = Work(
 )
 OLDER = Work(
     id=6,
-    kind=DRAWING,
+    kind=PAINTING,
     form="a study",
     title="Moss",
     body="circle 1 1 1 fill #000",
@@ -57,53 +57,60 @@ OLDER = Work(
 
 
 def context(**more):
-    return DrawingContext(AFTERNOON, "You feel content.", **more)
+    return PaintingContext(AFTERNOON, "You feel content.", **more)
 
 
 def looking():
-    drawing, unread = read_drawing(TEXT + "\ntriangle 1 2 3")
-    return LookContext(DRAWN, drawing, unread, painted(drawing))
+    painting, unread = read_painting(TEXT + "\ntriangle 1 2 3")
+    return LookContext(PAINTED, painting, unread, painted(painting))
 
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelDrawer(claude(client), IDENTITY, budget), budget
+    return ModelPainter(claude(client), IDENTITY, budget), budget
 
 
-def test_it_is_told_how_to_draw_and_to_keep_to_a_gentle_town():
-    system = draw_system_prompt(IDENTITY)
+def test_it_is_told_how_to_paint_and_to_keep_to_a_gentle_town():
+    system = paint_system_prompt(IDENTITY)
     assert "You are at the easel in your workshop" in system
     assert "anyone, of any age, might look" in system
     assert "blob X Y X Y X Y" in system
     assert "Colors are any color you like" in system
 
 
-def test_it_is_shown_its_last_drawing_whole_and_the_ones_before_by_title():
-    prompt = draw_prompt(
+def test_it_is_told_how_long_a_title_and_a_subject_may_be():
+    system = paint_system_prompt(IDENTITY)
+    assert f"a title, under {MOST_TITLE_CHARS} characters" in system
+    assert f"under {MOST_SUBJECT_CHARS} characters" in system
+
+
+def test_it_is_shown_its_last_painting_whole_and_the_ones_before_by_title():
+    prompt = paint_prompt(
         context(
-            doing="drawing at the easel",
+            doing="painting at the easel",
             interests=["ponds"],
             last=LAST,
             earlier=[OLDER],
             resting=frozenset({"pond", "dusk"}),
         )
     )
-    assert "You are drawing at the easel." in prompt
+    assert "You are painting at the easel." in prompt
     assert (
-        'The last thing you drew:\n"The Pond", a sketch of the pond at dusk:' in prompt
+        'The last thing you painted:\n"The Pond", a sketch of the pond at dusk:'
+        in prompt
     )
     assert "ellipse 500 500 200 100 fill #5f8a99" in prompt
     assert '- "Moss", of moss on a stone' in prompt
     assert "Resting for now" in prompt and "dusk and pond" in prompt
-    assert "You have not drawn anything before." not in prompt
+    assert "You have not painted anything before." not in prompt
 
 
-def test_its_first_drawing_says_so():
-    assert "You have not drawn anything before." in draw_prompt(context())
-    assert "Resting" not in draw_prompt(context())
+def test_its_first_painting_says_so():
+    assert "You have not painted anything before." in paint_prompt(context())
+    assert "Resting" not in paint_prompt(context())
 
 
-def test_looking_shows_its_lines_numbered_and_those_that_could_not_be_drawn():
+def test_looking_shows_its_lines_numbered_and_those_that_could_not_be_painted():
     prompt = look_prompt(looking())
     assert '"Noon", a sketch of the sun over the hill' in prompt
     assert (
@@ -112,9 +119,9 @@ def test_looking_shows_its_lines_numbered_and_those_that_could_not_be_drawn():
     assert '- "triangle 1 2 3": "triangle" is not a shape' in prompt
 
 
-def test_the_big_model_draws_then_looks_at_the_picture(conn):
-    drawn = json.dumps(
-        {"form": "a sketch", "title": "Noon", "subject": "the sun", "drawing": TEXT}
+def test_the_big_model_paints_then_looks_at_the_picture(conn):
+    made = json.dumps(
+        {"form": "a sketch", "title": "Noon", "subject": "the sun", "painting": TEXT}
     )
     looked = json.dumps(
         {
@@ -127,41 +134,43 @@ def test_the_big_model_draws_then_looks_at_the_picture(conn):
         }
     )
     client = FakeClient(
-        fake_reply(drawn, model=WRITING_MODEL), fake_reply(looked, model=WRITING_MODEL)
+        fake_reply(made, model=WRITING_MODEL), fake_reply(looked, model=WRITING_MODEL)
     )
-    drawer, budget = make(conn, client)
-    assert drawer.draw(context()) == Drawn("a sketch", "Noon", "the sun", TEXT)
+    painter, budget = make(conn, client)
+    assert painter.paint(context()) == Painted("a sketch", "Noon", "the sun", TEXT)
     look = looking()
-    assert drawer.look(look) == Looked("Too plain.", "Noon Sun", {1: ""}, "", hang=True)
-    draw_call, look_call = client.beta.messages.calls
-    for call in (draw_call, look_call):
+    assert painter.look(look) == Looked(
+        "Too plain.", "Noon Sun", {1: ""}, "", hang=True
+    )
+    paint_call, look_call = client.beta.messages.calls
+    for call in (paint_call, look_call):
         assert call["model"] == WRITING_MODEL
         assert call["output_config"]["effort"] == "medium"
-    assert draw_call["output_config"]["format"]["schema"]["required"] == [
+    assert paint_call["output_config"]["format"]["schema"]["required"] == [
         "form",
         "title",
         "subject",
-        "drawing",
+        "painting",
     ]
     # It sees the picture, before what it is told of it.
     picture, said = look_call["messages"][0]["content"]
     assert picture["type"] == "image"
     assert picture["source"]["media_type"] == "image/webp"
     assert base64.b64decode(picture["source"]["data"]) == look.picture
-    assert said["text"].startswith("The picture is your drawing")
+    assert said["text"].startswith("The picture is your painting")
     assert budget.calls_today() == 2
 
 
-def test_it_does_not_draw_once_the_big_model_is_past_its_share(conn):
+def test_it_does_not_paint_once_the_big_model_is_past_its_share(conn):
     client = FakeClient()
-    drawer, budget = make(conn, client, allowance=1.0)
-    assert drawer.can_draw()
+    painter, budget = make(conn, client, allowance=1.0)
+    assert painter.can_paint()
     # Spending most of the day on the big model leaves the small one room, but not
-    # for drawing.
+    # for painting.
     while budget.spent_today() < WRITING_SHARE:
         budget.record(WRITING_MODEL, Usage(100_000, 10_000))
-    assert not drawer.can_draw()
-    assert drawer.draw(context()) is None
+    assert not painter.can_paint()
+    assert painter.paint(context()) is None
     assert client.messages.calls == client.beta.messages.calls == []
 
 
@@ -170,15 +179,15 @@ def test_it_does_not_draw_once_the_big_model_is_past_its_share(conn):
     [
         "not json",
         '{"form": "a sketch", "title": "Noon", "subject": "the sun"}',
-        '{"form": "a sketch", "title": " ", "subject": "the sun", "drawing": "x"}',
-        '{"form": 3, "title": "Noon", "subject": "the sun", "drawing": "x"}',
+        '{"form": "a sketch", "title": " ", "subject": "the sun", "painting": "x"}',
+        '{"form": 3, "title": "Noon", "subject": "the sun", "painting": "x"}',
     ],
 )
-def test_a_drawing_it_did_not_answer_as_asked_is_not_read(answer):
-    assert parse_drawn(answer) is None
+def test_a_painting_it_did_not_answer_as_asked_is_not_read(answer):
+    assert parse_painted(answer) is None
 
 
-def test_what_it_made_of_its_drawing_is_read_and_kept_short():
+def test_what_it_made_of_its_painting_is_read_and_kept_short():
     answer = json.dumps(
         {
             "impression": " " + "x" * 500,
@@ -225,14 +234,14 @@ def test_a_look_it_did_not_answer_as_asked_is_not_read(answer):
     assert parse_looked(answer) is None
 
 
-def test_the_scripted_drawer_draws_a_subject_not_resting_under_a_new_title():
-    drawer = ScriptedDrawer()
-    first = drawer.draw(context())
+def test_the_scripted_painter_paints_a_subject_not_resting_under_a_new_title():
+    painter = ScriptedPainter()
+    first = painter.paint(context())
     assert first is not None and first.subject == SCRIPTED[0][0]
-    read_drawing(first.text)
+    read_painting(first.text)
     taken = Work(
         1,
-        DRAWING,
+        PAINTING,
         "a sketch",
         first.title,
         first.text,
@@ -240,15 +249,17 @@ def test_the_scripted_drawer_draws_a_subject_not_resting_under_a_new_title():
         "workshop",
         subject=first.subject,
     )
-    second = drawer.draw(context(last=taken, resting=frozenset({"hill"})))
+    second = painter.paint(context(last=taken, resting=frozenset({"hill"})))
     assert second is not None
     assert second.subject == SCRIPTED[1][0]
     assert second.title != first.title or second.subject != first.subject
-    assert drawer.look(LookContext(first, *read_drawing(first.text), b"")) is None
+    assert painter.look(LookContext(first, *read_painting(first.text), b"")) is None
 
 
-def test_lines_it_could_not_draw_are_shown_by_what_they_said():
-    look = LookContext(DRAWN, read_drawing(TEXT)[0], [Unread(4, "star 1 2", "no")], b"")
+def test_lines_it_could_not_paint_are_shown_by_what_they_said():
+    look = LookContext(
+        PAINTED, read_painting(TEXT)[0], [Unread(4, "star 1 2", "no")], b""
+    )
     assert '- "star 1 2": no' in look_prompt(look)
 
 

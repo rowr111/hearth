@@ -203,8 +203,8 @@ at = [9, 3]
 
 [[rooms.workshop.seats]]
 object = "easel"
-doing = "drawing"
-activities = ["draw something"]
+doing = "painting"
+activities = ["paint something"]
 
 [rooms.workshop.spots]
 door = [7, 8]

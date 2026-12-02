@@ -276,8 +276,8 @@ nothing_pinned = "まだ何も貼られていません。"
 written = "（書いた日時：{when}）"
 works = "今日書いたもの"
 no_works = "今日はまだ自分の作品を書いていません。"
-drawings = "今日描いた絵"
-no_drawings = "今日はまだ絵を描いていません。"
+paintings = "今日描いた絵"
+no_paintings = "今日はまだ絵を描いていません。"
 
 [works]
 part = "「{serial}」の第{part}回"

@@ -264,7 +264,7 @@ def test_before_hearth_sends_anything_its_pages_say_the_town_is_opening(front_do
 def test_a_signed_shell_is_taken_and_the_app_served(front_door):
     assert push(front_door, "/from-hearth/shell", SHELL) == (
         200,
-        {"shell": "abc123", "drawings": []},
+        {"shell": "abc123", "paintings": []},
     )
     for page in ("/", "/details", "/self", "/days", "/memories", "/letters"):
         status, headers, body = ask(front_door, page)
@@ -297,7 +297,7 @@ def test_a_new_shell_takes_the_place_of_the_old(front_door, tmp_path):
     newer = {**SHELL, "version": "def456", "files": {"/assets/index-2.js": "2"}}
     assert push(front_door, "/from-hearth/shell", newer) == (
         200,
-        {"shell": "def456", "drawings": []},
+        {"shell": "def456", "paintings": []},
     )
     assert ask(front_door, "/assets/index-1.js")[0] == 404
     assert ask(front_door, "/assets/index-2.js")[2] == "2"
@@ -379,7 +379,7 @@ def test_an_address_with_no_path_that_can_be_read_is_not_here(
     assert not (tmp_path / "errors.log").exists()
 
 
-# --- The resident's drawings --------------------------------------------------------
+# --- The resident's paintings -------------------------------------------------------
 
 PICTURE = b"RIFF\x10\x00\x00\x00WEBPVP8 a picture"
 
@@ -395,25 +395,25 @@ def picture_at(port, path):
         connection.close()
 
 
-def drawing(number, picture=PICTURE):
+def painting(number, picture=PICTURE):
     return {"number": number, "picture": base64.b64encode(picture).decode()}
 
 
-def test_a_drawing_is_kept_by_its_number_and_served_to_anyone(front_door):
-    assert push(front_door, "/from-hearth/drawing", drawing(7))[0] == 200
-    assert picture_at(front_door, "/drawings/7.webp") == (200, "image/webp", PICTURE)
+def test_a_painting_is_kept_by_its_number_and_served_to_anyone(front_door):
+    assert push(front_door, "/from-hearth/painting", painting(7))[0] == 200
+    assert picture_at(front_door, "/paintings/7.webp") == (200, "image/webp", PICTURE)
     for path in (
-        "/drawings/8.webp",
-        "/drawings/07.webp",
-        "/drawings/0.webp",
-        "/drawings/7.png",
+        "/paintings/8.webp",
+        "/paintings/07.webp",
+        "/paintings/0.webp",
+        "/paintings/7.png",
     ):
         assert picture_at(front_door, path)[0] == 404, path
-    # Taking the shell, it says which drawings it has.
-    push(front_door, "/from-hearth/drawing", drawing(3))
+    # Taking the shell, it says which paintings it has.
+    push(front_door, "/from-hearth/painting", painting(3))
     assert push(front_door, "/from-hearth/shell", SHELL) == (
         200,
-        {"shell": "abc123", "drawings": [3, 7]},
+        {"shell": "abc123", "paintings": [3, 7]},
     )
 
 
@@ -432,6 +432,6 @@ def test_a_drawing_is_kept_by_its_number_and_served_to_anyone(front_door):
         {"number": 7},
     ],
 )
-def test_a_drawing_that_is_not_a_numbered_picture_is_refused(front_door, sent):
-    assert push(front_door, "/from-hearth/drawing", sent)[0] == 400
-    assert picture_at(front_door, "/drawings/7.webp")[0] == 404
+def test_a_painting_that_is_not_a_numbered_picture_is_refused(front_door, sent):
+    assert push(front_door, "/from-hearth/painting", sent)[0] == 400
+    assert picture_at(front_door, "/paintings/7.webp")[0] == 404

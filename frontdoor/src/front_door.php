@@ -24,7 +24,7 @@ declare(strict_types=1);
  * is loaded from anywhere else, and no other site may show these pages inside its
  * own. The app's pages may also run the app's own scripts, and those may ask the
  * front door itself for their data, and show its pictures, which are the resident's
- * drawings alone, as hearth sent them; nothing else. It is reached over HTTPS alone:
+ * paintings alone, as hearth sent them; nothing else. It is reached over HTTPS alone:
  * plain HTTP is sent there, and a browser that has come over HTTPS is told to come
  * only that way for a year (HSTS).
  */
@@ -50,11 +50,11 @@ const HTML = 'text/html; charset=utf-8';
 const TEXT = 'text/plain; charset=utf-8';
 const JSON = 'application/json';
 
-// The app's pages, as hearth's own app policy has it; and where a drawing's picture
+// The app's pages, as hearth's own app policy has it; and where a painting's picture
 // is served, by its number (see sent).
 const APP_POLICY = "default-src 'none'; style-src 'self'; script-src 'self'; "
     . "connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
-const DRAWING_PATH = '~^/drawings/([1-9][0-9]{0,9})\.webp$~';
+const PAINTING_PATH = '~^/paintings/([1-9][0-9]{0,9})\.webp$~';
 const WEBP = 'image/webp';
 
 const SECURITY_HEADERS = [
@@ -190,19 +190,19 @@ function serve_asked(array $config, string $method, string $path): void
         array_key_exists($data, SENT_DATA)
             || ($visitor !== null && array_key_exists($data, view_data($visitor['person'])))
             => serve_data($config, $data, $visitor, $headersOnly),
-        preg_match(DRAWING_PATH, $path, $drawing) === 1
-            => serve_drawing($config, $drawing[1], $headersOnly),
+        preg_match(PAINTING_PATH, $path, $painting) === 1
+            => serve_painting($config, $painting[1], $headersOnly),
         default => serve_shell_file($config, $path, $headersOnly),
     };
 }
 
 /**
- * The picture of the drawing `$number`, as hearth sent it, to anyone, as the public
- * view's data is; or not here.
+ * The picture of the painting `$number`, as hearth sent it, to anyone, as the
+ * public view's data is; or not here.
  */
-function serve_drawing(array $config, string $number, bool $headersOnly): void
+function serve_painting(array $config, string $number, bool $headersOnly): void
 {
-    $picture = drawing_picture($config, $number);
+    $picture = painting_picture($config, $number);
     if ($picture === null) {
         respond(404, HTML, NOT_FOUND_PAGE, [], $headersOnly);
         return;

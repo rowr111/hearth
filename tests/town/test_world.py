@@ -427,8 +427,8 @@ def test_activities_can_write_something():
     ]
     assert diary.writes == "diary"
     workshop = town.places["workshop"].activities
-    [easel] = [a for a in workshop if a.label == "draw something"]
-    assert easel.writes == "drawing"
+    [easel] = [a for a in workshop if a.label == "paint something"]
+    assert easel.writes == "painting"
     assert all(a.writes is None for a in workshop if a is not easel)
 
 

@@ -1,22 +1,25 @@
-"""Drawing something of its own at the workshop's easel (see the loop's _draw, and
-making.drawings for what a drawing is), with the big model, and never the small one:
-what the resident has to go on (DrawingContext), drawing (answered as DRAW_SCHEMA
-asks: its form, title and subject, and the drawing), then stepping back to look at
-it, painted (LookContext, answered as LOOK_SCHEMA asks: what it makes of it, its
-title, any lines to change or add, and whether to hang it in the gallery, and what
-to take down for it when every frame is full), with the prompts that ask for them,
-and reading the answers. Which frame it goes in is kept to in code (see the loop).
+"""Painting something of its own at the workshop's easel (see the loop's _paint, and
+making.paintings for what a painting is), with the big model, and never the small
+one: what the resident has to go on (PaintingContext), painting (answered as
+PAINT_SCHEMA asks: its form, title and subject, and the painting), then stepping
+back to look at it, painted (LookContext, answered as LOOK_SCHEMA asks: what it
+makes of it, its title, any lines to change or add, and whether to hang it in the
+gallery, and what to take down for it when every frame is full), with the prompts
+that ask for them, and reading the answers. Which frame it goes in is kept to in
+code (see the loop).
 
-What it has to go on is its day, its notes on drawing, its last drawing in full, the
-titles and subjects of the ones before, and the subjects resting for now (see
-making.drawings' resting), which it is asked to leave be; whether it does is checked
-in code, after (see the loop). It keeps to what suits a gentle, all-ages town, as
-anyone may see what it draws; the picture is checked after too (see screening).
-What it draws, and in what colors, is its own choice: no way of drawing is asked of
-it.
+What it has to go on is its day, its notes on painting, its last painting in full,
+the titles and subjects of the ones before, and the subjects resting for now (see
+making.paintings' resting), which it is asked to leave be; whether it does is
+checked in code, after (see the loop). It keeps to what suits a gentle, all-ages
+town, as anyone may see what it paints; the picture is checked after too (see
+screening). What it paints, and in what colors, is its own choice: no way of
+painting is asked of it. It is told how long its title and subject may be; one that
+runs longer is cut to fit (see making.works).
 
-The scripted drawer, for running without a model, draws a plain little landscape,
-of a subject not resting, and leaves it as it is, hung nowhere. It costs nothing.
+The scripted painter, for running without a model, paints a plain little
+landscape, of a subject not resting, and leaves it as it is, hung nowhere. It costs
+nothing.
 """
 
 import json
@@ -26,20 +29,21 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
-from hearth.making.drawings import (
+from hearth.making.paintings import (
     DEFAULT_WIDTH,
     MOST_NOTES,
     MOST_POINTS,
     MOST_SHAPES,
+    MOST_SUBJECT_CHARS,
     PICTURE_TYPE,
     SIZE,
     SUBJECT_LIMIT,
     SUBJECTS_COMPARED,
-    Drawing,
+    Painting,
     Unread,
     subject_words,
 )
-from hearth.making.works import FRAMES, Work
+from hearth.making.works import FRAMES, MOST_TITLE_CHARS, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
@@ -60,29 +64,29 @@ log = logging.getLogger(__name__)
 
 # How many of the newest lines of today's feed it is shown.
 FEED_LINES = 60
-# Room for the big model to think, and then to write a drawing of up to MOST_SHAPES
-# shapes, or what it would change in one.
-DRAW_MAX_TOKENS = 16000
+# Room for the big model to think, and then to write a painting of up to
+# MOST_SHAPES shapes, or what it would change in one.
+PAINT_MAX_TOKENS = 16000
 LOOK_MAX_TOKENS = 12000
-# What it makes of its drawing is cut to this.
+# What it makes of its painting is cut to this.
 MOST_IMPRESSION_CHARS = 400
-# What the answers are: the drawing's form, title, subject and text; and, looking
+# What the answers are: the painting's form, title, subject and text; and, looking
 # at it, what it makes of it (its impression: an answer field asking for its
 # "thoughts" is refused by Anthropic's filter against drawing out a model's
 # reasoning), its title (the same, or a new one), any lines to change in their
 # place among the layers (each by its number, with what it becomes, "" to take it
 # out), any lines to add, painted over all the rest ("" for none), whether to hang
-# it in the gallery, and, its walls full, which frame's drawing to take down to art
-# storage for it (0 for none).
-DRAW_SCHEMA = {
+# it in the gallery, and, its walls full, which frame's painting to take down to
+# art storage for it (0 for none).
+PAINT_SCHEMA = {
     "type": "object",
     "properties": {
         "form": {"type": "string"},
         "title": {"type": "string"},
         "subject": {"type": "string"},
-        "drawing": {"type": "string"},
+        "painting": {"type": "string"},
     },
-    "required": ["form", "title", "subject", "drawing"],
+    "required": ["form", "title", "subject", "painting"],
     "additionalProperties": False,
 }
 LOOK_SCHEMA = {
@@ -110,9 +114,9 @@ LOOK_SCHEMA = {
     "additionalProperties": False,
 }
 
-# How a drawing is written, as the resident is told it.
-HOW_TO_DRAW = f"""\
-You draw by writing shapes, one to a line, painted in order, each over the ones \
+# How a painting is written, as the resident is told it.
+HOW_TO_PAINT = f"""\
+You paint by writing shapes, one to a line, painted in order, each over the ones \
 before, on a square canvas {SIZE} across: (0, 0) is its top left corner, x goes \
 right and y goes down. The shapes, each with its numbers first:
 
@@ -134,7 +138,7 @@ curve a stroke; fill none or stroke none is the same as leaving it out. Colors \
 are any color you like, as #rrggbb (or #rgb). Begin with \
 background COLOR to color the whole canvas (white otherwise). A line beginning \
 with # is a note to yourself, never painted: notes help you find your way around \
-a drawing when you come back to it.
+a painting when you come back to it.
 
 For example:
 background #e9eef2
@@ -153,10 +157,10 @@ one another mix like thin layers of paint."""
 
 
 @dataclass(frozen=True, slots=True)
-class DrawingContext:
+class PaintingContext:
     """What the resident has to go on, at the easel: the time, what it is doing, its
     day so far, how it feels, what comes to mind, what it is into and in the middle
-    of, its latest notes on drawing, its last drawing, the titles and subjects of
+    of, its latest notes on painting, its last painting, the titles and subjects of
     the ones before (newest first), and the subject words resting for now."""
 
     now: datetime
@@ -173,9 +177,9 @@ class DrawingContext:
 
 
 @dataclass(frozen=True, slots=True)
-class Drawn:
-    """What it drew: its form ("a sketch"), title and subject ("the pond at
-    dusk"), each in its own words, and the drawing's text as it wrote it."""
+class Painted:
+    """What it painted: its form ("a sketch"), title and subject ("the pond at
+    dusk"), each in its own words, and the painting's text as it wrote it."""
 
     form: str
     title: str
@@ -185,13 +189,13 @@ class Drawn:
 
 @dataclass(frozen=True, slots=True)
 class LookContext:
-    """Stepping back to look: what it drew, the drawing as it was read (its lines
-    numbered as Drawing.lines are), the lines that could not be read, the
-    picture, as painted (see making.drawings), and what hangs on the gallery's
+    """Stepping back to look: what it painted, the painting as it was read (its
+    lines numbered as Painting.lines are), the lines that could not be read, the
+    picture, as painted (see making.paintings), and what hangs on the gallery's
     walls, by frame (1 to FRAMES)."""
 
-    drawn: Drawn
-    drawing: Drawing
+    painted: Painted
+    painting: Painting
     unread: Sequence[Unread]
     picture: bytes
     hanging: Mapping[int, Work] = field(default_factory=dict)
@@ -199,11 +203,11 @@ class LookContext:
 
 @dataclass(frozen=True, slots=True)
 class Looked:
-    """What it made of its drawing, in a sentence or two (its impression); its
+    """What it made of its painting, in a sentence or two (its impression); its
     title, now it has seen it; the lines it changes in their place, each by its
     number, with what it becomes ("" to take it out); the lines it adds, painted
     over all the rest ("" for none); whether it hangs it in the gallery; and, its
-    walls full, the frame whose drawing it takes down for it (None for none)."""
+    walls full, the frame whose painting it takes down for it (None for none)."""
 
     impression: str
     title: str
@@ -213,34 +217,34 @@ class Looked:
     take_down: int | None = None
 
 
-class Drawer(Protocol):
-    def can_draw(self) -> bool:
-        """Whether it has it in it to draw now: its model is within the day's
+class Painter(Protocol):
+    def can_paint(self) -> bool:
+        """Whether it has it in it to paint now: its model is within the day's
         allowance."""
         ...
 
-    def draw(self, context: DrawingContext) -> Drawn | None:
-        """A drawing, or None if nothing gets drawn."""
+    def paint(self, context: PaintingContext) -> Painted | None:
+        """A painting, or None if nothing gets painted."""
         ...
 
     def look(self, context: LookContext) -> Looked | None:
-        """What it makes of its drawing, seen painted, and anything it would mend;
-        or None if it does not look (the drawing then stays as it is)."""
+        """What it makes of its painting, seen painted, and anything it would mend;
+        or None if it does not look (the painting then stays as it is)."""
         ...
 
 
-# The scripted drawer's subjects, each with the color of its middle.
+# The scripted painter's subjects, each with the color of its middle.
 SCRIPTED = (("the hill", "#6f8f55"), ("the pond", "#5f8a99"), ("the moon", "#d9c9a8"))
 
 
-class ScriptedDrawer:
+class ScriptedPainter:
     """A plain little landscape, of the first subject not resting, under a title
     not used lately, left as it is. Free, for testing."""
 
-    def can_draw(self) -> bool:
+    def can_paint(self) -> bool:
         return True
 
-    def draw(self, context: DrawingContext) -> Drawn | None:
+    def paint(self, context: PaintingContext) -> Painted | None:
         subject, color = next(
             (
                 (subject, color)
@@ -249,11 +253,11 @@ class ScriptedDrawer:
             ),
             SCRIPTED[0],
         )
-        drawn = [work.title for work in (context.last, *context.earlier) if work]
+        made = [work.title for work in (context.last, *context.earlier) if work]
         title = next(
             title
-            for number in range(1, len(drawn) + 2)
-            if (title := f"{subject.capitalize()}, {number}") not in drawn
+            for number in range(1, len(made) + 2)
+            if (title := f"{subject.capitalize()}, {number}") not in made
         )
         text = "\n".join(
             [
@@ -262,16 +266,16 @@ class ScriptedDrawer:
                 "circle 760 220 80 fill #f2c14e",
             ]
         )
-        return Drawn("a sketch", title, subject, text)
+        return Painted("a sketch", title, subject, text)
 
     def look(self, context: LookContext) -> Looked | None:
         return None
 
 
-class ModelDrawer:
-    """Drawing with the big model, at medium effort, and stepping back to look at
-    what it drew; never the small one, so when the day's allowance no longer allows
-    the big one, it does not draw."""
+class ModelPainter:
+    """Painting with the big model, at medium effort, and stepping back to look at
+    what it painted; never the small one, so when the day's allowance no longer
+    allows the big one, it does not paint."""
 
     def __init__(
         self,
@@ -285,18 +289,18 @@ class ModelDrawer:
         self.budget = budget
         self.character = character
 
-    def can_draw(self) -> bool:
+    def can_paint(self) -> bool:
         return self.budget.allows(self.provider.writing_model)
 
-    def draw(self, context: DrawingContext) -> Drawn | None:
+    def paint(self, context: PaintingContext) -> Painted | None:
         text = self._ask(
-            draw_system_prompt(self.identity, self._own_lines()),
-            draw_prompt(context),
-            DRAW_MAX_TOKENS,
-            DRAW_SCHEMA,
-            "draw",
+            paint_system_prompt(self.identity, self._own_lines()),
+            paint_prompt(context),
+            PAINT_MAX_TOKENS,
+            PAINT_SCHEMA,
+            "paint",
         )
-        return parse_drawn(text) if text is not None else None
+        return parse_painted(text) if text is not None else None
 
     def look(self, context: LookContext) -> Looked | None:
         text = self._ask(
@@ -304,7 +308,7 @@ class ModelDrawer:
             look_prompt(context),
             LOOK_MAX_TOKENS,
             LOOK_SCHEMA,
-            "look at its drawing",
+            "look at its painting",
             image=Picture(context.picture, PICTURE_TYPE),
         )
         return parse_looked(text) if text is not None else None
@@ -326,7 +330,7 @@ class ModelDrawer:
         early (see calls)."""
         model = self.provider.writing_model
         if not self.budget.allows(model):
-            log.info("Too tired to draw: the day's allowance is spent.")
+            log.info("Too tired to paint: the day's allowance is spent.")
             return None
         request = Request(
             model=model,
@@ -343,22 +347,23 @@ class ModelDrawer:
             return None
 
 
-def draw_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def paint_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
     return (
         f"{introduction(identity, own_lines)}\n\n"
-        "You are at the easel in your workshop, drawing something of your own: "
+        "You are at the easel in your workshop, painting something of your own: "
         "whatever you like, however you like. It is yours: no one asked for it, and "
         "anyone who visits your town may see it, so keep it to what suits a gentle "
-        "town where anyone, of any age, might look. Draw something new: never copy "
-        "a drawing of yours, though you may come back to what matters to you. Give "
-        "it a title, name its form in a word or two, as you would in a sentence "
-        '("a sketch", "a portrait"), and say what it is of, its subject, in a few '
-        'words ("the pond at dusk").\n\n'
-        f"{HOW_TO_DRAW}"
+        "town where anyone, of any age, might look. Paint something new: never copy "
+        "a painting of yours, though you may come back to what matters to you. Give "
+        f"it a title, under {MOST_TITLE_CHARS} characters; name its form in a word "
+        'or two, as you would in a sentence ("a sketch", "a portrait"); and say '
+        "what it is of, its subject, in a few words, under "
+        f'{MOST_SUBJECT_CHARS} characters ("the pond at dusk").\n\n'
+        f"{HOW_TO_PAINT}"
     )
 
 
-def draw_prompt(context: DrawingContext) -> str:
+def paint_prompt(context: PaintingContext) -> str:
     parts = [f"It is {town_moment(context.now)}."]
     if context.doing:
         parts.append(f"You are {context.doing}.")
@@ -375,30 +380,31 @@ def draw_prompt(context: DrawingContext) -> str:
         parts += ["", "What you are in the middle of:"]
         parts += [f"- {thread}" for thread in context.threads]
     if context.practice_notes:
-        parts += ["", "Your latest notes on drawing:"]
+        parts += ["", "Your latest notes on painting:"]
         parts += [
             f"- {day_text(day_number(note.at))}: {note.text}"
             for note in context.practice_notes
         ]
     if context.last is not None:
-        parts += ["", "The last thing you drew:", *_work(context.last)]
+        parts += ["", "The last thing you painted:", *_work(context.last)]
     if context.earlier:
-        parts += ["", "What you drew before that:"]
+        parts += ["", "What you painted before that:"]
         parts += [f'- "{work.title}", of {work.subject}' for work in context.earlier]
     if context.last is None:
-        parts += ["", "You have not drawn anything before."]
+        parts += ["", "You have not painted anything before."]
     if context.resting:
         parts += [
             "",
             (
                 f"Resting for now, as each is in {SUBJECT_LIMIT} of your last "
-                f"{SUBJECTS_COMPARED} drawings' subjects: {join(sorted(context.resting))}. "
-                "Draw something else, until they come back."
+                f"{SUBJECTS_COMPARED} paintings' subjects: "
+                f"{join(sorted(context.resting))}. Paint something else, until they "
+                "come back."
             ),
         ]
     parts += [
         "",
-        "Answer with its form, its title, its subject and the drawing itself.",
+        "Answer with its form, its title, its subject and the painting itself.",
     ]
     return "\n".join(parts)
 
@@ -407,31 +413,31 @@ def look_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str
     return (
         f"{introduction(identity, own_lines)}\n\n"
         "You are at the easel in your workshop, stepping back to look at what you "
-        "have just drawn, painted on the canvas. You may leave it as it is, or mend "
+        "have just painted, on the canvas. You may leave it as it is, or mend "
         "it: change a line where it is, by its number, so it stays in its place "
         "among the layers (to change a color, a size or a shape, or to take it "
         "out), and add lines, which are painted over everything else, written as "
         "you wrote it. Keep it to what suits a gentle town where anyone, of any age, "
         "might look.\n\n"
-        f"{HOW_TO_DRAW}"
+        f"{HOW_TO_PAINT}"
     )
 
 
 def look_prompt(context: LookContext) -> str:
-    drawn = context.drawn
+    painted = context.painted
     parts = [
         (
-            f'The picture is your drawing, "{drawn.title}", {drawn.form} of '
-            f"{drawn.subject}, as it came out on the canvas."
+            f'The picture is your painting, "{painted.title}", {painted.form} of '
+            f"{painted.subject}, as it came out on the canvas."
         ),
         "",
         "Its lines, numbered:",
-        f"background {context.drawing.background}",
+        f"background {context.painting.background}",
     ]
-    for number, line in enumerate(context.drawing.lines, start=1):
+    for number, line in enumerate(context.painting.lines, start=1):
         parts.append(f"{number}: {line if isinstance(line, str) else line.text()}")
     if context.unread:
-        parts += ["", "These lines of what you wrote could not be drawn:"]
+        parts += ["", "These lines of what you wrote could not be painted:"]
         parts += [f'- "{u.line}": {u.why}' for u in context.unread]
     parts += ["", f"The {FRAMES} frames on your gallery's wall, left to right:"]
     for frame in range(1, FRAMES + 1):
@@ -451,7 +457,7 @@ def look_prompt(context: LookContext) -> str:
             "who visits to see; whatever does not hang is kept in the gallery's art "
             "storage. As take_down, "
             + (
-                "as every frame is full, the number of the frame whose drawing goes "
+                "as every frame is full, the number of the frame whose painting goes "
                 "to art storage to make room for this one, if you hang it (0 if "
                 "you do not)."
                 if full
@@ -462,23 +468,23 @@ def look_prompt(context: LookContext) -> str:
     return "\n".join(parts)
 
 
-def parse_drawn(text: str) -> Drawn | None:
-    """What it drew, or None, logged, if the answer is not the JSON asked for or
+def parse_painted(text: str) -> Painted | None:
+    """What it painted, or None, logged, if the answer is not the JSON asked for or
     leaves something empty."""
     try:
         data = json.loads(text)
-        values = [data[name] for name in ("form", "title", "subject", "drawing")]
+        values = [data[name] for name in ("form", "title", "subject", "painting")]
         if not all(isinstance(value, str) and value.strip() for value in values):
             raise ValueError("something was left empty")
     except (ValueError, KeyError, TypeError) as error:
-        log.warning("The drawing could not be read: %s", error)
+        log.warning("The painting could not be read: %s", error)
         return None
-    form, title, subject, drawing = (value.strip() for value in values)
-    return Drawn(form, title, subject, drawing)
+    form, title, subject, painting = (value.strip() for value in values)
+    return Painted(form, title, subject, painting)
 
 
 def parse_looked(text: str) -> Looked | None:
-    """What it made of its drawing, or None, logged, if the answer is not the JSON
+    """What it made of its painting, or None, logged, if the answer is not the JSON
     asked for."""
     try:
         data = json.loads(text)
@@ -502,7 +508,7 @@ def parse_looked(text: str) -> Looked | None:
         ):
             raise TypeError("not the shape asked for")
     except (ValueError, KeyError, TypeError) as error:
-        log.warning("What it made of its drawing could not be read: %s", error)
+        log.warning("What it made of its painting could not be read: %s", error)
         return None
     return Looked(
         impression.strip()[:MOST_IMPRESSION_CHARS],

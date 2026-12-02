@@ -734,23 +734,23 @@ h3 {
   cursor: pointer;
 }
 
-/* Something it drew, in a popup a little wider than one to read in: its picture as
-   large as the popup is wide and the screen is tall, edged in ink. A popup of its
-   drawings, large or as previews, is always that one width, so it never shrinks or
-   grows going from one to another. */
+/* Something it painted, in a popup a little wider than one to read in: its picture
+   as large as the popup is wide and the screen is tall, edged in ink. A popup of
+   its paintings, large or as previews, is always that one width, so it never
+   shrinks or grows going from one to another. */
 
-.popup:has(.drawing),
+.popup:has(.painting),
 .popup:has(.previews),
 .popup:has(.storage) {
   width: min(48rem, 92vw);
   max-width: min(48rem, 92vw);
 }
 
-.drawing {
+.painting {
   margin: 0;
 }
 
-.drawing img {
+.painting img {
   display: block;
   width: min(100%, 62vh);
   height: auto;
@@ -758,7 +758,7 @@ h3 {
   border: 2px solid var(--ink);
 }
 
-/* The gallery's art storage, in a popup: its drawings as small previews in a grid,
+/* The gallery's art storage, in a popup: its paintings as small previews in a grid,
    each its picture edged in ink with its title under it. */
 
 .previews {

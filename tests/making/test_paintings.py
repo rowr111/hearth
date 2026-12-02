@@ -1,6 +1,6 @@
-"""What a drawing is (see making.drawings): read from its lines and checked, written
-back the one way it is kept, mended, painted, and the limits kept on drawing in code,
-whatever the drawer says."""
+"""What a painting is (see making.paintings): read from its lines and checked,
+written back the one way it is kept, mended, painted, and the limits kept on painting
+in code, whatever the painter says."""
 
 import io
 import re
@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 from PIL import Image
 
-from hearth.making.drawings import (
+from hearth.making.paintings import (
     BRUSH_EDGES,
     BRUSHWORK,
     CANVAS_WEAVE,
@@ -22,14 +22,14 @@ from hearth.making.drawings import (
     MOST_POINTS,
     MOST_SHAPES,
     SIZE,
-    Drawing,
-    DrawingError,
+    Painting,
+    PaintingError,
     Shape,
     painted,
-    read_drawing,
+    read_painting,
     resting,
     revised,
-    room_to_draw,
+    room_to_paint,
     subject_words,
     svg,
 )
@@ -41,23 +41,23 @@ blob 0 720 320 600 680 640 1000 700 1000 1000 0 1000 fill #6f8f55
 circle 760 220 80 fill #f2c14e opacity 0.9"""
 
 
-def test_a_drawing_is_read_line_by_line_and_written_back_the_one_way():
-    drawing, unread = read_drawing(HILL)
+def test_a_painting_is_read_line_by_line_and_written_back_the_one_way():
+    painting, unread = read_painting(HILL)
     assert unread == []
-    assert drawing.background == "#e9eef2"
-    note, hill, sun = drawing.lines
+    assert painting.background == "#e9eef2"
+    note, hill, sun = painting.lines
     assert note == "# the hill"
     assert isinstance(hill, Shape) and hill.kind == "blob" and hill.fill == "#6f8f55"
     assert isinstance(sun, Shape) and sun.numbers == (760, 220, 80)
-    assert drawing.shapes == (hill, sun)
-    assert drawing.text() == HILL
+    assert painting.shapes == (hill, sun)
+    assert painting.text() == HILL
 
 
 def test_what_a_shape_looks_like_comes_after_its_numbers_in_any_order():
-    drawing, _ = read_drawing(
+    painting, _ = read_painting(
         "Ellipse 500 420 160 120 TURN -10 opacity .5 stroke #ABC 6 fill #c96"
     )
-    [shape] = drawing.shapes
+    [shape] = painting.shapes
     assert shape == Shape(
         "ellipse",
         (500, 420, 160, 120),
@@ -74,22 +74,22 @@ def test_what_a_shape_looks_like_comes_after_its_numbers_in_any_order():
 
 
 def test_a_fill_or_stroke_of_none_is_the_same_as_leaving_it_out():
-    drawing, unread = read_drawing(
+    painting, unread = read_painting(
         "curve 0 0 10 10 20 0 fill none stroke #222 3\n"
         "circle 5 5 5 fill #fff stroke none 4 opacity 0.5"
     )
     assert unread == []
-    curve, circle = drawing.shapes
+    curve, circle = painting.shapes
     assert (curve.fill, curve.stroke, curve.width) == (None, "#222222", 3)
     assert (circle.fill, circle.stroke, circle.opacity) == ("#ffffff", None, 0.5)
-    # A shape with neither is still nothing to draw.
-    assert read_drawing("circle 1 1 1 fill #000\ncircle 5 5 5 fill none")[1]
+    # A shape with neither is still nothing to paint.
+    assert read_painting("circle 1 1 1 fill #000\ncircle 5 5 5 fill none")[1]
 
 
 def test_without_a_background_or_a_width_it_has_the_defaults():
-    drawing, _ = read_drawing("line 0 0 100 100 stroke #222222")
-    assert drawing.background == DEFAULT_BACKGROUND
-    assert drawing.shapes[0].width == DEFAULT_WIDTH
+    painting, _ = read_painting("line 0 0 100 100 stroke #222222")
+    assert painting.background == DEFAULT_BACKGROUND
+    assert painting.shapes[0].width == DEFAULT_WIDTH
 
 
 @pytest.mark.parametrize(
@@ -114,51 +114,51 @@ def test_without_a_background_or_a_width_it_has_the_defaults():
     ],
 )
 def test_a_line_that_cannot_be_read_is_left_out_and_says_why(line, why):
-    drawing, [unread] = read_drawing(f"circle 1 1 1 fill #000\n{line}")
-    assert len(drawing.shapes) == 1
+    painting, [unread] = read_painting(f"circle 1 1 1 fill #000\n{line}")
+    assert len(painting.shapes) == 1
     assert (unread.number, unread.line) == (2, line)
     assert unread.why.startswith(why)
 
 
 def test_a_second_background_is_left_out():
-    drawing, [unread] = read_drawing(
+    painting, [unread] = read_painting(
         "background #111\nbackground #222\ncircle 1 1 1 fill #000"
     )
-    assert drawing.background == "#111111"
+    assert painting.background == "#111111"
     assert unread.why == "a second background"
 
 
-def test_a_drawing_with_no_shape_that_can_be_drawn_is_not_kept():
-    with pytest.raises(DrawingError):
-        read_drawing("background #fff\n# nothing yet\ntriangle 1 2 3")
+def test_a_painting_with_no_shape_that_can_be_painted_is_not_kept():
+    with pytest.raises(PaintingError):
+        read_painting("background #fff\n# nothing yet\ntriangle 1 2 3")
 
 
 def test_points_may_run_off_the_canvas_a_little():
-    drawing, unread = read_drawing(f"line -{MARGIN} 0 {SIZE + MARGIN} 0 stroke #000")
+    painting, unread = read_painting(f"line -{MARGIN} 0 {SIZE + MARGIN} 0 stroke #000")
     assert unread == []
-    assert drawing.shapes[0].numbers == (-MARGIN, 0, SIZE + MARGIN, 0)
+    assert painting.shapes[0].numbers == (-MARGIN, 0, SIZE + MARGIN, 0)
 
 
 def test_its_limits_are_kept_whatever_it_writes():
     too_many = "\n".join(["circle 1 1 1 fill #000"] * (MOST_SHAPES + 2))
-    drawing, unread = read_drawing(too_many)
-    assert len(drawing.shapes) == MOST_SHAPES
+    painting, unread = read_painting(too_many)
+    assert len(painting.shapes) == MOST_SHAPES
     assert [u.why for u in unread] == [f"over {MOST_SHAPES} shapes"] * 2
     notes = "\n".join(["# a note"] * (MOST_NOTES + 1) + ["circle 1 1 1 fill #000"])
-    drawing, unread = read_drawing(notes)
-    assert len(drawing.lines) == MOST_NOTES + 1
+    painting, unread = read_painting(notes)
+    assert len(painting.lines) == MOST_NOTES + 1
     assert [u.why for u in unread] == [f"over {MOST_NOTES} notes"]
     points = " ".join(["0 0"] * (MOST_POINTS + 1))
-    _, [unread] = read_drawing(f"circle 1 1 1 fill #000\nline {points} stroke #000")
+    _, [unread] = read_painting(f"circle 1 1 1 fill #000\nline {points} stroke #000")
     assert unread.why == f"a line takes 2 to {MOST_POINTS} points"
-    drawing, _ = read_drawing("# " + "x" * 300 + "\ncircle 1 1 1 fill #000")
-    assert len(drawing.lines[0]) == MOST_NOTE_CHARS
+    painting, _ = read_painting("# " + "x" * 300 + "\ncircle 1 1 1 fill #000")
+    assert len(painting.lines[0]) == MOST_NOTE_CHARS
 
 
 def test_it_is_mended_by_lines_taken_out_and_lines_added_over_the_rest():
-    drawing, _ = read_drawing(HILL)
+    painting, _ = read_painting(HILL)
     mended, unread = revised(
-        drawing,
+        painting,
         {3: ""},
         "background #102030\nstar 1 2\nrectangle 0 0 10 10 fill #fff",
     )
@@ -170,13 +170,13 @@ def test_it_is_mended_by_lines_taken_out_and_lines_added_over_the_rest():
     ]
     assert [(u.number, u.why) for u in unread] == [(2, '"star" is not a shape')]
     # Left as it was, it keeps its background.
-    assert revised(drawing, {}, "")[0] == drawing
+    assert revised(painting, {}, "")[0] == painting
 
 
 def test_a_line_changed_keeps_its_place_among_the_layers():
-    drawing, _ = read_drawing(HILL)
+    painting, _ = read_painting(HILL)
     mended, unread = revised(
-        drawing,
+        painting,
         {1: "# the hill, softer", 2: "blob 0 700 500 600 1000 700 fill #7fa060"},
         "",
     )
@@ -189,44 +189,44 @@ def test_a_line_changed_keeps_its_place_among_the_layers():
 
 
 def test_a_change_that_cannot_be_read_leaves_the_line_as_it_was():
-    drawing, _ = read_drawing(HILL)
-    mended, unread = revised(drawing, {3: "circle 1 1", 2: "background #000"}, "")
-    assert mended == drawing
+    painting, _ = read_painting(HILL)
+    mended, unread = revised(painting, {3: "circle 1 1", 2: "background #000"}, "")
+    assert mended == painting
     assert [(u.number, u.line) for u in unread] == [
         (2, "background #000"),
         (3, "circle 1 1"),
     ]
     # A number that is no line changes nothing.
-    assert revised(drawing, {9: "circle 1 1 1 fill #000"}, "") == (drawing, [])
+    assert revised(painting, {9: "circle 1 1 1 fill #000"}, "") == (painting, [])
 
 
 def test_mending_it_away_to_nothing_is_not_kept():
-    drawing, _ = read_drawing(HILL)
-    with pytest.raises(DrawingError):
-        revised(drawing, {2: "", 3: " "}, "")
+    painting, _ = read_painting(HILL)
+    with pytest.raises(PaintingError):
+        revised(painting, {2: "", 3: " "}, "")
 
 
 def test_mending_keeps_to_the_most_shapes():
-    drawing, _ = read_drawing(
+    painting, _ = read_painting(
         "\n".join(["# a note"] + ["circle 1 1 1 fill #000"] * MOST_SHAPES)
     )
-    mended, [unread] = revised(drawing, {}, "circle 2 2 2 fill #fff")
+    mended, [unread] = revised(painting, {}, "circle 2 2 2 fill #fff")
     assert len(mended.shapes) == MOST_SHAPES
     assert unread.why == f"over {MOST_SHAPES} shapes"
     # Nor can a note become one more shape.
-    mended, [unread] = revised(drawing, {1: "circle 2 2 2 fill #fff"}, "")
+    mended, [unread] = revised(painting, {1: "circle 2 2 2 fill #fff"}, "")
     assert len(mended.shapes) == MOST_SHAPES
     assert (unread.number, unread.why) == (1, f"over {MOST_SHAPES} shapes")
 
 
 def test_it_is_painted_from_numbers_and_colors_alone():
-    drawing, _ = read_drawing(
+    painting, _ = read_painting(
         HILL
         + "\nrectangle 600 650 700 800 fill #8b5a3c turn 15"
         + "\ncurve 120 300 220 260 320 300 stroke #445566 6"
         + "\npolygon 10 10 20 10 15 20 fill #000"
     )
-    made = svg(drawing)
+    made = svg(painting)
     assert made.startswith(f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}"')
     assert '<rect width="1000" height="1000" fill="#e9eef2"/>' in made
     assert 'transform="rotate(15 650 725)"' in made
@@ -234,17 +234,17 @@ def test_it_is_painted_from_numbers_and_colors_alone():
     assert 'stroke-linecap="round"' in made
     # Its notes are never painted.
     assert "the hill" not in made
-    picture = painted(drawing)
+    picture = painted(painting)
     assert (picture[:4], picture[8:12]) == (b"RIFF", b"WEBP")
     with Image.open(io.BytesIO(picture)) as shown:
         assert (shown.format, shown.size) == ("WEBP", (SIZE, SIZE))
-    # A drawing always paints the same.
-    assert painted(drawing) == picture
+    # A painting always comes out the same.
+    assert painted(painting) == picture
 
 
 def test_it_is_painted_as_a_painting_is_its_brush_seeded_from_itself():
-    drawing, _ = read_drawing(HILL)
-    made = svg(drawing)
+    painting, _ = read_painting(HILL)
+    made = svg(painting)
     # Its shapes through the brush, over its background; the canvas over all.
     background = made.index('fill="#e9eef2"/>')
     brush = made.index('<g filter="url(#brush)">')
@@ -254,17 +254,17 @@ def test_it_is_painted_as_a_painting_is_its_brush_seeded_from_itself():
     assert f'scale="{BRUSH_EDGES:g}"' in made
     assert f'k2="{BRUSHWORK:g}"' in made
     assert f"0 0 0 {CANVAS_WEAVE:g} 0" in made
-    # Its own brush: the same for the same drawing, another for another.
+    # Its own brush: the same for the same painting, another for another.
     seed = re.search(r'seed="(\d+)"', made)[1]
-    assert re.search(r'seed="(\d+)"', svg(read_drawing(HILL)[0]))[1] == seed
-    other = svg(read_drawing(HILL + "\ncircle 1 1 1 fill #000")[0])
+    assert re.search(r'seed="(\d+)"', svg(read_painting(HILL)[0]))[1] == seed
+    other = svg(read_painting(HILL + "\ncircle 1 1 1 fill #000")[0])
     assert re.search(r'seed="(\d+)"', other)[1] != seed
 
 
 def test_a_note_that_looks_like_markup_never_reaches_the_picture():
-    drawing, _ = read_drawing("# </svg><script>x</script>\ncircle 1 1 1 fill #000")
-    assert "<script>" not in svg(drawing)
-    assert drawing.text().splitlines()[1] == "# </svg><script>x</script>"
+    painting, _ = read_painting("# </svg><script>x</script>\ncircle 1 1 1 fill #000")
+    assert "<script>" not in svg(painting)
+    assert painting.text().splitlines()[1] == "# </svg><script>x</script>"
 
 
 def test_a_subject_is_compared_by_the_words_that_say_what_it_is():
@@ -274,7 +274,7 @@ def test_a_subject_is_compared_by_the_words_that_say_what_it_is():
     assert subject_words("grass") == {"grass"}
 
 
-def test_a_word_in_enough_of_its_last_drawings_rests():
+def test_a_word_in_enough_of_its_last_paintings_rests():
     assert resting(["a sleeping cat", "the moon", "cats at play"]) == {"cat"}
     assert resting(["a cat", "the moon"]) == frozenset()
 
@@ -282,23 +282,23 @@ def test_a_word_in_enough_of_its_last_drawings_rests():
 AT = datetime(2026, 12, 2, 10).astimezone()
 
 
-def test_it_draws_at_most_a_few_times_a_real_day():
+def test_it_paints_at_most_a_few_times_a_real_day():
     # At four times the real pace, a town day is a quarter of a real one.
     def real_time(town: datetime) -> datetime:
         return AT + (town - AT) / 4
 
-    drawn = [AT - timedelta(hours=h) for h in range(MOST_A_DAY - 1)]
-    assert room_to_draw(drawn, AT, real_time)
-    drawn.append(AT - timedelta(hours=MOST_A_DAY))
-    assert not room_to_draw(drawn, AT, real_time)
+    made = [AT - timedelta(hours=h) for h in range(MOST_A_DAY - 1)]
+    assert room_to_paint(made, AT, real_time)
+    made.append(AT - timedelta(hours=MOST_A_DAY))
+    assert not room_to_paint(made, AT, real_time)
     # Eight town hours on is only two real hours on: still the same real day.
-    assert not room_to_draw(drawn, AT + timedelta(hours=8), real_time)
+    assert not room_to_paint(made, AT + timedelta(hours=8), real_time)
     # The next real day, there is room again.
-    assert room_to_draw(drawn, AT + timedelta(days=4), real_time)
+    assert room_to_paint(made, AT + timedelta(days=4), real_time)
 
 
-def test_a_drawing_is_its_background_and_its_lines():
-    drawing = Drawing(
+def test_a_painting_is_its_background_and_its_lines():
+    painting = Painting(
         "#ffffff", ("# a note", Shape("circle", (1, 1, 1), fill="#000000"))
     )
-    assert drawing.text() == "background #ffffff\n# a note\ncircle 1 1 1 fill #000000"
+    assert painting.text() == "background #ffffff\n# a note\ncircle 1 1 1 fill #000000"

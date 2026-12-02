@@ -25,8 +25,8 @@ from hearth.loop import (
 from hearth.mail.board import BOARD_SIZE, Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
-from hearth.making.drawings import MOST_A_DAY as MOST_DRAWN_A_DAY
-from hearth.making.drawings import painted, read_drawing
+from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
+from hearth.making.paintings import painted, read_painting
 from hearth.making.works import FRAMES, LET_GO_AFTER, MOST_A_DAY, Works
 from hearth.reading.books import MOST_A_DAY as MOST_READINGS_A_DAY
 from hearth.reading.books import Book, Shelf
@@ -49,10 +49,10 @@ from hearth.resident.views import ProposedView, Views
 from hearth.situation import ENOUGH_IN_A_ROW
 from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
-from hearth.thinking.drawing import Drawn, Looked
 from hearth.thinking.happener import ScriptedHappener
 from hearth.thinking.looking import LookedUp
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
+from hearth.thinking.painting import Looked, Painted
 from hearth.thinking.pieces import PieceText
 from hearth.thinking.reading import Sitting
 from hearth.thinking.reflection import Keep, Reflection, ReflectionUnavailable
@@ -2137,7 +2137,7 @@ def test_reflection_opens_threads_and_the_feed_says_so(conn):
 
     [context] = reflector.contexts
     assert context.people == {"keeper": "the Keeper"}
-    assert context.crafts == ["drawing", "tinkering", "writing"]
+    assert context.crafts == ["painting", "tinkering", "writing"]
     noticed = feed(conn, "noticed")
     assert 'took on a project: "mending the pocket watch"' in noticed
     assert 'made a promise: "tell the Keeper about the watch"' in noticed
@@ -2472,7 +2472,7 @@ def test_its_own_crafts_are_among_the_crafts_a_project_can_be_in(conn):
     clock.advance(timedelta(days=1))
     loop.step()
     context = reflector.contexts[-1]
-    assert context.crafts == ["drawing", "tinkering", "whittling", "writing"]
+    assert context.crafts == ["painting", "tinkering", "whittling", "writing"]
     assert [craft.name for craft in context.own_crafts] == ["whittling"]
 
 
@@ -3883,70 +3883,70 @@ def test_keeping_a_find_that_fails_partway_leaves_the_shelf_as_it_was(
     assert not [text for text in feed(conn) if text.startswith("let a pebble 5 go")]
 
 
-# --- Drawing at the easel -----------------------------------------------------------
+# --- Painting at the easel ----------------------------------------------------------
 
 SUN = "background #e9eef2\n# the sun\ncircle 760 220 80 fill #f2c14e"
 
 
-class EaselDrawer:
-    """A drawer answering with `drawings`, in turn (nothing once they run out), and
+class EaselPainter:
+    """A painter answering with `paintings`, in turn (nothing once they run out), and
     looking at each with `looked` (None: it does not look), keeping what it was
-    given; it has it in it to draw while `able`."""
+    given; it has it in it to paint while `able`."""
 
-    def __init__(self, *drawings, looked=None, able=True):
-        self.drawings = list(drawings)
+    def __init__(self, *paintings, looked=None, able=True):
+        self.paintings = list(paintings)
         self.looked = looked
         self.able = able
         self.contexts = []
         self.looks = []
 
-    def can_draw(self):
+    def can_paint(self):
         return self.able
 
-    def draw(self, context):
+    def paint(self, context):
         self.contexts.append(context)
-        return self.drawings.pop(0) if self.drawings else None
+        return self.paintings.pop(0) if self.paintings else None
 
     def look(self, context):
         self.looks.append(context)
         return self.looked
 
 
-def easel_loop(conn, tmp_path, drawer, screener=None):
+def easel_loop(conn, tmp_path, painter, screener=None):
     clock = ManualClock(AFTERNOON)
     loop = Loop(
         conn,
         TOWN,
         clock,
-        ChooseFirst("draw something"),
+        ChooseFirst("paint something"),
         writer=DeskWriter(),
         works=Works(conn),
         crafts=Crafts(conn, TOWN),
         practice=Practice(conn),
-        drawer=drawer,
+        painter=painter,
         picture_screener=screener if screener is not None else FakeScreener(),
-        drawings_folder=tmp_path / "drawings",
+        paintings_folder=tmp_path / "paintings",
     )
     loop.world.state.location = "workshop"
     return loop, clock
 
 
-def draw_at_the_easel(loop, clock):
-    """Start drawing at the easel, and finish."""
+def paint_at_the_easel(loop, clock):
+    """Start painting at the easel, and finish."""
     loop.step()
     clock.advance(timedelta(minutes=45))
     loop.step()
 
 
-def test_at_the_easel_it_draws_looks_mends_and_keeps_its_drawing(conn, tmp_path):
-    drawer = EaselDrawer(
-        Drawn("a sketch", "Noon", "the sun", SUN),
+def test_at_the_easel_it_paints_looks_mends_and_keeps_its_painting(conn, tmp_path):
+    painter = EaselPainter(
+        Painted("a sketch", "Noon", "the sun", SUN),
         looked=Looked("Too plain.", "Noon Sun", {1: ""}, "circle 200 200 50 fill #fff"),
     )
     screener = FakeScreener()
-    loop, clock = easel_loop(conn, tmp_path, drawer, screener)
-    draw_at_the_easel(loop, clock)
-    [work] = Works(conn).drawings(5)
+    loop, clock = easel_loop(conn, tmp_path, painter, screener)
+    paint_at_the_easel(loop, clock)
+    [work] = Works(conn).paintings(5)
     assert (work.form, work.title, work.subject, work.place) == (
         "a sketch",
         "Noon Sun",
@@ -3958,40 +3958,51 @@ def test_at_the_easel_it_draws_looks_mends_and_keeps_its_drawing(conn, tmp_path)
         "circle 200 200 50 fill #ffffff"
     )
     # Its picture, as mended, is what was checked, and what is kept.
-    picture = (tmp_path / "drawings" / f"{work.id}.webp").read_bytes()
-    assert picture == painted(read_drawing(work.body)[0])
+    picture = (tmp_path / "paintings" / f"{work.id}.webp").read_bytes()
+    assert picture == painted(read_painting(work.body)[0])
     assert screener.pictures == [(picture, "Noon Sun")]
-    # It looked at the picture as first drawn.
-    [look] = drawer.looks
-    assert look.picture == painted(read_drawing(SUN)[0])
-    assert 'drew a sketch, "Noon Sun", of the sun' in feed(conn, "did")
+    # It looked at the picture as first painted.
+    [look] = painter.looks
+    assert look.picture == painted(read_painting(SUN)[0])
+    assert 'painted a sketch, "Noon Sun", of the sun' in feed(conn, "did")
     assert conn.execute(
-        "SELECT 1 FROM memories WHERE text = 'drew a sketch, \"Noon Sun\", of the sun'"
+        "SELECT 1 FROM memories "
+        "WHERE text = 'painted a sketch, \"Noon Sun\", of the sun'"
     ).fetchone()
-    [context] = drawer.contexts
-    assert context.doing == "drawing at the easel"
+    [context] = painter.contexts
+    assert context.doing == "painting at the easel"
     assert (context.last, context.earlier, context.resting) == (None, [], frozenset())
-    # The note on the go at drawing is told what it drew, and what it made of it.
+    # The note on the go at painting is told what it painted, and what it made of
+    # it.
     [note] = loop.writer.practice
-    assert note.craft == "drawing"
+    assert note.craft == "painting"
     assert note.made == [
-        'What you just drew, a sketch of the sun called "Noon Sun".',
+        'What you just painted, a sketch of the sun called "Noon Sun".',
         "What you made of it, looking at it: Too plain.",
     ]
 
 
-def test_a_drawing_it_leaves_as_it_was_is_kept_so(conn, tmp_path):
-    drawer = EaselDrawer(Drawn("a sketch", "Noon", "the sun", SUN))
-    loop, clock = easel_loop(conn, tmp_path, drawer)
-    draw_at_the_easel(loop, clock)
-    [work] = Works(conn).drawings(5)
+def test_a_painting_it_leaves_as_it_was_is_kept_so(conn, tmp_path):
+    painter = EaselPainter(Painted("a sketch", "Noon", "the sun", SUN))
+    loop, clock = easel_loop(conn, tmp_path, painter)
+    paint_at_the_easel(loop, clock)
+    [work] = Works(conn).paintings(5)
     assert (work.title, work.body) == ("Noon", SUN)
 
 
-def test_it_is_shown_its_last_drawing_and_what_rests(conn, tmp_path):
+def test_a_long_subject_is_cut_to_fit_and_the_painting_kept(conn, tmp_path):
+    subject = "the heron standing very still at the edge of the pond, " * 3
+    painter = EaselPainter(Painted("a sketch", "Heron", subject, SUN))
+    loop, clock = easel_loop(conn, tmp_path, painter)
+    paint_at_the_easel(loop, clock)
+    [work] = Works(conn).paintings(5)
+    assert work.subject == "the heron standing very still at the edge of the pond, the"
+
+
+def test_it_is_shown_its_last_painting_and_what_rests(conn, tmp_path):
     works = Works(conn)
     for minute in range(2):
-        works.drawing(
+        works.painting(
             "a sketch",
             f"Pond {minute}",
             "the pond",
@@ -3999,64 +4010,66 @@ def test_it_is_shown_its_last_drawing_and_what_rests(conn, tmp_path):
             MORNING + timedelta(minutes=minute),
             "workshop",
         )
-    drawer = EaselDrawer(Drawn("a sketch", "Night", "a pond at night", SUN))
-    loop, clock = easel_loop(conn, tmp_path, drawer)
-    draw_at_the_easel(loop, clock)
-    [context] = drawer.contexts
+    painter = EaselPainter(Painted("a sketch", "Night", "a pond at night", SUN))
+    loop, clock = easel_loop(conn, tmp_path, painter)
+    paint_at_the_easel(loop, clock)
+    [context] = painter.contexts
     assert context.last.title == "Pond 1"
     assert [work.title for work in context.earlier] == ["Pond 0"]
     assert context.resting == {"pond"}
-    # It drew what rests anyway: that is not kept.
-    assert len(works.drawings(5)) == 2
+    # It painted what rests anyway: that is not kept.
+    assert len(works.paintings(5)) == 2
     assert "stood at the easel but only the same old things came" in feed(conn, "did")
-    assert not (tmp_path / "drawings").exists()
+    assert not (tmp_path / "paintings").exists()
 
 
-def test_a_drawing_that_does_not_pass_its_check_is_not_kept(conn, tmp_path):
-    drawer = EaselDrawer(Drawn("a sketch", "Noon", "the sun", SUN))
+def test_a_painting_that_does_not_pass_its_check_is_not_kept(conn, tmp_path):
+    painter = EaselPainter(Painted("a sketch", "Noon", "the sun", SUN))
     screener = FakeScreener(Verdict(False, "looks odd"))
-    loop, clock = easel_loop(conn, tmp_path, drawer, screener)
-    draw_at_the_easel(loop, clock)
-    assert Works(conn).drawings(5) == []
-    assert "drew at the easel, but did not keep what it drew" in feed(conn, "did")
-    assert not (tmp_path / "drawings").exists()
+    loop, clock = easel_loop(conn, tmp_path, painter, screener)
+    paint_at_the_easel(loop, clock)
+    assert Works(conn).paintings(5) == []
+    assert "painted at the easel, but did not keep what it painted" in feed(conn, "did")
+    assert not (tmp_path / "paintings").exists()
     # Nor is one that could not be checked.
     screener.verdict = None
     clock.advance(timedelta(hours=1))
-    drawer.drawings.append(Drawn("a sketch", "Noon", "the sun", SUN))
-    draw_at_the_easel(loop, clock)
-    assert Works(conn).drawings(5) == []
+    painter.paintings.append(Painted("a sketch", "Noon", "the sun", SUN))
+    paint_at_the_easel(loop, clock)
+    assert Works(conn).paintings(5) == []
 
 
 def test_when_nothing_comes_at_the_easel_the_feed_says_so(conn, tmp_path):
-    loop, clock = easel_loop(conn, tmp_path, EaselDrawer())
-    draw_at_the_easel(loop, clock)
+    loop, clock = easel_loop(conn, tmp_path, EaselPainter())
+    paint_at_the_easel(loop, clock)
     assert "stood at the easel but nothing came" in feed(conn, "did")
     loop2, clock2 = easel_loop(
-        conn, tmp_path, EaselDrawer(Drawn("a sketch", "Nothing", "nothing", "star 1 2"))
+        conn,
+        tmp_path,
+        EaselPainter(Painted("a sketch", "Nothing", "nothing", "star 1 2")),
     )
     clock2.advance(timedelta(hours=1))
-    draw_at_the_easel(loop2, clock2)
-    assert Works(conn).drawings(5) == []
+    paint_at_the_easel(loop2, clock2)
+    assert Works(conn).paintings(5) == []
 
 
-def test_the_easel_is_not_offered_once_it_has_drawn_its_fill_today(conn, tmp_path):
+def test_the_easel_is_not_offered_once_it_has_painted_its_fill_today(conn, tmp_path):
     works = Works(conn)
-    for number in range(MOST_DRAWN_A_DAY):
-        works.drawing(
+    for number in range(MOST_PAINTED_A_DAY):
+        works.painting(
             "a sketch", f"Sun {number}", f"sun {number}", SUN, MORNING, "workshop"
         )
-    loop, _ = easel_loop(conn, tmp_path, EaselDrawer())
+    loop, _ = easel_loop(conn, tmp_path, EaselPainter())
     offered = [move.label for move in loop.world.offered_moves()]
-    assert "draw something" not in offered
+    assert "paint something" not in offered
     assert "tinker at the workbench" in offered
 
 
-def test_the_easel_is_not_offered_without_it_in_it_to_draw(conn, tmp_path):
-    loop, _ = easel_loop(conn, tmp_path, EaselDrawer(able=False))
-    assert "draw something" not in [m.label for m in loop.world.offered_moves()]
-    loop, _ = easel_loop(conn, tmp_path, EaselDrawer())
-    assert "draw something" in [m.label for m in loop.world.offered_moves()]
+def test_the_easel_is_not_offered_without_it_in_it_to_paint(conn, tmp_path):
+    loop, _ = easel_loop(conn, tmp_path, EaselPainter(able=False))
+    assert "paint something" not in [m.label for m in loop.world.offered_moves()]
+    loop, _ = easel_loop(conn, tmp_path, EaselPainter())
+    assert "paint something" in [m.label for m in loop.world.offered_moves()]
 
 
 def hung(conn):
@@ -4065,16 +4078,16 @@ def hung(conn):
 
 def test_it_hangs_what_it_chose_to_in_the_first_frame_free(conn, tmp_path):
     works = Works(conn)
-    first = works.drawing("a sketch", "Old", "the moon", SUN, MORNING, "workshop")
+    first = works.painting("a sketch", "Old", "the moon", SUN, MORNING, "workshop")
     works.hang(first.id, 1)
-    drawer = EaselDrawer(
-        Drawn("a sketch", "Noon", "the sun", SUN),
+    painter = EaselPainter(
+        Painted("a sketch", "Noon", "the sun", SUN),
         looked=Looked("Bright.", "Noon", hang=True),
     )
-    loop, clock = easel_loop(conn, tmp_path, drawer)
-    draw_at_the_easel(loop, clock)
+    loop, clock = easel_loop(conn, tmp_path, painter)
+    paint_at_the_easel(loop, clock)
     # It was shown what hung, as it looked.
-    assert {f: w.title for f, w in drawer.looks[0].hanging.items()} == {1: "Old"}
+    assert {f: w.title for f, w in painter.looks[0].hanging.items()} == {1: "Old"}
     assert hung(conn) == {1: "Old", 2: "Noon"}
     assert 'hung "Noon" in the gallery' in feed(conn, "did")
 
@@ -4082,7 +4095,7 @@ def test_it_hangs_what_it_chose_to_in_the_first_frame_free(conn, tmp_path):
 def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
     works = Works(conn)
     for frame in range(1, FRAMES + 1):
-        work = works.drawing(
+        work = works.painting(
             "a sketch",
             f"Old {frame}",
             f"thing {frame}",
@@ -4091,12 +4104,12 @@ def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
             "workshop",
         )
         works.hang(work.id, frame)
-    drawer = EaselDrawer(
-        Drawn("a sketch", "Noon", "the sun", SUN),
+    painter = EaselPainter(
+        Painted("a sketch", "Noon", "the sun", SUN),
         looked=Looked("Bright.", "Noon", hang=True, take_down=4),
     )
-    loop, clock = easel_loop(conn, tmp_path, drawer)
-    draw_at_the_easel(loop, clock)
+    loop, clock = easel_loop(conn, tmp_path, painter)
+    paint_at_the_easel(loop, clock)
     assert hung(conn)[4] == "Noon"
     assert [work.title for work in works.in_storage()] == ["Old 4"]
     assert 'took "Old 4" down to art storage, and hung "Noon" in its place' in feed(
@@ -4107,7 +4120,7 @@ def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
 def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path):
     works = Works(conn)
     for frame in range(1, FRAMES + 1):
-        work = works.drawing(
+        work = works.painting(
             "a sketch",
             f"Old {frame}",
             f"thing {frame}",
@@ -4116,16 +4129,16 @@ def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path
             "workshop",
         )
         works.hang(work.id, frame)
-    drawer = EaselDrawer(
-        Drawn("a sketch", "Noon", "the sun", SUN),
-        Drawn("a sketch", "Dusk", "the dusk", SUN),
+    painter = EaselPainter(
+        Painted("a sketch", "Noon", "the sun", SUN),
+        Painted("a sketch", "Dusk", "the dusk", SUN),
         looked=Looked("Bright.", "Noon", hang=True, take_down=FRAMES + 3),
     )
-    loop, clock = easel_loop(conn, tmp_path, drawer)
-    draw_at_the_easel(loop, clock)
-    drawer.looked = Looked("Quiet.", "Dusk", hang=False)
+    loop, clock = easel_loop(conn, tmp_path, painter)
+    paint_at_the_easel(loop, clock)
+    painter.looked = Looked("Quiet.", "Dusk", hang=False)
     clock.advance(timedelta(hours=1))
-    draw_at_the_easel(loop, clock)
+    paint_at_the_easel(loop, clock)
     assert "Noon" not in hung(conn).values() and "Dusk" not in hung(conn).values()
     assert [work.title for work in works.in_storage()] == ["Dusk", "Noon"]
     assert not [line for line in feed(conn, "did") if line.startswith("hung")]

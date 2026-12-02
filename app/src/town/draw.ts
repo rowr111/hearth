@@ -1,6 +1,6 @@
 // Drawing the town on its canvas, a frame at a time: the town map, each tile in its
 // place, then the bigger things (the den, the shed, the bench) over them, and in the
-// gallery's frames the drawings hanging there, smoothed, as paintings; then the
+// gallery's frames the paintings hanging there, smoothed; then the
 // resident, idling at its place's spot, walking the route between places, asleep
 // with z's above it, or drawn in a seat (see shownAs); for a moment after it
 // chooses what to do next, a thought bubble
@@ -163,8 +163,8 @@ export class TownDrawing {
         );
       }
     }
-    // The drawings hanging in the gallery's frames, each on its canvas: smoothed, as
-    // they are paintings, not pixel art.
+    // The paintings hanging in the gallery's frames, each on its canvas: smoothed,
+    // as they are not pixel art.
     brush.imageSmoothingEnabled = true;
     brush.imageSmoothingQuality = "high";
     framesOf(view).forEach((frame, i) => {
