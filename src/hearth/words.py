@@ -2,7 +2,11 @@
 world to the resident or writes as it."""
 
 import math
+import re
 from collections.abc import Iterable
+
+# Where one sentence ends and the next begins: after its stop, at the space.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
 def join(items: Iterable[str], last: str = " and ") -> str:
@@ -45,3 +49,21 @@ def shorten(text: str, max_words: int, max_chars: int) -> str:
     if len(short) > max_chars:
         short, cut = short[:max_chars].rstrip(), True
     return f"{short}..." if cut else short
+
+
+def sentences(text: str) -> list[str]:
+    """A text's sentences, each on one line."""
+    parts = (one_line(part) for part in _SENTENCE_END.split(text))
+    return [part for part in parts if part]
+
+
+def whole_sentences(text: str, max_chars: int) -> str:
+    """A text on one line, as many of its sentences from the start as fit in
+    `max_chars`: never one cut partway. Empty if even the first does not fit."""
+    kept = ""
+    for sentence in sentences(text):
+        longer = f"{kept} {sentence}" if kept else sentence
+        if len(longer) > max_chars:
+            break
+        kept = longer
+    return kept

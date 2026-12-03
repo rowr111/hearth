@@ -28,7 +28,7 @@ from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
-from hearth.words import one_line
+from hearth.words import one_line, whole_sentences
 
 # At most this many crafts of its own, and one ask waiting at a time. A craft the
 # owner said no to is not asked for again until ASK_AGAIN_AFTER has passed, in real
@@ -249,10 +249,11 @@ class Crafts:
         )
 
     def add_note(self, at: datetime, craft: str, text: str) -> PracticeNote | None:
-        """Keep a note on a go at a craft. Returns None if the note is empty or far
-        too long."""
-        words = one_line(text)
-        if not 0 < len(words) <= MAX_NOTE_CHARS:
+        """Keep a note on a go at a craft, as much of it as fits in MAX_NOTE_CHARS
+        in whole sentences. Returns None if the note is empty, or its first
+        sentence alone is far too long."""
+        words = whole_sentences(text, MAX_NOTE_CHARS)
+        if not words:
             return None
         with transaction(self.conn):
             self.conn.execute(

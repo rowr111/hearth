@@ -53,6 +53,9 @@ MAX_TOKENS = 8000
 FEED_LINES = 60
 PIN_MAX_TOKENS = 1024
 NOTE_MAX_TOKENS = 1024
+# How long a note on a go at a craft is asked to be: well inside what is kept of
+# one (MAX_NOTE_CHARS in resident.crafts).
+NOTE_WORDS = 40
 PIN_SCHEMA = {
     "type": "object",
     "properties": {
@@ -396,7 +399,8 @@ def practice_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) ->
     return (
         f"{introduction(identity, own_lines)}\n\n"
         "You have just finished a go at one of your crafts. Write yourself a short note "
-        "about how it went: one or two sentences in the first person, about something "
+        f"about how it went: one or two sentences, at most {NOTE_WORDS} words, in the "
+        "first person, about something "
         "you tried, found hard, got right, or want to try next time. Keep it true to "
         "your earlier notes and to what you are working on, and to what you could "
         "really have done in that time with what you have. Plain text, no heading."

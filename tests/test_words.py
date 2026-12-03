@@ -1,6 +1,15 @@
 import pytest
 
-from hearth.words import count_of, join, minutes_text, one_line, shorten, times
+from hearth.words import (
+    count_of,
+    join,
+    minutes_text,
+    one_line,
+    sentences,
+    shorten,
+    times,
+    whole_sentences,
+)
 
 
 @pytest.mark.parametrize(
@@ -37,6 +46,31 @@ def test_how_often_is_said_in_words():
 )
 def test_a_text_is_shortened_by_words_and_by_characters(text, max_chars, short):
     assert shorten(text, max_words=3, max_chars=max_chars) == short
+
+
+def test_a_text_is_split_into_its_sentences_each_on_one_line():
+    text = "The spring held.  Then it\n slipped! Why?\n\nNo idea"
+    assert sentences(text) == [
+        "The spring held.",
+        "Then it slipped!",
+        "Why?",
+        "No idea",
+    ]
+    assert sentences("  ") == []
+
+
+@pytest.mark.parametrize(
+    ("max_chars", "kept"),
+    [
+        (100, "The spring held. Then it slipped! Why?"),  # all of it fits
+        (33, "The spring held. Then it slipped!"),  # exactly
+        (32, "The spring held."),  # never a sentence cut partway
+        (15, ""),  # not even the first
+    ],
+)
+def test_a_text_keeps_as_many_whole_sentences_as_fit(max_chars, kept):
+    text = "The spring held.\nThen it slipped!   Why?"
+    assert whole_sentences(text, max_chars) == kept
 
 
 def test_a_text_is_put_on_one_line_with_single_spaces():

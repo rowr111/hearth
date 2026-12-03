@@ -201,6 +201,15 @@ def test_a_note_is_tidied_and_must_be_a_sensible_length(crafts):
     assert len(crafts.notes("tinkering", 5)) == 1
 
 
+def test_a_note_too_long_is_kept_up_to_its_last_whole_sentence(crafts):
+    sentence = "Took the music box apart on the bench and found the comb bent. "
+    # Four fit, the fifth would not.
+    assert len(sentence * 4) - 1 <= MAX_NOTE_CHARS < len(sentence * 5) - 1
+    note = crafts.add_note(NOW, "tinkering", sentence * 6)
+    assert note.text == (sentence * 4).strip()
+    assert [n.text for n in crafts.notes("tinkering", 5)] == [note.text]
+
+
 def test_notes_between_two_times(crafts):
     crafts.add_note(NOW - timedelta(days=1), "tinkering", "yesterday")
     crafts.add_note(NOW, "tinkering", "today")

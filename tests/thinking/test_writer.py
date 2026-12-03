@@ -16,11 +16,12 @@ from hearth.remembering.diary import Entry
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.character import Character, ProposedLine
-from hearth.resident.crafts import PracticeNote
+from hearth.resident.crafts import MAX_NOTE_CHARS, PracticeNote
 from hearth.resident.needs import Needs
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.providers.claude import FALLBACK_BETA
 from hearth.thinking.writer import (
+    NOTE_WORDS,
     DiaryContext,
     LetterContext,
     ModelWriter,
@@ -507,6 +508,9 @@ def test_haiku_writes_practice_notes_in_plain_text(conn):
     assert call["model"] == ROUTINE_MODEL
     assert "format" not in call["output_config"]
     assert "short note" in call["system"]
+    # Asked well inside what is kept of a note, so none runs over.
+    assert f"at most {NOTE_WORDS} words" in call["system"]
+    assert NOTE_WORDS * 7 < MAX_NOTE_CHARS
     assert budget.calls_today() == 1
 
 
