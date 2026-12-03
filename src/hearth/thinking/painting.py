@@ -43,7 +43,7 @@ from hearth.making.paintings import (
     subject_words,
 )
 from hearth.making.unread import Unread
-from hearth.making.works import FRAMES, MOST_TITLE_CHARS, Work
+from hearth.making.works import FRAMES, MOST_TITLE_CHARS, PAINTING, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
@@ -53,6 +53,7 @@ from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import Picture, Provider
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
+    Showing,
     ask_big_model,
     day_lines,
     mending_ask,
@@ -85,14 +86,26 @@ PAINT_SCHEMA = {
     "required": ["form", "title", "subject", "painting"],
     "additionalProperties": False,
 }
+# How it is asked whether to hang a painting in the gallery, and what to take down
+# for it (see workshop's Showing).
+HANGING = Showing(
+    kind=PAINTING,
+    put="hang",
+    take="take_down",
+    heading=f"The {FRAMES} frames on your gallery's wall, left to right:",
+    slot="frame",
+    offer="hang it in your gallery, for anyone who visits to see",
+    not_shown="does not hang",
+    kept="the gallery's art storage",
+    what="painting",
+    away="art storage",
+    verb="hang it",
+    named=lambda work: f'"{work.title}", of {work.subject}',
+)
 LOOK_SCHEMA = {
     "type": "object",
-    "properties": {
-        **MENDING_PROPERTIES,
-        "hang": {"type": "boolean"},
-        "take_down": {"type": "integer"},
-    },
-    "required": [*MENDING_PROPERTIES, "hang", "take_down"],
+    "properties": {**MENDING_PROPERTIES, **HANGING.properties},
+    "required": [*MENDING_PROPERTIES, *HANGING.properties],
     "additionalProperties": False,
 }
 
@@ -374,27 +387,14 @@ def look_prompt(context: LookContext) -> str:
     if context.unread:
         parts += ["", "These lines of what you wrote could not be painted:"]
         parts += [f'- "{u.line}": {u.why}' for u in context.unread]
-    parts += ["", f"The {FRAMES} frames on your gallery's wall, left to right:"]
-    for frame in range(1, FRAMES + 1):
-        work = context.hanging.get(frame)
-        shown = f'"{work.title}", of {work.subject}' if work else "empty"
-        parts.append(f"{frame}: {shown}")
-    full = len(context.hanging) >= FRAMES
+    parts += HANGING.lines(context.hanging)
     parts += [
         "",
         (
             "Look at it. As impression, say in a sentence or two what you make of "
             "it, as you look. Give its title: the same, or a better one now you see "
-            f"it. {mending_ask('paint over everything else')} As hang, whether to "
-            "hang it in your gallery, for anyone who visits to see; whatever does not hang is kept in the gallery's art "
-            "storage. As take_down, "
-            + (
-                "as every frame is full, the number of the frame whose painting goes "
-                "to art storage to make room for this one, if you hang it (0 if "
-                "you do not)."
-                if full
-                else "0, as there is a frame free."
-            )
+            f"it. {mending_ask('paint over everything else')} "
+            f"{HANGING.ask(context.hanging)}"
         ),
     ]
     return "\n".join(parts)
@@ -421,13 +421,7 @@ def parse_looked(text: str) -> Looked | None:
     try:
         data = json.loads(text)
         mending = parse_mending(data)
-        hang, take_down = data["hang"], data["take_down"]
-        if not (
-            isinstance(hang, bool)
-            and isinstance(take_down, int)
-            and not isinstance(take_down, bool)
-        ):
-            raise TypeError("not the shape asked for")
+        hang, take_down = HANGING.parse(data)
     except (ValueError, KeyError, TypeError) as error:
         log.warning("What it made of its painting could not be read: %s", error)
         return None
@@ -437,7 +431,7 @@ def parse_looked(text: str) -> Looked | None:
         mending.changes,
         mending.add,
         hang,
-        take_down or None,
+        take_down,
     )
 
 

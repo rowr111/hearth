@@ -3,8 +3,9 @@ making.tunes for what a tune is), with the big model, and never the small one: w
 the resident has to go on (TuneContext), composing (answered as COMPOSE_SCHEMA asks:
 its form and title, the tune, and which of its own tunes it reworked, if it went
 back to one), then going back over it, as written
-(ListenContext, answered as LISTEN_SCHEMA asks: what it makes of it, its title, and
-any lines to change or add), with the prompts that ask for them, and reading the
+(ListenContext, answered as LISTEN_SCHEMA asks: what it makes of it, its title,
+any lines to change or add, and whether to put it in the gallery's jukebox, and
+what to take out for it), with the prompts that ask for them, and reading the
 answers.
 
 The resident cannot hear, so it goes back over its tune as its notes, read back, and
@@ -22,8 +23,8 @@ leaves it as it is. It costs nothing.
 
 import json
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
@@ -32,6 +33,7 @@ from hearth.making.tunes import (
     DEFAULT_TEMPO,
     FASTEST,
     HIGHEST,
+    IN_JUKEBOX,
     LONGEST,
     LOWEST,
     MOST_CHORD,
@@ -46,7 +48,7 @@ from hearth.making.tunes import (
     Tune,
 )
 from hearth.making.unread import Unread
-from hearth.making.works import MOST_TITLE_CHARS, Work
+from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
@@ -56,7 +58,7 @@ from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import Provider
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
-    Mending,
+    Showing,
     ask_big_model,
     day_lines,
     mending_ask,
@@ -70,8 +72,25 @@ log = logging.getLogger(__name__)
 # notes, or what it would change in one.
 COMPOSE_MAX_TOKENS = 12000
 LISTEN_MAX_TOKENS = 8000
+# How it is asked whether to put a tune in the gallery's jukebox, and what to take
+# out for it (see workshop's Showing).
+JUKEBOX = Showing(
+    kind=MUSIC,
+    put="jukebox",
+    take="take_out",
+    heading=f"The {IN_JUKEBOX} places in your gallery's jukebox:",
+    slot="place",
+    offer="put it in your gallery's jukebox, for anyone who visits to play",
+    not_shown="is not in it",
+    kept="the record crate beside it",
+    what="tune",
+    away="the record crate",
+    verb="put it in",
+    named=lambda work: f'"{work.title}", {work.form}',
+)
 # What the answers are: the tune's form, title and text; and, going back over it,
-# the mending every look back has (see workshop's MENDING_PROPERTIES).
+# the mending every look back has (see workshop's MENDING_PROPERTIES), and whether
+# to put it in the jukebox, and, every place full, which tune to take out for it.
 COMPOSE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -85,8 +104,8 @@ COMPOSE_SCHEMA = {
 }
 LISTEN_SCHEMA = {
     "type": "object",
-    "properties": {**MENDING_PROPERTIES},
-    "required": [*MENDING_PROPERTIES],
+    "properties": {**MENDING_PROPERTIES, **JUKEBOX.properties},
+    "required": [*MENDING_PROPERTIES, *JUKEBOX.properties],
     "additionalProperties": False,
 }
 
@@ -167,14 +186,33 @@ class Composed:
 class ListenContext:
     """Going back over it: what it made up, the tune as it was read (its lines
     numbered as Tune.lines are), the lines that could not be read, the tune
-    described (see making.tunes' describe), and the tune it reworked, if it
-    reworked one."""
+    described (see making.tunes' describe), the tune it reworked, if it
+    reworked one, and what is in the gallery's jukebox, by place (1 to
+    IN_JUKEBOX)."""
 
     composed: Composed
     tune: Tune
     unread: Sequence[Unread] = ()
     description: Sequence[str] = ()
     reworks: Work | None = None
+    jukebox: Mapping[int, Work] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class Listened:
+    """What it made of its tune, gone back over, in a sentence or two (its
+    impression); its title, now it has been over it; the lines it changes in their
+    place, each by its number, with what it becomes ("" to take it out); the lines
+    it adds, played after all the rest ("" for none); whether it puts it in the
+    gallery's jukebox; and, every place full, the place whose tune it takes out for
+    it (None for none)."""
+
+    impression: str
+    title: str
+    changes: Mapping[int, str] = field(default_factory=dict)
+    add: str = ""
+    jukebox: bool = False
+    take_out: int | None = None
 
 
 class Composer(Protocol):
@@ -187,9 +225,10 @@ class Composer(Protocol):
         """A tune, or None if nothing comes."""
         ...
 
-    def listen(self, context: ListenContext) -> Mending | None:
-        """What it makes of its tune, gone back over, and anything it would mend; or
-        None if it does not (the tune then stays as it is)."""
+    def listen(self, context: ListenContext) -> Listened | None:
+        """What it makes of its tune, gone back over, anything it would mend, and
+        whether it puts it in the jukebox; or None if it does not (the tune then
+        stays as it is, in the record crate)."""
         ...
 
 
@@ -220,7 +259,7 @@ class ScriptedComposer:
         )
         return Composed("a little tune", title, SCRIPTED)
 
-    def listen(self, context: ListenContext) -> Mending | None:
+    def listen(self, context: ListenContext) -> Listened | None:
         return None
 
 
@@ -257,7 +296,7 @@ class ModelComposer:
         )
         return parse_composed(text) if text is not None else None
 
-    def listen(self, context: ListenContext) -> Mending | None:
+    def listen(self, context: ListenContext) -> Listened | None:
         text = ask_big_model(
             self.provider,
             self.budget,
@@ -372,16 +411,30 @@ def listen_prompt(context: ListenContext) -> str:
         parts += ["", "These lines of what you wrote could not be played:"]
         parts += [f'- "{u.line}": {u.why}' for u in context.unread]
     parts += ["", "How it goes:", *(f"- {line}" for line in context.description)]
+    parts += JUKEBOX.lines(context.jukebox)
     parts += [
         "",
         (
             "Go over it. As impression, say in a sentence or two what you make of "
             "it, as you go over it. Give its title: the same, or a better one now "
             "you have been over it. "
-            f"{mending_ask('play after all the rest')}"
+            f"{mending_ask('play after all the rest')} {_jukebox_ask(context)}"
         ),
     ]
     return "\n".join(parts)
+
+
+def _jukebox_ask(context: ListenContext) -> str:
+    """How it is asked whether to put its tune in the jukebox (see JUKEBOX); or,
+    for a reworking of a tune in it, told it takes that tune's place there."""
+    reworks = context.reworks
+    if reworks is not None and reworks.slot is not None:
+        return (
+            f'Your tune "{reworks.title}" is in place {reworks.slot} of your '
+            "jukebox, so this version takes its place there: as jukebox, true; "
+            "as take_out, 0."
+        )
+    return JUKEBOX.ask(context.jukebox)
 
 
 def parse_composed(text: str) -> Composed | None:
@@ -403,11 +456,21 @@ def parse_composed(text: str) -> Composed | None:
     return Composed(form, title, tune, rework)
 
 
-def parse_listened(text: str) -> Mending | None:
+def parse_listened(text: str) -> Listened | None:
     """What it made of its tune, or None, logged, if the answer is not the JSON
     asked for."""
     try:
-        return parse_mending(json.loads(text))
+        data = json.loads(text)
+        mending = parse_mending(data)
+        jukebox, take_out = JUKEBOX.parse(data)
     except (ValueError, KeyError, TypeError) as error:
         log.warning("What it made of its tune could not be read: %s", error)
         return None
+    return Listened(
+        mending.impression,
+        mending.title,
+        mending.changes,
+        mending.add,
+        jukebox,
+        take_out,
+    )

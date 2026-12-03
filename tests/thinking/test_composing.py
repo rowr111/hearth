@@ -11,13 +11,14 @@ from fakes import PRICES, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
-from hearth.making.tunes import MOST_REWORKINGS, describe, read_tune
+from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS, describe, read_tune
 from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
 from hearth.thinking.composing import (
     SCRIPTED,
     Composed,
     ListenContext,
+    Listened,
     ModelComposer,
     ScriptedComposer,
     TuneContext,
@@ -28,7 +29,6 @@ from hearth.thinking.composing import (
     parse_composed,
     parse_listened,
 )
-from hearth.thinking.workshop import Mending
 from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 3, 15).astimezone()
@@ -151,7 +151,36 @@ def test_going_back_over_it_shows_its_lines_numbered_and_how_it_goes():
     ) in prompt
     assert '- "melody C9:1": C9 is above C7' in prompt
     assert "How it goes:\n" + "\n".join(f"- {d}" for d in look.description) in prompt
-    assert prompt.endswith('any lines to play after all the rest ("" for none).')
+    assert 'any lines to play after all the rest ("" for none).' in prompt
+
+
+def test_going_back_over_it_shows_the_jukebox_and_asks_whether_to_put_it_in():
+    look = replace(listening(), jukebox={2: LAST})
+    prompt = listen_prompt(look)
+    assert f"The {IN_JUKEBOX} places in your gallery's jukebox:" in prompt
+    assert '1: empty\n2: "Rain on the Roof", a lullaby\n3: empty' in prompt
+    assert prompt.endswith(
+        "As jukebox, whether to put it in your gallery's jukebox, for anyone who "
+        "visits to play; whatever is not in it is kept in the record crate beside "
+        "it. As take_out, 0, as there is a place free."
+    )
+    full = listen_prompt(
+        replace(look, jukebox=dict.fromkeys(range(1, IN_JUKEBOX + 1), LAST))
+    )
+    assert full.endswith(
+        "As take_out, as every place is full, the number of the place whose tune "
+        "goes to the record crate to make room for this one, if you put it in "
+        "(0 if you do not)."
+    )
+
+
+def test_a_reworking_of_a_tune_in_the_jukebox_is_told_it_takes_its_place():
+    shown = replace(LAST, slot=5)
+    prompt = listen_prompt(replace(listening(), reworks=shown, jukebox={5: shown}))
+    assert prompt.endswith(
+        'Your tune "Rain on the Roof" is in place 5 of your jukebox, so this '
+        "version takes its place there: as jukebox, true; as take_out, 0."
+    )
 
 
 def test_the_big_model_composes_then_goes_back_over_it(conn):
@@ -162,6 +191,8 @@ def test_the_big_model_composes_then_goes_back_over_it(conn):
             "title": "Rain on the Roof",
             "changes": [{"line": 1, "becomes": ""}],
             "add": "melody G4:4",
+            "jukebox": True,
+            "take_out": 3,
         }
     )
     client = FakeClient(
@@ -170,8 +201,8 @@ def test_the_big_model_composes_then_goes_back_over_it(conn):
     )
     composer, budget = make(conn, client)
     assert composer.compose(context()) == COMPOSED
-    assert composer.listen(listening()) == Mending(
-        "Too short.", "Rain on the Roof", {1: ""}, "melody G4:4"
+    assert composer.listen(listening()) == Listened(
+        "Too short.", "Rain on the Roof", {1: ""}, "melody G4:4", True, 3
     )
     compose_call, listen_call = client.beta.messages.calls
     for call in (compose_call, listen_call):
@@ -188,6 +219,8 @@ def test_the_big_model_composes_then_goes_back_over_it(conn):
         "title",
         "changes",
         "add",
+        "jukebox",
+        "take_out",
     ]
     assert budget.calls_today() == 2
 
@@ -222,6 +255,15 @@ def test_a_tune_it_did_not_answer_as_asked_is_not_read(answer):
         "not json",
         '{"impression": "ok", "title": "Rain", "changes": "1", "add": ""}',
         '{"impression": "ok", "title": "Rain", "changes": []}',
+        '{"impression": "ok", "title": "Rain", "changes": [], "add": ""}',
+        (
+            '{"impression": "ok", "title": "Rain", "changes": [], "add": "", '
+            '"jukebox": "yes", "take_out": 0}'
+        ),
+        (
+            '{"impression": "ok", "title": "Rain", "changes": [], "add": "", '
+            '"jukebox": true, "take_out": true}'
+        ),
     ],
 )
 def test_going_over_it_not_answered_as_asked_is_not_read(answer):

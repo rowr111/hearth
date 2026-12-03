@@ -110,8 +110,11 @@ class Life:
         """Show `work` at the gallery, as it chose (see making.works' put_up): in
         the first slot free of its kind, or, every one full, in place of the one it
         named in `take_down`, whose work is taken down. Named no slot there is, with
-        none free, it stays where it was kept. The feed says what went up, and what
-        came down, as `said` words it."""
+        none free, it stays where it was kept; shown already (a reworking, in its
+        tune's place), it stays there. The feed says what went up, and what came
+        down, as `said` words it."""
+        if work.slot is not None:
+            return
         most = SLOTS[work.kind]
         shown = works.shown(work.kind)
         free = next((s for s in range(1, most + 1) if s not in shown), None)

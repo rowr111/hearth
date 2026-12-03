@@ -1,12 +1,13 @@
 """Making up tunes at the workshop's keyboard (see making.tunes and
 thinking.composing): what it makes up, or reworks of its own, goes back over and
-mends, kept as a tune, or as a new version of the tune it reworked."""
+mends, kept as a tune, or as a new version of the tune it reworked, and put in the
+gallery's jukebox if it chooses."""
 
 import logging
 from datetime import datetime
 
 from hearth.loop.crafts import Crafting
-from hearth.loop.life import Life
+from hearth.loop.life import Life, PutUpWords
 from hearth.making.tunes import TuneError, describe, read_tune, revised
 from hearth.making.works import MUSIC, Work, WorkError, Works
 from hearth.storage import transaction
@@ -20,6 +21,14 @@ from hearth.town.clock import real_time
 TUNE_MEMORY_STRENGTH = 0.6
 TUNES_SHOWN = 8
 TUNES_OFFERED = 3
+# How the feed says a tune was put in the gallery's jukebox: in the first place
+# free, or, every place full, in place of the one it chose, whose tune goes to the
+# record crate (see Life.put_up).
+PUT_IN = PutUpWords(
+    up='put "{title}" in the jukebox',
+    swapped='took "{down}" out of the jukebox, to the record crate, and put '
+    '"{title}" in its place',
+)
 
 log = logging.getLogger(__name__)
 
@@ -63,8 +72,10 @@ class Keyboard:
         thinking.composing), from its day and its own earlier tunes, or rework one
         of those it is offered, then go back over it, and mend it if it likes. It
         is kept if its title is not one used lately (see making.works), a reworking
-        as a new version of its tune, and goes in its memory as it is kept. `doing`
-        is how the sitting reads ("making up a tune at the old keyboard")."""
+        as a new version of its tune, and goes in its memory as it is kept, and in
+        the gallery's jukebox if it chose so, going back over it (see PUT_IN); a
+        reworking of a tune in the jukebox takes its place there. `doing` is how
+        the sitting reads ("making up a tune at the old keyboard")."""
         self.made = None
         self.reworked = None
         self.listened = None
@@ -116,7 +127,9 @@ class Keyboard:
             log.info("It reworked tune %d, not one offered: kept as new.", made.rework)
         title = made.title
         listened = composer.listen(
-            ListenContext(made, tune, unread, describe(tune), reworks)
+            ListenContext(
+                made, tune, unread, describe(tune), reworks, works.shown(MUSIC)
+            )
         )
         if listened is not None:
             self.listened = listened.impression or None
@@ -142,6 +155,8 @@ class Keyboard:
                     place,
                     TUNE_MEMORY_STRENGTH,
                 )
+                if listened is not None and listened.jukebox:
+                    self.life.put_up(works, work, listened.take_out, at, PUT_IN)
         except WorkError as error:
             log.info("Nothing kept from the keyboard: %s", error)
             self.listened = None

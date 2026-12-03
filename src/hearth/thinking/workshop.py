@@ -1,16 +1,18 @@
 """What making something of its own in the workshop shares, at the easel and at the
 keyboard (see thinking.painting and thinking.composing): what the resident has to go
 on as it sits down to make something (AtWork, told as day_lines), asking the big
-model, and never the small one (ask_big_model), and mending what it made, line by
+model, and never the small one (ask_big_model), mending what it made, line by
 line, once it has looked at it or listened back (MENDING_PROPERTIES, mending_ask and
-parse_mending).
+parse_mending), and choosing, as it does, whether to show it at the gallery and
+what to take down for it (Showing).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from hearth.making.works import SLOTS, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.thinking.budget import Budget
@@ -139,6 +141,76 @@ def ask_big_model(
         image=image,
     )
     return ask_or_none(provider, budget, request, doing)
+
+
+@dataclass(frozen=True, slots=True)
+class Showing:
+    """How a kind of work is shown at the gallery (see making.works' SLOTS), as the
+    resident is asked whether to show what it just made, and, every slot full, which
+    to take down for it: `put` and `take`, the answer's fields for each ("hang",
+    "take_down"); `heading`, the line over the slots, listed in turn; `slot`, what
+    one is called ("frame"); `offer`, what showing it is ("hang it in your gallery,
+    for anyone who visits to see"); `not_shown`, what is not ("does not hang"), and
+    `kept`, where that is kept ("the gallery's art storage"); `what`, what a slot
+    holds ("painting"), and `away`, where what is taken down goes ("art storage");
+    `verb`, showing it, as the ask ends ("hang it"); and `named`, how a work shown
+    is named."""
+
+    kind: str
+    put: str
+    take: str
+    heading: str
+    slot: str
+    offer: str
+    not_shown: str
+    kept: str
+    what: str
+    away: str
+    verb: str
+    named: Callable[[Work], str]
+
+    @property
+    def properties(self) -> dict[str, Any]:
+        """The answer's fields: whether to show it, and the slot to take down."""
+        return {self.put: {"type": "boolean"}, self.take: {"type": "integer"}}
+
+    def lines(self, shown: Mapping[int, Work]) -> list[str]:
+        """What is shown in each slot, in turn, under its heading: each by
+        `named`, or "empty"."""
+        parts = ["", self.heading]
+        for slot in range(1, SLOTS[self.kind] + 1):
+            work = shown.get(slot)
+            parts.append(f"{slot}: {self.named(work) if work else 'empty'}")
+        return parts
+
+    def ask(self, shown: Mapping[int, Work]) -> str:
+        """How it is asked whether to show it, and, every slot full, which slot's
+        work to take down for it."""
+        full = len(shown) >= SLOTS[self.kind]
+        take = (
+            f"as every {self.slot} is full, the number of the {self.slot} whose "
+            f"{self.what} goes to {self.away} to make room for this one, if you "
+            f"{self.verb} (0 if you do not)."
+            if full
+            else f"0, as there is a {self.slot} free."
+        )
+        return (
+            f"As {self.put}, whether to {self.offer}; whatever {self.not_shown} is "
+            f"kept in {self.kept}. As {self.take}, {take}"
+        )
+
+    def parse(self, data: Mapping[str, Any]) -> tuple[bool, int | None]:
+        """Whether it shows it, and the slot it takes down for it (None for none),
+        from the answer; raises KeyError or TypeError if they are not there as
+        asked."""
+        put, take = data[self.put], data[self.take]
+        if not (
+            isinstance(put, bool)
+            and isinstance(take, int)
+            and not isinstance(take, bool)
+        ):
+            raise TypeError("not the shape asked for")
+        return put, take or None
 
 
 def mending_ask(adding: str) -> str:

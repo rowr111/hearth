@@ -4,13 +4,12 @@ from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed
 
 from hearth.loop import Loop
 from hearth.loop.keyboard import TUNES_OFFERED
+from hearth.making.tunes import IN_JUKEBOX, describe, read_tune
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
-from hearth.making.tunes import describe, read_tune
 from hearth.making.works import MUSIC, Works
 from hearth.resident.crafts import Crafts
 from hearth.resident.practice import Practice
-from hearth.thinking.composing import Composed
-from hearth.thinking.workshop import Mending
+from hearth.thinking.composing import Composed, Listened
 from hearth.town.clock import ManualClock
 
 # --- Making up a tune at the keyboard ---------------------------------------------
@@ -75,7 +74,7 @@ def goes_at_the_keyboard(conn):
 def test_at_the_keyboard_it_composes_listens_mends_and_keeps_its_tune(conn):
     composer = KeyboardComposer(
         Composed("a lullaby", "Rain", RAIN),
-        listened=Mending("Too short.", "Rain on the Roof", {1: ""}, "melody G4:4"),
+        listened=Listened("Too short.", "Rain on the Roof", {1: ""}, "melody G4:4"),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
@@ -174,7 +173,7 @@ def test_a_tune_it_reworks_is_kept_as_a_new_version_of_it(conn):
     [rain] = tunes_before(conn, 1)
     composer = KeyboardComposer(
         Composed("a lullaby", "Tune 0", RAIN + "\nmelody G4:4", rework=1),
-        listened=Mending("Fuller now.", ""),
+        listened=Listened("Fuller now.", ""),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
@@ -214,10 +213,80 @@ def test_a_tune_it_was_not_offered_is_kept_as_a_new_one(conn):
     assert listen.reworks is None
 
 
+def in_the_jukebox(conn):
+    return {place: work.title for place, work in Works(conn).shown(MUSIC).items()}
+
+
+def test_it_puts_what_it_chose_to_in_the_first_place_free_in_the_jukebox(conn):
+    [old] = tunes_before(conn, 1)
+    Works(conn).put_up(old.id, MUSIC, 1)
+    composer = KeyboardComposer(
+        Composed("a march", "Steps", RAIN),
+        listened=Listened("Bright.", "", jukebox=True),
+    )
+    loop, clock = keyboard_loop(conn, composer)
+    play_at_the_keyboard(loop, clock)
+    # It was shown what was in the jukebox, as it went back over it.
+    [listen] = composer.listens
+    assert {p: w.title for p, w in listen.jukebox.items()} == {1: "Tune 0"}
+    assert in_the_jukebox(conn) == {1: "Tune 0", 2: "Steps"}
+    assert 'put "Steps" in the jukebox' in feed(conn, "did")
+
+
+def test_its_jukebox_full_it_takes_out_the_one_it_named(conn):
+    works = Works(conn)
+    for place, work in enumerate(tunes_before(conn, IN_JUKEBOX), start=1):
+        works.put_up(work.id, MUSIC, place)
+    composer = KeyboardComposer(
+        Composed("a march", "Steps", RAIN),
+        listened=Listened("Bright.", "", jukebox=True, take_out=7),
+    )
+    loop, clock = keyboard_loop(conn, composer)
+    play_at_the_keyboard(loop, clock)
+    assert in_the_jukebox(conn)[7] == "Steps"
+    assert [work.title for work in works.put_away(MUSIC)] == ["Tune 6"]
+    assert (
+        'took "Tune 6" out of the jukebox, to the record crate, and put "Steps" '
+        "in its place"
+    ) in feed(conn, "did")
+
+
+def test_what_it_leaves_out_or_has_no_room_for_goes_in_the_record_crate(conn):
+    works = Works(conn)
+    for place, work in enumerate(tunes_before(conn, IN_JUKEBOX), start=1):
+        works.put_up(work.id, MUSIC, place)
+    composer = KeyboardComposer(
+        Composed("a march", "Steps", RAIN),
+        Composed("a waltz", "Turns", RAIN),
+        listened=Listened("Bright.", "", jukebox=True, take_out=IN_JUKEBOX + 3),
+    )
+    loop, clock = keyboard_loop(conn, composer)
+    play_at_the_keyboard(loop, clock)
+    composer.listened = Listened("Quiet.", "", jukebox=False)
+    clock.advance(timedelta(hours=1))
+    play_at_the_keyboard(loop, clock)
+    assert [work.title for work in works.put_away(MUSIC)] == ["Turns", "Steps"]
+    assert not [line for line in feed(conn, "did") if line.startswith("put")]
+
+
+def test_a_reworking_of_a_tune_in_the_jukebox_takes_its_place(conn):
+    [rain] = tunes_before(conn, 1)
+    Works(conn).put_up(rain.id, MUSIC, 3)
+    composer = KeyboardComposer(
+        Composed("a lullaby", "Tune 0", RAIN + "\nmelody G4:4", rework=1),
+        listened=Listened("Fuller now.", "", jukebox=True),
+    )
+    loop, clock = keyboard_loop(conn, composer)
+    play_at_the_keyboard(loop, clock)
+    [work] = Works(conn).tunes(5)
+    assert Works(conn).shown(MUSIC) == {3: work}
+    assert not [line for line in feed(conn, "did") if line.startswith("put")]
+
+
 def test_a_tune_titled_as_one_played_lately_is_not_kept(conn):
     Works(conn).tune("a lullaby", "Rain", RAIN, MORNING, "workshop")
     composer = KeyboardComposer(
-        Composed("a march", "Rain!", RAIN), listened=Mending("Lovely.", "")
+        Composed("a march", "Rain!", RAIN), listened=Listened("Lovely.", "")
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)

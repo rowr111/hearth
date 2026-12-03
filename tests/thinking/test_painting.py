@@ -268,6 +268,14 @@ def test_looking_shows_the_gallery_s_walls_and_asks_whether_to_hang_it():
     prompt = look_prompt(replace(look, hanging={2: LAST}))
     assert "The 6 frames on your gallery's wall, left to right:" in prompt
     assert '1: empty\n2: "The Pond", of the pond at dusk\n3: empty' in prompt
-    assert "As take_down, 0, as there is a frame free." in prompt
+    assert (
+        "As hang, whether to hang it in your gallery, for anyone who visits to see; "
+        "whatever does not hang is kept in the gallery's art storage. "
+        "As take_down, 0, as there is a frame free."
+    ) in prompt
     full = look_prompt(replace(look, hanging=dict.fromkeys(range(1, 7), LAST)))
-    assert "as every frame is full, the number of the frame" in full
+    assert (
+        "As take_down, as every frame is full, the number of the frame whose "
+        "painting goes to art storage to make room for this one, if you hang it "
+        "(0 if you do not)."
+    ) in full
