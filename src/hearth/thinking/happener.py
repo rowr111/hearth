@@ -26,9 +26,9 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask
+from hearth.thinking.calls import ask_or_none
 from hearth.thinking.prompts import town_named
-from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.thinking.providers.request import Provider, Request
 from hearth.town.happenings import (
     MAX_NEEDS,
     SIZES,
@@ -151,10 +151,7 @@ class ModelHappener:
             schema=HAPPENING_SCHEMA,
             repeated=True,
         )
-        try:
-            text = ask(self.provider, self.budget, request, "make something happen")
-        except Unreachable:
-            return None
+        text = ask_or_none(self.provider, self.budget, request, "make something happen")
         if text is None:
             return None
         return parse_happening(text, context.recent, self.species)

@@ -1,0 +1,79 @@
+// What it made up at the workshop's keyboard, as Its days lists it: each tune by
+// its title, with the line under it, and a button that plays it, or stops it while
+// it plays (see sound/tunes), and a tune it reworked with its earlier versions
+// under it, to play too. One tune plays at a time, on the page as anywhere.
+
+import { useEffect, useState } from "react";
+import type { PlayedWork } from "./data/shared";
+import { SaidText, Sentence } from "./shown";
+import { playTune, stopTune } from "./sound/tunes";
+
+// Which tune is playing, by when it was made up (its `at`), and a way to play or
+// stop one; leaving the page stops it.
+export function usePlayer() {
+  const [playing, setPlaying] = useState<string | null>(null);
+  useEffect(() => stopTune, []);
+  const toggle = (tune: PlayedWork) => {
+    const key = tune.at.datetime;
+    if (playing === key) {
+      stopTune();
+      return;
+    }
+    setPlaying(key);
+    void playTune(tune, () => setPlaying((now) => (now === key ? null : now)));
+  };
+  return { playing, toggle };
+}
+
+// A tune, as an item of a list: its title, its button, worded `play` or, while it
+// plays (`playing` is its `at`), `stop`, and the line under its title, with its
+// form, sounds, length and when. A tune it reworked has its earlier versions under
+// it, folded away behind how many there are, each its own item to play.
+export function TuneItem({
+  tune,
+  playing,
+  toggle,
+  play,
+  stop,
+}: {
+  tune: PlayedWork;
+  playing: string | null;
+  toggle: (tune: PlayedWork) => void;
+  play: string;
+  stop: string;
+}) {
+  const pressed = playing === tune.at.datetime;
+  return (
+    <li>
+      <SaidText said={tune.title} />{" "}
+      <button
+        type="button"
+        className="play"
+        aria-pressed={pressed}
+        onClick={() => toggle(tune)}
+      >
+        {pressed ? stop : play}
+      </button>{" "}
+      <span className="status">
+        <Sentence parts={tune.status} />
+      </span>
+      {tune.earlierLabel !== null && (
+        <details className="earlier">
+          <summary>{tune.earlierLabel}</summary>
+          <ul>
+            {tune.earlier.map((version) => (
+              <TuneItem
+                key={version.at.datetime}
+                tune={version}
+                playing={playing}
+                toggle={toggle}
+                play={play}
+                stop={stop}
+              />
+            ))}
+          </ul>
+        </details>
+      )}
+    </li>
+  );
+}

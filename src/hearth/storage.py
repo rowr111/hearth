@@ -514,16 +514,20 @@ MIGRATIONS: tuple[str, ...] = (
         CHECK ((ended_at IS NULL) = (ended IS NULL))
     ) STRICT;
 
-    -- What the resident makes (see making.works): each work, of a kind ('writing'
-    -- or 'painting'), in the form it chose ("a poem"), with its title and its text
-    -- (a painting's, for a painting: see making.paintings), when and where it made
-    -- it (town time), for a part of a serial, which serial and which part, and for
-    -- a painting, its subject, in a few words, and the gallery's frame it hangs in,
-    -- if any (1 to 6, left to right; none, in art storage). Only writing comes
-    -- in serials, and only paintings hang, one to a frame.
+    -- What the resident makes (see making.works): each work, of a kind
+    -- ('writing', 'painting' or 'music'), in the form it chose ("a poem"), with its
+    -- title and its text (a painting's, for a painting: see making.paintings; a
+    -- tune's, for music: see making.tunes), when and where it made it (town time),
+    -- for a part of a serial, which serial and which part, and for a painting, its
+    -- subject, in a few words, and the gallery's frame it hangs in, if any (1 to 6,
+    -- left to right; none, in art storage). Only writing comes in serials, and only
+    -- paintings hang, one to a frame. A tune may be a reworking of one of its own:
+    -- the version it reworks (`before`), each version reworked at most once, so a
+    -- tune's versions run in a line, and how many times the tune has been reworked
+    -- with it (1 to 5; 0 for a tune made up new).
     CREATE TABLE works (
         id INTEGER PRIMARY KEY,
-        kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting')),
+        kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting', 'music')),
         form TEXT NOT NULL,
         title TEXT NOT NULL,
         body TEXT NOT NULL,
@@ -533,20 +537,25 @@ MIGRATIONS: tuple[str, ...] = (
         part INTEGER CHECK (part > 0),
         subject TEXT,
         hung INTEGER UNIQUE CHECK (hung BETWEEN 1 AND 6),
+        before INTEGER UNIQUE REFERENCES works (id),
+        reworked INTEGER NOT NULL DEFAULT 0 CHECK (reworked BETWEEN 0 AND 5),
         CHECK ((serial IS NULL) = (part IS NULL)),
         CHECK (kind = 'writing' OR serial IS NULL),
         CHECK ((kind = 'painting') = (subject IS NOT NULL)),
         CHECK (kind = 'painting' OR hung IS NULL),
+        CHECK (kind = 'music' OR before IS NULL),
+        CHECK ((before IS NULL) = (reworked = 0)),
         UNIQUE (serial, part)
     ) STRICT;
     CREATE INDEX works_by_time ON works (made_at);
 
     -- Each go the resident has had at making something of its own (see
-    -- making.works): at the desk ('writing') or the easel ('painting'), and when
-    -- (town time), kept or not, as each costs; what its limits a day count.
+    -- making.works): at the desk ('writing'), the easel ('painting') or the
+    -- keyboard ('music'), and when (town time), kept or not, as each costs; what its
+    -- limits a day count.
     CREATE TABLE making_goes (
         id INTEGER PRIMARY KEY,
-        kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting')),
+        kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting', 'music')),
         at TEXT NOT NULL
     ) STRICT;
     CREATE INDEX making_goes_by_time ON making_goes (kind, at);

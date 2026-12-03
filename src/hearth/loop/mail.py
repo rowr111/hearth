@@ -6,7 +6,7 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from hearth.loop.life import Life
+from hearth.loop.life import Life, noticed_in
 from hearth.loop.reading import REREAD_MEMORY_STRENGTH
 from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import Letter, LetterError, Letters
@@ -237,7 +237,7 @@ class Mail:
             return
         pinned = self.board.pinned()
         today = self.life.feed_today(at)
-        noticed = [entry.text for entry in today if entry.kind == "noticed"]
+        noticed = noticed_in(today)
         context = PinContext(
             now=at,
             keeper=self.life.keeper,

@@ -4,6 +4,7 @@ import type {
   DiaryEntry,
   Listed,
   PaintedWork,
+  PlayedWork,
   Said,
   Thought,
   WorksWords,
@@ -34,6 +35,9 @@ export type Days = {
   // What it painted today, with the word of the button that closes the popup each
   // opens in.
   paintings: Listed<PaintedWork> & { close: string };
+  // What it made up at the keyboard today, with the words of the buttons that play
+  // and stop each.
+  tunes: Listed<PlayedWork> & { play: string; stop: string };
   finds: Listed<{ day: string; text: string }>;
   closed: Listed<{ day: string; outcome: string; said: Said }>;
   board: Listed<{

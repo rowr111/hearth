@@ -41,8 +41,8 @@ from hearth.searching.opening import Opener, OpenError
 from hearth.searching.page_text import cut, page_text
 from hearth.searching.searxng import Result, Search, SearchError
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import call
-from hearth.thinking.prompts import introduction
+from hearth.thinking.calls import allowed, call
+from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import (
     Answer,
     LookUp,
@@ -175,10 +175,9 @@ class ModelLooker:
         """Look it up with the small model, or None if that is not within the day's
         allowance, cannot be reached, or stops early other than by refusing."""
         model = self.provider.routine_model
-        if not self.budget.allows(model):
-            log.info("Too tired to look anything up: the day's allowance is spent.")
+        if not allowed(self.budget, model, "look anything up"):
             return None
-        own_lines = self.character.own_texts() if self.character else []
+        own_lines = own_texts(self.character)
         request = Request(
             model=model,
             system=lookup_system_prompt(self.identity, own_lines),
@@ -236,10 +235,9 @@ class SearchingLooker:
         model or the search service cannot be reached, nothing comes up or opens,
         or an answer stops early other than by refusing."""
         model = self.provider.routine_model
-        if not self.budget.allows(model):
-            log.info("Too tired to look anything up: the day's allowance is spent.")
+        if not allowed(self.budget, model, "look anything up"):
             return None
-        own_lines = self.character.own_texts() if self.character else []
+        own_lines = own_texts(self.character)
         chosen = self._search_words(context, own_lines)
         if not isinstance(chosen, str):
             return chosen
@@ -256,8 +254,7 @@ class SearchingLooker:
         titles = {result.url: result.title for result in results}
         readable = [r.url for r in results if not little_to_read(r.url)]
         pages = self._open(readable, titles)
-        if not self.budget.allows(model):
-            log.info("Too tired to read what it found: the day's allowance is spent.")
+        if not allowed(self.budget, model, "read what it found"):
             return None
         request = Request(
             model=model,

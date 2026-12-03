@@ -8,6 +8,8 @@ import pytest
 
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import MOST_SUBJECT_CHARS
+from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
+from hearth.making.tunes import MOST_REWORKINGS
 from hearth.making.works import (
     FINISHED,
     FRAMES,
@@ -19,6 +21,7 @@ from hearth.making.works import (
     MOST_PARTS,
     MOST_TITLE_CHARS,
     MOST_WORDS,
+    MUSIC,
     PAINTING,
     PUT_DOWN,
     TITLES_COMPARED,
@@ -26,6 +29,7 @@ from hearth.making.works import (
     WRITING,
     WorkError,
     Works,
+    room_in_a_real_day,
 )
 
 # A town morning, after the day began at 4 am.
@@ -322,6 +326,161 @@ def test_it_has_so_many_goes_at_the_easel_a_real_day_kept_or_not(conn):
     assert works.room_to_paint(later + timedelta(days=1), lambda moment: moment)
     # What it kept does not count of itself: its goes do.
     assert works.paintings(5) == []
+
+
+def test_goes_are_counted_by_the_real_day_however_fast_the_town_runs():
+    at = datetime(2026, 12, 2, 10).astimezone()
+
+    # At four times the real pace, a town day is a quarter of a real one.
+    def real_time(town: datetime) -> datetime:
+        return at + (town - at) / 4
+
+    goes = [at - timedelta(hours=h) for h in range(2)]
+    assert room_in_a_real_day(goes, 3, at, real_time)
+    goes.append(at - timedelta(hours=3))
+    assert not room_in_a_real_day(goes, 3, at, real_time)
+    # Eight town hours on is only two real hours on: still the same real day.
+    assert not room_in_a_real_day(goes, 3, at + timedelta(hours=8), real_time)
+    # The next real day, there is room again.
+    assert room_in_a_real_day(goes, 3, at + timedelta(days=4), real_time)
+
+
+TUNE = "sound bell\ntempo 92\nmelody E5:1 G5:1 A5:2"
+
+
+def tune(works, title="Rain on the Roof", at=NOW):
+    return works.tune("a lullaby", title, TUNE, at, "workshop")
+
+
+def test_a_tune_is_kept_as_its_text(conn):
+    works = Works(conn)
+    work = works.tune(" a lullaby ", " Rain on the Roof ", TUNE, NOW, "workshop")
+    assert (work.kind, work.form, work.title, work.body) == (
+        MUSIC,
+        "a lullaby",
+        "Rain on the Roof",
+        TUNE,
+    )
+    assert (work.subject, work.hung) == (None, None)
+    assert works.tunes(5) == [work]
+
+
+def test_a_tune_needs_its_form_and_title_and_a_long_one_is_cut_to_fit(conn):
+    works = Works(conn)
+    with pytest.raises(WorkError):
+        works.tune("", "Rain", TUNE, NOW, "workshop")
+    with pytest.raises(WorkError):
+        works.tune("a lullaby", " ", TUNE, NOW, "workshop")
+    work = works.tune("a lullaby " * 10, "Rain " * 30, TUNE, NOW, "workshop")
+    assert len(work.form) <= MOST_FORM_CHARS
+    assert work.title == " ".join(["Rain"] * (MOST_TITLE_CHARS // len("Rain ")))
+
+
+def test_a_tune_takes_no_title_of_one_played_lately(conn):
+    works = Works(conn)
+    tune(works)
+    with pytest.raises(WorkError):
+        tune(works, title="rain on the roof!", at=NOW + timedelta(minutes=1))
+    # A painting may still have it.
+    painting(works, title="Rain on the Roof")
+    # And one played long enough ago may have it again.
+    for minute in range(TITLES_COMPARED):
+        tune(works, title=f"Tune {minute}", at=NOW + timedelta(minutes=minute + 2))
+    tune(works, at=NOW + timedelta(hours=1))
+
+
+def test_its_tunes_are_newest_first_and_kept_apart(conn):
+    works = Works(conn)
+    first = tune(works)
+    painted = painting(works, at=NOW + timedelta(minutes=1))
+    second = tune(works, title="Moss", at=NOW + timedelta(minutes=2))
+    assert works.tunes(5) == [second, first]
+    assert works.tunes(1) == [second]
+    assert works.paintings(5) == [painted]
+    assert works.latest(5) == []
+    # By the town day each was played on, in order.
+    assert works.played_on(NOW.date()) == [first, second]
+    assert works.played_on(NOW.date() + timedelta(days=1)) == []
+    assert works.painted_on(NOW.date()) == [painted]
+
+
+def rework(works, before, title="Rain on the Roof", minutes=1):
+    return works.tune(
+        "a lullaby",
+        title,
+        TUNE,
+        before.made_at + timedelta(minutes=minutes),
+        "workshop",
+        before=before,
+    )
+
+
+def test_a_tune_reworked_is_a_new_version_linked_to_the_one_before(conn):
+    works = Works(conn)
+    first = tune(works)
+    other = tune(works, title="Moss", at=NOW + timedelta(minutes=1))
+    # It may keep its own title, though it was played lately.
+    second = rework(works, first, minutes=2)
+    assert (second.before, second.reworked) == (first.id, 1)
+    third = rework(works, second, title="Rain, Again")
+    assert (third.before, third.reworked) == (second.id, 2)
+    # Its tunes list each once, by its latest version, newest first.
+    assert works.tunes(5) == [third, other]
+    assert works.versions(third) == [second, first]
+    assert works.versions(first) == []
+    # Every version is kept, and was played on its day.
+    assert works.played_on(NOW.date()) == [first, other, second, third]
+    # Another tune's title, played lately, is still not its to take.
+    with pytest.raises(WorkError):
+        rework(works, third, title="Moss")
+
+
+def test_only_a_tune_s_latest_version_is_reworked_and_so_many_times(conn):
+    works = Works(conn)
+    first = tune(works)
+    second = rework(works, first)
+    with pytest.raises(WorkError):
+        rework(works, first)
+    with pytest.raises(WorkError):
+        rework(works, painting(works))
+    latest = second
+    for _ in range(MOST_REWORKINGS - 1):
+        latest = rework(works, latest)
+    assert latest.reworked == MOST_REWORKINGS
+    with pytest.raises(WorkError):
+        rework(works, latest)
+
+
+def test_it_may_rework_any_tune_but_one_reworked_on_its_last_go(conn):
+    works = Works(conn)
+    first = tune(works)
+    other = tune(works, title="Moss", at=NOW + timedelta(minutes=1))
+    assert works.to_rework() == [other, first]
+    # Made up new, its last tune may be reworked next; reworked, it may not.
+    second = rework(works, first, minutes=5)
+    assert works.to_rework() == [other]
+    newest = tune(works, title="Fern", at=NOW + timedelta(minutes=10))
+    assert works.to_rework() == [newest, second, other]
+    # Nor one reworked as many times as a tune may be.
+    latest = second
+    for minutes in range(MOST_REWORKINGS - 1):
+        latest = rework(works, latest, minutes=20 + minutes)
+    tune(works, title="Bark", at=NOW + timedelta(hours=2))
+    assert latest not in works.to_rework()
+
+
+def test_it_has_so_many_goes_at_the_keyboard_a_real_day_kept_or_not(conn):
+    works = Works(conn)
+    for hour in range(MOST_PLAYED_A_DAY):
+        assert works.room_to_play(NOW + timedelta(hours=hour), lambda moment: moment)
+        works.went(MUSIC, NOW + timedelta(hours=hour))
+    later = NOW + timedelta(hours=MOST_PLAYED_A_DAY)
+    assert not works.room_to_play(later, lambda moment: moment)
+    assert works.room_to_play(later + timedelta(days=1), lambda moment: moment)
+    # Goes at the keyboard leave the easel's and the desk's alone.
+    assert works.room_to_paint(later, lambda moment: moment)
+    assert works.room_today(later)
+    assert works.tunes(5) == []
 
 
 def test_a_painting_hangs_in_a_frame_one_to_a_frame_the_rest_in_storage(conn):

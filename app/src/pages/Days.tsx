@@ -1,10 +1,11 @@
 // The Its days page, in three columns: looking back (last night's look back, and
-// the days before in brief); today (today's diary, what it wrote and painted of
-// its own, and today's thoughts); and its things (what it found and kept, the threads
-// it closed, and the noticeboard). What it wrote shows by title alone, each opening
-// whole in a popup, which goes back and forth through the parts of a serial (see
-// Works); what it painted by title too, each opening large in a popup (see
-// Painting).
+// the days before in brief); today (today's diary, what it wrote, painted and made
+// up at the keyboard of its own, and today's thoughts); and its things (what it found
+// and kept, the threads it closed, and the noticeboard). What it wrote shows by
+// title alone, each opening whole in a popup, which goes back and forth through the
+// parts of a serial (see Works); what it painted by title too, each opening large in
+// a popup (see Painting); and what it made up by title, each with a button that
+// plays it (see Tune).
 // Today's thoughts can number a few hundred, so they open with a
 // link, which keeps them open in the page's address; hearth only sends them while
 // they are open.
@@ -25,6 +26,7 @@ import {
   Status,
   ThoughtItem,
 } from "../shown";
+import { TuneItem, usePlayer } from "../Tune";
 import { WorkReader, WorkTitles } from "../Works";
 
 // The page's data, with today's thoughts while its address has them open
@@ -85,6 +87,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
         </section>
         <WrittenToday works={shown.works} />
         <PaintedToday paintings={shown.paintings} />
+        <PlayedToday tunes={shown.tunes} />
         <DayThoughts thoughts={shown.thoughts} open={open} />
       </div>
       <div className="column">
@@ -192,6 +195,29 @@ function PaintedToday({ paintings }: { paintings: DaysData["paintings"] }) {
         {looking && <PaintingShown painting={looking} />}
       </Popup>
     </section>
+  );
+}
+
+// What it made up at the keyboard today, by title, each with its form, sounds,
+// length and when, and a button that plays it, or stops it, with its earlier
+// versions under it if it reworked one.
+function PlayedToday({ tunes }: { tunes: DaysData["tunes"] }) {
+  const { playing, toggle } = usePlayer();
+  return (
+    <ListedSection
+      className="tunes"
+      listed={tunes}
+      each={(tune) => (
+        <TuneItem
+          key={tune.at.datetime}
+          tune={tune}
+          playing={playing}
+          toggle={toggle}
+          play={tunes.play}
+          stop={tunes.stop}
+        />
+      )}
+    />
   );
 }
 

@@ -5,7 +5,7 @@ import logging
 from datetime import datetime
 
 from hearth.loop.crafts import Crafting
-from hearth.loop.life import Life
+from hearth.loop.life import Life, noticed_in
 from hearth.loop.night import EARLIER_NIGHTS
 from hearth.making.works import MOST_OPEN, WRITING, Work, WorkError, Works
 from hearth.remembering.diary import Diary
@@ -61,7 +61,7 @@ class Desk:
             return
         memory, nights = self.life.memory, self.life.nights
         today = self.life.feed_today(at)
-        noticed = "\n".join(e.text for e in today if e.kind == "noticed")
+        noticed = "\n".join(noticed_in(today))
         context = DiaryContext(
             now=at,
             today=today,
@@ -103,7 +103,6 @@ class Desk:
                 at, "did", f'let "{serial.title}" go, after leaving it so long'
             )
         today = self.life.feed_today(at)
-        noticed = "\n".join(entry.text for entry in today if entry.kind == "noticed")
         open_serials = self.works.open_serials()
         latest = self.works.latest(TITLES_SHOWN + 1)
         context = PieceContext(
@@ -115,9 +114,7 @@ class Desk:
             threads=self.life.described_threads(),
             # What it noticed today, and where it is, bring up what it knows;
             # anyone may read what it writes, so nothing tied to a person.
-            known=self.life.knowledge.known(
-                Moment(text=noticed, place=place, public=True), at
-            ),
+            known=self.life.known_in_public(today, place, at),
             practice_notes=self.crafting.earlier_notes("writing"),
             serials=[
                 OpenSerial(serial, next(iter(self.works.parts(serial.id)[-1:]), None))

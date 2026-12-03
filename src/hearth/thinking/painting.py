@@ -40,36 +40,32 @@ from hearth.making.paintings import (
     SUBJECT_LIMIT,
     SUBJECTS_COMPARED,
     Painting,
-    Unread,
     subject_words,
 )
+from hearth.making.unread import Unread
 from hearth.making.works import FRAMES, MOST_TITLE_CHARS, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask
-from hearth.thinking.prompts import introduction
-from hearth.thinking.providers.request import (
-    Picture,
-    Provider,
-    Request,
-    Unreachable,
+from hearth.thinking.prompts import introduction, own_texts
+from hearth.thinking.providers.request import Picture, Provider
+from hearth.thinking.workshop import (
+    MENDING_PROPERTIES,
+    ask_big_model,
+    day_lines,
+    mending_ask,
+    parse_mending,
 )
-from hearth.town.clock import day_number, day_text, to_local, town_moment
 from hearth.words import join
 
 log = logging.getLogger(__name__)
 
-# How many of the newest lines of today's feed it is shown.
-FEED_LINES = 60
 # Room for the big model to think, and then to write a painting of up to
 # MOST_SHAPES shapes, or what it would change in one.
 PAINT_MAX_TOKENS = 16000
 LOOK_MAX_TOKENS = 12000
-# What it makes of its painting is cut to this.
-MOST_IMPRESSION_CHARS = 400
 # What the answers are: the painting's form, title, subject and text; and, looking
 # at it, what it makes of it (its impression: an answer field asking for its
 # "thoughts" is refused by Anthropic's filter against drawing out a model's
@@ -92,25 +88,11 @@ PAINT_SCHEMA = {
 LOOK_SCHEMA = {
     "type": "object",
     "properties": {
-        "impression": {"type": "string"},
-        "title": {"type": "string"},
-        "changes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "line": {"type": "integer"},
-                    "becomes": {"type": "string"},
-                },
-                "required": ["line", "becomes"],
-                "additionalProperties": False,
-            },
-        },
-        "add": {"type": "string"},
+        **MENDING_PROPERTIES,
         "hang": {"type": "boolean"},
         "take_down": {"type": "integer"},
     },
-    "required": ["impression", "title", "changes", "add", "hang", "take_down"],
+    "required": [*MENDING_PROPERTIES, "hang", "take_down"],
     "additionalProperties": False,
 }
 
@@ -293,58 +275,31 @@ class ModelPainter:
         return self.budget.allows(self.provider.writing_model)
 
     def paint(self, context: PaintingContext) -> Painted | None:
-        text = self._ask(
-            paint_system_prompt(self.identity, self._own_lines()),
+        text = ask_big_model(
+            self.provider,
+            self.budget,
+            paint_system_prompt(self.identity, own_texts(self.character)),
             paint_prompt(context),
             PAINT_MAX_TOKENS,
             PAINT_SCHEMA,
+            "paint",
             "paint",
         )
         return parse_painted(text) if text is not None else None
 
     def look(self, context: LookContext) -> Looked | None:
-        text = self._ask(
-            look_system_prompt(self.identity, self._own_lines()),
+        text = ask_big_model(
+            self.provider,
+            self.budget,
+            look_system_prompt(self.identity, own_texts(self.character)),
             look_prompt(context),
             LOOK_MAX_TOKENS,
             LOOK_SCHEMA,
             "look at its painting",
+            "paint",
             image=Picture(context.picture, PICTURE_TYPE),
         )
         return parse_looked(text) if text is not None else None
-
-    def _own_lines(self) -> list[str]:
-        return self.character.own_texts() if self.character else []
-
-    def _ask(
-        self,
-        system: str,
-        prompt: str,
-        max_tokens: int,
-        schema: dict[str, object],
-        doing: str,
-        image: Picture | None = None,
-    ) -> str | None:
-        """The answer's text, or None if there is none: the day's allowance does
-        not allow the big model, it could not be reached, or the answer stopped
-        early (see calls)."""
-        model = self.provider.writing_model
-        if not self.budget.allows(model):
-            log.info("Too tired to paint: the day's allowance is spent.")
-            return None
-        request = Request(
-            model=model,
-            system=system,
-            prompt=prompt,
-            max_tokens=max_tokens,
-            effort="medium",
-            schema=schema,
-            image=image,
-        )
-        try:
-            return ask(self.provider, self.budget, request, doing)
-        except Unreachable:
-            return None
 
 
 def paint_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
@@ -364,27 +319,7 @@ def paint_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> st
 
 
 def paint_prompt(context: PaintingContext) -> str:
-    parts = [f"It is {town_moment(context.now)}."]
-    if context.doing:
-        parts.append(f"You are {context.doing}.")
-    today = [entry for entry in context.today if not entry.text.startswith("started ")]
-    if today:
-        parts += ["", "Today so far:"]
-        parts += [f"- {to_local(e.at):%H:%M} {e.text}" for e in today[-FEED_LINES:]]
-    parts += ["", context.feelings]
-    if context.known:
-        parts += ["", "What comes to mind:", *(f"- {line}" for line in context.known)]
-    if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
-    if context.threads:
-        parts += ["", "What you are in the middle of:"]
-        parts += [f"- {thread}" for thread in context.threads]
-    if context.practice_notes:
-        parts += ["", "Your latest notes on painting:"]
-        parts += [
-            f"- {day_text(day_number(note.at))}: {note.text}"
-            for note in context.practice_notes
-        ]
+    parts = day_lines(context, "painting")
     if context.last is not None:
         parts += ["", "The last thing you painted:", *_work(context.last)]
     if context.earlier:
@@ -450,11 +385,8 @@ def look_prompt(context: LookContext) -> str:
         (
             "Look at it. As impression, say in a sentence or two what you make of "
             "it, as you look. Give its title: the same, or a better one now you see "
-            "it. As changes, any lines to change where they are, each by its number "
-            'with the line it becomes ("" to take it out), none to leave them all '
-            "as they are; as add, any lines to paint over everything else "
-            '("" for none). As hang, whether to hang it in your gallery, for anyone '
-            "who visits to see; whatever does not hang is kept in the gallery's art "
+            f"it. {mending_ask('paint over everything else')} As hang, whether to "
+            "hang it in your gallery, for anyone who visits to see; whatever does not hang is kept in the gallery's art "
             "storage. As take_down, "
             + (
                 "as every frame is full, the number of the frame whose painting goes "
@@ -488,21 +420,10 @@ def parse_looked(text: str) -> Looked | None:
     asked for."""
     try:
         data = json.loads(text)
-        impression, title, changes, add, hang, take_down = (
-            data["impression"],
-            data["title"],
-            data["changes"],
-            data["add"],
-            data["hang"],
-            data["take_down"],
-        )
+        mending = parse_mending(data)
+        hang, take_down = data["hang"], data["take_down"]
         if not (
-            isinstance(impression, str)
-            and isinstance(title, str)
-            and isinstance(add, str)
-            and isinstance(changes, list)
-            and all(_a_change(change) for change in changes)
-            and isinstance(hang, bool)
+            isinstance(hang, bool)
             and isinstance(take_down, int)
             and not isinstance(take_down, bool)
         ):
@@ -511,23 +432,12 @@ def parse_looked(text: str) -> Looked | None:
         log.warning("What it made of its painting could not be read: %s", error)
         return None
     return Looked(
-        impression.strip()[:MOST_IMPRESSION_CHARS],
-        title.strip(),
-        {change["line"]: change["becomes"] for change in changes},
-        add,
+        mending.impression,
+        mending.title,
+        mending.changes,
+        mending.add,
         hang,
         take_down or None,
-    )
-
-
-def _a_change(change: object) -> bool:
-    """Whether `change` is a change as asked for: a line's number, and what it
-    becomes."""
-    return (
-        isinstance(change, dict)
-        and isinstance(change.get("line"), int)
-        and not isinstance(change.get("line"), bool)
-        and isinstance(change.get("becomes"), str)
     )
 
 

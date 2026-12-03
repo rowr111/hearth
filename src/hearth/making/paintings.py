@@ -49,11 +49,10 @@ painting always comes out the same, and the picture the resident looks at is the
 one kept.
 
 Some limits are on painting itself, also kept here: at most MOST_A_DAY goes at the
-easel in a real day (not a town day; see room_to_paint), kept or not, as each costs,
-and, so one subject does not take
-over, a word of a subject may be in at most SUBJECT_LIMIT of the last
-SUBJECTS_COMPARED paintings' subjects (see resting): past that, the word rests until
-older paintings make room for it again.
+easel in a real day (not a town day; see making.works' room_to_paint), kept or
+not, as each costs, and, so one subject does not take over, a word of a subject may
+be in at most SUBJECT_LIMIT of the last SUBJECTS_COMPARED paintings' subjects (see
+resting): past that, the word rests until older paintings make room for it again.
 """
 
 import hashlib
@@ -61,14 +60,13 @@ import io
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 
 import resvg_py
 from PIL import Image
 
-from hearth.town.clock import to_local
+from hearth.making.unread import Unread
 
 SIZE = 1000
 # How far beyond the canvas a point may be, so a shape can run off its edge.
@@ -186,16 +184,6 @@ class Painting:
         lines = [f"background {self.background}"]
         lines += [line if isinstance(line, str) else line.text() for line in self.lines]
         return "\n".join(lines)
-
-
-@dataclass(frozen=True, slots=True)
-class Unread:
-    """A line of a painting that could not be read: which line (counting from 1),
-    what it said, and why, in a few words."""
-
-    number: int
-    line: str
-    why: str
 
 
 def read_painting(text: str) -> tuple[Painting, list[Unread]]:
@@ -587,14 +575,3 @@ def resting(recent: Iterable[str]) -> frozenset[str]:
     `recent` subjects (the last SUBJECTS_COMPARED paintings')."""
     counts = Counter(word for subject in recent for word in subject_words(subject))
     return frozenset(word for word, count in counts.items() if count >= SUBJECT_LIMIT)
-
-
-def room_to_paint(
-    goes: Sequence[datetime], now: datetime, real_time: Callable[[datetime], datetime]
-) -> bool:
-    """Whether it may paint again at `now` (town time): fewer than MOST_A_DAY of its
-    last goes at the easel, had at the town moments `goes`, were on the real day it
-    is now, by the local clock. `real_time` is the real moment of a town moment."""
-    today = to_local(real_time(now)).date()
-    goes_today = sum(1 for at in goes if to_local(real_time(at)).date() == today)
-    return goes_today < MOST_A_DAY

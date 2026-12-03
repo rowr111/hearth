@@ -381,7 +381,7 @@ def test_reflection_opens_threads_and_the_feed_says_so(conn):
 
     [context] = reflector.contexts
     assert context.people == {"keeper": "the Keeper"}
-    assert context.crafts == ["painting", "tinkering", "writing"]
+    assert context.crafts == ["music", "painting", "tinkering", "writing"]
     noticed = feed(conn, "noticed")
     assert 'took on a project: "mending the pocket watch"' in noticed
     assert 'made a promise: "tell the Keeper about the watch"' in noticed
@@ -430,7 +430,13 @@ def test_its_own_crafts_are_among_the_crafts_a_project_can_be_in(conn):
     clock.advance(timedelta(days=1))
     loop.step()
     context = reflector.contexts[-1]
-    assert context.crafts == ["painting", "tinkering", "whittling", "writing"]
+    assert context.crafts == [
+        "music",
+        "painting",
+        "tinkering",
+        "whittling",
+        "writing",
+    ]
     assert [craft.name for craft in context.own_crafts] == ["whittling"]
 
 

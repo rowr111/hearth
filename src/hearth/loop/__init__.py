@@ -9,8 +9,8 @@ The loop itself (see core) holds the resident's life, which all its parts share 
 life), and the parts, each with what it does: translating what the pages show
 (translating), the weather, happenings and chores (outdoors), finds (finds), mail and
 the noticeboard (mail), reading and looking things up (reading), writing at the desk
-(desk), painting at the easel (easel), its crafts (crafts), and the night's look back
-(night).
+(desk), painting at the easel (easel), making up tunes at the keyboard (keyboard), its
+crafts (crafts), and the night's look back (night).
 """
 
 from hearth.loop.core import Loop

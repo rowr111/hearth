@@ -734,6 +734,37 @@ h3 {
   cursor: pointer;
 }
 
+/* The button that plays a tune it made up, or stops it: small, beside its title,
+   and marked while it plays. */
+
+.play {
+  padding: 0.05rem 0.55rem;
+  font-size: 0.85em;
+}
+
+.play[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* The earlier versions of a tune it reworked, folded away under it behind how many
+   there are: a little smaller, set in, and opening with a pointer. */
+
+.earlier {
+  margin-top: 0.2rem;
+  font-size: 0.95em;
+}
+
+.earlier summary {
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.earlier ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1rem;
+}
+
 /* Something it painted, in a popup a little wider than one to read in: its picture
    as large as the popup is wide and the screen is tall, edged in ink. A popup of
    its paintings, large or as previews, is always that one width, so it never

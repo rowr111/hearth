@@ -155,8 +155,8 @@ rows = """
 |..._..........|
 |........__....|
 |........__....|
-|..__........._|
-|..__..........|
+|..__......__._|
+|..__......__..|
 |............__|
 |..............|
 |||||||d||||||||
@@ -201,10 +201,19 @@ at = [3, 5]
 name = "easel"
 at = [9, 3]
 
+[[rooms.workshop.objects]]
+name = "keyboard"
+at = [11, 5]
+
 [[rooms.workshop.seats]]
 object = "easel"
 doing = "painting"
 activities = ["paint something"]
+
+[[rooms.workshop.seats]]
+object = "keyboard"
+doing = "playing"
+activities = ["make up a tune"]
 
 [rooms.workshop.spots]
 door = [7, 8]

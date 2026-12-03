@@ -10,6 +10,8 @@ from api_town import DAY, NOW, TOWN, in_japanese, think, translate
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
+from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
+from hearth.making.works import MUSIC, Works
 from hearth.reading.books import load_books
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
@@ -163,6 +165,21 @@ def test_it_is_offered_a_book_only_once_books_are_on_the_shelf(world, tmp_path):
     assert "- read a book" not in observation(shelved)
     (folder / f"{shelved.books[0].key}.txt").write_text("A page.", encoding="utf-8")
     assert "- read a book" in observation(shelved)
+
+
+def test_the_easel_and_the_keyboard_are_offered_while_there_is_room(world):
+    conn, context = world
+    with conn:  # in the workshop, between one choice and the next
+        save_state(conn, "world", world_to_json(WorldState(location="workshop")), NOW)
+    told = observation(context)
+    assert "- paint something" in told
+    assert "- make up a tune" in told
+    works = Works(conn)
+    for minute in range(MOST_PLAYED_A_DAY):
+        works.went(MUSIC, NOW - timedelta(minutes=minute + 1))
+    told = observation(context)
+    assert "- paint something" in told
+    assert "- make up a tune" not in told
 
 
 def test_the_weather_is_only_in_what_it_is_told(world):

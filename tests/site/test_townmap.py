@@ -389,6 +389,12 @@ def test_the_real_rooms_fit_the_real_town_and_art():
     [beanbag] = rooms["home"].seats
     assert (beanbag.object, beanbag.activities) == ("beanbag", ("read a book",))
     assert beanbag.frames == tuple(f"beanbag reading {n}" for n in (1, 2, 3))
+    # It paints at the workshop's easel and plays at its keyboard, two frames each.
+    easel, keyboard = rooms["workshop"].seats
+    assert (easel.object, easel.activities) == ("easel", ("paint something",))
+    assert easel.frames == ("easel painting 1", "easel painting 2")
+    assert (keyboard.object, keyboard.activities) == ("keyboard", ("make up a tune",))
+    assert keyboard.frames == ("keyboard playing 1", "keyboard playing 2")
 
 
 def test_a_room_is_read_with_its_furniture_and_a_spot_for_each_activity():

@@ -429,7 +429,9 @@ def test_activities_can_write_something():
     workshop = town.places["workshop"].activities
     [easel] = [a for a in workshop if a.label == "paint something"]
     assert easel.writes == "painting"
-    assert all(a.writes is None for a in workshop if a is not easel)
+    [keyboard] = [a for a in workshop if a.label == "make up a tune"]
+    assert keyboard.writes == "tune"
+    assert all(a.writes is None for a in workshop if a not in (easel, keyboard))
 
 
 def test_an_unknown_kind_of_writing_is_a_mistake():

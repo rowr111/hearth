@@ -16,7 +16,6 @@ notes only that it read on. It costs nothing.
 """
 
 import json
-import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,13 +25,11 @@ from hearth.reading.books import FINISHED, PUT_DOWN, Book, Pages
 from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask
-from hearth.thinking.prompts import introduction
-from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.thinking.calls import allowed, ask_or_none
+from hearth.thinking.prompts import introduction, own_texts
+from hearth.thinking.providers.request import Provider, Request
 from hearth.town.clock import town_moment
 from hearth.words import join
-
-log = logging.getLogger(__name__)
 
 # What the answers are: the number of the book it chooses ("none" for none); and,
 # after a sitting, what struck it, a line for its notebook ("" for none), and
@@ -154,7 +151,7 @@ class ModelReader:
         if not context.shelf:
             return None
         text = self._ask(
-            choice_system_prompt(self.identity, self._own_lines()),
+            choice_system_prompt(self.identity, own_texts(self.character)),
             choice_prompt(context),
             CHOICE_MAX_TOKENS,
             CHOICE_SCHEMA,
@@ -164,16 +161,13 @@ class ModelReader:
 
     def read(self, context: SittingContext) -> Sitting | None:
         text = self._ask(
-            sitting_system_prompt(self.identity, self._own_lines()),
+            sitting_system_prompt(self.identity, own_texts(self.character)),
             sitting_prompt(context),
             SITTING_MAX_TOKENS,
             SITTING_SCHEMA,
             "read",
         )
         return parse_sitting(text) if text is not None else None
-
-    def _own_lines(self) -> list[str]:
-        return self.character.own_texts() if self.character else []
 
     def _ask(
         self,
@@ -187,8 +181,7 @@ class ModelReader:
         not allow the small model, it could not be reached, or the answer stopped
         early (see calls)."""
         model = self.provider.routine_model
-        if not self.budget.allows(model):
-            log.info("Too tired to read: the day's allowance is spent.")
+        if not allowed(self.budget, model, "read"):
             return None
         request = Request(
             model=model,
@@ -198,10 +191,7 @@ class ModelReader:
             effort="low",
             schema=schema,
         )
-        try:
-            return ask(self.provider, self.budget, request, doing)
-        except Unreachable:
-            return None
+        return ask_or_none(self.provider, self.budget, request, doing)
 
 
 def choice_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:

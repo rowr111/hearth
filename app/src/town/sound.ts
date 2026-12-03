@@ -8,6 +8,7 @@
 // while the tab is hidden.
 
 import { keep, kept } from "../data/kept";
+import { earNow, wakeEar, watchEar } from "../sound/ear";
 
 // Where the choice is remembered in this browser, and how loud the door is at most
 // (from 0 to 1).
@@ -20,8 +21,6 @@ export type Sound = "off" | "on" | "waiting";
 
 // In a browser that keeps nothing: off each time (see kept).
 let on = kept(KEPT) === "on";
-// The browser's sound, made on the first click (browsers allow no sooner).
-let ear: AudioContext | null = null;
 // Who to tell when the sound's state changes (the speaker).
 const listeners = new Set<() => void>();
 
@@ -30,6 +29,9 @@ function changed() {
     listener();
   }
 }
+
+// The browser's sound starting or stopping changes how the speaker shows.
+watchEar(changed);
 
 // Be told whenever the sound's state changes; returns how to stop being told.
 export function watchSound(listener: () => void): () => void {
@@ -45,26 +47,14 @@ export function soundNow(): Sound {
   if (!on) {
     return "off";
   }
+  const ear = earNow();
   return ear === null || ear.state !== "running" ? "waiting" : "on";
-}
-
-// Make the browser's sound, or wake it, as only a click may; ready once the promise
-// it gives is. A browser without the Web Audio API stays quiet.
-function wake(): Promise<void> {
-  if (typeof AudioContext === "undefined") {
-    return Promise.resolve();
-  }
-  if (ear === null) {
-    ear = new AudioContext();
-    ear.addEventListener("statechange", changed);
-  }
-  return ear.state === "running" ? Promise.resolve() : ear.resume();
 }
 
 // A page loaded with the sound on wakes it at its first click anywhere.
 export function wakeIfOn() {
   if (on) {
-    void wake();
+    void wakeEar();
   }
 }
 
@@ -76,7 +66,7 @@ export function toggleSound() {
   keep(KEPT, on ? "on" : "off");
   changed();
   if (on) {
-    void wake().then(door);
+    void wakeEar().then(door);
   }
 }
 
@@ -130,6 +120,7 @@ function thump(ear: AudioContext, at: number) {
 
 // The door, as the resident goes in or out, if the sound is on and can be heard.
 export function door() {
+  const ear = earNow();
   if (!on || ear === null || ear.state !== "running" || document.hidden) {
     return;
   }

@@ -33,7 +33,8 @@
 #     writes     optional: what finishing it writes ("diary" for a diary entry,
 #                "letter" for a reply to a letter it has read, "pin" for a wish
 #                or question on the noticeboard, "work" for a piece of its own or
-#                the next part of a serial: see making/works.py)
+#                the next part of a serial: see making/works.py, "painting" for a
+#                painting at the easel, "tune" for a tune at the keyboard)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox, "finds" to look over
 #                something it found and kept, "notes" to reread a note it has had,
@@ -45,8 +46,9 @@
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
 #                "holding a find", "has finds", "has notes", "something to look
-#                up", "room to write", "has works", "room to read", "clear sky",
-#                "dry", or a chore's condition); it is only on
+#                up", "room to write", "has works", "room to read", "room to
+#                paint", "room to play", "clear sky", "dry", or a chore's
+#                condition); it is only on
 #                offer while that is true
 #                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
@@ -262,6 +264,7 @@ things = [
   "a stack of crates full of odds and ends",
   "an old, half-mended armchair",
   "a wooden easel, its canvas ready",
+  "a battered old keyboard, a few of its keys yellowed",
 ]
 exits = { home = 3, garden = 2, gallery = 2 }
 
@@ -302,6 +305,15 @@ satisfies = { expression = 0.5, quiet = 0.2 }
 writes = "painting"
 only_when = "room to paint"
 skill = "painting"
+
+[[places.workshop.activities]]
+label = "make up a tune"
+doing = "making up a tune at the old keyboard"
+minutes = 45
+satisfies = { expression = 0.5, quiet = 0.1 }
+writes = "tune"
+only_when = "room to play"
+skill = "music"
 
 [[places.workshop.activities]]
 label = "nap in the old armchair"

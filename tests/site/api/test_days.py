@@ -225,6 +225,113 @@ def test_with_nothing_painted_today_it_says_so(town):
     assert shown["nothing"] == "Nothing painted today yet."
 
 
+CLOCK_SONG = (
+    "sound flute\nunder sound pluck\ntempo 120\n# ticking\n"
+    "melody D5:1 G5:1 rest:1 B5:1\nunder [G2 D3]:2"
+)
+
+
+def test_what_it_made_up_today_shows_by_title_with_its_notes_to_play(town):
+    conn, owner, _ = town
+    works = Works(conn)
+    works.tune("a march", "Old", "melody C4:1", NOW - timedelta(days=1), "workshop")
+    works.tune("a ticking song", "Clock", CLOCK_SONG, NOW, "workshop")
+    works.tune("a lullaby", "Hush", "sound bell\nmelody C4:4", NOW, "workshop")
+    works.painting("a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", NOW, "x")
+    shown = days(owner)["tunes"]
+    assert (shown["heading"], shown["play"], shown["stop"]) == (
+        "Played today",
+        "Play",
+        "Stop",
+    )
+    # Today's tunes alone, newest first.
+    hush, clock = shown["items"]
+    at = town_moment(owner.words, NOW, owner.clock)
+    assert clock == {
+        "title": {"text": "Clock"},
+        "at": at,
+        "status": [
+            {"said": {"text": "a ticking song"}},
+            ", on the flute over the pluck, about 2 seconds, ",
+            {"time": at},
+        ],
+        "sound": "flute",
+        "underSound": "pluck",
+        "seconds": 2.0,
+        # Each note timed, at two beats a second; the rest left out, the under
+        # part from the start.
+        "notes": [
+            {"at": 0.0, "seconds": 0.5, "pitches": [74], "under": False},
+            {"at": 0.5, "seconds": 0.5, "pitches": [79], "under": False},
+            {"at": 1.5, "seconds": 0.5, "pitches": [83], "under": False},
+            {"at": 0.0, "seconds": 1.0, "pitches": [43, 50], "under": True},
+        ],
+        # Never reworked, it has no earlier versions.
+        "earlier": [],
+        "earlierLabel": None,
+    }
+    # On one sound, it says only that one; its under part, had it one, on it too.
+    assert hush["status"][1] == ", on the bell, about 2 seconds, "
+    assert (hush["sound"], hush["underSound"]) == ("bell", "bell")
+    assert [item["title"]["text"] for item in days(owner)["paintings"]["items"]] == [
+        "Noon"
+    ]
+
+
+def test_a_tune_it_reworked_today_shows_with_its_earlier_versions(town):
+    conn, owner, _ = town
+    works = Works(conn)
+    first = works.tune(
+        "a lullaby", "Hush", "melody C4:4", NOW - timedelta(days=1), "workshop"
+    )
+    second = works.tune("a lullaby", "Hush", "melody D4:4", NOW, "workshop", first)
+    works.tune("a lullaby", "Hushed", "melody E4:4", NOW, "workshop", second)
+    # Each version made today shows, the newest saying how often it was reworked.
+    hushed, hush = days(owner)["tunes"]["items"]
+    assert hushed["title"] == {"text": "Hushed"}
+    assert hushed["status"][1] == ", reworked 2 times, on the piano, about 2 seconds, "
+    assert hush["status"][1] == ", reworked once, on the piano, about 2 seconds, "
+    # Under each, the versions before it, newest first, each to play.
+    assert hushed["earlierLabel"] == "2 earlier versions"
+    assert [version["title"]["text"] for version in hushed["earlier"]] == [
+        "Hush",
+        "Hush",
+    ]
+    assert [version["notes"][0]["pitches"] for version in hushed["earlier"]] == [
+        [62],
+        [60],
+    ]
+    assert hushed["earlier"][1]["status"][1] == ", on the piano, about 2 seconds, "
+    assert hush["earlierLabel"] == "1 earlier version"
+    assert [version["earlier"] for version in hushed["earlier"]] == [[], []]
+
+
+def test_with_nothing_played_today_it_says_so(town):
+    _, owner, _ = town
+    shown = days(owner)["tunes"]
+    assert shown["items"] == []
+    assert shown["nothing"] == "Nothing played today yet."
+
+
+def test_what_it_made_up_shows_in_japanese(town):
+    conn, owner, _ = town
+    Works(conn).tune("a ticking song", "Clock", CLOCK_SONG, NOW, "workshop")
+    translate(conn, "Clock", ja="tokei")
+    japanese = in_japanese(owner)
+    [clock] = days(japanese)["tunes"]["items"]
+    assert clock["title"] == {"text": "tokei"}
+    _, detail, _ = clock["status"]
+    words = japanese.words
+    said = words.say(
+        "tunes.on_over",
+        sound=words.say("tunes.sounds.flute"),
+        under=words.say("tunes.sounds.pluck"),
+        length=words.say("tunes.length", count=2),
+    )
+    assert detail == f"{chr(0x3001)}{said}{chr(0x3001)}"
+    assert days(japanese)["tunes"]["play"] == words.say("tunes.play")
+
+
 def test_with_nothing_written_today_it_says_so(town):
     _, owner, _ = town
     shown = days(owner)["works"]

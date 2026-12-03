@@ -9,7 +9,7 @@ from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeProvider
 
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.calls import ask, call, writing_model
+from hearth.thinking.calls import allowed, ask, ask_or_none, call, writing_model
 from hearth.thinking.providers.request import Answer, Request, Unreachable
 from hearth.town.clock import ManualClock
 
@@ -73,11 +73,32 @@ def test_a_model_that_cannot_be_reached_raises_and_costs_nothing(budget):
     assert budget.calls_today() == 0
 
 
-def test_writing_uses_the_big_model_then_the_small_one_then_none(budget):
+def test_a_caller_that_carries_on_without_it_gets_none_instead(budget):
+    assert ask_or_none(FakeProvider(Unreachable()), budget, REQUEST, "write") is None
+    answer = Answer("Hello there.", "done", "end")
+    assert ask_or_none(FakeProvider(answer), budget, REQUEST, "write") == (
+        "Hello there."
+    )
+
+
+def test_writing_uses_the_big_model_then_the_small_one_then_none(budget, caplog):
     provider = FakeProvider()
-    assert writing_model(provider, budget) == WRITING_MODEL
+    assert writing_model(provider, budget, "write") == WRITING_MODEL
     big_spend = Usage(input_tokens=24_000_000, output_tokens=0)  # $2.40 of $3
     budget.record(ROUTINE_MODEL, big_spend)
-    assert writing_model(provider, budget) == ROUTINE_MODEL  # past the big share
+    # Past the big share.
+    assert writing_model(provider, budget, "write") == ROUTINE_MODEL
+    assert "Too tired" not in caplog.text
     budget.record(ROUTINE_MODEL, big_spend)
-    assert writing_model(provider, budget) is None
+    with caplog.at_level(logging.INFO):
+        assert writing_model(provider, budget, "write") is None
+    assert "Too tired to write: the day's allowance is spent." in caplog.text
+
+
+def test_a_call_is_allowed_while_the_allowance_allows_its_model(budget, caplog):
+    assert allowed(budget, WRITING_MODEL, "paint")
+    budget.record(ROUTINE_MODEL, Usage(input_tokens=24_000_000, output_tokens=0))
+    with caplog.at_level(logging.INFO):
+        assert not allowed(budget, WRITING_MODEL, "paint")
+        assert allowed(budget, ROUTINE_MODEL, "read")
+    assert caplog.messages == ["Too tired to paint: the day's allowance is spent."]

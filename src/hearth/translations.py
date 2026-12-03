@@ -53,6 +53,22 @@ class Source:
     query: str
 
 
+def _works_sources(kind: str, made: str, example: str) -> tuple[Source, Source]:
+    """The titles and the forms of the works of `kind` (see making.works), each
+    `made` ("something Juniper wrote"), with a form it might name (`example`, "a
+    poem")."""
+    return (
+        Source(
+            f"the title of {made} of its own",
+            f"SELECT made_at, title FROM works WHERE kind = '{kind}'",
+        ),
+        Source(
+            f'the form of {made}, named as in a sentence ("{example}")',
+            f"SELECT made_at, form FROM works WHERE kind = '{kind}'",
+        ),
+    )
+
+
 # Every text in the database that the pages show.
 SOURCES = (
     Source(
@@ -132,27 +148,14 @@ SOURCES = (
     Source(
         "something Juniper pinned on the noticeboard", "SELECT at, text FROM wishes"
     ),
-    Source(
-        "the title of something Juniper wrote of its own",
-        "SELECT made_at, title FROM works WHERE kind = 'writing'",
-    ),
-    Source(
-        'the form of something Juniper wrote, named as in a sentence ("a poem")',
-        "SELECT made_at, form FROM works WHERE kind = 'writing'",
-    ),
+    *_works_sources("writing", "something Juniper wrote", "a poem"),
     Source(
         "something Juniper wrote of its own, in whatever form it chose (keep its "
         "lines and line breaks as they are)",
         "SELECT made_at, body FROM works WHERE kind = 'writing'",
     ),
-    Source(
-        "the title of something Juniper painted of its own",
-        "SELECT made_at, title FROM works WHERE kind = 'painting'",
-    ),
-    Source(
-        'the form of something Juniper painted, named as in a sentence ("a sketch")',
-        "SELECT made_at, form FROM works WHERE kind = 'painting'",
-    ),
+    *_works_sources("painting", "something Juniper painted", "a sketch"),
+    *_works_sources("music", "a tune Juniper made up", "a lullaby"),
     Source(
         "the title of a serial Juniper writes a part at a time",
         "SELECT started_at, title FROM serials",

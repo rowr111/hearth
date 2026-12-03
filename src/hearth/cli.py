@@ -63,6 +63,7 @@ from hearth.site.townwords import load_town_words
 from hearth.site.web import APP_PAGES, HOST, load_built_app, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
+from hearth.thinking.composing import Composer, ModelComposer, ScriptedComposer
 from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
 from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
 from hearth.thinking.looking import (
@@ -118,6 +119,9 @@ WRITING_RETRIES = 0
 # Painting takes the big model longer still: a whole painting, after thinking it
 # over. It is tried only once too: a painting that did not come waits for another go.
 PAINTING_TIMEOUT = 300.0
+# Making up a tune takes it a while too, if not as long as a painting: tried only
+# once as well.
+COMPOSING_TIMEOUT = 240.0
 
 log = logging.getLogger("hearth")
 
@@ -551,6 +555,7 @@ def _run(args: argparse.Namespace) -> int:
         # pass their check.
         painter: Painter = ScriptedPainter()
         picture_screener: PictureScreener = ScriptedPictureScreener()
+        composer: Composer = ScriptedComposer()
         # With the scripted mind, what happens and what it comes across come from
         # the lists.
         happener: Happener = ScriptedHappener(happenings)
@@ -648,6 +653,12 @@ def _run(args: argparse.Namespace) -> int:
                 budget,
                 character=character,
             )
+            composer = ModelComposer(
+                connect(chosen, COMPOSING_TIMEOUT, WRITING_RETRIES),
+                resident,
+                budget,
+                character=character,
+            )
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
                 config.daily_allowance_usd,
@@ -717,6 +728,7 @@ def _run(args: argparse.Namespace) -> int:
             painter=painter,
             picture_screener=picture_screener,
             paintings_folder=config.paths.paintings,
+            composer=composer,
             screener=screener,
             translator=translator,
             translations=Translations(

@@ -16,7 +16,7 @@ from hearth.storage import transaction
 from hearth.thinking.reflection import Reflection, ReflectionContext
 from hearth.thinking.writer import PracticeContext, Writer
 from hearth.town.clock import reflection_day, reflection_span
-from hearth.town.moves import Activity
+from hearth.town.moves import MAKINGS, Activity
 
 # How strong the memory of asking to learn a craft starts, and of hearing the answer;
 # and how many of its latest notes on a craft it looks back on after a go at it.
@@ -109,8 +109,8 @@ class Crafting:
     ) -> None:
         """Credit a go at a craft, and write itself a note on how it went if the go
         left no written work of its own, or, if it made a work of its own at the
-        desk or the easel, on what it made. `place` is where the go was, and `made`
-        what it made, as the note is told it."""
+        desk, the easel or the keyboard, on what it made. `place` is where the go
+        was, and `made` what it made, as the note is told it."""
         if activity.skill is None:
             return
         # The go, a new level, and its tips coming and going go in together; the note
@@ -132,7 +132,7 @@ class Crafting:
                     self.know_how.go_hazy(activity.skill)
                 else:
                     self.know_how.clear_one(activity.skill)
-        if activity.writes is not None and activity.writes not in ("work", "painting"):
+        if activity.writes is not None and activity.writes not in MAKINGS:
             return
         self._note_practice(
             at,

@@ -19,7 +19,6 @@ from hearth.making.paintings import (
     subject_words,
 )
 from hearth.making.works import FRAMES, PAINTING, Work, WorkError, Works
-from hearth.remembering.knowledge import Moment
 from hearth.storage import transaction
 from hearth.thinking.painting import LookContext, Painter, PaintingContext
 from hearth.thinking.screening import PictureScreener
@@ -93,7 +92,6 @@ class Easel:
             return
         memory = self.life.memory
         today = self.life.feed_today(at)
-        noticed = "\n".join(entry.text for entry in today if entry.kind == "noticed")
         recent = works.paintings(max(SUBJECTS_COMPARED, PAINTINGS_SHOWN + 1))
         resting_now = resting(work.subject or "" for work in recent[:SUBJECTS_COMPARED])
         context = PaintingContext(
@@ -103,9 +101,7 @@ class Easel:
             today=today,
             # What it noticed today, and where it is, bring up what it knows;
             # anyone may see what it paints, so nothing tied to a person.
-            known=self.life.knowledge.known(
-                Moment(text=noticed, place=place, public=True), at
-            ),
+            known=self.life.known_in_public(today, place, at),
             interests=self.life.described_interests(at),
             threads=self.life.described_threads(),
             practice_notes=self.crafting.earlier_notes("painting"),

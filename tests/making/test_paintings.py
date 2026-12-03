@@ -4,7 +4,6 @@ in code, whatever the painter says."""
 
 import io
 import re
-from datetime import datetime, timedelta
 
 import pytest
 from PIL import Image
@@ -16,7 +15,6 @@ from hearth.making.paintings import (
     DEFAULT_BACKGROUND,
     DEFAULT_WIDTH,
     MARGIN,
-    MOST_A_DAY,
     MOST_NOTE_CHARS,
     MOST_NOTES,
     MOST_POINTS,
@@ -29,7 +27,6 @@ from hearth.making.paintings import (
     read_painting,
     resting,
     revised,
-    room_to_paint,
     subject_words,
     svg,
 )
@@ -277,24 +274,6 @@ def test_a_subject_is_compared_by_the_words_that_say_what_it_is():
 def test_a_word_in_enough_of_its_last_paintings_rests():
     assert resting(["a sleeping cat", "the moon", "cats at play"]) == {"cat"}
     assert resting(["a cat", "the moon"]) == frozenset()
-
-
-AT = datetime(2026, 12, 2, 10).astimezone()
-
-
-def test_it_paints_at_most_a_few_times_a_real_day():
-    # At four times the real pace, a town day is a quarter of a real one.
-    def real_time(town: datetime) -> datetime:
-        return AT + (town - AT) / 4
-
-    goes = [AT - timedelta(hours=h) for h in range(MOST_A_DAY - 1)]
-    assert room_to_paint(goes, AT, real_time)
-    goes.append(AT - timedelta(hours=MOST_A_DAY))
-    assert not room_to_paint(goes, AT, real_time)
-    # Eight town hours on is only two real hours on: still the same real day.
-    assert not room_to_paint(goes, AT + timedelta(hours=8), real_time)
-    # The next real day, there is room again.
-    assert room_to_paint(goes, AT + timedelta(days=4), real_time)
 
 
 def test_a_painting_is_its_background_and_its_lines():

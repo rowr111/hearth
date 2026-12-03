@@ -59,6 +59,17 @@ def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
     assert "the sun" not in waiting
 
 
+def test_a_tune_s_title_and_form_wait_but_never_its_notes(conn):
+    Works(conn).tune("a lullaby", "Hush", "melody C4:4", at(1), "workshop")
+    waiting = dict(Translations(conn).waiting(1000))
+    assert waiting == {
+        "Hush": "the title of a tune Juniper made up of its own",
+        "a lullaby": (
+            'the form of a tune Juniper made up, named as in a sentence ("a lullaby")'
+        ),
+    }
+
+
 def test_what_waits_is_newest_first_each_text_once_with_its_kind(conn):
     memory = Memory(conn)
     memory.add_feed(at(1), "did", "watered the herbs")

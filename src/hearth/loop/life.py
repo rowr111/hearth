@@ -5,12 +5,12 @@ the repetition guard (see situation)."""
 
 import random
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from hearth.mail.people import People
-from hearth.remembering.knowledge import Knowledge
+from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.nights import Night, Nights
 from hearth.resident.growth import Growth
@@ -75,6 +75,15 @@ class Life:
             return []
         return [describe(t, self.known_people()) for t in self.threads.open_threads()]
 
+    def known_in_public(
+        self, today: Sequence[FeedEntry], place: str, at: datetime
+    ) -> list[str]:
+        """What comes to mind as it makes something anyone may see: what it noticed
+        `today`, and where it is, bring up what it knows, nothing tied to a
+        person."""
+        noticed = "\n".join(noticed_in(today))
+        return self.knowledge.known(Moment(text=noticed, place=place, public=True), at)
+
     def year_ago(self, day: date) -> Night | None:
         """Its look back on the same day of the year before, if it had one."""
         if self.nights is None:
@@ -130,3 +139,8 @@ class Life:
 def _easing(move: Move | None) -> Activity | None:
     """The activity easing needs right now, if any. Walking eases nothing."""
     return move if isinstance(move, Activity) else None
+
+
+def noticed_in(today: Sequence[FeedEntry]) -> list[str]:
+    """What it noticed in `today`'s feed, as written there."""
+    return [entry.text for entry in today if entry.kind == "noticed"]

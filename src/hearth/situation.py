@@ -65,6 +65,7 @@ def conditions_now(
     has_works: bool = False,
     room_to_read: bool = False,
     room_to_paint: bool = False,
+    room_to_play: bool = False,
 ) -> frozenset[str]:
     """Which conditions are true right now, from what is in the database, for the
     loop's world and the Details page's alike. `older_diary` is whether the diary
@@ -72,9 +73,11 @@ def conditions_now(
     something up now (see to_look_up), `room_to_write` whether it may write more of
     its own today, `has_works` whether it has written anything of its own (see
     making.works), `room_to_read` whether there are books on the shelf and it may
-    read more today (see reading.books), and `room_to_paint` whether it may paint
-    more today, and has it in it to (see making.paintings, and thinking.painting's
-    Painter.can_paint)."""
+    read more today (see reading.books), `room_to_paint` whether it may paint more
+    today, and has it in it to (see making.paintings, and thinking.painting's
+    Painter.can_paint), and `room_to_play` whether it may make up more tunes today,
+    and has it in it to (see making.tunes, and thinking.composing's
+    Composer.can_play)."""
     conditions = set()
     if older_diary:
         conditions.add("older diary")
@@ -88,6 +91,8 @@ def conditions_now(
         conditions.add("room to read")
     if room_to_paint:
         conditions.add("room to paint")
+    if room_to_play:
+        conditions.add("room to play")
     if letters is not None and letters.unread():
         conditions.add("mail waiting")
     if letters is not None and letters.unanswered():

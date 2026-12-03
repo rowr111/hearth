@@ -1,11 +1,13 @@
 """The Its days page: last night's look back, the days before in brief, today's
 diary and today's thoughts (only when asked for, since there can be a few hundred),
-what it wrote and painted of its own today, what it found and kept, the threads it
-closed, and the noticeboard.
+what it wrote, painted and made up at the keyboard of its own today, what it found
+and kept, the threads it closed, and the noticeboard.
 
 What it wrote shows by title alone, each opening whole on the page (in a popup),
-with every part of its serial, for a part of one, to go back and forth through; and
-what it painted by title too, each opening large in a popup."""
+with every part of its serial, for a part of one, to go back and forth through;
+what it painted by title too, each opening large in a popup; and what it made up at
+the keyboard by title, each with a button that plays it, in the browser, a tune it
+reworked with its earlier versions under it, to play too."""
 
 import sqlite3
 from datetime import datetime
@@ -23,6 +25,7 @@ from hearth.site.api.shared import (
     listed,
     page,
     painted_work,
+    played_work,
     thought,
     works_words,
     written,
@@ -100,6 +103,15 @@ def _days(
                 words.say("days.no_paintings"),
             ),
             "close": words.say("works.close"),
+        },
+        "tunes": {
+            **listed(
+                words.say("days.tunes"),
+                _tunes_today(context, conn, said, now),
+                words.say("days.no_tunes"),
+            ),
+            "play": words.say("tunes.play"),
+            "stop": words.say("tunes.stop"),
         },
         "finds": listed(
             words.say("days.found", name=name),
@@ -179,6 +191,18 @@ def _paintings_today(
     return [
         painted_work(context, said, work)
         for work in reversed(Works(conn).painted_on(reflection_day(now)))
+    ]
+
+
+def _tunes_today(
+    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
+) -> list[object]:
+    """What it made up or reworked at the keyboard today, newest first, each version
+    as it was made, with the versions before it (see played_work)."""
+    works = Works(conn)
+    return [
+        played_work(context, said, work, works.versions(work))
+        for work in reversed(works.played_on(reflection_day(now)))
     ]
 
 

@@ -15,7 +15,6 @@ from hearth.making.paintings import MOST_SUBJECT_CHARS, Unread, painted, read_pa
 from hearth.making.works import MOST_TITLE_CHARS, PAINTING, Work
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
 from hearth.thinking.painting import (
-    MOST_IMPRESSION_CHARS,
     SCRIPTED,
     LookContext,
     Looked,
@@ -29,6 +28,7 @@ from hearth.thinking.painting import (
     parse_looked,
     parse_painted,
 )
+from hearth.thinking.workshop import MOST_IMPRESSION_CHARS
 from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 2, 15).astimezone()

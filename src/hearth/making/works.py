@@ -1,27 +1,32 @@
 """What the resident makes, kept as works: its writing, written at the desk in the
-den (see loop.desk), and its paintings, painted at the workshop's
-easel (see loop.easel and making.paintings). A piece stands on its own, or is
-one part of a serial, written a part at a time, which keeps the summary of it so
-far, so the next part can go on from that and the last part alone, never every part
-before it. A painting is kept as its text (see making.paintings), with what it is
-of, its subject, in a few words; its picture is kept beside the database, as a WebP
-named by its number (see config's DataPaths.paintings). A painting hangs in one of
-the gallery's FRAMES frames, one to a frame, as the resident chooses (see
-loop.easel), or is kept in art storage. A painting's title or subject that runs
-long is cut at a word to fit, not refused, so a painting is never lost for its
-name. What is said here of its writing, and every query of writing, is of writing
-alone.
+den (see loop.desk), its paintings, painted at the workshop's easel (see loop.easel
+and making.paintings), and its tunes, made up at the workshop's keyboard (see
+making.tunes). A piece stands on its own, or is one part of a serial, written a
+part at a time, which keeps the summary of it so far, so the next part can go on
+from that and the last part alone, never every part before it. A painting is kept
+as its text (see making.paintings), with what it is of, its subject, in a few
+words; its picture is kept beside the database, as a WebP named by its number (see
+config's DataPaths.paintings). A painting hangs in one of the gallery's FRAMES
+frames, one to a frame, as the resident chooses (see loop.easel), or is kept in art
+storage. A painting's title or subject that runs long is cut at a word to fit, not
+refused, so a painting is never lost for its name. A tune is kept as its text (see
+making.tunes), its form and title cut to fit as a painting's are. A tune may be
+reworked, kept as a new version linked to the one before, which stays as it was;
+its tunes are listed by each one's latest version (see LATEST). What is said here
+of its writing, and every query of writing, is of writing alone.
 
-Every go at the desk or the easel is kept as it begins (see went), kept or not, as
-each costs: the limits a day count goes, not what was kept.
+Every go at the desk, the easel or the keyboard is kept as it begins (see went),
+kept or not, as each costs: the limits a day count goes, not what was kept.
 
 Some limits are kept here, in code, whatever the writer says: at most MOST_A_DAY
-goes at the desk in a town day (see room_today), each piece asked to be up to MOST_WORDS words and
-kept up to WORDS_KEPT, so one that runs a little long is not thrown away; at most
-MOST_OPEN serials open at once, and MOST_PARTS parts to one, the last of which ends
-it; a title the same as one of the last TITLES_COMPARED (see same_title) is not
-taken, for a piece or a serial, since a part's own title may well be "Part one"
-again. A serial not written for LET_GO_AFTER is let go, its parts still kept.
+goes at the desk in a town day (see room_today), each piece asked to be up to
+MOST_WORDS words and kept up to WORDS_KEPT, so one that runs a little long is not
+thrown away; at most MOST_OPEN serials open at once, and MOST_PARTS parts to one,
+the last of which ends it; a title the same as one of the last TITLES_COMPARED (see
+same_title) is not taken, for a piece or a serial, since a part's own title may well
+be "Part one" again, nor for a painting or a tune the title of one of the last
+TITLES_COMPARED of its kind (a tune reworked may keep its own). A serial not written for LET_GO_AFTER is let go, its
+parts still kept.
 
 Everything it writes is kept in the cabinet at the gallery, where anyone may read
 it; the cabinet shows the newest IN_CABINET (see in_cabinet), a serial counting as
@@ -30,19 +35,22 @@ one.
 
 import random
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from hearth import storage
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
-from hearth.making.paintings import MOST_SUBJECT_CHARS, room_to_paint
+from hearth.making.paintings import MOST_SUBJECT_CHARS
+from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
+from hearth.making.tunes import MOST_REWORKINGS
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
-from hearth.town.clock import reflection_day, reflection_span
+from hearth.town.clock import reflection_day, reflection_span, to_local
 
 # The kinds of work, and the ways a serial ends.
 WRITING = "writing"
 PAINTING = "painting"
+MUSIC = "music"
 FINISHED = "finished"
 PUT_DOWN = "put down"
 LET_GO = "let go"
@@ -72,7 +80,10 @@ class Work:
     poem"), its title and text, when and where it made it (town time), for a part
     of a serial, which serial and which part, and for a painting, its subject (its
     text is the painting's, see making.paintings) and the gallery's frame it hangs in,
-    if it hangs (1 to FRAMES, left to right; None, in art storage)."""
+    if it hangs (1 to FRAMES, left to right; None, in art storage). A tune's text is
+    the tune's (see making.tunes); a tune reworked from one of its own has the
+    number of the version it reworks (`before`), and how many times the tune has
+    been reworked with it (`reworked`, 0 for a tune made up new)."""
 
     id: int
     kind: str
@@ -85,6 +96,8 @@ class Work:
     part: int | None = None
     subject: str | None = None
     hung: int | None = None
+    before: int | None = None
+    reworked: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,10 +153,7 @@ class Works:
         form = _fitted(form, MOST_FORM_CHARS, "A form")
         title = _fitted(title, MOST_TITLE_CHARS, "A title")
         subject = _fitted(subject, MOST_SUBJECT_CHARS, "A subject")
-        folded = _folded(title)
-        if any(
-            _folded(work.title) == folded for work in self.paintings(TITLES_COMPARED)
-        ):
+        if self._titled_lately(PAINTING, title):
             raise WorkError(f'"{title}" is the title of something painted lately.')
         with storage.transaction(self.conn):
             work_id = self.conn.execute(
@@ -156,11 +166,7 @@ class Works:
 
     def paintings(self, limit: int) -> list[Work]:
         """Its last `limit` paintings, newest first."""
-        rows = self.conn.execute(
-            f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC LIMIT ?",
-            (PAINTING, limit),
-        )
-        return [_work(row) for row in rows]
+        return self._newest(PAINTING, limit)
 
     def hanging(self) -> dict[int, Work]:
         """The paintings on the gallery's walls, by the frame each hangs in."""
@@ -203,29 +209,110 @@ class Works:
 
     def painted_on(self, day: date) -> list[Work]:
         """What it painted on the town day `day` (see reflection_day), in order."""
-        start, end = reflection_span(day)
-        rows = self.conn.execute(
-            f"{WORKS} WHERE kind = ? AND made_at >= ? AND made_at < ? "
-            "ORDER BY made_at, id",
-            (PAINTING, db_time(start), db_time(end)),
-        )
-        return [_work(row) for row in rows]
+        return self._made_on(PAINTING, day)
 
     def room_to_paint(
         self, now: datetime, real_time: Callable[[datetime], datetime]
     ) -> bool:
-        """Whether it may paint again at `now` (see making.paintings'
-        room_to_paint), by its last goes at the easel: `real_time` is the real
-        moment of a town moment."""
-        rows = self.conn.execute(
-            "SELECT at FROM making_goes WHERE kind = ? ORDER BY at DESC LIMIT ?",
-            (PAINTING, MOST_PAINTED_A_DAY),
+        """Whether it may paint again at `now`: fewer than making.paintings'
+        MOST_A_DAY goes at the easel in the real day it is now (see
+        room_in_a_real_day). `real_time` is the real moment of a town moment."""
+        return self._room_in_a_real_day(PAINTING, MOST_PAINTED_A_DAY, now, real_time)
+
+    def tune(
+        self,
+        form: str,
+        title: str,
+        text: str,
+        at: datetime,
+        place: str,
+        before: Work | None = None,
+    ) -> Work:
+        """Keep a tune, its text read and checked already (see making.tunes),
+        played at `at`, in `place`: its form and title cut at a word to fit if they
+        run long (see _fitted); with `before`, as a new version of that tune,
+        reworked, which may keep its title. Raises WorkError if it cannot be kept:
+        an empty form or title, the title of one of the last TITLES_COMPARED other
+        tunes, or `before` that is not a tune's latest version, or a tune reworked
+        MOST_REWORKINGS times already."""
+        form = _fitted(form, MOST_FORM_CHARS, "A form")
+        title = _fitted(title, MOST_TITLE_CHARS, "A title")
+        but = before.id if before is not None else None
+        if self._titled_lately(MUSIC, title, but):
+            raise WorkError(f'"{title}" is the title of a tune played lately.')
+        with storage.transaction(self.conn):
+            reworked = 0
+            if before is not None:
+                row = self.conn.execute(
+                    f"{WORKS} WHERE id = ? AND kind = ? AND {LATEST}", (but, MUSIC)
+                ).fetchone()
+                if row is None:
+                    raise WorkError("Only a tune's latest version can be reworked.")
+                reworked = row["reworked"] + 1
+                if reworked > MOST_REWORKINGS:
+                    raise WorkError(
+                        f"A tune can be reworked at most {MOST_REWORKINGS} times."
+                    )
+            work_id = self.conn.execute(
+                "INSERT INTO works"
+                " (kind, form, title, body, made_at, place, before, reworked)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (MUSIC, form, title, text, db_time(at), place, but, reworked),
+            ).lastrowid
+        assert work_id is not None
+        return Work(
+            work_id, MUSIC, form, title, text, at, place, before=but, reworked=reworked
         )
-        return room_to_paint([parse_db_time(row["at"]) for row in rows], now, real_time)
+
+    def tunes(self, limit: int) -> list[Work]:
+        """Its last `limit` tunes, newest first, each by its latest version."""
+        return self._newest(MUSIC, limit)
+
+    def versions(self, work: Work) -> list[Work]:
+        """The earlier versions of the tune `work`, newest first: the one it
+        reworks, the one that one reworks, and so on back to the tune as first made
+        up; none for a tune made up new."""
+        earlier: list[Work] = []
+        before = work.before
+        while before is not None:
+            row = self.conn.execute(f"{WORKS} WHERE id = ?", (before,)).fetchone()
+            if row is None:
+                break
+            earlier.append(_work(row))
+            before = row["before"]
+        return earlier
+
+    def to_rework(self) -> list[Work]:
+        """The tunes it may go back to and rework (see making.tunes), newest first,
+        each by its latest version: those reworked fewer than MOST_REWORKINGS times,
+        but the last tune it kept if that was a reworking, so it never reworks the
+        same tune twice running."""
+        last = self._newest(MUSIC, 1)
+        reworked_last = last[0].id if last and last[0].before is not None else None
+        rows = self.conn.execute(
+            f"{WORKS} WHERE kind = ? AND {LATEST} AND reworked < ? AND id IS NOT ? "
+            "ORDER BY made_at DESC, id DESC",
+            (MUSIC, MOST_REWORKINGS, reworked_last),
+        )
+        return [_work(row) for row in rows]
+
+    def played_on(self, day: date) -> list[Work]:
+        """What it made up at the keyboard on the town day `day` (see
+        reflection_day), in order."""
+        return self._made_on(MUSIC, day)
+
+    def room_to_play(
+        self, now: datetime, real_time: Callable[[datetime], datetime]
+    ) -> bool:
+        """Whether it may make up a tune again at `now`: fewer than making.tunes'
+        MOST_A_DAY goes at the keyboard in the real day it is now (see
+        room_in_a_real_day). `real_time` is the real moment of a town moment."""
+        return self._room_in_a_real_day(MUSIC, MOST_PLAYED_A_DAY, now, real_time)
 
     def went(self, kind: str, at: datetime) -> None:
-        """Keep a go at making something of `kind` (WRITING, at the desk, or
-        PAINTING, at the easel), begun at `at`, whatever comes of it."""
+        """Keep a go at making something of `kind` (WRITING, at the desk,
+        PAINTING, at the easel, or MUSIC, at the keyboard), begun at `at`, whatever
+        comes of it."""
         with storage.transaction(self.conn):
             self.conn.execute(
                 "INSERT INTO making_goes (kind, at) VALUES (?, ?)", (kind, db_time(at))
@@ -338,13 +425,7 @@ class Works:
 
     def made_on(self, day: date) -> list[Work]:
         """What it wrote on the town day `day` (see reflection_day), in order."""
-        start, end = reflection_span(day)
-        rows = self.conn.execute(
-            f"{WORKS} WHERE kind = ? AND made_at >= ? AND made_at < ? "
-            "ORDER BY made_at, id",
-            (WRITING, db_time(start), db_time(end)),
-        )
-        return [_work(row) for row in rows]
+        return self._made_on(WRITING, day)
 
     def room_today(self, now: datetime) -> bool:
         """Whether it may write more today: it has had fewer than MOST_A_DAY goes
@@ -358,11 +439,7 @@ class Works:
 
     def latest(self, limit: int) -> list[Work]:
         """The last `limit` things it wrote, newest first."""
-        rows = self.conn.execute(
-            f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC LIMIT ?",
-            (WRITING, limit),
-        )
-        return [_work(row) for row in rows]
+        return self._newest(WRITING, limit)
 
     def in_cabinet(self, most: int = IN_CABINET) -> list[Kept]:
         """Its writing as the gallery's cabinet shows it: newest first, by when a
@@ -408,6 +485,57 @@ class Works:
         folded = _folded(title)
         return any(_folded(row["title"]) == folded for row in rows)
 
+    def _newest(self, kind: str, limit: int) -> list[Work]:
+        """Its last `limit` works of `kind`, newest first: a tune once, by its
+        latest version (see LATEST)."""
+        rows = self.conn.execute(
+            f"{WORKS} WHERE kind = ? AND {LATEST} ORDER BY made_at DESC, id DESC "
+            "LIMIT ?",
+            (kind, limit),
+        )
+        return [_work(row) for row in rows]
+
+    def _made_on(self, kind: str, day: date) -> list[Work]:
+        """Its works of `kind` made on the town day `day` (see reflection_day), in
+        order."""
+        start, end = reflection_span(day)
+        rows = self.conn.execute(
+            f"{WORKS} WHERE kind = ? AND made_at >= ? AND made_at < ? "
+            "ORDER BY made_at, id",
+            (kind, db_time(start), db_time(end)),
+        )
+        return [_work(row) for row in rows]
+
+    def _titled_lately(self, kind: str, title: str, but: int | None = None) -> bool:
+        """Whether `title` is, but for case, spaces and marks, the title of one of
+        its last TITLES_COMPARED works of `kind` (PAINTING or MUSIC), a tune once,
+        by its latest version (see LATEST), leaving out the work `but`, if given
+        (the tune being reworked, whose title is its own to keep)."""
+        rows = self.conn.execute(
+            f"SELECT title FROM works WHERE kind = ? AND {LATEST} AND id IS NOT ? "
+            "ORDER BY made_at DESC, id DESC LIMIT ?",
+            (kind, but, TITLES_COMPARED),
+        )
+        folded = _folded(title)
+        return any(_folded(row["title"]) == folded for row in rows)
+
+    def _room_in_a_real_day(
+        self,
+        kind: str,
+        most: int,
+        now: datetime,
+        real_time: Callable[[datetime], datetime],
+    ) -> bool:
+        """Whether it has had fewer than `most` goes at making something of `kind`
+        in the real day it is at `now` (see room_in_a_real_day), by its last
+        goes."""
+        rows = self.conn.execute(
+            "SELECT at FROM making_goes WHERE kind = ? ORDER BY at DESC LIMIT ?",
+            (kind, most),
+        )
+        goes = [parse_db_time(row["at"]) for row in rows]
+        return room_in_a_real_day(goes, most, now, real_time)
+
     def _add(
         self,
         form: str,
@@ -449,14 +577,31 @@ class Works:
 
 # What the queries read: each work, and each serial with how many parts it has.
 WORKS = (
-    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject, hung "
-    "FROM works"
+    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject, hung, "
+    "before, reworked FROM works"
 )
+# A work that is not an earlier version of a tune, reworked since: a tune's latest
+# version, or any other work.
+LATEST = "id NOT IN (SELECT before FROM works WHERE before IS NOT NULL)"
 SERIALS = (
     "SELECT serials.id, serials.title, serials.form, serials.summary, "
     "serials.started_at, serials.written_at, serials.ended_at, serials.ended, "
     "COUNT(works.id) AS parts FROM serials LEFT JOIN works ON works.serial = serials.id"
 )
+
+
+def room_in_a_real_day(
+    goes: Sequence[datetime],
+    most: int,
+    now: datetime,
+    real_time: Callable[[datetime], datetime],
+) -> bool:
+    """Whether there is room for another go at `now` (town time): fewer than `most`
+    of the goes, had at the town moments `goes`, were on the real day it is now, by
+    the local clock. `real_time` is the real moment of a town moment."""
+    today = to_local(real_time(now)).date()
+    goes_today = sum(1 for at in goes if to_local(real_time(at)).date() == today)
+    return goes_today < most
 
 
 def _within(text: str, most: int, what: str) -> str:
@@ -500,6 +645,8 @@ def _work(row: sqlite3.Row) -> Work:
         part=row["part"],
         subject=row["subject"],
         hung=row["hung"],
+        before=row["before"],
+        reworked=row["reworked"],
     )
 
 

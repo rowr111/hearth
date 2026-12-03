@@ -2,7 +2,8 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { Days as DaysData } from "../data/days";
-import type { Thought } from "../data/shared";
+import type { PlayedWork, Thought } from "../data/shared";
+import { playTune, stopTune } from "../sound/tunes";
 import {
   columns,
   fakeHearth,
@@ -14,6 +15,26 @@ import {
 import { Days } from "./Days";
 
 popupDialogs();
+
+// The player, which makes sound only in a browser, stood in for: each tune played
+// is kept with how to say it ended.
+vi.mock("../sound/tunes", () => ({ playTune: vi.fn(), stopTune: vi.fn() }));
+
+const TUNE: PlayedWork = {
+  title: { text: "Moss on the Clock Weights" },
+  at: MORNING,
+  status: [
+    { said: { text: "a ticking song" } },
+    ", on the flute over the pluck, about 40 seconds, ",
+    { time: MORNING },
+  ],
+  sound: "flute",
+  underSound: "pluck",
+  seconds: 40,
+  notes: [{ at: 0, seconds: 0.625, pitches: [74], under: false }],
+  earlier: [],
+  earlierLabel: null,
+};
 
 const THOUGHT: Thought = {
   at: MORNING,
@@ -116,6 +137,11 @@ const CLOSED: DaysData = {
     ),
     close: "Close the painting",
   },
+  tunes: {
+    ...listed("Played today", [TUNE], "Nothing played today yet."),
+    play: "Play",
+    stop: "Stop",
+  },
   finds: listed("Found and kept", [
     { day: "Year 1, Day 2", text: "a blue feather, in the garden" },
   ]),
@@ -196,7 +222,7 @@ it("groups its parts in three columns: looking back, today, and its things", asy
   await screen.findByText("I fixed the lamp.");
   expect(columns()).toEqual([
     ["looked-back", "week"],
-    ["diary", "works", "paintings", "day-thoughts"],
+    ["diary", "works", "paintings", "tunes", "day-thoughts"],
     ["finds", "closed", "board"],
   ]);
 });
@@ -237,6 +263,7 @@ it("says when there is nothing yet", async () => {
     thoughts: { ...CLOSED.thoughts, count: 0 },
     works: { ...CLOSED.works, items: [] },
     paintings: { ...CLOSED.paintings, items: [] },
+    tunes: { ...CLOSED.tunes, items: [] },
     finds: { ...CLOSED.finds, items: [] },
   });
   showAt("/days");
@@ -249,6 +276,7 @@ it("says when there is nothing yet", async () => {
     screen.getByText("Nothing of its own written today yet.").tagName,
   ).toBe("P");
   expect(screen.getByText("Nothing painted today yet.").tagName).toBe("P");
+  expect(screen.getByText("Nothing played today yet.").tagName).toBe("LI");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Nothing yet.").tagName).toBe("LI");
 });
@@ -289,6 +317,59 @@ it("shows what it painted by title alone, each opening large in a popup", async 
   ).toBe("H2");
   fireEvent.click(screen.getByRole("button", { name: "Close the painting" }));
   expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("plays what it made up with its button, and stops it", async () => {
+  hearthSays(CLOSED);
+  showAt("/days");
+  const play = await screen.findByRole("button", { name: "Play" });
+  expect(play.closest("li")?.textContent).toBe(
+    `Moss on the Clock Weights Play a ticking song, on the flute over the pluck, about 40 seconds, ${MORNING.shown}`,
+  );
+  expect(play.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(play);
+  expect(playTune).toHaveBeenCalledWith(TUNE, expect.any(Function));
+  const stop = screen.getByRole("button", { name: "Stop" });
+  expect(stop.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(stop);
+  expect(stopTune).toHaveBeenCalled();
+  // Played through, or stopped, it can be played again.
+  const ended = vi.mocked(playTune).mock.calls[0]?.[1];
+  ended?.();
+  expect(await screen.findByRole("button", { name: "Play" })).toBeTruthy();
+});
+
+it("lists a reworked tune's earlier versions under it, each to play", async () => {
+  const before: PlayedWork = {
+    ...TUNE,
+    title: { text: "Clock Weights" },
+    at: { ...MORNING, datetime: "2026-11-30T15:00:00+09:00" },
+  };
+  const reworked: PlayedWork = {
+    ...TUNE,
+    status: [
+      { said: { text: "a ticking song" } },
+      ", reworked once, on the flute over the pluck, about 40 seconds, ",
+      { time: MORNING },
+    ],
+    earlier: [before],
+    earlierLabel: "1 earlier version",
+  };
+  hearthSays({ ...CLOSED, tunes: { ...CLOSED.tunes, items: [reworked] } });
+  showAt("/days");
+  const shown = await screen.findByText("1 earlier version");
+  expect(shown.tagName).toBe("SUMMARY");
+  const earlier = shown.closest("details");
+  expect(earlier?.hasAttribute("open")).toBe(false);
+  const [play, playBefore] = screen.getAllByRole("button", { name: "Play" });
+  expect(playBefore?.closest("li")?.textContent).toContain("Clock Weights");
+  expect(earlier?.contains(playBefore ?? null)).toBe(true);
+  expect(earlier?.contains(play ?? null)).toBe(false);
+  // The earlier version plays on its own, on the same player as the newest.
+  if (playBefore) fireEvent.click(playBefore);
+  expect(playTune).toHaveBeenCalledWith(before, expect.any(Function));
+  expect(playBefore?.textContent).toBe("Stop");
+  expect(play?.textContent).toBe("Play");
 });
 
 it("goes back and forth through a serial's parts in its popup", async () => {

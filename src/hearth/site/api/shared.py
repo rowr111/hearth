@@ -5,7 +5,9 @@ and a real moment; the label of the day a moment fell on; and what more than one
 page shows: a thought (Details, Its days, the Town page), a line of the feed
 (Details, the Town page), today's diary (Its days, the Town page's diary card),
 something it wrote of its own, with the words of the popup it opens in (Its days,
-the gallery's cabinet on the Town page) and a letter (the note page, Letters),
+the gallery's cabinet on the Town page), something it painted or made up at the
+keyboard (Its days, and the gallery on the Town page for a painting) and a letter
+(the note page, Letters),
 with what they are made of: the weather it last
 heard, a find's name and where it was found, a thought's choice in words, the
 feed's newest lines, and what letters answered on the noticeboard. And what the
@@ -24,6 +26,7 @@ from http import HTTPStatus
 from hearth.mail.board import Board, Pin
 from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letter, Letters
 from hearth.making.paintings import PICTURE_SUFFIX
+from hearth.making.tunes import Tune, read_tune, timed
 from hearth.making.works import Serial, Work
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
@@ -209,17 +212,10 @@ def written_work(
         detail = words.say("works.parts", count=len(parts))
         opens = 0
     when = town_moment(words, at, context.clock)
-    form_said = {"said": written(said, form)}
-    if detail is None:
-        status = words.parts("works.status", form=form_said, when={"time": when})
-    else:
-        status = words.parts(
-            "works.status_detail", form=form_said, detail=detail, when={"time": when}
-        )
     return {
         "title": written(said, title),
         "at": when,
-        "status": status,
+        "status": _status_line(words, said, form, when, detail),
         "parts": [_work_part(words, said, part, serial) for part in parts],
         "shown": opens,
     }
@@ -234,10 +230,49 @@ def painted_work(context: PageContext, said: Translated, work: Work) -> Data:
     return {
         "title": written(said, work.title),
         "at": when,
-        "status": context.words.parts(
-            "works.status", form={"said": written(said, work.form)}, when={"time": when}
-        ),
+        "status": _status_line(context.words, said, work.form, when),
         "picture": picture_address(work.id),
+    }
+
+
+def played_work(
+    context: PageContext,
+    said: Translated,
+    work: Work,
+    earlier: Sequence[Work] = (),
+) -> Data:
+    """Something it made up at the keyboard, listed by title with a button to play
+    it: with when it was made up, the line under its title (`status`, its form, how
+    many times it has been reworked, if it has, its sounds and how long it lasts,
+    and that time, worded in the page's language, as written_work's), and what the
+    player needs: the melody's sound and the under part's, how long it lasts, in
+    seconds, and each note and chord timed (see making.tunes' timed). With its
+    `earlier` versions (see making.works' versions), each as this makes it, to play
+    in turn, and the words that say how many there are."""
+    words = context.words
+    tune, _ = read_tune(work.body)
+    when = town_moment(words, work.made_at, context.clock)
+    detail = _sounded(words, tune, work.reworked)
+    return {
+        "title": written(said, work.title),
+        "at": when,
+        "status": _status_line(words, said, work.form, when, detail),
+        "sound": tune.sound,
+        "underSound": tune.under_sound or tune.sound,
+        "seconds": round(tune.seconds, 3),
+        "notes": [
+            {
+                "at": round(note.at, 3),
+                "seconds": round(note.seconds, 3),
+                "pitches": list(note.pitches),
+                "under": note.under,
+            }
+            for note in timed(tune)
+        ],
+        "earlier": [played_work(context, said, version) for version in earlier],
+        "earlierLabel": words.say("tunes.earlier", count=len(earlier))
+        if earlier
+        else None,
     }
 
 
@@ -253,6 +288,45 @@ def works_words(words: Words) -> Data:
     return {
         key: words.say(f"works.{key}") for key in ("close", "before", "after", "back")
     }
+
+
+def _status_line(
+    words: Words,
+    said: Translated,
+    form: str,
+    when: dict[str, str],
+    detail: str | None = None,
+) -> list[object]:
+    """The line under the title of something it made, in parts (see Words.parts):
+    its form, as it wrote it; any `detail` (which part of a serial it is, how many
+    parts, or a tune's sounds and length); and when it was made (`when`, a town
+    moment)."""
+    form_said = {"said": written(said, form)}
+    if detail is None:
+        return words.parts("works.status", form=form_said, when={"time": when})
+    return words.parts(
+        "works.status_detail", form=form_said, detail=detail, when={"time": when}
+    )
+
+
+def _sounded(words: Words, tune: Tune, reworked: int = 0) -> str:
+    """A tune's sounds and how long it lasts, in words: on the one, or over the
+    other, where its under part has a sound of its own; after how many times it
+    has been reworked, if it has."""
+    sound = words.say(f"tunes.sounds.{tune.sound}")
+    length = words.say("tunes.length", count=max(1, round(tune.seconds)))
+    if tune.under and tune.under_sound not in (None, tune.sound):
+        under = words.say(f"tunes.sounds.{tune.under_sound}")
+        sounded = words.say("tunes.on_over", sound=sound, under=under, length=length)
+    else:
+        sounded = words.say("tunes.on", sound=sound, length=length)
+    if not reworked:
+        return sounded
+    return words.say(
+        "tunes.reworked_and",
+        reworked=words.say("tunes.reworked", count=reworked),
+        sounded=sounded,
+    )
 
 
 def _work_part(

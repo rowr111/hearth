@@ -12,7 +12,6 @@ serial it goes on with, if any.
 """
 
 import json
-import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -28,7 +27,7 @@ from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask, writing_model
+from hearth.thinking.calls import allowed, ask_or_none, writing_model
 from hearth.thinking.pieces import (
     PIECE_SCHEMA,
     PieceContext,
@@ -37,8 +36,8 @@ from hearth.thinking.pieces import (
     piece_prompt,
     piece_system_prompt,
 )
-from hearth.thinking.prompts import introduction, year_ago
-from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.thinking.prompts import introduction, own_texts, year_ago
+from hearth.thinking.providers.request import Provider, Request
 from hearth.town.clock import (
     birthday_text,
     day_number,
@@ -49,8 +48,6 @@ from hearth.town.clock import (
     years_here,
 )
 from hearth.words import join
-
-log = logging.getLogger(__name__)
 
 MAX_TOKENS = 8000
 FEED_LINES = 60
@@ -261,71 +258,68 @@ class ModelWriter:
         self.character = character
 
     def write_diary(self, context: DiaryContext) -> str | None:
-        system = diary_system_prompt(self.identity, self._own_lines())
+        system = diary_system_prompt(self.identity, own_texts(self.character))
         return self._write(system, diary_prompt(context))
 
     def write_letter(self, context: LetterContext) -> str | None:
-        system = letter_system_prompt(self.identity, self._own_lines())
+        system = letter_system_prompt(self.identity, own_texts(self.character))
         return self._write(system, letter_prompt(context))
-
-    def _own_lines(self) -> list[str]:
-        return self.character.own_texts() if self.character else []
 
     def write_pin(self, context: PinContext) -> PinText | None:
         """One sentence is plenty for the small model, so pins never use the big one."""
         model = self.provider.routine_model
-        if not self.budget.allows(model):
-            log.info("Too tired to think of anything to pin.")
+        if not allowed(self.budget, model, "think of anything to pin"):
             return None
         request = Request(
             model=model,
-            system=pin_system_prompt(self.identity, context.keeper, self._own_lines()),
+            system=pin_system_prompt(
+                self.identity, context.keeper, own_texts(self.character)
+            ),
             prompt=pin_prompt(context),
             max_tokens=PIN_MAX_TOKENS,
             effort="low",
             schema=PIN_SCHEMA,
         )
-        text = self._ask(request, "pin")
+        text = ask_or_none(self.provider, self.budget, request, "pin")
         return parse_pin(text) if text is not None else None
 
     def write_practice_note(self, context: PracticeContext) -> str | None:
         """A sentence or two is plenty for the small model, so these never use the big
         one."""
         model = self.provider.routine_model
-        if not self.budget.allows(model):
-            log.info("Too tired to note how the practice went.")
+        if not allowed(self.budget, model, "note how the practice went"):
             return None
         request = Request(
             model=model,
-            system=practice_system_prompt(self.identity, self._own_lines()),
+            system=practice_system_prompt(self.identity, own_texts(self.character)),
             prompt=practice_prompt(context),
             max_tokens=NOTE_MAX_TOKENS,
             effort="low",
         )
-        text = self._ask(request, "note the practice")
+        text = ask_or_none(self.provider, self.budget, request, "note the practice")
         return (text or "").strip() or None
 
     def write_piece(self, context: PieceContext) -> PieceText | None:
-        model = writing_model(self.provider, self.budget)
+        model = writing_model(self.provider, self.budget, "write")
         if model is None:
-            log.info("Too tired to write: the day's allowance is spent.")
             return None
         request = Request(
             model=model,
-            system=piece_system_prompt(self.identity, self._own_lines()),
+            system=piece_system_prompt(self.identity, own_texts(self.character)),
             prompt=piece_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="medium",
             schema=PIECE_SCHEMA,
         )
-        text = self._ask(request, "write something of its own")
+        text = ask_or_none(
+            self.provider, self.budget, request, "write something of its own"
+        )
         open_serials = {open_serial.serial.id for open_serial in context.serials}
         return parse_piece(text, open_serials) if text is not None else None
 
     def _write(self, system: str, prompt: str) -> str | None:
-        model = writing_model(self.provider, self.budget)
+        model = writing_model(self.provider, self.budget, "write")
         if model is None:
-            log.info("Too tired to write: the day's allowance is spent.")
             return None
         request = Request(
             model=model,
@@ -334,16 +328,8 @@ class ModelWriter:
             max_tokens=MAX_TOKENS,
             effort="medium",
         )
-        text = self._ask(request, "write")
+        text = ask_or_none(self.provider, self.budget, request, "write")
         return (text or "").strip() or None
-
-    def _ask(self, request: Request, doing: str) -> str | None:
-        """The answer's text, or None if there is none: the model could not be
-        reached, or the answer stopped early (see calls)."""
-        try:
-            return ask(self.provider, self.budget, request, doing)
-        except Unreachable:
-            return None
 
 
 def diary_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:

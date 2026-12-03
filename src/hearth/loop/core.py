@@ -15,6 +15,7 @@ from hearth.loop.crafts import Crafting
 from hearth.loop.desk import Desk
 from hearth.loop.easel import Easel
 from hearth.loop.finds import Finding
+from hearth.loop.keyboard import Keyboard
 from hearth.loop.life import Life
 from hearth.loop.mail import Mail
 from hearth.loop.night import Reflecting
@@ -52,6 +53,7 @@ from hearth.state import (
     world_to_json,
 )
 from hearth.storage import load_state_value, save_state, transaction
+from hearth.thinking.composing import Composer
 from hearth.thinking.finder import Finder
 from hearth.thinking.happener import Happener
 from hearth.thinking.looking import Looker
@@ -136,6 +138,7 @@ class Loop:
         painter: Painter | None = None,
         picture_screener: PictureScreener | None = None,
         paintings_folder: Path | None = None,
+        composer: Composer | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -158,7 +161,9 @@ class Loop:
         not offered a book to read. `painter` paints at the workshop's easel,
         `picture_screener` checks each painting before it is kept, and
         `paintings_folder` is where their pictures are kept; without all three, and
-        `works`, it is not offered the easel."""
+        `works`, it is not offered the easel. `composer` makes up tunes at the
+        workshop's keyboard; without it, and `works`, it is not offered the
+        keyboard."""
         self.mind = mind
         names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
@@ -223,6 +228,7 @@ class Loop:
         self.easel = Easel(
             life, self.crafting, works, painter, picture_screener, paintings_folder
         )
+        self.keyboard = Keyboard(life, self.crafting, works, composer)
         self.reflecting = Reflecting(
             life,
             self.crafting,
@@ -436,6 +442,8 @@ class Loop:
             self.desk.write_piece(at, place, activity.doing)
         if activity.writes == "painting":
             self.easel.paint(at, place, activity.doing)
+        if activity.writes == "tune":
+            self.keyboard.play(at, place, activity.doing)
         if activity.removes == "pin":
             self.mail.take_down(at, place)
         if activity.may_find:
@@ -452,12 +460,14 @@ class Loop:
             self.outdoors.chores.tend(activity.tends, at)
 
     def _made_lines(self, activity: Activity) -> list[str]:
-        """What it made at the desk or the easel with `activity`, if anything, as
-        the note on the go is told it."""
+        """What it made at the desk, the easel or the keyboard with `activity`, if
+        anything, as the note on the go is told it."""
         if activity.writes == "work":
             return self.desk.made_lines()
         if activity.writes == "painting":
             return self.easel.made_lines()
+        if activity.writes == "tune":
+            return self.keyboard.made_lines()
         return []
 
     def _advance_to_now(self, current: Move | None, place: str) -> None:
@@ -525,6 +535,7 @@ class Loop:
             has_works=self.reading.has_works(),
             room_to_read=self.reading.room_to_read(now),
             room_to_paint=self.easel.room_to_paint(now),
+            room_to_play=self.keyboard.room_to_play(now),
         )
 
     def _place_notices(self, place: str) -> list[str]:

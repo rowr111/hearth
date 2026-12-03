@@ -26,9 +26,9 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask
+from hearth.thinking.calls import ask_or_none
 from hearth.thinking.prompts import town_named
-from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.thinking.providers.request import Provider, Request
 from hearth.town.finds import Find, Finds, Kind
 from hearth.town.happenings import too_close
 from hearth.words import join, one_line
@@ -136,10 +136,7 @@ class ModelFinder:
             schema=FIND_SCHEMA,
             repeated=True,
         )
-        try:
-            text = ask(self.provider, self.budget, request, "come across something")
-        except Unreachable:
-            return None
+        text = ask_or_none(self.provider, self.budget, request, "come across something")
         if text is None:
             return None
         return parse_find(text, context, self.species)

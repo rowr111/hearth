@@ -80,6 +80,35 @@ export type PaintedWork = {
   picture: string;
 };
 
+// A note or a chord of a tune, as it is played: when it starts and how long it
+// lasts, in seconds from the tune's start; its pitches, as MIDI numbers (60 is the
+// middle C); and whether it is in the part played under the melody.
+export type TimedNote = {
+  at: number;
+  seconds: number;
+  pitches: number[];
+  under: boolean;
+};
+
+// Something it made up at the keyboard, as Its days lists it: its title; when; the
+// line under its title (`status`), worded in the page's language, with its form,
+// how many times it has been reworked, if it has, its sounds, about how long it
+// lasts, and when; and what the player needs: the melody's sound and the under
+// part's, by their names in hearth ("bell"), how long it lasts, in seconds, and its
+// notes. With its earlier versions, newest first, each the same, and the words
+// that say how many there are (null with none).
+export type PlayedWork = {
+  title: Said;
+  at: Time;
+  status: Part[];
+  sound: string;
+  underSound: string;
+  seconds: number;
+  notes: TimedNote[];
+  earlier: PlayedWork[];
+  earlierLabel: string | null;
+};
+
 // The words of the popup something it wrote opens in: the button that closes it,
 // those that go to the part before and after, and the one back to the list it was
 // chosen from, where there is one.

@@ -278,6 +278,8 @@ works = "今日書いたもの"
 no_works = "今日はまだ自分の作品を書いていません。"
 paintings = "今日描いた絵"
 no_paintings = "今日はまだ絵を描いていません。"
+tunes = "今日作った曲"
+no_tunes = "今日はまだ曲を作っていません。"
 
 [works]
 part = "「{serial}」の第{part}回"
@@ -288,6 +290,23 @@ close = "閉じる"
 before = "前の回"
 after = "次の回"
 back = "一覧に戻る"
+
+[tunes]
+play = "再生"
+stop = "停止"
+length = "約{count}秒"
+on = "{sound}で{length}"
+on_over = "{sound}と伴奏の{under}で{length}"
+reworked = "{count}回手直し"
+reworked_and = "{reworked}、{sounded}"
+earlier = "以前の版（{count}）"
+
+[tunes.sounds]
+piano = "ピアノ"
+organ = "オルガン"
+bell = "ベル"
+pluck = "はじく音"
+flute = "フルート"
 
 [days.outcomes]
 done = "完了"

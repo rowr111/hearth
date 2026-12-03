@@ -310,6 +310,9 @@ no_works = "Nothing of its own written today yet."
 # What it painted today, at the workshop's easel, each opening large in a popup.
 paintings = "Painted today"
 no_paintings = "Nothing painted today yet."
+# What it made up today, at the workshop's keyboard, each with a button to play it.
+tunes = "Played today"
+no_tunes = "Nothing played today yet."
 
 # Something it wrote, opened whole in a popup: which part of its serial it is, the
 # button that closes it, and those that go to the part before and after. Listed
@@ -325,6 +328,29 @@ close = "Close"
 before = "The part before"
 after = "The part after"
 back = "Back to the list"
+
+# A tune it made up at the keyboard, as Its days lists it: the buttons that play it
+# and stop it, and the `detail` of the line under its title (see [works]): its
+# sound, and the under part's where that is another, and about how long it lasts,
+# after how many times it has been reworked, if it has. A tune reworked has its
+# earlier versions listed under it, behind a line saying how many.
+# Its sounds come by their names in hearth.
+[tunes]
+play = "Play"
+stop = "Stop"
+length = { one = "about {count} second", other = "about {count} seconds" }
+on = "on the {sound}, {length}"
+on_over = "on the {sound} over the {under}, {length}"
+reworked = { one = "reworked once", other = "reworked {count} times" }
+reworked_and = "{reworked}, {sounded}"
+earlier = { one = "{count} earlier version", other = "{count} earlier versions" }
+
+[tunes.sounds]
+piano = "piano"
+organ = "organ"
+bell = "bell"
+pluck = "pluck"
+flute = "flute"
 
 # How a thread ended, by the outcome's name in hearth.
 [days.outcomes]

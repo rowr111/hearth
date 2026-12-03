@@ -339,9 +339,8 @@ class ModelReflector:
         if not (activities or context.memories or context.diary_entries):
             log.info("Nothing to reflect on yet.")
             return None
-        model = writing_model(self.provider, self.budget)
+        model = writing_model(self.provider, self.budget, "reflect tonight")
         if model is None:
-            log.info("Too tired to reflect tonight: the day's allowance is spent.")
             return None
 
         request = Request(

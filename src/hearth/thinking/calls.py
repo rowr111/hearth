@@ -9,24 +9,39 @@ paid and Unreachable is raised, so the caller can carry on without it, or try ag
 later.
 
 Writing uses the provider's big model while the day's allowance allows it, then its
-small one.
+small one. A call the day's allowance does not allow is not made, and is logged as
+the resident too tired for it.
 """
 
 import logging
 
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.providers.request import Answer, Provider, Request
+from hearth.thinking.providers.request import Answer, Provider, Request, Unreachable
 
 log = logging.getLogger(__name__)
 
+# What is logged when the day's allowance does not allow a call, with what it was to
+# do ("write").
+TOO_TIRED = "Too tired to %s: the day's allowance is spent."
 
-def writing_model(provider: Provider, budget: Budget) -> str | None:
+
+def writing_model(provider: Provider, budget: Budget, to: str) -> str | None:
     """The model to write with: the big one while the day's allowance allows it,
-    then the small one, then none."""
+    then the small one, then none, logged as too tired `to` ("write")."""
     for model in (provider.writing_model, provider.routine_model):
         if budget.allows(model):
             return model
+    log.info(TOO_TIRED, to)
     return None
+
+
+def allowed(budget: Budget, model: str, to: str) -> bool:
+    """Whether the day's allowance allows a call to `model`; if not, it is logged
+    as too tired `to` ("paint")."""
+    if budget.allows(model):
+        return True
+    log.info(TOO_TIRED, to)
+    return False
 
 
 def ask(
@@ -48,6 +63,17 @@ def ask(
         )
         return None
     return answer.text
+
+
+def ask_or_none(
+    provider: Provider, budget: Budget, request: Request, doing: str
+) -> str | None:
+    """As ask, but None too if the model could not be reached or answered with an
+    error, for a caller that carries on without it."""
+    try:
+        return ask(provider, budget, request, doing)
+    except Unreachable:
+        return None
 
 
 def call(

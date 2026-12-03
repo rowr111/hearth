@@ -131,7 +131,13 @@ def what_it_is_told(
                     Works(conn).room_to_paint(
                         now, lambda moment: real_time(context.clock, moment)
                     )
-                    and _painting_allowed(conn, context)
+                    and _big_model_allowed(conn, context)
+                ),
+                room_to_play=(
+                    Works(conn).room_to_play(
+                        now, lambda moment: real_time(context.clock, moment)
+                    )
+                    and _big_model_allowed(conn, context)
                 ),
             ),
             extras_source=Crafts(conn, context.town).activities_at,
@@ -156,10 +162,10 @@ def what_it_is_told(
     return Told(told["observation"], told["feelings"], parse_db_time(told["at"]))
 
 
-def _painting_allowed(conn: sqlite3.Connection, context: PageContext) -> bool:
-    """Whether the big model, which paints, is still within the day's allowance, as
-    the loop's painter asks (see thinking.painting): always, when the allowance is
-    not known."""
+def _big_model_allowed(conn: sqlite3.Connection, context: PageContext) -> bool:
+    """Whether the big model, which paints and makes up tunes, is still within the
+    day's allowance, as the loop's painter and composer ask (see thinking.painting
+    and thinking.composing): always, when the allowance is not known."""
     if context.allowance is None:
         return True
     spent = Budget(conn, real_clock(context.clock), context.allowance).spent_today()

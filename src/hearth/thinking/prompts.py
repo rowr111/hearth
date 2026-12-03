@@ -14,6 +14,7 @@ from typing import Any
 
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
+from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.town.clock import day_of, day_text, to_local, when_text
 from hearth.town.world import MAX_MOVES_PER_CHOICE, Observation
@@ -47,6 +48,12 @@ def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
         f"{town_named(identity.town)}."
         f"{character}"
     )
+
+
+def own_texts(character: Character | None) -> list[str]:
+    """The lines the resident has written about itself, for its introduction: none
+    without a `character`."""
+    return character.own_texts() if character else []
 
 
 def town_named(town: str | None, kind: str = "small town") -> str:
