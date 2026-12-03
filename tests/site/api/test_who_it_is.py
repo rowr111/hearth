@@ -23,7 +23,15 @@ from hearth.remembering.nights import Nights
 from hearth.resident.character import UNSUPPORTED_FOR, Character, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, ProposedBelief, Snapshot
-from hearth.resident.interests import HOBBY_WITHIN, Interests, ProposedInterest
+from hearth.resident.interests import (
+    FADING_AFTER,
+    HOBBY_NIGHTS,
+    HOBBY_WITHIN,
+    MASTERED_SLOWER,
+    MASTERED_WORKS,
+    Interests,
+    ProposedInterest,
+)
 from hearth.resident.knowhow import KnowHow, ProposedTip
 from hearth.resident.practice import Practice
 from hearth.resident.settled import ProposedStatement, Settled
@@ -191,6 +199,33 @@ def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
     into = who_it_is(context)["into"]
     stages = {item["said"]["text"]: item["stage"] for item in into["items"]}
     assert stages["lamps"] == "fading, too tired to keep it up"
+
+
+def test_mastered_interests_say_so_fading_or_let_go(world):
+    conn, context = world
+    interests = Interests(conn)
+    day = reflection_day(NOW)
+
+    def master(name, last):
+        """Feed `name` each night until it is a hobby on `last`, and master it."""
+        for back in range(HOBBY_NIGHTS - 1, -1, -1):
+            night = last - timedelta(days=back)
+            held = {i.name: i.id for i in interests.active(night)}
+            proposed = ProposedInterest(name, "a pale moth circling", held.get(name))
+            at = datetime.combine(night, datetime.min.time()).astimezone()
+            interests.revise([proposed], [], DAY, night, at)
+        interests.master(last, NOW, lambda interest: MASTERED_WORKS)
+
+    master("moths", day - FADING_AFTER * MASTERED_SLOWER - timedelta(days=1))
+    master("kites", day - timedelta(days=1))
+    interests.seed(["the moon"], NOW - timedelta(days=70))
+    conn.execute("UPDATE interests SET mastered_at = formed_at WHERE name = 'the moon'")
+    assert [i.name for i in interests.fade(day, NOW).dropped] == ["the moon"]
+    into = who_it_is(context)["into"]
+    stages = {item["said"]["text"]: item["stage"] for item in into["items"]}
+    assert stages == {"moths": "mastered, fading", "kites": "mastered"}
+    until = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
+    assert into["former"] == f"Used to be into: the moon (mastered, until {until})"
 
 
 def test_practice_and_today_s_spending(world):

@@ -103,6 +103,20 @@ def test_it_is_shown_its_last_painting_whole_and_the_ones_before_by_title():
     assert '- "Moss", of moss on a stone' in prompt
     assert "Resting for now" in prompt and "dusk and pond" in prompt
     assert "You have not painted anything before." not in prompt
+    assert prompt.endswith('or "none" if it is about none of them.')
+
+
+def test_it_says_which_of_what_it_is_into_a_painting_is_about():
+    answer = {
+        "form": "a sketch",
+        "title": "Noon",
+        "subject": "the sun over the hill",
+        "painting": TEXT,
+        "about": "ponds",
+    }
+    assert parse_painted(json.dumps(answer)) == replace(PAINTED, about="ponds")
+    answer["about"] = "none"
+    assert parse_painted(json.dumps(answer)) == PAINTED
 
 
 def test_its_first_painting_says_so():
@@ -151,6 +165,7 @@ def test_the_big_model_paints_then_looks_at_the_picture(conn):
         "title",
         "subject",
         "painting",
+        "about",
     ]
     # It sees the picture, before what it is told of it.
     picture, said = look_call["messages"][0]["content"]

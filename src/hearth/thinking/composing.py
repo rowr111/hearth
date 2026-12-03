@@ -15,7 +15,8 @@ forms of the ones before; and a few tunes of its own, each in full, it may go ba
 to and rework instead, written out whole again as a new version. It keeps to what suits a gentle, all-ages town, as anyone
 may hear what it plays. Its sounds, its tempo and its notes are its own choice: no
 way of playing is asked of it. It is told how long its title may be; one that runs
-longer is cut to fit (see making.works).
+longer is cut to fit (see making.works). It also says which of what it is into the
+tune is about, if any (see thinking.about).
 
 The scripted composer, for running without a model, plays a plain little tune, and
 leaves it as it is. It costs nothing.
@@ -53,6 +54,7 @@ from hearth.remembering.memory import FeedEntry
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
+from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.budget import Budget
 from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import Provider
@@ -88,7 +90,9 @@ JUKEBOX = Showing(
     verb="put it in",
     named=lambda work: f'"{work.title}", {work.form}',
 )
-# What the answers are: the tune's form, title and text; and, going back over it,
+# What the answers are: the tune's form, title and text, which of its tunes it
+# reworked (0 for none), and which of what it is into it is about (see
+# thinking.about); and, going back over it,
 # the mending every look back has (see workshop's MENDING_PROPERTIES), and whether
 # to put it in the jukebox, and, every place full, which tune to take out for it.
 COMPOSE_SCHEMA = {
@@ -98,8 +102,9 @@ COMPOSE_SCHEMA = {
         "title": {"type": "string"},
         "tune": {"type": "string"},
         "rework": {"type": "integer"},
+        **ABOUT_PROPERTY,
     },
-    "required": ["form", "title", "tune", "rework"],
+    "required": ["form", "title", "tune", "rework", *ABOUT_PROPERTY],
     "additionalProperties": False,
 }
 LISTEN_SCHEMA = {
@@ -174,12 +179,15 @@ class TuneContext:
 class Composed:
     """What it made up: its form ("a lullaby") and title, each in its own words, the
     tune's text as it wrote it, and, if it went back to one of the tunes it was
-    offered and reworked it, that tune's number (0 for a tune made up new)."""
+    offered and reworked it, that tune's number (0 for a tune made up new); and the
+    name of what it is into that it is about, if any (`about`, see
+    thinking.about)."""
 
     form: str
     title: str
     text: str
     rework: int = 0
+    about: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -355,13 +363,17 @@ def compose_prompt(context: TuneContext) -> str:
             "",
             (
                 "Answer with its form, its title and the tune itself, and as "
-                "rework, the number of the tune you went back to, or 0 for a new one."
+                "rework, the number of the tune you went back to, or 0 for a new "
+                f"one. {about_ask(context.interests)}"
             ),
         ]
     else:
         parts += [
             "",
-            "Answer with its form, its title and the tune itself, and 0 as rework.",
+            (
+                "Answer with its form, its title and the tune itself, and 0 as "
+                f"rework. {about_ask(context.interests)}"
+            ),
         ]
     return "\n".join(parts)
 
@@ -453,7 +465,7 @@ def parse_composed(text: str) -> Composed | None:
     rework = data.get("rework", 0)
     if not isinstance(rework, int) or isinstance(rework, bool):
         rework = 0
-    return Composed(form, title, tune, rework)
+    return Composed(form, title, tune, rework, read_about(data.get("about")))
 
 
 def parse_listened(text: str) -> Listened | None:

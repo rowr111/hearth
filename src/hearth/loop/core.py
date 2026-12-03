@@ -251,6 +251,7 @@ class Loop:
             board,
             settled,
             views,
+            works,
         )
 
     @property

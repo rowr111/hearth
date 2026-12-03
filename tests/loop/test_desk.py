@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+import pytest
 from loop_town import (
     AFTERNOON,
     MORNING,
@@ -18,6 +19,7 @@ from hearth.making.works import LET_GO_AFTER, MOST_A_DAY, WRITING, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts
+from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
 from hearth.thinking.pieces import PieceText
 from hearth.town.clock import ManualClock
@@ -115,7 +117,7 @@ def test_what_it_did_today_does_not_bring_back_the_first_time_it_did_it(conn, tm
 # --- Writing of its own at the desk -----------------------------------------------
 
 
-def desk_loop(conn, writer):
+def desk_loop(conn, writer, **more):
     clock = ManualClock(AFTERNOON)
     loop = Loop(
         conn,
@@ -126,6 +128,7 @@ def desk_loop(conn, writer):
         works=Works(conn),
         crafts=Crafts(conn, TOWN),
         practice=Practice(conn),
+        **more,
     )
     return loop, clock
 
@@ -162,6 +165,21 @@ def test_at_the_desk_it_writes_a_piece_and_notes_what_it_thinks_of_it(conn):
         'What you just wrote, a poem called "Heron":',
         "Grey and still.",
     ]
+
+
+@pytest.mark.parametrize(("about", "kept"), [("Herons", True), ("kites", False)])
+def test_a_piece_about_what_it_is_into_is_kept_as_about_it(conn, about, kept):
+    interests = Interests(conn, names=["Juniper", "the Keeper"])
+    interests.seed(["herons"], MORNING)
+    writer = DeskWriter(PieceText("a poem", "Heron", "Grey and still.", about=about))
+    loop, clock = desk_loop(conn, writer, interests=interests)
+    sit_at_the_desk(loop, clock)
+    [context] = writer.contexts
+    assert context.interests == ["herons"]
+    [(herons,)] = conn.execute("SELECT id FROM interests WHERE name = 'herons'")
+    [(interest,)] = conn.execute("SELECT interest FROM works")
+    # A name it does not hold is about none of them.
+    assert interest == (herons if kept else None)
 
 
 def test_it_is_shown_its_own_writing_and_open_serials_at_the_desk(conn):

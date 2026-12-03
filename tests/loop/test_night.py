@@ -27,13 +27,14 @@ from hearth.loop.night import TRY_REFLECTING_AGAIN_AFTER
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
+from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.remembering.nights import Nights
 from hearth.resident.character import Character, ProposedLine
 from hearth.resident.growth import Growth, ProposedBelief, Snapshot
 from hearth.resident.identity import Identity
-from hearth.resident.interests import TIRED_CAP, ProposedInterest
+from hearth.resident.interests import HOBBY_NIGHTS, TIRED_CAP, ProposedInterest
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread
 from hearth.resident.views import ProposedView, Views
@@ -627,6 +628,31 @@ def test_interests_nothing_feeds_fade_away_at_night(conn):
     interests.seed(["the moon"], AFTERNOON - timedelta(days=40))
     loop.step()
     assert 'lost interest in "the moon"' in feed(conn, "noticed")
+
+
+def test_a_hobby_with_enough_of_its_work_gone_out_is_mastered_at_night(conn):
+    clock = ManualClock(AFTERNOON)
+    works = Works(conn)
+    loop, interests = interests_loop(
+        conn, clock, Prefer("tidy the den"), FakeReflector(), works=works
+    )
+    today = reflection_day(AFTERNOON)
+    said = ["I saw a pale moth by the lamp."]
+    for back in range(HOBBY_NIGHTS + 1, 0, -1):
+        day = today - timedelta(days=back)
+        held = {i.name: i.id for i in interests.active(day)}
+        proposed = ProposedInterest("moths", "a pale moth", held.get("moths"))
+        interests.revise([proposed], [], said, day, AFTERNOON - timedelta(days=back))
+    [moths] = interests.active(today)
+    assert moths.stage == "hobby"
+    for back, title in enumerate(["Moth", "Lamp", "Wings"], start=1):
+        made = AFTERNOON - timedelta(days=back)
+        works.piece("a poem", title, "Soft wings.", made, "home", interest=moths.id)
+    loop.step()
+    assert 'mastered "moths"' in feed(conn, "noticed")
+    assert 'mastered "moths"' in kept_texts(conn)
+    [mastered] = interests.active(today)
+    assert (mastered.stage, mastered.mastered) == ("mastered", True)
 
 
 # --- What it settles about itself -------------------------------------------------

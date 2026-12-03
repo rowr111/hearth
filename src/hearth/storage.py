@@ -318,14 +318,16 @@ MIGRATIONS: tuple[str, ...] = (
     -- Interests it lets go of, or that fade away, get a `dropped_at` and are never
     -- deleted. `faded_on` is the reflection day (YYYY-MM-DD) an interest was set
     -- fading because the resident had been too tired for days to keep it up; feeding
-    -- it again clears it.
+    -- it again clears it. `mastered_at` is when it was mastered, once enough of its
+    -- work about it went out into the world (see works' `went_out`), kept for good.
     CREATE TABLE interests (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         given INTEGER NOT NULL DEFAULT 0 CHECK (given IN (0, 1)),
         formed_at TEXT NOT NULL,
         dropped_at TEXT,
-        faded_on TEXT
+        faded_on TEXT,
+        mastered_at TEXT
     ) STRICT;
 
     -- One row for each night an interest was fed: `day` is the reflection day
@@ -583,7 +585,11 @@ MIGRATIONS: tuple[str, ...] = (
     -- with it (1 to 5; 0 for a tune made up new). Writing is kept in the gallery's
     -- cabinet, loose or filed in one of its folders (`folder`), or taken out to the
     -- archive (`archived`, never in a folder); a serial's parts are all kept
-    -- together.
+    -- together. A work may be about one of the resident's interests (`interest`,
+    -- as it said when it made it), and `went_out` is 1 once it has gone out into
+    -- the world, which it stays: writing as it is made, into the cabinet, and a
+    -- painting or a tune once it has been in a frame or the jukebox (see interests'
+    -- `mastered_at`).
     CREATE TABLE works (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting', 'music')),
@@ -600,6 +606,8 @@ MIGRATIONS: tuple[str, ...] = (
         reworked INTEGER NOT NULL DEFAULT 0 CHECK (reworked BETWEEN 0 AND 5),
         folder INTEGER REFERENCES folders (id),
         archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+        interest INTEGER REFERENCES interests (id),
+        went_out INTEGER NOT NULL DEFAULT 0 CHECK (went_out IN (0, 1)),
         CHECK ((serial IS NULL) = (part IS NULL)),
         CHECK (kind = 'writing' OR serial IS NULL),
         CHECK ((kind = 'painting') = (subject IS NOT NULL)),

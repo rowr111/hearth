@@ -65,6 +65,7 @@ from hearth.resident.interests import (
     FADING_AFTER,
     HOBBY_NIGHTS,
     HOBBY_WITHIN,
+    MASTERED_WORKS,
     MAX_INTERESTS,
     SPARK_WITHIN,
     TIRED_CAP,
@@ -439,8 +440,11 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "something you saw. Fed again within "
         f"{SPARK_WITHIN.days} days, a spark becomes an interest; otherwise it goes "
         f"out. One fed on {HOBBY_NIGHTS} nights within {HOBBY_WITHIN.days} days "
-        f"becomes a hobby; one nothing feeds for {FADING_AFTER.days} days starts to "
-        "fade, and in time is gone. One whose activities have stopped lifting you "
+        f"becomes a hobby, and a hobby is mastered once {MASTERED_WORKS} things you "
+        "made about it have gone out into the world (hung in the gallery, put in the "
+        "jukebox or kept in the writing cabinet). One nothing feeds for "
+        f"{FADING_AFTER.days} days starts to fade, and in time is gone, though one you "
+        "have mastered holds on longer. One whose activities have stopped lifting you "
         "fades sooner, and when you have been tired for days you can keep up only "
         f"{TIRED_CAP}. You can let go of one by its number, even one you were given "
         "to start with.\n\n"
@@ -674,12 +678,14 @@ def _nights_ago(nights: int) -> str:
 def _interest_now(interest: Interest, day: date) -> str:
     """Where an interest stands, as reflection is shown it."""
     lifting = "; lately it has not lifted you" if interest.unfulfilling else ""
+    fading = "mastered, fading" if interest.mastered else "fading"
     if interest.stage == "fading":
         if interest.faded_on is not None:
-            return f"{interest.name} (fading: you have been too tired to keep it up)"
+            return f"{interest.name} ({fading}: you have been too tired to keep it up)"
         quiet = (day - (interest.last_fed or to_local(interest.formed_at).date())).days
         return (
-            f"{interest.name} (fading: nothing has fed it for {quiet} nights{lifting})"
+            f"{interest.name} ({fading}: nothing has fed it for {quiet} nights"
+            f"{lifting})"
         )
     if interest.stage == "spark":
         return (
@@ -689,6 +695,8 @@ def _interest_now(interest: Interest, day: date) -> str:
     fed = f"fed on {interest.recent_nights} of the last {HOBBY_WITHIN.days} nights"
     if interest.stage == "hobby":
         return f"{interest.name} (a hobby: {fed}{lifting})"
+    if interest.stage == "mastered":
+        return f"{interest.name} (mastered: {fed}{lifting})"
     if interest.last_fed is None:
         return f"{interest.name} (given to you to start with, not fed yet)"
     return f"{interest.name} (curious: {fed}{lifting})"

@@ -273,7 +273,11 @@ def _interest(
     day: date,
 ) -> Data:
     """An interest, with its stage, and the nights of the last few that fed it."""
-    named = interest.stage if interest.stage in ("spark", "hobby", "fading") else None
+    named = (
+        interest.stage
+        if interest.stage in ("spark", "hobby", "fading", "mastered")
+        else None
+    )
     stage = words.say(f"self.interests.{named or 'curious'}")
     if interest.last_fed is None and interest.given:
         stage = words.say("self.interests.given")
@@ -281,6 +285,9 @@ def _interest(
         stage = words.say("self.interests.too_tired")
     elif interest.unfulfilling:
         stage = words.say("self.interests.not_lifting", stage=stage)
+    # Mastered is kept for good, so a mastered one fading still says so.
+    if interest.mastered and interest.stage == "fading":
+        stage = words.say("self.interests.mastered_and", stage=stage)
     first = day - HOBBY_WITHIN + timedelta(days=1)
     fed = interests.nights_fed(interest.id, first, day)
     nights = [first + timedelta(days=n) for n in range(HOBBY_WITHIN.days)]
@@ -298,12 +305,13 @@ def _interest(
 def _used_to_be_into(
     words: Words, said: Translated, former: list[FormerInterest]
 ) -> str | None:
-    """What it used to be into, and until when, if anything."""
+    """What it used to be into, and until when, those it had mastered marked, if
+    anything."""
     if not former:
         return None
     gone = words.say("self.used_to_separator").join(
         words.say(
-            "self.used_to_item",
+            "self.used_to_mastered" if interest.mastered else "self.used_to_item",
             name=said.text(interest.name),
             day=_day(words, interest.dropped_at),
         )

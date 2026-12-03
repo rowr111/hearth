@@ -19,6 +19,11 @@ takes its place there. A frame and a place in the jukebox are each a slot (see
 SLOTS), put up and taken down the same way (see put_up). What is said here of its
 writing, and every query of writing, is of writing alone.
 
+A work may be about one of the resident's interests, as it says as it makes it.
+Once it has gone out into the world (written, as everything written goes into the
+cabinet; or hung in a frame, or put in the jukebox), it counts toward mastering
+that interest (see gone_out_about, and resident.interests).
+
 Every go at the desk, the easel or the keyboard is kept as it begins (see went),
 kept or not, as each costs: the limits a day count goes, not what was kept.
 
@@ -185,23 +190,39 @@ class Works:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
 
-    def piece(self, form: str, title: str, body: str, at: datetime, place: str) -> Work:
-        """Keep a piece written on its own at `at`, in `place`. Raises WorkError for
-        one that cannot be kept (see the module)."""
+    def piece(
+        self,
+        form: str,
+        title: str,
+        body: str,
+        at: datetime,
+        place: str,
+        interest: int | None = None,
+    ) -> Work:
+        """Keep a piece written on its own at `at`, in `place`, about `interest` (an
+        interest's id), if about one of them. Raises WorkError for one that cannot
+        be kept (see the module)."""
         form, title, body = self._checked(form, title, body)
         if self.same_title(title):
             raise WorkError(f'"{title}" is the title of something written lately.')
         with storage.transaction(self.conn):
-            return self._add(form, title, body, at, place)
+            return self._add(form, title, body, at, place, interest=interest)
 
     def painting(
-        self, form: str, title: str, subject: str, text: str, at: datetime, place: str
+        self,
+        form: str,
+        title: str,
+        subject: str,
+        text: str,
+        at: datetime,
+        place: str,
+        interest: int | None = None,
     ) -> Work:
         """Keep a painting, its text read and checked already (see
-        making.paintings), painted at `at`, in `place`: its form, title and subject
-        cut at a word to fit if they run long (see _fitted). Raises WorkError if it
-        cannot be kept: an empty form, title or subject, or the title of one of the
-        last TITLES_COMPARED paintings."""
+        making.paintings), painted at `at`, in `place`, about `interest`, if about
+        one: its form, title and subject cut at a word to fit if they run long (see
+        _fitted). Raises WorkError if it cannot be kept: an empty form, title or
+        subject, or the title of one of the last TITLES_COMPARED paintings."""
         form = _fitted(form, MOST_FORM_CHARS, "A form")
         title = _fitted(title, MOST_TITLE_CHARS, "A title")
         subject = _fitted(subject, MOST_SUBJECT_CHARS, "A subject")
@@ -209,9 +230,10 @@ class Works:
             raise WorkError(f'"{title}" is the title of something painted lately.')
         with storage.transaction(self.conn):
             work_id = self.conn.execute(
-                "INSERT INTO works (kind, form, title, body, made_at, place, subject)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (PAINTING, form, title, text, db_time(at), place, subject),
+                "INSERT INTO works"
+                " (kind, form, title, body, made_at, place, subject, interest)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (PAINTING, form, title, text, db_time(at), place, subject, interest),
             ).lastrowid
         assert work_id is not None
         return Work(work_id, PAINTING, form, title, text, at, place, subject=subject)
@@ -263,7 +285,10 @@ class Works:
                 "UPDATE works SET slot = NULL WHERE kind = ? AND slot = ?",
                 (kind, slot),
             )
-            self.conn.execute("UPDATE works SET slot = ? WHERE id = ?", (slot, work_id))
+            # Shown, it has gone out into the world, which it stays.
+            self.conn.execute(
+                "UPDATE works SET slot = ?, went_out = 1 WHERE id = ?", (slot, work_id)
+            )
         return down if down is not None and down.id != work_id else None
 
     def painting_numbers(self) -> list[int]:
@@ -293,12 +318,14 @@ class Works:
         at: datetime,
         place: str,
         before: Work | None = None,
+        interest: int | None = None,
     ) -> Work:
         """Keep a tune, its text read and checked already (see making.tunes),
-        played at `at`, in `place`: its form and title cut at a word to fit if they
-        run long (see _fitted); with `before`, as a new version of that tune,
-        reworked, which may keep its title, and takes that version's place in the
-        jukebox, if it was in it. Raises WorkError if it cannot be kept: an empty
+        played at `at`, in `place`, about `interest`, if about one: its form and
+        title cut at a word to fit if they run long (see _fitted); with `before`, as
+        a new version of that tune, reworked, which may keep its title, and takes
+        that version's place in the jukebox, if it was in it, so goes out into the
+        world with it. Raises WorkError if it cannot be kept: an empty
         form or title, the title of one of the last TITLES_COMPARED other tunes, or
         `before` that is not a tune's latest version, or a tune reworked
         MOST_REWORKINGS times already."""
@@ -322,10 +349,22 @@ class Works:
                     )
                 self.conn.execute("UPDATE works SET slot = NULL WHERE id = ?", (but,))
             work_id = self.conn.execute(
-                "INSERT INTO works"
-                " (kind, form, title, body, made_at, place, before, reworked, slot)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (MUSIC, form, title, text, db_time(at), place, but, reworked, slot),
+                "INSERT INTO works (kind, form, title, body, made_at, place, before,"
+                " reworked, slot, interest, went_out)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    MUSIC,
+                    form,
+                    title,
+                    text,
+                    db_time(at),
+                    place,
+                    but,
+                    reworked,
+                    slot,
+                    interest,
+                    int(slot is not None),
+                ),
             ).lastrowid
         assert work_id is not None
         return Work(
@@ -404,10 +443,11 @@ class Works:
         body: str,
         at: datetime,
         place: str,
+        interest: int | None = None,
     ) -> Work:
         """Begin a serial called `serial_title` with its first part, `title`, at `at`,
-        in `place`, with the summary of it so far. Raises WorkError if it cannot
-        begin (see the module)."""
+        in `place`, with the summary of it so far, the part about `interest`, if
+        about one. Raises WorkError if it cannot begin (see the module)."""
         form, title, body = self._checked(form, title, body)
         serial_title = _within(serial_title, MOST_TITLE_CHARS, "A serial's title")
         summary = _within(summary, MOST_SUMMARY_CHARS, "A serial's summary")
@@ -423,7 +463,7 @@ class Works:
                 "VALUES (?, ?, ?, ?, ?)",
                 (serial_title, form, summary, db_time(at), db_time(at)),
             ).lastrowid
-            return self._add(form, title, body, at, place, serial, 1)
+            return self._add(form, title, body, at, place, serial, 1, interest=interest)
 
     def next_part(
         self,
@@ -434,12 +474,14 @@ class Works:
         at: datetime,
         place: str,
         finished: bool = False,
+        interest: int | None = None,
     ) -> Work:
         """Write the next part of the open serial `serial_id`, at `at`, in `place`,
-        with the summary of it so far; it ends the serial if `finished`, or if it is
-        its MOST_PARTS-th. The part is kept with the others, in their folder; a
-        serial taken out to the archive comes back to the cabinet with it, loose.
-        Raises WorkError if it cannot be written (see the module)."""
+        with the summary of it so far, about `interest`, if about one; it ends the
+        serial if `finished`, or if it is its MOST_PARTS-th. The part is kept with
+        the others, in their folder; a serial taken out to the archive comes back
+        to the cabinet with it, loose. Raises WorkError if it cannot be written (see
+        the module)."""
         summary = _within(summary, MOST_SUMMARY_CHARS, "A serial's summary")
         with storage.transaction(self.conn):
             serial = self.serial(serial_id)
@@ -455,7 +497,9 @@ class Works:
                 self.conn.execute(
                     "UPDATE works SET archived = 0 WHERE serial = ?", (serial.id,)
                 )
-            work = self._add(form, title, body, at, place, serial.id, part, folder)
+            work = self._add(
+                form, title, body, at, place, serial.id, part, folder, interest
+            )
             self.conn.execute(
                 "UPDATE serials SET summary = ?, written_at = ? WHERE id = ?",
                 (summary, db_time(at), serial.id),
@@ -526,6 +570,32 @@ class Works:
     def latest(self, limit: int) -> list[Work]:
         """The last `limit` things it wrote, newest first."""
         return self._newest(WRITING, limit)
+
+    def gone_out_about(self, interest: int) -> int:
+        """How many works about `interest` (an interest's id) have gone out into
+        the world: a serial counting as one work, and a tune's versions as one."""
+        rows = self.conn.execute(
+            "SELECT id, serial FROM works WHERE interest = ? AND went_out = 1",
+            (interest,),
+        ).fetchall()
+        # Each reworked version, by the version it reworks.
+        reworks: dict[int, int] = dict(
+            self.conn.execute("SELECT id, before FROM works WHERE before IS NOT NULL")
+        )
+
+        def first_version(work_id: int) -> int:
+            while work_id in reworks:
+                work_id = reworks[work_id]
+            return work_id
+
+        return len(
+            {
+                ("serial", row["serial"])
+                if row["serial"] is not None
+                else ("work", first_version(row["id"]))
+                for row in rows
+            }
+        )
 
     def in_cabinet(self) -> list[Kept]:
         """Its writing as the gallery's cabinet keeps it, loose or filed, not taken
@@ -767,12 +837,24 @@ class Works:
         serial: int | None = None,
         part: int | None = None,
         folder: int | None = None,
+        interest: int | None = None,
     ) -> Work:
+        # Writing goes into the cabinet as it is written, so out into the world.
         work_id = self.conn.execute(
-            "INSERT INTO works"
-            " (kind, form, title, body, made_at, place, serial, part, folder)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (WRITING, form, title, body, db_time(at), place, serial, part, folder),
+            "INSERT INTO works (kind, form, title, body, made_at, place, serial, part,"
+            " folder, interest, went_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            (
+                WRITING,
+                form,
+                title,
+                body,
+                db_time(at),
+                place,
+                serial,
+                part,
+                folder,
+                interest,
+            ),
         ).lastrowid
         assert work_id is not None
         return Work(

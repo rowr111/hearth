@@ -34,6 +34,7 @@ from hearth.making.works import (
     Works,
     room_in_a_real_day,
 )
+from hearth.resident.interests import Interests
 
 # A town morning, after the day began at 4 am.
 NOW = datetime(2026, 11, 27, 9).astimezone()
@@ -684,3 +685,62 @@ def test_a_reworking_takes_its_tune_s_place_in_the_jukebox(conn):
     again = rework(works, other, title="Moss Again", minutes=6)
     assert again.slot is None
     assert works.put_away(MUSIC) == [again]
+
+
+# --- Gone out into the world ------------------------------------------------------
+
+
+def test_what_has_gone_out_about_an_interest_is_counted_each_work_once(conn):
+    interests = Interests(conn, names=["Juniper"])
+    interests.seed(["moths", "kites"], NOW)
+    moths, kites = (interest.id for interest in interests.active(NOW.date()))
+    works = Works(conn)
+    # Writing goes into the cabinet as it is written, so out into the world.
+    works.piece("a poem", "Moss", "Moss on the stones.", NOW, "home", interest=moths)
+    # A painting goes out once it is hung, and stays out once taken down.
+    pond = works.painting(
+        "a sketch", "The Pond", "the pond", PAINTED, NOW, "workshop", interest=moths
+    )
+    assert works.gone_out_about(moths) == 1
+    works.put_up(pond.id, PAINTING, 1)
+    assert works.gone_out_about(moths) == 2
+    # A serial counts once, however many parts it has.
+    first = works.start_serial(
+        "The Lantern Keeper",
+        "a little fiction",
+        "A lamp is lit.",
+        "The Lamp",
+        "It began.",
+        NOW,
+        "home",
+        interest=moths,
+    )
+    assert first.serial is not None
+    works.next_part(
+        first.serial,
+        "The Bridge",
+        "Then the bridge.",
+        "A lamp is lit, and a bridge is crossed.",
+        NOW + timedelta(minutes=1),
+        "home",
+        interest=moths,
+    )
+    assert works.gone_out_about(moths) == 3
+    # A tune goes out in the jukebox, and its reworkings count with it.
+    rain = works.tune(
+        "a lullaby", "Rain on the Roof", TUNE, NOW, "workshop", interest=moths
+    )
+    assert works.gone_out_about(moths) == 3
+    works.put_up(rain.id, MUSIC, 1)
+    again = works.tune(
+        "a lullaby",
+        "Rain on the Roof",
+        TUNE,
+        NOW + timedelta(minutes=2),
+        "workshop",
+        before=rain,
+        interest=moths,
+    )
+    assert again.slot == 1
+    assert works.gone_out_about(moths) == 4
+    assert works.gone_out_about(kites) == 0

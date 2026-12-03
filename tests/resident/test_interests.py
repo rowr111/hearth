@@ -9,6 +9,8 @@ from hearth.resident.interests import (
     FADING_AFTER,
     HOBBY_NIGHTS,
     HOBBY_WITHIN,
+    MASTERED_SLOWER,
+    MASTERED_WORKS,
     MAX_INTERESTS,
     MAX_NAME_CHARS,
     SPARK_NIGHTS,
@@ -343,3 +345,89 @@ def test_an_interest_set_fading_comes_back_when_fed_or_goes_if_not(interests):
     assert back["old clocks"].stage == "fading"
     gone = day + FADED_DROPPED_AFTER
     assert [i.name for i in interests.fade(gone, night(gone)).dropped] == [clocks.name]
+
+
+# --- Mastered ---------------------------------------------------------------------
+
+
+def hobby(interests, name="moths"):
+    """An interest that has become a hobby, fed on DAY and each night after until it
+    did; and the day it did."""
+    [interest] = feed_on(interests, DAY, new(name)).new
+    for offset in range(1, HOBBY_NIGHTS):
+        feed_on(interests, DAY + timedelta(days=offset), fed(interest))
+    return interest, DAY + timedelta(days=HOBBY_NIGHTS - 1)
+
+
+def works_out(count):
+    return lambda interest_id: count
+
+
+def test_a_hobby_with_enough_works_gone_out_is_mastered(interests):
+    _, day = hobby(interests)
+    assert interests.master(day, night(day), works_out(MASTERED_WORKS - 1)) == []
+    [mastered] = interests.master(day, night(day), works_out(MASTERED_WORKS))
+    assert (mastered.name, mastered.stage, mastered.mastered) == (
+        "moths",
+        "mastered",
+        True,
+    )
+    assert describe(mastered) == "moths (mastered)"
+    # Mastered once, it is not mastered again.
+    assert interests.master(day, night(day), works_out(MASTERED_WORKS)) == []
+
+
+def test_only_a_hobby_is_mastered(interests):
+    caught(interests)
+    day = DAY + timedelta(days=1)
+    assert interests.master(day, night(day), works_out(10)) == []
+
+
+def test_a_mastered_interest_fades_and_goes_more_slowly(interests):
+    _, day = hobby(interests)
+    interests.master(day, night(day), works_out(MASTERED_WORKS))
+    [still] = interests.active(day + FADING_AFTER)
+    assert still.stage == "mastered"
+    [quiet] = interests.active(day + FADING_AFTER * MASTERED_SLOWER)
+    assert quiet.stage == "fading"
+    assert quiet.mastered
+    assert describe(quiet) == "moths (mastered, fading)"
+    later = day + DROPPED_AFTER
+    assert interests.fade(later, night(later)) == Fadings()
+    gone = day + DROPPED_AFTER * MASTERED_SLOWER
+    assert [i.name for i in interests.fade(gone, night(gone)).dropped] == ["moths"]
+
+
+def test_a_mastered_interest_fed_again_while_fading_is_mastered_again_at_once(
+    interests,
+):
+    moths, day = hobby(interests)
+    interests.master(day, night(day), works_out(MASTERED_WORKS))
+    fading = day + FADING_AFTER * MASTERED_SLOWER
+    feed_on(interests, fading, fed(moths))
+    [back] = interests.active(fading)
+    assert (back.stage, back.mastered) == ("mastered", True)
+
+
+def test_tired_it_sets_a_mastered_interest_fading_last(interests):
+    [moths, clocks] = feed_on(interests, DAY, new("moths"), new("old clocks")).new
+    for offset in range(1, HOBBY_NIGHTS):
+        feed_on(interests, DAY + timedelta(days=offset), fed(moths), fed(clocks))
+    day = DAY + timedelta(days=HOBBY_NIGHTS - 1)
+    about_moths = {moths.id: MASTERED_WORKS}
+    interests.master(day, night(day), lambda i: about_moths.get(i, 0))
+    # Old clocks goes on being fed, on more nights than moths, which it has mastered.
+    for offset in range(HOBBY_NIGHTS, HOBBY_NIGHTS + 2):
+        feed_on(interests, DAY + timedelta(days=offset), fed(clocks))
+    later = DAY + timedelta(days=HOBBY_NIGHTS + 1)
+    assert [i.name for i in interests.hold_to(1, later)] == ["old clocks"]
+
+
+def test_a_mastered_interest_let_go_is_remembered_as_mastered(interests):
+    _, day = hobby(interests)
+    interests.master(day, night(day), works_out(MASTERED_WORKS))
+    caught(interests, "old clocks")
+    gone = day + DROPPED_AFTER * MASTERED_SLOWER
+    interests.fade(gone, night(gone))
+    former = {i.name: i.mastered for i in interests.former(5)}
+    assert former == {"moths": True, "old clocks": False}

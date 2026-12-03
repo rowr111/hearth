@@ -22,6 +22,7 @@ from hearth.resident.interests import describe as describe_interest
 from hearth.resident.needs import Needs
 from hearth.resident.threads import Threads, describe
 from hearth.situation import stale_on
+from hearth.thinking.about import names_it
 from hearth.town.clock import (
     YEAR_DAYS,
     Clock,
@@ -84,6 +85,17 @@ class Life:
         if self.interests is None:
             return []
         return [describe_interest(i) for i in self.interests.active(reflection_day(at))]
+
+    def interest_named(self, at: datetime, name: str | None) -> int | None:
+        """The interest held at `at` that `name` names, as a work it made says it is
+        about (see thinking.about), by its id; or None for none, or a name that is
+        not one it holds."""
+        if self.interests is None or name is None:
+            return None
+        for interest in self.interests.active(reflection_day(at)):
+            if names_it(name, interest.name):
+                return interest.id
+        return None
 
     def described_threads(self) -> list[str]:
         if self.threads is None:

@@ -8,6 +8,7 @@ from hearth.making.tunes import IN_JUKEBOX, describe, read_tune
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
 from hearth.making.works import MUSIC, Works
 from hearth.resident.crafts import Crafts
+from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
 from hearth.thinking.composing import Composed, Listened
 from hearth.town.clock import ManualClock
@@ -42,7 +43,7 @@ class KeyboardComposer:
         return self.listened
 
 
-def keyboard_loop(conn, composer):
+def keyboard_loop(conn, composer, **more):
     clock = ManualClock(AFTERNOON)
     loop = Loop(
         conn,
@@ -54,6 +55,7 @@ def keyboard_loop(conn, composer):
         crafts=Crafts(conn, TOWN),
         practice=Practice(conn),
         composer=composer,
+        **more,
     )
     loop.world.state.location = "workshop"
     return loop, clock
@@ -112,6 +114,19 @@ def test_a_tune_it_leaves_as_it_was_is_kept_so(conn):
     play_at_the_keyboard(loop, clock)
     [work] = Works(conn).tunes(5)
     assert (work.title, work.body) == ("Rain", RAIN)
+
+
+def test_a_tune_about_what_it_is_into_is_kept_as_about_it(conn):
+    interests = Interests(conn, names=["Juniper", "the Keeper"])
+    interests.seed(["rain"], MORNING)
+    composer = KeyboardComposer(Composed("a lullaby", "Rain", RAIN, about="rain"))
+    loop, clock = keyboard_loop(conn, composer, interests=interests)
+    play_at_the_keyboard(loop, clock)
+    [context] = composer.contexts
+    assert context.interests == ["rain"]
+    [(rain,)] = conn.execute("SELECT id FROM interests WHERE name = 'rain'")
+    [(interest,)] = conn.execute("SELECT interest FROM works")
+    assert interest == rain
 
 
 def test_lines_it_could_not_read_are_told_back_and_left_out(conn):

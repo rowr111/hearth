@@ -94,7 +94,8 @@ def test_it_is_shown_its_last_tune_whole_and_the_ones_before_by_title():
     assert "You have not made up a tune before." not in prompt
     assert "you may rework it" not in prompt
     assert prompt.endswith(
-        "Answer with its form, its title and the tune itself, and 0 as rework."
+        "Answer with its form, its title and the tune itself, and 0 as rework. "
+        'As about, answer "none".'
     )
 
 
@@ -121,7 +122,8 @@ def test_it_may_rework_a_tune_it_is_offered_each_whole_by_its_number():
         "sound organ\ntempo 120\nmelody C4:1"
     ) in prompt
     assert prompt.endswith(
-        "and as rework, the number of the tune you went back to, or 0 for a new one."
+        "and as rework, the number of the tune you went back to, or 0 for a new one. "
+        'As about, answer "none".'
     )
 
 
@@ -137,6 +139,19 @@ def test_going_back_over_a_reworking_says_what_it_reworked():
 def test_which_tune_it_reworked_is_read_and_anything_else_is_a_new_one(rework, read):
     answer = {"form": "a lullaby", "title": "Rain", "tune": TEXT, "rework": rework}
     assert parse_composed(json.dumps(answer)) == replace(COMPOSED, rework=read)
+
+
+def test_it_says_which_of_what_it_is_into_a_tune_is_about():
+    asked = compose_prompt(context(interests=["rain (a hobby)"]))
+    assert asked.endswith('or "none" if it is about none of them.')
+    answer = {
+        "form": "a lullaby",
+        "title": "Rain",
+        "tune": TEXT,
+        "rework": 0,
+        "about": "rain",
+    }
+    assert parse_composed(json.dumps(answer)) == replace(COMPOSED, about="rain")
 
 
 def test_going_back_over_it_shows_its_lines_numbered_and_how_it_goes():
@@ -213,6 +228,7 @@ def test_the_big_model_composes_then_goes_back_over_it(conn):
         "title",
         "tune",
         "rework",
+        "about",
     ]
     assert listen_call["output_config"]["format"]["schema"]["required"] == [
         "impression",

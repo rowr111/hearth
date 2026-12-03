@@ -169,7 +169,13 @@ class Easel:
         try:
             with transaction(self.life.conn):
                 work = works.painting(
-                    made.form, title, made.subject, painting.text(), at, place
+                    made.form,
+                    title,
+                    made.subject,
+                    painting.text(),
+                    at,
+                    place,
+                    interest=self.life.interest_named(at, made.about),
                 )
                 self._keep_picture(work.id, picture)
                 memory.note(

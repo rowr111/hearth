@@ -8,7 +8,8 @@ full, and one older thing at random, also in full, so it sees how it writes with
 always seeing the same things; the titles of the rest; its notes on writing; and its
 serials still open, each by the summary of it so far and its last part. Whether it
 writes a piece on its own, begins a serial, or goes on with one is its own choice.
-The limits on what is kept are in making.works, whatever it answers.
+The limits on what is kept are in making.works, whatever it answers. It also says
+which of what it is into the piece is about, if any (see thinking.about).
 """
 
 import json
@@ -20,6 +21,7 @@ from hearth.making.works import MOST_OPEN, MOST_WORDS, Serial, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
+from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.prompts import introduction
 from hearth.town.clock import day_number, day_text, to_local, town_moment
 from hearth.words import join
@@ -30,7 +32,8 @@ FEED_LINES = 60
 # on with ("none" for a piece on its own, "new" to begin one, named in
 # serial_title, or an open serial's number), the summary of that serial so far with
 # this part, whether this part finishes it, and which open serial, if any, it puts
-# down ("none" for none).
+# down ("none" for none); and which of what it is into it is about (see
+# thinking.about).
 NONE = "none"
 NEW = "new"
 PIECE_SCHEMA = {
@@ -44,6 +47,7 @@ PIECE_SCHEMA = {
         "so_far": {"type": "string"},
         "finished": {"type": "boolean"},
         "put_down": {"type": "string"},
+        **ABOUT_PROPERTY,
     },
     "required": [
         "form",
@@ -54,6 +58,7 @@ PIECE_SCHEMA = {
         "so_far",
         "finished",
         "put_down",
+        *ABOUT_PROPERTY,
     ],
     "additionalProperties": False,
 }
@@ -97,8 +102,9 @@ class PieceText:
     """What the resident wrote at the desk: its form ("a poem"), title and text;
     the open serial it goes on with (`serial`), or the title of one it begins
     (`new_serial`), or neither, for a piece on its own; for a serial, the summary of
-    it so far with this part, and whether this part finishes it; and an open serial
-    it puts down, if any."""
+    it so far with this part, and whether this part finishes it; an open serial it
+    puts down, if any; and the name of what it is into that it is about, if any
+    (`about`, see thinking.about)."""
 
     form: str
     title: str
@@ -108,6 +114,7 @@ class PieceText:
     so_far: str = ""
     finished: bool = False
     put_down: int | None = None
+    about: str | None = None
 
 
 def piece_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
@@ -183,7 +190,7 @@ def piece_prompt(context: PieceContext) -> str:
             "next part; as so_far, the summary of that serial so far, this part "
             "included (empty for a piece on its own); as finished, whether this "
             "part ends it; and as put_down, the number of an open serial you are "
-            f'putting down, or "{NONE}".'
+            f'putting down, or "{NONE}". {about_ask(context.interests)}'
         ),
     ]
     return "\n".join(parts)
@@ -231,6 +238,7 @@ def parse_piece(text: str, open_serials: Collection[int]) -> PieceText | None:
         so_far=so_far if (continued or new_serial) else "",
         finished=data["finished"] and (continued is not None or new_serial is not None),
         put_down=put_down,
+        about=read_about(data.get("about")),
     )
 
 

@@ -8,6 +8,7 @@ from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import painted, read_painting
 from hearth.making.works import FRAMES, PAINTING, Works
 from hearth.resident.crafts import Crafts
+from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
 from hearth.thinking.painting import Looked, Painted
 from hearth.thinking.screening import Verdict
@@ -43,7 +44,7 @@ class EaselPainter:
         return self.looked
 
 
-def easel_loop(conn, tmp_path, painter, screener=None):
+def easel_loop(conn, tmp_path, painter, screener=None, **more):
     clock = ManualClock(AFTERNOON)
     loop = Loop(
         conn,
@@ -57,6 +58,7 @@ def easel_loop(conn, tmp_path, painter, screener=None):
         painter=painter,
         picture_screener=screener if screener is not None else FakeScreener(),
         paintings_folder=tmp_path / "paintings",
+        **more,
     )
     loop.world.state.location = "workshop"
     return loop, clock
@@ -119,6 +121,19 @@ def test_a_painting_it_leaves_as_it_was_is_kept_so(conn, tmp_path):
     paint_at_the_easel(loop, clock)
     [work] = Works(conn).paintings(5)
     assert (work.title, work.body) == ("Noon", SUN)
+
+
+def test_a_painting_about_what_it_is_into_is_kept_as_about_it(conn, tmp_path):
+    interests = Interests(conn, names=["Juniper", "the Keeper"])
+    interests.seed(["the sun"], MORNING)
+    painter = EaselPainter(Painted("a sketch", "Noon", "the sun", SUN, "The Sun"))
+    loop, clock = easel_loop(conn, tmp_path, painter, interests=interests)
+    paint_at_the_easel(loop, clock)
+    [context] = painter.contexts
+    assert context.interests == ["the sun"]
+    [(sun,)] = conn.execute("SELECT id FROM interests WHERE name = 'the sun'")
+    [(interest,)] = conn.execute("SELECT interest FROM works")
+    assert interest == sun
 
 
 def test_a_long_subject_is_cut_to_fit_and_the_painting_kept(conn, tmp_path):

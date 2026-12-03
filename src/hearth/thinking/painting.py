@@ -15,7 +15,8 @@ checked in code, after (see the loop). It keeps to what suits a gentle, all-ages
 town, as anyone may see what it paints; the picture is checked after too (see
 screening). What it paints, and in what colors, is its own choice: no way of
 painting is asked of it. It is told how long its title and subject may be; one that
-runs longer is cut to fit (see making.works).
+runs longer is cut to fit (see making.works). It also says which of what it is
+into the painting is about, if any (see thinking.about).
 
 The scripted painter, for running without a model, paints a plain little
 landscape, of a subject not resting, and leaves it as it is, hung nowhere. It costs
@@ -48,6 +49,7 @@ from hearth.remembering.memory import FeedEntry
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
+from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.budget import Budget
 from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import Picture, Provider
@@ -67,7 +69,8 @@ log = logging.getLogger(__name__)
 # MOST_SHAPES shapes, or what it would change in one.
 PAINT_MAX_TOKENS = 16000
 LOOK_MAX_TOKENS = 12000
-# What the answers are: the painting's form, title, subject and text; and, looking
+# What the answers are: the painting's form, title, subject and text, and which of
+# what it is into it is about (see thinking.about); and, looking
 # at it, what it makes of it (its impression: an answer field asking for its
 # "thoughts" is refused by Anthropic's filter against drawing out a model's
 # reasoning), its title (the same, or a new one), any lines to change in their
@@ -82,8 +85,9 @@ PAINT_SCHEMA = {
         "title": {"type": "string"},
         "subject": {"type": "string"},
         "painting": {"type": "string"},
+        **ABOUT_PROPERTY,
     },
-    "required": ["form", "title", "subject", "painting"],
+    "required": ["form", "title", "subject", "painting", *ABOUT_PROPERTY],
     "additionalProperties": False,
 }
 # How it is asked whether to hang a painting in the gallery, and what to take down
@@ -174,12 +178,15 @@ class PaintingContext:
 @dataclass(frozen=True, slots=True)
 class Painted:
     """What it painted: its form ("a sketch"), title and subject ("the pond at
-    dusk"), each in its own words, and the painting's text as it wrote it."""
+    dusk"), each in its own words, and the painting's text as it wrote it; and the
+    name of what it is into that it is about, if any (`about`, see
+    thinking.about)."""
 
     form: str
     title: str
     subject: str
     text: str
+    about: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,7 +359,10 @@ def paint_prompt(context: PaintingContext) -> str:
         ]
     parts += [
         "",
-        "Answer with its form, its title, its subject and the painting itself.",
+        (
+            "Answer with its form, its title, its subject and the painting itself. "
+            f"{about_ask(context.interests)}"
+        ),
     ]
     return "\n".join(parts)
 
@@ -412,7 +422,7 @@ def parse_painted(text: str) -> Painted | None:
         log.warning("The painting could not be read: %s", error)
         return None
     form, title, subject, painting = (value.strip() for value in values)
-    return Painted(form, title, subject, painting)
+    return Painted(form, title, subject, painting, read_about(data.get("about")))
 
 
 def parse_looked(text: str) -> Looked | None:

@@ -146,7 +146,15 @@ class Keyboard:
                     log.info("Its tune was left as it was: %s", error)
         try:
             with transaction(self.life.conn):
-                work = works.tune(made.form, title, tune.text(), at, place, reworks)
+                work = works.tune(
+                    made.form,
+                    title,
+                    tune.text(),
+                    at,
+                    place,
+                    reworks,
+                    interest=self.life.interest_named(at, made.about),
+                )
                 memory.note(
                     at,
                     "did",

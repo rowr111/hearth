@@ -12,9 +12,10 @@ from hearth.loop.life import Life
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import name_of
+from hearth.making.works import Works
 from hearth.remembering.diary import Diary, Entry
 from hearth.remembering.knowledge import craft_key, place_key
-from hearth.remembering.memory import PERSON_STRENGTH
+from hearth.remembering.memory import BIG_STRENGTH, PERSON_STRENGTH
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.evidence import borne_out_by
@@ -96,13 +97,16 @@ class Reflecting:
         board: Board | None = None,
         settled: Settled | None = None,
         views: Views | None = None,
+        works: Works | None = None,
     ) -> None:
         """`reflector` looks back on the day with it; without one, and the life's
         `growth`, it does not. `character` keeps its lines about itself, `settled`
         what it has settled about itself, and `views` what it thinks of the places,
         crafts and interests in its life. Its diary, and what it wrote in `letters`
         and pinned on the `board`, are what it looks back on of its own words, with
-        its notes on its crafts, from `crafting`."""
+        its notes on its crafts, from `crafting`. `works` keeps what it makes, and
+        what of it has gone out into the world, which masters its hobbies (see
+        resident.interests' master); without it, none is mastered."""
         self.life = life
         self.crafting = crafting
         self.reflector = reflector
@@ -112,6 +116,7 @@ class Reflecting:
         self.board = board
         self.settled = settled
         self.views = views
+        self.works = works
         reflected = load_state_value(life.conn, "reflection") or {}
         self.reflected_day = (
             date.fromisoformat(reflected["day"]) if reflected.get("day") else None
@@ -226,6 +231,7 @@ class Reflecting:
                 self._let_lines_fade(at)
                 self._let_threads_drift(at)
                 self._let_interests_fade(day, at)
+                self._master_interests(day, at)
                 self._hold_and_fade_views(day, at)
             else:
                 for keep in reflection.keep:
@@ -242,6 +248,7 @@ class Reflecting:
                 self._let_threads_drift(at)
                 self._revise_interests(reflection, context, at)
                 self._let_interests_fade(day, at)
+                self._master_interests(day, at)
                 crafting.ask(reflection, context, at)
                 crafting.take_up(reflection, at)
                 crafting.revise_know_how(reflection, context, at)
@@ -325,6 +332,23 @@ class Reflecting:
             ]
         for text in told:
             self.life.memory.add_feed(at, "noticed", text)
+
+    def _master_interests(self, day: date, at: datetime) -> None:
+        """Master the hobbies with enough of what it made about them gone out into
+        the world (see resident.interests' master), each a big memory."""
+        interests, works = self.life.interests, self.works
+        if interests is None or works is None:
+            return
+        place = self.life.world.state.location
+        for interest in interests.master(day, at, works.gone_out_about):
+            self.life.memory.note(
+                at,
+                "noticed",
+                f'mastered "{interest.name}"',
+                place,
+                BIG_STRENGTH,
+                big=True,
+            )
 
     def _interest_cap(self, day: date) -> int:
         """How many interests it can keep up: TIRED_CAP after TIRED_DAYS days running

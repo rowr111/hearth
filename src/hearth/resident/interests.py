@@ -13,25 +13,28 @@ each rung harder to reach than the last:
   curious, and otherwise it goes out;
 - curious: given to it to start with, or a spark fed again, or fed now and then;
 - a hobby: fed on at least HOBBY_NIGHTS nights within HOBBY_WITHIN;
+- mastered, the top of the ladder: a hobby once MASTERED_WORKS of its works about it
+  have gone out into the world (see master), kept for good; it fades and drops in
+  MASTERED_SLOWER times the time, and fed again while fading it is mastered again at
+  once;
 - fading: nothing has fed it for FADING_AFTER, or it was set fading because it had
   been too tired to keep it up;
 - dropped: nothing has fed it for DROPPED_AFTER, or for FADED_DROPPED_AFTER since it
   was set fading.
 
-Mastered, the top of the ladder, waits for Stage 4. An interest can stop doing it
-good: once the latest UNFULFILLING_FROM of its feeds that were measured (an activity
+An interest can stop doing it good: once the latest UNFULFILLING_FROM of its feeds that were measured (an activity
 fed it, and how that left its mood is known, see growth) did not lift its mood on the
 whole, it is unfulfilling. From then on only feeds that did lift it count (those
 before still do), and it fades and drops in half the time.
 
 At most MAX_INTERESTS are held at once; after TIRED_DAYS days of being quite tired
 (the rest need at TIRED_REST or more, on average), at most TIRED_CAP are kept up, and
-the weakest of the rest are set fading. No word may run through too many of them (see
+the weakest of the rest are set fading, a mastered one last. No word may run through too many of them (see
 fixation). Nothing is deleted.
 """
 
 import sqlite3
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -63,7 +66,12 @@ TIRED_REST = 0.6
 TIRED_CAP = 3
 FADED_DROPPED_AFTER = timedelta(days=7)
 
-type Stage = Literal["spark", "curious", "hobby", "fading"]
+# A hobby is mastered once this many of its works about it have gone out into the
+# world; mastered, it fades and drops in this many times the time.
+MASTERED_WORKS = 3
+MASTERED_SLOWER = 2
+
+type Stage = Literal["spark", "curious", "hobby", "mastered", "fading"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +83,8 @@ class Interest:
     fading for being
     too tired, if it was and nothing has fed it since, and `caught` is False while it
     is still a spark that has not been fed again. `first_fed` is the first night it
-    was fed, from which a spark has SPARK_WITHIN to catch."""
+    was fed, from which a spark has SPARK_WITHIN to catch. `mastered` is whether it
+    was ever mastered, which it stays, fading or not."""
 
     id: int
     name: str
@@ -88,6 +97,7 @@ class Interest:
     faded_on: date | None = None
     caught: bool = True
     first_fed: date | None = None
+    mastered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,11 +114,13 @@ class ProposedInterest:
 
 @dataclass(frozen=True, slots=True)
 class FormerInterest:
-    """Something it used to be into, and when it stopped."""
+    """Something it used to be into, and when it stopped, and whether it had
+    mastered it."""
 
     name: str
     formed_at: datetime
     dropped_at: datetime
+    mastered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,8 +147,11 @@ class Fadings:
 def describe(interest: Interest) -> str:
     """An interest as the resident is shown it, with where it stands."""
     if interest.stage == "fading":
-        return f"{interest.name} (fading)"
-    notes = {"spark": ["a spark"], "hobby": ["a hobby"]}.get(interest.stage, [])
+        mastered = "mastered, " if interest.mastered else ""
+        return f"{interest.name} ({mastered}fading)"
+    notes = {"spark": ["a spark"], "hobby": ["a hobby"], "mastered": ["mastered"]}.get(
+        interest.stage, []
+    )
     if interest.unfulfilling:
         notes.append("no longer lifting you")
     return f"{interest.name} ({', '.join(notes)})" if notes else interest.name
@@ -154,7 +169,7 @@ class Interests:
         day)."""
         rows = self.conn.execute(
             """
-            SELECT id, name, given, formed_at, faded_on FROM interests
+            SELECT id, name, given, formed_at, faded_on, mastered_at FROM interests
             WHERE dropped_at IS NULL ORDER BY formed_at, id
             """
         ).fetchall()
@@ -287,7 +302,7 @@ class Interests:
         """What it used to be into, the most recently dropped first."""
         rows = self.conn.execute(
             """
-            SELECT name, formed_at, dropped_at FROM interests
+            SELECT name, formed_at, dropped_at, mastered_at FROM interests
             WHERE dropped_at IS NOT NULL ORDER BY dropped_at DESC, id DESC LIMIT ?
             """,
             (limit,),
@@ -297,14 +312,36 @@ class Interests:
                 name=row["name"],
                 formed_at=parse_db_time(row["formed_at"]),
                 dropped_at=parse_db_time(row["dropped_at"]),
+                mastered=row["mastered_at"] is not None,
             )
             for row in rows
         ]
 
+    def master(
+        self, day: date, at: datetime, works_out: Callable[[int], int]
+    ) -> list[Interest]:
+        """As of `day`, master every hobby with at least MASTERED_WORKS works about
+        it gone out into the world, as `works_out` counts them by the interest's
+        id. Returns those mastered now."""
+        ready = [
+            interest
+            for interest in self.active(day)
+            if interest.stage == "hobby" and works_out(interest.id) >= MASTERED_WORKS
+        ]
+        with transaction(self.conn):
+            for interest in ready:
+                self.conn.execute(
+                    "UPDATE interests SET mastered_at = ? WHERE id = ?",
+                    (db_time(at), interest.id),
+                )
+        mastered = {interest.id for interest in ready}
+        return [interest for interest in self.active(day) if interest.id in mastered]
+
     def fade(self, day: date, at: datetime) -> Fadings:
         """As of `day`, put out every spark not fed again within SPARK_WITHIN, and
         drop every interest nothing has fed for DROPPED_AFTER (half that while it is
-        unfulfilling) or for FADED_DROPPED_AFTER since it was set fading."""
+        unfulfilling) or for FADED_DROPPED_AFTER since it was set fading (each
+        MASTERED_SLOWER times as long once it is mastered, see _waits)."""
         dropped, went_out = [], []
         for interest in self.active(day):
             if not interest.caught:
@@ -315,12 +352,12 @@ class Interests:
                     went_out.append(interest)
                 continue
             quiet = day - self._quiet_since(interest)
-            gone_after = (
-                UNFULFILLING_DROPPED_AFTER if interest.unfulfilling else DROPPED_AFTER
+            _, gone_after, faded_gone_after = _waits(
+                interest.unfulfilling, interest.mastered
             )
             faded_long = (
                 interest.faded_on is not None
-                and day - interest.faded_on >= FADED_DROPPED_AFTER
+                and day - interest.faded_on >= faded_gone_after
             )
             if quiet >= gone_after or faded_long:
                 dropped.append(interest)
@@ -331,11 +368,17 @@ class Interests:
 
     def hold_to(self, cap: int, day: date) -> list[Interest]:
         """Keep up at most `cap` interests on `day`, setting the weakest of the rest
-        fading: sparks first, then the least fed lately, then the longest unfed.
-        Returns the ones set fading."""
+        fading: sparks first, then the least fed lately, then the longest unfed, a
+        mastered one last. Returns the ones set fading."""
         kept_up = [i for i in self.active(day) if i.stage != "fading"]
         weakest_first = sorted(
-            kept_up, key=lambda i: (i.caught, i.recent_nights, self._quiet_since(i))
+            kept_up,
+            key=lambda i: (
+                i.mastered,
+                i.caught,
+                i.recent_nights,
+                self._quiet_since(i),
+            ),
         )
         faded = weakest_first[: max(0, len(kept_up) - cap)]
         with transaction(self.conn):
@@ -380,10 +423,14 @@ class Interests:
         )
         formed_at = parse_db_time(row["formed_at"])
         faded_on = date.fromisoformat(row["faded_on"]) if row["faded_on"] else None
+        mastered = row["mastered_at"] is not None
         quiet_since = _quiet_from(last_fed, formed_at)
-        fading_after = UNFULFILLING_FADING_AFTER if unfulfilling else FADING_AFTER
+        fading_after, _, _ = _waits(unfulfilling, mastered)
         if faded_on is not None or day - quiet_since >= fading_after:
             stage: Stage = "fading"
+        elif mastered:
+            # Fed again while fading, it is mastered again at once.
+            stage = "mastered"
         elif not caught:
             stage = "spark"
         elif recent >= HOBBY_NIGHTS:
@@ -402,6 +449,7 @@ class Interests:
             faded_on=faded_on,
             caught=caught,
             first_fed=feeds[0][0] if feeds else None,
+            mastered=mastered,
         )
 
     def _quiet_since(self, interest: Interest) -> date:
@@ -434,6 +482,20 @@ class Interests:
             "UPDATE interests SET dropped_at = ? WHERE id = ?",
             (db_time(at), interest_id),
         )
+
+
+def _waits(
+    unfulfilling: bool, mastered: bool
+) -> tuple[timedelta, timedelta, timedelta]:
+    """How long an interest waits, unfed, before it fades, and before it drops,
+    and how long after it was set fading for being too tired it drops: half the
+    time while it is unfulfilling, MASTERED_SLOWER times the time once mastered."""
+    if unfulfilling:
+        fading, dropped = UNFULFILLING_FADING_AFTER, UNFULFILLING_DROPPED_AFTER
+    else:
+        fading, dropped = FADING_AFTER, DROPPED_AFTER
+    slower = MASTERED_SLOWER if mastered else 1
+    return fading * slower, dropped * slower, FADED_DROPPED_AFTER * slower
 
 
 def _quiet_from(last_fed: date | None, formed_at: datetime) -> date:

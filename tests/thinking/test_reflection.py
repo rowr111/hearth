@@ -29,6 +29,7 @@ from hearth.resident.crafts import (
 )
 from hearth.resident.growth import MAX_BELIEFS, ActivityStats, Belief
 from hearth.resident.interests import (
+    MASTERED_WORKS,
     MAX_INTERESTS,
     TIRED_CAP,
     Interest,
@@ -791,6 +792,20 @@ def test_sparks_unfulfilling_and_tired_interests_are_shown_as_such():
         "you)"
     ) in text
     assert "3. rain (fading: you have been too tired to keep it up)" in text
+
+
+def test_mastered_interests_are_shown_as_mastered_fading_or_not():
+    mastered = replace(INTERESTS[0], stage="mastered", mastered=True)
+    quiet = replace(INTERESTS[2], name="kites", mastered=True)
+    text = reflection_prompt(replace(CONTEXT, interests=[mastered, quiet]))
+    assert "1. old clocks (mastered: fed on 6 of the last 14 nights)" in text
+    assert "2. kites (mastered, fading: nothing has fed it for 12 nights)" in text
+
+
+def test_the_system_prompt_explains_mastering():
+    text = reflection_system_prompt(IDENTITY)
+    assert f"a hobby is mastered once {MASTERED_WORKS} things you" in text
+    assert "holds on longer" in text
 
 
 def test_the_system_prompt_explains_sparks_and_what_fed_an_interest():

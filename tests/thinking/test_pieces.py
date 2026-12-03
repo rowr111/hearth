@@ -68,6 +68,7 @@ def answer(**more):
         "so_far": "",
         "finished": False,
         "put_down": "none",
+        "about": "none",
     }
     return json.dumps({**answered, **more})
 
@@ -96,6 +97,7 @@ def test_the_prompt_holds_its_day_and_its_own_writing():
     assert "The lamp hums low." in text
     assert "- Rain" in text
     assert "You have not written anything of your own before." not in text
+    assert text.endswith('or "none" if it is about none of them.')
 
 
 def test_the_prompt_shows_each_open_serial_by_its_summary_and_last_part():
@@ -170,6 +172,16 @@ def test_going_on_with_a_serial_and_putting_another_down():
 )
 def test_an_answer_that_cannot_be_read_is_refused(text):
     assert parse_piece(text, {4}) is None
+
+
+@pytest.mark.parametrize(
+    ("about", "read"),
+    [("herons", "herons"), ("herons (a hobby)", "herons"), ("none", None)],
+)
+def test_it_says_which_of_what_it_is_into_a_piece_is_about(about, read):
+    piece = parse_piece(answer(about=about), {4})
+    assert piece is not None
+    assert piece.about == read
 
 
 def test_a_piece_on_its_own_finishes_nothing_and_keeps_no_summary():

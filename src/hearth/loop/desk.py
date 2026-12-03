@@ -149,10 +149,12 @@ class Desk:
         self, written: PieceText, at: datetime, place: str
     ) -> tuple[Work, str]:
         """Keep what it wrote at the desk, putting down first the serial it said it
-        would: the work, and how having written it reads in its feed. Raises
+        would, and about the interest it named, if it holds it (see life's
+        interest_named): the work, and how having written it reads in its feed. Raises
         WorkError if it cannot be kept (see making.works)."""
         works = self.works
         assert works is not None
+        interest = self.life.interest_named(at, written.about)
         if written.put_down is not None:
             put_down = works.put_down(written.put_down, at)
             if put_down is not None:
@@ -168,6 +170,7 @@ class Desk:
                 written.text,
                 at,
                 place,
+                interest=interest,
             )
             return work, (
                 f'began {written.form}, "{written.new_serial}", with its first '
@@ -182,6 +185,7 @@ class Desk:
                 at,
                 place,
                 finished=written.finished,
+                interest=interest,
             )
             serial = works.serial(written.serial)
             assert serial is not None
@@ -190,7 +194,9 @@ class Desk:
                     f'finished "{serial.title}" with its last part, "{work.title}"'
                 )
             return work, f'wrote part {work.part} of "{serial.title}", "{work.title}"'
-        work = works.piece(written.form, written.title, written.text, at, place)
+        work = works.piece(
+            written.form, written.title, written.text, at, place, interest=interest
+        )
         return work, f'wrote {work.form}, "{work.title}"'
 
     def made_lines(self) -> list[str]:
