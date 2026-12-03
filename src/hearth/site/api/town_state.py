@@ -21,7 +21,7 @@ from typing import Any
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
-from hearth.making.works import FRAMES, Works
+from hearth.making.works import FRAMES, PAINTING, Works
 from hearth.remembering.thoughts import Thoughts
 from hearth.site.api.shared import known_weather, picture_address
 from hearth.site.context import PageContext, connect_read_only
@@ -61,7 +61,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
         latest = Thoughts(conn).latest(1)
         chores = Chores(conn, context.town).states(now)
         finds = len(Finds(conn, ()).kept())
-        hanging = Works(conn).hanging()
+        hanging = Works(conn).shown(PAINTING)
     finally:
         conn.close()
     local = to_local(now)

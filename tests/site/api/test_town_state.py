@@ -9,7 +9,7 @@ from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
-from hearth.making.works import FRAMES, Works
+from hearth.making.works import FRAMES, PAINTING, Works
 from hearth.resident.identity import Identity
 from hearth.site.api.town_state import town_state
 from hearth.site.context import load_page_context
@@ -65,7 +65,7 @@ def test_the_gallery_s_frames_show_the_picture_hanging_in_each(database):
     sun = "circle 1 1 1 fill #000"
     pond = works.painting("a sketch", "Pond", "the pond", sun, AFTERNOON, "workshop")
     works.painting("a sketch", "Moon", "the moon", sun, AFTERNOON, "workshop")
-    works.hang(pond.id, 3)
+    works.put_up(pond.id, PAINTING, 3)
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
     assert town_state(context)["frames"] == [
         None,

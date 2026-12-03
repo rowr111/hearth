@@ -15,7 +15,7 @@ from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
-from hearth.making.works import Works
+from hearth.making.works import PAINTING, Works
 from hearth.reading.books import Shelf, load_books
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Source, Topic
@@ -740,7 +740,7 @@ def test_each_frame_shows_what_hangs_in_it_and_art_storage_the_rest(database):
         "a study", "Pond", "the pond", sun, NOW - timedelta(days=1), "workshop"
     )
     hung = works.painting("a sketch", "Noon", "the sun", sun, NOW, "workshop")
-    works.hang(hung.id, 2)
+    works.put_up(hung.id, PAINTING, 2)
     shown = shown_cards(database)
     frames = shown["frame"]
     assert (frames["title"], frames["nothing"], frames["close"]) == (

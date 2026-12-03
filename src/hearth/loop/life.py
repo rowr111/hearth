@@ -1,8 +1,10 @@
 """The resident's life, as every part of the loop shares it: the world it lives in and
 its needs, what it remembers and knows, the people it knows, and what has grown in it
 (its measurements, interests, threads and nights); and how its needs move along, with
-the repetition guard (see situation)."""
+the repetition guard (see situation), and how what it made is shown at the gallery
+(see Life.put_up)."""
 
+import logging
 import random
 import sqlite3
 from collections.abc import Mapping, Sequence
@@ -10,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from hearth.mail.people import People
+from hearth.making.works import SLOTS, Work, Works
 from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.nights import Night, Nights
@@ -30,12 +33,24 @@ from hearth.town.clock import (
 from hearth.town.moves import Activity, Move
 from hearth.town.world import World
 
+log = logging.getLogger(__name__)
+
 # Writing: how far back in the feed to look for today's events.
 FEED_FOR_WRITING = 300
 
 # The repetition guard (see situation): an activity that feels stale today, after so
 # much of it yesterday, eases needs STALE_EASE as much.
 STALE_EASE = 0.5
+
+
+@dataclass(frozen=True, slots=True)
+class PutUpWords:
+    """How the feed says a work went up at the gallery (see Life.put_up): `up`, put
+    up where nothing was, and `swapped`, put up in place of another, taken down;
+    each with {title}, and `swapped` with {down}, the title of what came down."""
+
+    up: str
+    swapped: str
 
 
 @dataclass
@@ -83,6 +98,34 @@ class Life:
         person."""
         noticed = "\n".join(noticed_in(today))
         return self.knowledge.known(Moment(text=noticed, place=place, public=True), at)
+
+    def put_up(
+        self,
+        works: Works,
+        work: Work,
+        take_down: int | None,
+        at: datetime,
+        said: PutUpWords,
+    ) -> None:
+        """Show `work` at the gallery, as it chose (see making.works' put_up): in
+        the first slot free of its kind, or, every one full, in place of the one it
+        named in `take_down`, whose work is taken down. Named no slot there is, with
+        none free, it stays where it was kept. The feed says what went up, and what
+        came down, as `said` words it."""
+        most = SLOTS[work.kind]
+        shown = works.shown(work.kind)
+        free = next((s for s in range(1, most + 1) if s not in shown), None)
+        slot = free if free is not None else take_down
+        if slot not in range(1, most + 1):
+            log.info('"%s" was not put up: no place was free.', work.title)
+            return
+        down = works.put_up(work.id, work.kind, slot)
+        if down is None:
+            self.memory.add_feed(at, "did", said.up.format(title=work.title))
+        else:
+            self.memory.add_feed(
+                at, "did", said.swapped.format(title=work.title, down=down.title)
+            )
 
     def year_ago(self, day: date) -> Night | None:
         """Its look back on the same day of the year before, if it had one."""

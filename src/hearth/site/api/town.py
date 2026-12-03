@@ -24,7 +24,7 @@ from datetime import datetime
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People, name_of
-from hearth.making.works import FRAMES, Works
+from hearth.making.works import FRAMES, PAINTING, Works
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
@@ -512,7 +512,7 @@ def _frame_card(
     """The gallery's frames, left to right: the painting hanging in each (see
     painted_work), or None for an empty one, for the frame clicked to open large in
     a popup; with what an empty one says, and the popup's words."""
-    words, hanging = context.words, Works(conn).hanging()
+    words, hanging = context.words, Works(conn).shown(PAINTING)
     return {
         "title": words.say("cards.frame.title"),
         "frames": [
@@ -536,7 +536,7 @@ def _storage_card(
     words = context.words
     this_month = real_month(words, real_clock(context.clock).now())
     months: dict[str, list[Data]] = {}
-    for work in Works(conn).in_storage():
+    for work in Works(conn).put_away(PAINTING):
         month = real_month(words, real_time(context.clock, work.made_at))
         months.setdefault(month, []).append(painted_work(context, said, work))
     return {

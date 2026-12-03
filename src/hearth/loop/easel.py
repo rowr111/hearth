@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from hearth.loop.crafts import Crafting
-from hearth.loop.life import Life
+from hearth.loop.life import Life, PutUpWords
 from hearth.making.paintings import (
     PICTURE_SUFFIX,
     SUBJECTS_COMPARED,
@@ -18,7 +18,7 @@ from hearth.making.paintings import (
     revised,
     subject_words,
 )
-from hearth.making.works import FRAMES, PAINTING, Work, WorkError, Works
+from hearth.making.works import PAINTING, Work, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.painting import LookContext, Painter, PaintingContext
 from hearth.thinking.screening import PictureScreener
@@ -28,6 +28,13 @@ from hearth.town.clock import real_time
 # its paintings before the last it is shown at the easel, by title and subject.
 PAINTING_MEMORY_STRENGTH = 0.6
 PAINTINGS_SHOWN = 8
+# How the feed says a painting was hung in the gallery: in the first frame free,
+# left to right, or, every frame full, in place of the one it chose, whose painting
+# goes to art storage (see Life.put_up).
+HUNG = PutUpWords(
+    up='hung "{title}" in the gallery',
+    swapped='took "{down}" down to art storage, and hung "{title}" in its place',
+)
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +85,7 @@ class Easel:
         only if its subject is not resting (see making.paintings' resting) and the
         picture passes its check (see screening); what it painted goes in its
         memory as it is kept, and up on the gallery's wall if it chose so, looking
-        at it (see _hang). `doing` is how the sitting reads ("painting at the
+        at it (see HUNG). `doing` is how the sitting reads ("painting at the
         easel")."""
         self.made = None
         self.looked = None
@@ -132,7 +139,7 @@ class Easel:
         picture = painted(painting)
         title = made.title
         looked = painter.look(
-            LookContext(made, painting, unread, picture, works.hanging())
+            LookContext(made, painting, unread, picture, works.shown(PAINTING))
         )
         if looked is not None:
             self.looked = looked.impression or None
@@ -173,7 +180,7 @@ class Easel:
                     PAINTING_MEMORY_STRENGTH,
                 )
                 if looked is not None and looked.hang:
-                    self._hang(work, looked.take_down, at)
+                    self.life.put_up(works, work, looked.take_down, at, HUNG)
         except (WorkError, OSError) as error:
             log.info("Nothing kept from the easel: %s", error)
             self.looked = None
@@ -183,31 +190,6 @@ class Easel:
             return
         self.made = work
         log.info("Painted %s of %d shapes.", work.form, len(painting.shapes))
-
-    def _hang(self, work: Work, take_down: int | None, at: datetime) -> None:
-        """Hang the painting `work` in the gallery, as it chose: in the first frame
-        free, left to right, or, every frame full, in place of the one it named in
-        `take_down`, whose painting goes to art storage. Named no frame there is,
-        with none free, it stays in art storage. The feed says what went up, and
-        what came down."""
-        works = self.works
-        assert works is not None
-        hanging = works.hanging()
-        free = next((f for f in range(1, FRAMES + 1) if f not in hanging), None)
-        frame = free if free is not None else take_down
-        if frame not in range(1, FRAMES + 1):
-            log.info('"%s" was kept in art storage: no frame was free.', work.title)
-            return
-        down = works.hang(work.id, frame)
-        if down is None:
-            self.life.memory.add_feed(at, "did", f'hung "{work.title}" in the gallery')
-        else:
-            self.life.memory.add_feed(
-                at,
-                "did",
-                f'took "{down.title}" down to art storage, and hung '
-                f'"{work.title}" in its place',
-            )
 
     def _keep_picture(self, number: int, picture: bytes) -> None:
         """Keep a painting's picture as <number>.webp (see making.paintings'

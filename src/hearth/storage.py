@@ -519,9 +519,11 @@ MIGRATIONS: tuple[str, ...] = (
     -- title and its text (a painting's, for a painting: see making.paintings; a
     -- tune's, for music: see making.tunes), when and where it made it (town time),
     -- for a part of a serial, which serial and which part, and for a painting, its
-    -- subject, in a few words, and the gallery's frame it hangs in, if any (1 to 6,
-    -- left to right; none, in art storage). Only writing comes in serials, and only
-    -- paintings hang, one to a frame. A tune may be a reworking of one of its own:
+    -- subject, in a few words. A painting or a tune may be shown at the gallery, in
+    -- a numbered place (`slot`), one work to each: a painting in a frame (1 to 6,
+    -- left to right; none, in art storage), a tune in the jukebox (1 to 20; none,
+    -- in the record crate). Only writing comes in serials, and writing is never in
+    -- a slot. A tune may be a reworking of one of its own:
     -- the version it reworks (`before`), each version reworked at most once, so a
     -- tune's versions run in a line, and how many times the tune has been reworked
     -- with it (1 to 5; 0 for a tune made up new).
@@ -536,16 +538,21 @@ MIGRATIONS: tuple[str, ...] = (
         serial INTEGER REFERENCES serials (id),
         part INTEGER CHECK (part > 0),
         subject TEXT,
-        hung INTEGER UNIQUE CHECK (hung BETWEEN 1 AND 6),
+        slot INTEGER CHECK (slot > 0),
         before INTEGER UNIQUE REFERENCES works (id),
         reworked INTEGER NOT NULL DEFAULT 0 CHECK (reworked BETWEEN 0 AND 5),
         CHECK ((serial IS NULL) = (part IS NULL)),
         CHECK (kind = 'writing' OR serial IS NULL),
         CHECK ((kind = 'painting') = (subject IS NOT NULL)),
-        CHECK (kind = 'painting' OR hung IS NULL),
+        CHECK (
+            slot IS NULL
+            OR (kind = 'painting' AND slot <= 6)
+            OR (kind = 'music' AND slot <= 20)
+        ),
         CHECK (kind = 'music' OR before IS NULL),
         CHECK ((before IS NULL) = (reworked = 0)),
-        UNIQUE (serial, part)
+        UNIQUE (serial, part),
+        UNIQUE (kind, slot)
     ) STRICT;
     CREATE INDEX works_by_time ON works (made_at);
 

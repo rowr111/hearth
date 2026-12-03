@@ -8,8 +8,8 @@ import pytest
 
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import MOST_SUBJECT_CHARS
+from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
-from hearth.making.tunes import MOST_REWORKINGS
 from hearth.making.works import (
     FINISHED,
     FRAMES,
@@ -361,7 +361,7 @@ def test_a_tune_is_kept_as_its_text(conn):
         "Rain on the Roof",
         TUNE,
     )
-    assert (work.subject, work.hung) == (None, None)
+    assert (work.subject, work.slot) == (None, None)
     assert works.tunes(5) == [work]
 
 
@@ -487,32 +487,74 @@ def test_a_painting_hangs_in_a_frame_one_to_a_frame_the_rest_in_storage(conn):
     works = Works(conn)
     pond = painting(works)
     moon = painting(works, "The Moon", NOW + timedelta(minutes=1), "the moon")
-    assert works.hanging() == {}
-    assert [work.title for work in works.in_storage()] == ["The Moon", "The Pond"]
-    assert works.hang(pond.id, 3) is None
-    assert {frame: work.title for frame, work in works.hanging().items()} == {
+    assert works.shown(PAINTING) == {}
+    assert [work.title for work in works.put_away(PAINTING)] == [
+        "The Moon",
+        "The Pond",
+    ]
+    assert works.put_up(pond.id, PAINTING, 3) is None
+    assert {frame: work.title for frame, work in works.shown(PAINTING).items()} == {
         3: "The Pond"
     }
-    assert [work.title for work in works.in_storage()] == ["The Moon"]
+    assert [work.title for work in works.put_away(PAINTING)] == ["The Moon"]
     # Hung in its place, what was there goes to storage.
-    down = works.hang(moon.id, 3)
+    down = works.put_up(moon.id, PAINTING, 3)
     assert down is not None and down.title == "The Pond"
-    assert works.hanging()[3].title == "The Moon"
-    assert [work.title for work in works.in_storage()] == ["The Pond"]
+    assert works.shown(PAINTING)[3].title == "The Moon"
+    assert [work.title for work in works.put_away(PAINTING)] == ["The Pond"]
     # Moved to another frame, it leaves the first free.
-    assert works.hang(moon.id, FRAMES) is None
-    assert list(works.hanging()) == [FRAMES]
+    assert works.put_up(moon.id, PAINTING, FRAMES) is None
+    assert list(works.shown(PAINTING)) == [FRAMES]
 
 
 def test_only_a_painting_hangs_and_only_in_a_frame_there_is(conn):
     works = Works(conn)
     written = piece(works)
     painted = painting(works)
-    for work_id, frame in (
-        (written.id, 1),
-        (painted.id, 0),
-        (painted.id, FRAMES + 1),
+    for work_id, kind, frame in (
+        (written.id, PAINTING, 1),
+        (written.id, WRITING, 1),
+        (painted.id, PAINTING, 0),
+        (painted.id, PAINTING, FRAMES + 1),
+        (painted.id, MUSIC, 1),
     ):
         with pytest.raises(WorkError):
-            works.hang(work_id, frame)
-    assert works.hanging() == {}
+            works.put_up(work_id, kind, frame)
+    assert works.shown(PAINTING) == {}
+
+
+def test_a_tune_goes_in_the_jukebox_one_to_a_place_the_rest_in_the_crate(conn):
+    works = Works(conn)
+    rain = tune(works)
+    moss = tune(works, title="Moss", at=NOW + timedelta(minutes=1))
+    assert works.put_up(rain.id, MUSIC, IN_JUKEBOX) is None
+    assert {place: work.title for place, work in works.shown(MUSIC).items()} == {
+        IN_JUKEBOX: "Rain on the Roof"
+    }
+    assert [work.title for work in works.put_away(MUSIC)] == ["Moss"]
+    # Its places are its own: a painting in a frame of the same number is no matter.
+    pond = painting(works)
+    works.put_up(pond.id, PAINTING, 1)
+    assert works.put_up(moss.id, MUSIC, 1) is None
+    assert set(works.shown(MUSIC)) == {1, IN_JUKEBOX}
+    assert works.shown(PAINTING)[1].title == "The Pond"
+    with pytest.raises(WorkError):
+        works.put_up(moss.id, MUSIC, IN_JUKEBOX + 1)
+
+
+def test_a_reworking_takes_its_tune_s_place_in_the_jukebox(conn):
+    works = Works(conn)
+    first = tune(works)
+    works.put_up(first.id, MUSIC, 4)
+    second = rework(works, first)
+    assert second.slot == 4
+    assert works.shown(MUSIC) == {4: second}
+    # The earlier version is never in the crate, nor shown again.
+    assert works.put_away(MUSIC) == []
+    with pytest.raises(WorkError):
+        works.put_up(first.id, MUSIC, 5)
+    # A reworking of a tune in the crate stays in the crate.
+    other = tune(works, title="Moss", at=NOW + timedelta(minutes=5))
+    again = rework(works, other, title="Moss Again", minutes=6)
+    assert again.slot is None
+    assert works.put_away(MUSIC) == [again]

@@ -41,9 +41,11 @@ its sounds, its tempo and its notes are its own.
 
 Some limits are on making up tunes itself, also kept here: at most MOST_A_DAY goes
 at the keyboard in a real day (not a town day; see making.works' room_to_play), kept
-or not, as each costs; and a tune may be reworked at most MOST_REWORKINGS times, a
+or not, as each costs; a tune may be reworked at most MOST_REWORKINGS times, a
 new version each time (see making.works' tune), never the same tune on two goes
-running (see making.works' to_rework).
+running (see making.works' to_rework); and the gallery's jukebox holds at most
+IN_JUKEBOX tunes, the rest kept in the record crate beside it (see making.works'
+put_up).
 """
 
 import re
@@ -81,6 +83,7 @@ MOST_SECONDS = 90
 
 MOST_A_DAY = 3
 MOST_REWORKINGS = 5
+IN_JUKEBOX = 20
 
 # The parts of a tune, and a rest as it is written.
 MELODY = "melody"

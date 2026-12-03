@@ -213,13 +213,13 @@ def test_the_easel_is_not_offered_without_it_in_it_to_paint(conn, tmp_path):
 
 
 def hung(conn):
-    return {frame: work.title for frame, work in Works(conn).hanging().items()}
+    return {frame: work.title for frame, work in Works(conn).shown(PAINTING).items()}
 
 
 def test_it_hangs_what_it_chose_to_in_the_first_frame_free(conn, tmp_path):
     works = Works(conn)
     first = works.painting("a sketch", "Old", "the moon", SUN, MORNING, "workshop")
-    works.hang(first.id, 1)
+    works.put_up(first.id, PAINTING, 1)
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
         looked=Looked("Bright.", "Noon", hang=True),
@@ -243,7 +243,7 @@ def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
             MORNING - timedelta(days=1),
             "workshop",
         )
-        works.hang(work.id, frame)
+        works.put_up(work.id, PAINTING, frame)
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
         looked=Looked("Bright.", "Noon", hang=True, take_down=4),
@@ -251,7 +251,7 @@ def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
     loop, clock = easel_loop(conn, tmp_path, painter)
     paint_at_the_easel(loop, clock)
     assert hung(conn)[4] == "Noon"
-    assert [work.title for work in works.in_storage()] == ["Old 4"]
+    assert [work.title for work in works.put_away(PAINTING)] == ["Old 4"]
     assert 'took "Old 4" down to art storage, and hung "Noon" in its place' in feed(
         conn, "did"
     )
@@ -268,7 +268,7 @@ def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path
             MORNING - timedelta(days=1),
             "workshop",
         )
-        works.hang(work.id, frame)
+        works.put_up(work.id, PAINTING, frame)
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
         Painted("a sketch", "Dusk", "the dusk", SUN),
@@ -280,5 +280,5 @@ def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path
     clock.advance(timedelta(hours=1))
     paint_at_the_easel(loop, clock)
     assert "Noon" not in hung(conn).values() and "Dusk" not in hung(conn).values()
-    assert [work.title for work in works.in_storage()] == ["Dusk", "Noon"]
+    assert [work.title for work in works.put_away(PAINTING)] == ["Dusk", "Noon"]
     assert not [line for line in feed(conn, "did") if line.startswith("hung")]

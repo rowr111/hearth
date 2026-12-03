@@ -12,8 +12,12 @@ storage. A painting's title or subject that runs long is cut at a word to fit, n
 refused, so a painting is never lost for its name. A tune is kept as its text (see
 making.tunes), its form and title cut to fit as a painting's are. A tune may be
 reworked, kept as a new version linked to the one before, which stays as it was;
-its tunes are listed by each one's latest version (see LATEST). What is said here
-of its writing, and every query of writing, is of writing alone.
+its tunes are listed by each one's latest version (see LATEST). A tune is in one of
+the jukebox's IN_JUKEBOX places, one to a place, as the resident chooses (see
+loop.keyboard), or is kept in the record crate; a reworking of a tune in the jukebox
+takes its place there. A frame and a place in the jukebox are each a slot (see
+SLOTS), put up and taken down the same way (see put_up). What is said here of its
+writing, and every query of writing, is of writing alone.
 
 Every go at the desk, the easel or the keyboard is kept as it begins (see went),
 kept or not, as each costs: the limits a day count goes, not what was kept.
@@ -42,8 +46,8 @@ from datetime import date, datetime, timedelta
 from hearth import storage
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import MOST_SUBJECT_CHARS
+from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
-from hearth.making.tunes import MOST_REWORKINGS
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 from hearth.town.clock import reflection_day, reflection_span, to_local
 
@@ -58,6 +62,9 @@ LET_GO = "let go"
 MOST_A_DAY = 3
 # How many frames hang on the gallery's walls, each a painting at most.
 FRAMES = 6
+# How many slots each kind shown at the gallery has: a painting's frames, a tune's
+# places in the jukebox.
+SLOTS = {PAINTING: FRAMES, MUSIC: IN_JUKEBOX}
 MOST_WORDS = 600
 WORDS_KEPT = 750
 MOST_TITLE_CHARS = 80
@@ -79,11 +86,13 @@ class Work:
     """Something the resident made: its kind, its form in its own words ("a
     poem"), its title and text, when and where it made it (town time), for a part
     of a serial, which serial and which part, and for a painting, its subject (its
-    text is the painting's, see making.paintings) and the gallery's frame it hangs in,
-    if it hangs (1 to FRAMES, left to right; None, in art storage). A tune's text is
-    the tune's (see making.tunes); a tune reworked from one of its own has the
-    number of the version it reworks (`before`), and how many times the tune has
-    been reworked with it (`reworked`, 0 for a tune made up new)."""
+    text is the painting's, see making.paintings). A painting or a tune shown at the
+    gallery has its slot (see SLOTS): a painting the frame it hangs in (1 to FRAMES,
+    left to right; None, in art storage), a tune its place in the jukebox (1 to
+    IN_JUKEBOX; None, in the record crate). A tune's text is the tune's (see
+    making.tunes); a tune reworked from one of its own has the number of the version
+    it reworks (`before`), and how many times the tune has been reworked with it
+    (`reworked`, 0 for a tune made up new)."""
 
     id: int
     kind: str
@@ -95,7 +104,7 @@ class Work:
     serial: int | None = None
     part: int | None = None
     subject: str | None = None
-    hung: int | None = None
+    slot: int | None = None
     before: int | None = None
     reworked: int = 0
 
@@ -168,37 +177,51 @@ class Works:
         """Its last `limit` paintings, newest first."""
         return self._newest(PAINTING, limit)
 
-    def hanging(self) -> dict[int, Work]:
-        """The paintings on the gallery's walls, by the frame each hangs in."""
-        rows = self.conn.execute(f"{WORKS} WHERE hung IS NOT NULL")
-        return {work.hung: work for work in map(_work, rows) if work.hung}
-
-    def in_storage(self) -> list[Work]:
-        """The paintings in art storage, not hanging: newest first."""
+    def shown(self, kind: str) -> dict[int, Work]:
+        """What of `kind` is shown at the gallery, by its slot (see SLOTS): the
+        paintings on its walls, by the frame each hangs in, or the tunes in its
+        jukebox, by the place each is in."""
         rows = self.conn.execute(
-            f"{WORKS} WHERE kind = ? AND hung IS NULL ORDER BY made_at DESC, id DESC",
-            (PAINTING,),
+            f"{WORKS} WHERE kind = ? AND slot IS NOT NULL", (kind,)
+        )
+        return {work.slot: work for work in map(_work, rows) if work.slot}
+
+    def put_away(self, kind: str) -> list[Work]:
+        """What of `kind` is not shown at the gallery, newest first: the paintings
+        in art storage, not hanging, or the tunes in the record crate, not in the
+        jukebox, each by its latest version."""
+        rows = self.conn.execute(
+            f"{WORKS} WHERE kind = ? AND slot IS NULL AND {LATEST} "
+            "ORDER BY made_at DESC, id DESC",
+            (kind,),
         )
         return [_work(row) for row in rows]
 
-    def hang(self, painting_id: int, frame: int) -> Work | None:
-        """Hang the painting `painting_id` in the gallery's frame `frame` (1 to
-        FRAMES), taking down to art storage whatever hung there: what was taken
-        down, if anything. Raises WorkError if that is no painting, or no frame."""
-        if not 1 <= frame <= FRAMES:
-            raise WorkError(f"There is no frame {frame}; there are {FRAMES}.")
+    def put_up(self, work_id: int, kind: str, slot: int) -> Work | None:
+        """Show the work `work_id`, of `kind`, at the gallery in `slot` (1 to its
+        kind's SLOTS): a painting in that frame, a tune in that place in the
+        jukebox, taking down whatever was there, to art storage or the record crate:
+        what was taken down, if anything. Raises WorkError if that is no work of
+        `kind` to show (an earlier version of a tune is not), or no such slot."""
+        most = SLOTS.get(kind)
+        if most is None:
+            raise WorkError(f"No {kind} is shown at the gallery.")
+        if not 1 <= slot <= most:
+            raise WorkError(f"There is no place {slot}; there are {most}.")
         with storage.transaction(self.conn):
             row = self.conn.execute(
-                f"{WORKS} WHERE id = ? AND kind = ?", (painting_id, PAINTING)
+                f"{WORKS} WHERE id = ? AND kind = ? AND {LATEST}", (work_id, kind)
             ).fetchone()
             if row is None:
-                raise WorkError("There is no such painting to hang.")
-            down = self.hanging().get(frame)
-            self.conn.execute("UPDATE works SET hung = NULL WHERE hung = ?", (frame,))
+                raise WorkError(f"There is no such {kind} to show.")
+            down = self.shown(kind).get(slot)
+            self.conn.execute("UPDATE works SET slot = NULL WHERE id = ?", (work_id,))
             self.conn.execute(
-                "UPDATE works SET hung = ? WHERE id = ?", (frame, painting_id)
+                "UPDATE works SET slot = NULL WHERE kind = ? AND slot = ?",
+                (kind, slot),
             )
-        return down if down is not None and down.id != painting_id else None
+            self.conn.execute("UPDATE works SET slot = ? WHERE id = ?", (slot, work_id))
+        return down if down is not None and down.id != work_id else None
 
     def painting_numbers(self) -> list[int]:
         """The number of every painting it kept, oldest first."""
@@ -231,9 +254,10 @@ class Works:
         """Keep a tune, its text read and checked already (see making.tunes),
         played at `at`, in `place`: its form and title cut at a word to fit if they
         run long (see _fitted); with `before`, as a new version of that tune,
-        reworked, which may keep its title. Raises WorkError if it cannot be kept:
-        an empty form or title, the title of one of the last TITLES_COMPARED other
-        tunes, or `before` that is not a tune's latest version, or a tune reworked
+        reworked, which may keep its title, and takes that version's place in the
+        jukebox, if it was in it. Raises WorkError if it cannot be kept: an empty
+        form or title, the title of one of the last TITLES_COMPARED other tunes, or
+        `before` that is not a tune's latest version, or a tune reworked
         MOST_REWORKINGS times already."""
         form = _fitted(form, MOST_FORM_CHARS, "A form")
         title = _fitted(title, MOST_TITLE_CHARS, "A title")
@@ -241,27 +265,37 @@ class Works:
         if self._titled_lately(MUSIC, title, but):
             raise WorkError(f'"{title}" is the title of a tune played lately.')
         with storage.transaction(self.conn):
-            reworked = 0
+            reworked, slot = 0, None
             if before is not None:
                 row = self.conn.execute(
                     f"{WORKS} WHERE id = ? AND kind = ? AND {LATEST}", (but, MUSIC)
                 ).fetchone()
                 if row is None:
                     raise WorkError("Only a tune's latest version can be reworked.")
-                reworked = row["reworked"] + 1
+                reworked, slot = row["reworked"] + 1, row["slot"]
                 if reworked > MOST_REWORKINGS:
                     raise WorkError(
                         f"A tune can be reworked at most {MOST_REWORKINGS} times."
                     )
+                self.conn.execute("UPDATE works SET slot = NULL WHERE id = ?", (but,))
             work_id = self.conn.execute(
                 "INSERT INTO works"
-                " (kind, form, title, body, made_at, place, before, reworked)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (MUSIC, form, title, text, db_time(at), place, but, reworked),
+                " (kind, form, title, body, made_at, place, before, reworked, slot)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (MUSIC, form, title, text, db_time(at), place, but, reworked, slot),
             ).lastrowid
         assert work_id is not None
         return Work(
-            work_id, MUSIC, form, title, text, at, place, before=but, reworked=reworked
+            work_id,
+            MUSIC,
+            form,
+            title,
+            text,
+            at,
+            place,
+            slot=slot,
+            before=but,
+            reworked=reworked,
         )
 
     def tunes(self, limit: int) -> list[Work]:
@@ -577,7 +611,7 @@ class Works:
 
 # What the queries read: each work, and each serial with how many parts it has.
 WORKS = (
-    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject, hung, "
+    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject, slot, "
     "before, reworked FROM works"
 )
 # A work that is not an earlier version of a tune, reworked since: a tune's latest
@@ -644,7 +678,7 @@ def _work(row: sqlite3.Row) -> Work:
         serial=row["serial"],
         part=row["part"],
         subject=row["subject"],
-        hung=row["hung"],
+        slot=row["slot"],
         before=row["before"],
         reworked=row["reworked"],
     )
