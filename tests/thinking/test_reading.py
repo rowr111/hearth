@@ -1,6 +1,7 @@
 """Reading a book from the den's bookshelf with the small model (see thinking.reading):
 choosing one, and what it makes of a sitting's pages."""
 
+import random
 from datetime import datetime
 
 import pytest
@@ -80,6 +81,10 @@ PAGES = Pages(
 )
 
 
+# A seed that shows the shelf in another order than SHELF's.
+SEED = 1
+
+
 def choice(shelf=SHELF):
     return ChoiceContext(EVENING, "You feel calm.", ["moss"], shelf)
 
@@ -88,9 +93,9 @@ def sitting(pages=PAGES, last_time=None):
     return SittingContext(EVENING, "You feel calm.", ["moss"], pages, last_time)
 
 
-def make(conn, client, allowance=3.0):
+def make(conn, client, allowance=3.0, rng=None):
     budget = Budget(conn, ManualClock(EVENING), allowance, PRICES)
-    return ModelReader(claude(client), IDENTITY, budget), budget
+    return ModelReader(claude(client), IDENTITY, budget, rng=rng), budget
 
 
 # --- Choosing a book ------------------------------------------------------------------
@@ -133,11 +138,17 @@ def test_the_book_chosen_is_the_one_its_number_names(answer, chosen):
 
 def test_the_small_model_chooses_with_a_fixed_answer_shape(conn):
     client = FakeClient(fake_reply('{"book": "1"}', model=ROUTINE_MODEL))
-    reader, budget = make(conn, client)
-    assert reader.choose_book(choice()) == WALDEN
+    reader, budget = make(conn, client, rng=random.Random(SEED))
+    # It is shown the shelf in a new order, and its number names the book there.
+    shown = random.Random(SEED).sample(SHELF, len(SHELF))
+    assert shown != list(SHELF)
+    assert reader.choose_book(choice()) == shown[0].book
     [call] = client.messages.calls
     assert call["model"] == ROUTINE_MODEL
     assert call["output_config"]["format"]["schema"]["required"] == ["book"]
+    [message] = call["messages"]
+    listed = [line for line in message["content"].splitlines() if line[:2] == "1."]
+    assert listed[0].startswith(f"1. {shown[0].book.title}, by")
     assert budget.calls_today() == 1
 
 

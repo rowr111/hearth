@@ -1,4 +1,5 @@
 import copy
+import random
 from datetime import datetime, timedelta
 
 import pytest
@@ -7,7 +8,14 @@ from hearth.config import PROJECT_ROOT
 from hearth.town.clock import ManualClock, day_number, day_text
 from hearth.town.moves import Activity
 from hearth.town.weather import Weather
-from hearth.town.world import World, WorldError, WorldState, load_town, parse_town
+from hearth.town.world import (
+    Observation,
+    World,
+    WorldError,
+    WorldState,
+    load_town,
+    parse_town,
+)
 
 
 def local(year, month, day, hour, minute=0):
@@ -202,6 +210,46 @@ def test_each_walk_lists_what_can_be_done_on_arriving():
         "You could:\n- go to the shed, and then there:\n  - fix the chair\n"
         "- lie in the grass"
     ) in observation.render()
+
+
+def test_a_shuffled_observation_has_all_of_it_in_a_new_order():
+    observation = Observation(
+        time="It is afternoon.",
+        place="You are in the meadow.",
+        things=("a gate", "a stile", "an oak", "a pond", "a bench"),
+        paths="From here you can go to the shed or the barn.",
+        doing="You are not doing anything just now.",
+        outcomes=(),
+        moves=(
+            "go to the shed",
+            "go to the barn",
+            "lie in the grass",
+            "pick berries",
+            "watch the clouds",
+        ),
+        onward=(
+            ("go to the shed", ("fix the chair", "oil the hinge", "sweep up")),
+            ("go to the barn", ("feed the hens", "stack the hay")),
+        ),
+    )
+    shuffled = observation.shuffled(random.Random(1))
+    assert shuffled.moves != observation.moves
+    assert sorted(shuffled.moves) == sorted(observation.moves)
+    assert shuffled.things != observation.things
+    assert sorted(shuffled.things) == sorted(observation.things)
+    assert shuffled.surroundings.startswith("Around you: ")
+    # What can follow each walk stays under that walk, in its own new order.
+    assert dict(shuffled.onward) != dict(observation.onward)
+    assert {walk: sorted(then) for walk, then in shuffled.onward} == {
+        walk: sorted(then) for walk, then in observation.onward
+    }
+    assert sorted(shuffled.labels) == sorted(observation.labels)
+    assert (shuffled.time, shuffled.place, shuffled.paths, shuffled.doing) == (
+        observation.time,
+        observation.place,
+        observation.paths,
+        observation.doing,
+    )
 
 
 def test_what_can_follow_a_walk_is_judged_at_the_time_of_arriving():

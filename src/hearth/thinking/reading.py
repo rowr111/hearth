@@ -16,8 +16,9 @@ notes only that it read on. It costs nothing.
 """
 
 import json
+import random
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Protocol
 
@@ -133,7 +134,9 @@ class ScriptedReader:
 
 class ModelReader:
     """Reading with the small model: a few pages at a time, and what it makes of
-    them in a sentence or two, so it never uses the big one."""
+    them in a sentence or two, so it never uses the big one. Choosing, it is shown
+    the shelf in a new order each time, from `rng`, as a model leans toward what is
+    listed first."""
 
     def __init__(
         self,
@@ -141,23 +144,29 @@ class ModelReader:
         identity: Identity,
         budget: Budget,
         character: Character | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self.provider = provider
         self.identity = identity
         self.budget = budget
         self.character = character
+        self.rng = rng if rng is not None else random.Random()
 
     def choose_book(self, context: ChoiceContext) -> Book | None:
         if not context.shelf:
             return None
+        # Its answer's number is read against the shelf in the order it was shown.
+        shown = replace(
+            context, shelf=self.rng.sample(context.shelf, len(context.shelf))
+        )
         text = self._ask(
             choice_system_prompt(self.identity, own_texts(self.character)),
-            choice_prompt(context),
+            choice_prompt(shown),
             CHOICE_MAX_TOKENS,
             CHOICE_SCHEMA,
             "choose a book",
         )
-        return parse_choice(text, context.shelf) if text is not None else None
+        return parse_choice(text, shown.shelf) if text is not None else None
 
     def read(self, context: SittingContext) -> Sitting | None:
         text = self._ask(

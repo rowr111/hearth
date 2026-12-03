@@ -6,8 +6,9 @@ up in the next observation. Internal ids, such as place keys, never appear in an
 the world writes, so they cannot leak into a prompt.
 """
 
+import random
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -409,13 +410,14 @@ class WorldState:
 @dataclass(frozen=True, slots=True)
 class Observation:
     """What is true right now, in plain words, for the mind and for the page.
-    `weather` is empty when it is not known, and `notices` are what its chores
-    tell it ("The lamp's oil is getting low."), and anything else it notices where it
-    is (what is pinned on the noticeboard)."""
+    `things` are what is around it where it is (see surroundings), `weather` is
+    empty when it is not known, and `notices` are what its chores tell it ("The
+    lamp's oil is getting low."), and anything else it notices where it is (what is
+    pinned on the noticeboard)."""
 
     time: str
     place: str
-    surroundings: str
+    things: tuple[str, ...]
     paths: str
     doing: str
     outcomes: tuple[str, ...]
@@ -425,6 +427,11 @@ class Observation:
     # For each walk on offer, by its label, what will be on offer on arriving that is
     # not on offer here, so a plan can walk somewhere and then do something there.
     onward: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    @property
+    def surroundings(self) -> str:
+        """What is around it, in a sentence, or "" for nothing."""
+        return f"Around you: {join(self.things)}." if self.things else ""
 
     @property
     def labels(self) -> tuple[str, ...]:
@@ -444,6 +451,24 @@ class Observation:
             else:
                 lines.append(f"- {move}")
         return lines
+
+    def shuffled(self, rng: random.Random) -> Observation:
+        """The same, with what is around it and the moves on offer in a random
+        order, and what can follow each walk too (see thinking.mind, which asks
+        with it)."""
+        moves = rng.sample(self.moves, len(self.moves))
+        after = dict(self.onward)
+        onward = tuple(
+            (move, tuple(rng.sample(after[move], len(after[move]))))
+            for move in moves
+            if move in after
+        )
+        return replace(
+            self,
+            things=tuple(rng.sample(self.things, len(self.things))),
+            moves=tuple(moves),
+            onward=onward,
+        )
 
     def render(self) -> str:
         lines = [self.time, self.place]
@@ -706,7 +731,7 @@ class World:
         return Observation(
             time=self._time_text(local, look.chores),
             place=f"You are {place.where}. {place.description}",
-            surroundings=f"Around you: {join(place.things)}." if place.things else "",
+            things=tuple(place.things),
             paths=f"From here you can {join(paths, last=' or ')}." if paths else "",
             doing=doing,
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),

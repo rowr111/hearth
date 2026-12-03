@@ -187,6 +187,7 @@ class ModelMind:
         practice: Practice | None = None,
         knowledge: Knowledge | None = None,
         people: People | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self.provider = provider
         self.identity = identity
@@ -203,14 +204,16 @@ class ModelMind:
         self.practice = practice
         self.knowledge = knowledge
         self.people = people
+        self.rng = rng if rng is not None else random.Random()
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
             return self._carry_on(world, needs, TIRED)
 
         # Everything a plan may name: what is on offer here, and what can follow
-        # each walk, as listed under it.
-        observation = world.observe()
+        # each walk, as listed under it. In a new order each time, with what is
+        # around it, as a model leans toward what is listed first.
+        observation = world.observe().shuffled(self.rng)
         labels = list(observation.labels)
         now = world.clock.now()
         beliefs = self.growth.belief_texts() if self.growth else []

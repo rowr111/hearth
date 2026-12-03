@@ -53,11 +53,11 @@ def status_error(cls, status):
     return cls("nope", response=httpx2.Response(status, request=REQUEST), body=None)
 
 
-def make(conn, client, allowance=3.0):
+def make(conn, client, allowance=3.0, rng=None):
     clock = ManualClock(AFTERNOON)
     budget = Budget(conn, clock, allowance, PRICES)
     identity = Identity("Juniper", "raccoon", ())
-    mind = ModelMind(claude(client), identity, Memory(conn), budget)
+    mind = ModelMind(claude(client), identity, Memory(conn), budget, rng=rng)
     world = World(TOWN, clock)
     needs = Needs(levels=dict.fromkeys(NEEDS, 0.3), updated_at=AFTERNOON)
     return mind, world, needs, budget
@@ -74,7 +74,9 @@ def test_it_asks_haiku_with_the_offered_moves_and_a_cached_system_prompt(conn):
     schema = call["output_config"]["format"]["schema"]
     allowed = schema["properties"]["moves"]["items"]["enum"]
     here = [move.label for move in world.offered_moves()]
-    assert allowed[: len(here)] == here
+    # What is on offer here comes first, in the order it was shown (see
+    # test_what_is_around_it_and_on_offer_is_shown_in_a_new_order).
+    assert sorted(allowed[: len(here)]) == sorted(here)
     assert "tinker at the workbench" in allowed  # after walking to the workshop
     [system] = call["system"]
     assert system["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
@@ -83,6 +85,20 @@ def test_it_asks_haiku_with_the_offered_moves_and_a_cached_system_prompt(conn):
     assert message["role"] == "user"
     assert "You could:" in message["content"]
     assert "temperature" not in call
+
+
+def test_what_is_around_it_and_on_offer_is_shown_in_a_new_order(conn):
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client, rng=random.Random(1))
+    as_listed = world.observe()
+    shown = as_listed.shuffled(random.Random(1))
+    assert shown.moves != as_listed.moves
+    assert shown.things != as_listed.things
+    assert mind.decide(world, needs).moves == ("take a nap",)
+    [call] = client.messages.calls
+    [message] = call["messages"]
+    assert "\n".join(["You could:", *shown.move_lines()]) in message["content"]
+    assert shown.surroundings in message["content"]
 
 
 def test_a_good_answer_becomes_the_decision_and_is_paid_for(conn):
