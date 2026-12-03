@@ -123,9 +123,9 @@ export type TownCards = {
     archive: ByMonth<WrittenWork>;
     archiveLink: string;
   } & WorksWords;
-  // The gallery's jukebox, which opens in a popup: the tunes in it, in the order of
-  // their places, each with its button to play it; and the record crate beside
-  // it, the rest, by month as art storage keeps its paintings.
+  // The gallery's jukebox, which opens in a popup: the tunes in it, newest first,
+  // each with its button to play it; and the record crate beside it, the rest, by
+  // month as art storage keeps its paintings.
   jukebox: {
     title: string;
     items: PlayedWork[];

@@ -393,8 +393,8 @@ function byMonth<T>(
   return { shown, back: null };
 }
 
-// The gallery's jukebox: the tunes in it, in the order of their places, each with
-// a button that plays it (see Tune), one at a time; closing it stops what plays.
+// The gallery's jukebox: the tunes in it, newest first, each with a button that
+// plays it (see Tune), one at a time; closing it stops what plays.
 export function JukeboxPopup({
   card,
   onClose,

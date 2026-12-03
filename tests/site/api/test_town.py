@@ -826,9 +826,9 @@ def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database)
         "Play",
         "Stop",
     )
-    # In the order of their places, each as Its days plays it.
-    assert [item["title"]["text"] for item in jukebox["items"]] == ["Old", "Hush"]
-    assert jukebox["items"][1]["notes"][0]["pitches"] == [64]
+    # Newest first, whatever their places, each as Its days plays it.
+    assert [item["title"]["text"] for item in jukebox["items"]] == ["Hush", "Old"]
+    assert jukebox["items"][0]["notes"][0]["pitches"] == [64]
     crate = shown["crate"]
     assert (crate["title"], crate["play"], crate["stop"]) == (
         "The record crate",
@@ -842,6 +842,19 @@ def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database)
     assert item["notes"][0]["pitches"] == [65]
     assert [version["notes"][0]["pitches"] for version in item["earlier"]] == [[62]]
     assert rained.slot is None
+
+
+def test_a_tune_reworked_in_the_jukebox_comes_to_its_top(database):
+    _, conn = database
+    works = Works(conn)
+    old = works.tune("a march", "Old", "melody C4:1", NOW - timedelta(days=2), "x")
+    hush = works.tune("a waltz", "Hush", "melody E4:4", NOW, "x")
+    works.put_up(old.id, MUSIC, 1)
+    works.put_up(hush.id, MUSIC, 2)
+    works.tune("a march", "Old", "melody G4:1", NOW + timedelta(minutes=1), "x", old)
+    jukebox = shown_cards(database)["jukebox"]
+    assert [item["title"]["text"] for item in jukebox["items"]] == ["Old", "Hush"]
+    assert jukebox["items"][0]["notes"][0]["pitches"] == [67]
 
 
 def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(database):

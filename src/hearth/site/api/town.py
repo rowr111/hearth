@@ -639,16 +639,19 @@ def _by_month(
 def _jukebox_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """The gallery's jukebox: the tunes in it, in the order of their places (1 to
-    IN_JUKEBOX), each with a button that plays it, and its earlier versions, if it
-    was reworked (see played_work); with the popup's words."""
+    """The gallery's jukebox: the tunes in it, newest first, by when the version in
+    it was made (so a tune reworked comes to the top), each with a button that plays
+    it, and its earlier versions, if it was reworked (see played_work); with the
+    popup's words. Its places (1 to IN_JUKEBOX) are the resident's alone, to name
+    the one it takes out."""
     works, words = Works(conn), context.words
-    jukebox = works.shown(MUSIC)
+    jukebox = sorted(
+        works.shown(MUSIC).values(), key=lambda work: work.made_at, reverse=True
+    )
     return {
         "title": words.say("cards.jukebox.title"),
         "items": [
-            played_work(context, said, jukebox[place], works.versions(jukebox[place]))
-            for place in sorted(jukebox)
+            played_work(context, said, work, works.versions(work)) for work in jukebox
         ],
         "nothing": words.say("cards.jukebox.nothing"),
         "play": words.say("tunes.play"),
