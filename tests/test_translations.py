@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta
 
+import pytest
+
+from hearth import storage
 from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
@@ -29,6 +32,26 @@ from hearth.translations import (
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 NOW = datetime(2026, 11, 29, 14).astimezone()
 FEED = "a line in Juniper's feed of what it did, felt and noticed"
+# The names of what a new town's shelf of half-mended things starts with.
+SEEDED = ("a little brass music box", "an umbrella")
+
+
+@pytest.fixture
+def conn(conn):
+    """A new database, the names of what its shelf of half-mended things starts with
+    translated already, so only what a test adds waits (see
+    test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with)."""
+    Translations(conn).keep({name: {"en": name, "ja": name} for name in SEEDED}, NOW)
+    return conn
+
+
+def test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with(tmp_path):
+    fresh = storage.connect(tmp_path / "fresh.sqlite3")
+    try:
+        waiting = Translations(fresh).waiting(1000)
+    finally:
+        fresh.close()
+    assert sorted(text for text, _ in waiting) == sorted(SEEDED)
 
 
 def at(minutes):

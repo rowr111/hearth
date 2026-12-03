@@ -223,20 +223,64 @@ MIGRATIONS: tuple[str, ...] = (
     -- found, never shown. An object is 'held' until the resident keeps it ('kept') or
     -- puts it back ('left'), at `decided_at`; one let go from the shelf to make room
     -- is put back too. A sight is only 'seen'. `looked_at` is when it last looked
-    -- over something it kept.
+    -- over something it kept. A broken object says what is wrong with it (`wrong`);
+    -- one taken to the workshop's shelf of half-mended things is 'mending' there
+    -- (see mending) until it is mended, and kept, or put in storage ('stored').
     CREATE TABLE finds (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         place TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('object', 'sight')),
         text TEXT NOT NULL,
+        wrong TEXT CHECK (wrong IS NULL OR kind = 'object'),
         made_up INTEGER NOT NULL CHECK (made_up IN (0, 1)),
         at TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('held', 'kept', 'left', 'seen')),
+        status TEXT NOT NULL CHECK (
+            status IN ('held', 'kept', 'left', 'seen', 'mending', 'stored')
+        ),
         decided_at TEXT,
-        looked_at TEXT
+        looked_at TEXT,
+        CHECK (status NOT IN ('mending', 'stored') OR wrong IS NOT NULL)
     ) STRICT;
     CREATE INDEX finds_by_name ON finds (name, at);
+
+    -- The workshop's shelf of half-mended things (see mending): each broken find
+    -- the resident put on it (`find`, whose status says where it is now), how many
+    -- goes at the workbench mending it takes (`goes`) and how many it has had, its
+    -- note on the latest, whether it chose it to work on next, and when it went on
+    -- the shelf and was mended.
+    CREATE TABLE mending (
+        find INTEGER PRIMARY KEY REFERENCES finds (id),
+        goes INTEGER NOT NULL CHECK (goes BETWEEN 2 AND 5),
+        had INTEGER NOT NULL DEFAULT 0,
+        note TEXT,
+        chosen INTEGER NOT NULL DEFAULT 0 CHECK (chosen IN (0, 1)),
+        shelved_at TEXT NOT NULL,
+        mended_at TEXT,
+        CHECK (had BETWEEN 0 AND goes),
+        CHECK ((mended_at IS NULL) = (had < goes))
+    ) STRICT;
+
+    -- Two things on the shelf to start with, there before the resident's first day
+    -- in the town. Made up for it here, not listed in content/finds.toml, so marked
+    -- made up, and translated as the model's finds are.
+    INSERT INTO finds (name, place, kind, text, wrong, made_up, at, status, decided_at)
+    VALUES
+        (
+            'a little brass music box', 'workshop', 'object',
+            'a little brass music box at the back of the crates',
+            'it plays three notes and stops', 1,
+            '1999-12-31T00:00:00+00:00', 'mending', '1999-12-31T00:00:00+00:00'
+        ),
+        (
+            'an umbrella', 'workshop', 'object',
+            'an umbrella hooked over the end of the workbench',
+            'two of its ribs are bent', 1,
+            '1999-12-31T00:00:00+00:00', 'mending', '1999-12-31T00:00:00+00:00'
+        );
+    INSERT INTO mending (find, goes, shelved_at)
+        SELECT id, CASE name WHEN 'an umbrella' THEN 2 ELSE 3 END, at
+        FROM finds WHERE status = 'mending';
 
     -- What the resident is in the middle of: projects, questions and promises, opened
     -- in nightly reflection. `person` is the internal key of whom a promise is to

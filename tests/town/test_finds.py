@@ -238,13 +238,66 @@ def test_the_one_it_has_paid_least_mind_to_is_the_one_it_kept_or_looked_at_longe
     assert finds.least_cared_for().id == middle.id
 
 
-def test_a_made_up_find_must_not_be_like_the_shelf_what_came_lately_or_the_list(conn):
+def test_making_room_lets_one_go_only_from_a_full_shelf(conn):
+    finds = kept_shelf(conn, SHELF_SIZE - 1)
+    assert finds.make_room(MORNING + timedelta(hours=1)) is None
+    kept_shelf(conn, 1, MORNING + timedelta(hours=1))
+    # The one named, if it is on the shelf.
+    going = finds.make_room(MORNING + timedelta(hours=2), "a pebble 4")
+    assert going.name == "a pebble 4"
+    assert not finds.shelf_full()
+    kept_shelf(conn, 1, MORNING + timedelta(hours=3))
+    # Else the one it has paid least mind to.
+    going = finds.make_room(MORNING + timedelta(hours=4), "a moonstone")
+    assert going.name == "a pebble 0"
+
+
+def test_a_broken_find_says_what_is_wrong_and_may_go_to_be_mended(conn):
+    finds = store(conn)
+    finds.record(KEY, MORNING, made_up=True, wrong="its teeth are bent")
+    held = finds.held()
+    assert held.wrong == "its teeth are bent"
+    taken = finds.take_held_to_mend(MORNING + timedelta(minutes=5))
+    assert (taken.id, finds.held()) == (held.id, None)
+    [on_shelf] = finds._select("id = ?", (held.id,))
+    assert on_shelf.status == "mending"
+    # Mended, it is kept on the den's shelf.
+    finds.keep_mended(on_shelf, MORNING + timedelta(hours=1))
+    assert [f.name for f in finds.kept()] == ["a rusty key"]
+
+
+def test_a_whole_find_is_never_taken_to_be_mended(conn):
+    finds = store(conn)
+    finds.record(KEY, MORNING, made_up=True)
+    assert finds.take_held_to_mend(MORNING + timedelta(minutes=5)) is None
+    assert finds.held().name == "a rusty key"
+
+
+def test_only_what_is_on_the_mending_shelf_is_kept_from_it_or_stored(conn):
+    finds = kept_shelf(conn, 1)
+    [pebble] = finds.kept()
+    with pytest.raises(ValueError, match="not on the shelf"):
+        finds.store(pebble, MORNING + timedelta(hours=1))
+    with pytest.raises(ValueError, match="not on the shelf"):
+        finds.keep_mended(pebble, MORNING + timedelta(hours=1))
+
+
+def test_a_made_up_find_must_not_be_like_the_shelves_what_came_lately_or_the_list(
+    conn,
+):
     finds = kept_shelf(conn, 1)
     finds.record(HERON, MORNING + timedelta(hours=1))
     long_ago = Find("a snail", "stream", "sight", "a snail")
     finds.record(long_ago, MORNING - RECENT_WITHIN - timedelta(days=1), made_up=True)
     avoid = store(conn, KEY).to_avoid(MORNING + timedelta(hours=2))
-    assert avoid == ["a pebble 0", "a heron", "a rusty key"]
+    # The workshop's shelf of half-mended things first: the two it starts with.
+    assert avoid == [
+        "a little brass music box",
+        "an umbrella",
+        "a pebble 0",
+        "a heron",
+        "a rusty key",
+    ]
 
 
 def test_the_kept_find_looked_over_longest_ago_comes_next(conn):

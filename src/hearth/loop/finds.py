@@ -116,12 +116,10 @@ class Finding:
         said, when it chose to keep it, else the one it has paid least mind to."""
         if self.finds is None:
             return
-        named = [f for f in self.finds.kept() if f.name == self.let_go]
-        going = named[-1] if named else self.finds.least_cared_for()
+        going = self.finds.make_room(at, self.let_go)
         self.let_go = None
         if going is None:
             return
-        self.finds.let_go(going, at)
         text = f"let {going.name} go to make room for {held.name}"
         self.life.memory.note(at, "noticed", text, going.place, SIGHT_MEMORY_STRENGTH)
         log.info("Made room on the shelf: let %s go for %s.", going.name, held.name)

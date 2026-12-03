@@ -15,6 +15,10 @@ up again later; a listed sight can come again after a few days.
 What it keeps goes on the den's shelf, which holds at most SHELF_SIZE things. When it
 is full, keeping something new means letting one of them go: put back where it was
 found, as anything put back is.
+
+An object may be broken, saying what is wrong with it. The resident may keep it as it
+is, or take it to the workshop's shelf of half-mended things (see mending), where it
+is mended, then kept on the den's shelf, or put in storage.
 """
 
 import random
@@ -38,7 +42,7 @@ FINDS_FILE = PROJECT_ROOT / "content" / "finds.toml"
 type Kind = Literal["object", "sight"]
 KINDS: tuple[Kind, ...] = ("object", "sight")
 
-type Status = Literal["held", "kept", "left", "seen"]
+type Status = Literal["held", "kept", "left", "seen", "mending", "stored"]
 
 MAX_FINDS_PER_DAY = 2
 # A sight can come again after this long; an object put back can turn up again after
@@ -77,19 +81,43 @@ class Find:
 @dataclass(frozen=True, slots=True)
 class Found:
     """Something the resident came across, with how coming across it read (`text`),
-    and whether the model `made_up` it (else it is listed). `id` is internal and
-    never shown."""
+    what is wrong with it if it is broken (`wrong`), and whether the model
+    `made_up` it (else it is listed). `id` is internal and never shown."""
 
     id: int
     name: str
     place: str
     kind: Kind
     text: str
+    wrong: str | None
     made_up: bool
     at: datetime
     status: Status
     decided_at: datetime | None
     looked_at: datetime | None
+
+
+# A find's columns, as found_from reads them.
+FOUND_COLUMNS = (
+    "id, name, place, kind, text, wrong, made_up, at, status, decided_at, looked_at"
+)
+
+
+def found_from(row: sqlite3.Row) -> Found:
+    """A find, from a row with its columns (FOUND_COLUMNS)."""
+    return Found(
+        id=row["id"],
+        name=row["name"],
+        place=row["place"],
+        kind=row["kind"],
+        text=row["text"],
+        wrong=row["wrong"],
+        made_up=bool(row["made_up"]),
+        at=parse_db_time(row["at"]),
+        status=row["status"],
+        decided_at=parse_db_time_or_none(row["decided_at"]),
+        looked_at=parse_db_time_or_none(row["looked_at"]),
+    )
 
 
 def kind_to_find(holding: bool, rng: random.Random) -> Kind:
@@ -188,21 +216,28 @@ class Finds:
             return rng.choice(wanted or possible)
         return None
 
-    def record(self, find: Find, at: datetime, made_up: bool = False) -> Found:
+    def record(
+        self,
+        find: Find,
+        at: datetime,
+        made_up: bool = False,
+        wrong: str | None = None,
+    ) -> Found:
         """Keep what it came across: an object is then held; a sight is only
-        seen."""
+        seen. `wrong` says what is wrong with a broken object."""
         status: Status = "held" if find.kind == "object" else "seen"
         with transaction(self.conn):
             cursor = self.conn.execute(
                 """
-                INSERT INTO finds (name, place, kind, text, made_up, at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO finds (name, place, kind, text, wrong, made_up, at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     find.name,
                     find.place,
                     find.kind,
                     find.text,
+                    wrong,
                     int(made_up),
                     db_time(at),
                     status,
@@ -231,15 +266,29 @@ class Finds:
             return None
         return min(kept, key=lambda f: f.looked_at or f.decided_at or f.at)
 
+    def make_room(self, at: datetime, named: str | None = None) -> Found | None:
+        """If the shelf is full, let one thing on it go, to keep another: the one
+        `named`, if it is there, else the one it has paid least mind to. What was
+        let go, if anything."""
+        if not self.shelf_full():
+            return None
+        chosen = [f for f in self.kept() if f.name == named]
+        going = chosen[-1] if chosen else self.least_cared_for()
+        if going is not None:
+            self.let_go(going, at)
+        return going
+
     def to_avoid(self, at: datetime) -> list[str]:
-        """The names a made-up find must not be like: what is on the shelf, what it
-        came across lately, and the listed finds."""
+        """The names a made-up find must not be like: what is on its shelves (the
+        den's, and the workshop's of half-mended things), what it came across
+        lately, and the listed finds."""
         lately = [
             f.name
             for f in self._select("at >= ?", (db_time(at - RECENT_WITHIN),))
-            if f.status != "kept"
+            if f.status not in ("kept", "mending")
         ]
-        names = [f.name for f in self.kept()] + lately + [f.name for f in self.finds]
+        shelves = [f.name for f in self._select("status IN ('kept', 'mending')")]
+        names = shelves + lately + [f.name for f in self.finds]
         return list(dict.fromkeys(names))
 
     def held(self) -> Found | None:
@@ -254,6 +303,36 @@ class Finds:
     def leave_held(self, at: datetime) -> Found | None:
         """Put back what it is holding. Returns what it put back, if anything."""
         return self._decide("left", at)
+
+    def take_held_to_mend(self, at: datetime) -> Found | None:
+        """Take what it is holding to the shelf of half-mended things, if it is
+        broken (see mending). Returns what it took, if anything."""
+        held = self.held()
+        if held is None or held.wrong is None:
+            return None
+        return self._decide("mending", at)
+
+    def keep_mended(self, found: Found, at: datetime) -> None:
+        """Keep something it mended, from the shelf of half-mended things, on the
+        den's shelf (making room there is the caller's: see make_room)."""
+        self._from_mending(found, "kept", at)
+
+    def store(self, found: Found, at: datetime) -> None:
+        """Put something from the shelf of half-mended things in storage, for
+        good."""
+        self._from_mending(found, "stored", at)
+
+    def _from_mending(self, found: Found, status: Status, at: datetime) -> None:
+        with transaction(self.conn):
+            cursor = self.conn.execute(
+                """
+                UPDATE finds SET status = ?, decided_at = ?
+                WHERE id = ? AND status = 'mending'
+                """,
+                (status, db_time(at), found.id),
+            )
+        if cursor.rowcount != 1:
+            raise ValueError(f"{found.name} is not on the shelf of half-mended things")
 
     def kept(self) -> list[Found]:
         """Everything it has kept, oldest first."""
@@ -309,25 +388,7 @@ class Finds:
 
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[Found]:
         rows = self.conn.execute(
-            f"""
-            SELECT id, name, place, kind, text, made_up, at, status, decided_at,
-                looked_at
-            FROM finds WHERE {where} ORDER BY at, id
-            """,
+            f"SELECT {FOUND_COLUMNS} FROM finds WHERE {where} ORDER BY at, id",
             values,
         ).fetchall()
-        return [
-            Found(
-                id=row["id"],
-                name=row["name"],
-                place=row["place"],
-                kind=row["kind"],
-                text=row["text"],
-                made_up=bool(row["made_up"]),
-                at=parse_db_time(row["at"]),
-                status=row["status"],
-                decided_at=parse_db_time_or_none(row["decided_at"]),
-                looked_at=parse_db_time_or_none(row["looked_at"]),
-            )
-            for row in rows
-        ]
+        return [found_from(row) for row in rows]
