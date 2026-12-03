@@ -63,14 +63,28 @@ def goes_to_mend(rng: random.Random) -> int:
     return rng.randint(LEAST_GOES, MOST_GOES)
 
 
+def stage(thing: HalfMended) -> str:
+    """How far along mending a thing on the shelf is: "not_started", "partway", or
+    "nearly" when one more go should do it. The site says each in its own words."""
+    if thing.had == 0:
+        return "not_started"
+    if thing.last_go:
+        return "nearly"
+    return "partway"
+
+
+# Each stage (see stage) as the resident is told it.
+HOW_FAR = {
+    "not_started": "not started yet",
+    "partway": "partway",
+    "nearly": "one more go should do it",
+}
+
+
 def how_far(thing: HalfMended) -> str:
     """How far along mending a thing on the shelf is, in words, as the resident is
     told it: never by its number of goes."""
-    if thing.had == 0:
-        return "not started yet"
-    if thing.last_go:
-        return "one more go should do it"
-    return "partway"
+    return HOW_FAR[stage(thing)]
 
 
 class Mending:

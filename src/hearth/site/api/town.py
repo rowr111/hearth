@@ -14,8 +14,9 @@ The panels (see panels), with what the town's own parts say (see _words):
 Before the resident has a saved state, all but the top say it is waking up.
 
 The cards (see cards): the mailbox's, the noticeboard's, the den's shelf's and desk's,
-the workshop's old terminal's, the gallery's cabinet's, jukebox's, frames', art
-storage's and record crate's, and the den's bookshelf's (see CARDS in townmap).
+the workshop's old terminal's and shelf of half-mended things', the gallery's
+cabinet's, jukebox's, frames', art storage's and record crate's, and the den's
+bookshelf's (see CARDS in townmap).
 """
 
 import sqlite3
@@ -33,8 +34,10 @@ from hearth.remembering.thoughts import Thoughts
 from hearth.resident.needs import Needs
 from hearth.site.api.shared import (
     Data,
+    collection,
     diary_today,
     feed_line,
+    find_name,
     found_words,
     known_weather,
     newest_feed,
@@ -62,7 +65,7 @@ from hearth.town.clock import (
     to_local,
     years_here,
 )
-from hearth.town.finds import Finds
+from hearth.town.mending import HalfMended, Mending, stage
 from hearth.town.moves import Go
 from hearth.town.weather import Weather
 from hearth.town.world import WorldState
@@ -77,6 +80,8 @@ LETTER_WORDS = 20
 LETTER_CHARS = 140
 # How many of its latest sittings at the old terminal its card shows.
 LOOKUPS_SHOWN = 5
+# How many of the things it mended lately the shelf of half-mended things shows.
+MENDED_SHOWN = 5
 # How many of the newest lines of its notebook the bookshelf shows.
 NOTEBOOK_SHOWN = 30
 # Where the weather comes from, credited wherever it is shown.
@@ -99,8 +104,9 @@ def cards(context: PageContext) -> Data:
     """What the Town page's clickable things show, by card: `mail` (how much is
     waiting in the mailbox, and the latest letters between the owner and the
     resident), `board` (what is pinned, each with a way to answer it), `finds` (what
-    it has kept), `diary` (today's diary), `terminal` (what it has looked up
-    lately), `writing` (what it has written of its own, in the gallery's cabinet),
+    is in its collection), `diary` (today's diary), `terminal` (what it has looked
+    up lately), `mending` (the workshop's shelf of half-mended things, and what it
+    mended lately), `writing` (what it has written of its own, in the gallery's cabinet),
     `jukebox` (the tunes in the gallery's jukebox), `books` (the den's bookshelf),
     `frame` (what hangs in each of the gallery's frames), `storage` (the paintings
     in the gallery's art storage) and `crate` (the tunes in the gallery's record
@@ -114,6 +120,7 @@ def cards(context: PageContext) -> Data:
             "finds": _finds_card(context, conn, said),
             "diary": _diary_card(context, said, now),
             "terminal": _terminal_card(context, conn, said),
+            "mending": _mending_card(context, conn, said),
             "writing": _writing_card(context, conn, said),
             "jukebox": _jukebox_card(context, conn, said),
             "books": _books_card(context, conn),
@@ -424,16 +431,17 @@ def _board_card(
 def _finds_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """What it has kept, newest first, each with where it found it and when."""
+    """What is in its collection, what went in latest first, each with where it
+    found it, whether it mended it, and when it went in."""
     words = context.words
     return {
         "title": words.say("cards.finds.title"),
         "items": [
             {
-                "text": found_words(context, found, said),
-                "at": town_moment(words, found.at, context.clock),
+                "text": found_words(context, thing.found, said, thing.mended),
+                "at": town_moment(words, thing.at, context.clock),
             }
-            for found in reversed(Finds(conn, ()).kept())
+            for thing in collection(conn)
         ],
         "nothing": words.say("cards.finds.nothing"),
     }
@@ -485,6 +493,60 @@ def _terminal_card(
         "items": items,
         "nothing": words.say("cards.terminal.nothing"),
         "readHeading": words.say("cards.terminal.read"),
+    }
+
+
+def _mending_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """What is on the workshop's shelf of half-mended things, the one put there
+    longest ago first (see _half_mended); and what it mended lately, newest first,
+    each with when."""
+    words, mending = context.words, Mending(conn)
+    next_up = mending.next_up()
+    mended = list(reversed(mending.mended()))[:MENDED_SHOWN]
+    return {
+        "title": words.say("cards.mending.title"),
+        "items": [
+            _half_mended(context, said, thing, thing == next_up)
+            for thing in mending.shelf()
+        ],
+        "nothing": words.say("cards.mending.nothing"),
+        "mendedHeading": words.say("cards.mending.mended"),
+        "mended": [
+            {
+                "name": find_name(context, thing.found, said),
+                "at": town_moment(
+                    words, thing.mended_at or thing.shelved_at, context.clock
+                ),
+            }
+            for thing in mended
+        ],
+    }
+
+
+def _half_mended(
+    context: PageContext, said: Translated, thing: HalfMended, next_up: bool
+) -> Data:
+    """Something on the shelf of half-mended things: its name and what is wrong
+    with it, as a sentence; how far along mending it is, in words (never by its
+    number of goes), and whether its next go at the workbench works on it
+    (`next_up`); and its note on its latest go, if it has had one."""
+    words, found = context.words, thing.found
+    name = find_name(context, found, said)
+    along = words.say(f"cards.mending.along.{stage(thing)}")
+    return {
+        "said": (
+            words.parts(
+                "cards.mending.thing",
+                name=name,
+                wrong={"said": written(said, found.wrong)},
+            )
+            if found.wrong
+            else [name]
+        ),
+        "along": words.say("cards.mending.next", along=along) if next_up else along,
+        "note": written(said, thing.note) if thing.note else None,
     }
 
 

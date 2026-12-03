@@ -127,6 +127,27 @@ const CARDS: TownCards = {
     nothing: "Nothing looked up yet.",
     readHeading: "Pages it read:",
   },
+  mending: {
+    title: "Half-mended things",
+    items: [
+      {
+        said: [
+          "a little brass music box: ",
+          { said: { text: "it plays three notes and stops" } },
+        ],
+        along: "partway mended, next at the workbench",
+        note: { text: "Opened it up.", lang: "en" },
+      },
+      {
+        said: ["an umbrella: ", { said: { text: "two of its ribs are bent" } }],
+        along: "not started yet",
+        note: null,
+      },
+    ],
+    nothing: "Nothing on the shelf.",
+    mendedHeading: "Mended lately",
+    mended: [{ name: "a cracked teapot", at: MORNING }],
+  },
   writing: {
     title: "The writing cabinet",
     loose: {
@@ -403,6 +424,34 @@ it("shows the shelf's finds, the desk's diary and the terminal's lookups", () =>
   );
   expect(screen.getByText("thought better of it").className).toBe("status");
   expect(document.querySelectorAll("a")).toHaveLength(0);
+});
+
+it("shows the shelf of half-mended things, how far along each is, and what it mended", () => {
+  show("mending");
+  expect(screen.getByText("Half-mended things").tagName).toBe("H3");
+  const [box, umbrella, teapot] = screen.getAllByRole("listitem");
+  expect(box?.firstChild?.textContent).toBe("a little brass music box: ");
+  expect(
+    within(box as HTMLElement).getByText(
+      "partway mended, next at the workbench",
+    ).className,
+  ).toBe("status");
+  const note = within(box as HTMLElement).getByText("Opened it up.");
+  expect(note.getAttribute("lang")).toBe("en");
+  expect(note.closest("p")?.className).toBe("copied");
+  // No note before its first go.
+  expect(umbrella?.querySelector(".copied")).toBeNull();
+  expect(screen.getByText("Mended lately").className).toBe("status");
+  expect(teapot?.textContent).toBe(`a cracked teapot ${MORNING.shown}`);
+});
+
+it("leaves out what it mended lately until it has mended something", () => {
+  show("mending", {
+    ...CARDS,
+    mending: { ...CARDS.mending, items: [], mended: [] },
+  });
+  expect(screen.getByText("Nothing on the shelf.").tagName).toBe("P");
+  expect(screen.queryByText("Mended lately")).toBeNull();
 });
 
 it("says when a card has nothing in it", () => {

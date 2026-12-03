@@ -7,7 +7,15 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
-from api_town import JUNIPER_IN_JAPANESE, NOW, RESIDENT, TOWN, in_japanese, strings
+from api_town import (
+    JUNIPER_IN_JAPANESE,
+    NOW,
+    RESIDENT,
+    TOWN,
+    in_japanese,
+    strings,
+    translate,
+)
 from api_town import think as think_at
 from fakes import Choose
 
@@ -27,6 +35,7 @@ from hearth.site.api.town import (
     GAUGE_LOW,
     GAUGES,
     LOOKUPS_SHOWN,
+    MENDED_SHOWN,
     OPEN_METEO,
     cards,
     panels,
@@ -39,6 +48,7 @@ from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
+from hearth.town.mending import Mending
 from hearth.town.moves import NEEDS
 from hearth.town.weather import Weather, weather_to_json
 from hearth.town.world import Underway, WorldState
@@ -220,6 +230,7 @@ def test_the_town_s_own_parts_say_what_they_are(database):
                 "finds": "On the shelf",
                 "diary": "Today's diary",
                 "terminal": "The old terminal",
+                "mending": "Half-mended things",
                 "writing": "The writing cabinet",
                 "jukebox": "The jukebox",
                 "books": "The bookshelf",
@@ -495,6 +506,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
         "finds": ("title", "nothing"),
         "diary": ("title", "nothing"),
         "terminal": ("title", "nothing"),
+        "mending": ("title", "nothing", "mended", "along.not_started"),
         "writing": ("title", "nothing", "loose", "folders"),
         "jukebox": ("title", "nothing"),
     }.items():
@@ -668,6 +680,40 @@ def test_the_shelf_card_shows_what_it_kept_newest_first(database):
     assert items[1]["at"] == found
 
 
+def mend(mending, thing, at):
+    """Every go mending `thing` takes, each at `at`: the thing, mended."""
+    while thing.mended_at is None:
+        thing = mending.work(thing, "A go.", at).thing
+    return thing
+
+
+def test_the_shelf_card_shows_what_it_mended_by_when_it_was_mended(database):
+    _, conn = database
+    finds = Finds(
+        conn,
+        [
+            Find("a rusty key", "stream", "object", "a rusty key"),
+            Find("a blue bead", "garden", "object", "a blue bead"),
+        ],
+    )
+    for days, place in [(3, "stream"), (1, "garden")]:
+        at = NOW - timedelta(days=days)
+        finds.come_across(place, at, random.Random(1))
+        finds.keep_held(at)
+    # On the shelf of half-mended things since before its first day.
+    mending = Mending(conn)
+    _, umbrella = mending.shelf()
+    mend(mending, umbrella, NOW - timedelta(days=2))
+    items = shown_cards(database)["finds"]["items"]
+    assert [item["text"] for item in items] == [
+        "a blue bead, found in the garden",
+        "an umbrella, found in the workshop and mended",
+        "a rusty key, found on the path by the stream",
+    ]
+    mended = town_moment(ENGLISH, NOW - timedelta(days=2), ManualClock(NOW))
+    assert items[1]["at"] == mended
+
+
 def test_the_desk_card_shows_today_s_diary(database, tmp_path):
     diary = Diary(tmp_path / "diary")
     diary.write(NOW - timedelta(hours=1), "The moss was soft today.")
@@ -725,6 +771,91 @@ def test_the_terminal_card_shows_only_the_latest_few(database):
     items = shown_cards(database)["terminal"]["items"]
     assert len(items) == LOOKUPS_SHOWN
     assert f"topic number {LOOKUPS_SHOWN}" not in json.dumps(items)  # the oldest
+
+
+def shelve(conn, name, wrong, goes=3):
+    """Something broken, found by the stream and put on the shelf of half-mended
+    things."""
+    finds = Finds(conn, ())
+    finds.record(Find(name, "stream", "object", name, wrong=wrong), NOW, made_up=True)
+    return Mending(conn).take_held(NOW, goes)
+
+
+def test_the_mending_card_shows_the_shelf_how_far_along_and_what_is_next(database):
+    _, conn = database
+    mending = Mending(conn)
+    box, umbrella = mending.shelf()
+    mending.work(box, "Opened it up.", NOW - timedelta(hours=2))
+    mending.work(umbrella, "Straightened one rib.", NOW - timedelta(hours=1))
+    shelve(conn, "a cracked teapot", "its spout is chipped")
+    card = shown_cards(database)["mending"]
+    assert card["title"] == "Half-mended things"
+    # The one put there longest ago first; how far along, never by goes, the one
+    # its next go works on saying so.
+    box, umbrella, teapot = card["items"]
+    assert box == {
+        "said": [
+            "a little brass music box: ",
+            {"said": {"text": "it plays three notes and stops"}},
+        ],
+        "along": "partway mended, next at the workbench",
+        "note": {"text": "Opened it up."},
+    }
+    assert (umbrella["along"], umbrella["note"]) == (
+        "nearly mended",
+        {"text": "Straightened one rib."},
+    )
+    assert (teapot["along"], teapot["note"]) == ("not started yet", None)
+    assert card["mended"] == []
+
+
+def test_the_mending_card_shows_what_it_mended_lately_newest_first(database):
+    _, conn = database
+    mending = Mending(conn)
+    box, umbrella = mending.shelf()
+    mend(mending, umbrella, NOW - timedelta(days=2))
+    mend(mending, box, NOW - timedelta(days=1))
+    card = shown_cards(database)["mending"]
+    # Nothing is left on the shelf.
+    assert (card["items"], card["nothing"]) == ([], "Nothing on the shelf.")
+    assert card["mendedHeading"] == "Mended lately"
+    box, umbrella = card["mended"]
+    assert box == {
+        "name": "a little brass music box",
+        "at": town_moment(ENGLISH, NOW - timedelta(days=1), ManualClock(NOW)),
+    }
+    assert umbrella["name"] == "an umbrella"
+
+
+def test_the_mending_card_shows_only_the_few_mended_latest(database):
+    _, conn = database
+    mending = Mending(conn)
+    for hours in range(MENDED_SHOWN + 1):
+        thing = shelve(conn, f"a teapot number {hours}", "it is chipped", goes=2)
+        mend(mending, thing, NOW - timedelta(hours=hours))
+    mended = shown_cards(database)["mending"]["mended"]
+    assert len(mended) == MENDED_SHOWN
+    assert mended[0]["name"] == "a teapot number 0"
+    assert f"a teapot number {MENDED_SHOWN}" not in json.dumps(mended)  # the oldest
+
+
+def test_the_mending_card_in_japanese_says_what_juniper_wrote_as_translated(
+    database,
+):
+    _, conn = database
+    translate(conn, "an umbrella", ja="kasa")
+    translate(conn, "two of its ribs are bent", ja="hone ga nihon magatte iru")
+    context = japanese(database)
+    words = context.words
+    box, umbrella = cards(context)["mending"]["items"]
+    wrong = {"said": {"text": "hone ga nihon magatte iru"}}
+    assert umbrella["said"] == words.parts(
+        "cards.mending.thing", name="kasa", wrong=wrong
+    )
+    assert umbrella["along"] == words.say("cards.mending.along.not_started")
+    # Marked English while it has no translation.
+    english = {"text": "it plays three notes and stops", "lang": "en"}
+    assert box["said"][-1] == {"said": english}
 
 
 def test_each_frame_shows_what_hangs_in_it_and_art_storage_the_rest(database):
@@ -1079,11 +1210,15 @@ def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
         [Source(f"All about {RISKY}", "https://example.org/")],
     )
     Works(conn).piece("a poem", f"On {RISKY}", f"I wrote {RISKY}.", NOW, "home")
+    thing = shelve(conn, f"a box of {RISKY}", f"its {RISKY} is loose")
+    Mending(conn).work(thing, f"Tightened {RISKY}.", NOW)
     shown = shown_cards(database, diary)
     assert "&lt;" not in json.dumps(shown)
     for name in ("board", "mail", "diary"):
         assert any(RISKY in text for text in strings(shown[name]))
     assert sum(RISKY in text for text in strings(shown["terminal"])) == 3
+    # Its name, what is wrong with it, and its note.
+    assert sum(RISKY in text for text in strings(shown["mending"])) == 3
     # Its title, as listed and as read, and its text.
     assert sum(RISKY in text for text in strings(shown["writing"])) == 3
 

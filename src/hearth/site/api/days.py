@@ -1,7 +1,7 @@
 """The Its days page: last night's look back, the days before in brief, today's
 diary and today's thoughts (only when asked for, since there can be a few hundred),
 what it wrote, painted and made up at the keyboard of its own today, what it found
-and kept, the threads it closed, and the noticeboard.
+and kept or mended (its collection), the threads it closed, and the noticeboard.
 
 What it wrote shows by title alone, each opening whole on the page (in a popup),
 with every part of its serial, for a part of one, to go back and forth through;
@@ -19,6 +19,7 @@ from hearth.remembering.thoughts import Thoughts
 from hearth.resident.threads import Threads
 from hearth.site.api.shared import (
     Data,
+    collection,
     diary_today,
     find_name,
     label_day,
@@ -36,7 +37,6 @@ from hearth.site.translated import Translated
 from hearth.site.when import day_label
 from hearth.site.words import Words
 from hearth.town.clock import day_of, reflection_day, reflection_span
-from hearth.town.finds import Finds
 
 CLOSED_SHOWN = 10
 FINDS_SHOWN = 20
@@ -209,13 +209,18 @@ def _tunes_today(
 def _kept_finds(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> list[object]:
-    """What it found and kept, newest first, and where it found each."""
+    """What is in its collection, what went in latest first, with the day it went
+    in, where it found each, and whether it mended it."""
     words, items = context.words, []
-    for found in list(reversed(Finds(conn, ()).kept()))[:FINDS_SHOWN]:
-        thing = find_name(context, found, said)
-        where = context.town_words.where(found.place)
-        shown = words.say("days.found_at", name=thing, where=where) if where else thing
-        items.append({"day": label_day(words, found.at), "text": shown})
+    for kept in collection(conn)[:FINDS_SHOWN]:
+        thing = find_name(context, kept.found, said)
+        where = context.town_words.where(kept.found.place)
+        if kept.mended:
+            key = "days.mended_at" if where else "days.mended"
+        else:
+            key = "days.found_at" if where else None
+        shown = words.say(key, name=thing, where=where) if key else thing
+        items.append({"day": label_day(words, kept.at), "text": shown})
     return items
 
 

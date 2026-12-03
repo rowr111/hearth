@@ -9,7 +9,8 @@ the gallery's cabinet on the Town page), something it painted or made up at the
 keyboard (Its days, and the gallery on the Town page for a painting) and a letter
 (the note page, Letters),
 with what they are made of: the weather it last
-heard, a find's name and where it was found, a thought's choice in words, the
+heard, a find's name and where it was found, what is in its collection, what went
+in latest first (the Town page's den shelf, Its days), a thought's choice in words, the
 feed's newest lines, and what letters answered on the noticeboard. And what the
 forms to leave a note share (the note page, and Letters for a friend): the choice
 of what on the noticeboard a note answers, and when a friend who has left a day's
@@ -20,6 +21,7 @@ why it can be refused."""
 
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 
@@ -45,7 +47,8 @@ from hearth.town.clock import (
     to_local,
     town_at,
 )
-from hearth.town.finds import Found
+from hearth.town.finds import Finds, Found
+from hearth.town.mending import Mending
 from hearth.town.weather import Weather, still_counts, weather_from_json
 
 # How many of the newest lines of its feed a page shows, unless it says.
@@ -388,12 +391,43 @@ def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
 
 
-def found_words(context: PageContext, found: Found, said: Translated) -> str:
+@dataclass(frozen=True, slots=True)
+class Collected:
+    """Something in its collection (see collection): the find, when it went in, and
+    whether it went in mended, from the shelf of half-mended things."""
+
+    found: Found
+    at: datetime
+    mended: bool
+
+
+def collection(conn: sqlite3.Connection) -> list[Collected]:
+    """What is in its collection, what went in latest first: a find when it was
+    kept, and something broken when it was mended."""
+    mended = {thing.found.id for thing in Mending(conn).mended()}
+    collected = [
+        Collected(found, found.decided_at or found.at, found.id in mended)
+        for found in reversed(Finds(conn, ()).kept())
+    ]
+    # Sorting keeps the order of equals, so of those that went in at once, the one
+    # found latest first.
+    return sorted(collected, key=lambda thing: thing.at, reverse=True)
+
+
+def found_words(
+    context: PageContext, found: Found, said: Translated, mended: bool = False
+) -> str:
     """Something it found, by its name, and where it found it, if that place is
     still in the town ("a marble, found in the garden"), in the town's words in
-    the page's language (see find_name)."""
+    the page's language (see find_name); and that it mended it, if it did ("an
+    umbrella, found in the workshop and mended")."""
     name, where = find_name(context, found, said), context.town_words.where(found.place)
-    return context.words.say("found.at", name=name, where=where) if where else name
+    words = context.words
+    if mended:
+        if where:
+            return words.say("found.mended_at", name=name, where=where)
+        return words.say("found.mended", name=name)
+    return words.say("found.at", name=name, where=where) if where else name
 
 
 def find_name(context: PageContext, found: Found, said: Translated) -> str:

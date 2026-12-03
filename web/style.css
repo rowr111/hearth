@@ -942,6 +942,13 @@ h3 {
   border-bottom: none;
 }
 
+/* A thing on the workshop's shelf of half-mended things: how far along mending it
+   is close under it, then its latest note set off as a quotation (see .copied). */
+
+.town-card .mending .status {
+  margin: 0.1rem 0 0.2rem;
+}
+
 /* The header's top right corner: on every page, the language picker, a small
    dropdown boxed like the speaker, showing the language the page is in (ENG, or
    Japanese written in Japanese) and opening, with no script, to a short list of

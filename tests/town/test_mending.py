@@ -11,6 +11,7 @@ from hearth.town.mending import (
     Mending,
     goes_to_mend,
     how_far,
+    stage,
 )
 
 MORNING = datetime(2026, 11, 27, 9).astimezone()
@@ -146,11 +147,11 @@ def test_mended_into_a_full_collection_it_lets_the_one_it_names_go(conn):
 def test_how_far_along_it_is_is_said_in_words(conn):
     mending = Mending(conn)
     box, _ = mending.shelf()
-    assert how_far(box) == "not started yet"
+    assert (stage(box), how_far(box)) == ("not_started", "not started yet")
     box = mending.work(box, "Opened it up.", MORNING).thing
-    assert how_far(box) == "partway"
+    assert (stage(box), how_far(box)) == ("partway", "partway")
     box = mending.work(box, "Found the bent comb.", MORNING).thing
-    assert how_far(box) == "one more go should do it"
+    assert (stage(box), how_far(box)) == ("nearly", "one more go should do it")
 
 
 def test_a_go_without_a_note_keeps_the_note_from_before(conn):

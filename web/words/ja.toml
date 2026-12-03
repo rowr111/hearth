@@ -105,6 +105,18 @@ read = "読んだページ："
 declined = "考え直してやめました"
 hummed = "端末はうなるだけでした"
 
+[cards.mending]
+title = "直しかけのもの"
+nothing = "棚には何もありません。"
+thing = "{name}：{wrong}"
+next = "{along}（次に作業台で直します）"
+mended = "最近直したもの"
+
+[cards.mending.along]
+not_started = "まだ手をつけていません"
+partway = "直している途中"
+nearly = "あと少しで直ります"
+
 [cards.writing]
 title = "書きものの引き出し"
 nothing = "まだ自分の作品を書いていません。"
@@ -169,6 +181,8 @@ scripted = "台本"
 [found]
 at = "{where}で見つけた{name}"
 holding = "{what}を前足に持っています。"
+mended_at = "{where}で見つけて直した{name}"
+mended = "直した{name}"
 
 # --- The other pages -------------------------------------------------------------
 
@@ -286,6 +300,8 @@ show_thoughts = "今日の考えを見る（{count}件）"
 hide_thoughts = "今日の考えを隠す"
 found = "見つけて取っておいたもの"
 found_at = "{name}、{where}"
+mended_at = "{name}、{where}で見つけて直した"
+mended = "{name}、直した"
 nothing_kept = "まだ何も取っておいていません。"
 closed = "終わったこと、あきらめたこと、立ち消えたこと"
 nothing_closed = "まだ何も終わっていません。"

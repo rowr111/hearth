@@ -1,6 +1,6 @@
 """The Its days page's data (see api.days): last night's look back and the days
-before, today's diary and thoughts, what it found and kept, the threads it closed,
-and the noticeboard."""
+before, today's diary and thoughts, what it found and kept or mended, the threads
+it closed, and the noticeboard."""
 
 import random
 from datetime import UTC, datetime, timedelta
@@ -21,6 +21,7 @@ from hearth.site.when import day_label, real_when
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock, TownClock, day_of
 from hearth.town.finds import Find, Finds
+from hearth.town.mending import Mending
 
 
 def texts(section):
@@ -57,6 +58,25 @@ def test_the_days_page_shows_nights_finds_and_closed_threads(world):
     assert found["text"] == "a blue feather, in the garden"
     [closed] = shown["closed"]["items"]
     assert (closed["outcome"], closed["said"]) == ("done", {"text": "mend the lamp"})
+
+
+def test_what_it_mended_is_found_and_kept_from_the_day_it_was_mended(world):
+    conn, context = world
+    finds = Finds(conn, [Find("a blue feather", "garden", "object", "a feather")])
+    finds.come_across("garden", NOW - timedelta(days=2), random.Random(1))
+    finds.keep_held(NOW - timedelta(days=2))
+    # On the shelf of half-mended things since before its first day.
+    mending = Mending(conn)
+    _, umbrella = mending.shelf()
+    while umbrella.mended_at is None:
+        umbrella = mending.work(umbrella, "A go.", NOW - timedelta(days=1)).thing
+    mended, feather = days(context)["finds"]["items"]
+    yesterday = day_of(NOW.date() - timedelta(days=1))
+    assert mended == {
+        "day": day_label(context.words, yesterday),
+        "text": "an umbrella, in the workshop, mended",
+    }
+    assert feather["text"] == "a blue feather, in the garden"
 
 
 def test_before_it_has_looked_back_it_says_so(town):

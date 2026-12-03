@@ -99,7 +99,7 @@ def test_the_real_clickable_things_name_their_cards():
     workshop = {o.name: o.card for o in town_map.rooms["workshop"].objects if o.card}
     assert outside == {"mailbox": "mail", "noticeboard": "board"}
     assert inside == {"desk": "diary", "shelf": "finds", "bookshelf": "books"}
-    assert workshop == {"terminal": "terminal"}
+    assert workshop == {"terminal": "terminal", "mended things": "mending"}
 
 
 def test_a_card_is_read_and_sent_and_an_unknown_one_refused():

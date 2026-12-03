@@ -120,6 +120,21 @@ read = "Read:"
 declined = "thought better of it"
 hummed = "the terminal only hummed"
 
+# The workshop's shelf of half-mended things: each thing on it and what is wrong
+# with it, then how far along mending it is (and whether its next go works on it)
+# and its latest note; and what it mended lately.
+[cards.mending]
+title = "Half-mended things"
+nothing = "Nothing on the shelf."
+thing = "{name}: {wrong}"
+next = "{along}, next at the workbench"
+mended = "Mended lately"
+
+[cards.mending.along]
+not_started = "not started yet"
+partway = "partway mended"
+nearly = "nearly mended"
+
 # The gallery's cabinet, which opens what it has written of its own in a popup, by
 # its folders; and the archive, behind a link in it, which opens what it took out
 # of the cabinet, by month, as art storage does its paintings.
@@ -198,6 +213,10 @@ scripted = "scripted"
 # Something it found, and where: on the shelf, and in its paws.
 at = "{name}, found {where}"
 holding = "In its paws: {what}."
+# Something it mended, in its collection: where it was found, if that place is still
+# in the town.
+mended_at = "{name}, found {where} and mended"
+mended = "{name}, mended"
 
 # --- The other pages -------------------------------------------------------------
 
@@ -321,6 +340,8 @@ show_thoughts = { one = "Show today's thought", other = "Show all {count} of tod
 hide_thoughts = "Hide today's thoughts"
 found = "Found and kept"
 found_at = "{name}, {where}"
+mended_at = "{name}, {where}, mended"
+mended = "{name}, mended"
 nothing_kept = "Nothing kept yet."
 closed = "Finished, given up or drifted"
 nothing_closed = "Nothing closed yet."

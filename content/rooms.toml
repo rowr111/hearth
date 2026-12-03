@@ -179,6 +179,7 @@ at = [5, 1]
 [[rooms.workshop.objects]]
 name = "mended things"
 at = [10, 1]
+card = "mending"
 
 [[rooms.workshop.objects]]
 name = "stool"

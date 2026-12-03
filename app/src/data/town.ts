@@ -110,6 +110,17 @@ export type TownCards = {
     nothing: string;
     readHeading: string;
   };
+  // The workshop's shelf of half-mended things: each thing on it, the one put
+  // there longest ago first, its name and what is wrong with it as a sentence, how
+  // far along mending it is (saying so if its next go works on it), and its note
+  // on its latest go; and what it mended lately, newest first.
+  mending: {
+    title: string;
+    items: { said: Part[]; along: string; note: Said | null }[];
+    nothing: string;
+    mendedHeading: string;
+    mended: { name: string; at: Time }[];
+  };
   // The gallery's cabinet, which opens in a popup, not a card: what it has written
   // of its own, with the popup's words. The pieces not filed yet (`loose`), then its
   // folders (see WritingFolder); and its archive, what it took out of the cabinet,

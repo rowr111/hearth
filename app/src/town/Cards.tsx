@@ -1,6 +1,7 @@
 // What a clickable thing on the town shows when clicked, by card (see hearth's
 // api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, and
-// the workshop's old terminal's; and those that open in a popup instead (POPUPS):
+// the workshop's old terminal's and shelf of half-mended things'; and those that
+// open in a popup instead (POPUPS):
 // the gallery's cabinet, which shows what it has written, by its folders, and its
 // archive (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame,
 // which shows the painting hanging in it (FramePopup), the gallery's art storage,
@@ -55,6 +56,8 @@ export function TownCard({
       return <DiaryCard card={cards.diary} />;
     case "terminal":
       return <TerminalCard card={cards.terminal} />;
+    case "mending":
+      return <MendingCard card={cards.mending} />;
   }
 }
 
@@ -697,6 +700,56 @@ function TerminalCard({ card }: { card: TownCards["terminal"] }) {
         </ul>
       ) : (
         <p>{card.nothing}</p>
+      )}
+    </>
+  );
+}
+
+// The workshop's shelf of half-mended things: each thing on it and what is wrong
+// with it, how far along mending it is under that, and its latest note set off as
+// a quotation; then what it mended lately, each with when, if it has mended
+// anything.
+function MendingCard({ card }: { card: TownCards["mending"] }) {
+  return (
+    <>
+      <h3>{card.title}</h3>
+      {card.items.length > 0 ? (
+        <ul className="mending">
+          <Items
+            items={card.items}
+            show={(thing) => (
+              <>
+                <Sentence parts={thing.said} />
+                <p className="status">{thing.along}</p>
+                {thing.note && (
+                  <p className="copied">
+                    <SaidText said={thing.note} />
+                  </p>
+                )}
+              </>
+            )}
+          />
+        </ul>
+      ) : (
+        <p>{card.nothing}</p>
+      )}
+      {card.mended.length > 0 && (
+        <>
+          <p className="status">{card.mendedHeading}</p>
+          <ul>
+            <Items
+              items={card.mended}
+              show={(thing) => (
+                <>
+                  {thing.name}{" "}
+                  <span className="status">
+                    <When time={thing.at} />
+                  </span>
+                </>
+              )}
+            />
+          </ul>
+        </>
       )}
     </>
   );

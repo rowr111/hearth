@@ -57,6 +57,7 @@ CARDS = (
     "finds",
     "diary",
     "terminal",
+    "mending",
     "writing",
     "jukebox",
     "books",
