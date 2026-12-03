@@ -1,6 +1,6 @@
 """What the resident comes across exploring (see town.finds and thinking.finder): what
-it finds or sees, what it keeps on its shelf, making room there or putting back what
-it holds, and turning over what it kept."""
+it finds or sees, broken or whole, what it keeps in its collection, making room
+there or putting back what it holds, and turning over what it kept."""
 
 import logging
 from datetime import date, datetime
@@ -9,7 +9,7 @@ from hearth.loop.life import Life
 from hearth.storage import transaction
 from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
 from hearth.town.clock import clock_text, part_of_day, reflection_day, to_local
-from hearth.town.finds import Finds, Found, Kind, kind_to_find
+from hearth.town.finds import Finds, Found, Kind, broken_to_find, kind_to_find
 from hearth.town.moves import Activity
 
 # How strong the memory of finding something starts, of seeing something, and of
@@ -37,27 +37,31 @@ class Finding:
             if finds is not None
             else None
         )
-        # What it said it would let go from its full shelf, until it keeps what it
-        # holds (see _make_room).
+        # What it said it would let go from its full collection, until it keeps
+        # what it holds (see make_room).
         self.let_go: str | None = None
         # The day it last looked for a find still held from an earlier one.
         self._held_looked_on: date | None = None
 
     def look_for_finds(self, at: datetime, place: str, activity: Activity) -> None:
         """Maybe come across something, after an activity that explores: plain code
-        decides whether, and which kind; the finder what (see finder)."""
+        decides whether, which kind, and whether an object is broken; the finder
+        what (see finder)."""
         if self.finds is None or self.finder is None:
             return
         if self.life.rng.random() >= activity.may_find or not self.finds.may_find(at):
             return
         kind = kind_to_find(self.finds.held() is not None, self.life.rng)
-        context = self._find_context(at, place, activity, kind)
+        broken = broken_to_find(kind, self.life.rng)
+        context = self._find_context(at, place, activity, kind, broken)
         found = self.finder.find(context, self.life.rng)
         if found is None:
             return
         find, made_up = found
         if find.kind == "object":
             text, strength = f"found {find.text}", FIND_MEMORY_STRENGTH
+            if find.wrong:
+                text += f": {find.wrong}"
         else:
             text, strength = f"saw {find.text}", SIGHT_MEMORY_STRENGTH
         with transaction(self.life.conn):
@@ -76,12 +80,13 @@ class Finding:
             held = self.finds.held()
             if held is None:
                 return
-            if self.finds.shelf_full():
+            if self.finds.collection_full():
                 if at_bedtime:
                     # It never chose to trade: what it carried home goes back instead.
-                    self.put_back(at, shelf_full=True)
+                    self.put_back(at, full="its collection")
                     return
-                self._make_room(at, held)
+                self.make_room(at, held, self.let_go)
+                self.let_go = None
             # the first find it ever keeps is a big moment
             first = not self.finds.kept()
             kept = self.finds.keep_held(at)
@@ -90,7 +95,7 @@ class Finding:
             if at_bedtime:
                 text = f"carried {kept.name} home and kept it"
             else:
-                text = f"kept {kept.name}, found {self._where(kept)}"
+                text = f"kept {kept.name}, found {self.where(kept)}"
             self.life.memory.add_feed(at, "noticed", text)
             # The memory leaves out where: its place is already its cue for recall.
             self.life.memory.remember(
@@ -111,20 +116,24 @@ class Finding:
         self.keep_held(now, at_bedtime=True)
         return True
 
-    def _make_room(self, at: datetime, held: Found) -> None:
-        """Let one thing on the full shelf go, to keep what it holds: the one it
-        said, when it chose to keep it, else the one it has paid least mind to."""
+    def make_room(self, at: datetime, keeping: Found, named: str | None = None) -> None:
+        """Let one thing in the full collection go, to keep `keeping`, what it holds
+        or something it mended: the one `named`, as it chose, else the one it has
+        paid least mind to."""
         if self.finds is None:
             return
-        going = self.finds.make_room(at, self.let_go)
-        self.let_go = None
+        going = self.finds.make_room(at, named)
         if going is None:
             return
-        text = f"let {going.name} go to make room for {held.name}"
+        text = f"let {going.name} go to make room for {keeping.name}"
         self.life.memory.note(at, "noticed", text, going.place, SIGHT_MEMORY_STRENGTH)
-        log.info("Made room on the shelf: let %s go for %s.", going.name, held.name)
+        log.info(
+            "Made room in the collection: let %s go for %s.", going.name, keeping.name
+        )
 
-    def put_back(self, at: datetime, shelf_full: bool = False) -> None:
+    def put_back(self, at: datetime, full: str | None = None) -> None:
+        """Put back what it is holding, if anything, where it was found; `full` is
+        what had no room for it, if that is why ("its collection")."""
         if self.finds is None:
             return
         with transaction(self.life.conn):
@@ -132,16 +141,17 @@ class Finding:
             if left is None:
                 return
             text = f"put {left.name} back where it was found"
-            if shelf_full:
-                text += ": the shelf was full"
+            if full is not None:
+                text += f": {full} was full"
             self.life.memory.note(
                 at, "noticed", text, left.place, SIGHT_MEMORY_STRENGTH
             )
 
     def _find_context(
-        self, at: datetime, key: str, activity: Activity, kind: Kind
+        self, at: datetime, key: str, activity: Activity, kind: Kind, broken: bool
     ) -> FindContext:
-        """Where it is and how things stand, for what it comes across now."""
+        """Where it is and how things stand, for what it comes across now, and
+        whether it is broken."""
         place = self.life.world.town.places[key]
         local = to_local(at)
         part = part_of_day(local)
@@ -158,6 +168,7 @@ class Finding:
             doing=activity.doing,
             kind=kind,
             avoid=tuple(self.finds.to_avoid(at)) if self.finds else (),
+            broken=broken,
         )
 
     def look_over_finds(self, at: datetime, place: str) -> None:
@@ -171,10 +182,11 @@ class Finding:
         with transaction(self.life.conn):
             self.finds.looked_over(found, at)
             self.life.memory.add_feed(
-                at, "noticed", f"{text}, found {self._where(found)}"
+                at, "noticed", f"{text}, found {self.where(found)}"
             )
             self.life.memory.remember(at, place, text, LOOK_OVER_MEMORY_STRENGTH)
 
-    def _where(self, found: Found) -> str:
+    def where(self, found: Found) -> str:
+        """Where it found something, as being there reads ("by the stream")."""
         place = self.life.world.town.places.get(found.place)
         return place.where if place is not None else "somewhere"

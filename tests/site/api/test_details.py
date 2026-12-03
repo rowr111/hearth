@@ -139,6 +139,16 @@ def test_what_it_notices_where_it_is_is_in_what_it_is_told(world):
     assert "The mailbox flag is up: there is mail waiting." in observation(context)
 
 
+def test_in_the_workshop_it_is_told_what_is_on_the_shelf_of_half_mended_things(world):
+    conn, context = world
+    with conn:
+        save_state(conn, "world", world_to_json(WorldState(location="workshop")), NOW)
+    assert (
+        "On the shelf of half-mended things: a little brass music box (it plays "
+        "three notes and stops; not started yet)" in observation(context)
+    )
+
+
 def test_between_choices_it_is_offered_what_the_loop_would(world):
     conn, context = world
     Letters(conn).leave(KEEPER, NOW - timedelta(hours=1), "Hello, Juniper!")

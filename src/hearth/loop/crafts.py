@@ -106,13 +106,14 @@ class Crafting:
 
     def practice_go(
         self, at: datetime, activity: Activity, place: str, made: Sequence[str] = ()
-    ) -> None:
+    ) -> str | None:
         """Credit a go at a craft, and write itself a note on how it went if the go
         left no written work of its own, or, if it made a work of its own at the
         desk, the easel or the keyboard, on what it made. `place` is where the go
-        was, and `made` what it made, as the note is told it."""
+        was, and `made` what it made or mended, as the note is told it. Returns the
+        note, if it wrote one."""
         if activity.skill is None:
-            return
+            return None
         # The go, a new level, and its tips coming and going go in together; the note
         # after it, which waits on the model, on its own.
         with transaction(self.life.conn):
@@ -133,8 +134,8 @@ class Crafting:
                 else:
                     self.know_how.clear_one(activity.skill)
         if activity.writes is not None and activity.writes not in MAKINGS:
-            return
-        self._note_practice(
+            return None
+        return self._note_practice(
             at,
             activity,
             standing=after.describe(at) if after is not None else "",
@@ -209,11 +210,12 @@ class Crafting:
         standing: str = "",
         away_days: int | None = None,
         made: Sequence[str] = (),
-    ) -> None:
-        """Write itself a note on how a go at a craft went, and on what it made, if
-        it made anything (`made`, as it is told it)."""
+    ) -> str | None:
+        """Write itself a note on how a go at a craft went, and on what it made or
+        mended, if anything (`made`, as it is told it). Returns the note, if it
+        wrote one."""
         if self.writer is None or self.crafts is None or activity.skill is None:
-            return
+            return None
         craft = activity.skill
         threads = self.life.threads
         context = PracticeContext(
@@ -243,6 +245,7 @@ class Crafting:
                 self.life.memory.add_feed(
                     at, "did", f"made a note on how the {craft} went"
                 )
+        return note.text if note is not None else None
 
     def earlier_notes(self, craft: str) -> list[PracticeNote]:
         """Its latest notes on a craft, as many as EARLIER_PRACTICE_NOTES."""

@@ -12,13 +12,15 @@ content/finds.toml lists finds too, each in one place, for simple rules and for 
 the model cannot be asked. A listed object is found once, and one put back can turn
 up again later; a listed sight can come again after a few days.
 
-What it keeps goes on the den's shelf, which holds at most SHELF_SIZE things. When it
-is full, keeping something new means letting one of them go: put back where it was
-found, as anything put back is.
+What it keeps goes into its collection, on the den's shelf, which holds at most
+COLLECTION_SIZE things. When it is full, keeping something new means letting one of
+them go: put back where it was found, as anything put back is.
 
-An object may be broken, saying what is wrong with it. The resident may keep it as it
-is, or take it to the workshop's shelf of half-mended things (see mending), where it
-is mended, then kept on the den's shelf, or put in storage.
+An object may be broken, saying what is wrong with it: plain code decides, about
+BROKEN_SHARE of the objects the model makes up (nothing listed is broken). The
+resident may keep it as it is, or take it to the workshop's shelf of half-mended
+things (see mending), where it is mended, then kept in its collection, or put in
+storage.
 """
 
 import random
@@ -49,12 +51,14 @@ MAX_FINDS_PER_DAY = 2
 # LEFT_RETURNS_AFTER.
 SIGHT_AGAIN_AFTER = timedelta(days=3)
 LEFT_RETURNS_AFTER = timedelta(days=7)
-# How many things the shelf holds.
-SHELF_SIZE = 12
+# How many things its collection holds.
+COLLECTION_SIZE = 12
 # About how many of the finds are objects, the rest sights (the list has 12 of 21).
 OBJECT_SHARE = 0.55
+# About how many of the objects the model makes up are broken.
+BROKEN_SHARE = 1 / 3
 # How long a made-up find is not made up again, nor one much like it, besides what
-# is on the shelf.
+# is in its collection or on the shelf of half-mended things.
 RECENT_WITHIN = timedelta(days=7)
 
 
@@ -64,15 +68,18 @@ class FindsError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Find:
-    """Something in the list. `name` is how it is listed ("a rusty key"), `text` how
-    coming across it reads ("a rusty key half buried in the mud"), and `place` the
-    internal key of where it can be found, never shown."""
+    """Something in the list, or made up. `name` is how it is listed ("a rusty
+    key"), `text` how coming across it reads ("a rusty key half buried in the mud"),
+    and `place` the internal key of where it can be found, never shown. `wrong` says
+    what is wrong with a broken object ("two of its ribs are bent"); nothing listed
+    is broken."""
 
     name: str
     place: str
     kind: Kind
     text: str
     when: frozenset[str] = frozenset()
+    wrong: str | None = None
 
     def possible_in(self, part_of_day: str) -> bool:
         return not self.when or part_of_day in self.when
@@ -126,6 +133,12 @@ def kind_to_find(holding: bool, rng: random.Random) -> Kind:
     if holding or rng.random() >= OBJECT_SHARE:
         return "sight"
     return "object"
+
+
+def broken_to_find(kind: Kind, rng: random.Random) -> bool:
+    """Whether the thing to come across is broken: only an object, about
+    BROKEN_SHARE of the time."""
+    return kind == "object" and rng.random() < BROKEN_SHARE
 
 
 def load_finds(path: Path, town: Town) -> tuple[Find, ...]:
@@ -216,15 +229,9 @@ class Finds:
             return rng.choice(wanted or possible)
         return None
 
-    def record(
-        self,
-        find: Find,
-        at: datetime,
-        made_up: bool = False,
-        wrong: str | None = None,
-    ) -> Found:
-        """Keep what it came across: an object is then held; a sight is only
-        seen. `wrong` says what is wrong with a broken object."""
+    def record(self, find: Find, at: datetime, made_up: bool = False) -> Found:
+        """Keep what it came across: an object is then held, broken or not; a
+        sight is only seen."""
         status: Status = "held" if find.kind == "object" else "seen"
         with transaction(self.conn):
             cursor = self.conn.execute(
@@ -237,7 +244,7 @@ class Finds:
                     find.place,
                     find.kind,
                     find.text,
-                    wrong,
+                    find.wrong,
                     int(made_up),
                     db_time(at),
                     status,
@@ -246,9 +253,10 @@ class Finds:
         [found] = self._select("id = ?", (cursor.lastrowid,))
         return found
 
-    def shelf_full(self) -> bool:
-        """Whether the shelf holds all it can, so keeping more means letting one go."""
-        return len(self.kept()) >= SHELF_SIZE
+    def collection_full(self) -> bool:
+        """Whether its collection holds all it can, so keeping more means letting
+        one go."""
+        return len(self.kept()) >= COLLECTION_SIZE
 
     def let_go(self, found: Found, at: datetime) -> None:
         """Let something kept go, to make room: it is put back where it was found."""
@@ -267,10 +275,10 @@ class Finds:
         return min(kept, key=lambda f: f.looked_at or f.decided_at or f.at)
 
     def make_room(self, at: datetime, named: str | None = None) -> Found | None:
-        """If the shelf is full, let one thing on it go, to keep another: the one
-        `named`, if it is there, else the one it has paid least mind to. What was
-        let go, if anything."""
-        if not self.shelf_full():
+        """If its collection is full, let one thing in it go, to keep another: the
+        one `named`, if it is there, else the one it has paid least mind to. What
+        was let go, if anything."""
+        if not self.collection_full():
             return None
         chosen = [f for f in self.kept() if f.name == named]
         going = chosen[-1] if chosen else self.least_cared_for()
@@ -279,9 +287,9 @@ class Finds:
         return going
 
     def to_avoid(self, at: datetime) -> list[str]:
-        """The names a made-up find must not be like: what is on its shelves (the
-        den's, and the workshop's of half-mended things), what it came across
-        lately, and the listed finds."""
+        """The names a made-up find must not be like: what is in its collection and
+        on the workshop's shelf of half-mended things, what it came across lately,
+        and the listed finds."""
         lately = [
             f.name
             for f in self._select("at >= ?", (db_time(at - RECENT_WITHIN),))
@@ -313,8 +321,8 @@ class Finds:
         return self._decide("mending", at)
 
     def keep_mended(self, found: Found, at: datetime) -> None:
-        """Keep something it mended, from the shelf of half-mended things, on the
-        den's shelf (making room there is the caller's: see make_room)."""
+        """Keep something it mended, from the shelf of half-mended things, in its
+        collection (making room there is the caller's: see make_room)."""
         self._from_mending(found, "kept", at)
 
     def store(self, found: Found, at: datetime) -> None:

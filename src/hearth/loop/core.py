@@ -22,6 +22,7 @@ from hearth.loop.night import Reflecting
 from hearth.loop.outdoors import Outdoors
 from hearth.loop.reading import Reading
 from hearth.loop.translating import Translating
+from hearth.loop.workbench import Workbench
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
@@ -57,6 +58,7 @@ from hearth.thinking.composing import Composer
 from hearth.thinking.finder import Finder
 from hearth.thinking.happener import Happener
 from hearth.thinking.looking import Looker
+from hearth.thinking.mending import Mender
 from hearth.thinking.mind import Decision, Mind
 from hearth.thinking.painting import Painter
 from hearth.thinking.reading import Reader
@@ -141,6 +143,7 @@ class Loop:
         picture_screener: PictureScreener | None = None,
         paintings_folder: Path | None = None,
         composer: Composer | None = None,
+        mender: Mender | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -168,7 +171,8 @@ class Loop:
         `paintings_folder` is where their pictures are kept; without all three, and
         `works`, it is not offered the easel. `composer` makes up tunes at the
         workshop's keyboard; without it, and `works`, it is not offered the
-        keyboard."""
+        keyboard. `mender` makes its choices at the workshop's shelf of half-mended
+        things, by simple rules if not given; without `finds`, there is no shelf."""
         self.mind = mind
         names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
@@ -226,6 +230,7 @@ class Loop:
         self.translating = Translating(translator, translations)
         self.outdoors = Outdoors(life, weather, happener, chores)
         self.finding = Finding(life, finds, finder)
+        self.workbench = Workbench(life, self.finding, mender)
         self.mail = Mail(life, letters, board, writer, screener)
         self.reading = Reading(
             life, diary, works, shelf, reader, looker, lookups, tidier
@@ -459,12 +464,30 @@ class Loop:
             self.finding.keep_held(at)
         if activity.with_find == "leave":
             self.finding.put_back(at)
+        if activity.with_find == "mend":
+            self.workbench.shelve_held(at, place)
         if activity.reads == "finds":
             self.finding.look_over_finds(at, place)
+        if activity.reads == "mending":
+            self.workbench.look_over(at, place)
         if activity.skill:
-            self.crafting.practice_go(at, activity, place, self._made_lines(activity))
+            self._practice(at, activity, place)
         if activity.tends and self.outdoors.chores is not None:
             self.outdoors.chores.tend(activity.tends, at)
+
+    def _practice(self, at: datetime, activity: Activity, place: str) -> None:
+        """A go at a craft, and its note on what the go made, if anything; or, for
+        a go at the workbench with something on the shelf of half-mended things,
+        on the thing it works on, which the go then works on with the note."""
+        thing = self.workbench.next_up() if activity.mends else None
+        made = (
+            self.workbench.told(thing)
+            if thing is not None
+            else self._made_lines(activity)
+        )
+        note = self.crafting.practice_go(at, activity, place, made)
+        if thing is not None:
+            self.workbench.work(at, thing, note, place)
 
     def _made_lines(self, activity: Activity) -> list[str]:
         """What it made at the desk, the easel or the keyboard with `activity`, if
@@ -555,6 +578,7 @@ class Loop:
             self.mail.board,
             self.life.clock.now(),
             what_to_look_up(topic) if topic is not None else None,
+            self.workbench.mending,
         )
 
     def _note_feelings(self) -> None:

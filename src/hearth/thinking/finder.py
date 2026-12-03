@@ -9,13 +9,16 @@ an object small, ordinary and lying about, that it could carry, and nothing aliv
 valuable, sharp or dangerous, no money or messages, nothing that belongs to anyone,
 nothing magical; a sight only seen. Gentle, and right for anyone of any age. It gives
 its name ("a blue feather") and how coming across it reads, after "found" or "saw"
-("a blue feather caught in the reeds").
+("a blue feather caught in the reeds"). When plain code asks for a broken object (see
+finds' broken_to_find), it says what is wrong with it too, something patient paws
+could mend at a workbench ("two of its ribs are bent").
 
 What it says is checked: a short name with "a", "an" or "some", one short line that
-begins with it, not like anything on the shelf, found lately or listed, and never
+begins with it, not like anything in its collection, on the shelf of half-mended
+things, found lately or listed, what is wrong with a broken one short too, and never
 calling it by its kind. When the model cannot be asked (the day's allowance, a model
 that cannot be reached, an answer that stopped early or does not hold up), something
-listed is come across instead, as it always is with simple rules.
+listed is come across instead, as it always is with simple rules, and it is whole.
 """
 
 import json
@@ -40,6 +43,8 @@ MAX_TOKENS = 1024
 MAX_NAME_WORDS = 8
 MAX_WORDS = 16
 MAX_CHARS = 120
+# What is wrong with a broken one is a short clause.
+MAX_WRONG_WORDS = 10
 # What a name begins with, so "kept a blue feather" reads right.
 ARTICLES = ("a ", "an ", "some ")
 
@@ -52,6 +57,12 @@ FIND_SCHEMA: dict[str, Any] = {
     "required": ["name", "text"],
     "additionalProperties": False,
 }
+# A broken one says what is wrong with it too.
+BROKEN_FIND_SCHEMA: dict[str, Any] = {
+    **FIND_SCHEMA,
+    "properties": {**FIND_SCHEMA["properties"], "wrong": {"type": "string"}},
+    "required": [*FIND_SCHEMA["required"], "wrong"],
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,8 +70,9 @@ class FindContext:
     """Where the resident is and when: the place's internal key (never shown) and
     how it is named and described, with what is in it; the moment, its part of the
     day and its time; the weather in words (empty when not known); what it was
-    doing; which kind of thing to come across; and the names it must not be like
-    (see Finds.to_avoid)."""
+    doing; which kind of thing to come across; the names it must not be like
+    (see Finds.to_avoid); and whether it is broken (only ever an object: see finds'
+    broken_to_find)."""
 
     place: str
     place_name: str
@@ -73,6 +85,7 @@ class FindContext:
     doing: str
     kind: Kind
     avoid: tuple[str, ...]
+    broken: bool = False
 
 
 class Finder(Protocol):
@@ -133,7 +146,7 @@ class ModelFinder:
             prompt=find_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="low",
-            schema=FIND_SCHEMA,
+            schema=BROKEN_FIND_SCHEMA if context.broken else FIND_SCHEMA,
             repeated=True,
         )
         text = ask_or_none(self.provider, self.budget, request, "come across something")
@@ -155,6 +168,13 @@ def finder_system_prompt(species: str, town: str | None = None) -> str:
         "Nothing alive, valuable, sharp or dangerous; no money, letters or "
         "messages; nothing that belongs to anyone or needs giving back; nothing "
         "magical.\n\n"
+        "When you are asked for something broken, it is still all of that, with "
+        "a small, everyday fault that patient paws and simple tools could mend at a "
+        "workbench: a hinge come loose, a button missing, a cog that slips. Never "
+        "anything sharp, jagged or dangerous, such as broken glass. Say what is "
+        f"wrong with it in a short lowercase clause of at most {MAX_WRONG_WORDS} "
+        'words that reads on its own, with no full stop ("two of its ribs are '
+        'bent", "it plays three notes and stops").\n\n'
         "A sight is only seen, never taken: a heron standing on one leg, frost on "
         "a spider's web, a rainbow over the stream. It may be passing or still.\n\n"
         "It belongs to the place: something that could be there, though it may be "
@@ -185,7 +205,12 @@ def find_prompt(context: FindContext) -> str:
     if context.avoid:
         parts += ["", "What it already has or came across, not to be repeated:"]
         parts += [f"- {name}" for name in context.avoid]
-    if context.kind == "object":
+    if context.broken:
+        ask = (
+            'Make up something broken to pick up: it will read "found ..." in its '
+            "log. Say what is wrong with it too."
+        )
+    elif context.kind == "object":
         ask = 'Make up something to pick up: it will read "found ..." in its log.'
     else:
         ask = 'Make up a sight: it will read "saw ..." in its log.'
@@ -196,13 +221,19 @@ def find_prompt(context: FindContext) -> str:
 def parse_find(text: str, context: FindContext, species: str = "") -> Find | None:
     """The find the model made up, or None, logged, if it does not hold up: not the
     JSON asked for, a name that is not a few words with "a", "an" or "some", a
-    line that is not one short line beginning with the name, calling the resident
-    by its kind, or too like what it must not be like."""
+    line that is not one short line beginning with the name, what is wrong with a
+    broken one missing or not one short clause, calling the resident by its kind,
+    or too like what it must not be like."""
     try:
         data = json.loads(text)
         name = one_line(data["name"]).strip().rstrip(".").strip()
         line = one_line(data["text"]).strip().rstrip(".").strip()
         multiline = "\n" in str(data["text"]).strip()
+        wrong = (
+            one_line(data["wrong"]).strip().rstrip(".").strip()
+            if context.broken
+            else None
+        )
     except (ValueError, KeyError, TypeError) as error:
         log.warning("The find made up could not be used: %s", error)
         return None
@@ -216,10 +247,19 @@ def parse_find(text: str, context: FindContext, species: str = "") -> Find | Non
     if not said.startswith(lowered):
         log.warning("The find made up did not begin with its name: %r", line)
         return None
-    if species and f"the {species.lower()}" in said:
+    if wrong is not None and (
+        not wrong or len(wrong.split()) > MAX_WRONG_WORDS or len(wrong) > MAX_CHARS
+    ):
+        log.warning("What is wrong with the find made up was not short: %r", wrong)
+        return None
+    if species and any(
+        f"the {species.lower()}" in words.lower() for words in (line, wrong or "")
+    ):
         log.warning("The find made up called it the %s: %r", species, line)
         return None
     if too_close(name, context.avoid):
         log.info("The find made up was too like one it has: %r", name)
         return None
-    return Find(name=name, place=context.place, kind=context.kind, text=line)
+    return Find(
+        name=name, place=context.place, kind=context.kind, text=line, wrong=wrong
+    )

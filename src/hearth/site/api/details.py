@@ -43,6 +43,7 @@ from hearth.thinking.budget import WRITING_SHARE, Budget
 from hearth.town.chores import Chores
 from hearth.town.clock import real_clock, real_time, reflection_day
 from hearth.town.finds import Finds
+from hearth.town.mending import Mending
 from hearth.town.world import World
 from hearth.translations import TOLD
 
@@ -152,6 +153,7 @@ def what_it_is_told(
                 Board(conn),
                 now,
                 what_to_look_up(topic) if topic is not None else None,
+                Mending(conn),
             ),
         )
         observation = world.observe().render()

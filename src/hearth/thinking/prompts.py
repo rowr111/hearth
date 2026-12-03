@@ -27,8 +27,8 @@ MAX_REMEMBER_CHARS = 240
 @dataclass(frozen=True, slots=True)
 class Answer:
     """`remember` is a moment it wants to remember, in its own words, if any, and
-    `let_go` what it would let go from its full shelf to keep what it is holding,
-    by name, if it was asked and said."""
+    `let_go` what it would let go from its full collection to keep what it is
+    holding, by name, if it was asked and said."""
 
     consider: str
     moves: tuple[str, ...]
@@ -115,8 +115,8 @@ def system_prompt(
         "- remember: when something has just stood out, such as a note, a find or "
         "something you saw, and you want to remember it for a long time, a few words "
         "of your own naming it; otherwise leave it empty.\n"
-        "- let_go: only asked for when your shelf is full and you are holding "
-        "something: which of the things on it you would let go to make room, if you "
+        "- let_go: only asked for when your collection is full and you are holding "
+        "something: which of the things in it you would let go to make room, if you "
         "keep what you are holding; empty if you would not keep it."
     )
 
@@ -146,14 +146,15 @@ def situation_prompt(
     holding: str | None = None,
     kept: Sequence[str] = (),
     known: Sequence[str] = (),
-    shelf_full: bool = False,
+    collection_full: bool = False,
 ) -> str:
     """The changing part: what is true right now. `voice` holds a few lines from the
     resident's own diary, so its thoughts sound like it. `holding` is what it has
     just found and is holding, said in full ("a rusty key, found on the path by the
-    stream"), and `kept` the names of the things it has found and kept, on its
-    shelf, which may be `shelf_full`. `known` are the lines of what it knows that
-    matter most right now."""
+    stream", and what is wrong with it, if it is broken), and `kept` the names of
+    the things in its collection, on the den's shelf, which may be
+    `collection_full`. `known` are the lines of what it knows that matter most
+    right now."""
     parts = []
     if voice:
         parts.append("Lines from your own diary, to remind you how you sound:")
@@ -167,11 +168,11 @@ def situation_prompt(
     if holding:
         parts.append(f"In your paws: {holding}.")
     if kept:
-        parts.append(f"Things you have found and kept: {join(kept)}.")
-    if holding and shelf_full:
+        parts.append(f"Your collection, on the shelf in your den: {join(kept)}.")
+    if holding and collection_full:
         parts.append(
-            "Your shelf is full. To keep what is in your paws, you would let one of "
-            "the things on it go, put back where you found it: say which in "
+            "Your collection is full. To keep what is in your paws, you would let "
+            "one of the things in it go, put back where you found it: say which in "
             "let_go, or put back what you are holding instead."
         )
     if practice:
@@ -198,8 +199,8 @@ def situation_prompt(
 
 def answer_schema(labels: Sequence[str], let_go: Sequence[str] = ()) -> dict[str, Any]:
     """The JSON shape of an answer, with moves limited to the labels on offer; and,
-    when there are things it could `let_go` from its full shelf, which of them (or
-    none, empty)."""
+    when there are things it could `let_go` from its full collection, which of them
+    (or none, empty)."""
     properties: dict[str, Any] = {
         "consider": {"type": "string"},
         "moves": {
@@ -223,7 +224,7 @@ def parse_answer(
     text: str, labels: Sequence[str], let_go: Sequence[str] = ()
 ) -> Answer | None:
     """Read an answer, keeping only moves on offer (at most three), and what it
-    would let go from its shelf only if that was one of `let_go`.
+    would let go from its collection only if that was one of `let_go`.
 
     Returns None if the answer cannot be used, so the caller can fall back.
     """

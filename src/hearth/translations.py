@@ -93,6 +93,11 @@ SOURCES = (
         "SELECT at, name FROM finds WHERE made_up = 1",
     ),
     Source(
+        'what is wrong with something broken Juniper came across ("two of its ribs '
+        'are bent")',
+        "SELECT at, wrong FROM finds WHERE wrong IS NOT NULL",
+    ),
+    Source(
         "the few words Juniper half remembers a memory as",
         "SELECT last_at, gist FROM memories WHERE gist IS NOT NULL",
     ),

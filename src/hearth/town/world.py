@@ -327,6 +327,12 @@ def _parse_activity(
     tends = raw.get("tends")
     if tends is not None and tends not in chores:
         raise WorldError(f"In {where}, 'tends' must be one of {sorted(chores)}.")
+    mends = raw.get("mends", False)
+    if not isinstance(mends, bool):
+        raise WorldError(f"In {where}, 'mends' must be true or false.")
+    # A go at mending is practice at a craft: its note is what it says of the go.
+    if mends and skill is None:
+        raise WorldError(f"In {where}, an activity that 'mends' needs a 'skill'.")
     return Activity(
         label=_text(raw, "label", where),
         doing=_text(raw, "doing", where),
@@ -344,6 +350,7 @@ def _parse_activity(
         costs={need: float(amount) for need, amount in costs.items()},
         until_dawn=until_dawn,
         tends=tends,
+        mends=mends,
     )
 
 

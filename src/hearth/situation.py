@@ -16,6 +16,7 @@ from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
 from hearth.town.clock import reflection_span, when_text
 from hearth.town.finds import Finds
+from hearth.town.mending import Mending, how_far
 from hearth.town.weather import Weather
 from hearth.town.world import Town
 
@@ -106,8 +107,11 @@ def conditions_now(
         if pinned:
             conditions.add("something pinned")
     if finds is not None:
-        if finds.held() is not None:
+        held = finds.held()
+        if held is not None:
             conditions.add("holding a find")
+            if held.wrong is not None:
+                conditions.add("holding something broken")
         if finds.kept():
             conditions.add("has finds")
     # With no weather known, the sky counts as clear and dry.
@@ -138,14 +142,17 @@ def place_notices(
     board: Board | None,
     now: datetime,
     to_look_up: str | None = None,
+    mending: Mending | None = None,
 ) -> list[str]:
     """What it notices at a place besides its chores, so it can see without doing
     anything: where the mailbox is (where it reads its mail), that mail is waiting,
     if it is, and from a place with the mailbox's place in sight, that its flag is
     up there; where the noticeboard is (where it can pin things), what is pinned on
-    it, each with when and whether it has read an answer to it; and where the old
+    it, each with when and whether it has read an answer to it; where the old
     terminal is, what it could look up there, if anything (`to_look_up`, see
-    what_to_look_up)."""
+    what_to_look_up); and where the shelf of half-mended things is (where it looks
+    them over), what is on it, each with what is wrong with it and how far along it
+    is (see `mending`)."""
     activities = town.activities_in(town.places[place])
     notices = []
     if letters is not None and letters.unread():
@@ -175,6 +182,18 @@ def place_notices(
         activity.reads == "web" for activity in activities
     ):
         notices.append(f"At the old terminal you could {to_look_up}.")
+    if mending is not None and any(
+        activity.reads == "mending" for activity in activities
+    ):
+        shelf = mending.shelf()
+        if not shelf:
+            notices.append("The shelf of half-mended things is empty.")
+        else:
+            items = [
+                f"{thing.found.name} ({thing.found.wrong}; {how_far(thing)})"
+                for thing in shelf
+            ]
+            notices.append(f"On the shelf of half-mended things: {'; '.join(items)}.")
     return notices
 
 

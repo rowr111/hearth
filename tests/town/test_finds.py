@@ -5,15 +5,17 @@ import pytest
 
 from hearth.config import PROJECT_ROOT
 from hearth.town.finds import (
+    BROKEN_SHARE,
+    COLLECTION_SIZE,
     LEFT_RETURNS_AFTER,
     MAX_FINDS_PER_DAY,
     OBJECT_SHARE,
     RECENT_WITHIN,
-    SHELF_SIZE,
     SIGHT_AGAIN_AFTER,
     Find,
     Finds,
     FindsError,
+    broken_to_find,
     kind_to_find,
     load_finds,
     parse_finds,
@@ -203,6 +205,19 @@ def test_which_kind_is_mostly_even_and_only_sights_while_holding_something():
     assert {kind_to_find(True, rng) for _ in range(100)} == {"sight"}
 
 
+def test_about_a_third_of_the_objects_are_broken_and_never_a_sight():
+    rng = random.Random(3)
+    broken = [broken_to_find("object", rng) for _ in range(4000)]
+    assert BROKEN_SHARE == pytest.approx(1 / 3)
+    assert broken.count(True) / len(broken) == pytest.approx(BROKEN_SHARE, abs=0.03)
+    assert not any(broken_to_find("sight", rng) for _ in range(100))
+
+
+def test_nothing_listed_is_broken():
+    finds = load_finds(PROJECT_ROOT / "content" / "finds.toml", TOWN)
+    assert all(find.wrong is None for find in finds)
+
+
 def kept_shelf(conn, count, start=MORNING):
     finds = store(conn)
     for n in range(count):
@@ -212,12 +227,12 @@ def kept_shelf(conn, count, start=MORNING):
     return finds
 
 
-def test_the_shelf_holds_twelve_things(conn):
-    assert SHELF_SIZE == 12
-    finds = kept_shelf(conn, SHELF_SIZE - 1)
-    assert not finds.shelf_full()
+def test_the_collection_holds_twelve_things(conn):
+    assert COLLECTION_SIZE == 12
+    finds = kept_shelf(conn, COLLECTION_SIZE - 1)
+    assert not finds.collection_full()
     kept_shelf(conn, 1, MORNING + timedelta(hours=1))
-    assert finds.shelf_full()
+    assert finds.collection_full()
 
 
 def test_letting_something_go_puts_it_back_where_it_was_found(conn):
@@ -238,14 +253,14 @@ def test_the_one_it_has_paid_least_mind_to_is_the_one_it_kept_or_looked_at_longe
     assert finds.least_cared_for().id == middle.id
 
 
-def test_making_room_lets_one_go_only_from_a_full_shelf(conn):
-    finds = kept_shelf(conn, SHELF_SIZE - 1)
+def test_making_room_lets_one_go_only_from_a_full_collection(conn):
+    finds = kept_shelf(conn, COLLECTION_SIZE - 1)
     assert finds.make_room(MORNING + timedelta(hours=1)) is None
     kept_shelf(conn, 1, MORNING + timedelta(hours=1))
-    # The one named, if it is on the shelf.
+    # The one named, if it is in the collection.
     going = finds.make_room(MORNING + timedelta(hours=2), "a pebble 4")
     assert going.name == "a pebble 4"
-    assert not finds.shelf_full()
+    assert not finds.collection_full()
     kept_shelf(conn, 1, MORNING + timedelta(hours=3))
     # Else the one it has paid least mind to.
     going = finds.make_room(MORNING + timedelta(hours=4), "a moonstone")
@@ -254,14 +269,15 @@ def test_making_room_lets_one_go_only_from_a_full_shelf(conn):
 
 def test_a_broken_find_says_what_is_wrong_and_may_go_to_be_mended(conn):
     finds = store(conn)
-    finds.record(KEY, MORNING, made_up=True, wrong="its teeth are bent")
+    bent = Find(KEY.name, KEY.place, KEY.kind, KEY.text, wrong="its teeth are bent")
+    finds.record(bent, MORNING, made_up=True)
     held = finds.held()
     assert held.wrong == "its teeth are bent"
     taken = finds.take_held_to_mend(MORNING + timedelta(minutes=5))
     assert (taken.id, finds.held()) == (held.id, None)
     [on_shelf] = finds._select("id = ?", (held.id,))
     assert on_shelf.status == "mending"
-    # Mended, it is kept on the den's shelf.
+    # Mended, it is kept in its collection.
     finds.keep_mended(on_shelf, MORNING + timedelta(hours=1))
     assert [f.name for f in finds.kept()] == ["a rusty key"]
 
@@ -282,7 +298,7 @@ def test_only_what_is_on_the_mending_shelf_is_kept_from_it_or_stored(conn):
         finds.keep_mended(pebble, MORNING + timedelta(hours=1))
 
 
-def test_a_made_up_find_must_not_be_like_the_shelves_what_came_lately_or_the_list(
+def test_a_made_up_find_must_not_be_like_its_things_what_came_lately_or_the_list(
     conn,
 ):
     finds = kept_shelf(conn, 1)

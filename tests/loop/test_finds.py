@@ -9,7 +9,7 @@ from loop_town import AFTERNOON, TOWN, Prefer, feed, local, locked_on
 from hearth.loop import Loop
 from hearth.state import load_state
 from hearth.town.clock import ManualClock
-from hearth.town.finds import SHELF_SIZE, Find, Finds
+from hearth.town.finds import COLLECTION_SIZE, Find, Finds
 
 # --- Finds ------------------------------------------------------------------------
 
@@ -78,9 +78,10 @@ def test_what_is_still_held_at_bedtime_is_kept(conn):
     assert "carried a brass button home and kept it" in feed(conn, "noticed")
 
 
-def fill_shelf(finds, before):
-    """Twelve made-up pebbles on the shelf, kept a minute apart, before `before`."""
-    for n in range(SHELF_SIZE):
+def fill_collection(finds, before):
+    """Twelve made-up pebbles in its collection, kept a minute apart, before
+    `before`."""
+    for n in range(COLLECTION_SIZE):
         at = before - timedelta(days=2) + timedelta(minutes=n)
         pebble = Find(f"a pebble {n}", "stream", "object", f"a pebble {n} by the water")
         finds.record(pebble, at, made_up=True)
@@ -98,18 +99,18 @@ class LetGo(Prefer):
         return replace(super().decide(world, needs), let_go=self.let_go)
 
 
-def test_keeping_with_a_full_shelf_lets_go_what_it_said(conn):
+def test_keeping_with_a_full_collection_lets_go_what_it_said(conn):
     clock = ManualClock(AFTERNOON)
     mind = LetGo("a pebble 5", "keep what you found", "tidy the den")
     loop, finds = finds_loop(conn, clock, mind)
-    fill_shelf(finds, AFTERNOON)
+    fill_collection(finds, AFTERNOON)
     loop.step()
     clock.advance(timedelta(minutes=20))
     loop.step()  # finds the button, then chooses to keep it
     clock.advance(timedelta(minutes=2))
     loop.step()
     kept = [found.name for found in finds.kept()]
-    assert len(kept) == SHELF_SIZE
+    assert len(kept) == COLLECTION_SIZE
     assert "a brass button" in kept and "a pebble 5" not in kept
     assert "let a pebble 5 go to make room for a brass button" in feed(conn, "noticed")
 
@@ -117,7 +118,7 @@ def test_keeping_with_a_full_shelf_lets_go_what_it_said(conn):
 def test_without_a_say_it_lets_go_what_it_paid_least_mind_to(conn):
     clock = ManualClock(AFTERNOON)
     loop, finds = finds_loop(conn, clock, Prefer("keep what you found", "tidy the den"))
-    fill_shelf(finds, AFTERNOON)
+    fill_collection(finds, AFTERNOON)
     loop.step()
     clock.advance(timedelta(minutes=20))
     loop.step()
@@ -127,17 +128,18 @@ def test_without_a_say_it_lets_go_what_it_paid_least_mind_to(conn):
     assert "a pebble 0" not in kept and "a brass button" in kept
 
 
-def test_at_bedtime_with_a_full_shelf_what_it_holds_goes_back_instead(conn):
+def test_at_bedtime_with_a_full_collection_what_it_holds_goes_back_instead(conn):
     night = local(2026, 11, 27, 23)
     clock = ManualClock(night)
     loop, finds = finds_loop(conn, clock, Prefer("sleep"))
-    fill_shelf(finds, night)
+    fill_collection(finds, night)
     finds.come_across("home", night - timedelta(hours=1), random.Random(1))
     loop.step()
     assert "a brass button" not in [found.name for found in finds.kept()]
-    assert len(finds.kept()) == SHELF_SIZE
-    assert "put a brass button back where it was found: the shelf was full" in feed(
-        conn, "noticed"
+    assert len(finds.kept()) == COLLECTION_SIZE
+    assert (
+        "put a brass button back where it was found: its collection was full"
+        in feed(conn, "noticed")
     )
 
 
@@ -182,6 +184,66 @@ def test_what_the_finder_makes_up_is_kept_as_made_up_with_where_it_was(conn):
     assert "a brass button" in context.avoid  # the listed ones too
 
 
+class Unlucky(random.Random):
+    """Draws 0.5 every time: under OBJECT_SHARE, so an object, but not under
+    BROKEN_SHARE, so never broken."""
+
+    def random(self):
+        return 0.5
+
+
+def test_plain_code_says_whether_what_it_finds_is_broken_and_the_feed_says_so(conn):
+    box = Find(
+        "a tin box",
+        "home",
+        "object",
+        "a tin box under the door",
+        wrong="its lid sticks",
+    )
+    finder = Making(box)
+    finds = Finds(conn, [])
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        rng=Lucky(1),
+        finds=finds,
+        finder=finder,
+    )
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    [context] = finder.contexts
+    assert (context.kind, context.broken) == ("object", True)
+    assert "found a tin box under the door: its lid sticks" in feed(conn, "noticed")
+    assert finds.held().wrong == "its lid sticks"
+    assert "holding something broken" in loop.world.conditions
+
+
+def test_an_object_is_broken_only_about_a_third_of_the_time(conn):
+    finder = Making(Find("a tin box", "home", "object", "a tin box"))
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        rng=Unlucky(1),
+        finds=Finds(conn, []),
+        finder=finder,
+    )
+    # An activity at home sure to come across something.
+    loop.finding.look_for_finds(
+        AFTERNOON,
+        "home",
+        replace(TOWN.activities_in(TOWN.places["home"])[0], may_find=1.0),
+    )
+    [context] = finder.contexts
+    assert context.broken is False
+
+
 def test_what_is_still_held_from_an_earlier_day_is_kept_at_4_am(conn):
     clock = ManualClock(AFTERNOON)
     loop, finds = finds_loop(conn, clock, Prefer("curl up by the lamp"))
@@ -190,13 +252,13 @@ def test_what_is_still_held_from_an_earlier_day_is_kept_at_4_am(conn):
     assert [found.name for found in finds.kept()] == ["a brass button"]
 
 
-def test_looking_over_its_finds_turns_one_over(conn):
+def test_looking_over_its_collection_turns_one_over(conn):
     clock = ManualClock(AFTERNOON)
-    loop, finds = finds_loop(conn, clock, Prefer("look over your finds"))
+    loop, finds = finds_loop(conn, clock, Prefer("look over your collection"))
     finds.come_across("home", AFTERNOON - timedelta(hours=2), random.Random(1))
     finds.keep_held(AFTERNOON - timedelta(hours=2))
     loop.step()
-    assert loop.world.state.underway.move.label == "look over your finds"
+    assert loop.world.state.underway.move.label == "look over your collection"
     clock.advance(timedelta(minutes=15))
     loop.step()
     noticed = feed(conn, "noticed")
@@ -214,13 +276,13 @@ def test_an_activity_that_may_find_things_survives_a_restart(conn):
     assert world.underway.move.may_find == 0.25
 
 
-def test_keeping_a_find_that_fails_partway_leaves_the_shelf_as_it_was(
+def test_keeping_a_find_that_fails_partway_leaves_the_collection_as_it_was(
     conn, monkeypatch
 ):
     clock = ManualClock(AFTERNOON)
     mind = LetGo("a pebble 5", "keep what you found", "tidy the den")
     loop, finds = finds_loop(conn, clock, mind)
-    fill_shelf(finds, AFTERNOON)
+    fill_collection(finds, AFTERNOON)
     loop.step()
     clock.advance(timedelta(minutes=20))
     loop.step()  # finds the button, then chooses to keep it

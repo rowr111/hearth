@@ -31,6 +31,7 @@ EVERYTHING = Activity(
     costs={"rest": 0.05},
     until_dawn=True,
     tends="lamp",
+    mends=True,
 )
 
 

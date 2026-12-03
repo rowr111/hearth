@@ -193,9 +193,9 @@ def test_the_schema_limits_moves_to_what_is_on_offer():
     assert schema["additionalProperties"] is False
 
 
-def test_with_a_full_shelf_the_schema_asks_what_to_let_go_from_it():
-    shelf = ["a brass button", "a blue feather"]
-    schema = prompts.answer_schema(LABELS, shelf)
+def test_with_a_full_collection_the_schema_asks_what_to_let_go_from_it():
+    collection = ["a brass button", "a blue feather"]
+    schema = prompts.answer_schema(LABELS, collection)
     assert schema["properties"]["let_go"] == {
         "type": "string",
         "enum": ["a brass button", "a blue feather", ""],
@@ -204,27 +204,33 @@ def test_with_a_full_shelf_the_schema_asks_what_to_let_go_from_it():
     assert "let_go" not in prompts.answer_schema(LABELS)["properties"]
 
 
-def test_what_to_let_go_is_read_only_from_the_shelf():
-    shelf = ["a brass button", "a blue feather"]
-    chosen = prompts.parse_answer(answer(let_go="a blue feather"), LABELS, shelf)
+def test_what_to_let_go_is_read_only_from_the_collection():
+    collection = ["a brass button", "a blue feather"]
+    chosen = prompts.parse_answer(answer(let_go="a blue feather"), LABELS, collection)
     assert chosen.let_go == "a blue feather"
     for given in ("", "a gold crown"):
-        assert prompts.parse_answer(answer(let_go=given), LABELS, shelf).let_go is None
+        assert (
+            prompts.parse_answer(answer(let_go=given), LABELS, collection).let_go
+            is None
+        )
     # Not asked, it is not read, whatever it says.
     assert prompts.parse_answer(answer(let_go="a blue feather"), LABELS).let_go is None
 
 
-def test_with_a_full_shelf_and_something_in_its_paws_it_is_told_to_choose():
+def test_with_a_full_collection_and_something_in_its_paws_it_is_told_to_choose():
     asked = situation(
         holding="a blue feather, found in the garden",
         kept=["a brass button"],
-        shelf_full=True,
+        collection_full=True,
     )
-    assert "Your shelf is full." in asked
+    assert "Your collection is full." in asked
     assert "say which in let_go" in asked
-    assert "Your shelf is full" not in situation(kept=["a button"], shelf_full=True)
-    assert "- let_go: only asked for when your shelf is full" in prompts.system_prompt(
-        Identity("Juniper", "raccoon", ())
+    assert "Your collection is full" not in situation(
+        kept=["a button"], collection_full=True
+    )
+    assert (
+        "- let_go: only asked for when your collection is full"
+        in prompts.system_prompt(Identity("Juniper", "raccoon", ()))
     )
 
 
@@ -353,10 +359,13 @@ def test_what_it_holds_and_has_kept_are_in_the_situation():
         kept=["a blue feather", "a brass gear"],
     )
     assert "In your paws: a rusty key, found on the path by the stream." in text
-    assert "Things you have found and kept: a blue feather and a brass gear." in text
+    assert (
+        "Your collection, on the shelf in your den: a blue feather and a brass gear."
+        in text
+    )
     plain = situation()
     assert "In your paws" not in plain
-    assert "found and kept" not in plain
+    assert "Your collection" not in plain
 
 
 def test_what_it_is_in_the_middle_of_is_in_the_stable_prompt():

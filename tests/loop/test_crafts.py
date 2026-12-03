@@ -101,6 +101,21 @@ def test_tinkering_leaves_a_note_too(conn):
     assert crafts.notes("tinkering", 5)[0].text == "The spring held this time."
 
 
+def test_a_go_hands_back_the_note_it_wrote_or_none(conn):
+    clock = ManualClock(AFTERNOON)
+    writer = PracticeWriter("  The spring held\nthis time.  ")
+    loop, _ = crafts_loop(conn, clock, Prefer("sleep"), writer=writer)
+    tinker = next(
+        a for a in TOWN.places["workshop"].activities if a.skill == "tinkering"
+    )
+    note = loop.crafting.practice_go(AFTERNOON, tinker, "workshop", ["Made it."])
+    # As it was kept: on one line.
+    assert note == "The spring held this time."
+    assert writer.practice[0].made == ["Made it."]
+    writer.note = ""
+    assert loop.crafting.practice_go(AFTERNOON, tinker, "workshop") is None
+
+
 def test_a_craft_answer_that_fails_partway_is_heard_once(conn, monkeypatch):
     clock = ManualClock(AFTERNOON)
     loop, crafts, _ = asked(conn, clock)

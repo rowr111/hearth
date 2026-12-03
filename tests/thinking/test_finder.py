@@ -12,8 +12,10 @@ from fakes import PRICES, ROUTINE_MODEL, FakeProvider
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.finder import (
+    BROKEN_FIND_SCHEMA,
     FIND_SCHEMA,
     MAX_WORDS,
+    MAX_WRONG_WORDS,
     FindContext,
     ModelFinder,
     ScriptedFinder,
@@ -165,3 +167,60 @@ def test_with_simple_rules_a_listed_one_is_found_or_nothing(conn):
     )
     garden = replace(CONTEXT, place="garden")
     assert ScriptedFinder(Finds(conn, [PEBBLE])).find(garden, random.Random(1)) is None
+
+
+# --- Something broken ---------------------------------------------------------------
+
+BROKEN = replace(CONTEXT, broken=True)
+
+
+def made_broken(wrong="its hinge is loose"):
+    return json.dumps(
+        {"name": "a tin box", "text": "a tin box in the reeds", "wrong": wrong}
+    )
+
+
+def test_asked_for_something_broken_it_is_told_to_say_what_is_wrong(conn):
+    finding, provider = finder(conn, answer(made_broken()))
+    finding.find(BROKEN, random.Random(1))
+    [request] = provider.requests
+    assert request.schema == BROKEN_FIND_SCHEMA
+    assert BROKEN_FIND_SCHEMA["required"] == ["name", "text", "wrong"]
+    assert request.prompt.endswith(
+        'Make up something broken to pick up: it will read "found ..." in its '
+        "log. Say what is wrong with it too."
+    )
+    system = finder_system_prompt("raccoon")
+    assert "patient paws and simple tools could mend at a workbench" in system
+    assert "Never anything sharp, jagged or dangerous" in system
+    assert f"at most {MAX_WRONG_WORDS} words" in system
+
+
+def test_a_broken_find_comes_back_with_what_is_wrong_with_it(conn):
+    finding, _ = finder(conn, answer(made_broken(" its hinge is loose. ")))
+    found, made_up = finding.find(BROKEN, random.Random(1))
+    assert (found.name, found.wrong, made_up) == (
+        "a tin box",
+        "its hinge is loose",
+        True,
+    )
+    # Not asked for something broken, it is whole, whatever it says.
+    assert parse_find(made_broken(), CONTEXT).wrong is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        made(),  # nothing said of what is wrong
+        made_broken(""),
+        made_broken("it " + "wobbles and " * MAX_WRONG_WORDS + "squeaks"),
+        made_broken("the raccoon dropped it"),
+    ],
+)
+def test_a_broken_find_that_does_not_say_what_is_wrong_is_not_used(reply):
+    assert parse_find(reply, BROKEN, "raccoon") is None
+
+
+def test_with_simple_rules_something_broken_is_never_found(conn):
+    found, _ = ScriptedFinder(Finds(conn, [PEBBLE])).find(BROKEN, random.Random(1))
+    assert found.wrong is None

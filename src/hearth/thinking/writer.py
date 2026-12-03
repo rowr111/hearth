@@ -101,8 +101,9 @@ class PracticeContext:
     craft now, in words ("getting the hang of it"), and `away_days` how many days it
     had been since its last go, if long enough to have gone rusty. `know_how` holds
     what it has worked out about the craft, hazy tips marked. `made` is what the go
-    made, if anything, as it is to be told it ("the poem "Moss" you just wrote",
-    then its text), so the note can say what it thinks of it."""
+    made or mended, if anything, as it is to be told it ("the poem "Moss" you just
+    wrote", then its text; or the thing on the workbench, what is wrong with it and
+    how far along it is), so the note can say what it thinks of it."""
 
     now: datetime
     craft: str

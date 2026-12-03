@@ -32,15 +32,21 @@ from hearth.translations import (
 TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
 NOW = datetime(2026, 11, 29, 14).astimezone()
 FEED = "a line in Juniper's feed of what it did, felt and noticed"
-# The names of what a new town's shelf of half-mended things starts with.
-SEEDED = ("a little brass music box", "an umbrella")
+# The names of what a new town's shelf of half-mended things starts with, and what is
+# wrong with each.
+SEEDED = (
+    "a little brass music box",
+    "an umbrella",
+    "it plays three notes and stops",
+    "two of its ribs are bent",
+)
 
 
 @pytest.fixture
 def conn(conn):
     """A new database, the names of what its shelf of half-mended things starts with
-    translated already, so only what a test adds waits (see
-    test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with)."""
+    and what is wrong with each translated already, so only what a test adds waits
+    (see test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with)."""
     Translations(conn).keep({name: {"en": name, "ja": name} for name in SEEDED}, NOW)
     return conn
 
@@ -171,6 +177,15 @@ def test_a_made_up_find_s_name_waits_but_a_listed_one_s_does_not(conn):
     waiting = Translations(conn).waiting(1000)
     assert ("a blue feather", "the name of something Juniper came across") in waiting
     assert all(text != "a rusty key" for text, _ in waiting)
+
+
+def test_what_is_wrong_with_a_broken_find_waits(conn):
+    box = Find("a tin box", "stream", "object", "a tin box", wrong="its lid sticks")
+    Finds(conn, []).record(box, at(1), made_up=True)
+    waiting = dict(Translations(conn).waiting(1000))
+    assert waiting["its lid sticks"].startswith(
+        "what is wrong with something broken Juniper came across"
+    )
 
 
 def test_the_diary_the_owner_s_lines_and_its_crafts_wait_too(conn, tmp_path):

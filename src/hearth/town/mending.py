@@ -4,7 +4,7 @@ A broken find (one saying what is wrong with it: see finds) can go on the shelf 
 mended, while it has room for it (SHELF_ROOM); two are there when the database is
 made. Plain code gives each thing how many goes at the workbench mending it takes,
 LEAST_GOES to MOST_GOES, so none drags on or is mended at once. The resident works on
-one at a time (see next_up), and the last go mends it: it goes onto the den's shelf
+one at a time (see next_up), and the last go mends it: it goes into its collection
 with the finds it kept, one let go there to make room if it is full. The resident may
 put a thing in storage (throwing it away, said kindly): to give up on it, or to make
 room on the shelf for another.
@@ -51,7 +51,7 @@ class HalfMended:
 @dataclass(frozen=True, slots=True)
 class Go:
     """A go at mending something: the thing as it is after it (mended, if the go
-    mended it), and what was let go from the den's shelf to make room for it, if
+    mended it), and what was let go from its collection to make room for it, if
     anything."""
 
     thing: HalfMended
@@ -61,6 +61,16 @@ class Go:
 def goes_to_mend(rng: random.Random) -> int:
     """How many goes mending a thing takes, from LEAST_GOES to MOST_GOES."""
     return rng.randint(LEAST_GOES, MOST_GOES)
+
+
+def how_far(thing: HalfMended) -> str:
+    """How far along mending a thing on the shelf is, in words, as the resident is
+    told it: never by its number of goes."""
+    if thing.had == 0:
+        return "not started yet"
+    if thing.last_go:
+        return "one more go should do it"
+    return "partway"
 
 
 class Mending:
@@ -111,12 +121,16 @@ class Mending:
         return max(shelf, key=lambda thing: thing.had, default=None)
 
     def work(
-        self, thing: HalfMended, note: str, at: datetime, let_go: str | None = None
+        self,
+        thing: HalfMended,
+        note: str | None,
+        at: datetime,
+        let_go: str | None = None,
     ) -> Go:
-        """A go at mending `thing`, with its note on it. Its last go mends it: it is
-        kept on the den's shelf, which lets one go if it is full (the one named
-        `let_go`, if it is there, else the one it has paid least mind to: see
-        finds). Raises ValueError for a thing not on the shelf."""
+        """A go at mending `thing`, with its note on it, if it wrote one. Its last
+        go mends it: it is kept in its collection, which lets one go if it is full
+        (the one named `let_go`, if it is there, else the one it has paid least mind
+        to: see finds). Raises ValueError for a thing not on the shelf."""
         going = None
         with transaction(self.conn):
             current = self._one(thing.found.id)
@@ -127,7 +141,8 @@ class Mending:
             mended = current.last_go
             self.conn.execute(
                 """
-                UPDATE mending SET had = had + 1, note = ?, mended_at = ?,
+                UPDATE mending SET had = had + 1, note = COALESCE(?, note),
+                    mended_at = ?,
                     chosen = chosen AND NOT ?
                 WHERE find = ?
                 """,
@@ -139,6 +154,13 @@ class Mending:
         after = self._one(thing.found.id)
         assert after is not None
         return Go(after, going)
+
+    def mended(self) -> list[HalfMended]:
+        """Everything it has mended, the one mended longest ago first."""
+        return sorted(
+            self._select("mended_at IS NOT NULL"),
+            key=lambda thing: thing.mended_at or thing.shelved_at,
+        )
 
     def store(self, thing: HalfMended, at: datetime) -> None:
         """Put `thing` in storage, off the shelf for good: given up on, or to make

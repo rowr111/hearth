@@ -3,13 +3,14 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth.town.finds import SHELF_SIZE, Find, Finds
+from hearth.town.finds import COLLECTION_SIZE, Find, Finds
 from hearth.town.mending import (
     LEAST_GOES,
     MOST_GOES,
     SHELF_ROOM,
     Mending,
     goes_to_mend,
+    how_far,
 )
 
 MORNING = datetime(2026, 11, 27, 9).astimezone()
@@ -18,7 +19,7 @@ MORNING = datetime(2026, 11, 27, 9).astimezone()
 def broken(conn, name, at=MORNING, wrong="it is cracked"):
     """Come across something broken, held until it is put somewhere."""
     finds = Finds(conn, ())
-    finds.record(Find(name, "stream", "object", name), at, made_up=True, wrong=wrong)
+    finds.record(Find(name, "stream", "object", name, wrong=wrong), at, made_up=True)
     return finds
 
 
@@ -106,7 +107,7 @@ def test_its_next_go_is_at_the_one_it_chose_else_the_one_partway_else_the_oldest
     assert [t.chosen for t in mending.shelf()] == [False, True]
 
 
-def test_each_go_keeps_its_note_and_the_last_mends_it_onto_the_den_s_shelf(conn):
+def test_each_go_keeps_its_note_and_the_last_mends_it_into_the_collection(conn):
     mending = Mending(conn)
     _, umbrella = mending.shelf()
     mending.choose(umbrella)
@@ -126,9 +127,9 @@ def test_each_go_keeps_its_note_and_the_last_mends_it_onto_the_den_s_shelf(conn)
         mending.work(go.thing, "Again.", MORNING)
 
 
-def test_mended_onto_a_full_den_shelf_it_lets_the_one_it_names_go(conn):
+def test_mended_into_a_full_collection_it_lets_the_one_it_names_go(conn):
     finds = Finds(conn, ())
-    for n in range(SHELF_SIZE):
+    for n in range(COLLECTION_SIZE):
         moment = MORNING + timedelta(minutes=n)
         finds.record(Find(f"a pebble {n}", "stream", "object", "a pebble"), moment)
         finds.keep_held(moment)
@@ -139,7 +140,40 @@ def test_mended_onto_a_full_den_shelf_it_lets_the_one_it_names_go(conn):
     assert go.let_go.name == "a pebble 3"
     kept = [f.name for f in finds.kept()]
     assert "an umbrella" in kept and "a pebble 3" not in kept
-    assert len(kept) == SHELF_SIZE
+    assert len(kept) == COLLECTION_SIZE
+
+
+def test_how_far_along_it_is_is_said_in_words(conn):
+    mending = Mending(conn)
+    box, _ = mending.shelf()
+    assert how_far(box) == "not started yet"
+    box = mending.work(box, "Opened it up.", MORNING).thing
+    assert how_far(box) == "partway"
+    box = mending.work(box, "Found the bent comb.", MORNING).thing
+    assert how_far(box) == "one more go should do it"
+
+
+def test_a_go_without_a_note_keeps_the_note_from_before(conn):
+    mending = Mending(conn)
+    box, _ = mending.shelf()
+    box = mending.work(box, "Opened it up.", MORNING).thing
+    box = mending.work(box, None, MORNING + timedelta(hours=1)).thing
+    assert (box.had, box.note) == (2, "Opened it up.")
+
+
+def test_what_it_mended_is_listed_the_one_mended_longest_ago_first(conn):
+    mending = Mending(conn)
+    assert mending.mended() == []
+    box, umbrella = mending.shelf()
+    # The umbrella, put on the shelf after the music box, is mended first.
+    for n in range(2):
+        umbrella = mending.work(umbrella, "A go.", MORNING + timedelta(hours=n)).thing
+    for n in range(3):
+        box = mending.work(box, "A go.", MORNING + timedelta(days=1, hours=n)).thing
+    assert [t.found.name for t in mending.mended()] == [
+        "an umbrella",
+        "a little brass music box",
+    ]
 
 
 def test_something_put_in_storage_leaves_the_shelf_for_good(conn):

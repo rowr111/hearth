@@ -72,6 +72,7 @@ from hearth.thinking.looking import (
     ScriptedLooker,
     SearchingLooker,
 )
+from hearth.thinking.mending import Mender, ModelMender, ScriptedMender
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, load_models
 from hearth.thinking.painting import ModelPainter, Painter, ScriptedPainter
@@ -558,6 +559,7 @@ def _run(args: argparse.Namespace) -> int:
         painter: Painter = ScriptedPainter()
         picture_screener: PictureScreener = ScriptedPictureScreener()
         composer: Composer = ScriptedComposer()
+        mender: Mender = ScriptedMender()
         # With the scripted mind, what happens and what it comes across come from
         # the lists.
         happener: Happener = ScriptedHappener(happenings)
@@ -578,6 +580,8 @@ def _run(args: argparse.Namespace) -> int:
                 quick, resident.species, budget, happenings, resident.town
             )
             finder = ModelFinder(quick, resident.species, budget, finds, resident.town)
+            # So is a choice at the shelf of half-mended things, as a go finishes.
+            mender = ModelMender(quick, resident, budget, character=character)
             mind = ModelMind(
                 quick,
                 resident,
@@ -734,6 +738,7 @@ def _run(args: argparse.Namespace) -> int:
             picture_screener=picture_screener,
             paintings_folder=config.paths.paintings,
             composer=composer,
+            mender=mender,
             screener=screener,
             translator=translator,
             translations=Translations(

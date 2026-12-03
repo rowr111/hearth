@@ -37,18 +37,20 @@
 #                painting at the easel, "tune" for a tune at the keyboard)
 #     reads      optional: what finishing it reads ("diary" for an older entry,
 #                "mail" for letters waiting in the mailbox, "finds" to look over
-#                something it found and kept, "notes" to reread a note it has had,
+#                something in its collection, "notes" to reread a note it has had,
 #                "web" to look one thing up on the web, read-only, "works" to
 #                reread something of its own, "book" to read a few pages of a book
-#                from the den's bookshelf)
+#                from the den's bookshelf, "mending" to look over the workshop's
+#                shelf of half-mended things, choosing what to work on next and
+#                anything to give up on)
 #     removes    optional: what finishing it takes away ("pin" takes one thing
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
-#                "holding a find", "has finds", "has notes", "something to look
-#                up", "room to write", "has works", "room to read", "room to
-#                paint", "room to play", "clear sky", "dry", or a chore's
-#                condition); it is only on
+#                "holding a find", "holding something broken", "has finds", "has
+#                notes", "something to look up", "room to write", "has works",
+#                "room to read", "room to paint", "room to play", "clear sky",
+#                "dry", or a chore's condition); it is only on
 #                offer while that is true
 #                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
@@ -59,7 +61,11 @@
 #     may_find   optional: the chance, from 0 to 1, that finishing it comes across
 #                something listed for this place in content/finds.toml
 #     with_find  optional: what it does with something it has just found and is
-#                holding ("keep" or "leave")
+#                holding ("keep" in its collection, "leave" to put it back, or
+#                "mend" to put it on the workshop's shelf of half-mended things)
+#     mends      optional: true for a go at the workbench, which works on the next
+#                thing on the shelf of half-mended things, if there is one; it
+#                needs a skill, as the go is practice at it
 #
 # Activities under [[anywhere]] can be done in every place, such as keeping
 # something just found. They have the same fields as a place's activities.
@@ -216,8 +222,8 @@ reads = "book"
 only_when = "room to read"
 
 [[places.home.activities]]
-label = "look over your finds"
-doing = "looking over the finds"
+label = "look over your collection"
+doing = "looking over the collection"
 minutes = 15
 satisfies = { curiosity = 0.2, quiet = 0.2 }
 reads = "finds"
@@ -275,6 +281,7 @@ minutes = 45
 satisfies = { expression = 0.4, curiosity = 0.2, quiet = 0.1 }
 costs = { rest = 0.02 }
 skill = "tinkering"
+mends = true
 
 [[places.workshop.activities]]
 label = "sort the jars of parts"
@@ -288,6 +295,15 @@ doing = "looking over the half-mended things"
 minutes = 15
 satisfies = { curiosity = 0.3 }
 may_find = 0.25
+reads = "mending"
+
+[[places.workshop.activities]]
+label = "put what you found on the shelf of half-mended things"
+doing = "putting the find on the shelf of half-mended things"
+minutes = 3
+satisfies = { curiosity = 0.1 }
+with_find = "mend"
+only_when = "holding something broken"
 
 [[places.workshop.activities]]
 label = "look something up at the old terminal"

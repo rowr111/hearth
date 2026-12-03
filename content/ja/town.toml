@@ -57,13 +57,14 @@ going = "小川沿いの小道へ歩いています"
 "write something of your own" = { label = "自分の作品を書く", doing = "机で書きものをしています" }
 "read the old diary" = { label = "古い日記を読む", doing = "古い日記を読んでいます" }
 "read a book" = { label = "本を読む", doing = "本を読んでいます" }
-"look over your finds" = { label = "見つけたものを眺める", doing = "見つけたものを眺めています" }
+"look over your collection" = { label = "コレクションを眺める", doing = "コレクションを眺めています" }
 "check the mailbox" = { label = "郵便受けを見る", doing = "郵便受けを見ています" }
 "reread your old notes" = { label = "古い手紙を読み返す", doing = "古い手紙を読み返しています" }
 "write a reply" = { label = "返事を書く", doing = "返事を書いています" }
 "tinker at the workbench" = { label = "作業台で何かをいじる", doing = "作業台で何かをいじっています" }
 "sort the jars of parts" = { label = "部品の瓶を整理する", doing = "部品の瓶を整理しています" }
 "look over the half-mended things" = { label = "直しかけのものを眺める", doing = "直しかけのものを眺めています" }
+"put what you found on the shelf of half-mended things" = { label = "見つけたものを直しかけの品の棚に置く", doing = "見つけたものを直しかけの品の棚に置いています" }
 "look something up at the old terminal" = { label = "古い端末で調べものをする", doing = "古い端末で調べものをしています" }
 "paint something" = { label = "何か絵を描く", doing = "イーゼルで絵を描いています" }
 "make up a tune" = { label = "曲を作る", doing = "古いキーボードで曲を作っています" }

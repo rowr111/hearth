@@ -32,7 +32,7 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask
 from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.town.clock import reflection_day
-from hearth.town.finds import SHELF_SIZE, Finds
+from hearth.town.finds import COLLECTION_SIZE, Finds
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.world import MAX_MOVES_PER_CHOICE, World
 from hearth.words import join
@@ -49,8 +49,8 @@ type MadeBy = str
 class Decision:
     """What the mind considered, the moves it chose (by label), and why, a moment it
     wants to remember, in its own words, if any, which mind made it, and what it
-    would let go from its full shelf to keep what it is holding, by name, if it
-    said (a mind that follows rules never does: see Finds.least_cared_for)."""
+    would let go from its full collection to keep what it is holding, by name, if
+    it said (a mind that follows rules never does: see Finds.least_cared_for)."""
 
     consider: str
     moves: tuple[str, ...]
@@ -158,9 +158,9 @@ RECENT_FEED = 8
 # How many of its own recent diary entries lend a line each, so its thoughts sound
 # like it.
 VOICE_LINES = 2
-# How many of the things it has kept are named: the latest ones, as many as the shelf
-# holds, so it can say which to let go when it is full.
-KEPT_SHOWN = SHELF_SIZE
+# How many of the things it has kept are named: the latest ones, as many as its
+# collection holds, so it can say which to let go when it is full.
+KEPT_SHOWN = COLLECTION_SIZE
 
 TIRED = "I'm too tired to think much"
 FOGGY = "My thoughts are foggy just now"
@@ -244,12 +244,12 @@ class ModelMind:
             [holding or "", *(e.text for e in recent if e.kind == "noticed")]
         )
         practice = self.practice.described(now) if self.practice else None
-        # Holding something with its shelf full, it says what it would let go to
-        # keep it, from what is on the shelf.
-        shelf_full = (
-            bool(holding) and self.finds is not None and self.finds.shelf_full()
+        # Holding something with its collection full, it says what it would let go
+        # to keep it, from what is in its collection.
+        collection_full = (
+            bool(holding) and self.finds is not None and self.finds.collection_full()
         )
-        let_go = self._kept() if shelf_full else []
+        let_go = self._kept() if collection_full else []
         situation = prompts.situation_prompt(
             observation,
             needs.describe(),
@@ -261,7 +261,7 @@ class ModelMind:
             holding=holding,
             kept=self._kept(),
             known=self._known(world, cue, practice or {}),
-            shelf_full=shelf_full,
+            collection_full=collection_full,
         )
         request = Request(
             model=self.provider.routine_model,
@@ -326,15 +326,17 @@ class ModelMind:
         return [excerpt(entry.text) for entry in self.diary.recent(VOICE_LINES)]
 
     def _holding(self, world: World) -> str | None:
-        """What it is holding, if anything, and where it found it."""
+        """What it is holding, if anything, where it found it, and what is wrong
+        with it, if it is broken."""
         held = self.finds.held() if self.finds else None
         if held is None:
             return None
         place = world.town.places.get(held.place)
-        return f"{held.name}, found {place.where}" if place else held.name
+        said = f"{held.name}, found {place.where}" if place else held.name
+        return f"{said}: {held.wrong}" if held.wrong else said
 
     def _kept(self) -> list[str]:
-        """The names of the latest things it has found and kept."""
+        """The names of the latest things in its collection."""
         kept = self.finds.kept() if self.finds else []
         return [found.name for found in kept[-KEPT_SHOWN:]]
 

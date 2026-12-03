@@ -28,7 +28,7 @@ from hearth.resident.threads import ProposedThread, Threads
 from hearth.thinking.budget import Budget
 from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ModelMind
 from hearth.town.clock import ManualClock
-from hearth.town.finds import SHELF_SIZE, Find, Finds
+from hearth.town.finds import COLLECTION_SIZE, Find, Finds
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.world import World, load_town
 
@@ -288,12 +288,35 @@ def test_what_it_holds_and_has_kept_reach_the_prompt(conn):
     [call] = client.messages.calls
     content = call["messages"][0]["content"]
     assert "In your paws: a rusty key, found on the path by the stream." in content
-    assert f"Things you have found and kept: {first.name}." in content
+    assert f"Your collection, on the shelf in your den: {first.name}." in content
 
 
-def test_holding_something_with_a_full_shelf_it_says_what_it_would_let_go(conn):
+def test_holding_something_broken_it_is_told_what_is_wrong_with_it(conn):
     finds = Finds(conn, [])
-    for n in range(SHELF_SIZE):
+    box = Find(
+        "a tin music box",
+        "stream",
+        "object",
+        "a tin music box in the reeds",
+        wrong="its crank is stuck",
+    )
+    finds.record(box, AFTERNOON - timedelta(minutes=5), made_up=True)
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.finds = finds
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert (
+        "In your paws: a tin music box, found on the path by the stream: its crank "
+        "is stuck." in call["messages"][0]["content"]
+    )
+
+
+def test_holding_something_with_a_full_collection_it_says_what_it_would_let_go(
+    conn,
+):
+    finds = Finds(conn, [])
+    for n in range(COLLECTION_SIZE):
         at = AFTERNOON - timedelta(days=1, minutes=-n)
         finds.record(
             Find(f"a pebble {n}", "stream", "object", f"a pebble {n}"), at, True
@@ -315,10 +338,10 @@ def test_holding_something_with_a_full_shelf_it_says_what_it_would_let_go(conn):
     [call] = client.messages.calls
     schema = call["output_config"]["format"]["schema"]
     assert schema["properties"]["let_go"]["enum"][:2] == ["a pebble 0", "a pebble 1"]
-    assert "Your shelf is full." in call["messages"][0]["content"]
+    assert "Your collection is full." in call["messages"][0]["content"]
 
 
-def test_with_room_on_the_shelf_it_is_not_asked(conn):
+def test_with_room_in_its_collection_it_is_not_asked(conn):
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
     mind.finds = Finds(conn, [])

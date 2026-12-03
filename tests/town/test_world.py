@@ -601,6 +601,34 @@ def test_the_real_town_lets_it_find_things_and_decide_what_to_keep():
     assert all(0 < a.may_find <= 1 for a in exploring)
 
 
+def test_the_real_workshop_mends_what_it_found_broken():
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    workshop = {a.label: a for a in town.places["workshop"].activities}
+    shelve = workshop["put what you found on the shelf of half-mended things"]
+    assert (shelve.with_find, shelve.only_when) == ("mend", "holding something broken")
+    look_over = workshop["look over the half-mended things"]
+    # Looking them over keeps its chance of coming across something.
+    assert (look_over.reads, look_over.may_find) == ("mending", 0.25)
+    assert workshop["tinker at the workbench"].mends
+    mending = [a for p in town.places.values() for a in p.activities if a.mends]
+    assert [a.label for a in mending] == ["tinker at the workbench"]
+
+
+def test_an_activity_that_mends_needs_a_craft_and_a_true_or_false():
+    def mends(value, skill=None):
+        def change(data):
+            activity = data["places"]["place_one"]["activities"][0]
+            activity.update(mends=value, **({"skill": skill} if skill else {}))
+
+        return parse_town(_broken(change))
+
+    assert mends(True, "tinkering").places["place_one"].activities[0].mends
+    with pytest.raises(WorldError, match="'mends' needs a 'skill'"):
+        mends(True)
+    with pytest.raises(WorldError, match="'mends' must be true or false"):
+        mends("yes", "tinkering")
+
+
 # --- Activities added since the town was loaded -----------------------------------
 
 WHITTLE = Activity(
