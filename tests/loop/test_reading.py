@@ -15,7 +15,7 @@ from loop_town import (
 )
 
 from hearth.loop import Loop
-from hearth.making.works import Works
+from hearth.making.works import MOST_TOP_FOLDERS, Works
 from hearth.reading.books import MOST_A_DAY as MOST_READINGS_A_DAY
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.diary import Diary
@@ -23,6 +23,7 @@ from hearth.remembering.lookups import BREATHER, Lookups, Source
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.thinking.looking import LookedUp
 from hearth.thinking.reading import Sitting
+from hearth.thinking.tidying import Filing, Renaming, Tidy
 from hearth.town.clock import ManualClock, reflection_day
 
 # --- Looking over its work at the gallery -----------------------------------------
@@ -86,6 +87,151 @@ def test_with_nothing_written_there_is_nothing_to_look_over(conn):
     Works(conn).piece("a poem", "Heron", "Grey.", MORNING, "home")
     offered = [move.label for move in loop.world.offered_moves()]
     assert "look over your work" in offered
+
+
+# --- Tidying the cabinet as it looks over its work --------------------------------
+
+
+class Tidying:
+    """A tidier that makes the moves it is given, keeping what it was told."""
+
+    def __init__(self, tidy=None):
+        self.tidy_made = tidy
+        self.told = []
+
+    def tidy(self, context):
+        self.told.append(context)
+        return self.tidy_made
+
+
+def tidy_over_work(conn, tidier):
+    """Look over its work at the gallery with `tidier`, and finish."""
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("look over your work"),
+        works=Works(conn),
+        tidier=tidier,
+        rng=random.Random(1),
+    )
+    loop.world.state.location = "gallery"
+    loop.step()
+    clock.advance(timedelta(minutes=15))
+    loop.step()
+
+
+def write(conn, *titles):
+    """Pieces written that morning, each a minute after the one before."""
+    works = Works(conn)
+    for minute, title in enumerate(titles):
+        works.piece(
+            "a poem",
+            title,
+            f"{title} all day.",
+            MORNING + timedelta(minutes=minute),
+            "home",
+        )
+
+
+def test_looking_over_its_work_it_files_what_is_loose_as_it_chooses(conn):
+    write(conn, "Heron", "Rain", "Moss")
+    tidier = Tidying(
+        Tidy(
+            renamed=(),
+            filed=(
+                Filing(1, "Green things", None),
+                Filing(2, "Weather", "Outdoors"),
+                Filing(3, "Birds", None),
+            ),
+            taken_out=(),
+        )
+    )
+    tidy_over_work(conn, tidier)
+    # Told of every piece, newest first, how each begins, and its folders.
+    [told] = tidier.told
+    assert [(p.title, p.folder, p.start) for p in told.pieces] == [
+        ("Moss", None, "Moss all day."),
+        ("Rain", None, "Rain all day."),
+        ("Heron", None, "Heron all day."),
+    ]
+    assert told.folders == ()
+    works = Works(conn)
+    folders = {folder.id: folder.name for folder in works.folders()}
+    assert {k.title: folders[k.folder] for k in works.in_cabinet()} == {
+        "Moss": "Green things",
+        "Rain": "Weather",
+        "Heron": "Birds",
+    }
+    did = (
+        "tidied the writing cabinet: filed 3 pieces in its folders and made new "
+        'folders called "Birds", "Green things", "Outdoors" and "Weather"'
+    )
+    assert did in feed(conn, "did")
+    assert conn.execute("SELECT 1 FROM memories WHERE text = ?", (did,)).fetchone()
+
+
+def test_with_everything_filed_and_room_to_spare_it_does_not_tidy(conn):
+    write(conn, "Heron")
+    works = Works(conn)
+    [heron] = works.in_cabinet()
+    works.file(heron, "Birds", None, MORNING)
+    tidier = Tidying()
+    tidy_over_work(conn, tidier)
+    assert tidier.told == []
+    assert not [line for line in feed(conn, "did") if "cabinet" in line]
+
+
+def test_it_renames_before_filing_and_a_move_past_the_limits_is_left_out(conn):
+    write(conn, "Heron", "Rain")
+    works = Works(conn)
+    heron = works.in_cabinet()[1]
+    works.file(heron, "Birds", None, MORNING)
+    for n in range(MOST_TOP_FOLDERS - 1):
+        works.file(heron, f"Spare {n}", None, MORNING)
+    works.file(heron, "Birds", None, MORNING)
+    tidier = Tidying(
+        Tidy(
+            renamed=(Renaming("birds", None, "Feathers"), Renaming("Gone", None, "X")),
+            # Under the folder's new name; and a ninth folder there is no room for.
+            filed=(Filing(2, "Feathers", None), Filing(1, "Weather", None)),
+            taken_out=(),
+        )
+    )
+    tidy_over_work(conn, tidier)
+    rain, heron = works.in_cabinet()
+    feathers = works.folder_named("Feathers")
+    assert feathers is not None
+    assert (heron.folder, rain.folder) == (feathers.id, None)
+    # The spare folders were empty, so they were let go.
+    assert [folder.name for folder in works.folders()] == ["Feathers"]
+    assert "tidied the writing cabinet: renamed a folder" in feed(conn, "did")
+
+
+def test_over_its_room_what_it_takes_out_goes_and_then_the_oldest(conn, monkeypatch):
+    monkeypatch.setattr("hearth.loop.reading.IN_CABINET", 2)
+    write(conn, "Heron", "Rain", "Moss", "Fern")
+    tidier = Tidying(Tidy(renamed=(), filed=(), taken_out=(2,)))
+    tidy_over_work(conn, tidier)
+    [told] = tidier.told
+    assert told.room == 2
+    works = Works(conn)
+    assert [kept.title for kept in works.in_cabinet()] == ["Fern", "Rain"]
+    assert [kept.title for kept in works.archived()] == ["Moss", "Heron"]
+    assert "tidied the writing cabinet: took 2 pieces out to the archive" in feed(
+        conn, "did"
+    )
+
+
+def test_without_a_tidier_its_writing_stays_loose_and_the_oldest_go(conn, monkeypatch):
+    monkeypatch.setattr("hearth.loop.reading.IN_CABINET", 1)
+    write(conn, "Heron", "Rain")
+    look_over_work(conn)
+    works = Works(conn)
+    [rain] = works.in_cabinet()
+    assert (rain.title, rain.folder) == ("Rain", None)
+    assert [kept.title for kept in works.archived()] == ["Heron"]
 
 
 # --- Reading at the den's bookshelf -----------------------------------------------

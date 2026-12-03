@@ -395,6 +395,11 @@ def test_the_real_rooms_fit_the_real_town_and_art():
     assert easel.frames == ("easel painting 1", "easel painting 2")
     assert (keyboard.object, keyboard.activities) == ("keyboard", ("make up a tune",))
     assert keyboard.frames == ("keyboard playing 1", "keyboard playing 2")
+    # The gallery's record crate stands beside its jukebox, each opening its card.
+    gallery = {placed.name: placed for placed in rooms["gallery"].objects}
+    jukebox, crate = gallery["jukebox"], gallery["record crate"]
+    assert (crate.x, crate.y) == (jukebox.x + 1, jukebox.y + 1)
+    assert (jukebox.card, crate.card) == ("jukebox", "crate")
 
 
 def test_a_room_is_read_with_its_furniture_and_a_spot_for_each_activity():

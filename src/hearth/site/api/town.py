@@ -14,17 +14,18 @@ The panels (see panels), with what the town's own parts say (see _words):
 Before the resident has a saved state, all but the top say it is waking up.
 
 The cards (see cards): the mailbox's, the noticeboard's, the den's shelf's and desk's,
-the workshop's old terminal's, the gallery's cabinet's and jukebox's, and the den's
-bookshelf's (see CARDS in townmap).
+the workshop's old terminal's, the gallery's cabinet's, jukebox's, frames', art
+storage's and record crate's, and the den's bookshelf's (see CARDS in townmap).
 """
 
 import sqlite3
+from collections.abc import Sequence
 from datetime import datetime
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People, name_of
-from hearth.making.works import FRAMES, PAINTING, Works
+from hearth.making.works import FRAMES, MUSIC, PAINTING, Folder, Work, Works
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
@@ -39,6 +40,7 @@ from hearth.site.api.shared import (
     newest_feed,
     page,
     painted_work,
+    played_work,
     real_moment,
     thought,
     town_moment,
@@ -99,9 +101,10 @@ def cards(context: PageContext) -> Data:
     resident), `board` (what is pinned, each with a way to answer it), `finds` (what
     it has kept), `diary` (today's diary), `terminal` (what it has looked up
     lately), `writing` (what it has written of its own, in the gallery's cabinet),
-    `jukebox` (the gallery's jukebox), `books` (the den's bookshelf), `frame` (what
-    hangs in each of the gallery's frames) and `storage` (the paintings in the
-    gallery's art storage)."""
+    `jukebox` (the tunes in the gallery's jukebox), `books` (the den's bookshelf),
+    `frame` (what hangs in each of the gallery's frames), `storage` (the paintings
+    in the gallery's art storage) and `crate` (the tunes in the gallery's record
+    crate)."""
     # Each of CARDS, in its order.
     return page(
         context,
@@ -112,10 +115,11 @@ def cards(context: PageContext) -> Data:
             "diary": _diary_card(context, said, now),
             "terminal": _terminal_card(context, conn, said),
             "writing": _writing_card(context, conn, said),
-            "jukebox": _jukebox_card(context),
+            "jukebox": _jukebox_card(context, conn, said),
             "books": _books_card(context, conn),
             "frame": _frame_card(context, conn, said),
             "storage": _storage_card(context, conn, said),
+            "crate": _crate_card(context, conn, said),
         },
     )
 
@@ -152,8 +156,8 @@ def _panels(
 def _words(context: PageContext) -> Data:
     """What the town's own parts say, in the page's language: what the drawing is,
     for whoever cannot see it (the town by its name, when the identity file gives it
-    one); the button on the frame that shows inside or out; the speaker in the
-    header's corner, on, off, or waiting to be heard; the title of the "?" button
+    one); the button on the frame that shows inside or out (the speaker in the
+    header's corner is the frame's; see frame); the title of the "?" button
     that shows or hides the hints for newcomers; and the names of what can be
     clicked, shown by the pointer on hover: a thing with a card by its card's
     title, a building by its place's name."""
@@ -168,10 +172,6 @@ def _words(context: PageContext) -> Data:
         "outside": words.say("town.outside"),
         "showTown": words.say("town.show_town"),
         "showInside": words.say("town.show_inside"),
-        "speaker": {
-            key: words.say(f"speaker.{key}")
-            for key in ("label", "on", "off", "waiting")
-        },
         "hints": {"show": words.say("town.hints_show")},
         "names": {
             "cards": {card: words.say(f"cards.{card}.title") for card in CARDS},
@@ -492,16 +492,54 @@ def _writing_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
     """What it has written of its own, as the gallery's cabinet keeps it (see
-    in_cabinet): newest first, a serial once, each by its title, opening whole in a
-    popup; with the popup's words."""
-    words = context.words
+    in_cabinet): the pieces not filed yet (`loose`), then its folders, by name, each
+    with the folders inside it, every one with its pieces, newest first, a serial
+    once, each by its title, opening whole in a popup (see written_work); a folder
+    with nothing in it, nor in those inside it, is not shown. Folders' names are
+    translated as titles are. And its archive, what it took out of the cabinet, by
+    the real month each was written in (see _by_month), behind a link saying how
+    much it holds. With the popup's words."""
+    works, words = Works(conn), context.words
+    filed: dict[int | None, list[Data]] = {}
+    for kept in works.in_cabinet():
+        filed.setdefault(kept.folder, []).append(
+            written_work(context, said, kept.serial, kept.parts)
+        )
+    folders = works.folders()
+
+    def folder(shown: Folder, inside: list[Data]) -> Data:
+        return {
+            "name": written(said, shown.name),
+            "items": filed.get(shown.id, []),
+            "folders": inside,
+        }
+
+    tops: list[Data] = []
+    for top in (f for f in folders if f.inside is None):
+        inside = [
+            folder(f, []) for f in folders if f.inside == top.id and filed.get(f.id)
+        ]
+        if filed.get(top.id) or inside:
+            tops.append(folder(top, inside))
+    archived = works.archived()
     return {
         "title": words.say("cards.writing.title"),
-        "items": [
-            written_work(context, said, kept.serial, kept.parts)
-            for kept in Works(conn).in_cabinet()
-        ],
+        "loose": {
+            "name": words.say("cards.writing.loose"),
+            "items": filed.get(None, []),
+        },
+        "folders": tops,
+        "foldersLabel": words.say("cards.writing.folders"),
         "nothing": words.say("cards.writing.nothing"),
+        "archive": _by_month(
+            context,
+            "archive",
+            [
+                (kept.parts[-1], written_work(context, said, kept.serial, kept.parts))
+                for kept in archived
+            ],
+        ),
+        "archiveLink": words.say("cards.writing.archive", count=len(archived)),
         **works_words(words),
     }
 
@@ -527,44 +565,95 @@ def _frame_card(
 def _storage_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """The gallery's art storage: every painting not hanging, by the real month
+    """The gallery's art storage: every painting not hanging, by the real month it
+    was made in (see _by_month), its paintings, newest first (see painted_work),
+    each opening large in a popup."""
+    return _by_month(
+        context,
+        "storage",
+        [
+            (work, painted_work(context, said, work))
+            for work in Works(conn).put_away(PAINTING)
+        ],
+    )
+
+
+def _crate_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """The gallery's record crate: every tune not in the jukebox, by its latest
+    version, by the real month it was made in (see _by_month), each with a button
+    that plays it, and its earlier versions, if it was reworked (see
+    played_work); with the buttons' words."""
+    works, words = Works(conn), context.words
+    return {
+        **_by_month(
+            context,
+            "crate",
+            [
+                (work, played_work(context, said, work, works.versions(work)))
+                for work in works.put_away(MUSIC)
+            ],
+        ),
+        "play": words.say("tunes.play"),
+        "stop": words.say("tunes.stop"),
+    }
+
+
+def _by_month(
+    context: PageContext, card: str, shown: Sequence[tuple[Work, Data]]
+) -> Data:
+    """What the gallery keeps, not shown (in art storage, the record crate, or the
+    writing's archive):
+    `shown`, each work with how the page shows it, newest first, by the real month
     it was made in (by the local clock, not the town's), the newest month first,
     each with its name, a link to it saying how many it holds, whether it is this
-    month, and its paintings, newest first (see painted_work), each opening large
-    in a popup; with the popup's words. This month is shown open; the earlier ones
-    by their links."""
+    month, and its works, newest first; with the popup's words, from the card's
+    ([cards.<card>]). This month is shown open; the earlier ones by their links."""
     words = context.words
     this_month = real_month(words, real_clock(context.clock).now())
     months: dict[str, list[Data]] = {}
-    for work in Works(conn).put_away(PAINTING):
+    for work, item in shown:
         month = real_month(words, real_time(context.clock, work.made_at))
-        months.setdefault(month, []).append(painted_work(context, said, work))
+        months.setdefault(month, []).append(item)
     return {
-        "title": words.say("cards.storage.title"),
+        "title": words.say(f"cards.{card}.title"),
         "months": [
             {
                 "month": month,
-                "link": words.say("cards.storage.month", month=month, count=len(items)),
+                "link": words.say(f"cards.{card}.month", month=month, count=len(items)),
                 "current": month == this_month,
                 "items": items,
             }
             for month, items in months.items()
         ],
         "thisMonth": this_month,
-        "nothing": words.say("cards.storage.nothing"),
-        "nothingThisMonth": words.say("cards.storage.nothing_this_month"),
-        "earlier": words.say("cards.storage.earlier"),
+        "nothing": words.say(f"cards.{card}.nothing"),
+        "nothingThisMonth": words.say(f"cards.{card}.nothing_this_month"),
+        "earlier": words.say(f"cards.{card}.earlier"),
         "close": words.say("works.close"),
         "back": words.say("works.back"),
     }
 
 
-def _jukebox_card(context: PageContext) -> Data:
-    """The gallery's jukebox, which has no tunes on it."""
-    words = context.words
+def _jukebox_card(
+    context: PageContext, conn: sqlite3.Connection, said: Translated
+) -> Data:
+    """The gallery's jukebox: the tunes in it, in the order of their places (1 to
+    IN_JUKEBOX), each with a button that plays it, and its earlier versions, if it
+    was reworked (see played_work); with the popup's words."""
+    works, words = Works(conn), context.words
+    jukebox = works.shown(MUSIC)
     return {
         "title": words.say("cards.jukebox.title"),
+        "items": [
+            played_work(context, said, jukebox[place], works.versions(jukebox[place]))
+            for place in sorted(jukebox)
+        ],
         "nothing": words.say("cards.jukebox.nothing"),
+        "play": words.say("tunes.play"),
+        "stop": words.say("tunes.stop"),
+        "close": words.say("works.close"),
     }
 
 

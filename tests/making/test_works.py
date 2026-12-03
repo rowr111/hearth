@@ -16,10 +16,13 @@ from hearth.making.works import (
     LET_GO,
     LET_GO_AFTER,
     MOST_A_DAY,
+    MOST_FOLDER_CHARS,
     MOST_FORM_CHARS,
+    MOST_IN_FOLDER,
     MOST_OPEN,
     MOST_PARTS,
     MOST_TITLE_CHARS,
+    MOST_TOP_FOLDERS,
     MOST_WORDS,
     MUSIC,
     PAINTING,
@@ -205,7 +208,7 @@ def test_the_cabinet_shows_the_newest_first_a_serial_once_with_all_its_parts(con
     assert [part.title for part in moss.parts] == ["Moss"]
 
 
-def test_the_cabinet_shows_so_many_a_serial_counting_as_one(conn):
+def test_past_so_many_the_oldest_go_to_the_archive_a_serial_counting_as_one(conn):
     works = Works(conn)
     serial(works, at=NOW)
     for minute in range(1, 4):
@@ -219,15 +222,138 @@ def test_the_cabinet_shows_so_many_a_serial_counting_as_one(conn):
         )
     for minute in range(4, 8):
         piece(works, f"Piece {minute}", at=NOW + timedelta(minutes=minute))
-    assert len(works.in_cabinet(5)) == 5
-    shown = works.in_cabinet(4)
-    assert [kept.parts[0].title for kept in shown] == [
+    assert works.archive_oldest(5) == []
+    assert len(works.in_cabinet()) == 5
+    [lantern] = works.archive_oldest(4)
+    assert lantern.title == "The Lantern Keeper"
+    assert [kept.title for kept in works.in_cabinet()] == [
         "Piece 7",
         "Piece 6",
         "Piece 5",
         "Piece 4",
     ]
-    assert len(works.in_cabinet()) == 5
+    # Every part of it, in the archive, where it may still be read.
+    [archived] = works.archived()
+    assert [part.title for part in archived.parts] == [
+        "The Lamp",
+        "Part 1",
+        "Part 2",
+        "Part 3",
+    ]
+    assert all(part.archived for part in archived.parts)
+
+
+def test_writing_is_filed_in_folders_it_names_a_serial_whole(conn):
+    works = Works(conn)
+    serial(works, at=NOW)
+    piece(works, "Moss", at=NOW + timedelta(minutes=1))
+    piece(works, "Rain", at=NOW + timedelta(minutes=2))
+    rain, moss, lantern = works.in_cabinet()
+    assert (rain.folder, moss.folder, lantern.folder) == (None, None, None)
+    poems = works.file(moss, "Poems", None, NOW)
+    # The same folder by its name, but for case, spaces and marks.
+    assert works.file(rain, " poems! ", None, NOW) == poems
+    weather = works.file(rain, "Weather", "Poems", NOW)
+    assert weather.inside == poems.id
+    works.file(lantern, "Tales of mine", None, NOW)
+    rain, moss, lantern = works.in_cabinet()
+    assert (moss.folder, rain.folder) == (poems.id, weather.id)
+    assert {part.folder for part in lantern.parts} == {lantern.folder}
+    assert [folder.name for folder in works.folders()] == [
+        "Poems",
+        "Tales of mine",
+        "Weather",
+    ]
+    # A new part goes in with the rest.
+    part = works.next_part(
+        1, "The Bridge", "A bridge.", "So far.", NOW + timedelta(minutes=3), "home"
+    )
+    assert part.folder == lantern.folder
+
+
+def test_a_folder_s_name_is_cut_at_a_word_to_fit_and_renamed_if_free(conn):
+    works = Works(conn)
+    moss = piece(works)
+    [kept] = works.in_cabinet()
+    long = works.file(kept, "Poems about moss and the rain on stones", None, NOW)
+    assert long.name == "Poems about moss and the"
+    assert len(long.name) <= MOST_FOLDER_CHARS
+    works.file(kept, "Rain", None, NOW)
+    with pytest.raises(WorkError):
+        works.rename_folder(long, "rain")
+    renamed = works.rename_folder(long, "Moss")
+    assert renamed.name == "Moss"
+    assert [folder.name for folder in works.folders()] == ["Moss", "Rain"]
+    assert moss.folder is None
+
+
+def test_folders_are_kept_to_so_many_and_two_levels_deep(conn):
+    works = Works(conn)
+    piece(works)
+    [kept] = works.in_cabinet()
+    for n in range(MOST_TOP_FOLDERS):
+        works.file(kept, f"Top {n}", None, NOW)
+    with pytest.raises(WorkError):
+        works.file(kept, "One too many", None, NOW)
+    for n in range(MOST_IN_FOLDER):
+        inner = works.file(kept, f"Inner {n}", "Top 0", NOW)
+    with pytest.raises(WorkError):
+        works.file(kept, "One too many", "Top 0", NOW)
+    # Never deeper: a folder inside one is not at the top to put another in.
+    with pytest.raises(WorkError):
+        works.file(kept, "Deeper", inner.name, NOW)
+    # Refused, nothing was made, and it stayed where it was.
+    assert len(works.folders()) == MOST_TOP_FOLDERS + MOST_IN_FOLDER
+    [kept] = works.in_cabinet()
+    assert kept.folder == inner.id
+
+
+def test_empty_folders_are_let_go_those_inside_first(conn):
+    works = Works(conn)
+    piece(works, "Moss")
+    piece(works, "Rain", at=NOW + timedelta(minutes=1))
+    rain, moss = works.in_cabinet()
+    works.file(moss, "Weather", "Poems", NOW)
+    works.file(rain, "Kept", None, NOW)
+    works.file(rain, "Drafts", None, NOW)
+    kept = [folder for folder in works.folders() if folder.name == "Kept"]
+    assert works.drop_empty_folders() == kept
+    works.take_out(moss)
+    dropped = works.drop_empty_folders()
+    assert [folder.name for folder in dropped] == ["Weather", "Poems"]
+    assert [folder.name for folder in works.folders()] == ["Drafts"]
+
+
+def test_taken_out_to_the_archive_and_brought_back_by_filing(conn):
+    works = Works(conn)
+    piece(works, "Moss")
+    [moss] = works.in_cabinet()
+    works.file(moss, "Poems", None, NOW)
+    works.take_out(moss)
+    assert works.in_cabinet() == []
+    [archived] = works.archived()
+    assert (archived.folder, archived.parts[0].archived) == (None, True)
+    works.file(archived, "Poems", None, NOW)
+    assert works.archived() == []
+    assert works.in_cabinet()[0].folder is not None
+
+
+def test_a_serial_taken_out_comes_back_loose_when_it_goes_on(conn):
+    works = Works(conn)
+    serial(works, at=NOW)
+    [lantern] = works.in_cabinet()
+    works.file(lantern, "Fiction", None, NOW)
+    works.take_out(works.in_cabinet()[0])
+    part = works.next_part(
+        1, "The Bridge", "A bridge.", "So far.", NOW + timedelta(minutes=1), "home"
+    )
+    assert (part.folder, part.archived) == (None, False)
+    assert works.archived() == []
+    [back] = works.in_cabinet()
+    assert [(p.title, p.folder, p.archived) for p in back.parts] == [
+        ("The Lamp", None, False),
+        ("The Bridge", None, False),
+    ]
 
 
 PAINTED = "background #e9eef2\ncircle 760 220 80 fill #f2c14e"

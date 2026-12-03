@@ -62,6 +62,7 @@ CARDS = (
     "books",
     "frame",
     "storage",
+    "crate",
 )
 # The sides of a cell, by the step to the neighbor on that side, and its corners, each
 # between two sides. A set of edges is drawn as a piece for each side ("<set> edge

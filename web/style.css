@@ -768,11 +768,13 @@ h3 {
 /* Something it painted, in a popup a little wider than one to read in: its picture
    as large as the popup is wide and the screen is tall, edged in ink. A popup of
    its paintings, large or as previews, is always that one width, so it never
-   shrinks or grows going from one to another. */
+   shrinks or grows going from one to another. The writing cabinet's is that width
+   too, for its folders beside its pieces (see .drawers). */
 
 .popup:has(.painting),
 .popup:has(.previews),
-.popup:has(.storage) {
+.popup:has(.storage),
+.popup:has(.cabinet) {
   width: min(48rem, 92vw);
   max-width: min(48rem, 92vw);
 }
@@ -831,6 +833,58 @@ h3 {
 
 .months li + li {
   margin-top: 0.3rem;
+}
+
+/* The gallery's writing cabinet, in a popup: its folders down one side, those
+   inside a folder set in under it, the one open marked, not underlined, with the
+   link to its archive under them; and beside them what is in the one open. A
+   folder with only folders inside it shows by its name alone. On a narrow screen
+   the folders sit above. */
+
+.drawers {
+  display: grid;
+  grid-template-columns: minmax(8rem, 13rem) 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.folders ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folders ul ul {
+  margin-top: 0.3rem;
+  padding-left: 1rem;
+}
+
+.folders li + li {
+  margin-top: 0.3rem;
+}
+
+.folders [aria-current="true"] {
+  color: var(--ink);
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.folder-name {
+  color: var(--soft);
+}
+
+.archive-link {
+  margin: 1rem 0 0;
+}
+
+.filed h3 {
+  margin-top: 0;
+}
+
+@media (max-width: 36rem) {
+  .drawers {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* The den's bookshelf, in a popup: a book by its title, a little bolder (not in
@@ -957,6 +1011,24 @@ header.with-me {
 
 .sound-toggle.waiting {
   opacity: 0.5;
+}
+
+/* The volume beside the speaker, small, in the town's berry; the header keeps room
+   for it on the pages that show it. */
+
+.volume {
+  width: 4.5rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+header:has(.volume) {
+  padding-right: 11.5rem;
+}
+
+header.with-me:has(.volume) {
+  padding-right: 22rem;
 }
 
 /* Its labels never wrap: the list hangs from the closed box, and would otherwise

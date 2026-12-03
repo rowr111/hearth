@@ -60,15 +60,32 @@ def test_the_language_picker_s_choices_come_as_text_not_html(town):
     }
 
 
+def test_the_frame_gives_the_speaker_s_words_for_the_pages_that_show_it(town):
+    _, owner, visitor = town
+    speaker = {
+        "label": "Sound",
+        "on": "Sound on",
+        "off": "Sound off",
+        "waiting": "Click anywhere to hear the sounds",
+        "volume": "Volume",
+    }
+    assert frame(owner)["speaker"] == speaker
+    assert frame(visitor)["speaker"] == speaker
+
+
 def test_the_frame_in_japanese_is_worded_in_japanese(town):
     _, owner, _ = town
     japanese = in_japanese(owner)
+    english = owner.words
     shown = frame(japanese)
     words = japanese.words
     assert shown["lang"] == "ja"
     assert shown["name"] == JUNIPER_IN_JAPANESE
     assert shown["languages"]["label"] == words.say("picker.label")
     assert shown["menu"][0]["label"] == words.say("menu.town")
+    for key in ("off", "waiting", "volume"):
+        assert shown["speaker"][key] == words.say(f"speaker.{key}")
+        assert shown["speaker"][key] != english.say(f"speaker.{key}")
 
 
 def test_the_frame_gives_the_version_of_what_hearth_serves(town):

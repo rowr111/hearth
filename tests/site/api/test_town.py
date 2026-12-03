@@ -15,7 +15,7 @@ from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
-from hearth.making.works import PAINTING, Works
+from hearth.making.works import MUSIC, PAINTING, Works
 from hearth.reading.books import Shelf, load_books
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Source, Topic
@@ -212,12 +212,6 @@ def test_the_town_s_own_parts_say_what_they_are(database):
         "outside": "Outside",
         "showTown": "Show the town",
         "showInside": "Show inside",
-        "speaker": {
-            "label": "Sound",
-            "on": "Sound on",
-            "off": "Sound off",
-            "waiting": "Click anywhere to hear the sounds",
-        },
         "hints": {"show": "Show what can be clicked"},
         "names": {
             "cards": {
@@ -231,6 +225,7 @@ def test_the_town_s_own_parts_say_what_they_are(database):
                 "books": "The bookshelf",
                 "frame": "A frame",
                 "storage": "Art storage",
+                "crate": "The record crate",
             },
             "places": {
                 "home": "Home",
@@ -272,8 +267,6 @@ def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
         ("town.outside", said["outside"]),
         ("town.show_town", said["showTown"]),
         ("town.show_inside", said["showInside"]),
-        ("speaker.off", said["speaker"]["off"]),
-        ("speaker.waiting", said["speaker"]["waiting"]),
         ("town.hints_show", said["hints"]["show"]),
         ("cards.mail.title", said["names"]["cards"]["mail"]),
     ]:
@@ -493,7 +486,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
     english, words = context.wording["en"], context.words
     shown = cards(context)
     # The cabinet's line under a title is worded in Japanese, with its own commas.
-    [lantern] = shown["writing"]["items"]
+    [lantern] = shown["writing"]["loose"]["items"]
     comma = chr(0x3001)
     assert lantern["status"][1] == comma + words.say("works.parts", count=1) + comma
     for card, keys in {
@@ -502,7 +495,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
         "finds": ("title", "nothing"),
         "diary": ("title", "nothing"),
         "terminal": ("title", "nothing"),
-        "writing": ("title", "nothing"),
+        "writing": ("title", "nothing", "loose", "folders"),
         "jukebox": ("title", "nothing"),
     }.items():
         texts = strings(shown[card])
@@ -510,6 +503,11 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
             assert words.say(f"cards.{card}.{key}") in texts
             assert english.say(f"cards.{card}.{key}") not in texts
     assert shown["writing"]["back"] == words.say("works.back")
+    archive = shown["writing"]["archive"]
+    assert archive["title"] == words.say("cards.archive.title")
+    assert shown["writing"]["archiveLink"] == (
+        words.say("cards.writing.archive", count=0)
+    )
     days = words.say("cards.diary.days", name=JUNIPER_IN_JAPANESE)
     assert shown["diary"]["link"] == {"href": "/days", "text": days}
     # The kind of pin is worded, but keeps its own name for the page's colors.
@@ -809,6 +807,43 @@ def test_art_storage_s_months_are_named_in_the_page_s_language(database):
     assert month["link"].endswith("1" + chr(0x679A) + chr(0xFF09))
 
 
+def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database):
+    _, conn = database
+    works = Works(conn)
+    old = works.tune("a march", "Old", "melody C4:1", NOW - timedelta(days=2), "x")
+    rain = works.tune("a lullaby", "Rain", "melody D4:2", NOW - timedelta(days=1), "x")
+    hush = works.tune("a waltz", "Hush", "melody E4:4", NOW, "x")
+    works.put_up(hush.id, MUSIC, 9)
+    works.put_up(old.id, MUSIC, 2)
+    # Rain reworked: its latest version is in the crate, its earlier under it.
+    rained = works.tune(
+        "a lullaby", "Rain", "melody F4:2", NOW + timedelta(minutes=1), "x", rain
+    )
+    shown = shown_cards(database)
+    jukebox = shown["jukebox"]
+    assert (jukebox["title"], jukebox["play"], jukebox["stop"]) == (
+        "The jukebox",
+        "Play",
+        "Stop",
+    )
+    # In the order of their places, each as Its days plays it.
+    assert [item["title"]["text"] for item in jukebox["items"]] == ["Old", "Hush"]
+    assert jukebox["items"][1]["notes"][0]["pitches"] == [64]
+    crate = shown["crate"]
+    assert (crate["title"], crate["play"], crate["stop"]) == (
+        "The record crate",
+        "Play",
+        "Stop",
+    )
+    [month] = crate["months"]
+    assert month["link"] == "November 2026 (1 tune)"
+    [item] = month["items"]
+    assert item["title"]["text"] == "Rain"
+    assert item["notes"][0]["pitches"] == [65]
+    assert [version["notes"][0]["pitches"] for version in item["earlier"]] == [[62]]
+    assert rained.slot is None
+
+
 def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(database):
     _, conn = database
     works = Works(conn)
@@ -840,7 +875,8 @@ def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(databa
         "The part after",
         "Back to the list",
     )
-    lantern, moss = card["items"]
+    assert (card["loose"]["name"], card["folders"]) == ("Not filed yet", [])
+    lantern, moss = card["loose"]["items"]
     # A serial shows once, by its own title, placed by its newest part, with how
     # many parts it has, opening at its first.
     newest = town_moment(ENGLISH, NOW - timedelta(days=1), ManualClock(NOW))
@@ -869,6 +905,49 @@ def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(databa
     ]
 
 
+def test_the_writing_cabinet_shows_its_folders_and_what_it_took_out(database):
+    _, conn = database
+    works = Works(conn)
+    for days, title in enumerate(["Moss", "Heron", "Rain", "Frost", "Wren"], start=1):
+        works.piece("a poem", title, "Again.", NOW - timedelta(days=days), "home")
+
+    def kept(title):
+        return next(kept for kept in works.in_cabinet() if kept.title == title)
+
+    works.file(kept("Moss"), "Poems", None, NOW)
+    works.file(kept("Heron"), "Haiku", "Poems", NOW)
+    works.file(kept("Wren"), "Birds", "Notes", NOW)
+    works.file(kept("Frost"), "Odds", None, NOW)
+    works.take_out(kept("Frost"))
+    card = shown_cards(database)["writing"]
+    assert card["foldersLabel"] == "Folders"
+    assert [item["title"]["text"] for item in card["loose"]["items"]] == ["Rain"]
+
+    def titles(folder):
+        return [item["title"]["text"] for item in folder["items"]]
+
+    # Its folders by name, each with those inside it; Odds, with nothing left in it,
+    # is not shown, and Notes is, for what is inside it.
+    notes, poems = card["folders"]
+    assert (notes["name"], titles(notes)) == ({"text": "Notes"}, [])
+    [birds] = notes["folders"]
+    assert (birds["name"], titles(birds), birds["folders"]) == (
+        {"text": "Birds"},
+        ["Wren"],
+        [],
+    )
+    assert (poems["name"], titles(poems)) == ({"text": "Poems"}, ["Moss"])
+    [haiku] = poems["folders"]
+    assert (haiku["name"], titles(haiku)) == ({"text": "Haiku"}, ["Heron"])
+    # What it took out, by month, behind a link saying how much there is.
+    archive = card["archive"]
+    assert archive["title"] == "The archive"
+    [month] = archive["months"]
+    assert titles(month) == ["Frost"]
+    assert month["link"] == f"{month['month']} (1 piece)"
+    assert card["archiveLink"] == "The archive (1 piece)"
+
+
 def test_each_card_says_when_there_is_nothing_in_it(database):
     shown = shown_cards(database, None)
     assert shown["mail"]["waiting"] == "Nothing waiting."
@@ -878,11 +957,22 @@ def test_each_card_says_when_there_is_nothing_in_it(database):
         ("finds", "Nothing kept yet."),
         ("diary", "Nothing written today yet."),
         ("terminal", "Nothing looked up yet."),
-        ("writing", "Nothing written of its own yet."),
+        ("jukebox", "Nothing in the jukebox yet."),
     ]:
         assert (shown[card]["items"], shown[card]["nothing"]) == ([], nothing)
-    # The jukebox has no tunes on it.
-    assert shown["jukebox"] == {"title": "The jukebox", "nothing": "No tunes yet."}
+    writing = shown["writing"]
+    assert (writing["loose"]["items"], writing["folders"], writing["nothing"]) == (
+        [],
+        [],
+        "Nothing written of its own yet.",
+    )
+    for months, nothing in [
+        (shown["storage"], "No paintings in art storage yet."),
+        (shown["crate"], "No tunes in the record crate yet."),
+        (writing["archive"], "Nothing in the archive yet."),
+    ]:
+        assert (months["months"], months["nothing"]) == ([], nothing)
+    assert writing["archiveLink"] == "The archive (0 pieces)"
 
 
 def shelved_cards(database, tmp_path, japanese=False):

@@ -1,14 +1,15 @@
 // What a clickable thing on the town shows when clicked, by card (see hearth's
-// api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, the
-// workshop's old terminal's, and the gallery's jukebox's; and those that open in a
-// popup instead (POPUPS): the gallery's cabinet, which shows what it has written
-// (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame, which
-// shows the painting hanging in it (FramePopup), and the gallery's art storage,
-// which shows the paintings kept in it (StoragePopup).
+// api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, and
+// the workshop's old terminal's; and those that open in a popup instead (POPUPS):
+// the gallery's cabinet, which shows what it has written, by its folders, and its
+// archive (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame,
+// which shows the painting hanging in it (FramePopup), the gallery's art storage,
+// which shows the paintings kept in it (StoragePopup), and the gallery's jukebox
+// and record crate, which play its tunes (JukeboxPopup, CratePopup).
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { PaintedWork, WrittenWork } from "../data/shared";
-import type { TownCards } from "../data/town";
+import type { ByMonth, TownCards, WritingFolder } from "../data/town";
 import { PaintedPreviews, PaintingShown } from "../Painting";
 import { Popup } from "../Popup";
 import {
@@ -20,11 +21,19 @@ import {
   ToPage,
   When,
 } from "../shown";
+import { TuneList, usePlayer } from "../Tune";
 import { WorkReader, WorkTitles } from "../Works";
 
 // The cards that open in a popup over the page, and those shown as cards, beside
 // what was clicked.
-export const POPUPS = ["writing", "books", "frame", "storage"] as const;
+export const POPUPS = [
+  "writing",
+  "books",
+  "frame",
+  "storage",
+  "jukebox",
+  "crate",
+] as const;
 export type PopupName = (typeof POPUPS)[number];
 export type CardName = Exclude<keyof TownCards, PopupName>;
 
@@ -46,15 +55,16 @@ export function TownCard({
       return <DiaryCard card={cards.diary} />;
     case "terminal":
       return <TerminalCard card={cards.terminal} />;
-    case "jukebox":
-      return <JukeboxCard card={cards.jukebox} />;
   }
 }
 
 // What it has written of its own, in the gallery's cabinet, while `card` is given:
-// a popup listing it by title, newest first, a title opening it whole there, with a
-// button back to the list. Closing it tells `onClose`, and it opens at its list
-// again next time.
+// a popup with its folders down one side (see CabinetFolders), and beside them
+// what is in the one chosen, at first the first with anything in it, by title,
+// newest first; a title opens it whole there, with a button back to the list. A
+// link under the folders opens its archive, by month, as art storage does (see
+// byMonth). Closing it tells `onClose`, and it opens at its first folder again next
+// time.
 export function WritingPopup({
   card,
   onClose,
@@ -62,28 +72,71 @@ export function WritingPopup({
   card: TownCards["writing"] | null;
   onClose: () => void;
 }) {
+  // The folder chosen, by its key (see drawerKey); while none is, the first.
+  const [chosen, setChosen] = useState<string | null>(null);
+  // Whether the archive is open, and its earlier month open, if one is.
+  const [archive, setArchive] = useState(false);
+  const [month, setMonth] = useState<string | null>(null);
   // The piece open, and which of its parts shows; none while the list shows.
   const [reading, setReading] = useState<{
     work: WrittenWork;
     part: number;
   } | null>(null);
   function close() {
+    setChosen(null);
+    setArchive(false);
+    setMonth(null);
     setReading(null);
     onClose();
   }
-  let shown = (
+  const open = (work: WrittenWork) => setReading({ work, part: work.shown });
+  const drawers = card ? drawersOf(card) : [];
+  const drawer =
+    drawers.find((shown) => shown.key === chosen) ?? drawers[0] ?? null;
+  const archiveLink = card?.archive.months.length ? (
+    <p className="archive-link">
+      <button
+        type="button"
+        className="work-title"
+        onClick={() => setArchive(true)}
+      >
+        {card.archiveLink}
+      </button>
+    </p>
+  ) : null;
+  let shown: ReactNode = (
     <>
       <h2>{card?.title}</h2>
-      {card?.items.length ? (
-        <WorkTitles
-          works={card.items}
-          open={(work) => setReading({ work, part: work.shown })}
-        />
+      {card && drawer ? (
+        <div className="drawers">
+          <nav className="folders" aria-label={card.foldersLabel}>
+            <CabinetFolders
+              card={card}
+              chosen={drawer.key}
+              choose={setChosen}
+            />
+            {archiveLink}
+          </nav>
+          <div className="filed">
+            <h3>{drawer.name}</h3>
+            <WorkTitles works={drawer.items} open={open} />
+          </div>
+        </div>
       ) : (
-        <p>{card?.nothing}</p>
+        <>
+          <p>{card?.nothing}</p>
+          {archiveLink}
+        </>
       )}
     </>
   );
+  let back: { label: string; onClick: () => void } | null = null;
+  if (card && archive) {
+    ({ shown, back } = byMonth(card.archive, month, setMonth, (works) => (
+      <WorkTitles works={works} open={open} />
+    )));
+    back ??= { label: card.back, onClick: () => setArchive(false) };
+  }
   if (card && reading) {
     shown = (
       <WorkReader
@@ -94,21 +147,120 @@ export function WritingPopup({
         after={card.after}
       />
     );
+    back = { label: card.back, onClick: () => setReading(null) };
+  }
+  let top = drawer?.key ?? null;
+  if (archive) {
+    top = `archive ${month ?? ""}`;
+  }
+  if (reading) {
+    top = `${reading.work.at.datetime} ${reading.part}`;
   }
   return (
     <Popup
       open={card !== null}
       onClose={close}
       close={card?.close ?? ""}
-      back={
-        card && reading
-          ? { label: card.back, onClick: () => setReading(null) }
-          : null
-      }
-      top={reading ? `${reading.work.at.datetime} ${reading.part}` : null}
+      back={back}
+      top={top}
     >
-      {shown}
+      <div className="cabinet">{shown}</div>
     </Popup>
+  );
+}
+
+// One of the cabinet's drawers, as its popup lists them: the pieces not filed yet,
+// or a folder with anything in it of its own, by its key (see drawerKey), its name,
+// and its pieces, newest first.
+type Drawer = { key: string; name: ReactNode; items: WrittenWork[] };
+
+// The cabinet's drawers, as `card` has them: the pieces not filed yet first, if
+// there are any, then each folder with anything in it of its own, by name, each
+// followed by those inside it.
+function drawersOf(card: TownCards["writing"]): Drawer[] {
+  const drawers: Drawer[] = [];
+  if (card.loose.items.length) {
+    drawers.push({
+      key: drawerKey(),
+      name: card.loose.name,
+      items: card.loose.items,
+    });
+  }
+  for (const top of card.folders) {
+    for (const folder of [top, ...top.folders]) {
+      if (folder.items.length) {
+        drawers.push({
+          key: folder === top ? drawerKey(top) : drawerKey(top, folder),
+          name: <SaidText said={folder.name} />,
+          items: folder.items,
+        });
+      }
+    }
+  }
+  return drawers;
+}
+
+// Which drawer it is, by the names of the folders it is in, from the top of the
+// cabinet down: none for the pieces not filed yet.
+function drawerKey(...folders: WritingFolder[]): string {
+  return JSON.stringify(folders.map((folder) => folder.name.text));
+}
+
+// The cabinet's folders, down the side of its popup: the pieces not filed yet
+// first, if there are any, then each folder, by name, with those inside it set in
+// under it; each a button choosing it (`choose`, by its key), the one `chosen`
+// marked. A folder with nothing of its own, only folders inside it, shows by its
+// name alone.
+function CabinetFolders({
+  card,
+  chosen,
+  choose,
+}: {
+  card: TownCards["writing"];
+  chosen: string;
+  choose: (key: string) => void;
+}) {
+  function button(key: string, name: ReactNode) {
+    return (
+      <button
+        type="button"
+        className="work-title"
+        aria-current={key === chosen}
+        onClick={() => choose(key)}
+      >
+        {name}
+      </button>
+    );
+  }
+  return (
+    <ul>
+      {card.loose.items.length > 0 && (
+        <li>{button(drawerKey(), card.loose.name)}</li>
+      )}
+      {card.folders.map((top) => (
+        <li key={top.name.text}>
+          {top.items.length ? (
+            button(drawerKey(top), <SaidText said={top.name} />)
+          ) : (
+            <span className="folder-name">
+              <SaidText said={top.name} />
+            </span>
+          )}
+          {top.folders.length > 0 && (
+            <ul>
+              {top.folders.map((inside) => (
+                <li key={inside.name.text}>
+                  {button(
+                    drawerKey(top, inside),
+                    <SaidText said={inside.name} />,
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -159,21 +311,61 @@ export function StoragePopup({
     setLooking(null);
     onClose();
   }
+  // The way back: from a painting to the month it was in, or from an earlier month
+  // to the list; none from the list itself.
+  let { shown, back } = byMonth(card, month, setMonth, (paintings) => (
+    <PaintedPreviews paintings={paintings} open={setLooking} />
+  ));
+  if (card && looking) {
+    shown = <PaintingShown painting={looking} />;
+    back = { label: card.back, onClick: () => setLooking(null) };
+  }
+  return (
+    <Popup
+      open={card !== null}
+      onClose={close}
+      close={card?.close ?? ""}
+      back={back}
+      top={looking?.picture ?? month}
+    >
+      <div className="storage">{shown}</div>
+    </Popup>
+  );
+}
+
+// What the gallery keeps, not shown (see ByMonth), as its popup shows it, with
+// `month` the earlier month open, if one is, and `setMonth` opening one, or going
+// back to the list: this month's works, each as `show` shows them, open; the
+// earlier months below, the newest first, each a link opening its own; and the way
+// back from an earlier month to the list.
+function byMonth<T>(
+  card: ByMonth<T> | null,
+  month: string | null,
+  setMonth: (month: string | null) => void,
+  show: (items: T[]) => ReactNode,
+): { shown: ReactNode; back: { label: string; onClick: () => void } | null } {
   const months = card?.months ?? [];
   const current = months.find((shown) => shown.current);
   const earlier = months.filter((shown) => !shown.current);
   const opened = earlier.find((shown) => shown.month === month);
-  let shown = (
+  if (card && opened) {
+    return {
+      shown: (
+        <>
+          <h2>{opened.month}</h2>
+          {show(opened.items)}
+        </>
+      ),
+      back: { label: card.back, onClick: () => setMonth(null) },
+    };
+  }
+  const shown = (
     <>
       <h2>{card?.title}</h2>
       {months.length ? (
         <>
           <h3>{card?.thisMonth}</h3>
-          {current ? (
-            <PaintedPreviews paintings={current.items} open={setLooking} />
-          ) : (
-            <p>{card?.nothingThisMonth}</p>
-          )}
+          {current ? show(current.items) : <p>{card?.nothingThisMonth}</p>}
           {earlier.length > 0 && (
             <>
               <h3>{card?.earlier}</h3>
@@ -198,31 +390,78 @@ export function StoragePopup({
       )}
     </>
   );
-  // The way back: from a painting to the month it was in, or from an earlier month
-  // to the list; none from the list itself.
-  let back: { label: string; onClick: () => void } | null = null;
-  if (card && opened && !looking) {
-    shown = (
-      <>
-        <h2>{opened.month}</h2>
-        <PaintedPreviews paintings={opened.items} open={setLooking} />
-      </>
-    );
-    back = { label: card.back, onClick: () => setMonth(null) };
+  return { shown, back: null };
+}
+
+// The gallery's jukebox: the tunes in it, in the order of their places, each with
+// a button that plays it (see Tune), one at a time; closing it stops what plays.
+export function JukeboxPopup({
+  card,
+  onClose,
+}: {
+  card: TownCards["jukebox"] | null;
+  onClose: () => void;
+}) {
+  const { playing, toggle, stop } = usePlayer();
+  function close() {
+    stop();
+    onClose();
   }
-  if (card && looking) {
-    shown = <PaintingShown painting={looking} />;
-    back = { label: card.back, onClick: () => setLooking(null) };
+  return (
+    <Popup open={card !== null} onClose={close} close={card?.close ?? ""}>
+      <div className="jukebox">
+        <h2>{card?.title}</h2>
+        {card?.items.length ? (
+          <TuneList
+            tunes={card.items}
+            playing={playing}
+            toggle={toggle}
+            play={card.play}
+            stop={card.stop}
+          />
+        ) : (
+          <p>{card?.nothing}</p>
+        )}
+      </div>
+    </Popup>
+  );
+}
+
+// The gallery's record crate: the tunes kept in it, not in the jukebox, by the real
+// month each was made in (see byMonth), each with a button that plays it, as the
+// jukebox's; closing it stops what plays, and it opens at its list again next time.
+export function CratePopup({
+  card,
+  onClose,
+}: {
+  card: TownCards["crate"] | null;
+  onClose: () => void;
+}) {
+  const [month, setMonth] = useState<string | null>(null);
+  const { playing, toggle, stop } = usePlayer();
+  function close() {
+    stop();
+    setMonth(null);
+    onClose();
   }
+  const { shown, back } = byMonth(card, month, setMonth, (tunes) => (
+    <TuneList
+      tunes={tunes}
+      playing={playing}
+      toggle={toggle}
+      play={card?.play ?? ""}
+      stop={card?.stop ?? ""}
+    />
+  ));
   return (
     <Popup
       open={card !== null}
       onClose={close}
       close={card?.close ?? ""}
       back={back}
-      top={looking?.picture ?? month}
+      top={month}
     >
-      <div className="storage">{shown}</div>
+      <div className="crate">{shown}</div>
     </Popup>
   );
 }
@@ -404,16 +643,6 @@ export function BookshelfPopup({
         </>
       )}
     </Popup>
-  );
-}
-
-// The gallery's jukebox, which has no tunes on it.
-function JukeboxCard({ card }: { card: TownCards["jukebox"] }) {
-  return (
-    <>
-      <h3>{card.title}</h3>
-      <p>{card.nothing}</p>
-    </>
   );
 }
 

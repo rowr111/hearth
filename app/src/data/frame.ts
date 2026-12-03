@@ -7,6 +7,16 @@ export const FRAME_DATA = "/api/frame";
 export type MenuLink = { path: string; label: string };
 export type LanguageChoice = { code: string; label: string; name: string };
 
+// The speaker's words, for the pages that show it (see town/Speaker): its name; its
+// title on, off, or on but waiting to be heard; and the name of its volume.
+export type SpeakerWords = {
+  label: string;
+  on: string;
+  off: string;
+  waiting: string;
+  volume: string;
+};
+
 // What every page has around it, and the version of what hearth serves.
 export type Frame = {
   version: string;
@@ -16,4 +26,5 @@ export type Frame = {
   subtitle: string;
   menu: MenuLink[];
   languages: { label: string; choices: LanguageChoice[] };
+  speaker: SpeakerWords;
 };

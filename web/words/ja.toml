@@ -31,6 +31,7 @@ label = "音"
 on = "音あり"
 off = "音なし"
 waiting = "どこかをクリックすると音が聞こえます"
+volume = "音量"
 
 [town]
 canvas = "ピクセルで描いた{name}の町。"
@@ -107,10 +108,27 @@ hummed = "端末はうなるだけでした"
 [cards.writing]
 title = "書きものの引き出し"
 nothing = "まだ自分の作品を書いていません。"
+loose = "未分類"
+folders = "フォルダ"
+archive = "保管庫（{count}編）"
+
+[cards.archive]
+title = "保管庫"
+nothing = "保管庫にはまだ何もありません。"
+month = "{month}（{count}編）"
+nothing_this_month = "今月はまだありません。"
+earlier = "これまでの月"
 
 [cards.jukebox]
 title = "ジュークボックス"
-nothing = "まだ曲がありません。"
+nothing = "ジュークボックスにはまだ曲がありません。"
+
+[cards.crate]
+title = "レコード箱"
+nothing = "レコード箱にはまだ曲がありません。"
+month = "{month}（{count}曲）"
+nothing_this_month = "今月はまだありません。"
+earlier = "これまでの月"
 
 [cards.frame]
 title = "額縁"

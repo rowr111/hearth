@@ -161,6 +161,10 @@ SOURCES = (
         "SELECT started_at, title FROM serials",
     ),
     Source(
+        "the name of a folder Juniper keeps its writing in",
+        "SELECT made_at, name FROM folders",
+    ),
+    Source(
         "what struck Juniper as it read a few pages of a book",
         "SELECT read_at, struck FROM readings",
     ),

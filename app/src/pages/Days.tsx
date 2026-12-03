@@ -15,6 +15,7 @@ import { Link, useSearchParams } from "react-router";
 import { dataPath, type PageData } from "../data/asking";
 import type { Days as DaysData } from "../data/days";
 import type { PaintedWork, WrittenWork } from "../data/shared";
+import { useSpeaker } from "../Frame";
 import { PaintedTitles, PaintingShown } from "../Painting";
 import { Popup } from "../Popup";
 import {
@@ -35,6 +36,8 @@ const DATA: PageData = { path: "/api/days", passes: ["thoughts"] };
 
 export function Days() {
   const [search] = useSearchParams();
+  // The speaker, for the volume of its tunes, as the Town page has it.
+  useSpeaker();
   const open = search.get("thoughts") === "1";
   return (
     <AskedPage<DaysData> path={dataPath(DATA, search)}>

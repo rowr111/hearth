@@ -5,26 +5,16 @@
 // redrawn, so the town itself is never interrupted. Its speaker goes in the header's
 // corner (see Speaker).
 
-import { useEffect } from "react";
-import { useOutletContext } from "react-router";
 import { ASK_EVERY_MS, useAsked } from "../data/asking";
 import type { TownPanels } from "../data/town";
-import type { FrameSlots } from "../Frame";
+import { useSpeaker } from "../Frame";
 import { FeedItem, Items, Page, Sentence, ThoughtItem, ToPage } from "../shown";
 import { TownView } from "../town/TownView";
 
 export function Town() {
   const shown = useAsked<TownPanels>("/api/town", ASK_EVERY_MS);
-  const { showSpeaker } = useOutletContext<FrameSlots>();
-  const speaker = shown?.words.speaker;
-
-  useEffect(() => {
-    if (speaker) {
-      showSpeaker(speaker);
-    }
-  }, [speaker, showSpeaker]);
-  // The speaker is the Town page's alone.
-  useEffect(() => () => showSpeaker(null), [showSpeaker]);
+  // The speaker, for the town's sounds, as Its days has it for its tunes.
+  useSpeaker();
 
   // Until the resident has a state, all but the top say it is waking up.
   const waking = shown?.waking && <p>{shown.waking}</p>;

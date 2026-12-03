@@ -6,26 +6,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useEffect } from "react";
-import {
-  createMemoryRouter,
-  RouterProvider,
-  useOutletContext,
-} from "react-router";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "./data/asking";
 import { FRAME_DATA, type Frame as FrameData } from "./data/frame";
 import { ME_DATA, type Me } from "./data/me";
-import { Frame, type FrameSlots, useReloadWhenChanged } from "./Frame";
+import { Frame, useReloadWhenChanged, useSpeaker } from "./Frame";
 import { fakeHearth } from "./testing";
 
 // A page that puts the speaker in the frame's corner, as the Town page does.
 function WithSpeaker() {
-  const { showSpeaker } = useOutletContext<FrameSlots>();
-  useEffect(() => {
-    showSpeaker({ label: "Sound", on: "On", off: "Off", waiting: "Wait" });
-    return () => showSpeaker(null);
-  }, [showSpeaker]);
+  useSpeaker();
   return <main>The town</main>;
 }
 
@@ -50,6 +41,13 @@ const FRAME: FrameData = {
       { code: "en", label: "ENG", name: "English" },
       { code: "ja", label: JAPANESE, name: JAPANESE },
     ],
+  },
+  speaker: {
+    label: "Sound",
+    on: "On",
+    off: "Off",
+    waiting: "Wait",
+    volume: "Volume",
   },
 };
 
@@ -127,13 +125,16 @@ it("goes to another of the app's pages without loading anything", async () => {
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it("shows the speaker in the corner only while a page puts it there", async () => {
+it("shows the speaker and its volume in the corner only while a page puts it there", async () => {
   showAt("/");
   const speaker = await screen.findByRole("button", { name: "Sound" });
   expect(speaker.closest(".corner")).toBeTruthy();
+  const volume = screen.getByRole("slider", { name: "Volume" });
+  expect(volume.closest(".corner")).toBeTruthy();
   fireEvent.click(await screen.findByRole("link", { name: "Details" }));
   await screen.findByText("The page");
   expect(screen.queryByRole("button", { name: "Sound" })).toBeNull();
+  expect(screen.queryByRole("slider", { name: "Volume" })).toBeNull();
 });
 
 it("marks only the page shown, the Town page's address too", async () => {

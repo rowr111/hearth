@@ -1,15 +1,17 @@
-// What it made up at the workshop's keyboard, as Its days lists it: each tune by
-// its title, with the line under it, and a button that plays it, or stops it while
-// it plays (see sound/tunes), and a tune it reworked with its earlier versions
-// under it, to play too. One tune plays at a time, on the page as anywhere.
+// What it made up at the workshop's keyboard, as Its days and the gallery's
+// jukebox and record crate list it: each tune by its title, with the line under it,
+// and a button that plays it, or stops it while it plays (see sound/tunes), and a
+// tune it reworked with its earlier versions under it, to play too. One tune plays
+// at a time, on the page as anywhere.
 
 import { useEffect, useState } from "react";
 import type { PlayedWork } from "./data/shared";
 import { SaidText, Sentence } from "./shown";
 import { playTune, stopTune } from "./sound/tunes";
 
-// Which tune is playing, by when it was made up (its `at`), and a way to play or
-// stop one; leaving the page stops it.
+// Which tune is playing, by when it was made up (its `at`), a way to play or stop
+// one, and a way to stop whatever plays (as a popup it plays in closes); leaving
+// the page stops it.
 export function usePlayer() {
   const [playing, setPlaying] = useState<string | null>(null);
   useEffect(() => stopTune, []);
@@ -22,7 +24,37 @@ export function usePlayer() {
     setPlaying(key);
     void playTune(tune, () => setPlaying((now) => (now === key ? null : now)));
   };
-  return { playing, toggle };
+  return { playing, toggle, stop: stopTune };
+}
+
+// Tunes, as a list, each its own item (see TuneItem), all on the one player.
+export function TuneList({
+  tunes,
+  playing,
+  toggle,
+  play,
+  stop,
+}: {
+  tunes: PlayedWork[];
+  playing: string | null;
+  toggle: (tune: PlayedWork) => void;
+  play: string;
+  stop: string;
+}) {
+  return (
+    <ul>
+      {tunes.map((tune) => (
+        <TuneItem
+          key={tune.at.datetime}
+          tune={tune}
+          playing={playing}
+          toggle={toggle}
+          play={play}
+          stop={stop}
+        />
+      ))}
+    </ul>
+  );
 }
 
 // A tune, as an item of a list: its title, its button, worded `play` or, while it
@@ -60,18 +92,13 @@ export function TuneItem({
       {tune.earlierLabel !== null && (
         <details className="earlier">
           <summary>{tune.earlierLabel}</summary>
-          <ul>
-            {tune.earlier.map((version) => (
-              <TuneItem
-                key={version.at.datetime}
-                tune={version}
-                playing={playing}
-                toggle={toggle}
-                play={play}
-                stop={stop}
-              />
-            ))}
-          </ul>
+          <TuneList
+            tunes={tune.earlier}
+            playing={playing}
+            toggle={toggle}
+            play={play}
+            stop={stop}
+          />
         </details>
       )}
     </li>

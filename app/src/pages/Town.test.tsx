@@ -1,9 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { TownPanels } from "../data/town";
-import { fakeHearth, MORNING, TOWN_WORDS } from "../testing";
+import { fakeHearth, inApp, MORNING, TOWN_WORDS } from "../testing";
 import { Town } from "./Town";
 
 const PANELS: TownPanels = {
@@ -84,13 +83,7 @@ let showSpeaker = vi.fn();
 // its panels, and nothing yet for the town itself (jsdom cannot draw it anyway).
 function showTown(panels: TownPanels) {
   fakeHearth((path) => (path === "/api/town" ? panels : undefined));
-  const router = createMemoryRouter([
-    {
-      element: <Outlet context={{ showSpeaker }} />,
-      children: [{ path: "/", Component: Town }],
-    },
-  ]);
-  return render(<RouterProvider router={router} />);
+  inApp(<Town />, "/", { showSpeaker });
 }
 
 beforeEach(() => {
@@ -165,9 +158,9 @@ it("says it is waking up until it has a state", async () => {
 });
 
 it("offers the frame its speaker, and takes it back when the page goes", async () => {
-  const shown = showTown(PANELS);
+  showTown(PANELS);
   await screen.findByText("Rain, 6 degrees");
-  expect(showSpeaker).toHaveBeenCalledWith(TOWN_WORDS.speaker);
-  shown.unmount();
-  expect(showSpeaker).toHaveBeenLastCalledWith(null);
+  expect(showSpeaker).toHaveBeenCalledWith(true);
+  cleanup();
+  expect(showSpeaker).toHaveBeenLastCalledWith(false);
 });

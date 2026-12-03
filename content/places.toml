@@ -258,13 +258,13 @@ things = [
   "the workbench",
   "jars of screws and springs",
   "a shelf of half-mended things",
-  "the old terminal, a salvaged screen in the corner",
+  "the old terminal on a salvaged screen in the corner",
   "a pegboard of tools on the wall",
   "a three-legged stool",
   "a stack of crates full of odds and ends",
-  "an old, half-mended armchair",
-  "a wooden easel, its canvas ready",
-  "a battered old keyboard, a few of its keys yellowed",
+  "an old half-mended armchair",
+  "a wooden easel with its canvas ready",
+  "a battered old keyboard with a few yellowed keys",
 ]
 exits = { home = 3, garden = 2, gallery = 2 }
 
@@ -329,9 +329,9 @@ name = "the gallery"
 where = "in the gallery"
 description = "A little gallery under a skylight, between the den and the workshop, with berry walls and a polished parquet floor."
 things = [
-    "six gilt frames along the wall, still blank",
-    "a wooden cabinet of drawers, where the writing is kept",
-    "an old jukebox, salvaged and polished",
+    "six gilt frames along the wall",
+    "a wooden cabinet of drawers for your writing",
+    "a salvaged old jukebox polished to a shine",
     "a long velvet bench",
     "a green sofa piled with cushions",
     "a fern on a white plinth",

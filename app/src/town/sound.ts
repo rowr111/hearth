@@ -8,10 +8,11 @@
 // while the tab is hidden.
 
 import { keep, kept } from "../data/kept";
-import { earNow, wakeEar, watchEar } from "../sound/ear";
+import { earNow, earOut, wakeEar, watchEar } from "../sound/ear";
+import { stopTune } from "../sound/tunes";
 
 // Where the choice is remembered in this browser, and how loud the door is at most
-// (from 0 to 1).
+// (from 0 to 1, before the volume; see ear).
 const KEPT = "hearth sound";
 const VOLUME = 0.3;
 
@@ -59,7 +60,8 @@ export function wakeIfOn() {
 }
 
 // The speaker pressed: the sound on or off, remembered; turned on, the door plays
-// once, so it is heard at once.
+// once, so it is heard at once; turned off, a tune playing stops too (a tune's
+// Play plays it whether the sound is on or not, as it was asked for).
 export function toggleSound() {
   on = !on;
   // In a browser that keeps nothing: the choice lasts until the page is left.
@@ -67,6 +69,8 @@ export function toggleSound() {
   changed();
   if (on) {
     void wakeEar().then(door);
+  } else {
+    stopTune();
   }
 }
 
@@ -90,7 +94,7 @@ function creak(ear: AudioContext, at: number) {
   level.gain.setValueAtTime(0.0001, at);
   level.gain.exponentialRampToValueAtTime(VOLUME * 0.6, at + 0.05);
   level.gain.exponentialRampToValueAtTime(0.0001, at + 0.4);
-  tone.connect(narrow).connect(level).connect(ear.destination);
+  tone.connect(narrow).connect(level).connect(earOut());
   tone.start(at);
   waver.start(at);
   tone.stop(at + 0.45);
@@ -114,7 +118,7 @@ function thump(ear: AudioContext, at: number) {
   const level = ear.createGain();
   level.gain.setValueAtTime(VOLUME * 2, at);
   level.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
-  burst.connect(low).connect(level).connect(ear.destination);
+  burst.connect(low).connect(level).connect(earOut());
   burst.start(at);
 }
 

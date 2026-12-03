@@ -59,6 +59,16 @@ def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
     assert "the sun" not in waiting
 
 
+def test_the_names_of_the_writing_s_folders_wait(conn):
+    works = Works(conn)
+    works.piece("a poem", "Moss", "Moss on the stones.", at(1), "home")
+    [moss] = works.in_cabinet()
+    works.file(moss, "Weather", "Poems", at(2))
+    waiting = dict(Translations(conn).waiting(1000))
+    for name in ("Weather", "Poems"):
+        assert waiting[name] == "the name of a folder Juniper keeps its writing in"
+
+
 def test_a_tune_s_title_and_form_wait_but_never_its_notes(conn):
     Works(conn).tune("a lullaby", "Hush", "melody C4:4", at(1), "workshop")
     waiting = dict(Translations(conn).waiting(1000))

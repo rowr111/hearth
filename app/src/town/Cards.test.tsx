@@ -1,17 +1,25 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { PlayedWork, WrittenWork } from "../data/shared";
 import type { TownCards } from "../data/town";
+import { playTune, stopTune } from "../sound/tunes";
 import { inApp, MORNING, popupDialogs } from "../testing";
 import {
   BookshelfPopup,
   type CardName,
+  CratePopup,
   FramePopup,
+  JukeboxPopup,
   StoragePopup,
   TownCard,
   WritingPopup,
 } from "./Cards";
 
 popupDialogs();
+
+// The player, which makes sound only in a browser, stood in for: each tune played
+// is only noted.
+vi.mock("../sound/tunes", () => ({ playTune: vi.fn(), stopTune: vi.fn() }));
 
 // The comma Japanese sentences use, written as its code so this file stays plain
 // ASCII.
@@ -21,6 +29,36 @@ const SENT = {
   shown: "Tue, Dec 1, 2026, 3:00 PM",
   datetime: "2026-12-01T15:00:00",
 };
+
+// A tune by its title, made up when `datetime` says (each its own, as the player
+// tells tunes apart by it).
+function tune(title: string, datetime: string) {
+  return {
+    title: { text: title },
+    at: { ...MORNING, datetime },
+    status: [{ said: { text: "a song" } }, ", ", { time: MORNING }],
+    sound: "flute",
+    underSound: "pluck",
+    seconds: 40,
+    notes: [{ at: 0, seconds: 0.625, pitches: [74], under: false }],
+    earlier: [],
+    earlierLabel: null,
+  } satisfies PlayedWork;
+}
+
+// A poem on its own by its title, written when `datetime` says (each its own, as
+// the list tells them apart by it), its text the title's line.
+function piece(title: string, datetime: string) {
+  return {
+    title: { text: title },
+    at: { ...MORNING, datetime },
+    status: [{ said: { text: "a poem" } }, ", ", { time: MORNING }],
+    parts: [
+      { title: { text: title }, part: null, said: { text: `${title}.` } },
+    ],
+    shown: 0,
+  } satisfies WrittenWork;
+}
 
 const CARDS: TownCards = {
   mail: {
@@ -91,55 +129,137 @@ const CARDS: TownCards = {
   },
   writing: {
     title: "The writing cabinet",
-    items: [
+    loose: {
+      name: "Not filed yet",
+      items: [
+        {
+          title: { text: "The Lantern Keeper" },
+          at: MORNING,
+          status: [
+            { said: { text: "a little fiction" } },
+            ", 2 parts, ",
+            { time: MORNING },
+          ],
+          parts: [
+            {
+              title: { text: "The Lamp" },
+              part: "Part 1 of The Lantern Keeper",
+              said: { text: "It began with a lamp." },
+            },
+            {
+              title: { text: "The Bridge" },
+              part: "Part 2 of The Lantern Keeper",
+              said: { text: "Then came the bridge." },
+            },
+          ],
+          shown: 0,
+        },
+        {
+          title: { text: "Moss" },
+          at: { ...MORNING, datetime: "2026-12-01T14:00:00+09:00" },
+          // As a Japanese page has it: worded by hearth, with its own comma.
+          status: [
+            { said: { text: "a poem", lang: "en" } },
+            JAPANESE_COMMA,
+            { time: MORNING },
+          ],
+          parts: [
+            {
+              title: { text: "Moss" },
+              part: null,
+              said: { text: "Moss on the stones\nkeeps the rain." },
+            },
+          ],
+          shown: 0,
+        },
+      ],
+    },
+    // Notes, with nothing of its own, only Birds inside it; and Poems, with Haiku.
+    folders: [
       {
-        title: { text: "The Lantern Keeper" },
-        at: MORNING,
-        status: [
-          { said: { text: "a little fiction" } },
-          ", 2 parts, ",
-          { time: MORNING },
-        ],
-        parts: [
+        name: { text: "Notes" },
+        items: [],
+        folders: [
           {
-            title: { text: "The Lamp" },
-            part: "Part 1 of The Lantern Keeper",
-            said: { text: "It began with a lamp." },
-          },
-          {
-            title: { text: "The Bridge" },
-            part: "Part 2 of The Lantern Keeper",
-            said: { text: "Then came the bridge." },
+            name: { text: "Birds" },
+            items: [piece("Wren", "2026-11-30T09:00:00")],
+            folders: [],
           },
         ],
-        shown: 0,
       },
       {
-        title: { text: "Moss" },
-        at: { ...MORNING, datetime: "2026-12-01T14:00:00+09:00" },
-        // As a Japanese page has it: worded by hearth, with its own comma.
-        status: [
-          { said: { text: "a poem", lang: "en" } },
-          JAPANESE_COMMA,
-          { time: MORNING },
-        ],
-        parts: [
+        name: { text: "Poems" },
+        items: [piece("Heron", "2026-11-29T09:00:00")],
+        folders: [
           {
-            title: { text: "Moss" },
-            part: null,
-            said: { text: "Moss on the stones\nkeeps the rain." },
+            name: { text: "Haiku" },
+            items: [piece("Frost", "2026-11-27T09:00:00")],
+            folders: [],
           },
         ],
-        shown: 0,
       },
     ],
+    foldersLabel: "Folders",
     nothing: "Nothing written of its own yet.",
+    archive: {
+      title: "The archive",
+      months: [
+        {
+          month: "October 2026",
+          link: "October 2026 (1 piece)",
+          current: false,
+          items: [piece("Old Rain", "2026-10-02T09:00:00")],
+        },
+      ],
+      thisMonth: "December 2026",
+      nothing: "Nothing in the archive yet.",
+      nothingThisMonth: "None this month yet.",
+      earlier: "Earlier months",
+      close: "Close",
+      back: "Back to the list",
+    },
+    archiveLink: "The archive (1 piece)",
     close: "Close",
     before: "The part before",
     after: "The part after",
     back: "Back to the list",
   },
-  jukebox: { title: "The jukebox", nothing: "No tunes yet." },
+  jukebox: {
+    title: "The jukebox",
+    items: [
+      tune("Moss on the Clock Weights", "2026-12-01T09:00:00"),
+      tune("Lantern Waltz", "2026-11-28T09:00:00"),
+    ],
+    nothing: "Nothing in the jukebox yet.",
+    play: "Play",
+    stop: "Stop",
+    close: "Close",
+  },
+  crate: {
+    title: "The record crate",
+    months: [
+      {
+        month: "December 2026",
+        link: "December 2026 (1 tune)",
+        current: true,
+        items: [tune("Rain on the Tin Roof", "2026-12-02T09:00:00")],
+      },
+      {
+        month: "November 2026",
+        link: "November 2026 (1 tune)",
+        current: false,
+        items: [tune("The Hill Song", "2026-11-20T09:00:00")],
+      },
+    ],
+    thisMonth: "December 2026",
+    nothing: "No tunes in the record crate yet.",
+    nothingThisMonth: "None this month yet.",
+    earlier: "Earlier months",
+    close: "Close",
+    back: "Back to the list",
+    play: "Play",
+    stop: "Stop",
+  },
   books: {
     title: "The bookshelf",
     readingHeading: "Reading now",
@@ -298,10 +418,67 @@ it("says when a card has nothing in it", () => {
   expect(screen.getByText("Nothing looked up yet.").tagName).toBe("P");
 });
 
-it("shows the jukebox, with no tunes on it", () => {
-  show("jukebox");
-  expect(screen.getByText("The jukebox").tagName).toBe("H3");
-  expect(screen.getByText("No tunes yet.").tagName).toBe("P");
+it("opens the jukebox's tunes in a popup, each to play, and stops them on close", () => {
+  vi.mocked(stopTune).mockClear();
+  const closed = vi.fn();
+  inApp(<JukeboxPopup card={CARDS.jukebox} onClose={closed} />);
+  expect(screen.getByRole("heading", { name: "The jukebox" })).toBeTruthy();
+  // In the order of their places, as hearth sent them.
+  const [first, second] = screen.getAllByRole("button", { name: "Play" });
+  expect(first?.closest("li")?.textContent).toContain(
+    "Moss on the Clock Weights",
+  );
+  expect(second?.closest("li")?.textContent).toContain("Lantern Waltz");
+  if (second) fireEvent.click(second);
+  expect(playTune).toHaveBeenCalledWith(
+    CARDS.jukebox.items[1],
+    expect.any(Function),
+  );
+  expect(second?.textContent).toBe("Stop");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(stopTune).toHaveBeenCalled();
+  expect(closed).toHaveBeenCalledOnce();
+  cleanup();
+  inApp(
+    <JukeboxPopup card={{ ...CARDS.jukebox, items: [] }} onClose={() => {}} />,
+  );
+  expect(screen.getByText("Nothing in the jukebox yet.").tagName).toBe("P");
+});
+
+it("opens the record crate's tunes by month, each to play, and stops them on close", () => {
+  vi.mocked(stopTune).mockClear();
+  const closed = vi.fn();
+  inApp(<CratePopup card={CARDS.crate} onClose={closed} />);
+  expect(
+    screen.getByRole("heading", { name: "The record crate" }),
+  ).toBeTruthy();
+  // This month's, open; the earlier months by their links.
+  expect(screen.getByRole("heading", { name: "December 2026" })).toBeTruthy();
+  expect(screen.getByText("Rain on the Tin Roof")).toBeTruthy();
+  expect(screen.queryByText("The Hill Song")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "November 2026 (1 tune)" }),
+  );
+  expect(screen.getByRole("heading", { name: "November 2026" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  expect(playTune).toHaveBeenCalledWith(
+    CARDS.crate.months[1]?.items[0],
+    expect.any(Function),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  expect(
+    screen.getByRole("heading", { name: "The record crate" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(stopTune).toHaveBeenCalled();
+  expect(closed).toHaveBeenCalledOnce();
+  cleanup();
+  inApp(
+    <CratePopup card={{ ...CARDS.crate, months: [] }} onClose={() => {}} />,
+  );
+  expect(screen.getByText("No tunes in the record crate yet.").tagName).toBe(
+    "P",
+  );
 });
 
 it("opens the cabinet's writing in a popup, by title, each read whole there", () => {
@@ -336,6 +513,70 @@ it("opens the cabinet's writing in a popup, by title, each read whole there", ()
   expect(screen.queryByRole("button", { name: "The part before" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(closed).toHaveBeenCalledOnce();
+});
+
+it("shows the cabinet's folders down one side, and what is in the one chosen", () => {
+  const closed = vi.fn();
+  inApp(<WritingPopup card={CARDS.writing} onClose={closed} />);
+  const folders = screen.getByRole("navigation", { name: "Folders" });
+  // The pieces not filed yet first, then each folder by name, with those inside it
+  // set in under it; Notes, with nothing of its own, by its name alone.
+  expect(
+    within(folders)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([
+    "Not filed yet",
+    "Birds",
+    "Poems",
+    "Haiku",
+    "The archive (1 piece)",
+  ]);
+  expect(within(folders).getByText("Notes").tagName).toBe("SPAN");
+  const birds = within(folders).getByRole("button", { name: "Birds" });
+  expect(birds.closest("ul")?.closest("li")?.firstChild?.textContent).toBe(
+    "Notes",
+  );
+  // At first the pieces not filed yet, marked as the one open.
+  const loose = within(folders).getByRole("button", { name: "Not filed yet" });
+  expect(loose.getAttribute("aria-current")).toBe("true");
+  expect(screen.getByRole("heading", { name: "Not filed yet" })).toBeTruthy();
+  // Another folder chosen shows its pieces instead, and stays chosen past reading
+  // one of them.
+  fireEvent.click(within(folders).getByRole("button", { name: "Haiku" }));
+  expect(screen.getByRole("heading", { name: "Haiku" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Moss" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Frost" }));
+  expect(screen.getByText("Frost.").className).toBe("work-text");
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  expect(
+    screen.getByRole("button", { name: "Haiku" }).getAttribute("aria-current"),
+  ).toBe("true");
+  expect(loose.getAttribute("aria-current")).toBe("false");
+  // The archive, by month, each piece read whole there, and back again, a step
+  // at a time.
+  fireEvent.click(
+    screen.getByRole("button", { name: "The archive (1 piece)" }),
+  );
+  expect(screen.getByRole("heading", { name: "The archive" })).toBeTruthy();
+  expect(screen.getByText("None this month yet.").tagName).toBe("P");
+  fireEvent.click(
+    screen.getByRole("button", { name: "October 2026 (1 piece)" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Old Rain" }));
+  expect(screen.getByText("Old Rain.").className).toBe("work-text");
+  const back = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  back();
+  expect(screen.getByRole("heading", { name: "October 2026" })).toBeTruthy();
+  back();
+  expect(screen.getByRole("heading", { name: "The archive" })).toBeTruthy();
+  back();
+  expect(screen.getByRole("heading", { name: "Haiku" })).toBeTruthy();
+  // Closed, it opens at its first folder again.
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(closed).toHaveBeenCalledOnce();
+  expect(screen.getByRole("heading", { name: "Not filed yet" })).toBeTruthy();
 });
 
 it("opens the bookshelf in a popup: reading now, finished, and the notebook", () => {
@@ -459,9 +700,30 @@ it("says when nothing is stored this month, with the earlier months below", () =
 });
 
 it("says when the cabinet has nothing in it, and stays shut until opened", () => {
-  const empty = { ...CARDS.writing, items: [] };
+  const writing = CARDS.writing;
+  const empty = {
+    ...writing,
+    loose: { ...writing.loose, items: [] },
+    folders: [],
+    archive: { ...writing.archive, months: [] },
+  };
   inApp(<WritingPopup card={empty} onClose={() => {}} />);
   expect(screen.getByText("Nothing written of its own yet.").tagName).toBe("P");
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.queryByRole("button", { name: /archive/ })).toBeNull();
+  cleanup();
+  // With all of it taken out to the archive, the way to it still shows.
+  inApp(
+    <WritingPopup
+      card={{ ...empty, archive: writing.archive }}
+      onClose={() => {}}
+    />,
+  );
+  expect(screen.getByText("Nothing written of its own yet.").tagName).toBe("P");
+  fireEvent.click(
+    screen.getByRole("button", { name: "The archive (1 piece)" }),
+  );
+  expect(screen.getByRole("heading", { name: "The archive" })).toBeTruthy();
   cleanup();
   inApp(<WritingPopup card={null} onClose={() => {}} />);
   expect(document.querySelector("dialog")?.hasAttribute("open")).toBe(false);

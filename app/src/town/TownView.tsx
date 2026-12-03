@@ -25,8 +25,9 @@
 // Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
 // see map.toml): the pointer becomes a hand over them, and a click shows a card
 // beside one with what is in it, asked of hearth fresh. A click elsewhere, Escape,
-// or a change of view closes it. The gallery's cabinet (what it has written) and the
-// den's bookshelf (what it reads) open in a popup instead, over the page. The
+// or a change of view closes it. The gallery's cabinet (what it has written), its
+// frames, art storage, jukebox and record crate, and the den's bookshelf (what it
+// reads) open in a popup instead, over the page. The
 // noticeboard shows as many slips as there are
 // things pinned on it, up to three, and while something pinned is new to this
 // browser (not yet seen on the board's card, which it remembers), a "!" bobs over
@@ -54,7 +55,9 @@ import type { TownCards, TownWords } from "../data/town";
 import {
   BookshelfPopup,
   type CardName,
+  CratePopup,
   FramePopup,
+  JukeboxPopup,
   POPUPS,
   type PopupName,
   StoragePopup,
@@ -113,8 +116,8 @@ export function TownView({ words }: { words?: TownWords }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
   // The popup open (the gallery's cabinet's, the den's bookshelf's, a gallery
-  // frame's, the art storage's), if one is, with the cards hearth sent, and, for a
-  // frame, which it is (see frameNumber).
+  // frame's, the art storage's, the jukebox's, the record crate's), if one is, with
+  // the cards hearth sent, and, for a frame, which it is (see frameNumber).
   const [popup, setPopup] = useState<{
     name: PopupName;
     cards: TownCards;
@@ -480,6 +483,14 @@ export function TownView({ words }: { words?: TownWords }) {
       />
       <StoragePopup
         card={popup?.name === "storage" ? popup.cards.storage : null}
+        onClose={() => setPopup(null)}
+      />
+      <JukeboxPopup
+        card={popup?.name === "jukebox" ? popup.cards.jukebox : null}
+        onClose={() => setPopup(null)}
+      />
+      <CratePopup
+        card={popup?.name === "crate" ? popup.cards.crate : null}
         onClose={() => setPopup(null)}
       />
     </div>

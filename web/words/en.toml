@@ -36,6 +36,7 @@ label = "Sound"
 on = "Sound on"
 off = "Sound off"
 waiting = "Click anywhere to hear the sounds"
+volume = "Volume"
 
 [town]
 canvas = "{name}'s town, drawn in pixels."
@@ -119,14 +120,36 @@ read = "Read:"
 declined = "thought better of it"
 hummed = "the terminal only hummed"
 
-# The gallery's cabinet, which opens what it has written of its own in a popup.
+# The gallery's cabinet, which opens what it has written of its own in a popup, by
+# its folders; and the archive, behind a link in it, which opens what it took out
+# of the cabinet, by month, as art storage does its paintings.
 [cards.writing]
 title = "The writing cabinet"
 nothing = "Nothing written of its own yet."
+loose = "Not filed yet"
+folders = "Folders"
+archive = { one = "The archive (1 piece)", other = "The archive ({count} pieces)" }
 
+[cards.archive]
+title = "The archive"
+nothing = "Nothing in the archive yet."
+month = { one = "{month} (1 piece)", other = "{month} ({count} pieces)" }
+nothing_this_month = "None this month yet."
+earlier = "Earlier months"
+
+# The gallery's jukebox, which opens the tunes in it in a popup, each to play; and
+# the record crate beside it, which opens the tunes kept in it, not in the jukebox,
+# by month, as art storage does its paintings.
 [cards.jukebox]
 title = "The jukebox"
-nothing = "No tunes yet."
+nothing = "Nothing in the jukebox yet."
+
+[cards.crate]
+title = "The record crate"
+nothing = "No tunes in the record crate yet."
+month = { one = "{month} (1 tune)", other = "{month} ({count} tunes)" }
+nothing_this_month = "None this month yet."
+earlier = "Earlier months"
 
 # One of the gallery's frames, which opens the painting hanging in it large in a
 # popup; and art storage, which opens the paintings kept in it, not hanging.

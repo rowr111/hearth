@@ -230,7 +230,7 @@ rows = """
 |^^^^^^^^^^^^^^|
 |mmmmmmmmmmmmmm|
 |--------------|
-|;:;;::;;:::;:;|
+|;:;;::;;:::;;;|
 |::::::::::::::|
 |unnnu:nn:uuuuu|
 |unnnu:uu:unnnu|
@@ -281,6 +281,11 @@ at = [14, 2]
 name = "jukebox"
 at = [12, 2]
 card = "jukebox"
+
+[[rooms.gallery.objects]]
+name = "record crate"
+at = [13, 3]
+card = "crate"
 
 [[rooms.gallery.objects]]
 name = "cabinet"

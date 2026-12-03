@@ -1,8 +1,11 @@
-// The Town page's speaker, in the header's corner: it turns the town's sounds on and
-// off (see sound), dimmed while it is on but not yet heard, with its titles in the
-// page's language.
+// The speaker, in the header's corner of the pages that make sound (the Town page and
+// Its days): it turns the town's sounds on and off (see sound), dimmed while it is
+// on but not yet heard, with its titles in the page's language; and beside it, the
+// volume of every sound the pages make, a tune played included (see sound/ear).
 
 import { useEffect, useSyncExternalStore } from "react";
+import type { SpeakerWords } from "../data/frame";
+import { setVolume, volumeNow, watchEar } from "../sound/ear";
 import { soundNow, toggleSound, wakeIfOn, watchSound } from "./sound";
 
 // The speaker as it shows on and off: emoji, made from their code points so this
@@ -10,15 +13,9 @@ import { soundNow, toggleSound, wakeIfOn, watchSound } from "./sound";
 const SPEAKER_ON = String.fromCodePoint(0x1f50a);
 const SPEAKER_OFF = String.fromCodePoint(0x1f507);
 
-export type SpeakerWords = {
-  label: string;
-  on: string;
-  off: string;
-  waiting: string;
-};
-
 export function Speaker({ words }: { words: SpeakerWords }) {
   const sound = useSyncExternalStore(watchSound, soundNow);
+  const volume = useSyncExternalStore(watchEar, volumeNow);
 
   // A page loaded with the sound on wakes it at its first click anywhere.
   useEffect(() => {
@@ -27,15 +24,30 @@ export function Speaker({ words }: { words: SpeakerWords }) {
   }, []);
 
   return (
-    <button
-      type="button"
-      className={sound === "waiting" ? "sound-toggle waiting" : "sound-toggle"}
-      aria-label={words.label}
-      aria-pressed={sound !== "off"}
-      title={words[sound]}
-      onClick={toggleSound}
-    >
-      {sound === "off" ? SPEAKER_OFF : SPEAKER_ON}
-    </button>
+    <>
+      <button
+        type="button"
+        className={
+          sound === "waiting" ? "sound-toggle waiting" : "sound-toggle"
+        }
+        aria-label={words.label}
+        aria-pressed={sound !== "off"}
+        title={words[sound]}
+        onClick={toggleSound}
+      >
+        {sound === "off" ? SPEAKER_OFF : SPEAKER_ON}
+      </button>
+      <input
+        type="range"
+        className="volume"
+        min={0}
+        max={1}
+        step={0.05}
+        value={volume}
+        aria-label={words.volume}
+        title={words.volume}
+        onChange={(event) => setVolume(Number(event.target.value))}
+      />
+    </>
   );
 }

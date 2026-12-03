@@ -84,6 +84,15 @@ def test_the_real_town_s_doings_name_no_one():
         assert not words & {"you", "your", "yours", "yourself"}, activity.doing
 
 
+def test_the_real_town_s_things_each_read_as_one():
+    # The resident is told them in one list, "Around you: a, b and c", so a comma
+    # inside one would read as two things.
+    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    for place in town.places.values():
+        for thing in place.things:
+            assert "," not in thing, thing
+
+
 def _broken(change):
     data = copy.deepcopy(SMALL)
     change(data)

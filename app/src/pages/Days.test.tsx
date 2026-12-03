@@ -190,6 +190,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("offers the frame its speaker, for its tunes, and takes it back when it goes", async () => {
+  hearthSays(CLOSED);
+  const showSpeaker = vi.fn();
+  inApp(<Days />, "/days", { showSpeaker });
+  await screen.findByText("I fixed the lamp.");
+  expect(showSpeaker).toHaveBeenCalledWith(true);
+  cleanup();
+  expect(showSpeaker).toHaveBeenLastCalledWith(false);
+});
+
 it("shows its days, as text, each part where the stylesheet expects it", async () => {
   hearthSays(CLOSED);
   showAt("/days");

@@ -62,6 +62,7 @@ from hearth.thinking.painting import Painter
 from hearth.thinking.reading import Reader
 from hearth.thinking.reflection import Reflector
 from hearth.thinking.screening import PictureScreener, Screener
+from hearth.thinking.tidying import Tidier
 from hearth.thinking.translator import Translator
 from hearth.thinking.writer import Writer
 from hearth.town.chores import Chores
@@ -135,6 +136,7 @@ class Loop:
         works: Works | None = None,
         shelf: Shelf | None = None,
         reader: Reader | None = None,
+        tidier: Tidier | None = None,
         painter: Painter | None = None,
         picture_screener: PictureScreener | None = None,
         paintings_folder: Path | None = None,
@@ -158,7 +160,10 @@ class Loop:
         waits for the owner. `works` keeps what it makes; without it, it is not
         offered the desk to write at. `shelf` is the den's bookshelf, and `reader`
         reads from it; without both, or with no books fetched onto the shelf, it is
-        not offered a book to read. `painter` paints at the workshop's easel,
+        not offered a book to read. `tidier` tidies the gallery's cabinet as it
+        looks over its work; without one, its writing stays loose, and the oldest
+        go to the archive past the cabinet's room. `painter` paints at the
+        workshop's easel,
         `picture_screener` checks each painting before it is kept, and
         `paintings_folder` is where their pictures are kept; without all three, and
         `works`, it is not offered the easel. `composer` makes up tunes at the
@@ -222,7 +227,9 @@ class Loop:
         self.outdoors = Outdoors(life, weather, happener, chores)
         self.finding = Finding(life, finds, finder)
         self.mail = Mail(life, letters, board, writer, screener)
-        self.reading = Reading(life, diary, works, shelf, reader, looker, lookups)
+        self.reading = Reading(
+            life, diary, works, shelf, reader, looker, lookups, tidier
+        )
         self.crafting = Crafting(life, crafts, practice, know_how, writer)
         self.desk = Desk(life, self.crafting, writer, diary, works)
         self.easel = Easel(
@@ -431,7 +438,7 @@ class Loop:
         if activity.reads == "web":
             self.reading.look_up(at, place)
         if activity.reads == "works":
-            self.reading.reread_work(at, place)
+            self.reading.look_over_work(at, place)
         if activity.reads == "book":
             self.reading.read_book(at, place)
         if activity.writes == "letter":

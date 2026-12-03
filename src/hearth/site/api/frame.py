@@ -1,5 +1,6 @@
 """What every page has around it: the language it is in, its title, the resident's
-name and what it is, the menu for this view, and the language picker; and the
+name and what it is, the menu for this view, the language picker, and the
+speaker's words for the pages that show it; and the
 version of what hearth serves, so an open page loads itself again when it
 changes. And who is logged in, for the top right corner (see me)."""
 
@@ -10,8 +11,10 @@ from hearth.site.language import LANGUAGES
 
 def frame(context: PageContext) -> Data:
     """What every page has around it: the language it is in, its title, the
-    resident's name and what it is, the menu for this view (see menu_links), and
-    the language picker's label and choices. `version` is that of what hearth
+    resident's name and what it is, the menu for this view (see menu_links), the
+    language picker's label and choices, and the speaker's words, for the pages
+    that show it (its name; on, off, or waiting to be heard; and its volume's
+    name). `version` is that of what hearth
     serves (see page_version, and PageServer for the app's part): a page given
     another one than it was first given loads itself again, as after a restart
     with new files or a new build of the app."""
@@ -33,6 +36,10 @@ def frame(context: PageContext) -> Data:
                 {"code": language.code, "label": language.label, "name": language.name}
                 for language in LANGUAGES.values()
             ],
+        },
+        "speaker": {
+            key: words.say(f"speaker.{key}")
+            for key in ("label", "on", "off", "waiting", "volume")
         },
     }
 

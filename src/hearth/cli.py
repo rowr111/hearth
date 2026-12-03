@@ -84,6 +84,7 @@ from hearth.thinking.screening import (
     Screener,
     ScriptedPictureScreener,
 )
+from hearth.thinking.tidying import ModelTidier, ScriptedTidier, Tidier
 from hearth.thinking.translator import Glossary, ModelTranslator, Translator
 from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
@@ -551,6 +552,7 @@ def _run(args: argparse.Namespace) -> int:
         reflector: Reflector = ScriptedReflector()
         looker: Looker | None = ScriptedLooker()
         reader: Reader = ScriptedReader()
+        tidier: Tidier = ScriptedTidier()
         # With the scripted mind, the painter's plain paintings are its own, and
         # pass their check.
         painter: Painter = ScriptedPainter()
@@ -647,6 +649,8 @@ def _run(args: argparse.Namespace) -> int:
             picture_screener = model_screener
             # A few pages and a sentence or two on them: the small model reads.
             reader = ModelReader(writing, resident, budget, character=character)
+            # Filing its writing in its folders: the small model too.
+            tidier = ModelTidier(writing, resident, budget, character=character)
             painter = ModelPainter(
                 connect(chosen, PAINTING_TIMEOUT, WRITING_RETRIES),
                 resident,
@@ -725,6 +729,7 @@ def _run(args: argparse.Namespace) -> int:
             works=Works(conn),
             shelf=Shelf(conn, books, config.paths.books),
             reader=reader,
+            tidier=tidier,
             painter=painter,
             picture_screener=picture_screener,
             paintings_folder=config.paths.paintings,

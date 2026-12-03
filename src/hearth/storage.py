@@ -514,6 +514,16 @@ MIGRATIONS: tuple[str, ...] = (
         CHECK ((ended_at IS NULL) = (ended IS NULL))
     ) STRICT;
 
+    -- The folders of the gallery's cabinet, which the resident names and arranges
+    -- its writing in (see making.works): each by its name, at the top of the
+    -- cabinet or inside one there (`inside`), never deeper, and when it was made.
+    CREATE TABLE folders (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 24),
+        inside INTEGER REFERENCES folders (id),
+        made_at TEXT NOT NULL
+    ) STRICT;
+
     -- What the resident makes (see making.works): each work, of a kind
     -- ('writing', 'painting' or 'music'), in the form it chose ("a poem"), with its
     -- title and its text (a painting's, for a painting: see making.paintings; a
@@ -526,7 +536,10 @@ MIGRATIONS: tuple[str, ...] = (
     -- a slot. A tune may be a reworking of one of its own:
     -- the version it reworks (`before`), each version reworked at most once, so a
     -- tune's versions run in a line, and how many times the tune has been reworked
-    -- with it (1 to 5; 0 for a tune made up new).
+    -- with it (1 to 5; 0 for a tune made up new). Writing is kept in the gallery's
+    -- cabinet, loose or filed in one of its folders (`folder`), or taken out to the
+    -- archive (`archived`, never in a folder); a serial's parts are all kept
+    -- together.
     CREATE TABLE works (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL CHECK (kind IN ('writing', 'painting', 'music')),
@@ -541,6 +554,8 @@ MIGRATIONS: tuple[str, ...] = (
         slot INTEGER CHECK (slot > 0),
         before INTEGER UNIQUE REFERENCES works (id),
         reworked INTEGER NOT NULL DEFAULT 0 CHECK (reworked BETWEEN 0 AND 5),
+        folder INTEGER REFERENCES folders (id),
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
         CHECK ((serial IS NULL) = (part IS NULL)),
         CHECK (kind = 'writing' OR serial IS NULL),
         CHECK ((kind = 'painting') = (subject IS NOT NULL)),
@@ -551,6 +566,8 @@ MIGRATIONS: tuple[str, ...] = (
         ),
         CHECK (kind = 'music' OR before IS NULL),
         CHECK ((before IS NULL) = (reworked = 0)),
+        CHECK (kind = 'writing' OR (folder IS NULL AND archived = 0)),
+        CHECK (archived = 0 OR folder IS NULL),
         UNIQUE (serial, part),
         UNIQUE (kind, slot)
     ) STRICT;

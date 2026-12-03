@@ -1,13 +1,20 @@
 // What every page has around it: the header, with the resident's name, the menu of
 // pages and the language picker, in the reader's language, from hearth's frame; and,
-// on the Town page, the speaker beside the picker. When hearth's version changes (a
+// on the pages that make sound (the Town page and Its days), the speaker and its
+// volume beside the picker. When hearth's version changes (a
 // restart with new files, or a new build of the app), the page loads itself again.
 // Whoever is logged in on this device is named at the top right of every page, with
 // a way to log out at the front door. Until the frame has come, the page is covered
 // by a few blinking dots (see Loading), while it asks for its own data under them.
 
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, ScrollRestoration, useLocation } from "react-router";
+import {
+  NavLink,
+  Outlet,
+  ScrollRestoration,
+  useLocation,
+  useOutletContext,
+} from "react-router";
 import { useAsked } from "./data/asking";
 import {
   FRAME_DATA,
@@ -16,14 +23,24 @@ import {
 } from "./data/frame";
 import { HOW_LOGGING_IN_WORKS, LOG_OUT, ME_DATA, type Me } from "./data/me";
 import { APP_PAGES } from "./paths";
-import { Speaker, type SpeakerWords } from "./town/Speaker";
+import { Speaker } from "./town/Speaker";
 
 // How often the frame is asked for again, in milliseconds. It seldom changes: most
 // often, the count of friends' notes held for the owner, in the menu.
 export const FRAME_EVERY_MS = 30_000;
 
-// What a page can put in the frame: the speaker, with its words, or nothing.
-export type FrameSlots = { showSpeaker: (words: SpeakerWords | null) => void };
+// What a page can put in the frame: the speaker, or nothing.
+export type FrameSlots = { showSpeaker: (shown: boolean) => void };
+
+// A page that makes sound shows the speaker in the frame's corner while it is
+// shown, and takes it back as it goes.
+export function useSpeaker() {
+  const { showSpeaker } = useOutletContext<FrameSlots>();
+  useEffect(() => {
+    showSpeaker(true);
+    return () => showSpeaker(false);
+  }, [showSpeaker]);
+}
 
 // A page left open across a change to what hearth serves loads itself again: once a
 // `version` has been given, another one calls `reload`.
@@ -53,7 +70,7 @@ export function Frame() {
   // Who is logged in seldom changes but by logging in or out, which loads the page
   // again; asked again as the frame is, it shows a link stopped soon after.
   const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
-  const [speaker, showSpeaker] = useState<SpeakerWords | null>(null);
+  const [speaker, showSpeaker] = useState(false);
   useReloadWhenChanged(frame?.version, reloadPage);
 
   // The page says which language it is in, as hearth's error page does: the
@@ -95,7 +112,7 @@ function Header({
   me,
 }: {
   frame: FrameData;
-  speaker: SpeakerWords | null;
+  speaker: boolean;
   me: Me | undefined;
 }) {
   return (
@@ -110,7 +127,7 @@ function Header({
       <div className="corner">
         {me?.name && <LoggedIn name={me.name} me={me} />}
         <Languages frame={frame} />
-        {speaker && <Speaker words={speaker} />}
+        {speaker && <Speaker words={frame.speaker} />}
       </div>
     </header>
   );

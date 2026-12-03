@@ -7,6 +7,7 @@ import type {
   PageLink,
   PaintedWork,
   Part,
+  PlayedWork,
   Said,
   Thought,
   Time,
@@ -15,7 +16,7 @@ import type {
 } from "./shared";
 
 // What the town's own parts say: what the drawing is, for whoever cannot see it; the
-// button on the frame that shows inside or out; the speaker; the title of the "?"
+// button on the frame that shows inside or out; the title of the "?"
 // button that shows or hides the hints for newcomers; and the names of what can be
 // clicked, shown by the pointer on hover: a thing with a card by its card, a
 // building by its place.
@@ -25,7 +26,6 @@ export type TownWords = {
   outside: string;
   showTown: string;
   showInside: string;
-  speaker: { label: string; on: string; off: string; waiting: string };
   hints: { show: string };
   names: { cards: Record<string, string>; places: Record<string, string> };
 };
@@ -111,13 +111,30 @@ export type TownCards = {
     readHeading: string;
   };
   // The gallery's cabinet, which opens in a popup, not a card: what it has written
-  // of its own, with the popup's words.
+  // of its own, with the popup's words. The pieces not filed yet (`loose`), then its
+  // folders (see WritingFolder); and its archive, what it took out of the cabinet,
+  // by month (see ByMonth), behind a link saying how much it holds.
   writing: {
     title: string;
-    items: WrittenWork[];
+    loose: { name: string; items: WrittenWork[] };
+    folders: WritingFolder[];
+    foldersLabel: string;
     nothing: string;
+    archive: ByMonth<WrittenWork>;
+    archiveLink: string;
   } & WorksWords;
-  jukebox: { title: string; nothing: string };
+  // The gallery's jukebox, which opens in a popup: the tunes in it, in the order of
+  // their places, each with its button to play it; and the record crate beside
+  // it, the rest, by month as art storage keeps its paintings.
+  jukebox: {
+    title: string;
+    items: PlayedWork[];
+    nothing: string;
+    play: string;
+    stop: string;
+    close: string;
+  };
+  crate: ByMonth<PlayedWork> & { play: string; stop: string };
   // The den's bookshelf, which opens in a popup too: the book it is reading now,
   // those it has finished, and its notebook of lines it loved, each with which book
   // it is from and when (`from`, a sentence).
@@ -136,29 +153,40 @@ export type TownCards = {
   };
   // The gallery's frames, left to right, each the painting hanging in it or null,
   // the one clicked opening large in a popup; and its art storage, the paintings
-  // not hanging, newest first, which opens in a popup too.
+  // not hanging, by month (see ByMonth), which opens in a popup too.
   frame: {
     title: string;
     frames: (PaintedWork | null)[];
     nothing: string;
     close: string;
   };
-  // Art storage's paintings come by the real month each was made in, the newest
-  // first: each month by its name, a link saying how many it holds, and whether
-  // it is this month (`thisMonth` names it), shown open.
-  storage: {
-    title: string;
-    months: {
-      month: string;
-      link: string;
-      current: boolean;
-      items: PaintedWork[];
-    }[];
-    thisMonth: string;
-    nothing: string;
-    nothingThisMonth: string;
-    earlier: string;
-    close: string;
-    back: string;
-  };
+  storage: ByMonth<PaintedWork>;
+};
+
+// One of the cabinet's folders, by its name: its pieces, newest first, and the
+// folders inside it (none, for a folder inside another).
+export type WritingFolder = {
+  name: Said;
+  items: WrittenWork[];
+  folders: WritingFolder[];
+};
+
+// What the gallery keeps, not shown (art storage's paintings, the record crate's
+// tunes, the writing's archive), by the real month each was made in, the newest
+// first: each month by its name, a link saying how many it holds, and whether it is
+// this month (`thisMonth` names it), shown open; with the popup's words.
+export type ByMonth<T> = {
+  title: string;
+  months: {
+    month: string;
+    link: string;
+    current: boolean;
+    items: T[];
+  }[];
+  thisMonth: string;
+  nothing: string;
+  nothingThisMonth: string;
+  earlier: string;
+  close: string;
+  back: string;
 };

@@ -1,13 +1,15 @@
 // What the app's tests share: moments as hearth sends them; a list as hearth sends
 // it; the town's own words; popups the test browser can open; hearth, as a page
 // sees it, answering what the page asks for and what it sends; what a page sent; a
-// page shown at its address in the app; and a page's cards, column by column.
+// page shown at its address in the app, under a frame; and a page's cards, column
+// by column.
 
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { vi } from "vitest";
 import type { TownWords } from "./data/town";
+import type { FrameSlots } from "./Frame";
 
 // A town moment, with the real moment it was in its tooltip.
 export const MORNING = {
@@ -34,12 +36,6 @@ export const TOWN_WORDS: TownWords = {
   outside: "Outside",
   showTown: "Show the town",
   showInside: "Show inside",
-  speaker: {
-    label: "Sound",
-    on: "Sound on",
-    off: "Sound off",
-    waiting: "Wait",
-  },
   hints: { show: "Show what can be clicked" },
   names: {
     cards: { mail: "The mailbox", board: "The noticeboard" },
@@ -103,12 +99,23 @@ export function sent(asked: ReturnType<typeof fakeHearth>) {
 }
 
 // `page` shown in the app at `path`, as the browser's address (its route is the
-// path without what it asks).
-export function inApp(page: ReactElement, path = "/") {
+// path without what it asks), under a frame offering it `frame`'s slots (by
+// default, ones that show nothing).
+export function inApp(
+  page: ReactElement,
+  path = "/",
+  frame: FrameSlots = { showSpeaker: () => {} },
+) {
   const route = path.split("?")[0];
-  const router = createMemoryRouter([{ path: route, element: page }], {
-    initialEntries: [path],
-  });
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Outlet context={frame} />,
+        children: [{ path: route, element: page }],
+      },
+    ],
+    { initialEntries: [path] },
+  );
   render(<RouterProvider router={router} />);
   return router;
 }

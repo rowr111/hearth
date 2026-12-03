@@ -7,10 +7,11 @@
 // alike. One tune plays at a time: playing one stops any other.
 
 import type { PlayedWork, TimedNote } from "../data/shared";
-import { wakeEar } from "./ear";
+import { earOut, wakeEar } from "./ear";
 
-// How loud the tune is at most (from 0 to 1), and how much softer its under part.
-const VOLUME = 0.22;
+// How loud the tune is at most (from 0 to 1, before the volume; see ear), and how
+// much softer its under part.
+const VOLUME = 0.16;
 const UNDER_LEVEL = 0.6;
 // How far ahead of the tune notes are scheduled, in seconds, and how often, in
 // milliseconds: far enough ahead that a tab the browser slows to once a second still
@@ -134,7 +135,7 @@ export async function playTune(tune: PlayedWork, ended: () => void) {
   }
   const out = ear.createGain();
   out.gain.value = VOLUME;
-  out.connect(ear.destination);
+  out.connect(earOut());
   const start = ear.currentTime + LEAD;
   const notes = [...tune.notes].sort((a, b) => a.at - b.at);
   const longest = Math.max(
