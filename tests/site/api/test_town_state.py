@@ -12,13 +12,13 @@ from hearth.making.works import FRAMES, PAINTING, Works
 from hearth.resident.identity import Identity
 from hearth.site.api.town_state import town_state
 from hearth.site.context import load_page_context
-from hearth.state import world_to_json
+from hearth.state import ON_THE_BENCH, OnTheBench, bench_to_json, world_to_json
 from hearth.storage import save_state
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.finds import Find, Finds
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
-from hearth.town.world import WorldState, load_town
+from hearth.town.world import Underway, WorldState, load_town
 
 TOWN = load_town()
 RESIDENT = Identity("Juniper", "raccoon", ())
@@ -55,6 +55,7 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
         "thought": None,
         "hour": 14.0,
         "weather": None,
+        "jukebox": None,
     }
 
 
@@ -126,6 +127,37 @@ def test_in_the_garden_it_is_outside(database):
         )
     state = town_state(load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON)))
     assert (state["inside"], state["activity"]) == (None, None)
+
+
+def on_the_bench(conn, label, chosen_at):
+    """It sits on the gallery's bench at `label`, begun at AFTERNOON, having chosen
+    the work numbered 7 at `chosen_at`."""
+    gallery = TOWN.places["gallery"]
+    move = next(move for move in gallery.activities if move.label == label)
+    end = AFTERNOON + timedelta(minutes=move.minutes)
+    world = WorldState("gallery", Underway(move, AFTERNOON, end))
+    with conn:
+        save_state(conn, "world", world_to_json(world), AFTERNOON)
+        save_state(
+            conn, ON_THE_BENCH, bench_to_json(OnTheBench(7, chosen_at)), AFTERNOON
+        )
+
+
+def test_the_tune_it_put_on_from_the_jukebox_by_its_number_and_when(database):
+    path, conn = database
+    on_the_bench(conn, "put on a tune from the jukebox", AFTERNOON)
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
+    assert town_state(context)["jukebox"] == {"tune": 7, "from": ms(AFTERNOON)}
+
+
+def test_no_tune_for_a_choice_from_an_earlier_sitting_or_the_paintings(database):
+    path, conn = database
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
+    earlier = AFTERNOON - timedelta(hours=2)
+    on_the_bench(conn, "put on a tune from the jukebox", earlier)
+    assert town_state(context)["jukebox"] is None
+    on_the_bench(conn, "look at the paintings", AFTERNOON)
+    assert town_state(context)["jukebox"] is None
 
 
 def test_how_the_chores_stand_and_how_many_finds_are_kept(database):

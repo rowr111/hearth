@@ -21,7 +21,10 @@ in each room the resident has a spot for every activity of the place, one by the
 door, and one in the middle for anything else, each on a walkable tile, but for the
 activities done in the room's bed (sleeping, napping), which happen in the bed
 instead; a room may name something else as its bed, as the workshop does its old
-armchair. They go to the Town page with the town's map.
+armchair. Some of a room's activities may happen in a seat, as reading in the den's
+beanbag does, needing no spot either, and some may animate an object, as putting on
+a tune lights up the gallery's jukebox: each shown in frames that take turns (see
+Animated). They go to the Town page with the town's map.
 
 The map may also give an outdoor activity a spot of its own, anywhere on the map,
 and any activity, indoors or out, a pose, whose frames must be in the art.
@@ -47,8 +50,8 @@ MIDDLE = "middle"
 # The object a room's in_bed activities happen in, unless the room names another
 # (`bed`); its picture while they do is its name and IN_USE ("bed asleep").
 BED = "bed"
-# How many frames a seat may have (see Seat).
-MOST_SEAT_FRAMES = 8
+# How many frames a seat, or an object animated, may have (see Animated).
+MOST_ANIMATED_FRAMES = 8
 # The cards an object can show when it is clicked on the Town page (see api.town),
 # each titled in the wording files ([cards.<card>]).
 CARDS = (
@@ -141,11 +144,14 @@ class Placed:
 
 
 @dataclass(frozen=True, slots=True)
-class Seat:
-    """A piece of a room's furniture the resident does some of its activities in
-    (`activities`), as it reads in the den's beanbag: the object, and the frames of
-    it with the resident in it, which take turns while one of them is under way
-    ("beanbag reading 1", "beanbag reading 2" and so on, in the look)."""
+class Animated:
+    """A piece of a room's furniture shown in frames that take turns while some of
+    the place's activities (`activities`) are under way: a seat the resident does
+    them in, as it reads in the den's beanbag, its frames with the resident in it
+    ("beanbag reading 1", "beanbag reading 2" and so on, in the look); or an object
+    that comes to life as it does them, as the gallery's jukebox lights up while it
+    listens to a tune ("jukebox playing 1" and on, in the objects). The object, and
+    its frames."""
 
     object: str
     activities: tuple[str, ...]
@@ -167,7 +173,8 @@ class TownMap:
     the walk along each path between two places, by "from>to". `rooms` are the
     indoor places' rooms, by the place's key, each a map of its own whose spots are
     by activity (see parse_rooms), `in_bed` a room's activities done in its bed,
-    and `bed` the object that is, and `seats` the furniture it does others in.
+    and `bed` the object that is, `seats` the furniture it does others in, and
+    `animated` the objects that come to life as it does some.
     `activity_spots` are where it is while doing an
     outdoor activity, and
     `poses` how it looks doing an activity, indoors or out, each by the activity's
@@ -183,7 +190,8 @@ class TownMap:
     rooms: Mapping[str, TownMap] = field(default_factory=dict)
     in_bed: tuple[str, ...] = ()
     bed: str = BED
-    seats: tuple[Seat, ...] = ()
+    seats: tuple[Animated, ...] = ()
+    animated: tuple[Animated, ...] = ()
     activity_spots: Mapping[str, Tile] = field(default_factory=dict)
     poses: Mapping[str, str] = field(default_factory=dict)
     ground: Mapping[str, Ground] = field(default_factory=dict)
@@ -277,6 +285,7 @@ class TownMap:
             "in_bed": list(self.in_bed),
             "bed": self.bed,
             "seats": [seat.as_data() for seat in self.seats],
+            "animated": [animated.as_data() for animated in self.animated],
             "activity_spots": {
                 label: list(spot) for label, spot in self.activity_spots.items()
             },
@@ -335,9 +344,10 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
     """Each indoor place's room, by the place's key, from the rooms' parsed TOML:
     one [legend] for them all, then each room's rows, objects and spots, read and
     checked as the town map's are, and the activities done in its bed, if any (see
-    _in_bed), and in its seats, if any (see _seats), which need no spot, and what
-    its bed is ("bed" unless it says). Its spots are by activity (see
-    _room_spots)."""
+    _in_bed), and in its seats, if any (see _animated), which need no spot, and what
+    its bed is ("bed" unless it says); and its objects animated by some activities,
+    if any (see _animated), which still need their spot or seat. Its spots are by
+    activity (see _room_spots)."""
     legend, walkable, ground = _legend(data.get("legend"), art)
     raw = data.get("rooms")
     if not isinstance(raw, dict):
@@ -360,10 +370,18 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
             if not isinstance(bed, str) or not bed:
                 raise MapError("bed is the name of the object its in_bed happen in.")
             in_bed = _in_bed(room.get("in_bed"), labels, objects, art, bed)
-            seats = _seats(room.get("seats"), labels - set(in_bed), objects, art)
+            seats = _animated(room.get("seats"), labels - set(in_bed), objects, art)
             seated = {label for seat in seats for label in seat.activities}
             spots = _room_spots(
                 room.get("spots"), labels - set(in_bed) - seated, furnished
+            )
+            animated = _animated(
+                room.get("animated"),
+                labels,
+                objects,
+                art,
+                table="animated",
+                what="animated object",
             )
         except MapError as error:
             raise MapError(f"In the room for {key!r}: {error}") from None
@@ -376,55 +394,65 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
             in_bed=in_bed,
             bed=bed,
             seats=seats,
+            animated=animated,
             ground=ground,
         )
     return rooms
 
 
-def _seats(
-    value: object, labels: set[str], objects: Sequence[Placed], art: Art
-) -> tuple[Seat, ...]:
-    """A room's seats (see Seat), each a [[seats]] table: the `object` in the room,
-    what it is `doing` there, as its frames are named ("reading"), and the place's
-    `activities` it does there (of `labels`, none in its bed nor in another seat);
-    with its frames, "<object> <doing> 1" and on, at least one, drawn in the art."""
+def _animated(
+    value: object,
+    labels: set[str],
+    objects: Sequence[Placed],
+    art: Art,
+    table: str = "seats",
+    what: str = "seat",
+) -> tuple[Animated, ...]:
+    """A room's seats, or its objects animated (see Animated), each a [[`table`]]
+    table: the `object` in the room, what it is `doing` there, as its frames are
+    named ("reading"), and the place's `activities` it does there (of `labels`,
+    none in another of `table`'s, and for a seat none in its bed); with its frames,
+    "<object> <doing> 1" and on, at least one, drawn in the art. `what` is one of
+    them, as an error names it ("seat")."""
     if value is None:
         return ()
     if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
-        raise MapError("seats are [[seats]] tables, each an object and activities.")
-    seats, taken = [], set()
+        raise MapError(
+            f"{table} are [[{table}]] tables, each an object and activities."
+        )
+    animated, taken = [], set()
     for entry in value:
         name, doing = entry.get("object"), entry.get("doing")
         activities = entry.get("activities")
         if not any(placed.name == name for placed in objects):
-            raise MapError(f"a seat must be an object in the room, not {name!r}.")
+            raise MapError(f"the {what} {name!r} must be an object in the room.")
         if not isinstance(doing, str) or not doing.strip():
-            raise MapError(f"the seat {name!r} needs what it is doing there.")
+            raise MapError(f"the {what} {name!r} needs what it is doing there.")
         if (
             not isinstance(activities, list)
             or not activities
             or not all(isinstance(a, str) for a in activities)
         ):
-            raise MapError(f"the seat {name!r} needs a list of activities.")
+            raise MapError(f"the {what} {name!r} needs a list of activities.")
         wrong = sorted((set(activities) - labels) | (set(activities) & taken))
         if wrong:
             raise MapError(
-                f"the seat {name!r} names activities the place does not have, or "
+                f"the {what} {name!r} names activities the place does not have, or "
                 f"that are done elsewhere: {wrong}."
             )
         taken |= set(activities)
         frames: list[str] = []
-        while len(frames) < MOST_SEAT_FRAMES:
+        while len(frames) < MOST_ANIMATED_FRAMES:
             frame = f"{name} {doing} {len(frames) + 1}"
             if frame not in art.objects:
                 break
             frames.append(frame)
         if not frames:
             raise MapError(
-                f"the seat {name!r} needs {name} {doing} 1 drawn in the art."
+                f"the {what} {name!r} needs {name} {doing} 1 drawn in the art."
             )
-        seats.append(Seat(name, tuple(activities), tuple(frames)))
-    return tuple(seats)
+        animated.append(Animated(name, tuple(activities), tuple(frames)))
+    return tuple(animated)
 
 
 def _in_bed(

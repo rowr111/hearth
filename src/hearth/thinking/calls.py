@@ -132,6 +132,7 @@ def ask_small_model(
     schema: Mapping[str, Any] | None,
     doing: str,
     to: str,
+    image: Picture | None = None,
 ) -> str | None:
     """As ask_big_model, but from the small model at low effort, and with no
     `schema` for an answer in plain text."""
@@ -145,6 +146,7 @@ def ask_small_model(
         max_tokens=max_tokens,
         effort="low",
         schema=schema,
+        image=image,
     )
     return ask_or_none(provider, budget, request, doing)
 

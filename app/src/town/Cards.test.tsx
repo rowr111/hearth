@@ -34,6 +34,7 @@ const SENT = {
 // tells tunes apart by it).
 function tune(title: string, datetime: string) {
   return {
+    number: 1,
     title: { text: title },
     at: { ...MORNING, datetime },
     status: [{ said: { text: "a song" } }, ", ", { time: MORNING }],

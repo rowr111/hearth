@@ -36,9 +36,9 @@ export type Placed = {
 // any edges over it), the objects on it, where the resident stands at each place
 // (in a room, at each of its activities, by the door and in the middle), the walk
 // along each path ("from>to"), and the indoor places' rooms; in a room, what is done
-// in its bed and which object that is, and its seats (see Seat); where it is while
-// doing an outdoor activity with a spot of its own; and the pose of each activity
-// with one.
+// in its bed and which object that is, its seats, and the objects that come to life
+// as it does something (see Animated); where it is while doing an outdoor activity
+// with a spot of its own; and the pose of each activity with one.
 export type TownMap = {
   width: number;
   height: number;
@@ -51,15 +51,22 @@ export type TownMap = {
   rooms: Record<string, TownMap>;
   in_bed: string[];
   bed: string;
-  seats: Seat[];
+  seats: Animated[];
+  animated: Animated[];
   activity_spots: Record<string, Tile>;
   poses: Record<string, string>;
 };
 
-// A piece of a room's furniture the resident does some activities in, as it reads
-// in the den's beanbag: the object, those activities, and the pictures of it with
-// the resident in it, which take turns while one is under way.
-export type Seat = { object: string; activities: string[]; frames: string[] };
+// A piece of a room's furniture shown in frames that take turns while some of the
+// place's activities are under way: a seat the resident does them in, as it reads
+// in the den's beanbag, its frames the pictures of it with the resident in it; or
+// an object that comes to life as it does them, as the gallery's jukebox lights up
+// while it listens to a tune. The object, those activities, and its frames.
+export type Animated = {
+  object: string;
+  activities: string[];
+  frames: string[];
+};
 
 export type Weather = { kind: string; wind: string | null };
 
@@ -68,7 +75,8 @@ export type Weather = { kind: string; wind: string | null };
 // (milliseconds), the indoor place it is in, if any, the activity under way, if
 // any, whether mail is waiting, how the chores stand, how many finds it has kept,
 // what is pinned on the noticeboard, when it last chose what to do (real time), the
-// town's hour, with its fraction, and the weather it last heard.
+// town's hour, with its fraction, the weather it last heard, and the tune it put on
+// from the gallery's jukebox, while it listens.
 export type TownState = {
   place: string;
   doing: string;
@@ -86,4 +94,7 @@ export type TownState = {
   thought: number | null;
   hour: number;
   weather: Weather | null;
+  // The tune by its number (a jukebox card's tune's), and when it sat down to listen
+  // (real time), which tells one sitting from the next; or null.
+  jukebox: { tune: number; from: number } | null;
 };

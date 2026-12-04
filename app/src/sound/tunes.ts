@@ -174,6 +174,11 @@ export function stopTune() {
   stopPlaying?.();
 }
 
+// Whether a tune is playing (or waiting for the sound to wake, to play).
+export function tunePlaying(): boolean {
+  return stopPlaying !== null;
+}
+
 // One note or chord, on `recipe`: each of its pitches, each with every tone of the
 // sound, its loudness shaped, the under part's softer, a chord's pitches shared out
 // so it is no louder than a note.

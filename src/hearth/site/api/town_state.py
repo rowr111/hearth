@@ -5,8 +5,9 @@ hour, the weather, and when it last chose what to do next (for the thought bubbl
 frame's version, see frame.) While it is in an indoor place it is told which, and
 what it is doing there, so the page can show the room with it at that activity's
 spot; and how the chores stand and how many finds it has kept, which the room
-shows; what is pinned on the noticeboard, which the town shows; and what hangs in
-the gallery's frames, which its room shows.
+shows; what is pinned on the noticeboard, which the town shows; what hangs in
+the gallery's frames, which its room shows; and the tune it put on from the
+gallery's bench, which the page plays.
 
 It is read from what the loop saved and from the database, read-only, so watching
 never affects the resident. While it walks, the walk's start and end are given in
@@ -25,7 +26,7 @@ from hearth.making.works import FRAMES, PAINTING, Works
 from hearth.remembering.thoughts import Thoughts
 from hearth.site.api.shared import known_weather, picture_address
 from hearth.site.context import PageContext, connect_read_only
-from hearth.state import load_state
+from hearth.state import load_state, on_the_bench
 from hearth.town.chores import Chores
 from hearth.town.clock import Clock, real_clock, real_time, to_local
 from hearth.town.finds import Finds
@@ -50,11 +51,17 @@ def town_state(context: PageContext) -> dict[str, Any]:
     many things it has kept, `pins` the ids of what is pinned on the
     noticeboard, for the page to show them, and to tell what is new to it, and
     `frames` the picture hanging in each of the gallery's frames, left to right,
-    by its address, or None for an empty frame, for the room to paint."""
+    by its address, or None for an empty frame, for the room to paint.
+
+    `jukebox` is the tune it put on from the gallery's bench, while it listens:
+    the tune's number (see played_work), and when it sat down, in real time, which
+    tells one sitting from the next, so the page plays it once; or None."""
     now = context.clock.now()
     conn = connect_read_only(context.database)
     try:
         world_state, _ = load_state(conn, context.town)
+        underway = world_state.underway if world_state is not None else None
+        chosen = on_the_bench(conn, underway)
         mail = bool(Letters(conn).unread())
         pins = [pin.id for pin in Board(conn).pinned()]
         weather = known_weather(conn, real_clock(context.clock).now())
@@ -91,10 +98,13 @@ def town_state(context: PageContext) -> dict[str, Any]:
             "inside": _indoors(context.town, context.town.start),
             "activity": None,
             "mail": mail,
+            "jukebox": None,
             **around,
         }
-    underway = world_state.underway
     move = underway.move if underway is not None else None
+    jukebox = None
+    if chosen is not None and isinstance(move, Activity) and move.reads == "jukebox":
+        jukebox = {"tune": chosen.work, "from": _real_ms(context.clock, chosen.at)}
     walk = None
     if underway is not None and isinstance(move, Go):
         walk = {
@@ -112,6 +122,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
         "inside": None if walk else _indoors(context.town, world_state.location),
         "activity": move.label if isinstance(move, Activity) else None,
         "mail": mail,
+        "jukebox": jukebox,
         **around,
     }
 

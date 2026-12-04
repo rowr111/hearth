@@ -2,13 +2,23 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import { fakeHearth, TOWN_WORDS } from "../testing";
+import { putOn } from "./sound";
 import { TownView } from "./TownView";
 import type { Art, TownMap, TownState } from "./types";
+
+// The town's sounds, which only a browser makes, stood in for: the sound heard, and
+// the tune put on from the jukebox only noted.
+vi.mock("./sound", () => ({
+  door: vi.fn(),
+  heard: () => true,
+  putOn: vi.fn(),
+}));
 
 afterEach(() => {
   cleanup();
   forgetAnswers();
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
   window.localStorage.clear();
 });
 
@@ -28,6 +38,7 @@ const MAP: TownMap = {
   in_bed: [],
   bed: "bed",
   seats: [],
+  animated: [],
   activity_spots: {},
   poses: {},
 };
@@ -46,6 +57,7 @@ const STATE: TownState = {
   thought: null,
   hour: 9,
   weather: null,
+  jukebox: null,
 };
 
 function town() {
@@ -98,6 +110,29 @@ it("shows no hints until there is a town to show them on", () => {
   fakeHearth(() => undefined);
   render(<TownView words={TOWN_WORDS} />);
   expect(toggle().hidden).toBe(true);
+});
+
+it("puts on the tune it chose from the jukebox, found by its number", async () => {
+  const listening: TownState = { ...STATE, jukebox: { tune: 7, from: 1000 } };
+  fakeHearth(
+    (path) =>
+      ({
+        "/api/town/art": ART,
+        "/api/town/map": MAP,
+        "/api/town/state": listening,
+        "/api/town/cards": {
+          jukebox: {
+            items: [
+              { number: 3, title: { text: "Rain" } },
+              { number: 7, title: { text: "Lantern Waltz" } },
+            ],
+          },
+        },
+      })[path],
+  );
+  render(<TownView words={TOWN_WORDS} />);
+  await vi.waitFor(() => expect(putOn).toHaveBeenCalledOnce());
+  expect(vi.mocked(putOn).mock.calls[0]?.[0].title.text).toBe("Lantern Waltz");
 });
 
 it("shows every ? again with the ? on the frame, those clicked before too", async () => {

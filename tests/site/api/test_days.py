@@ -268,6 +268,8 @@ def test_what_it_made_up_today_shows_by_title_with_its_notes_to_play(town):
     hush, clock = shown["items"]
     at = town_moment(owner.words, NOW, owner.clock)
     assert clock == {
+        # By its number, as the Town page finds the tune put on from the bench.
+        "number": 2,
         "title": {"text": "Clock"},
         "at": at,
         "status": [

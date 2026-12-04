@@ -27,7 +27,16 @@
 #               object is shown as its frames with the resident in it, "<object>
 #               <doing> 1", "<object> <doing> 2" and so on, taking turns (in the
 #               resident's look, see art/creatures/), as the den's beanbag is while
-#               it reads; these need no spot
+#               it reads; these need no spot. A frame taller than its object is
+#               drawn standing on the object's bottom edge, as the gallery's bench
+#               with the resident sitting up on it
+#   animated    optional: furniture that comes to life while some of the place's
+#               activities are under way, each an [[animated]] table: the
+#               `object`, what it is `doing`, and its `activities`; while one is
+#               under way, the object is shown as its frames, "<object> <doing> 1",
+#               "<object> <doing> 2" and so on, taking turns evenly (in
+#               art/objects.txt), as the gallery's jukebox lights up while a tune
+#               plays; unlike a seat's, these still need their spot or seat
 #   spots       where the resident stands: "door" where it comes in, one for each of
 #               the place's activities in places.toml (but those in the bed and the
 #               seats), by its
@@ -310,6 +319,16 @@ at = [2, 5]
 [[rooms.gallery.objects]]
 name = "floor cushions"
 at = [11, 6]
+
+[[rooms.gallery.seats]]
+object = "museum bench"
+doing = "sitting"
+activities = ["look at the paintings", "put on a tune from the jukebox"]
+
+[[rooms.gallery.animated]]
+object = "jukebox"
+doing = "playing"
+activities = ["put on a tune from the jukebox"]
 
 [rooms.gallery.spots]
 door = [7, 8]

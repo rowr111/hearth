@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { lightAt, lowLight } from "./light";
 import type { Picture, Pictures } from "./pictures";
 import {
+  ANIMATED_FRAME_MS,
+  animatedOf,
   cardPlace,
   clickableAt,
   clickables,
@@ -41,6 +43,7 @@ function view(more: Partial<TownMap> = {}): TownMap {
     in_bed: [],
     bed: "bed",
     seats: [],
+    animated: [],
     activity_spots: {},
     poses: {},
     ...more,
@@ -118,6 +121,7 @@ function state(more: Partial<TownState> = {}): TownState {
     thought: null,
     hour: 12,
     weather: null,
+    jukebox: null,
     ...more,
   };
 }
@@ -179,6 +183,56 @@ it("reads in its seat in the room it is in, the seat's frames taking turns", () 
   expect(figureAt(TOWN, reading, DEN, 0, 0, 1).figure).toBeNull();
   expect(shownAs(TOWN, state({ inside: "home" }), DEN, DEN).beanbag).toBe(
     undefined,
+  );
+});
+
+it("lights the jukebox up while it listens on the bench, its frames taking turns evenly", () => {
+  const listening = state({
+    inside: "gallery",
+    activity: "put on a tune from the jukebox",
+  });
+  const gallery = view({
+    objects: [
+      { name: "jukebox", x: 6, y: 1 },
+      { name: "museum bench", x: 3, y: 4 },
+    ],
+    seats: [
+      {
+        object: "museum bench",
+        activities: ["look at the paintings", "put on a tune from the jukebox"],
+        frames: ["museum bench sitting 1", "museum bench sitting 2"],
+      },
+    ],
+    animated: [
+      {
+        object: "jukebox",
+        activities: ["put on a tune from the jukebox"],
+        frames: ["jukebox playing 1", "jukebox playing 2", "jukebox playing 3"],
+      },
+    ],
+  });
+  const town = { ...TOWN, map: { ...MAP, rooms: { ...MAP.rooms, gallery } } };
+  expect(
+    animatedOf(town.map, listening, gallery).map((shown) => shown.object),
+  ).toEqual(["jukebox"]);
+  expect(animatedOf(town.map, { ...listening, inside: null }, gallery)).toEqual(
+    [],
+  );
+  const at = (frames: number) =>
+    shownAs(town, listening, gallery, gallery, frames * ANIMATED_FRAME_MS);
+  expect([0, 1, 2, 3].map((frames) => at(frames).jukebox)).toEqual([
+    "jukebox playing 1",
+    "jukebox playing 2",
+    "jukebox playing 3",
+    "jukebox playing 1",
+  ]);
+  // It sits on the bench all the while.
+  expect(at(0)["museum bench"]).toBe("museum bench sitting 1");
+  // Looking at the paintings, the jukebox stays as it is.
+  const looking = { ...listening, activity: "look at the paintings" };
+  expect(shownAs(town, looking, gallery, gallery).jukebox).toBeUndefined();
+  expect(shownAs(town, looking, gallery, gallery)["museum bench"]).toBe(
+    "museum bench sitting 1",
   );
 });
 

@@ -90,14 +90,16 @@ export type TimedNote = {
   under: boolean;
 };
 
-// Something it made up at the keyboard, as Its days lists it: its title; when; the
-// line under its title (`status`), worded in the page's language, with its form,
-// how many times it has been reworked, if it has, its sounds, about how long it
-// lasts, and when; and what the player needs: the melody's sound and the under
-// part's, by their names in hearth ("bell"), how long it lasts, in seconds, and its
-// notes. With its earlier versions, newest first, each the same, and the words
-// that say how many there are (null with none).
+// Something it made up at the keyboard, as Its days lists it: its number (the
+// version's, by which the town's state names the tune put on from the gallery's
+// bench); its title; when; the line under its title (`status`), worded in the
+// page's language, with its form, how many times it has been reworked, if it has,
+// its sounds, about how long it lasts, and when; and what the player needs: the
+// melody's sound and the under part's, by their names in hearth ("bell"), how long
+// it lasts, in seconds, and its notes. With its earlier versions, newest first, each
+// the same, and the words that say how many there are (null with none).
 export type PlayedWork = {
+  number: number;
   title: Said;
   at: Time;
   status: Part[];

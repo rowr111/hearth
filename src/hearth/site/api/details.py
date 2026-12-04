@@ -9,7 +9,7 @@ from datetime import datetime
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
-from hearth.making.works import Works
+from hearth.making.works import MUSIC, PAINTING, Works
 from hearth.reading.books import Shelf
 from hearth.remembering.lookups import Lookups, what_to_look_up
 from hearth.remembering.thoughts import Thoughts
@@ -140,6 +140,8 @@ def what_it_is_told(
                     )
                     and _big_model_allowed(conn, context)
                 ),
+                paintings_hung=bool(Works(conn).shown(PAINTING)),
+                tunes_in_jukebox=bool(Works(conn).shown(MUSIC)),
             ),
             extras_source=Crafts(conn, context.town).activities_at,
             weather_source=lambda: weather,

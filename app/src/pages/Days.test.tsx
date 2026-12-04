@@ -21,6 +21,7 @@ popupDialogs();
 vi.mock("../sound/tunes", () => ({ playTune: vi.fn(), stopTune: vi.fn() }));
 
 const TUNE: PlayedWork = {
+  number: 1,
   title: { text: "Moss on the Clock Weights" },
   at: MORNING,
   status: [

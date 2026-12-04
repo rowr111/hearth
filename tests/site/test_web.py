@@ -317,6 +317,7 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
         "thought",
         "hour",
         "weather",
+        "jukebox",
     }
     assert state["place"] in TOWN.places
     assert state["doing"].startswith("Juniper is ")

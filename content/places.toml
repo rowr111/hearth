@@ -42,15 +42,19 @@
 #                reread something of its own, "book" to read a few pages of a book
 #                from the den's bookshelf, "mending" to look over the workshop's
 #                shelf of half-mended things, choosing what to work on next and
-#                anything to give up on)
+#                anything to give up on, "paintings" to look at one of the
+#                paintings hanging in the gallery, and "jukebox" to put on one of
+#                the jukebox's tunes: either chosen as it sits down, and taken in
+#                as it gets up, a memory and a note on the craft)
 #     removes    optional: what finishing it takes away ("pin" takes one thing
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
 #                "holding a find", "holding something broken", "has finds", "has
 #                notes", "something to look up", "room to write", "has works",
-#                "room to read", "room to paint", "room to play", "clear sky",
-#                "dry", or a chore's condition); it is only on
+#                "room to read", "room to paint", "room to play", "paintings
+#                hung", "tunes in the jukebox", "clear sky", "dry", or a chore's
+#                condition); it is only on
 #                offer while that is true
 #                (with no weather known, the sky counts as clear and dry)
 #     skill      optional: the craft it is practice at (tinkering, writing,
@@ -361,6 +365,22 @@ minutes = 15
 satisfies = { quiet = 0.2, curiosity = 0.1 }
 reads = "works"
 only_when = "has works"
+
+[[places.gallery.activities]]
+label = "look at the paintings"
+doing = "looking at the paintings"
+minutes = 25
+satisfies = { quiet = 0.3, curiosity = 0.2 }
+reads = "paintings"
+only_when = "paintings hung"
+
+[[places.gallery.activities]]
+label = "put on a tune from the jukebox"
+doing = "listening to a tune from the jukebox"
+minutes = 25
+satisfies = { quiet = 0.3, curiosity = 0.2 }
+reads = "jukebox"
+only_when = "tunes in the jukebox"
 
 # --- Garden -----------------------------------------------------------------------
 

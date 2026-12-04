@@ -16,7 +16,7 @@ from hearth.loop.crafts import Crafting
 from hearth.loop.desk import Desk
 from hearth.loop.easel import Easel
 from hearth.loop.finds import Finding
-from hearth.loop.gallery import Gallery
+from hearth.loop.gallery import BENCH, Gallery
 from hearth.loop.keyboard import Keyboard
 from hearth.loop.life import Life
 from hearth.loop.mail import Mail
@@ -28,7 +28,7 @@ from hearth.loop.workbench import Workbench
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
-from hearth.making.works import Works
+from hearth.making.works import MUSIC, PAINTING, Works
 from hearth.reading.books import Shelf
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
@@ -49,6 +49,8 @@ from hearth.resident.threads import Threads
 from hearth.resident.views import Views
 from hearth.situation import conditions_now, had_enough, place_notices
 from hearth.state import (
+    ON_THE_BENCH,
+    bench_to_json,
     load_state,
     needs_to_json,
     snapshot_from_json,
@@ -65,6 +67,7 @@ from hearth.thinking.mind import Decision, Mind
 from hearth.thinking.painting import Painter
 from hearth.thinking.reading import Reader
 from hearth.thinking.reflection import Reflector
+from hearth.thinking.revisiting import Revisiter
 from hearth.thinking.screening import PictureScreener, Screener
 from hearth.thinking.tidying import Tidier
 from hearth.thinking.translator import Translator
@@ -146,6 +149,7 @@ class Loop:
         paintings_folder: Path | None = None,
         composer: Composer | None = None,
         mender: Mender | None = None,
+        revisiter: Revisiter | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -174,7 +178,9 @@ class Loop:
         `works`, it is not offered the easel. `composer` makes up tunes at the
         workshop's keyboard; without it, and `works`, it is not offered the
         keyboard. `mender` makes its choices at the workshop's shelf of half-mended
-        things, by simple rules if not given; without `finds`, there is no shelf."""
+        things, by simple rules if not given; without `finds`, there is no shelf.
+        `revisiter` chooses which of its works shown at the gallery to take in from
+        its bench, and takes it in, by simple rules if not given."""
         self.mind = mind
         names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
@@ -234,10 +240,12 @@ class Loop:
         self.finding = Finding(life, finds, finder)
         self.workbench = Workbench(life, self.finding, mender)
         self.mail = Mail(life, letters, board, writer, screener)
-        self.gallery = Gallery(life, works, tidier)
         self.bookshelf = Bookshelf(life, shelf, reader)
         self.terminal = Terminal(life, looker, lookups)
         self.crafting = Crafting(life, crafts, practice, know_how, writer)
+        self.gallery = Gallery(
+            life, self.crafting, works, tidier, revisiter, paintings_folder
+        )
         self.desk = Desk(life, self.crafting, writer, diary, works)
         self.easel = Easel(
             life, self.crafting, works, painter, picture_screener, paintings_folder
@@ -322,6 +330,9 @@ class Loop:
         reflected_day = self.reflecting.reflected_day
         if reflected_day is not None:
             saved.append(("reflection", {"day": reflected_day.isoformat()}))
+        bench = self.gallery.saved()
+        if bench is not None:
+            saved.append((ON_THE_BENCH, bench_to_json(bench)))
         happenings = self.outdoors.saved()
         if happenings is not None:
             saved.append(("happenings", happenings))
@@ -418,6 +429,8 @@ class Loop:
                             self.reflecting.reflect_if_due(
                                 event.at, falling_asleep=True
                             )
+                        if event.move.reads in BENCH:
+                            self.gallery.sit_down(event.at, event.move)
                 case "finished":
                     if isinstance(event.move, Activity):
                         self._finished(event.at, event.move, place)
@@ -448,6 +461,8 @@ class Loop:
             self.gallery.look_over_work(at, place)
         if activity.reads == "book":
             self.bookshelf.read_book(at, place)
+        if activity.reads in BENCH:
+            self.gallery.take_in(at, place, activity)
         if activity.writes == "letter":
             self.mail.write_letter(at, place)
         if activity.writes == "pin":
@@ -568,6 +583,8 @@ class Loop:
             room_to_read=self.bookshelf.room_to_read(now),
             room_to_paint=self.easel.room_to_paint(now),
             room_to_play=self.keyboard.room_to_play(now),
+            paintings_hung=self.gallery.shows(PAINTING),
+            tunes_in_jukebox=self.gallery.shows(MUSIC),
         )
 
     def _place_notices(self, place: str) -> list[str]:

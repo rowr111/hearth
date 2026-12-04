@@ -394,6 +394,17 @@ def test_the_real_rooms_fit_the_real_town_and_art():
     assert easel.frames == ("easel painting 1", "easel painting 2")
     assert (keyboard.object, keyboard.activities) == ("keyboard", ("make up a tune",))
     assert keyboard.frames == ("keyboard playing 1", "keyboard playing 2")
+    # It sits on the gallery's bench to look at its paintings or put on a tune,
+    # and the jukebox lights up while the tune plays, three frames chasing round.
+    [bench] = rooms["gallery"].seats
+    assert bench.activities == (
+        "look at the paintings",
+        "put on a tune from the jukebox",
+    )
+    assert bench.frames == ("museum bench sitting 1", "museum bench sitting 2")
+    [jukebox] = rooms["gallery"].animated
+    assert jukebox.activities == ("put on a tune from the jukebox",)
+    assert jukebox.frames == tuple(f"jukebox playing {n}" for n in (1, 2, 3))
     # The gallery's record crate stands beside its jukebox, each opening its card.
     gallery = {placed.name: placed for placed in rooms["gallery"].objects}
     jukebox, crate = gallery["jukebox"], gallery["record crate"]
@@ -556,6 +567,55 @@ def test_what_is_done_in_a_seat_needs_no_spot_and_takes_its_frames_in_order():
 def test_a_broken_seat_is_refused(change, art, problem):
     with pytest.raises(MapError, match=problem):
         parse_rooms(with_seat(change), art, ROOM_TOWN)
+
+
+def with_animated(change=lambda d: None):
+    """The rooms with a cushion in the den that comes to life while it naps,
+    changed by `change`."""
+
+    def animated(d):
+        den = d["rooms"]["den"]
+        den["objects"].append({"name": "cushion", "at": [3, 0]})
+        den["animated"] = [
+            {"object": "cushion", "doing": "napping", "activities": ["nap"]}
+        ]
+        change(d)
+
+    return broken_rooms(animated)
+
+
+def test_an_animated_object_takes_its_frames_and_its_activity_keeps_its_spot():
+    room = parse_rooms(with_animated(), SEAT_ART, ROOM_TOWN)["den"]
+    [animated] = room.animated
+    assert animated.frames == ("cushion napping 1", "cushion napping 2")
+    assert ("nap" in room.spots, room.seats) == (True, ())
+    assert room.as_data()["animated"] == [
+        {
+            "object": "cushion",
+            "activities": ["nap"],
+            "frames": ["cushion napping 1", "cushion napping 2"],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "art", "problem"),
+    [
+        (
+            lambda d: d["rooms"]["den"]["animated"][0].update({"object": "sofa"}),
+            SEAT_ART,
+            "the animated object 'sofa' must be an object in the room",
+        ),
+        (
+            lambda d: None,
+            Art(ART.palette, ART.tiles, {**ART.objects, "cushion": Sprite(1, 1, GRID)}),
+            "the animated object 'cushion' needs cushion napping 1 drawn",
+        ),
+    ],
+)
+def test_a_broken_animated_object_is_refused(change, art, problem):
+    with pytest.raises(MapError, match=problem):
+        parse_rooms(with_animated(change), art, ROOM_TOWN)
 
 
 def test_what_is_done_in_the_bed_needs_no_spot():

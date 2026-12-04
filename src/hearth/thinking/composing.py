@@ -389,6 +389,17 @@ def listen_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> s
     )
 
 
+def read_back(tune: Tune, unread: Sequence[Unread] = ()) -> list[str]:
+    """A tune read back, as it takes one in, since it cannot hear it: its sounds
+    and tempo, then its lines, each by its number, with any of `unread`, the lines
+    of what it wrote that could not be played (see workshop's numbered_lines)."""
+    lines = [f"sound {tune.sound}"]
+    if tune.under_sound is not None:
+        lines.append(f"under sound {tune.under_sound}")
+    lines.append(f"tempo {tune.tempo}")
+    return lines + numbered_lines(tune.lines, unread, "played")
+
+
 def listen_prompt(context: ListenContext) -> str:
     composed, tune = context.composed, context.tune
     reworked = ""
@@ -396,11 +407,7 @@ def listen_prompt(context: ListenContext) -> str:
         reworked = f', reworked from your tune "{context.reworks.title}"'
     parts = [f'Your tune, "{composed.title}", {composed.form}{reworked}, read back:']
     parts.append("")
-    parts.append(f"sound {tune.sound}")
-    if tune.under_sound is not None:
-        parts.append(f"under sound {tune.under_sound}")
-    parts.append(f"tempo {tune.tempo}")
-    parts += numbered_lines(tune.lines, context.unread, "played")
+    parts += read_back(tune, context.unread)
     parts += ["", "How it goes:", *(f"- {line}" for line in context.description)]
     parts += JUKEBOX.lines(context.jukebox)
     parts += [

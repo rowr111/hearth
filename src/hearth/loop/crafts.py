@@ -248,6 +248,15 @@ class Crafting:
                 )
         return note.text if note is not None else None
 
+    def keep_note(self, at: datetime, craft: str, text: str) -> PracticeNote | None:
+        """Keep a note on `craft` that came of something other than a go at it, as
+        taking in its own work from the gallery's bench does: no go is credited,
+        and nothing goes in the feed. Returns the note, if it was kept (see
+        Crafts.add_note)."""
+        if self.crafts is None:
+            return None
+        return self.crafts.add_note(at, craft, text)
+
     def earlier_notes(self, craft: str) -> list[PracticeNote]:
         """Its latest notes on a craft, as many as EARLIER_PRACTICE_NOTES."""
         if self.crafts is None:

@@ -61,6 +61,7 @@ class FakeEar {
 // The melody on the organ, the under part on the bell: the tones sounding a
 // pitch's own frequency are its notes (each sound's other tones sound higher).
 const TUNE: PlayedWork = {
+  number: 1,
   title: { text: "Rain" },
   at: { shown: "2:15 pm", datetime: "2026-12-03T14:15:00" },
   status: [],

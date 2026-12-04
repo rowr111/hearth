@@ -20,7 +20,10 @@
 // it is: one chosen elsewhere stays until the next choice. Shown the town while it
 // is indoors, it is not drawn standing outside but as a face bobbing over the place
 // it is in, as its z's do while it sleeps. Going in or out, the door can creak (see
-// sound), whatever the view.
+// sound), whatever the view; and a tune it puts on from the gallery's jukebox can
+// play, once for each time it sits down to listen, from the start even for a page
+// opened partway through, or once the sound is turned on or first heard (see
+// sound's putOn).
 //
 // Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
 // see map.toml): the pointer becomes a hand over them, and a click shows a card
@@ -84,7 +87,7 @@ import {
   viewOf,
   withAsked,
 } from "./scene";
-import { door } from "./sound";
+import { door, heard, putOn } from "./sound";
 import type { Art, Placed, TownMap, TownState } from "./types";
 
 // How often to ask hearth how the resident is, in milliseconds; and, after a failed
@@ -151,6 +154,9 @@ export function TownView({ words }: { words?: TownWords }) {
   const stillNow = useRef(false);
   const before = useRef<TownState | null>(null);
   const lastThought = useRef<number | null>(null);
+  // The sitting whose tune was last asked for: the tune it put on from the jukebox,
+  // and when it sat down to listen (see TownState's jukebox).
+  const sitting = useRef<string | null>(null);
   stateNow.current = state ?? null;
   viewNow.current = chosen;
   hintsNow.current = hinting;
@@ -194,6 +200,34 @@ export function TownView({ words }: { words?: TownWords }) {
     }
     lastThought.current = thought;
   }, [state, town]);
+
+  // A tune it put on from the jukebox, asked of hearth once it can be heard, once
+  // for each time it sits down to listen (asked again if hearth was not there).
+  useEffect(() => {
+    const jukebox = state?.jukebox;
+    if (!jukebox || !heard()) {
+      return;
+    }
+    const now = `${jukebox.tune} ${jukebox.from}`;
+    if (now === sitting.current) {
+      return;
+    }
+    sitting.current = now;
+    void askCards().then((cards) => {
+      if (cards === null) {
+        if (sitting.current === now) {
+          sitting.current = null;
+        }
+        return;
+      }
+      const tune = cards.jukebox.items.find(
+        (item) => item.number === jukebox.tune,
+      );
+      if (tune) {
+        putOn(tune);
+      }
+    });
+  }, [state]);
 
   // The town drawn, a frame at a time, the next frame always asked for first, so one
   // that goes wrong never stops it.
@@ -338,17 +372,8 @@ export function TownView({ words }: { words?: TownWords }) {
 
   // Ask hearth for the cards, fresh, and show the one a clicked thing shows.
   async function showCard(placed: Placed, name: string) {
-    let cards: TownCards;
-    try {
-      const response = await fetch("/api/town/cards");
-      if (!response.ok) {
-        return;
-      }
-      cards = (await response.json()) as TownCards;
-    } catch {
-      return; // hearth may be restarting: nothing to show
-    }
-    if (!(name in cards)) {
+    const cards = await askCards();
+    if (cards === null || !(name in cards)) {
       return;
     }
     if (isPopup(name)) {
@@ -500,6 +525,17 @@ export function TownView({ words }: { words?: TownWords }) {
 // Whether a card opens in a popup (see POPUPS), not beside what was clicked.
 function isPopup(name: string): name is PopupName {
   return (POPUPS as readonly string[]).includes(name);
+}
+
+// The cards, asked of hearth fresh, or null if it was not there (it may be
+// restarting).
+async function askCards(): Promise<TownCards | null> {
+  try {
+    const response = await fetch("/api/town/cards");
+    return response.ok ? ((await response.json()) as TownCards) : null;
+  } catch {
+    return null;
+  }
 }
 
 // Put `element` beside `placed` in the frame, as the town is `drawn` on `canvas`

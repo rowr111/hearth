@@ -251,12 +251,15 @@ def played_work(
     player needs: the melody's sound and the under part's, how long it lasts, in
     seconds, and each note and chord timed (see making.tunes' timed). With its
     `earlier` versions (see making.works' versions), each as this makes it, to play
-    in turn, and the words that say how many there are."""
+    in turn, and the words that say how many there are. Its `number` is the
+    version's, so the Town page can find the tune put on from the gallery's bench
+    (see town_state's jukebox)."""
     words = context.words
     tune, _ = read_tune(work.body)
     when = town_moment(words, work.made_at, context.clock)
     detail = _sounded(words, tune, work.reworked)
     return {
+        "number": work.id,
         "title": written(said, work.title),
         "at": when,
         "status": _status_line(words, said, work.form, when, detail),

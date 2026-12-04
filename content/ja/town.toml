@@ -70,6 +70,8 @@ going = "小川沿いの小道へ歩いています"
 "make up a tune" = { label = "曲を作る", doing = "古いキーボードで曲を作っています" }
 "nap in the old armchair" = { label = "古い肘掛け椅子で昼寝する", doing = "古い肘掛け椅子で昼寝しています" }
 "look over your work" = { label = "自分の作品を見返す", doing = "これまでの作品を見返しています" }
+"look at the paintings" = { label = "飾ってある絵を眺める", doing = "飾ってある絵を眺めています" }
+"put on a tune from the jukebox" = { label = "ジュークボックスで曲をかける", doing = "ジュークボックスの曲を聴いています" }
 "pin something on the noticeboard" = { label = "掲示板に何かを貼る", doing = "掲示板に何かを貼っています" }
 "take something down from the noticeboard" = { label = "掲示板から何かをはがす", doing = "掲示板から何かをはがしています" }
 "sit on the bench and watch" = { label = "ベンチに座って眺める", doing = "ベンチに座って眺めています" }

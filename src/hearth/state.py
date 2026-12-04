@@ -1,13 +1,15 @@
 """The resident's saved state, as JSON in the database's state table (see storage):
 the world (where it is, what is under way and what it planned), its needs, and how it
-was when the activity under way began, for measuring it. Saved as it changes, so a
-restart carries on where it left off. The loop saves it, and the pages read it.
+was when the activity under way began, for measuring it; and what it chose to take
+in from the gallery's bench (see OnTheBench). Saved as it changes, so a restart
+carries on where it left off. The loop saves it, and the pages read it.
 """
 
 import logging
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import fields
+from dataclasses import dataclass, fields
+from datetime import datetime
 from typing import Any, get_origin
 
 from hearth.resident.growth import Snapshot
@@ -17,6 +19,20 @@ from hearth.town.moves import NEEDS, Activity, Go, Move
 from hearth.town.world import Outcome, Town, Underway, WorldState
 
 log = logging.getLogger(__name__)
+
+# The name what it chose to take in from the gallery's bench is saved under.
+ON_THE_BENCH = "bench"
+
+
+@dataclass(frozen=True, slots=True)
+class OnTheBench:
+    """What the resident chose to take in from the gallery's bench (see
+    loop.gallery): the work, by its number, chosen as it sat down at `at`, as the
+    activity under way began, which tells a choice for that activity from one for
+    an earlier one."""
+
+    work: int
+    at: datetime
 
 
 def load_state(
@@ -106,6 +122,23 @@ def snapshot_from_json(data: dict[str, Any] | None) -> Snapshot | None:
         float(data["mood"]),
         dict(data["needs"]),
     )
+
+
+def bench_to_json(chosen: OnTheBench) -> dict[str, Any]:
+    return {"work": chosen.work, "at": db_time(chosen.at)}
+
+
+def on_the_bench(
+    conn: sqlite3.Connection, underway: Underway | None
+) -> OnTheBench | None:
+    """What it chose to take in from the gallery's bench for the activity
+    `underway`, if it chose as that one began; None for none, or a choice saved
+    for an earlier one."""
+    data = load_state_value(conn, ON_THE_BENCH)
+    if underway is None or not isinstance(data, dict):
+        return None
+    chosen = OnTheBench(int(data["work"]), parse_db_time(data["at"]))
+    return chosen if chosen.at == underway.started_at else None
 
 
 def needs_from_json(data: dict[str, Any]) -> Needs:

@@ -15,7 +15,18 @@ NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 # counts as something it makes, as a work written at the desk does.
 MAKINGS = ("work", "painting", "tune")
 WRITINGS = ("diary", "letter", "pin", *MAKINGS)
-READINGS = ("diary", "mail", "finds", "notes", "web", "works", "book", "mending")
+READINGS = (
+    "diary",
+    "mail",
+    "finds",
+    "notes",
+    "web",
+    "works",
+    "book",
+    "mending",
+    "paintings",
+    "jukebox",
+)
 REMOVALS = ("pin",)
 
 # What an activity can do with something the resident has just found and is holding:
@@ -44,6 +55,8 @@ CONDITIONS = {
     "room to read": "you have read all you can for today",
     "room to paint": "you have painted all you can for today",
     "room to play": "you have made up all the tunes you can for today",
+    "paintings hung": "no paintings hang in the gallery yet",
+    "tunes in the jukebox": "there are no tunes in the jukebox yet",
     "clear sky": "the sky is not clear",
     "dry": "it is wet out",
 }

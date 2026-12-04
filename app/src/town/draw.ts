@@ -120,8 +120,10 @@ export class TownDrawing {
   // The town, or one of its rooms (`view`), without the resident, drawn once at
   // `scale` onto a canvas of its own: tiles, then objects, another picture of an
   // object standing in for it while something is true (`shown`, see shownAs), as the
-  // mailbox with its flag up while mail is waiting. Each cell's tiles come worked out
-  // by the server, in the order they are drawn: its ground, then any edges over it.
+  // mailbox with its flag up while mail is waiting; one taller than the object stands
+  // on its bottom edge, as the gallery's bench with it sitting up on it. Each cell's
+  // tiles come worked out by the server, in the order they are drawn: its ground,
+  // then any edges over it.
   private background(
     view: TownMap,
     scale: number,
@@ -150,14 +152,15 @@ export class TownDrawing {
     });
     for (const placed of view.objects) {
       const instead = shown[placed.name];
+      const own = town.objects[placed.name];
       const image =
-        (instead !== undefined ? town.objects[instead] : undefined) ??
-        town.objects[placed.name];
+        (instead !== undefined ? town.objects[instead] : undefined) ?? own;
       if (image) {
+        const bottom = placed.y * town.size + (own ?? image).height;
         brush.drawImage(
           image,
           placed.x * step,
-          placed.y * step,
+          (bottom - image.height) * scale,
           image.width * scale,
           image.height * scale,
         );

@@ -1,5 +1,6 @@
 // Sounds on the Town page: the door's creak and thump as the resident goes in or out
-// (the town says when, see door). Sound can only be made in the browser; it is made
+// (the town says when, see door), and a tune it puts on from the gallery's jukebox
+// (see putOn). Sound can only be made in the browser; it is made
 // there with the Web Audio API, so there are no sound files. It is off until the
 // speaker in the header's corner is pressed, which plays the door once, so it can be
 // heard at once; the choice is remembered in this browser, and a page loaded with it
@@ -8,8 +9,9 @@
 // while the tab is hidden.
 
 import { keep, kept } from "../data/kept";
+import type { PlayedWork } from "../data/shared";
 import { earNow, earOut, wakeEar, watchEar } from "../sound/ear";
-import { stopTune } from "../sound/tunes";
+import { playTune, stopTune, tunePlaying } from "../sound/tunes";
 
 // Where the choice is remembered in this browser, and how loud the door is at most
 // (from 0 to 1, before the volume; see ear).
@@ -122,13 +124,29 @@ function thump(ear: AudioContext, at: number) {
   burst.start(at);
 }
 
+// Whether the sound is on and can be heard: the browser letting the page play it,
+// and the tab shown.
+export function heard(): boolean {
+  const ear = earNow();
+  return on && ear !== null && ear.state === "running" && !document.hidden;
+}
+
 // The door, as the resident goes in or out, if the sound is on and can be heard.
 export function door() {
   const ear = earNow();
-  if (!on || ear === null || ear.state !== "running" || document.hidden) {
+  if (!heard() || ear === null) {
     return;
   }
   const at = ear.currentTime + 0.02;
   creak(ear, at);
   thump(ear, at + 0.4);
+}
+
+// A tune it put on from the gallery's jukebox, played from its start if the sound is
+// on and can be heard, to its end, even once it gets up; never over a tune already
+// playing, as one the visitor put on.
+export function putOn(tune: PlayedWork) {
+  if (heard() && !tunePlaying()) {
+    void playTune(tune, () => {});
+  }
 }

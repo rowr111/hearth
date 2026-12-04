@@ -19,7 +19,7 @@ from hearth.thinking.calls import (
     call_or_none,
     writing_model,
 )
-from hearth.thinking.providers.request import Answer, Request, Unreachable
+from hearth.thinking.providers.request import Answer, Picture, Request, Unreachable
 from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 28, 14).astimezone()
@@ -149,6 +149,14 @@ def test_the_small_model_is_asked_at_low_effort_with_or_without_a_shape(budget):
         "low",
         None,
     )
+
+
+def test_the_small_model_is_shown_a_picture_to_look_at(budget):
+    provider = FakeProvider(Answer("Bright.", "done", "end"))
+    picture = Picture(b"a painting", "image/webp")
+    ask_small_model(provider, budget, "s", "p", 50, None, "x", "look", image=picture)
+    [request] = provider.requests
+    assert request.image == picture
 
 
 def test_the_small_model_is_not_asked_once_the_allowance_is_spent(budget, caplog):

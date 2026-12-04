@@ -78,6 +78,7 @@ from hearth.thinking.painting import ModelPainter, Painter, ScriptedPainter
 from hearth.thinking.providers.connect import connect
 from hearth.thinking.reading import ModelReader, Reader, ScriptedReader
 from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflector
+from hearth.thinking.revisiting import ModelRevisiter, Revisiter, ScriptedRevisiter
 from hearth.thinking.screening import (
     ModelScreener,
     PictureScreener,
@@ -556,6 +557,7 @@ def _run(args: argparse.Namespace) -> int:
         picture_screener: PictureScreener = ScriptedPictureScreener()
         composer: Composer = ScriptedComposer()
         mender: Mender = ScriptedMender()
+        revisiter: Revisiter = ScriptedRevisiter()
         # With the scripted mind, what happens and what it comes across come from
         # the lists.
         happener: Happener = ScriptedHappener(happenings)
@@ -651,6 +653,9 @@ def _run(args: argparse.Namespace) -> int:
             reader = ModelReader(writing, resident, budget, character=character)
             # Filing its writing in its folders: the small model too.
             tidier = ModelTidier(writing, resident, budget, character=character)
+            # And choosing what to take in from the gallery's bench, and taking it
+            # in, a picture included.
+            revisiter = ModelRevisiter(writing, resident, budget, character=character)
             painter = ModelPainter(
                 connect(chosen, PAINTING_TIMEOUT, WRITING_RETRIES),
                 resident,
@@ -735,6 +740,7 @@ def _run(args: argparse.Namespace) -> int:
             paintings_folder=config.paths.paintings,
             composer=composer,
             mender=mender,
+            revisiter=revisiter,
             screener=screener,
             translator=translator,
             translations=Translations(
