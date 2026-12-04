@@ -99,6 +99,20 @@ SOURCES = (
         "SELECT at, wrong FROM finds WHERE wrong IS NOT NULL",
     ),
     Source(
+        "the name of a gift visitors may leave for Juniper",
+        "SELECT at, name FROM offerings",
+    ),
+    Source(
+        'how a gift visitors may leave for Juniper looks ("a honey cake wrapped in a '
+        'fig leaf")',
+        "SELECT at, text FROM offerings",
+    ),
+    Source(
+        'what is wrong with something to mend visitors may leave for Juniper ("its '
+        'key will not turn")',
+        "SELECT at, wrong FROM offerings WHERE wrong IS NOT NULL",
+    ),
+    Source(
         "the few words Juniper half remembers a memory as",
         "SELECT last_at, gist FROM memories WHERE gist IS NOT NULL",
     ),

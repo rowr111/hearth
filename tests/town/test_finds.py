@@ -1,4 +1,5 @@
 import random
+import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
@@ -20,6 +21,7 @@ from hearth.town.finds import (
     load_finds,
     parse_finds,
 )
+from hearth.town.gifts import Gift, Offerings
 from hearth.town.world import load_town
 
 TOWN = load_town()
@@ -329,3 +331,104 @@ def test_the_kept_find_looked_over_longest_ago_comes_next(conn):
     assert finds.next_to_look_over() == second
     finds.looked_over(second, MORNING + timedelta(days=3))
     assert finds.next_to_look_over().id == first.id
+
+
+# --- Gifts ------------------------------------------------------------------------
+
+CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
+BELL = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
+FROG = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
+
+
+def offered(conn, *gifts):
+    """The day's offerings, by name: the three gifts above, and any of `gifts`."""
+    day = [(gift, True) for gift in (CAKE, BELL, FROG, *gifts)]
+    return {o.name: o for o in Offerings(conn).offer(MORNING.date(), day, MORNING)}
+
+
+def test_a_gift_left_waits_in_the_hollow_saying_who_gave_it(conn):
+    finds = store(conn)
+    gifts = offered(conn)
+    left = finds.leave_gift(gifts["a brass bell"], "keeper", MORNING)
+    assert (left.status, left.place, left.kind, left.gift, left.given_by) == (
+        "waiting",
+        "stream",
+        "object",
+        "trinket",
+        "keeper",
+    )
+    assert left.made_up
+    later = MORNING + timedelta(minutes=1)
+    assert finds.leave_gift(gifts["a honey cake"], None, later).given_by is None
+    assert [found.name for found in finds.waiting()] == ["a brass bell", "a honey cake"]
+    assert finds.held() is None  # nothing in its paws till it takes one out
+
+
+def test_it_takes_out_the_gift_that_waited_longest_once_its_paws_are_free(conn):
+    finds = store(conn, KEY)
+    gifts = offered(conn)
+    finds.leave_gift(gifts["a brass bell"], "keeper", MORNING)
+    finds.leave_gift(gifts["a honey cake"], None, MORNING + timedelta(minutes=1))
+    finds.come_across("stream", MORNING, random.Random(1))  # the rusty key
+    assert finds.take_waiting() is None
+    finds.keep_held(MORNING + timedelta(minutes=2))
+    taken = finds.take_waiting()
+    assert (taken.name, taken.status, finds.held()) == ("a brass bell", "held", taken)
+    finds.keep_held(MORNING + timedelta(minutes=3))
+    assert finds.take_waiting().name == "a honey cake"
+    assert finds.waiting() == []
+
+
+def test_food_is_eaten_or_put_back_never_kept(conn):
+    finds = store(conn)
+    gifts = offered(conn)
+    finds.leave_gift(gifts["a honey cake"], "keeper", MORNING)
+    finds.take_waiting()
+    assert finds.keep_held(MORNING) is None
+    eaten = finds.eat_held(MORNING + timedelta(minutes=5))
+    assert (eaten.name, finds.held()) == ("a honey cake", None)
+    assert finds._select("id = ?", (eaten.id,))[0].status == "eaten"
+    # Only food is eaten.
+    finds.leave_gift(gifts["a brass bell"], None, MORNING)
+    finds.take_waiting()
+    assert finds.eat_held(MORNING) is None
+    assert finds.keep_held(MORNING).name == "a brass bell"
+    assert [found.gift for found in finds.kept()] == ["trinket"]
+
+
+def test_the_database_lets_only_food_be_eaten_and_never_kept(conn):
+    cake = store(conn).leave_gift(offered(conn)["a honey cake"], None, MORNING)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE finds SET status = 'kept' WHERE id = ?", (cake.id,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE finds SET status = 'eaten' WHERE name = 'an umbrella'")
+
+
+def test_a_gift_to_mend_may_go_to_the_shelf_of_half_mended_things(conn):
+    finds = store(conn)
+    finds.leave_gift(offered(conn)["a wind-up frog"], "keeper", MORNING)
+    held = finds.take_waiting()
+    assert held.wrong == "its key will not turn"
+    assert finds.take_held_to_mend(MORNING + timedelta(minutes=5)).id == held.id
+
+
+def test_gifts_do_not_count_toward_the_day_s_finds(conn):
+    finds = store(conn, KEY, HERON)
+    for offering in offered(conn).values():
+        finds.leave_gift(offering, None, MORNING)
+    finds.take_waiting()
+    finds.keep_held(MORNING)
+    for _ in range(MAX_FINDS_PER_DAY):
+        assert finds.may_find(MORNING)
+        finds.record(Find("a pebble", "stream", "sight", "a pebble"), MORNING, True)
+    assert not finds.may_find(MORNING)
+
+
+def test_a_gift_named_as_a_listed_find_is_another_thing(conn):
+    finds = store(conn, KEY)
+    key = Gift("trinket", "a rusty key", "a rusty key on a ribbon")
+    finds.leave_gift(offered(conn, key)["a rusty key"], None, MORNING)
+    finds.take_waiting()
+    finds.keep_held(MORNING)
+    later = MORNING + timedelta(hours=1)
+    assert finds.come_across("stream", later, random.Random(1)) == KEY

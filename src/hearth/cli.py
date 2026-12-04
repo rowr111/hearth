@@ -78,6 +78,7 @@ from hearth.thinking.looking import (
 from hearth.thinking.mending import Mender, ModelMender, ScriptedMender
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
 from hearth.thinking.models import ModelsError, ProviderSettings, load_models
+from hearth.thinking.offering import ModelOfferer, Offerer, ScriptedOfferer
 from hearth.thinking.painting import ModelPainter, Painter, ScriptedPainter
 from hearth.thinking.providers.connect import connect
 from hearth.thinking.reading import ModelReader, Reader, ScriptedReader
@@ -101,6 +102,7 @@ from hearth.town.clock import (
     town_moment,
 )
 from hearth.town.finds import FINDS_FILE, Find, Finds, FindsError, load_finds
+from hearth.town.gifts import GIFTS_FILE, Gift, GiftsError, Offerings, load_gifts
 from hearth.town.happenings import (
     HAPPENINGS_FILE,
     Happening,
@@ -143,6 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         BooksError,
         ConfigError,
         FindsError,
+        GiftsError,
         HappeningsError,
         IdentityError,
         MapError,
@@ -488,6 +491,7 @@ def _run(args: argparse.Namespace) -> int:
     look = find_look(resident.look, resident.species, beside=config.paths.identity)
     town = load_town()
     finds_list = load_finds(FINDS_FILE, town)
+    gifts_list = load_gifts(GIFTS_FILE)
     happenings = load_happenings(HAPPENINGS_FILE, town)
     books = load_books()
     models = load_models()
@@ -543,7 +547,7 @@ def _run(args: argparse.Namespace) -> int:
         )
         for name in records.interests.seed(resident.interests, clock.now()):
             log.info('Starting out interested in "%s".', name)
-        thinkers = _scripted_thinkers(happenings, records.finds)
+        thinkers = _scripted_thinkers(happenings, records.finds, gifts_list)
         if chosen is not None:
             budget = Budget(
                 conn, real, config.daily_allowance_usd, models.prices(chosen)
@@ -555,6 +559,7 @@ def _run(args: argparse.Namespace) -> int:
                 town,
                 happenings,
                 finds_list,
+                gifts_list,
                 records,
                 args.search or config.search,
                 config.searxng_address,
@@ -738,6 +743,7 @@ class Records:
     character: Character
     nights: Nights
     finds: Finds
+    offerings: Offerings
     threads: Threads
     interests: Interests
     letters: Letters
@@ -786,6 +792,7 @@ def _open_records(
         character=Character(conn, resident),
         nights=Nights(conn),
         finds=found,
+        offerings=Offerings(conn),
         threads=Threads(conn, names=names),
         interests=Interests(conn, names=names),
         letters=letters,
@@ -838,11 +845,14 @@ class Thinkers:
     revisiter: Revisiter
     happener: Happener
     finder: Finder
+    offerer: Offerer
     translator: Translator | None
     screener: Screener | None
 
 
-def _scripted_thinkers(happenings: Sequence[Happening], finds: Finds) -> Thinkers:
+def _scripted_thinkers(
+    happenings: Sequence[Happening], finds: Finds, gifts: Sequence[Gift]
+) -> Thinkers:
     """What the scripted mind thinks with: simple rules, for free."""
     return Thinkers(
         mind=ScriptedMind(),
@@ -862,6 +872,8 @@ def _scripted_thinkers(happenings: Sequence[Happening], finds: Finds) -> Thinker
         # the lists.
         happener=ScriptedHappener(happenings),
         finder=ScriptedFinder(finds),
+        # So do the gifts visitors may leave.
+        offerer=ScriptedOfferer(gifts),
         # With the scripted mind, nothing is translated: the pages stay in the
         # language things were written in.
         translator=None,
@@ -878,13 +890,15 @@ def _model_thinkers(
     town: Town,
     happenings: Sequence[Happening],
     finds: Sequence[Find],
+    gifts: Sequence[Gift],
     records: Records,
     search: str | None,
     searxng_address: str | None,
 ) -> Thinkers:
     """What the model mind thinks with: the `chosen` provider's models, within
     `budget`, looking things up as `search` chooses (see config's choose_search).
-    `finds` are the listed finds, for the translator's glossary."""
+    `finds` are the listed finds, for the translator's glossary, and `gifts` the
+    listed gifts, for when the model cannot make up the day's."""
     character = records.character
     quick = connect(chosen, API_TIMEOUT, API_RETRIES)
     writing = connect(chosen, WRITING_TIMEOUT, WRITING_RETRIES)
@@ -964,6 +978,8 @@ def _model_thinkers(
         finder=ModelFinder(
             quick, resident.species, budget, records.finds, resident.town
         ),
+        # And the day's gifts, once a real day.
+        offerer=ModelOfferer(quick, resident.species, budget, gifts, resident.town),
         # So is a choice at the shelf of half-mended things, as a go finishes.
         mender=ModelMender(quick, resident, budget, character=character),
         translator=ModelTranslator(writing, budget, _glossary(resident, town, finds)),

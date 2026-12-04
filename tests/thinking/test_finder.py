@@ -21,6 +21,7 @@ from hearth.thinking.finder import (
     ScriptedFinder,
     find_prompt,
     finder_system_prompt,
+    made_up_thing,
     parse_find,
 )
 from hearth.thinking.prompts import Surroundings
@@ -147,6 +148,18 @@ def test_an_answer_that_does_not_hold_up_is_not_used(reply):
 def test_the_full_stop_and_spare_space_are_taken_off():
     found = parse_find(made(text=" a blue feather caught in the reeds. "), CONTEXT)
     assert found.text == "a blue feather caught in the reeds"
+
+
+def test_the_checks_are_shared_and_logged_as_what_was_made_up(caplog):
+    good = {"name": "a fig roll", "text": " a fig roll in a paper twist. "}
+    assert made_up_thing(good, False, (), "raccoon", "gift made up") == (
+        "a fig roll",
+        "a fig roll in a paper twist",
+        None,
+    )
+    nameless = {"name": "fig roll", "text": "fig roll"}
+    assert made_up_thing(nameless, False, (), "raccoon", "gift made up") is None
+    assert "The gift made up had no proper name: 'fig roll'" in caplog.text
 
 
 @pytest.mark.parametrize(

@@ -16,7 +16,8 @@ could mend at a workbench ("two of its ribs are bent").
 What it says is checked: a short name with "a", "an" or "some", one short line that
 begins with it, not like anything in its collection, on the shelf of half-mended
 things, found lately or listed, what is wrong with a broken one short too, and never
-calling it by its kind. When the model cannot be asked (the day's allowance, a model
+calling it by its kind (see made_up_thing, which checks the gifts the model makes
+up too: see offering). When the model cannot be asked (the day's allowance, a model
 that cannot be reached, an answer that stopped early or does not hold up), something
 listed is come across instead, as it always is with simple rules, and it is whole.
 """
@@ -24,9 +25,10 @@ listed is come across instead, as it always is with simple rules, and it is whol
 import json
 import logging
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
@@ -199,46 +201,16 @@ def find_prompt(context: FindContext) -> str:
 
 def parse_find(text: str, context: FindContext, species: str = "") -> Find | None:
     """The find the model made up, or None, logged, if it does not hold up: not the
-    JSON asked for, a name that is not a few words with "a", "an" or "some", a
-    line that is not one short line beginning with the name, what is wrong with a
-    broken one missing or not one short clause, calling the resident by its kind,
-    or too like what it must not be like."""
+    JSON asked for, or not a thing that holds up (see made_up_thing)."""
     try:
         data = json.loads(text)
-        name = one_line(data["name"]).strip().rstrip(".").strip()
-        line = one_line(data["text"]).strip().rstrip(".").strip()
-        multiline = "\n" in str(data["text"]).strip()
-        wrong = (
-            one_line(data["wrong"]).strip().rstrip(".").strip()
-            if context.broken
-            else None
-        )
-    except (ValueError, KeyError, TypeError) as error:
+    except ValueError as error:
         log.warning("The find made up could not be used: %s", error)
         return None
-    lowered, said = name.lower(), line.lower()
-    if not lowered.startswith(ARTICLES) or len(name.split()) > MAX_NAME_WORDS:
-        log.warning("The find made up had no proper name: %r", name)
+    thing = made_up_thing(data, context.broken, context.avoid, species, "find made up")
+    if thing is None:
         return None
-    if multiline or len(line.split()) > MAX_WORDS or len(line) > MAX_CHARS:
-        log.warning("The find made up was not one short line: %r", line)
-        return None
-    if not said.startswith(lowered):
-        log.warning("The find made up did not begin with its name: %r", line)
-        return None
-    if wrong is not None and (
-        not wrong or len(wrong.split()) > MAX_WRONG_WORDS or len(wrong) > MAX_CHARS
-    ):
-        log.warning("What is wrong with the find made up was not short: %r", wrong)
-        return None
-    if species and any(
-        f"the {species.lower()}" in words.lower() for words in (line, wrong or "")
-    ):
-        log.warning("The find made up called it the %s: %r", species, line)
-        return None
-    if too_close(name, context.avoid):
-        log.info("The find made up was too like one it has: %r", name)
-        return None
+    name, line, wrong = thing
     return Find(
         name=name,
         place=context.around.place,
@@ -246,3 +218,47 @@ def parse_find(text: str, context: FindContext, species: str = "") -> Find | Non
         text=line,
         wrong=wrong,
     )
+
+
+def made_up_thing(
+    data: Any, broken: bool, avoid: Sequence[str], species: str, what: str
+) -> tuple[str, str, str | None] | None:
+    """A thing the model made up, from the object it answered with (`data`): its
+    name, how coming across it reads, and what is wrong with it if it is `broken`,
+    each tidied; or None, logged as the `what` ("find made up"), if it does not hold
+    up: a name that is not a few words with "a", "an" or "some", a line that is not
+    one short line beginning with the name, what is wrong with a broken one missing
+    or not one short clause, calling the resident by its kind, or too like what it
+    must not be like (`avoid`)."""
+    try:
+        name = one_line(data["name"]).strip().rstrip(".").strip()
+        line = one_line(data["text"]).strip().rstrip(".").strip()
+        multiline = "\n" in str(data["text"]).strip()
+        wrong = one_line(data["wrong"]).strip().rstrip(".").strip() if broken else None
+    except (KeyError, TypeError) as error:
+        log.warning("The %s could not be used: %s", what, error)
+        return None
+    lowered, said = name.lower(), line.lower()
+    if not lowered.startswith(ARTICLES) or len(name.split()) > MAX_NAME_WORDS:
+        log.warning("The %s had no proper name: %r", what, name)
+        return None
+    if multiline or len(line.split()) > MAX_WORDS or len(line) > MAX_CHARS:
+        log.warning("The %s was not one short line: %r", what, line)
+        return None
+    if not said.startswith(lowered):
+        log.warning("The %s did not begin with its name: %r", what, line)
+        return None
+    if wrong is not None and (
+        not wrong or len(wrong.split()) > MAX_WRONG_WORDS or len(wrong) > MAX_CHARS
+    ):
+        log.warning("What is wrong with the %s was not short: %r", what, wrong)
+        return None
+    if species and any(
+        f"the {species.lower()}" in words.lower() for words in (line, wrong or "")
+    ):
+        log.warning("The %s called it the %s: %r", what, species, line)
+        return None
+    if too_close(name, avoid):
+        log.info("The %s was too like one it has: %r", what, name)
+        return None
+    return name, line, wrong

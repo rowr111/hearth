@@ -226,6 +226,14 @@ MIGRATIONS: tuple[str, ...] = (
     -- over something it kept. A broken object says what is wrong with it (`wrong`);
     -- one taken to the workshop's shelf of half-mended things is 'mending' there
     -- (see mending) until it is mended, and kept, or put in storage ('stored').
+    -- A gift (see gifts) is an object someone left in the willow's hollow by the
+    -- stream, from one of the day's offerings: `gift` is its kind (NULL for anything
+    -- else), and `given_by` the internal key of who left it ('keeper', or a
+    -- person's id, see people; NULL when it was left anonymously), never shown. It
+    -- is 'waiting' in the hollow, from `at`, until the resident takes it out; then
+    -- it is held as anything it finds is, and food is 'eaten' or put back (turned
+    -- down), never kept. Only something to mend, and every one, says what is wrong
+    -- with it.
     CREATE TABLE finds (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -236,11 +244,22 @@ MIGRATIONS: tuple[str, ...] = (
         made_up INTEGER NOT NULL CHECK (made_up IN (0, 1)),
         at TEXT NOT NULL,
         status TEXT NOT NULL CHECK (
-            status IN ('held', 'kept', 'left', 'seen', 'mending', 'stored')
+            status IN (
+                'waiting', 'held', 'kept', 'left', 'seen', 'mending', 'stored', 'eaten'
+            )
         ),
         decided_at TEXT,
         looked_at TEXT,
-        CHECK (status NOT IN ('mending', 'stored') OR wrong IS NOT NULL)
+        gift TEXT CHECK (gift IN ('food', 'trinket', 'mend')),
+        given_by TEXT,
+        CHECK (status NOT IN ('mending', 'stored') OR wrong IS NOT NULL),
+        CHECK (gift IS NULL OR kind = 'object'),
+        CHECK (gift IS NULL OR (gift = 'mend') = (wrong IS NOT NULL)),
+        CHECK (
+            gift IS NOT NULL OR (given_by IS NULL AND status NOT IN ('waiting', 'eaten'))
+        ),
+        CHECK (status != 'eaten' OR gift IS 'food'),
+        CHECK (gift IS NOT 'food' OR status IN ('waiting', 'held', 'left', 'eaten'))
     ) STRICT;
     CREATE INDEX finds_by_name ON finds (name, at);
 
@@ -281,6 +300,24 @@ MIGRATIONS: tuple[str, ...] = (
     INSERT INTO mending (find, goes, shelved_at)
         SELECT id, CASE name WHEN 'an umbrella' THEN 2 ELSE 3 END, at
         FROM finds WHERE status = 'mending';
+
+    -- The gifts offered on each real day (see gifts), the same for everyone, to
+    -- leave in the willow's hollow: two of each kind, made up by the model
+    -- (`made_up`) or listed in content/gifts.toml, at `at`. `day` is the real day
+    -- they are offered on; `name`, `text` and `wrong` are as a find's, and only
+    -- something to mend, and every one, says what is wrong with it. Leaving one
+    -- makes a gift in finds.
+    CREATE TABLE offerings (
+        id INTEGER PRIMARY KEY,
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('food', 'trinket', 'mend')),
+        name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        wrong TEXT CHECK ((kind = 'mend') = (wrong IS NOT NULL)),
+        made_up INTEGER NOT NULL CHECK (made_up IN (0, 1)),
+        at TEXT NOT NULL,
+        UNIQUE (day, name)
+    ) STRICT;
 
     -- What the resident is in the middle of: projects, questions and promises, opened
     -- in nightly reflection. `person` is the internal key of whom a promise is to

@@ -21,6 +21,11 @@ BROKEN_SHARE of the objects the model makes up (nothing listed is broken). The
 resident may keep it as it is, or take it to the workshop's shelf of half-mended
 things (see mending), where it is mended, then kept in its collection, or put in
 storage.
+
+A gift (see gifts) is an object someone left in the willow's hollow by the stream:
+it waits there until the resident takes it out, and is then held as anything it
+finds is, saying who gave it, unless it was left anonymously. Food is eaten, or put
+back (turned down), never kept. Gifts do not count toward the day's finds.
 """
 
 import random
@@ -36,6 +41,7 @@ from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transa
 from hearth.toml_files import entry_list, load_toml, repeated, text
 from hearth.town.clock import part_of_day, reflection_day, reflection_span
 from hearth.town.content import fits_part, parts_of_day
+from hearth.town.gifts import HOLLOW_PLACE, GiftKind, Offering
 from hearth.town.world import Town
 
 # The town's things to find.
@@ -44,7 +50,9 @@ FINDS_FILE = CONTENT_DIR / "finds.toml"
 type Kind = Literal["object", "sight"]
 KINDS: tuple[Kind, ...] = ("object", "sight")
 
-type Status = Literal["held", "kept", "left", "seen", "mending", "stored"]
+type Status = Literal[
+    "waiting", "held", "kept", "left", "seen", "mending", "stored", "eaten"
+]
 
 MAX_FINDS_PER_DAY = 2
 # A sight can come again after this long; an object put back can turn up again after
@@ -89,7 +97,9 @@ class Find:
 class Found:
     """Something the resident came across, with how coming across it read (`text`),
     what is wrong with it if it is broken (`wrong`), and whether the model
-    `made_up` it (else it is listed). `id` is internal and never shown."""
+    `made_up` it (else it is listed). A gift says its kind (`gift`) and the
+    internal key of who gave it (`given_by`, None when it was left anonymously).
+    `id` is internal and never shown."""
 
     id: int
     name: str
@@ -102,11 +112,14 @@ class Found:
     status: Status
     decided_at: datetime | None
     looked_at: datetime | None
+    gift: GiftKind | None
+    given_by: str | None
 
 
 # A find's columns, as found_from reads them.
 FOUND_COLUMNS = (
-    "id, name, place, kind, text, wrong, made_up, at, status, decided_at, looked_at"
+    "id, name, place, kind, text, wrong, made_up, at, status, decided_at, looked_at, "
+    "gift, given_by"
 )
 
 
@@ -124,6 +137,8 @@ def found_from(row: sqlite3.Row) -> Found:
         status=row["status"],
         decided_at=parse_db_time_or_none(row["decided_at"]),
         looked_at=parse_db_time_or_none(row["looked_at"]),
+        gift=row["gift"],
+        given_by=row["given_by"],
     )
 
 
@@ -245,6 +260,33 @@ class Finds:
         [found] = self._select("id = ?", (cursor.lastrowid,))
         return found
 
+    def leave_gift(self, offering: Offering, by: str | None, at: datetime) -> Found:
+        """Leave one of the day's offerings in the willow's hollow, as a gift from
+        `by` (an internal key, 'keeper' or a person's id), or anonymously (None).
+        It waits there until the resident takes it out."""
+        with transaction(self.conn):
+            cursor = self.conn.execute(
+                """
+                INSERT INTO finds (
+                    name, place, kind, text, wrong, made_up, at, status, gift,
+                    given_by
+                )
+                VALUES (?, ?, 'object', ?, ?, ?, ?, 'waiting', ?, ?)
+                """,
+                (
+                    offering.name,
+                    HOLLOW_PLACE,
+                    offering.text,
+                    offering.wrong,
+                    int(offering.made_up),
+                    db_time(at),
+                    offering.kind,
+                    by,
+                ),
+            )
+        [found] = self._select("id = ?", (cursor.lastrowid,))
+        return found
+
     def collection_full(self) -> bool:
         """Whether its collection holds all it can, so keeping more means letting
         one go."""
@@ -296,9 +338,40 @@ class Finds:
         found = self._select("status = 'held'")
         return found[-1] if found else None
 
+    def waiting(self) -> list[Found]:
+        """The gifts waiting in the willow's hollow, oldest first."""
+        return self._select("status = 'waiting'")
+
+    def take_waiting(self) -> Found | None:
+        """Take the gift that has waited in the hollow longest into its paws: it is
+        then held, as anything it finds is. Returns what it took; None if nothing
+        waits, or it is holding something already."""
+        waiting = self.waiting()
+        if not waiting or self.held() is not None:
+            return None
+        oldest = waiting[0]
+        with transaction(self.conn):
+            self.conn.execute(
+                "UPDATE finds SET status = 'held' WHERE id = ?", (oldest.id,)
+            )
+        [taken] = self._select("id = ?", (oldest.id,))
+        return taken
+
     def keep_held(self, at: datetime) -> Found | None:
-        """Keep what it is holding. Returns what it kept, if anything."""
+        """Keep what it is holding, unless it is food, which is eaten or put back,
+        never kept. Returns what it kept, if anything."""
+        held = self.held()
+        if held is not None and held.gift == "food":
+            return None
         return self._decide("kept", at)
+
+    def eat_held(self, at: datetime) -> Found | None:
+        """Eat what it is holding, if it is food. Returns what it ate, if
+        anything."""
+        held = self.held()
+        if held is None or held.gift != "food":
+            return None
+        return self._decide("eaten", at)
 
     def leave_held(self, at: datetime) -> Found | None:
         """Put back what it is holding. Returns what it put back, if anything."""
@@ -363,8 +436,13 @@ class Finds:
         return held
 
     def _findable(self, find: Find, at: datetime) -> bool:
-        """Whether a find can turn up now, given what has happened to it before."""
-        found = [f for f in self._select("name = ?", (find.name,)) if f.at <= at]
+        """Whether a find can turn up now, given what has happened to it before (a
+        gift of the same name is another thing)."""
+        found = [
+            f
+            for f in self._select("name = ? AND gift IS NULL", (find.name,))
+            if f.at <= at
+        ]
         if not found:
             return True
         last = found[-1]
@@ -378,10 +456,10 @@ class Finds:
 
     def _found_on(self, day: date) -> int:
         """How many things were come across on one of the town's days (days begin
-        at 4 am)."""
+        at 4 am), gifts left out."""
         start, end = reflection_span(day)
         [(count,)] = self.conn.execute(
-            "SELECT COUNT(*) FROM finds WHERE at >= ? AND at < ?",
+            "SELECT COUNT(*) FROM finds WHERE gift IS NULL AND at >= ? AND at < ?",
             (db_time(start), db_time(end)),
         ).fetchall()
         return count

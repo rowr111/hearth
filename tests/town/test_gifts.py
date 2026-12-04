@@ -1,0 +1,126 @@
+import random
+from datetime import date, datetime
+
+import pytest
+
+from hearth.town.gifts import (
+    EACH_KIND,
+    GIFT_KINDS,
+    GIFTS_FILE,
+    OFFERED_WITHIN,
+    Gift,
+    GiftsError,
+    Offerings,
+    load_gifts,
+    parse_gifts,
+    pick_listed,
+)
+
+DAY = date(2026, 12, 5)
+NOW = datetime(2026, 12, 5, 9).astimezone()
+
+CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
+PEAR = Gift("food", "a pear", "a pear with a long curly stem")
+BELL = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
+CRANE = Gift("trinket", "a paper crane", "a paper crane folded from yellow paper")
+FROG = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
+KITE = Gift("mend", "a little kite", "a little kite", "its cross stick is loose")
+SIX = [CAKE, PEAR, BELL, CRANE, FROG, KITE]
+
+
+def offered(*gifts, made_up=False):
+    return [(gift, made_up) for gift in gifts]
+
+
+# --- The list ---------------------------------------------------------------------
+
+
+def test_the_real_list_loads_with_enough_of_every_kind():
+    gifts = load_gifts(GIFTS_FILE)
+    for kind in GIFT_KINDS:
+        assert sum(gift.kind == kind for gift in gifts) >= EACH_KIND
+    # Only something to mend, and every one, says what is wrong with it.
+    assert all((gift.kind == "mend") == (gift.wrong is not None) for gift in gifts)
+
+
+def entry(**changes):
+    return {"kind": "food", "name": "a pear", "text": "a pear on a leaf"} | changes
+
+
+def enough(*entries):
+    """`entries`, with enough of every kind besides to be a list."""
+    others = [
+        entry(name=f"a {kind} {number}", kind=kind)
+        | ({"wrong": "it is bent"} if kind == "mend" else {})
+        for kind in GIFT_KINDS
+        for number in range(EACH_KIND)
+    ]
+    return {"gifts": [*entries, *others]}
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (entry(kind="book"), "'kind' must be one of"),
+        (entry(name=""), "'name' must be some text"),
+        (entry(text=None), "'text' must be some text"),
+        (entry(kind="mend"), "'wrong' must be some text"),
+        (entry(wrong="it is bruised"), "only something to mend says"),
+        ("a pear", "a gift must be a table"),
+    ],
+)
+def test_mistakes_in_the_list_are_explained(raw, message):
+    with pytest.raises(GiftsError, match=message):
+        parse_gifts(enough(raw))
+
+
+def test_two_gifts_cannot_share_a_name_and_every_kind_needs_enough():
+    with pytest.raises(GiftsError, match="share a name"):
+        parse_gifts(enough(entry(), entry()))
+    with pytest.raises(GiftsError, match="these have fewer"):
+        parse_gifts({"gifts": [entry()]})
+
+
+def test_the_list_gives_ones_unlike_what_to_avoid_when_it_can():
+    rng = random.Random(1)
+    assert pick_listed(SIX, "food", 1, ["a honey cake"], rng) == [PEAR]
+    # Only when there are too few others is one like them given.
+    picked = pick_listed(SIX, "food", 2, ["a honey cake"], rng)
+    assert sorted(gift.name for gift in picked) == ["a honey cake", "a pear"]
+    # Never more than are listed.
+    assert len(pick_listed(SIX, "food", 3, [], rng)) == 2
+
+
+# --- The day's offerings ----------------------------------------------------------
+
+
+def test_a_day_s_offerings_are_kept_once_in_their_order(conn):
+    offerings = Offerings(conn)
+    assert offerings.latest() == []
+    first = offerings.offer(DAY, offered(*SIX, made_up=True), NOW)
+    assert [o.name for o in first] == [gift.name for gift in SIX]
+    assert first[4].wrong == "its key will not turn"
+    assert all(o.made_up and o.day == DAY for o in first)
+    # Offered again that day, the first stay.
+    again = offerings.offer(DAY, offered(PEAR, CAKE), NOW)
+    assert again == first == offerings.on(DAY) == offerings.latest()
+
+
+def test_the_latest_day_s_offerings_are_the_ones_that_may_be_left(conn):
+    offerings = Offerings(conn)
+    yesterday = offerings.offer(date(2026, 12, 4), offered(CAKE, BELL), NOW)
+    assert offerings.to_leave(yesterday[0].id) == yesterday[0]
+    today = offerings.offer(DAY, offered(PEAR, CRANE), NOW)
+    assert [o.name for o in offerings.latest()] == ["a pear", "a paper crane"]
+    assert offerings.to_leave(yesterday[0].id) is None
+    assert offerings.to_leave(today[1].id) == today[1]
+    assert offerings.to_leave(999) is None
+
+
+def test_what_was_offered_lately_is_not_offered_again(conn):
+    offerings = Offerings(conn)
+    offerings.offer(DAY - OFFERED_WITHIN - OFFERED_WITHIN, offered(FROG), NOW)
+    offerings.offer(DAY - OFFERED_WITHIN, offered(CAKE, BELL), NOW)
+    offerings.offer(date(2026, 12, 4), offered(PEAR, CAKE), NOW)
+    offerings.offer(DAY, offered(KITE), NOW)
+    assert offerings.offered_lately(DAY) == ["a honey cake", "a brass bell", "a pear"]
