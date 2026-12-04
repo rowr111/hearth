@@ -6,6 +6,7 @@ Labels are what the mind sees and picks from, so they never contain internal ids
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Literal
 
 from hearth.town.content import fits_part
 
@@ -13,9 +14,23 @@ NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished: a painting or a tune
 # counts as something it makes, as a work written at the desk does.
-MAKINGS = ("work", "painting", "tune")
-WRITINGS = ("diary", "letter", "pin", *MAKINGS)
-READINGS = (
+type Making = Literal["work", "painting", "tune"]
+MAKINGS: tuple[Making, ...] = ("work", "painting", "tune")
+type Writing = Literal["diary", "letter", "pin"] | Making
+WRITINGS: tuple[Writing, ...] = ("diary", "letter", "pin", *MAKINGS)
+type Reading = Literal[
+    "diary",
+    "mail",
+    "finds",
+    "notes",
+    "web",
+    "works",
+    "book",
+    "mending",
+    "paintings",
+    "jukebox",
+]
+READINGS: tuple[Reading, ...] = (
     "diary",
     "mail",
     "finds",
@@ -27,15 +42,18 @@ READINGS = (
     "paintings",
     "jukebox",
 )
-REMOVALS = ("pin",)
+type Removal = Literal["pin"]
+REMOVALS: tuple[Removal, ...] = ("pin",)
 
 # What an activity can do with something the resident has just found and is holding:
 # keep it in its collection, put it back, or put it on the shelf of half-mended
 # things.
-WITH_FIND = ("keep", "leave", "mend")
+type WithFind = Literal["keep", "leave", "mend"]
+WITH_FIND: tuple[WithFind, ...] = ("keep", "leave", "mend")
 
 # The crafts an activity can be practice at.
-SKILLS = ("tinkering", "writing", "painting", "music")
+type Skill = Literal["tinkering", "writing", "painting", "music"]
+SKILLS: tuple[Skill, ...] = ("tinkering", "writing", "painting", "music")
 
 # Things that can be true or not, depending on what has happened, and the reason an
 # activity that needs one is refused while it is not true.
@@ -85,14 +103,14 @@ class Activity:
     minutes: float
     when: frozenset[str]
     satisfies: Mapping[str, float]
-    writes: str | None = None
-    reads: str | None = None
+    writes: Writing | None = None
+    reads: Reading | None = None
     only_when: str | None = None
-    removes: str | None = None
-    skill: str | None = None
+    removes: Removal | None = None
+    skill: Skill | None = None
     sleep: bool = False
     may_find: float = 0.0
-    with_find: str | None = None
+    with_find: WithFind | None = None
     costs: Mapping[str, float] = field(default_factory=dict)
     until_dawn: bool = False
     tends: str | None = None

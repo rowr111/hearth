@@ -17,8 +17,9 @@ from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
+from hearth.resident.beliefs import Beliefs, ProposedBelief
 from hearth.resident.character import Character, ProposedLine
-from hearth.resident.growth import Growth, ProposedBelief, Snapshot
+from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.identity import Identity
 from hearth.resident.interests import Interests
 from hearth.resident.needs import Needs
@@ -218,9 +219,8 @@ def test_beliefs_and_practice_reach_the_prompt(conn):
         growth.record(
             AFTERNOON, tinker, Snapshot("tinker", AFTERNOON, 0.4, {}), 0.6, {}, 0.4
         )
-    growth.replace_beliefs(
-        [ProposedBelief("Naps restore me.", nap.label, "lifts")], AFTERNOON
-    )
+    beliefs = Beliefs(conn)
+    beliefs.replace([ProposedBelief("Naps restore me.", nap.label, "lifts")], AFTERNOON)
 
     practice = Practice(conn)
     for go in range(3):
@@ -228,7 +228,7 @@ def test_beliefs_and_practice_reach_the_prompt(conn):
 
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.growth = growth
+    mind.beliefs = beliefs
     mind.practice = practice
     mind.decide(world, needs)
     [call] = client.messages.calls

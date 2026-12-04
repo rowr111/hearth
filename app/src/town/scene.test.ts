@@ -108,7 +108,6 @@ const TOWN: Pictures = {
 function state(more: Partial<TownState> = {}): TownState {
   return {
     place: "home",
-    doing: "Juniper is at home.",
     asleep: false,
     walk: null,
     inside: null,

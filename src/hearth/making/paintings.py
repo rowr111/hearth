@@ -62,11 +62,13 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
 
 import resvg_py
 from PIL import Image
 
-from hearth.making.unread import Unread
+from hearth.making.unread import Unread, numbered_lines
 
 SIZE = 1000
 # How far beyond the canvas a point may be, so a shape can run off its edge.
@@ -123,9 +125,17 @@ SMALL_WORDS = frozenset(
 )
 
 # Each shape's numbers: how many (a fixed count), or how many points at least.
-FIXED = {"rectangle": 4, "ellipse": 4, "circle": 3}
-LEAST_POINTS = {"polygon": 3, "line": 2, "curve": 2, "blob": 3}
-SHAPES = (*FIXED, *LEAST_POINTS)
+type ShapeKind = Literal[
+    "rectangle", "ellipse", "circle", "polygon", "line", "curve", "blob"
+]
+FIXED: Mapping[ShapeKind, int] = {"rectangle": 4, "ellipse": 4, "circle": 3}
+LEAST_POINTS: Mapping[ShapeKind, int] = {
+    "polygon": 3,
+    "line": 2,
+    "curve": 2,
+    "blob": 3,
+}
+SHAPES: tuple[ShapeKind, ...] = (*FIXED, *LEAST_POINTS)
 # The shapes that are open lines, so have no fill; and those that may turn.
 OPEN = frozenset({"line", "curve"})
 TURNING = frozenset({"rectangle", "ellipse"})
@@ -145,7 +155,7 @@ class Shape:
     and what it looks like. `fill` and `stroke` are colors as #rrggbb, or None for
     none."""
 
-    kind: str
+    kind: ShapeKind
     numbers: tuple[float, ...]
     fill: str | None = None
     stroke: str | None = None
@@ -184,6 +194,12 @@ class Painting:
         lines = [f"background {self.background}"]
         lines += [line if isinstance(line, str) else line.text() for line in self.lines]
         return "\n".join(lines)
+
+
+def picture_file(folder: Path, number: int) -> Path:
+    """Where the picture of the painting `number` is kept in the paintings
+    `folder`: <number>.webp (see PICTURE_SUFFIX)."""
+    return folder / f"{number}{PICTURE_SUFFIX}"
 
 
 def read_painting(text: str) -> tuple[Painting, list[Unread]]:
@@ -258,13 +274,8 @@ def _read_lines(
     background: str | None = None
     lines: list[Shape | str] = []
     unread: list[Unread] = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        line = line.strip()
-        if not line:
-            continue
-        if number > MOST_LINES:
-            unread.append(Unread(number, line, f"past the first {MOST_LINES} lines"))
-            continue
+    within, past = numbered_lines(text, MOST_LINES)
+    for number, line in within:
         if line.startswith("#"):
             if notes >= MOST_NOTES:
                 unread.append(Unread(number, line, f"over {MOST_NOTES} notes"))
@@ -287,7 +298,7 @@ def _read_lines(
             shapes += 1
         except PaintingError as error:
             unread.append(Unread(number, line, str(error)))
-    return background, lines, unread
+    return background, lines, unread + past
 
 
 def _shape(words: Sequence[str]) -> Shape:
@@ -356,7 +367,7 @@ def _shape(words: Sequence[str]) -> Shape:
     return Shape(kind, tuple(numbers), fill, stroke, width, opacity, turn)
 
 
-def _check_numbers(kind: str, numbers: Sequence[float]) -> None:
+def _check_numbers(kind: ShapeKind, numbers: Sequence[float]) -> None:
     """Raises PaintingError if a `kind` of shape cannot have these numbers."""
     if kind in FIXED:
         if len(numbers) != FIXED[kind]:

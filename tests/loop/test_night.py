@@ -31,8 +31,9 @@ from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.remembering.nights import Nights
+from hearth.resident.beliefs import Beliefs, ProposedBelief
 from hearth.resident.character import Character, ProposedLine
-from hearth.resident.growth import Growth, ProposedBelief, Snapshot
+from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.identity import Identity
 from hearth.resident.interests import HOBBY_NIGHTS, TIRED_CAP, ProposedInterest
 from hearth.resident.settled import ProposedStatement, Settled
@@ -339,12 +340,12 @@ def test_a_night_that_fails_partway_is_undone_and_looked_back_on_again(
     locked_on(monkeypatch, Nights, "record")
     with pytest.raises(sqlite3.OperationalError):
         loop.step()
-    assert growth.beliefs() == []
+    assert Beliefs(conn).held() == []
     assert nights.latest() is None
     clock.advance(timedelta(minutes=1))
     loop.step()  # looks back on the 26th again, at the cost of one more call
     assert len(reflector.contexts) == 2
-    assert [belief.text for belief in growth.beliefs()] == ["Naps restore me."]
+    assert [belief.text for belief in Beliefs(conn).held()] == ["Naps restore me."]
     assert feed(conn, "noticed").count('came to believe: "Naps restore me."') == 1
     assert nights.latest().summary == "I found the old clock."
 

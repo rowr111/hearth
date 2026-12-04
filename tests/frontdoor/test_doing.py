@@ -402,7 +402,10 @@ def test_the_owner_s_form_not_signed_by_a_device_of_theirs_is_refused(town, fiel
     conn, owner = town
     given = item(fields, signed_at=None)
     do_item(owner, conn, given)
-    assert answered(conn, given)["status"] == 403
+    assert answered(conn, given) == {
+        "status": 403,
+        "body": {"refused": [owner.words.say("errors.device.unpaired")]},
+    }
     assert letters(conn) == []
 
 

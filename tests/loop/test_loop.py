@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
 import pytest
+from fakes import Given
 from loop_town import (
     AFTERNOON,
     MORNING,
@@ -31,7 +32,7 @@ from hearth.state import load_state
 from hearth.storage import load_state_value
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
 from hearth.town.clock import ManualClock, Pace, TownClock
-from hearth.town.moves import NEEDS, Activity
+from hearth.town.moves import MAKINGS, NEEDS, READINGS, Activity
 from hearth.town.world import World
 
 # --- A day in the life ------------------------------------------------------------
@@ -47,6 +48,12 @@ def test_juniper_lives_a_full_day(conn):
     assert any(text.startswith("arrived ") for text in did)
     assert "finished sleeping" in did
     assert conn.execute("SELECT count(*) FROM memories").fetchone()[0] > 10
+
+
+def test_finishing_does_something_for_all_an_activity_can_read_or_make(conn):
+    loop = make_loop(conn, ManualClock(MORNING))
+    assert set(loop._readers) == set(READINGS)
+    assert set(loop._makers) == set(MAKINGS)
 
 
 def test_juniper_only_ever_picks_moves_on_offer(conn):
@@ -296,7 +303,9 @@ def test_the_scripted_mind_walks_off_to_practice_a_craft_of_its_own():
     world = World(
         TOWN,
         ManualClock(AFTERNOON),
-        extras_source=lambda key: (WHITTLE,) if key == "workshop" else (),
+        circumstances=Given(
+            extras_at=lambda key: (WHITTLE,) if key == "workshop" else ()
+        ),
     )
     decision = ScriptedMind(random.Random(1)).decide(
         world, needs_with(AFTERNOON, expression=0.9)
@@ -308,7 +317,7 @@ def test_the_scripted_mind_does_not_walk_off_to_what_it_has_had_enough_of():
     world = World(
         TOWN,
         ManualClock(AFTERNOON),
-        enough_source=lambda: frozenset({"tinker at the workbench"}),
+        circumstances=Given(enough_now=frozenset({"tinker at the workbench"})),
     )
     decision = ScriptedMind(random.Random(1)).decide(
         world, needs_with(AFTERNOON, expression=0.9)

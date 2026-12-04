@@ -14,8 +14,9 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import name_of
 from hearth.making.works import Works
 from hearth.remembering.diary import Diary, Entry
-from hearth.remembering.knowledge import craft_key, place_key
+from hearth.remembering.keys import craft_key, interest_key, place_key
 from hearth.remembering.memory import BIG_STRENGTH, PERSON_STRENGTH
+from hearth.resident.beliefs import Beliefs
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.evidence import borne_out_by
@@ -27,7 +28,6 @@ from hearth.resident.views import (
     SUBJECTS_SHOWN,
     Subject,
     Views,
-    interest_key,
     on_its_mind,
 )
 from hearth.storage import load_state_value, transaction
@@ -162,6 +162,7 @@ class Reflecting:
         growth, memory = life.growth, life.memory
         if self.reflector is None or growth is None:
             return False
+        beliefs = Beliefs(life.conn)
         crafts, practice, know_how = (
             crafting.crafts,
             crafting.practice,
@@ -184,7 +185,7 @@ class Reflecting:
             day=day,
             diary_entries=entries,
             stats=growth.stats(),
-            beliefs=growth.beliefs(),
+            beliefs=beliefs.held(),
             practice=practice.described(at) if practice else {},
             memories=memorable(memory.memories_between(start, end, at)),
             own_lines=self.character.own_lines() if self.character else (),
@@ -227,37 +228,32 @@ class Reflecting:
         # Everything the night changes goes in together, or none of it.
         with transaction(life.conn):
             kept = memory.keep_well_recalled(at)
-            if reflection is None:
-                self._let_lines_fade(at)
-                self._let_threads_drift(at)
-                self._let_interests_fade(day, at)
-                self._master_interests(day, at)
-                self._hold_and_fade_views(day, at)
-            else:
+            if reflection is not None:
                 for keep in reflection.keep:
                     kept += memory.keep(keep.memory_id, at, keep.words)
                 if reflection.beliefs is not None:
-                    new = growth.replace_beliefs(reflection.beliefs, at)
-                place = life.world.state.location
+                    new = beliefs.replace(reflection.beliefs, at)
                 for belief in new:
                     text = f'came to believe: "{belief.text}"'
-                    memory.note(at, "noticed", text, place, BELIEF_MEMORY_STRENGTH)
+                    memory.note(at, "noticed", text, life.place, BELIEF_MEMORY_STRENGTH)
                 self._revise_character(reflection, context, at)
-                self._let_lines_fade(at)
                 self._revise_threads(reflection, context, at)
-                self._let_threads_drift(at)
                 self._revise_interests(reflection, context, at)
-                self._let_interests_fade(day, at)
-                self._master_interests(day, at)
                 crafting.ask(reflection, context, at)
                 crafting.take_up(reflection, at)
                 crafting.revise_know_how(reflection, context, at)
                 self._settle(reflection, context, at)
                 self._revise_views(reflection, context, at)
-                self._hold_and_fade_views(day, at)
                 for half in reflection.half_remembered:
                     memory.half_remember(half.memory_id, half.words)
                 self._remember_night(day, reflection, at)
+            # What nothing has borne out, fed or thought of for too long fades, once
+            # the night has taken in what the day did; and hobbies are mastered.
+            self._let_lines_fade(at)
+            self._let_threads_drift(at)
+            self._let_interests_fade(day, at)
+            self._master_interests(day, at)
+            self._hold_and_fade_views(day, at)
         # Only once it is all in is the day looked back on: if it fails partway, it
         # is tried again on a later tick.
         self._try_again = None
@@ -273,7 +269,7 @@ class Reflecting:
             "Reflected on day %d: %d beliefs held, %d new; %d memories kept; %d lines "
             "of its own; %d threads open; %d interests.",
             day_of(day),
-            len(growth.beliefs()),
+            len(beliefs.held()),
             len(new),
             kept,
             len(self.character.own_lines()) if self.character else 0,
@@ -339,7 +335,7 @@ class Reflecting:
         interests, works = self.life.interests, self.works
         if interests is None or works is None:
             return
-        place = self.life.world.state.location
+        place = self.life.place
         for interest in interests.master(day, at, works.gone_out_about):
             self.life.memory.note(
                 at,
@@ -370,7 +366,7 @@ class Reflecting:
         threads, remembering = self.life.threads, self.life.memory
         if threads is None:
             return
-        place = self.life.world.state.location
+        place = self.life.place
         changes = threads.revise(reflection.threads, context.day_texts(), at)
         for thread in changes.opened:
             text = f'{OPENING[thread.kind]}: "{thread.text}"'
@@ -440,7 +436,7 @@ class Reflecting:
         revision = self.character.revise(
             reflection.character, reflection.let_go, context.day_texts(), at
         )
-        place = self.life.world.state.location
+        place = self.life.place
         for line in revision.added:
             text = f'learned about itself: "{line.text}"'
             self.life.memory.note(at, "noticed", text, place, CHARACTER_MEMORY_STRENGTH)
@@ -490,7 +486,7 @@ class Reflecting:
         ]
         for text in said:
             self.life.memory.note(
-                at, "noticed", text, self.life.world.state.location, SETTLED_STRENGTH
+                at, "noticed", text, self.life.place, SETTLED_STRENGTH
             )
 
     def _written_between(self, start: datetime, end: datetime) -> list[Written]:
@@ -596,9 +592,7 @@ class Reflecting:
             for _, new in changes.changed
         ]
         for text in told:
-            self.life.memory.note(
-                at, "noticed", text, self.life.world.state.location, VIEW_STRENGTH
-            )
+            self.life.memory.note(at, "noticed", text, self.life.place, VIEW_STRENGTH)
 
     def _hold_and_fade_views(self, day: date, at: datetime) -> None:
         """Its views of what was on its mind today hold up, and those left unthought

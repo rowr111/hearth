@@ -10,7 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import db_day, db_time, parse_db_day, parse_db_time, transaction
 
 MAX_SUMMARY_CHARS = 1000
 MAX_NOTES = 3
@@ -42,7 +42,7 @@ class Nights:
                 INSERT OR REPLACE INTO nights (day, at, summary, notes)
                 VALUES (?, ?, ?, ?)
                 """,
-                (day.isoformat(), db_time(at), summary, json.dumps(list(notes))),
+                (db_day(day), db_time(at), summary, json.dumps(list(notes))),
             )
         return Night(day, at, summary, notes)
 
@@ -55,14 +55,10 @@ class Nights:
         rows = self.conn.execute(
             """
             SELECT day, at, summary, notes FROM nights
-            WHERE ? IS NULL OR day < ?
-            ORDER BY day DESC LIMIT ?
+            WHERE :before IS NULL OR day < :before
+            ORDER BY day DESC LIMIT :limit
             """,
-            (
-                before.isoformat() if before else None,
-                before.isoformat() if before else None,
-                limit,
-            ),
+            {"before": db_day(before) if before else None, "limit": limit},
         ).fetchall()
         return [_night(row) for row in reversed(rows)]
 
@@ -70,14 +66,14 @@ class Nights:
         """The night that looked back on `day`, if one did."""
         row = self.conn.execute(
             "SELECT day, at, summary, notes FROM nights WHERE day = ?",
-            (day.isoformat(),),
+            (db_day(day),),
         ).fetchone()
         return _night(row) if row is not None else None
 
 
 def _night(row: sqlite3.Row) -> Night:
     return Night(
-        day=date.fromisoformat(row["day"]),
+        day=parse_db_day(row["day"]),
         at=parse_db_time(row["at"]),
         summary=row["summary"],
         notes=tuple(json.loads(row["notes"])),

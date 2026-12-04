@@ -9,7 +9,7 @@ from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
-from hearth.making.works import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
+from hearth.making.cabinet import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
 from hearth.thinking.budget import Budget
 from hearth.thinking.tidying import (
     Filing,

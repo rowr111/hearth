@@ -30,6 +30,7 @@ from hearth.resident.identity import Identity
 from hearth.storage import (
     db_time,
     load_state_value,
+    marks,
     parse_db_time,
     save_state,
     transaction,
@@ -210,14 +211,14 @@ class Translations:
         of the pages, and not failed at MAX_TRIES times; newest first, each text
         once, as many as fit in `limit` characters, but always at least one."""
         done = {
-            row[0]
+            row["source"]
             for row in self.conn.execute(
                 "SELECT source FROM translations GROUP BY source HAVING COUNT(*) >= ?",
                 (len(LANGUAGES),),
             )
         }
         failed = {
-            row[0]
+            row["source"]
             for row in self.conn.execute(
                 "SELECT source FROM translation_tries WHERE tries >= ?", (MAX_TRIES,)
             )
@@ -240,42 +241,43 @@ class Translations:
     def keep(self, translated: Mapping[str, Mapping[str, str]], at: datetime) -> None:
         """Keep each text's translations, by language, all at once."""
         with transaction(self.conn):
-            for source, languages in translated.items():
-                for language, text in languages.items():
-                    if language in LANGUAGES:
-                        self.conn.execute(
-                            "INSERT OR REPLACE INTO translations "
-                            "(source, language, text, at) VALUES (?, ?, ?, ?)",
-                            (source, language, text, db_time(at)),
-                        )
-                self.conn.execute(
-                    "DELETE FROM translation_tries WHERE source = ?", (source,)
-                )
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO translations "
+                "(source, language, text, at) VALUES (?, ?, ?, ?)",
+                [
+                    (source, language, text, db_time(at))
+                    for source, languages in translated.items()
+                    for language, text in languages.items()
+                    if language in LANGUAGES
+                ],
+            )
+            self.conn.executemany(
+                "DELETE FROM translation_tries WHERE source = ?",
+                [(source,) for source in translated],
+            )
 
     def failed(self, texts: Iterable[str], at: datetime) -> None:
         """Count one more failed try at each of `texts`."""
         with transaction(self.conn):
-            for text in texts:
-                self.conn.execute(
-                    """
-                    INSERT INTO translation_tries (source, tries, last_at)
-                    VALUES (?, 1, ?)
-                    ON CONFLICT (source)
-                    DO UPDATE SET tries = tries + 1, last_at = excluded.last_at
-                    """,
-                    (text, db_time(at)),
-                )
+            self.conn.executemany(
+                """
+                INSERT INTO translation_tries (source, tries, last_at)
+                VALUES (?, 1, ?)
+                ON CONFLICT (source)
+                DO UPDATE SET tries = tries + 1, last_at = excluded.last_at
+                """,
+                [(text, db_time(at)) for text in texts],
+            )
 
     def in_language(self, texts: Sequence[str], language: str) -> dict[str, str]:
         """The translations into `language` there are of `texts`, by text."""
         found: dict[str, str] = {}
         for start in range(0, len(texts), 500):
             part = list(dict.fromkeys(texts[start : start + 500]))
-            marks = ", ".join("?" for _ in part)
             found |= dict(
                 self.conn.execute(
                     f"SELECT source, text FROM translations "
-                    f"WHERE language = ? AND source IN ({marks})",
+                    f"WHERE language = ? AND source IN ({marks(len(part))})",
                     (language, *part),
                 ).fetchall()
             )

@@ -3,6 +3,7 @@ import random
 from datetime import datetime, timedelta
 
 import pytest
+from fakes import Given
 
 from hearth.town.clock import ManualClock, day_number, day_text
 from hearth.town.moves import Activity
@@ -194,7 +195,9 @@ def test_what_is_on_offer_at_another_place_at_another_time():
     assert "count stars" not in labels(world.activities_on_offer(meadow, AFTERNOON))
     assert "count stars" in labels(world.activities_on_offer(meadow, NIGHT))
     enough_world = World(
-        world.town, world.clock, enough_source=lambda: frozenset({"fix the chair"})
+        world.town,
+        world.clock,
+        circumstances=Given(enough_now=frozenset({"fix the chair"})),
     )
     assert enough_world.activities_on_offer(shed, AFTERNOON) == []
 
@@ -336,7 +339,9 @@ def test_what_is_true_is_worked_out_once_for_each_look():
         return frozenset()
 
     world = World(
-        parse_town(SMALL), ManualClock(AFTERNOON), conditions_source=conditions
+        parse_town(SMALL),
+        ManualClock(AFTERNOON),
+        circumstances=Given(conditions_now=conditions),
     )
     world.observe()  # here, and on arriving after each walk
     assert len(asked) == 1
@@ -692,7 +697,9 @@ def extras_world():
     extras = {"place_two": (WHITTLE,)}
     clock = ManualClock(AFTERNOON)
     world = World(
-        parse_town(SMALL), clock, extras_source=lambda key: extras.get(key, ())
+        parse_town(SMALL),
+        clock,
+        circumstances=Given(extras_at=lambda key: extras.get(key, ())),
     )
     return world, clock
 
@@ -789,7 +796,7 @@ def home_at(hour, weather=None):
     clock = ManualClock(
         local(2026, 11, 27, hour) if hour >= 12 else local(2026, 11, 28, hour)
     )
-    return World(town, clock, weather_source=lambda: weather), clock
+    return World(town, clock, circumstances=Given(weather_now=weather)), clock
 
 
 def test_sleep_ends_at_dawn_when_it_comes_first():
@@ -886,7 +893,7 @@ def test_an_activity_can_only_tend_a_chore_that_exists():
 def chore_world(states, hour=14):
     town = chore_town()
     clock = ManualClock(local(2026, 11, 27, hour))
-    return World(town, clock, chores_source=lambda: states)
+    return World(town, clock, circumstances=Given(chore_states=states))
 
 
 def test_a_chore_s_condition_holds_until_it_runs_out():
@@ -919,14 +926,18 @@ def test_what_else_it_notices_is_asked_for_where_it_is():
         asked.append(place)
         return ["A note is tied to the gate."] if place == "place_one" else []
 
-    world = World(parse_town(SMALL), ManualClock(AFTERNOON), notices_source=notices)
+    world = World(
+        parse_town(SMALL),
+        ManualClock(AFTERNOON),
+        circumstances=Given(notices_at=notices),
+    )
     assert world.observe().notices == ("A note is tied to the gate.",)
     assert asked == ["place_one"]
     elsewhere = World(
         parse_town(SMALL),
         ManualClock(AFTERNOON),
         WorldState(location="place_two"),
-        notices_source=notices,
+        circumstances=Given(notices_at=notices),
     )
     assert elsewhere.observe().notices == ()
 
@@ -934,10 +945,10 @@ def test_what_else_it_notices_is_asked_for_where_it_is():
 def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
     town = load_town()
     clock = ManualClock(local(2026, 11, 27, 14, 20))
-    going = World(town, clock, chores_source=lambda: {"clock": "going"})
+    going = World(town, clock, circumstances=Given(chore_states={"clock": "going"}))
     day = day_text(day_number(clock.now()))
     assert going.observe().time == f"It is afternoon on {day}, 2:20 pm."
-    stopped = World(town, clock, chores_source=lambda: {"clock": "out"})
+    stopped = World(town, clock, circumstances=Given(chore_states={"clock": "out"}))
     assert stopped.observe().time == (
         f"It is afternoon on {day}, but you are not sure of the time."
     )
@@ -949,7 +960,7 @@ def test_on_its_birthday_in_the_town_it_is_told_so_after_the_time():
     # Day 366, the first of year 2 (2000 was a leap year: days, not dates).
     clock = ManualClock(local(2000, 12, 31, 9))
     assert day_number(clock.now()) == 366
-    world = World(town, clock, chores_source=lambda: {"clock": "going"})
+    world = World(town, clock, circumstances=Given(chore_states={"clock": "going"}))
     assert world.observe().time == (
         "It is morning on day 1 of year 2, 9:00 am. A year ago today you came to "
         "live in the town: it is your birthday here."
@@ -965,7 +976,7 @@ def test_what_feels_stale_is_told():
     world = World(
         parse_town(SMALL),
         ManualClock(AFTERNOON),
-        stale_source=lambda: frozenset({"lie in the grass"}),
+        circumstances=Given(stale_now=frozenset({"lie in the grass"})),
     )
     assert world.observe().notices == (
         "After so much lying in the grass yesterday, it feels stale today.",
@@ -976,7 +987,7 @@ def test_what_it_has_had_enough_of_is_not_on_offer_and_refused_with_a_reason():
     world = World(
         parse_town(SMALL),
         ManualClock(AFTERNOON),
-        enough_source=lambda: frozenset({"lie in the grass"}),
+        circumstances=Given(enough_now=frozenset({"lie in the grass"})),
     )
     assert "lie in the grass" not in offered(world)
     world.choose(["lie in the grass"])

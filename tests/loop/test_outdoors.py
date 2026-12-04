@@ -59,7 +59,7 @@ def test_stargazing_needs_a_clear_sky_and_watering_needs_dry_weather(tmp_path):
 
 def test_with_no_weather_the_sky_counts_as_clear_and_dry(conn):
     loop = weather_loop(conn, ManualClock(AFTERNOON), Prefer("tidy the den"), Skies())
-    assert {"clear sky", "dry"} <= loop._conditions()
+    assert {"clear sky", "dry"} <= loop.world.conditions
 
 
 def test_rain_wears_on_it_outdoors_but_not_indoors(tmp_path):

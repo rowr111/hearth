@@ -8,21 +8,21 @@ from pathlib import Path
 
 from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life, PutUpWords
+from hearth.loop.making import Maker
 from hearth.making.paintings import (
-    PICTURE_SUFFIX,
     SUBJECTS_COMPARED,
     PaintingError,
     painted,
+    picture_file,
     read_painting,
     resting,
     revised,
     subject_words,
 )
-from hearth.making.works import PAINTING, Work, WorkError, Works
+from hearth.making.works import PAINTING, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.painting import LookContext, Painter, PaintingContext
 from hearth.thinking.screening import PictureScreener
-from hearth.town.clock import real_time
 
 # How strong the memory of painting something of its own starts; and how many of
 # its paintings before the last it is shown at the easel, by title and subject.
@@ -39,7 +39,7 @@ HUNG = PutUpWords(
 log = logging.getLogger(__name__)
 
 
-class Easel:
+class Easel(Maker):
     def __init__(
         self,
         life: Life,
@@ -53,32 +53,27 @@ class Easel:
         painting before it is kept, and `paintings_folder` is where their pictures
         are kept, with the paintings themselves in `works`; without all four, it is
         not offered the easel. `crafting` has its notes on its crafts."""
-        self.life = life
-        self.crafting = crafting
-        self.works = works
+        super().__init__(life, crafting, works)
         self.painter = painter
         self.picture_screener = picture_screener
         self.paintings_folder = paintings_folder
-        # What it painted just now, if anything, for the note on the go at painting
-        # that follows (see the crafts' practice_go).
-        self.made: Work | None = None
         # What it made of what it painted just now, looking at it, if anything, for
         # the note on the go at painting that follows.
         self.looked: str | None = None
 
-    def room_to_paint(self, now: datetime) -> bool:
-        """Whether it may paint now (see making.paintings)."""
-        clock = self.life.clock
+    def can_paint(self) -> bool:
+        """Whether it has it in it to paint now (see situation's Able): with a
+        painter, whose paintings are checked and kept, and the day's allowance
+        allowing it; whether it may paint more today is its works' to say (see
+        making.paintings)."""
         return (
-            self.works is not None
-            and self.painter is not None
+            self.painter is not None
             and self.picture_screener is not None
             and self.paintings_folder is not None
-            and self.works.room_to_paint(now, lambda moment: real_time(clock, moment))
             and self.painter.can_paint()
         )
 
-    def paint(self, at: datetime, place: str, doing: str) -> None:
+    def make(self, at: datetime, place: str, doing: str) -> None:
         """Paint something of its own at the easel (see making.paintings and
         thinking.painting), from its day and its own earlier paintings, then step
         back to look at it, and mend it if it likes. It is kept, with its picture,
@@ -204,9 +199,10 @@ class Easel:
         folder = self.paintings_folder
         assert folder is not None
         folder.mkdir(parents=True, exist_ok=True)
-        beside = folder / f"{number}{PICTURE_SUFFIX}.part"
+        kept = picture_file(folder, number)
+        beside = kept.with_name(f"{kept.name}.part")
         beside.write_bytes(picture)
-        beside.replace(folder / f"{number}{PICTURE_SUFFIX}")
+        beside.replace(kept)
 
     def made_lines(self) -> list[str]:
         """What it painted just now, if anything, as the note on the go is told it:

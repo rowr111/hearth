@@ -201,7 +201,7 @@ class People:
         """Everyone the resident knows, by internal key: the owner by `keeper`, what
         it calls them, and everyone else by their username, revoked or not."""
         rows = self.conn.execute("SELECT id, username FROM people").fetchall()
-        return {KEEPER: keeper} | {row[0]: row[1] for row in rows}
+        return {KEEPER: keeper} | {row["id"]: row["username"] for row in rows}
 
     def _select(self, rest: str, params: tuple = ()) -> list[Person]:
         rows = self.conn.execute(
@@ -209,10 +209,10 @@ class People:
         ).fetchall()
         return [
             Person(
-                id=row[0],
-                username=row[1],
-                came_at=parse_db_time(row[2]),
-                revoked_at=parse_db_time_or_none(row[3]),
+                id=row["id"],
+                username=row["username"],
+                came_at=parse_db_time(row["came_at"]),
+                revoked_at=parse_db_time_or_none(row["revoked_at"]),
             )
             for row in rows
         ]

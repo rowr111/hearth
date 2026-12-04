@@ -6,6 +6,8 @@ import pytest
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
+from hearth.remembering.fixation import name_word
+from hearth.remembering.keys import letter_key, place_key
 from hearth.remembering.knowledge import (
     LETTER_CHARS,
     MOST_CHARS,
@@ -14,9 +16,6 @@ from hearth.remembering.knowledge import (
     Moment,
     Thing,
     handed_over,
-    letter_key,
-    name_word,
-    place_key,
     relevant,
 )
 from hearth.resident.practice import Practice

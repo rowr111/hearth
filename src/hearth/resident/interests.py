@@ -41,7 +41,7 @@ from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import db_day, db_time, parse_db_day, parse_db_time, transaction
 from hearth.town.clock import reflection_day
 from hearth.words import one_line
 
@@ -288,13 +288,13 @@ class Interests:
     def nights_fed(self, interest_id: int, first: date, last: date) -> set[date]:
         """The nights from `first` to `last` that fed an interest."""
         return {
-            date.fromisoformat(day)
+            parse_db_day(day)
             for (day,) in self.conn.execute(
                 """
                 SELECT day FROM interest_feeds
                 WHERE interest = ? AND day >= ? AND day <= ?
                 """,
-                (interest_id, first.isoformat(), last.isoformat()),
+                (interest_id, db_day(first), db_day(last)),
             )
         }
 
@@ -329,11 +329,10 @@ class Interests:
             if interest.stage == "hobby" and works_out(interest.id) >= MASTERED_WORKS
         ]
         with transaction(self.conn):
-            for interest in ready:
-                self.conn.execute(
-                    "UPDATE interests SET mastered_at = ? WHERE id = ?",
-                    (db_time(at), interest.id),
-                )
+            self.conn.executemany(
+                "UPDATE interests SET mastered_at = ? WHERE id = ?",
+                [(db_time(at), interest.id) for interest in ready],
+            )
         mastered = {interest.id for interest in ready}
         return [interest for interest in self.active(day) if interest.id in mastered]
 
@@ -382,22 +381,21 @@ class Interests:
         )
         faded = weakest_first[: max(0, len(kept_up) - cap)]
         with transaction(self.conn):
-            for interest in faded:
-                self.conn.execute(
-                    "UPDATE interests SET faded_on = ? WHERE id = ?",
-                    (day.isoformat(), interest.id),
-                )
+            self.conn.executemany(
+                "UPDATE interests SET faded_on = ? WHERE id = ?",
+                [(db_day(day), interest.id) for interest in faded],
+            )
         return faded
 
     def _as_of(self, row: sqlite3.Row, day: date) -> Interest:
         feeds = [
-            (date.fromisoformat(fed["day"]), fed["lift"])
+            (parse_db_day(fed["day"]), fed["lift"])
             for fed in self.conn.execute(
                 """
                 SELECT day, lift FROM interest_feeds WHERE interest = ? AND day <= ?
                 ORDER BY day
                 """,
-                (row["id"], day.isoformat()),
+                (row["id"], db_day(day)),
             )
         ]
         # Unfulfilling: its latest measured feeds did not lift it on the whole, so
@@ -422,7 +420,7 @@ class Interests:
             >= SPARK_NIGHTS
         )
         formed_at = parse_db_time(row["formed_at"])
-        faded_on = date.fromisoformat(row["faded_on"]) if row["faded_on"] else None
+        faded_on = parse_db_day(row["faded_on"]) if row["faded_on"] else None
         mastered = row["mastered_at"] is not None
         quiet_since = _quiet_from(last_fed, formed_at)
         fading_after, _, _ = _waits(unfulfilling, mastered)
@@ -471,7 +469,7 @@ class Interests:
             INSERT OR IGNORE INTO interest_feeds (interest, day, evidence, activity, lift)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (interest_id, day.isoformat(), evidence, activity, lift),
+            (interest_id, db_day(day), evidence, activity, lift),
         )
         self.conn.execute(
             "UPDATE interests SET faded_on = NULL WHERE id = ?", (interest_id,)

@@ -6,6 +6,7 @@ from hearth import storage
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
+from hearth.making.cabinet import Cabinet
 from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
@@ -90,8 +91,9 @@ def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
 def test_the_names_of_the_writing_s_folders_wait(conn):
     works = Works(conn)
     works.piece("a poem", "Moss", "Moss on the stones.", at(1), "home")
-    [moss] = works.in_cabinet()
-    works.file(moss, "Weather", "Poems", at(2))
+    cabinet = Cabinet(conn)
+    [moss] = cabinet.in_cabinet()
+    cabinet.file(moss, "Weather", "Poems", at(2))
     waiting = dict(Translations(conn).waiting(1000))
     for name in ("Weather", "Poems"):
         assert waiting[name] == "the name of a folder Juniper keeps its writing in"

@@ -9,9 +9,9 @@ from datetime import datetime
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
-from hearth.making.works import MUSIC, PAINTING, Works
+from hearth.making.works import Works
 from hearth.reading.books import Shelf
-from hearth.remembering.lookups import Lookups, what_to_look_up
+from hearth.remembering.lookups import Lookups
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
@@ -30,18 +30,11 @@ from hearth.site.api.shared import (
 )
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
-from hearth.situation import (
-    conditions_now,
-    had_enough,
-    place_notices,
-    stale_on,
-    to_look_up,
-)
+from hearth.situation import Situation, Tables
 from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
-from hearth.thinking.budget import WRITING_SHARE, Budget
 from hearth.town.chores import Chores
-from hearth.town.clock import real_clock, real_time, reflection_day
+from hearth.town.clock import real_clock
 from hearth.town.finds import Finds
 from hearth.town.mending import Mending
 from hearth.town.world import World
@@ -63,7 +56,7 @@ def _details(
     words = context.words
     thoughts = Thoughts(conn).latest(THOUGHTS_SHOWN)
     return {
-        "told": None if context.visitor else _told(context, conn, said, now),
+        "told": None if context.visitor else _told(context, conn, said),
         "thinking": {
             "heading": words.say("details.thinking"),
             "thoughts": [thought(context, said, t) for t in thoughts],
@@ -91,89 +84,43 @@ class Told:
     at: datetime | None = None
 
 
-def what_it_is_told(
-    context: PageContext, conn: sqlite3.Connection, now: datetime
-) -> Told:
+def what_it_is_told(context: PageContext, conn: sqlite3.Connection) -> Told:
     """What the resident is told (see Told), in the page's language."""
-    words, name = context.words, context.names.name
-    world_state, needs = load_state(conn, context.town)
-    weather = known_weather(conn, real_clock(context.clock).now())
-    waking = words.say("panels.waking", name=name)
-    if world_state is None or needs is None:
-        observation, feelings = waking, ""
-    else:
-        # Built as the loop builds its own, so what it is told here is what it is
-        # told there.
-        today = reflection_day(now)
-        older_diary = context.diary is not None and context.diary.has_entries_before(
-            today
-        )
-        topic = to_look_up(Lookups(conn), Threads(conn), Interests(conn), now)
-        world = World(
-            context.town,
-            context.clock,
-            world_state,
-            conditions_source=lambda: conditions_now(
-                older_diary,
-                Letters(conn),
-                Board(conn),
-                Finds(conn, ()),
-                weather,
-                something_to_look_up=topic is not None,
-                room_to_write=Works(conn).room_today(now),
-                has_works=bool(Works(conn).latest(1)),
-                room_to_read=(
-                    context.books_folder is not None
-                    and Shelf(conn, context.books, context.books_folder).room_to_read(
-                        now
-                    )
-                ),
-                room_to_paint=(
-                    Works(conn).room_to_paint(
-                        now, lambda moment: real_time(context.clock, moment)
-                    )
-                    and _big_model_allowed(conn, context)
-                ),
-                room_to_play=(
-                    Works(conn).room_to_play(
-                        now, lambda moment: real_time(context.clock, moment)
-                    )
-                    and _big_model_allowed(conn, context)
-                ),
-                paintings_hung=bool(Works(conn).shown(PAINTING)),
-                tunes_in_jukebox=bool(Works(conn).shown(MUSIC)),
-            ),
-            extras_source=Crafts(conn, context.town).activities_at,
-            weather_source=lambda: weather,
-            chores_source=lambda: Chores(conn, context.town).states(now),
-            stale_source=lambda: stale_on(today, Growth(conn), context.town),
-            enough_source=lambda: had_enough(needs.recent),
-            notices_source=lambda place: place_notices(
-                context.town,
-                place,
-                Letters(conn),
-                Board(conn),
-                now,
-                what_to_look_up(topic) if topic is not None else None,
-                Mending(conn),
-            ),
-        )
-        observation = world.observe().render()
-        feelings = needs.describe()
     told = None if context.language == ENGLISH else load_state_value(conn, TOLD)
-    if told is None:
-        return Told(observation, feelings)
-    return Told(told["observation"], told["feelings"], parse_db_time(told["at"]))
-
-
-def _big_model_allowed(conn: sqlite3.Connection, context: PageContext) -> bool:
-    """Whether the big model, which paints and makes up tunes, is still within the
-    day's allowance, as the loop's painter and composer ask (see thinking.painting
-    and thinking.composing): always, when the allowance is not known."""
-    if context.allowance is None:
-        return True
-    spent = Budget(conn, real_clock(context.clock), context.allowance).spent_today()
-    return spent < context.allowance * WRITING_SHARE
+    if told is not None:
+        return Told(told["observation"], told["feelings"], parse_db_time(told["at"]))
+    world_state, needs = load_state(conn, context.town)
+    if world_state is None or needs is None:
+        return Told(context.words.say("panels.waking", name=context.names.name), "")
+    weather = known_weather(conn, real_clock(context.clock).now())
+    # Built as the loop builds its own, so what it is told here is what it is
+    # told there.
+    town = context.town
+    books = context.books_folder
+    situation = Situation(
+        town,
+        context.clock,
+        Tables(
+            letters=Letters(conn),
+            board=Board(conn),
+            finds=Finds(conn, ()),
+            works=Works(conn),
+            mending=Mending(conn),
+            crafts=Crafts(conn, town),
+            chores=Chores(conn, town),
+            shelf=Shelf(conn, context.books, books) if books is not None else None,
+            lookups=Lookups(conn),
+            threads=Threads(conn),
+            interests=Interests(conn),
+            growth=Growth(conn),
+        ),
+        able=context.able,
+        diary=context.diary,
+        weather=lambda: weather,
+        needs=needs,
+    )
+    world = World(town, context.clock, world_state, situation)
+    return Told(world.observe().render(), needs.describe())
 
 
 def holding_words(context: PageContext, conn: sqlite3.Connection) -> str | None:
@@ -186,13 +133,11 @@ def holding_words(context: PageContext, conn: sqlite3.Connection) -> str | None:
     return context.words.say("found.holding", what=what)
 
 
-def _told(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
-) -> Data:
+def _told(context: PageContext, conn: sqlite3.Connection, said: Translated) -> Data:
     """What the resident is told, word for word (see Told): in another language
     than English, line by line, with when it was told it."""
     words = context.words
-    told = what_it_is_told(context, conn, now)
+    told = what_it_is_told(context, conn)
     heading = words.say("details.told", name=context.names.name)
     if told.at is None:
         return {

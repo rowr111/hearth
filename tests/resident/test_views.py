@@ -78,7 +78,7 @@ def test_what_was_on_its_mind_lately_comes_latest_first_within_the_week(views):
 def test_a_view_quoting_what_it_said_is_formed_at_first_firmness(views):
     changes = views.revise([LOUD], SAID, NAMES, DAY, NIGHT)
     [view] = views.current()
-    assert changes.formed == [view]
+    assert changes.formed == (view,)
     assert (view.name, view.text, view.firmness) == (
         "the path by the stream",
         LOUD.text,
@@ -96,7 +96,7 @@ def test_a_view_quoting_what_it_said_is_formed_at_first_firmness(views):
     ],
 )
 def test_a_view_needs_a_shown_subject_and_a_quote_of_what_it_said(views, item):
-    assert views.revise([item], SAID, NAMES, DAY, NIGHT).formed == []
+    assert views.revise([item], SAID, NAMES, DAY, NIGHT).formed == ()
 
 
 def test_only_a_few_views_are_formed_a_night(views):
@@ -109,7 +109,7 @@ def test_only_a_few_views_are_formed_a_night(views):
 def test_changing_its_mind_needs_a_why_and_keeps_the_old_view(views):
     views.revise([LOUD], SAID, NAMES, DAY, NIGHT)
     calm = ProposedView("place:stream", "The stream calms me.", "loud and cold")
-    assert views.revise([calm], SAID, NAMES, DAY, NIGHT).changed == []
+    assert views.revise([calm], SAID, NAMES, DAY, NIGHT).changed == ()
     calm = ProposedView(
         "place:stream", "The stream calms me.", "loud and cold", "it soothed me"
     )
@@ -140,7 +140,7 @@ def test_a_view_changed_after_a_week_unthought_is_not_let_go_the_same_night(view
 def test_saying_the_same_again_is_no_change_of_mind(views):
     views.revise([LOUD], SAID, NAMES, DAY, NIGHT)
     again = ProposedView(LOUD.subject, LOUD.text, LOUD.evidence, "still true")
-    assert views.revise([again], SAID, NAMES, DAY, NIGHT).changed == []
+    assert views.revise([again], SAID, NAMES, DAY, NIGHT).changed == ()
 
 
 # --- Firmness -----------------------------------------------------------------------

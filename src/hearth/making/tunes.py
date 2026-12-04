@@ -53,13 +53,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
+from typing import Literal
 
-from hearth.making.unread import Unread
+from hearth.making.unread import Unread, numbered_lines
 from hearth.words import count_of
 
 # The keyboard's sounds, and the one played unless the tune says.
-SOUNDS = ("piano", "organ", "bell", "pluck", "flute")
-DEFAULT_SOUND = "piano"
+type Sound = Literal["piano", "organ", "bell", "pluck", "flute"]
+SOUNDS: tuple[Sound, ...] = ("piano", "organ", "bell", "pluck", "flute")
+DEFAULT_SOUND: Sound = "piano"
 # How many beats a minute: at least, at most, and unless the tune says.
 SLOWEST = 40
 FASTEST = 200
@@ -87,8 +89,9 @@ MOST_REWORKINGS = 5
 IN_JUKEBOX = 20
 
 # The parts of a tune, and a rest as it is written.
-MELODY = "melody"
-UNDER = "under"
+type Part = Literal["melody", "under"]
+MELODY: Part = "melody"
+UNDER: Part = "under"
 REST = "rest"
 
 # The tempo, as the description puts it: the first word whose beats a minute it is
@@ -151,7 +154,7 @@ class Note:
 class Phrase:
     """A line of a tune's notes, in its part (MELODY or UNDER)."""
 
-    part: str
+    part: Part
     notes: tuple[Note, ...]
 
     @property
@@ -167,8 +170,8 @@ class Tune:
     """A tune: its sound, its under part's if that is another, its tempo, and its
     lines in order, each a phrase or a remark to itself (a str, its # included)."""
 
-    sound: str
-    under_sound: str | None
+    sound: Sound
+    under_sound: Sound | None
     tempo: int
     lines: tuple[Phrase | str, ...]
 
@@ -194,7 +197,7 @@ class Tune:
         lines += [line if isinstance(line, str) else line.text() for line in self.lines]
         return "\n".join(lines)
 
-    def _phrases(self, part: str) -> tuple[Phrase, ...]:
+    def _phrases(self, part: Part) -> tuple[Phrase, ...]:
         return tuple(
             line
             for line in self.lines
@@ -218,8 +221,8 @@ class Timed:
 class _Settings:
     """What a tune's text says of its sounds and tempo, each None if it does not."""
 
-    sound: str | None = None
-    under_sound: str | None = None
+    sound: Sound | None = None
+    under_sound: Sound | None = None
     tempo: int | None = None
 
 
@@ -343,13 +346,8 @@ def _read_lines(
     settings = _Settings()
     lines: list[tuple[int, Phrase | str]] = []
     unread: list[Unread] = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        line = line.strip()
-        if not line:
-            continue
-        if number > MOST_LINES:
-            unread.append(Unread(number, line, f"past the first {MOST_LINES} lines"))
-            continue
+    within, past = numbered_lines(text, MOST_LINES)
+    for number, line in within:
         try:
             read = _read_line(line)
             if isinstance(read, _Settings):
@@ -358,7 +356,7 @@ def _read_lines(
                 lines.append((number, read))
         except TuneError as error:
             unread.append(Unread(number, line, str(error)))
-    return settings, lines, unread
+    return settings, lines, unread + past
 
 
 def _read_line(line: str) -> Phrase | str | _Settings:
@@ -400,7 +398,7 @@ def _settled(settings: _Settings, read: _Settings) -> _Settings:
     return _Settings(settings.sound, settings.under_sound, read.tempo)
 
 
-def _sound(words: Sequence[str]) -> str:
+def _sound(words: Sequence[str]) -> Sound:
     if len(words) != 1 or words[0].lower() not in SOUNDS:
         raise TuneError(f"a sound is one of {', '.join(SOUNDS)}")
     return words[0].lower()
@@ -510,7 +508,7 @@ def _over(phrase: Phrase, notes: int, phrases: int) -> str | None:
     return None
 
 
-def _is_part(line: Phrase | str, part: str) -> bool:
+def _is_part(line: Phrase | str, part: Part) -> bool:
     return isinstance(line, Phrase) and line.part == part
 
 

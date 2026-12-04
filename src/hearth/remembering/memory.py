@@ -47,7 +47,7 @@ from hearth.remembering.fixation import (
     crowding,
     telling_words,
 )
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import db_time, marks, parse_db_time, transaction
 from hearth.town.clock import reflection_day, reflection_span, when_text
 from hearth.town.world import Event
 from hearth.words import join, one_line, times
@@ -343,17 +343,17 @@ class Memory:
         ids = list(letters)
         if not ids:
             return 0
-        marks = ", ".join("?" * len(ids))
+        places = marks(len(ids))
         with transaction(self.conn):
             self.conn.execute(
                 "DELETE FROM thread_memories WHERE memory IN "
-                f"(SELECT id FROM memories WHERE letter IN ({marks}))",
+                f"(SELECT id FROM memories WHERE letter IN ({places}))",
                 ids,
             )
             cursor = self.conn.execute(
-                f"DELETE FROM memories WHERE letter IN ({marks})", ids
+                f"DELETE FROM memories WHERE letter IN ({places})", ids
             )
-            self.conn.execute(f"DELETE FROM feed WHERE letter IN ({marks})", ids)
+            self.conn.execute(f"DELETE FROM feed WHERE letter IN ({places})", ids)
         return cursor.rowcount
 
     def forget_person(self, person: str) -> int:
@@ -417,15 +417,17 @@ class Memory:
             (db_time(start), db_time(end), db_time(start), db_time(end)),
         ).fetchall()
         with transaction(self.conn):
-            for row in rows:
-                self.conn.execute(
-                    "UPDATE memories SET strength = ?, touched_at = ? WHERE id = ?",
+            self.conn.executemany(
+                "UPDATE memories SET strength = ?, touched_at = ? WHERE id = ?",
+                [
                     (
                         min(1.0, _current(row, now) + REREAD_BOOST),
                         db_time(now),
                         row["id"],
-                    ),
-                )
+                    )
+                    for row in rows
+                ],
+            )
         return len(rows)
 
     def memories_between(
@@ -553,19 +555,19 @@ class Memory:
     def _let_go(self, memory_ids: list[int], at: datetime) -> None:
         """Send kept memories back to short-term, to fade from where they are now.
         They must come back to mind on new days to be kept again."""
-        for memory_id in memory_ids:
-            row = self.conn.execute(
-                "SELECT strength, touched_at, kept_at, first_of FROM memories WHERE id = ?",
-                (memory_id,),
-            ).fetchone()
-            self.conn.execute(
-                """
-                UPDATE memories
-                SET kept_at = NULL, strength = ?, touched_at = ?, recall_days = 0
-                WHERE id = ?
-                """,
-                (_current(row, at), db_time(at), memory_id),
-            )
+        rows = self.conn.execute(
+            "SELECT id, strength, touched_at, kept_at, first_of FROM memories "
+            f"WHERE id IN ({marks(len(memory_ids))})",
+            memory_ids,
+        ).fetchall()
+        self.conn.executemany(
+            """
+            UPDATE memories
+            SET kept_at = NULL, strength = ?, touched_at = ?, recall_days = 0
+            WHERE id = ?
+            """,
+            [(_current(row, at), db_time(at), row["id"]) for row in rows],
+        )
 
     def recall(self, place: str, now: datetime, cue: str = "") -> list[Recollection]:
         """Bring back the strongest memories of this place, and any from earlier days
@@ -617,9 +619,9 @@ class Memory:
         just recalled, are left be."""
         if not memory_ids:
             return []
-        marks = ", ".join("?" for _ in memory_ids)
         rows = self.conn.execute(
-            f"SELECT {_COLUMNS} FROM memories WHERE id IN ({marks})", tuple(memory_ids)
+            f"SELECT {_COLUMNS} FROM memories WHERE id IN ({marks(len(memory_ids))})",
+            tuple(memory_ids),
         ).fetchall()
         chosen = [(_current(row, now), row, True) for row in rows if _ready(row, now)]
         return self._bring_back(chosen, now)

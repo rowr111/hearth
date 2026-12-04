@@ -6,11 +6,12 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from hearth.loop.life import REREAD_MEMORY_STRENGTH, Life, noticed_in
+from hearth.loop.life import Life, noticed_in
 from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import Letter, LetterError, Letters
 from hearth.mail.people import name_of
-from hearth.remembering.knowledge import Moment, letter_key, pin_key
+from hearth.remembering.keys import letter_key, pin_key
+from hearth.remembering.knowledge import Moment
 from hearth.remembering.memory import Recollection
 from hearth.storage import transaction
 from hearth.thinking.screening import Screener
@@ -213,15 +214,7 @@ class Mail:
             f'"{excerpt(note.text)}"'
         )
         with transaction(self.life.conn):
-            self.life.memory.note(
-                at,
-                "noticed",
-                text,
-                place,
-                REREAD_MEMORY_STRENGTH,
-                person=note.person,
-                letter=note.id,
-            )
+            self.life.reread(at, place, text, person=note.person, letter=note.id)
             # What it remembers of them comes back, which counts as being reminded.
             self.life.memory.recall_about(note.person, at, cue=note.text)
 

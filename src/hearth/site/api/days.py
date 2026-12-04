@@ -13,6 +13,7 @@ import sqlite3
 from datetime import datetime
 
 from hearth.mail.board import Board
+from hearth.mail.letters import Letters
 from hearth.making.works import Works
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thoughts
@@ -21,20 +22,21 @@ from hearth.site.api.shared import (
     Data,
     collection,
     diary_today,
-    find_name,
-    label_day,
+    found_words,
     listed,
     page,
     painted_work,
+    pin_item,
     played_work,
     thought,
+    tune_words,
     works_words,
     written,
     written_work,
 )
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
-from hearth.site.when import day_label
+from hearth.site.when import day_label, day_label_of
 from hearth.site.words import Words
 from hearth.town.clock import day_of, reflection_day, today_span
 
@@ -110,8 +112,7 @@ def _days(
                 _tunes_today(context, conn, said, now),
                 words.say("days.no_tunes"),
             ),
-            "play": words.say("tunes.play"),
-            "stop": words.say("tunes.stop"),
+            **tune_words(words),
         },
         "finds": listed(
             words.say("days.found", name=name),
@@ -122,7 +123,7 @@ def _days(
             words.say("days.closed", name=name),
             [
                 {
-                    "day": label_day(words, thread.closed_at),
+                    "day": day_label_of(words, thread.closed_at),
                     "outcome": (
                         words.say(f"days.outcomes.{thread.outcome}")
                         if thread.outcome
@@ -211,29 +212,17 @@ def _kept_finds(
 ) -> list[object]:
     """What is in its collection, what went in latest first, with the day it went
     in, where it found each, and whether it mended it."""
-    words, items = context.words, []
-    for kept in collection(conn)[:FINDS_SHOWN]:
-        thing = find_name(context, kept.found, said)
-        where = context.town_words.where(kept.found.place)
-        if kept.mended:
-            key = "days.mended_at" if where else "days.mended"
-        else:
-            key = "days.found_at" if where else None
-        shown = words.say(key, name=thing, where=where) if key else thing
-        items.append({"day": label_day(words, kept.at), "text": shown})
-    return items
+    return [
+        {
+            "day": day_label_of(context.words, kept.at),
+            "text": found_words(context, kept.found, said, kept.mended, "days"),
+        }
+        for kept in collection(conn)[:FINDS_SHOWN]
+    ]
 
 
 def _board(words: Words, said: Translated, conn: sqlite3.Connection) -> list[object]:
     """What is pinned on the noticeboard, each with its kind, and whether a note
     answered it."""
-    answered = words.say("cards.board.answered")
-    return [
-        {
-            "kind": pin.kind,
-            "kindShown": words.say(f"cards.board.kinds.{pin.kind}"),
-            "said": written(said, pin.text),
-            "answered": answered if pin.answered_at else None,
-        }
-        for pin in Board(conn).pinned()
-    ]
+    answered = Letters(conn).answered_pins()
+    return [pin_item(words, said, pin, answered) for pin in Board(conn).pinned()]

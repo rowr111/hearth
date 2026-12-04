@@ -304,7 +304,6 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
     state = json.loads(body)
     assert set(state) == {
         "place",
-        "doing",
         "asleep",
         "walk",
         "inside",
@@ -320,7 +319,6 @@ def test_the_town_s_state_is_served_fresh_each_time(server):
         "jukebox",
     }
     assert state["place"] in TOWN.places
-    assert state["doing"].startswith("Juniper is ")
 
 
 def test_the_town_s_panels_are_served_fresh_each_time(server):

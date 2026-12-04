@@ -42,7 +42,6 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
     assert town_state(context) == {
         "place": TOWN.start,
-        "doing": "Juniper is just waking up.",
         "asleep": False,
         "walk": None,
         "inside": "home",  # it wakes in the den
@@ -77,10 +76,10 @@ def test_the_gallery_s_frames_show_the_picture_hanging_in_each(database):
     ]
 
 
-def test_at_a_place_it_says_what_it_is_doing_there(database):
+def test_at_a_place_it_is_there_at_its_activity(database):
     state = stepped(database, "tidy the den", ManualClock(AFTERNOON))
     assert state["place"] == "home"
-    assert state["doing"] == "Juniper is tidying the den."
+    assert state["activity"] == "tidy the den"
     assert (state["walk"], state["asleep"]) == (None, False)
 
 
@@ -89,7 +88,6 @@ def test_walking_gives_where_from_and_to_and_when_in_real_time(database):
     state = stepped(database, "go to the garden", clock)
     minutes = TOWN.places["home"].exits["garden"]
     assert state["place"] == "home"
-    assert state["doing"] == "Juniper is walking to the garden."
     assert state["walk"] == {
         "from": "home",
         "to": "garden",
@@ -176,7 +174,6 @@ def test_how_the_chores_stand_and_how_many_finds_are_kept(database):
 def test_asleep_it_is_said_to_be_asleep(database):
     state = stepped(database, "sleep", ManualClock(NIGHT))
     assert state["asleep"] is True
-    assert state["doing"] == "Juniper is sleeping."
 
 
 def test_it_says_when_it_last_chose_what_to_do_next_in_real_time(database):

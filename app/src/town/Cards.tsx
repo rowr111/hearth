@@ -506,7 +506,7 @@ function MailCard({ card }: { card: TownCards["mail"] }) {
   );
 }
 
-// What is pinned, each with its kind, whether a note answers it, or a way to answer.
+// What is pinned, each with its kind, whether a note answers it, and a way to answer.
 function BoardCard({ card }: { card: TownCards["board"] }) {
   return (
     <>

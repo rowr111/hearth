@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING, Any
 
 from hearth.remembering.memory import StoredMemory
 from hearth.remembering.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS
+from hearth.resident.beliefs import EFFECTS, ProposedBelief
 from hearth.resident.character import OwnLine, ProposedLine
 from hearth.resident.crafts import ProposedCraft
-from hearth.resident.growth import EFFECTS, ProposedBelief
 from hearth.resident.interests import Interest, ProposedInterest
 from hearth.resident.knowhow import ProposedTip, Tip
 from hearth.resident.settled import ProposedStatement

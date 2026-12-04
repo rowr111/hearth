@@ -21,14 +21,14 @@ one idea can pile up as it can in what it keeps.
 
 import sqlite3
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from hearth.remembering.fixation import content_words
-from hearth.remembering.knowledge import craft_key, name_word
+from hearth.remembering.fixation import content_words, name_word
+from hearth.remembering.keys import craft_key
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import db_day, db_time, parse_db_day, parse_db_time, transaction
 from hearth.words import one_line, sentences
 
 # On its mind on ON_MIND_DAYS different days within ON_MIND_WITHIN, a subject may get
@@ -61,10 +61,6 @@ MAX_SAID_CHARS = 300
 
 type Kind = Literal["place", "craft", "interest"]
 type Ending = Literal["changed", "lapsed"]
-
-
-def interest_key(interest_id: int) -> str:
-    return f"interest:{interest_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +128,8 @@ class ProposedView:
 class ViewChanges:
     """`changed` pairs each view given up with the one that replaced it."""
 
-    formed: list[View] = field(default_factory=list)
-    changed: list[tuple[View, View]] = field(default_factory=list)
+    formed: tuple[View, ...] = ()
+    changed: tuple[tuple[View, View], ...] = ()
 
 
 def on_its_mind(
@@ -170,15 +166,15 @@ class Views:
         with transaction(self.conn):
             self.conn.executemany(
                 "INSERT OR IGNORE INTO on_mind (subject, day, said) VALUES (?, ?, ?)",
-                [(key, day.isoformat(), text) for key, text in said.items()],
+                [(key, db_day(day), text) for key, text in said.items()],
             )
 
     def on_mind_on(self, day: date) -> set[str]:
         """The subjects on its mind on `day`, by key."""
         rows = self.conn.execute(
-            "SELECT subject FROM on_mind WHERE day = ?", (day.isoformat(),)
+            "SELECT subject FROM on_mind WHERE day = ?", (db_day(day),)
         ).fetchall()
-        return {row[0] for row in rows}
+        return {row["subject"] for row in rows}
 
     def lately(self, day: date) -> dict[str, list[tuple[date, str]]]:
         """For each subject on its mind on `day`, what it said about it on each day
@@ -188,11 +184,11 @@ class Views:
             SELECT subject, day, said FROM on_mind WHERE day > ? AND day <= ?
             ORDER BY day DESC
             """,
-            ((day - ON_MIND_WITHIN).isoformat(), day.isoformat()),
+            (db_day(day - ON_MIND_WITHIN), db_day(day)),
         ).fetchall()
         lately: dict[str, list[tuple[date, str]]] = {}
         for row in rows:
-            said = (date.fromisoformat(row["day"]), row["said"])
+            said = (parse_db_day(row["day"]), row["said"])
             lately.setdefault(row["subject"], []).append(said)
         return {key: said for key, said in lately.items() if said[0][0] == day}
 
@@ -236,11 +232,12 @@ class Views:
         and `names` how each is named), in plain words of a sensible length. A view
         of a subject it already thinks something of changes its mind, which needs a
         why. All at once: a failure partway takes in none of them."""
-        changes = ViewChanges()
+        formed: list[View] = []
+        changed: list[tuple[View, View]] = []
         with transaction(self.conn):
             held = {view.subject: view for view in self.current()}
             for item in proposed:
-                if len(changes.formed) + len(changes.changed) >= VIEWS_A_NIGHT:
+                if len(formed) + len(changed) >= VIEWS_A_NIGHT:
                     break
                 text = one_line(item.text)
                 evidence = one_line(item.evidence)
@@ -263,7 +260,7 @@ class Views:
                         day,
                         at,
                     )
-                    changes.formed.append(view)
+                    formed.append(view)
                 else:
                     if (
                         not 0 < len(why) <= MAX_WHY_CHARS
@@ -279,9 +276,9 @@ class Views:
                     view = self._add(
                         item.subject, before.name, text, evidence, firmness, day, at
                     )
-                    changes.changed.append((before, view))
+                    changed.append((before, view))
                 held[item.subject] = view
-        return changes
+        return ViewChanges(formed=tuple(formed), changed=tuple(changed))
 
     def hold(self, day: date) -> list[View]:
         """Each view whose subject was on its mind on `day`, and that it did not form
@@ -296,7 +293,7 @@ class Views:
                 firmness += (1 - firmness) * HOLDS_UP_SHARE
                 self.conn.execute(
                     "UPDATE views SET firmness = ?, held_on = ? WHERE id = ?",
-                    (firmness, day.isoformat(), view.id),
+                    (firmness, db_day(day), view.id),
                 )
                 held.append(view)
         return held
@@ -332,7 +329,7 @@ class Views:
                     (subject, name, text, evidence, firmness, formed_at, held_on)
                 VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """,
-                (subject, name, text, evidence, firmness, db_time(at), day.isoformat()),
+                (subject, name, text, evidence, firmness, db_time(at), db_day(day)),
             ).fetchall()
         return View(view_id, subject, name, text, evidence, firmness, at, day)
 
@@ -358,7 +355,7 @@ def _view(row: sqlite3.Row) -> View:
         evidence=row["evidence"],
         firmness=row["firmness"],
         formed_at=parse_db_time(row["formed_at"]),
-        held_on=date.fromisoformat(row["held_on"]),
+        held_on=parse_db_day(row["held_on"]),
     )
 
 

@@ -63,9 +63,9 @@ from hearth.frontdoor.queue import ITEM_ID, Answers, do_item
 from hearth.languages import LANGUAGES
 from hearth.mail.letters import FRIEND_NOTES_A_DAY
 from hearth.mail.people import KEEPER, People
-from hearth.making.paintings import PICTURE_SUFFIX
+from hearth.making.paintings import picture_file
 from hearth.making.works import Works
-from hearth.site.context import PageContext
+from hearth.site.context import PageContext, read_only
 from hearth.site.web import (
     FRIEND_DATA,
     OWNER_DATA,
@@ -310,7 +310,7 @@ class Sender:
         held, folder = self._front_door_paintings, self._context.paintings_folder
         if held is None or folder is None:
             return
-        with closing(storage.connect(self._context.database)) as conn:
+        with read_only(self._context.database) as conn:
             numbers = Works(conn).painting_numbers()
         sent = 0
         for number in numbers:
@@ -319,7 +319,7 @@ class Sender:
             if sent >= MOST_PAINTINGS_A_ROUND:
                 return
             try:
-                picture = (folder / f"{number}{PICTURE_SUFFIX}").read_bytes()
+                picture = picture_file(folder, number).read_bytes()
             except OSError:
                 continue
             body = {"number": number, "picture": base64.b64encode(picture).decode()}

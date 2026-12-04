@@ -3,18 +3,21 @@
 import argparse
 import logging
 import os
+import sqlite3
 import sys
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from hearth import storage
 from hearth.config import (
     DEFAULT_PACE,
+    HOST,
     SEARCH_WAYS,
     ConfigError,
+    DataPaths,
     choose_search,
     load_config,
     load_front_door_host,
@@ -36,13 +39,14 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.making.works import Works
-from hearth.reading.books import BooksError, Shelf, load_books
+from hearth.reading.books import Book, BooksError, Shelf, load_books
 from hearth.reading.fetching import fetch_books
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
 from hearth.remembering.lookups import Lookups
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
+from hearth.resident.beliefs import Beliefs
 from hearth.resident.character import Character
 from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
@@ -59,7 +63,7 @@ from hearth.site.art import ArtError, find_look
 from hearth.site.context import load_page_context
 from hearth.site.townmap import MapError
 from hearth.site.townwords import load_town_words
-from hearth.site.web import APP_PAGES, HOST, load_built_app, start_page_server
+from hearth.site.web import APP_PAGES, load_built_app, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.composing import Composer, ModelComposer, ScriptedComposer
@@ -73,7 +77,7 @@ from hearth.thinking.looking import (
 )
 from hearth.thinking.mending import Mender, ModelMender, ScriptedMender
 from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
-from hearth.thinking.models import ModelsError, load_models
+from hearth.thinking.models import ModelsError, ProviderSettings, load_models
 from hearth.thinking.painting import ModelPainter, Painter, ScriptedPainter
 from hearth.thinking.providers.connect import connect
 from hearth.thinking.reading import ModelReader, Reader, ScriptedReader
@@ -97,7 +101,12 @@ from hearth.town.clock import (
     town_moment,
 )
 from hearth.town.finds import FINDS_FILE, Find, Finds, FindsError, load_finds
-from hearth.town.happenings import HAPPENINGS_FILE, HappeningsError, load_happenings
+from hearth.town.happenings import (
+    HAPPENINGS_FILE,
+    Happening,
+    HappeningsError,
+    load_happenings,
+)
 from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
 from hearth.town.world import Town, WorldError, load_town
 from hearth.translations import Translations
@@ -529,144 +538,26 @@ def _run(args: argparse.Namespace) -> int:
                 off.total_seconds() // 60,
             )
         save_state(conn, "town clock", paces_to_json(clock), real.now())
-        growth = Growth(conn)
-        practice = Practice(conn)
-        character = Character(conn, resident)
-        nights = Nights(conn)
-        finds = Finds(conn, finds_list)
-        threads = Threads(conn, names=(resident.name, resident.keeper))
-        interests = Interests(conn, names=(resident.name, resident.keeper))
-        for name in interests.seed(resident.interests, clock.now()):
+        records = _open_records(
+            conn, config.paths, town, resident, clock, finds_list, books
+        )
+        for name in records.interests.seed(resident.interests, clock.now()):
             log.info('Starting out interested in "%s".', name)
-        letters = Letters(conn)
-        # No one may take its name, or the owner's, in any language, as their own.
-        people = People(conn, taken=resident.names_taken())
-        board = Board(conn)
-        crafts = Crafts(conn, town, real_time=clock.real_of)
-        settled = Settled(conn, names=(resident.name, resident.keeper))
-        views = Views(conn)
-        mind: Mind = ScriptedMind()
-        writer: Writer = ScriptedWriter()
-        reflector: Reflector = ScriptedReflector()
-        looker: Looker | None = ScriptedLooker()
-        reader: Reader = ScriptedReader()
-        tidier: Tidier = ScriptedTidier()
-        # With the scripted mind, the painter's plain paintings are its own, and
-        # pass their check.
-        painter: Painter = ScriptedPainter()
-        picture_screener: PictureScreener = ScriptedPictureScreener()
-        composer: Composer = ScriptedComposer()
-        mender: Mender = ScriptedMender()
-        revisiter: Revisiter = ScriptedRevisiter()
-        # With the scripted mind, what happens and what it comes across come from
-        # the lists.
-        happener: Happener = ScriptedHappener(happenings)
-        finder: Finder = ScriptedFinder(finds)
-        # With the scripted mind, nothing is translated: the pages stay in the
-        # language things were written in.
-        translator: Translator | None = None
-        # With the scripted mind, nothing is checked: friends' notes wait for the
-        # owner.
-        screener: Screener | None = None
+        thinkers = _scripted_thinkers(happenings, records.finds)
         if chosen is not None:
             budget = Budget(
                 conn, real, config.daily_allowance_usd, models.prices(chosen)
             )
-            quick = connect(chosen, API_TIMEOUT, API_RETRIES)
-            # A happening, or a find, is made up in a moment, as a move is chosen.
-            happener = ModelHappener(
-                quick, resident.species, budget, happenings, resident.town
-            )
-            finder = ModelFinder(quick, resident.species, budget, finds, resident.town)
-            # So is a choice at the shelf of half-mended things, as a go finishes.
-            mender = ModelMender(quick, resident, budget, character=character)
-            mind = ModelMind(
-                quick,
-                resident,
-                Memory(conn, names=(resident.name, resident.keeper)),
+            thinkers = _model_thinkers(
+                chosen,
                 budget,
-                growth=growth,
-                diary=Diary(config.paths.diary, real_time=clock.real_of),
-                character=character,
-                nights=nights,
-                finds=finds,
-                threads=threads,
-                interests=interests,
-                practice=practice,
-                knowledge=Knowledge(
-                    town,
-                    resident.keeper,
-                    names=(resident.name, resident.keeper),
-                    finds=finds,
-                    letters=letters,
-                    board=board,
-                    practice=practice,
-                    crafts=crafts,
-                    settled=settled,
-                    views=views,
-                    people=people,
-                ),
-                people=people,
-            )
-            writing = connect(chosen, WRITING_TIMEOUT, WRITING_RETRIES)
-            writer = ModelWriter(writing, resident, budget, character=character)
-            reflector = ModelReflector(writing, resident, budget)
-            # Searching and reading pages takes a while, so a look-up waits as long
-            # as writing does. With no way to search, the old terminal is not
-            # offered; with the scripted mind it is offered but stays quiet.
-            way = choose_search(
+                resident,
+                town,
+                happenings,
+                finds_list,
+                records,
                 args.search or config.search,
-                chosen.name,
-                writing.can_look_up,
                 config.searxng_address,
-            )
-            if way == "claude":
-                looker = ModelLooker(writing, resident, budget, character=character)
-                log.info("Look-ups: with Claude's own web search.")
-            elif way == "searxng" and config.searxng_address is not None:
-                looker = SearchingLooker(
-                    writing,
-                    resident,
-                    budget,
-                    SearXNG(config.searxng_address),
-                    PageOpener(),
-                    character=character,
-                )
-                log.info("Look-ups: through SearXNG at %s.", config.searxng_address)
-            else:
-                # No way to search: the old terminal is not offered (see loop).
-                looker = None
-                log.info(
-                    "Look-ups: off (the %s provider cannot search, and "
-                    "HEARTH_SEARXNG_ADDRESS is not set).",
-                    chosen.name,
-                )
-            translator = ModelTranslator(
-                writing, budget, _glossary(resident, town, finds_list)
-            )
-            # A note is checked in a moment, as a move is chosen, and so is a
-            # painting.
-            model_screener = ModelScreener(quick, resident, budget)
-            screener = model_screener
-            picture_screener = model_screener
-            # A few pages and a sentence or two on them: the small model reads.
-            reader = ModelReader(writing, resident, budget, character=character)
-            # Filing its writing in its folders: the small model too.
-            tidier = ModelTidier(writing, resident, budget, character=character)
-            # And choosing what to take in from the gallery's bench, and taking it
-            # in, a picture included.
-            revisiter = ModelRevisiter(writing, resident, budget, character=character)
-            painter = ModelPainter(
-                connect(chosen, PAINTING_TIMEOUT, WRITING_RETRIES),
-                resident,
-                budget,
-                character=character,
-            )
-            composer = ModelComposer(
-                connect(chosen, COMPOSING_TIMEOUT, WRITING_RETRIES),
-                resident,
-                budget,
-                character=character,
             )
             log.info(
                 "Daily allowance $%.2f; $%.4f spent today over %d calls.",
@@ -706,49 +597,44 @@ def _run(args: argparse.Namespace) -> int:
             conn,
             town,
             clock,
-            mind,
-            writer=writer,
-            diary=Diary(config.paths.diary, real_time=clock.real_of),
-            letters=letters,
+            thinkers.mind,
+            writer=thinkers.writer,
+            diary=records.diary,
+            letters=records.letters,
             keeper=resident.keeper,
             resident_name=resident.name,
-            board=board,
-            growth=growth,
-            reflector=reflector,
-            character=character,
-            nights=nights,
-            finds=finds,
-            finder=finder,
-            threads=threads,
-            interests=interests,
-            crafts=crafts,
+            board=records.board,
+            growth=records.growth,
+            reflector=thinkers.reflector,
+            character=records.character,
+            nights=records.nights,
+            finds=records.finds,
+            finder=thinkers.finder,
+            threads=records.threads,
+            interests=records.interests,
+            crafts=records.crafts,
             weather=weather,
-            happener=happener,
-            chores=Chores(conn, town),
-            practice=practice,
-            know_how=KnowHow(conn, names=(resident.name, resident.keeper)),
-            settled=settled,
-            views=views,
-            looker=looker,
-            lookups=Lookups(conn),
-            works=Works(conn),
-            shelf=Shelf(conn, books, config.paths.books),
-            reader=reader,
-            tidier=tidier,
-            painter=painter,
-            picture_screener=picture_screener,
+            happener=thinkers.happener,
+            chores=records.chores,
+            practice=records.practice,
+            know_how=records.know_how,
+            settled=records.settled,
+            views=records.views,
+            looker=thinkers.looker,
+            lookups=records.lookups,
+            works=records.works,
+            shelf=records.shelf,
+            reader=thinkers.reader,
+            tidier=thinkers.tidier,
+            painter=thinkers.painter,
+            picture_screener=thinkers.picture_screener,
             paintings_folder=config.paths.paintings,
-            composer=composer,
-            mender=mender,
-            revisiter=revisiter,
-            screener=screener,
-            translator=translator,
-            translations=Translations(
-                conn,
-                diary=Diary(config.paths.diary, real_time=clock.real_of),
-                identity=resident,
-                crafts=crafts,
-            ),
+            composer=thinkers.composer,
+            mender=thinkers.mender,
+            revisiter=thinkers.revisiter,
+            screener=thinkers.screener,
+            translator=thinkers.translator,
+            translations=records.translations,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "
@@ -757,7 +643,7 @@ def _run(args: argparse.Namespace) -> int:
             resident.species,
             loop.world.place.where,
             len(resident.lines),
-            len(character.own_lines()),
+            len(records.character.own_lines()),
             args.mind,
             pace,
             _real_span(timedelta(days=1) / pace),
@@ -768,12 +654,13 @@ def _run(args: argparse.Namespace) -> int:
             town,
             resident,
             clock,
-            diary=Diary(config.paths.diary, real_time=clock.real_of),
+            diary=records.diary,
             allowance=config.daily_allowance_usd,
             look=look,
             books=books,
             books_folder=config.paths.books,
             paintings_folder=config.paths.paintings,
+            able=loop,
         )
         app = load_built_app()
         if app is None:
@@ -837,6 +724,251 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     return 0
+
+
+@dataclass(frozen=True, slots=True)
+class Records:
+    """The tables hearth keeps, opened once for a run, and the diary; with what the
+    model mind knows from them (`knowledge`, see remembering.knowledge) and its own
+    `memory` (the loop keeps one of its own, which knows its mood)."""
+
+    growth: Growth
+    beliefs: Beliefs
+    practice: Practice
+    character: Character
+    nights: Nights
+    finds: Finds
+    threads: Threads
+    interests: Interests
+    letters: Letters
+    people: People
+    board: Board
+    crafts: Crafts
+    settled: Settled
+    views: Views
+    chores: Chores
+    know_how: KnowHow
+    lookups: Lookups
+    works: Works
+    shelf: Shelf
+    diary: Diary
+    translations: Translations
+    knowledge: Knowledge
+    memory: Memory
+
+
+def _open_records(
+    conn: sqlite3.Connection,
+    paths: DataPaths,
+    town: Town,
+    resident: Identity,
+    clock: TownClock,
+    finds: Sequence[Find],
+    books: Sequence[Book],
+) -> Records:
+    """The tables hearth keeps, opened once for the run (see Records): `finds` are
+    the listed finds, and `books` those on the den's bookshelf."""
+    names = (resident.name, resident.keeper)
+    diary = Diary(paths.diary, real_time=clock.real_of)
+    found = Finds(conn, finds)
+    practice = Practice(conn)
+    letters = Letters(conn)
+    # No one may take its name, or the owner's, in any language, as their own.
+    people = People(conn, taken=resident.names_taken())
+    board = Board(conn)
+    crafts = Crafts(conn, town, real_time=clock.real_of)
+    settled = Settled(conn, names=names)
+    views = Views(conn)
+    return Records(
+        growth=Growth(conn),
+        beliefs=Beliefs(conn),
+        practice=practice,
+        character=Character(conn, resident),
+        nights=Nights(conn),
+        finds=found,
+        threads=Threads(conn, names=names),
+        interests=Interests(conn, names=names),
+        letters=letters,
+        people=people,
+        board=board,
+        crafts=crafts,
+        settled=settled,
+        views=views,
+        chores=Chores(conn, town),
+        know_how=KnowHow(conn, names=names),
+        lookups=Lookups(conn),
+        works=Works(conn),
+        shelf=Shelf(conn, books, paths.books),
+        diary=diary,
+        translations=Translations(conn, diary=diary, identity=resident, crafts=crafts),
+        knowledge=Knowledge(
+            town,
+            resident.keeper,
+            names=names,
+            finds=found,
+            letters=letters,
+            board=board,
+            practice=practice,
+            crafts=crafts,
+            settled=settled,
+            views=views,
+            people=people,
+        ),
+        memory=Memory(conn, names=names),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Thinkers:
+    """What the resident thinks with: by simple rules (see _scripted_thinkers), or
+    with the models (see _model_thinkers). Without a `looker`, the old terminal is
+    not offered; without a `translator`, the pages stay in the language things were
+    written in; and without a `screener`, friends' notes wait for the owner."""
+
+    mind: Mind
+    writer: Writer
+    reflector: Reflector
+    looker: Looker | None
+    reader: Reader
+    tidier: Tidier
+    painter: Painter
+    picture_screener: PictureScreener
+    composer: Composer
+    mender: Mender
+    revisiter: Revisiter
+    happener: Happener
+    finder: Finder
+    translator: Translator | None
+    screener: Screener | None
+
+
+def _scripted_thinkers(happenings: Sequence[Happening], finds: Finds) -> Thinkers:
+    """What the scripted mind thinks with: simple rules, for free."""
+    return Thinkers(
+        mind=ScriptedMind(),
+        writer=ScriptedWriter(),
+        reflector=ScriptedReflector(),
+        looker=ScriptedLooker(),
+        reader=ScriptedReader(),
+        tidier=ScriptedTidier(),
+        # With the scripted mind, the painter's plain paintings are its own, and
+        # pass their check.
+        painter=ScriptedPainter(),
+        picture_screener=ScriptedPictureScreener(),
+        composer=ScriptedComposer(),
+        mender=ScriptedMender(),
+        revisiter=ScriptedRevisiter(),
+        # With the scripted mind, what happens and what it comes across come from
+        # the lists.
+        happener=ScriptedHappener(happenings),
+        finder=ScriptedFinder(finds),
+        # With the scripted mind, nothing is translated: the pages stay in the
+        # language things were written in.
+        translator=None,
+        # With the scripted mind, nothing is checked: friends' notes wait for the
+        # owner.
+        screener=None,
+    )
+
+
+def _model_thinkers(
+    chosen: ProviderSettings,
+    budget: Budget,
+    resident: Identity,
+    town: Town,
+    happenings: Sequence[Happening],
+    finds: Sequence[Find],
+    records: Records,
+    search: str | None,
+    searxng_address: str | None,
+) -> Thinkers:
+    """What the model mind thinks with: the `chosen` provider's models, within
+    `budget`, looking things up as `search` chooses (see config's choose_search).
+    `finds` are the listed finds, for the translator's glossary."""
+    character = records.character
+    quick = connect(chosen, API_TIMEOUT, API_RETRIES)
+    writing = connect(chosen, WRITING_TIMEOUT, WRITING_RETRIES)
+    # Searching and reading pages takes a while, so a look-up waits as long
+    # as writing does. With no way to search, the old terminal is not
+    # offered; with the scripted mind it is offered but stays quiet.
+    way = choose_search(search, chosen.name, writing.can_look_up, searxng_address)
+    looker: Looker | None
+    if way == "claude":
+        looker = ModelLooker(writing, resident, budget, character=character)
+        log.info("Look-ups: with Claude's own web search.")
+    elif way == "searxng" and searxng_address is not None:
+        looker = SearchingLooker(
+            writing,
+            resident,
+            budget,
+            SearXNG(searxng_address),
+            PageOpener(),
+            character=character,
+        )
+        log.info("Look-ups: through SearXNG at %s.", searxng_address)
+    else:
+        # No way to search: the old terminal is not offered (see loop).
+        looker = None
+        log.info(
+            "Look-ups: off (the %s provider cannot search, and "
+            "HEARTH_SEARXNG_ADDRESS is not set).",
+            chosen.name,
+        )
+    # A note is checked in a moment, as a move is chosen, and so is a
+    # painting.
+    screener = ModelScreener(quick, resident, budget)
+    return Thinkers(
+        mind=ModelMind(
+            quick,
+            resident,
+            records.memory,
+            budget,
+            beliefs=records.beliefs,
+            diary=records.diary,
+            character=character,
+            nights=records.nights,
+            finds=records.finds,
+            threads=records.threads,
+            interests=records.interests,
+            practice=records.practice,
+            knowledge=records.knowledge,
+            people=records.people,
+        ),
+        writer=ModelWriter(writing, resident, budget, character=character),
+        reflector=ModelReflector(writing, resident, budget),
+        looker=looker,
+        # A few pages and a sentence or two on them: the small model reads.
+        reader=ModelReader(writing, resident, budget, character=character),
+        # Filing its writing in its folders: the small model too.
+        tidier=ModelTidier(writing, resident, budget, character=character),
+        # And choosing what to take in from the gallery's bench, and taking it
+        # in, a picture included.
+        revisiter=ModelRevisiter(writing, resident, budget, character=character),
+        painter=ModelPainter(
+            connect(chosen, PAINTING_TIMEOUT, WRITING_RETRIES),
+            resident,
+            budget,
+            character=character,
+        ),
+        picture_screener=screener,
+        composer=ModelComposer(
+            connect(chosen, COMPOSING_TIMEOUT, WRITING_RETRIES),
+            resident,
+            budget,
+            character=character,
+        ),
+        # A happening, or a find, is made up in a moment, as a move is chosen.
+        happener=ModelHappener(
+            quick, resident.species, budget, happenings, resident.town
+        ),
+        finder=ModelFinder(
+            quick, resident.species, budget, records.finds, resident.town
+        ),
+        # So is a choice at the shelf of half-mended things, as a go finishes.
+        mender=ModelMender(quick, resident, budget, character=character),
+        translator=ModelTranslator(writing, budget, _glossary(resident, town, finds)),
+        screener=screener,
+    )
 
 
 def _glossary(resident: Identity, town: Town, finds: Sequence[Find]) -> Glossary:

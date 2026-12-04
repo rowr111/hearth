@@ -45,6 +45,9 @@ _HOST_PATH = re.compile(r"/?[A-Za-z0-9_][A-Za-z0-9._/-]*")
 # The hosts that are this very machine, the one place a front door may be reached
 # over plain http.
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+# Where hearth's own servers, and the front door run here, are reached: this
+# machine alone.
+HOST = "127.0.0.1"
 
 
 class ConfigError(Exception):
@@ -173,8 +176,8 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         pace=parse_pace(environ.get("HEARTH_PACE"), "HEARTH_PACE"),
         provider=_named(environ.get("HEARTH_PROVIDER")),
         provider_address=_named(environ.get("HEARTH_PROVIDER_ADDRESS")),
-        writing_model=_model(environ.get("HEARTH_WRITING_MODEL")),
-        routine_model=_model(environ.get("HEARTH_ROUTINE_MODEL")),
+        writing_model=_named(environ.get("HEARTH_WRITING_MODEL")),
+        routine_model=_named(environ.get("HEARTH_ROUTINE_MODEL")),
         search=parse_search(environ.get("HEARTH_SEARCH"), "HEARTH_SEARCH"),
         searxng_address=_address(
             environ.get("HEARTH_SEARXNG_ADDRESS"), "HEARTH_SEARXNG_ADDRESS"
@@ -329,11 +332,6 @@ def _is_web_address(address: str) -> bool:
         and bool(parts.hostname)
         and (port is None or port > 0)
     )
-
-
-def _model(value: str | None) -> str | None:
-    """A model's name as chosen, or None for the provider's own."""
-    return _named(value)
 
 
 def _named(value: str | None) -> str | None:

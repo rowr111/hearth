@@ -53,7 +53,7 @@ def test_a_tip_its_day_bears_out_is_kept(know_how):
     ],
 )
 def test_a_tip_without_evidence_or_of_the_wrong_size_is_not_kept(know_how, tip):
-    assert know_how.revise([tip], DAY, NOW).added == []
+    assert know_how.revise([tip], DAY, NOW).added == ()
 
 
 def test_a_craft_holds_only_so_many_tips(know_how):
@@ -90,7 +90,7 @@ def test_a_night_s_tips_that_fail_partway_change_nothing(know_how, monkeypatch):
 def test_one_idea_may_not_fill_a_craft_s_list(know_how):
     know_how.revise([new("Oil a spring before fitting it.")], DAY, NOW)
     again = new("Oil the spring well before fitting.")
-    assert know_how.revise([again], DAY, NOW).added == []
+    assert know_how.revise([again], DAY, NOW).added == ()
 
 
 def test_a_tip_can_be_reworded_or_dropped(know_how):

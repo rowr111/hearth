@@ -104,12 +104,12 @@ class Board:
         ).fetchall()
         return [
             Pin(
-                id=row[0],
-                at=parse_db_time(row[1]),
-                kind=row[2],
-                text=row[3],
-                answered_at=parse_db_time_or_none(row[4]),
-                taken_down_at=parse_db_time_or_none(row[5]),
+                id=row["id"],
+                at=parse_db_time(row["at"]),
+                kind=row["kind"],
+                text=row["text"],
+                answered_at=parse_db_time_or_none(row["answered_at"]),
+                taken_down_at=parse_db_time_or_none(row["taken_down_at"]),
             )
             for row in rows
         ]

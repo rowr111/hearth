@@ -23,12 +23,16 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from typing import Literal
 
 from hearth.resident.evidence import borne_out_by
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
 from hearth.words import one_line, whole_sentences
+
+# The owner's answer to its ask to learn a craft.
+type Answer = Literal["yes", "no"]
 
 # At most this many crafts of its own, and one ask waiting at a time. A craft the
 # owner said no to is not asked for again until ASK_AGAIN_AFTER has passed, in real
@@ -66,7 +70,7 @@ class Craft:
     reason: str
     evidence: str
     asked_at: datetime
-    answer: str | None = None
+    answer: Answer | None = None
     answered_at: datetime | None = None
     told_at: datetime | None = None
     set_aside_at: datetime | None = None
@@ -190,11 +194,10 @@ class Crafts:
             if at - since >= SET_ASIDE_AFTER:
                 idle.append(craft)
         with transaction(self.conn):
-            for craft in idle:
-                self.conn.execute(
-                    "UPDATE crafts SET archived_at = ? WHERE id = ?",
-                    (db_time(at), craft.id),
-                )
+            self.conn.executemany(
+                "UPDATE crafts SET archived_at = ? WHERE id = ?",
+                [(db_time(at), craft.id) for craft in idle],
+            )
         return [replace(craft, set_aside_at=at) for craft in idle]
 
     def take_up(self, name: str, at: datetime) -> Craft | None:
@@ -217,7 +220,7 @@ class Crafts:
         waiting = self.waiting()
         if waiting is None or waiting.id != craft_id:
             return None
-        answer = "yes" if yes else "no"
+        answer: Answer = "yes" if yes else "no"
         with transaction(self.conn):
             # Only if no answer was saved meanwhile (a second quick submit), so one
             # answer can never overwrite another.

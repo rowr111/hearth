@@ -1,8 +1,8 @@
-"""What the Town page is told every second or so: where the resident is and what it
-is doing, in plain words, whether it is asleep, whether mail is waiting, the town's
-hour, the weather, and when it last chose what to do next (for the thought bubble).
-(A page left open across a change to hearth's files loads itself again by the
-frame's version, see frame.) While it is in an indoor place it is told which, and
+"""What the Town page is told every second or so: where the resident is, whether it
+is asleep, whether mail is waiting, the town's hour, the weather, and when it last
+chose what to do next (for the thought bubble). (A page left open across a change
+to hearth's files loads itself again by the frame's version, see frame.) While it
+is in an indoor place it is told which, and
 what it is doing there, so the page can show the room with it at that activity's
 spot; and how the chores stand and how many finds it has kept, which the room
 shows; what is pinned on the noticeboard, which the town shows; what hangs in
@@ -22,10 +22,10 @@ from typing import Any
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
-from hearth.making.works import FRAMES, PAINTING, Works
+from hearth.making.works import Works
 from hearth.remembering.thoughts import Thoughts
-from hearth.site.api.shared import known_weather, picture_address
-from hearth.site.context import PageContext, connect_read_only
+from hearth.site.api.shared import in_frames, known_weather, picture_address
+from hearth.site.context import PageContext, read_only
 from hearth.state import load_state, on_the_bench
 from hearth.town.chores import Chores
 from hearth.town.clock import Clock, real_clock, real_time, to_local
@@ -36,8 +36,7 @@ from hearth.town.world import Town
 
 def town_state(context: PageContext) -> dict[str, Any]:
     """The resident's state as the Town page draws it: `place` is where it is (the
-    place it set out from, while it walks), `doing` says what it is doing, `walk`
-    is the walk under way, if any, with its start and end in real time, and `mail`
+    place it set out from, while it walks), `walk` is the walk under way, if any, with its start and end in real time, and `mail`
     says whether mail is waiting. `hour` is the town's local hour, with its
     fraction, and `weather` the kind of weather and how windy it is, or None while
     the weather is not known. `thought` is when it
@@ -57,8 +56,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
     the tune's number (see played_work), and when it sat down, in real time, which
     tells one sitting from the next, so the page plays it once; or None."""
     now = context.clock.now()
-    conn = connect_read_only(context.database)
-    try:
+    with read_only(context.database) as conn:
         world_state, _ = load_state(conn, context.town)
         underway = world_state.underway if world_state is not None else None
         chosen = on_the_bench(conn, underway)
@@ -68,17 +66,12 @@ def town_state(context: PageContext) -> dict[str, Any]:
         latest = Thoughts(conn).latest(1)
         chores = Chores(conn, context.town).states(now)
         finds = len(Finds(conn, ()).kept())
-        hanging = Works(conn).shown(PAINTING)
-    finally:
-        conn.close()
+        frames = in_frames(Works(conn), lambda work: picture_address(work.id))
     local = to_local(now)
     around = {
         "chores": chores,
         "finds": finds,
-        "frames": [
-            picture_address(hanging[frame].id) if frame in hanging else None
-            for frame in range(1, FRAMES + 1)
-        ],
+        "frames": frames,
         "pins": pins,
         "thought": _real_ms(context.clock, latest[0].at) if latest else None,
         "hour": local.hour + local.minute / 60 + local.second / 3600,
@@ -88,11 +81,9 @@ def town_state(context: PageContext) -> dict[str, Any]:
             else None
         ),
     }
-    name = context.resident.name
     if world_state is None:
         return {
             "place": context.town.start,
-            "doing": f"{name} is just waking up.",
             "asleep": False,
             "walk": None,
             "inside": _indoors(context.town, context.town.start),
@@ -113,10 +104,8 @@ def town_state(context: PageContext) -> dict[str, Any]:
             "start": _real_ms(context.clock, underway.started_at),
             "end": _real_ms(context.clock, underway.ends_at),
         }
-    place = context.town.places[world_state.location]
     return {
         "place": world_state.location,
-        "doing": f"{name} is {move.doing}." if move else f"{name} is {place.where}.",
         "asleep": isinstance(move, Activity) and move.sleep,
         "walk": walk,
         "inside": None if walk else _indoors(context.town, world_state.location),

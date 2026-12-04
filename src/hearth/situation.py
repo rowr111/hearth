@@ -1,24 +1,41 @@
 """What is true for the resident right now, worked out from what is in the database:
 the conditions moves need, what it notices at a place besides its chores, what it
 could look up, which activities feel stale today, and which it has had enough of for
-now. The loop's world goes by these, and the Details page's does too, so what the
-page says it is told is what it is told.
+now. The loop's world goes by these, through a Situation, and the Details page's
+does too, through one built the same way, so what the page says it is told is what
+it is told.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import partial
+from typing import Protocol
 
 from hearth.mail.board import BOARD_SIZE, Board
 from hearth.mail.letters import Letters
-from hearth.remembering.lookups import Lookups, Topic
+from hearth.making.works import MUSIC, PAINTING, Works
+from hearth.reading.books import Shelf
+from hearth.remembering.diary import Diary
+from hearth.remembering.lookups import Lookups, Topic, what_to_look_up
+from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
 from hearth.resident.interests import Interests
+from hearth.resident.needs import Needs
 from hearth.resident.threads import Threads
-from hearth.town.clock import reflection_span, when_text
+from hearth.town.chores import Chores
+from hearth.town.clock import (
+    Clock,
+    real_time,
+    reflection_day,
+    reflection_span,
+    when_text,
+)
 from hearth.town.finds import Finds
 from hearth.town.mending import Mending, how_far
+from hearth.town.moves import Activity
 from hearth.town.weather import Weather
-from hearth.town.world import Town
+from hearth.town.world import ChoreState, Town
 
 # The repetition guard. An activity, other than sleep, it spent more than STALE_AFTER
 # on in a day feels stale all the next day (the loop then eases needs less for it,
@@ -33,12 +50,7 @@ def stale_on(day: date, growth: Growth, town: Town) -> frozenset[str]:
     """The labels of the activities that feel stale on `day`: those, other than
     sleep, it spent more than STALE_AFTER on the day before."""
     start, end = reflection_span(day - timedelta(days=1))
-    sleeping = {
-        activity.label
-        for place in town.places.values()
-        for activity in town.activities_in(place)
-        if activity.sleep
-    }
+    sleeping = town.sleep_labels()
     return frozenset(
         label
         for label, spent in growth.time_spent(start, end).items()
@@ -209,3 +221,180 @@ def _has_mailbox(town: Town, place: str) -> bool:
     """Whether its mail can be read at a place: where the mailbox is."""
     activities = town.activities_in(town.places[place])
     return any(activity.reads == "mail" for activity in activities)
+
+
+class Able(Protocol):
+    """What the resident has it in it to do right now, which only its run knows
+    (the loop answers, for its world and the Details page's alike): look things up
+    at the old terminal and read from the den's bookshelf, with something that
+    does (a looker, a reader); and paint at the easel and make up tunes at the
+    keyboard, with something that does, its paintings checked, and the day's
+    allowance allowing it (see thinking.painting's Painter.can_paint and
+    thinking.composing's Composer.can_play)."""
+
+    def can_look_up(self) -> bool: ...
+
+    def can_read(self) -> bool: ...
+
+    def can_paint(self) -> bool: ...
+
+    def can_play(self) -> bool: ...
+
+
+class AbleToAll:
+    """Able to do all of it (see Able), for a world with no run behind it."""
+
+    def can_look_up(self) -> bool:
+        return True
+
+    def can_read(self) -> bool:
+        return True
+
+    def can_paint(self) -> bool:
+        return True
+
+    def can_play(self) -> bool:
+        return True
+
+
+@dataclass(frozen=True, slots=True)
+class Tables:
+    """The tables what is true for the resident is worked out from, each if it is
+    kept: without one, what it would say is not true."""
+
+    letters: Letters | None = None
+    board: Board | None = None
+    finds: Finds | None = None
+    works: Works | None = None
+    mending: Mending | None = None
+    crafts: Crafts | None = None
+    chores: Chores | None = None
+    shelf: Shelf | None = None
+    lookups: Lookups | None = None
+    threads: Threads | None = None
+    interests: Interests | None = None
+    growth: Growth | None = None
+
+
+class Situation:
+    """What is true for the resident right now, as its world asks (see town.world's
+    Circumstances), worked out from `tables` the same way for the loop's world and
+    the Details page's: `able` says what it has it in it to do (without one, all
+    of it), `diary` holds its entries, `weather` finds the weather now, and
+    `needs` are its needs, with what it did last (for what it has had enough of).
+    """
+
+    def __init__(
+        self,
+        town: Town,
+        clock: Clock,
+        tables: Tables,
+        able: Able | None = None,
+        diary: Diary | None = None,
+        weather: Callable[[], Weather | None] = lambda: None,
+        needs: Needs | None = None,
+    ) -> None:
+        self.town = town
+        self.clock = clock
+        self.tables = tables
+        self.able = able if able is not None else AbleToAll()
+        self.diary = diary
+        self._weather = weather
+        self.needs = needs
+        # Whether the diary has an entry from an earlier day (once true, always).
+        self._older_diary = False
+        # The activities that feel stale, worked out once a day: (day, labels).
+        self._stale_on: tuple[date, frozenset[str]] | None = None
+
+    def conditions(self) -> frozenset[str]:
+        """Which conditions are true right now (see conditions_now)."""
+        now = self.clock.now()
+        tables, works, shelf = self.tables, self.tables.works, self.tables.shelf
+        real = partial(real_time, self.clock)
+        return conditions_now(
+            self.older_diary(reflection_day(now)),
+            tables.letters,
+            tables.board,
+            tables.finds,
+            self._weather(),
+            something_to_look_up=self.to_look_up() is not None,
+            room_to_write=works is not None and works.room_today(now),
+            has_works=works is not None and bool(works.latest(1)),
+            room_to_read=(
+                shelf is not None and self.able.can_read() and shelf.room_to_read(now)
+            ),
+            room_to_paint=(
+                works is not None
+                and works.room_to_paint(now, real)
+                and self.able.can_paint()
+            ),
+            room_to_play=(
+                works is not None
+                and works.room_to_play(now, real)
+                and self.able.can_play()
+            ),
+            paintings_hung=works is not None and bool(works.shown(PAINTING)),
+            tunes_in_jukebox=works is not None and bool(works.shown(MUSIC)),
+        )
+
+    def extras(self, place: str) -> Sequence[Activity]:
+        """What its own crafts add to a place, by the place's key."""
+        crafts = self.tables.crafts
+        return crafts.activities_at(place) if crafts is not None else ()
+
+    def weather(self) -> Weather | None:
+        return self._weather()
+
+    def chores(self) -> Mapping[str, ChoreState]:
+        chores = self.tables.chores
+        return chores.states(self.clock.now()) if chores is not None else {}
+
+    def stale(self) -> frozenset[str]:
+        """The labels of the activities that feel stale today, after yesterday (see
+        stale_on)."""
+        growth = self.tables.growth
+        if growth is None:
+            return frozenset()
+        today = reflection_day(self.clock.now())
+        if self._stale_on is None or self._stale_on[0] != today:
+            self._stale_on = (today, stale_on(today, growth, self.town))
+        return self._stale_on[1]
+
+    def enough(self) -> frozenset[str]:
+        """The label of the activity it has had enough of for now, if any (see
+        had_enough)."""
+        return had_enough(self.needs.recent) if self.needs is not None else frozenset()
+
+    def notices(self, place: str) -> Sequence[str]:
+        """What it notices at a place besides its chores (see place_notices)."""
+        topic = self.to_look_up()
+        return place_notices(
+            self.town,
+            place,
+            self.tables.letters,
+            self.tables.board,
+            self.clock.now(),
+            what_to_look_up(topic) if topic is not None else None,
+            self.tables.mending,
+        )
+
+    def older_diary(self, today: date) -> bool:
+        """Whether the diary has an entry from a day before `today`, to reread."""
+        # Once there is an entry from an earlier day there always is, so the diary's
+        # folder need not be looked through again.
+        if not self._older_diary and self.diary is not None:
+            self._older_diary = self.diary.has_entries_before(today)
+        return self._older_diary
+
+    def to_look_up(self) -> Topic | None:
+        """What it could look up at the old terminal now (see to_look_up); nothing
+        when it cannot look things up, so the terminal is not offered, nor
+        noticed."""
+        if not self.able.can_look_up():
+            return None
+        return to_look_up(
+            self.tables.lookups,
+            self.tables.threads,
+            self.tables.interests,
+            self.clock.now(),
+        )

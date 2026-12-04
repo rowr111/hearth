@@ -3,10 +3,11 @@ or gone on with (see making.works and thinking.pieces); and the diary's older
 entries, reread."""
 
 import logging
-from datetime import date, datetime
+from datetime import datetime
 
 from hearth.loop.crafts import Crafting
-from hearth.loop.life import REREAD_MEMORY_STRENGTH, Life, noticed_in
+from hearth.loop.life import Life, noticed_in
+from hearth.loop.making import Maker
 from hearth.loop.night import EARLIER_NIGHTS
 from hearth.making.works import MOST_OPEN, WRITING, Work, WorkError, Works
 from hearth.remembering.diary import Diary
@@ -29,7 +30,7 @@ TITLES_SHOWN = 8
 log = logging.getLogger(__name__)
 
 
-class Desk:
+class Desk(Maker):
     def __init__(
         self,
         life: Life,
@@ -42,24 +43,9 @@ class Desk:
         own into `works`; without `works`, it is not offered the desk to write at.
         `diary` holds the entries it rereads too. `crafting` has its notes on its
         crafts, and what it worked out about them."""
-        self.life = life
-        self.crafting = crafting
+        super().__init__(life, crafting, works)
         self.writer = writer
         self.diary = diary
-        self.works = works
-        # What it made at the desk just now, if anything, for the note on the go at
-        # writing that follows (see the crafts' practice_go).
-        self.made: Work | None = None
-        # Whether the diary has an entry from an earlier day (once true, always).
-        self._older_diary = False
-
-    def older_diary(self, today: date) -> bool:
-        """Whether the diary has an entry from a day before `today`, to reread."""
-        # Once there is an entry from an earlier day there always is, so the diary's
-        # folder need not be looked through again.
-        if not self._older_diary and self.diary is not None:
-            self._older_diary = self.diary.has_entries_before(today)
-        return self._older_diary
 
     def reread_diary(self, at: datetime, place: str) -> None:
         """Reread an older entry: note what it said, and bring back that day."""
@@ -77,16 +63,10 @@ class Desk:
             f"reread the diary entry written {when_text(entry.at, at)}: "
             f'"{excerpt(entry.text)}"'
         )
-        with transaction(self.life.conn):
-            self.life.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
-            brought_back = self.life.memory.strengthen_day(reflection_day(entry.at), at)
+        brought_back = self.life.reread(at, place, text, entry.at)
         log.info(
             "Reread an old entry; %d memories from that day came back.", brought_back
         )
-
-    def room_to_write(self, now: datetime) -> bool:
-        """Whether it may write something of its own now (see making.works)."""
-        return self.works is not None and self.works.room_today(now)
 
     def write_diary(self, at: datetime, place: str, writing: str) -> None:
         """Write today's diary entry, from what happened today and how it feels.
@@ -124,11 +104,11 @@ class Desk:
         self.diary.write(at, text)
         log.info("Wrote a diary entry of %d words.", len(text.split()))
 
-    def write_piece(self, at: datetime, place: str, writing: str) -> None:
+    def make(self, at: datetime, place: str, doing: str) -> None:
         """Write something of its own at the desk: a piece, or a serial begun or
         gone on with (see making.works and thinking.pieces), from its day and its
         own earlier writing; what it wrote, and what it makes of having written it,
-        go in together. Serials untouched too long are let go first. `writing` is
+        go in together. Serials untouched too long are let go first. `doing` is
         how the sitting reads ("writing at the desk")."""
         self.made = None
         if self.writer is None or self.works is None:
@@ -145,7 +125,7 @@ class Desk:
             now=at,
             today=today,
             feelings=self.life.needs.describe(),
-            doing=writing,
+            doing=doing,
             interests=self.life.described_interests(at),
             threads=self.life.described_threads(),
             # What it noticed today, and where it is, bring up what it knows;

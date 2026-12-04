@@ -5,8 +5,7 @@ import logging
 from datetime import datetime
 
 from hearth.loop.life import Life
-from hearth.remembering.lookups import Lookups, Topic, sites, what_was_looked_up
-from hearth.situation import to_look_up
+from hearth.remembering.lookups import Lookups, sites, what_was_looked_up
 from hearth.storage import transaction
 from hearth.thinking.looking import Looker, LookupContext
 from hearth.words import join
@@ -31,17 +30,10 @@ class Terminal:
         self.looker = looker
         self.lookups = lookups
 
-    def to_look_up(self) -> Topic | None:
-        """What it could look up at the old terminal now (see to_look_up); nothing
-        without a looker, so the terminal is not offered, nor noticed."""
-        if self.looker is None:
-            return None
-        return to_look_up(
-            self.lookups,
-            self.life.threads,
-            self.life.interests,
-            self.life.clock.now(),
-        )
+    def can_look_up(self) -> bool:
+        """Whether it has it in it to look things up (see situation's Able):
+        without a looker, the terminal is not offered, nor noticed."""
+        return self.looker is not None
 
     def look_up(self, at: datetime, place: str) -> None:
         """Look one thing up at the old terminal. What it found goes in the feed,

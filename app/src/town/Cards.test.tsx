@@ -89,7 +89,7 @@ const CARDS: TownCards = {
         kindShown: "wish",
         said: { text: "a new spring" },
         answered: "answered",
-        answer: null,
+        answer: { href: "/note?about=4", text: "Answer this" },
       },
     ],
     nothing: "Nothing pinned.",
@@ -398,10 +398,13 @@ it("shows the mailbox's letters folded to who, when and their start", () => {
   ).toBe("/note");
 });
 
-it("shows the noticeboard's pins with a way to answer, or that they are answered", () => {
+it("shows the noticeboard's pins, each with a way to answer, and those answered", () => {
   show("board");
-  const answer = screen.getByRole("link", { name: "Answer this" });
-  expect(answer.getAttribute("href")).toBe("/note?about=3");
+  const answers = screen.getAllByRole("link", { name: "Answer this" });
+  expect(answers.map((answer) => answer.getAttribute("href"))).toEqual([
+    "/note?about=3",
+    "/note?about=4",
+  ]);
   expect(screen.getByText("answered").className).toBe("status");
   expect(screen.getByText("wish").className).toBe("kind kind-wish");
 });

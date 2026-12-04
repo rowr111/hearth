@@ -17,7 +17,7 @@ needs.
 """
 
 import string
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,14 +70,8 @@ class Words:
             parts["count"] = count
         pieces: list[object] = []
         for text, place, _, _ in string.Formatter().parse(self._text(key, count)):
-            for piece in (text,) if place is None else (text, parts[place]):
-                if isinstance(piece, int):
-                    piece = str(piece)
-                if isinstance(piece, str) and pieces and isinstance(pieces[-1], str):
-                    pieces[-1] += piece
-                elif piece != "":
-                    pieces.append(piece)
-        return pieces
+            pieces += (text,) if place is None else (text, parts[place])
+        return join_parts(pieces)
 
     def _text(self, key: str, count: int | None) -> str:
         """The wording at `key`, in its form for `count` if it changes with a
@@ -89,6 +83,21 @@ class Words:
             raise TypeError(f"The wording {key!r} changes with a number: give it one.")
         form, _ = PLURALS[self.language]
         return entry[form(count)]
+
+
+def join_parts(pieces: Iterable[object]) -> list[object]:
+    """A sentence's parts with each run of text in them joined into one, a number
+    counting as text, and empty text left out: text and the rest by turns (see
+    Words.parts)."""
+    joined: list[object] = []
+    for piece in pieces:
+        if isinstance(piece, int):
+            piece = str(piece)
+        if isinstance(piece, str) and joined and isinstance(joined[-1], str):
+            joined[-1] += piece
+        elif piece != "":
+            joined.append(piece)
+    return joined
 
 
 def load_words(directory: Path = WORDS_DIR) -> dict[str, Words]:

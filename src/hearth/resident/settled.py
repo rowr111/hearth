@@ -16,7 +16,7 @@ so they are tied to nobody: what it told one person it may tell anyone.
 
 import sqlite3
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 from hearth.remembering.fixation import SETTLED_CEILING, content_words, over_ceiling
@@ -58,8 +58,8 @@ class ProposedStatement:
 class SettledChanges:
     """`replaced` pairs each statement given up with the one that replaced it."""
 
-    added: list[Statement] = field(default_factory=list)
-    replaced: list[tuple[Statement, Statement]] = field(default_factory=list)
+    added: tuple[Statement, ...] = ()
+    replaced: tuple[tuple[Statement, Statement], ...] = ()
 
 
 class Settled:
@@ -90,12 +90,13 @@ class Settled:
         (`own_words`), and no idea already filling the list; one about the same thing
         as a statement it holds replaces that one, and a new one needs room. All at
         once: a failure partway takes in none of them."""
-        changes = SettledChanges()
+        added: list[Statement] = []
+        replaced: list[tuple[Statement, Statement]] = []
         # What it has said something about tonight: one statement a night each.
         settled_tonight: list[str] = []
         with transaction(self.conn):
             for item in proposed:
-                if len(changes.added) + len(changes.replaced) >= SETTLED_A_NIGHT:
+                if len(added) + len(replaced) >= SETTLED_A_NIGHT:
                     break
                 about = one_line(item.about)
                 text = one_line(item.text)
@@ -119,12 +120,12 @@ class Settled:
                     continue
                 statement = self._add(about, text, evidence, at)
                 if same is None:
-                    changes.added.append(statement)
+                    added.append(statement)
                 else:
                     self._replace(same, at)
-                    changes.replaced.append((same, statement))
+                    replaced.append((same, statement))
                 settled_tonight.append(about)
-        return changes
+        return SettledChanges(added=tuple(added), replaced=tuple(replaced))
 
     def _add(self, about: str, text: str, evidence: str, at: datetime) -> Statement:
         with transaction(self.conn):

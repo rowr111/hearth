@@ -78,11 +78,22 @@ def day_label(words: Words, day: int) -> str:
     return words.say("time.day", year=year, day=in_year)
 
 
+def day_label_of(words: Words, moment: datetime) -> str:
+    """The town's day a moment fell on, as a label: "Year 1, Day 3"."""
+    return day_label(words, day_number(moment))
+
+
 def day_in_sentence(words: Words, day: int) -> str:
     """One of the town's days, by its number, within a sentence: "since day 3 of
     year 1"."""
     year, in_year = year_and_day(day)
     return words.say("time.day_in_sentence", year=year, day=in_year)
+
+
+def day_in_sentence_of(words: Words, moment: datetime) -> str:
+    """The town's day a moment fell on, within a sentence: "since day 3 of year
+    1"."""
+    return day_in_sentence(words, day_number(moment))
 
 
 def part_words(words: Words, moment: datetime) -> str:

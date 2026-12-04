@@ -1,28 +1,11 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
+from measuring import START, SWEEP, TINKER, measure
 
 from hearth import storage
-from hearth.resident.growth import (
-    MAX_BELIEFS,
-    MIN_EVIDENCE,
-    Growth,
-    ProposedBelief,
-    Snapshot,
-)
+from hearth.resident.growth import Growth, Snapshot
 from hearth.town.moves import Activity
-
-START = datetime(2026, 11, 27, 9, tzinfo=UTC)
-
-TINKER = Activity(
-    "tinker at the workbench",
-    "tinkering at the workbench",
-    45,
-    frozenset(),
-    {"expression": 0.4},
-    skill="tinkering",
-)
-SWEEP = Activity("sweep the floor", "sweeping the floor", 20, frozenset(), {})
 
 
 @pytest.fixture
@@ -30,14 +13,6 @@ def growth(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
     yield Growth(conn)
     conn.close()
-
-
-def measure(growth, activity, change, times=1, at=START):
-    """Record `times` goes that each left mood `change` above doing nothing."""
-    for number in range(times):
-        started = at + timedelta(minutes=number)
-        before = Snapshot(activity.label, started, 0.5, {"expression": 0.6})
-        growth.record(started, activity, before, 0.5 + change, {"expression": 0.2}, 0.5)
 
 
 def test_measurements_add_up_to_stats(growth):
@@ -55,88 +30,6 @@ def test_practice_counts_come_from_crafts_only(growth):
     measure(growth, TINKER, 0.1, times=5)
     measure(growth, SWEEP, 0.1, times=2)
     assert growth.practice() == {"tinkering": 5}
-
-
-def test_a_belief_needs_enough_agreeing_measurements(growth):
-    measure(growth, TINKER, +0.1, times=MIN_EVIDENCE - 1)
-    assert not growth.borne_out(TINKER.label, "lifts")
-    measure(growth, TINKER, +0.1)
-    assert growth.borne_out(TINKER.label, "lifts")
-    assert not growth.borne_out(TINKER.label, "lowers")
-
-
-def test_only_borne_out_beliefs_are_kept(growth):
-    measure(growth, TINKER, +0.1, times=4)
-    measure(growth, SWEEP, -0.1, times=4)
-    new = growth.replace_beliefs(
-        [
-            ProposedBelief("Tinkering lifts me.", TINKER.label, "lifts"),
-            ProposedBelief("Tinkering wears me out.", TINKER.label, "lowers"),
-            ProposedBelief("Sweeping lifts me.", SWEEP.label, "lifts"),
-            ProposedBelief("Juggling lifts me.", "juggle", "lifts"),
-        ],
-        START,
-    )
-    assert [(b.text, b.evidence) for b in new] == [("Tinkering lifts me.", 4)]
-    assert [b.text for b in growth.beliefs()] == ["Tinkering lifts me."]
-
-
-def test_beliefs_are_reworded_dropped_and_added_overnight(growth):
-    measure(growth, TINKER, +0.1, times=4)
-    measure(growth, SWEEP, -0.1, times=4)
-    growth.replace_beliefs(
-        [ProposedBelief("Tinkering lifts me.", TINKER.label, "lifts")], START
-    )
-
-    later = START + timedelta(days=1)
-    new = growth.replace_beliefs(
-        [
-            ProposedBelief("The workbench always cheers me.", TINKER.label, "lifts"),
-            ProposedBelief("Sweeping gets me down.", SWEEP.label, "lowers"),
-        ],
-        later,
-    )
-    assert [b.text for b in new] == ["Sweeping gets me down."]
-    assert [b.text for b in growth.beliefs()] == [
-        "The workbench always cheers me.",
-        "Sweeping gets me down.",
-    ]
-    # In words alone, as the mind is given them, without counting the evidence.
-    assert growth.belief_texts() == [b.text for b in growth.beliefs()]
-
-    growth.replace_beliefs([], later + timedelta(days=1))
-    assert growth.beliefs() == []
-    assert growth.belief_texts() == []
-
-
-def test_a_belief_the_measurements_stop_bearing_out_is_dropped(growth):
-    measure(growth, TINKER, +0.1, times=3)
-    growth.replace_beliefs(
-        [ProposedBelief("Tinkering lifts me.", TINKER.label, "lifts")], START
-    )
-    measure(growth, TINKER, -0.2, times=5, at=START + timedelta(hours=1))
-    growth.replace_beliefs(
-        [ProposedBelief("Tinkering lifts me.", TINKER.label, "lifts")], START
-    )
-    assert growth.beliefs() == []
-
-
-def test_beliefs_stay_few_and_short(growth):
-    activities = [
-        Activity(f"do thing {number}", f"doing thing {number}", 10, frozenset(), {})
-        for number in range(MAX_BELIEFS + 3)
-    ]
-    for activity in activities:
-        measure(growth, activity, +0.1, times=MIN_EVIDENCE)
-    proposed = [
-        ProposedBelief(f"Thing {n} lifts me.", a.label, "lifts")
-        for n, a in enumerate(activities)
-    ]
-    proposed.insert(0, ProposedBelief("x" * 500, activities[0].label, "lifts"))
-    growth.replace_beliefs(proposed, START)
-    beliefs = growth.beliefs()
-    assert len(beliefs) == MAX_BELIEFS
-    assert all(len(b.text) < 500 for b in beliefs)
 
 
 def took(growth, activity, start, minutes):

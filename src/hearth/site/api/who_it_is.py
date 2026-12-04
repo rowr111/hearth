@@ -11,22 +11,22 @@ from datetime import date, datetime, timedelta
 
 from hearth.mail.people import People
 from hearth.remembering.nights import Nights
+from hearth.resident.beliefs import Beliefs
 from hearth.resident.character import UNSUPPORTED_FOR, Character, how_it_ended
 from hearth.resident.crafts import Crafts
-from hearth.resident.growth import Growth
 from hearth.resident.interests import HOBBY_WITHIN, FormerInterest, Interest, Interests
 from hearth.resident.knowhow import KnowHow
 from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Thread, Threads
 from hearth.resident.views import FormerView, View, Views
-from hearth.site.api.shared import Data, label_day, listed, page, written
+from hearth.site.api.shared import Data, listed, page, written
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
-from hearth.site.when import day_in_sentence, day_label
+from hearth.site.when import day_in_sentence_of, day_label, day_label_of
 from hearth.site.words import Words
 from hearth.thinking.budget import Budget
-from hearth.town.clock import day_number, day_of, real_clock, reflection_day
+from hearth.town.clock import day_of, real_clock, reflection_day
 
 CHANGES_SHOWN = 30
 FORMER_SHOWN = 10
@@ -49,10 +49,10 @@ def _who_it_is(
     open_threads = Threads(conn).open_threads()
     interests = Interests(conn)
     active = interests.active(day)
-    growth = Growth(conn)
+    believed = Beliefs(conn)
     views = Views(conn)
     people = People(conn).known(keeper)
-    beliefs = sorted(growth.beliefs(), key=lambda b: b.evidence, reverse=True)
+    beliefs = sorted(believed.held(), key=lambda b: b.evidence, reverse=True)
     if context.visitor:
         still_wrote = words.say("self.still_keeper_wrote", name=name, keeper=keeper)
     else:
@@ -64,7 +64,8 @@ def _who_it_is(
                 {
                     "text": _thread(words, said, thread, people),
                     "since": words.say(
-                        "self.threads.since", day=_day(words, thread.opened_at)
+                        "self.threads.since",
+                        day=day_in_sentence_of(words, thread.opened_at),
                     ),
                 }
                 for thread in open_threads
@@ -97,7 +98,7 @@ def _who_it_is(
                             "self.borne_out_on",
                             count=line.nights,
                             evidence=said.text(line.evidence),
-                            day=_day(words, line.formed_at),
+                            day=day_in_sentence_of(words, line.formed_at),
                         ),
                     }
                     for line in own
@@ -107,7 +108,7 @@ def _who_it_is(
         },
         "changes": listed(
             words.say("self.changed"),
-            _changes(words, said, character, growth),
+            _changes(words, said, character, believed),
             words.say("self.no_changes"),
         ),
         "decided": listed(
@@ -129,7 +130,7 @@ def _who_it_is(
                     "status": words.say(
                         "self.said_status",
                         about=said.text(statement.about),
-                        day=_day(words, statement.said_at),
+                        day=day_in_sentence_of(words, statement.said_at),
                     ),
                 }
                 for statement in Settled(conn).held()
@@ -165,12 +166,6 @@ def _who_it_is(
     }
 
 
-def _day(words: Words, at: datetime) -> str:
-    """The town's day a moment fell on, within a sentence: "since day 3 of year
-    1"."""
-    return day_in_sentence(words, day_number(at))
-
-
 def _notes_for_tomorrow(
     words: Words, conn: sqlite3.Connection, said: Translated, name: str
 ) -> Data | None:
@@ -204,7 +199,7 @@ def _thread(
 
 
 def _changes(
-    words: Words, said: Translated, character: Character, growth: Growth
+    words: Words, said: Translated, character: Character, beliefs: Beliefs
 ) -> list[object]:
     """Every change to its own lines and its beliefs, newest first."""
     events: list[tuple[datetime, str, str, str]] = []
@@ -220,14 +215,14 @@ def _changes(
             events.append((line.dropped_at, "faded", line.text, detail))
         elif line.dropped_at is not None and ended == "let go":
             events.append((line.dropped_at, "let_go", line.text, ""))
-    for belief in growth.belief_history():
+    for belief in beliefs.history():
         events.append((belief.formed_at, "came_to_believe", belief.text, ""))
         if belief.dropped_at is not None:
             events.append((belief.dropped_at, "stopped_believing", belief.text, ""))
     events.sort(key=lambda event: event[0], reverse=True)
     return [
         {
-            "day": label_day(words, at),
+            "day": day_label_of(words, at),
             "kind": words.say(f"self.changes.{kind}"),
             "said": written(said, text),
             "detail": detail or None,
@@ -242,7 +237,7 @@ def _view(words: Words, said: Translated, view: View, day: date) -> Data:
         "self.view_status",
         name=said.text(view.name),
         firmness=f"{view.firmness_on(day):.2f}",
-        day=_day(words, view.formed_at),
+        day=day_in_sentence_of(words, view.formed_at),
     )
     return {"said": written(said, view.text), "status": status}
 
@@ -255,7 +250,7 @@ def _used_to_think(
         return None
     items = []
     for view in former:
-        day = _day(words, view.ended_at)
+        day = day_in_sentence_of(words, view.ended_at)
         if view.ended == "changed":
             how = words.say("self.changed_on", day=day, why=said.text(view.why or ""))
         else:
@@ -273,12 +268,7 @@ def _interest(
     day: date,
 ) -> Data:
     """An interest, with its stage, and the nights of the last few that fed it."""
-    named = (
-        interest.stage
-        if interest.stage in ("spark", "hobby", "fading", "mastered")
-        else None
-    )
-    stage = words.say(f"self.interests.{named or 'curious'}")
+    stage = words.say(f"self.interests.{interest.stage}")
     if interest.last_fed is None and interest.given:
         stage = words.say("self.interests.given")
     if interest.stage == "fading" and interest.faded_on is not None:
@@ -313,7 +303,7 @@ def _used_to_be_into(
         words.say(
             "self.used_to_mastered" if interest.mastered else "self.used_to_item",
             name=said.text(interest.name),
-            day=_day(words, interest.dropped_at),
+            day=day_in_sentence_of(words, interest.dropped_at),
         )
         for interest in former
     )
@@ -347,13 +337,15 @@ def _practice(
         if craft in own:
             since = own[craft].answered_at or own[craft].asked_at
             status = words.say(
-                "self.practice.own_since", status=status, day=_day(words, since)
+                "self.practice.own_since",
+                status=status,
+                day=day_in_sentence_of(words, since),
             )
         elif craft in aside and aside[craft].set_aside_at is not None:
             status = words.say(
                 "self.practice.set_aside_since",
                 status=status,
-                day=_day(words, aside[craft].set_aside_at),
+                day=day_in_sentence_of(words, aside[craft].set_aside_at),
             )
         latest = crafts.notes(craft, 1)
         items.append(

@@ -9,7 +9,6 @@ the front door keeps its hash alone.
 """
 
 import shlex
-import subprocess
 from pathlib import Path
 
 from hearth.config import FrontDoorHost
@@ -27,22 +26,8 @@ def owner_link_here(
     Raises LocalError if it cannot be made."""
     config = write_config(folder, front_door)
     script = front_door / "src" / OWNER_LINK
-    try:
-        done = subprocess.run(
-            [php, *sqlite_options(php), str(script), address, str(config)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError as error:
-        raise LocalError(f"Could not run PHP ({php}): {error}.") from error
-    if done.returncode != 0:
-        said = (done.stderr or done.stdout).strip().splitlines()
-        raise LocalError(
-            "The front door could not make the owner's link"
-            + (f": {said[-1]}" if said else ".")
-        )
-    return done.stdout.strip()
+    command = [php, *sqlite_options(php), str(script), address, str(config)]
+    return run_command(command, LocalError).strip()
 
 
 def owner_link_on_host(

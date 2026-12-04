@@ -125,16 +125,16 @@ def current_version(project: Path = PROJECT_ROOT) -> str:
         return "unknown"
 
 
-def run_command(command: list[str]) -> str:
-    """Run a command, and return what it printed; DeployError if it fails, or
-    cannot be found."""
+def run_command(command: list[str], error: type[Exception] = DeployError) -> str:
+    """Run a command, and return what it printed; `error` (DeployError, unless
+    given) if it fails, or cannot be found."""
     try:
         done = subprocess.run(command, capture_output=True, text=True, check=False)
-    except OSError as error:
-        raise DeployError(f"Could not run {command[0]}: {error}.") from error
+    except OSError as failed:
+        raise error(f"Could not run {command[0]}: {failed}.") from failed
     if done.returncode != 0:
         said = (done.stderr or done.stdout).strip().splitlines()
-        raise DeployError(
+        raise error(
             f"{command[0]} failed ({done.returncode})"
             + (f": {said[-1]}" if said else ".")
         )

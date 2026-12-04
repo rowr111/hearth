@@ -39,7 +39,7 @@ def settled(tmp_path):
 def test_what_its_own_words_show_is_settled(settled):
     changes = settled.revise([BLUE], OWN_WORDS, NIGHT)
     [statement] = settled.held()
-    assert changes.added == [statement]
+    assert changes.added == (statement,)
     assert (statement.about, statement.text) == ("favorite color", BLUE.text)
     assert statement.said_at == NIGHT
 
@@ -48,7 +48,7 @@ def test_nothing_is_settled_without_a_quote_from_its_own_words(settled):
     told = ProposedStatement(
         "favorite color", "My favorite color is green.", "your favorite color is green"
     )
-    assert settled.revise([told], OWN_WORDS, NIGHT).added == []
+    assert settled.revise([told], OWN_WORDS, NIGHT).added == ()
     assert settled.held() == []
 
 
@@ -62,7 +62,7 @@ def test_nothing_is_settled_without_a_quote_from_its_own_words(settled):
     ],
 )
 def test_a_statement_needs_sensible_words(settled, item):
-    assert settled.revise([item], OWN_WORDS, NIGHT).added == []
+    assert settled.revise([item], OWN_WORDS, NIGHT).added == ()
 
 
 def test_saying_something_new_about_the_same_thing_replaces_it(settled):
@@ -109,7 +109,7 @@ def test_a_replacement_that_fails_partway_changes_nothing(settled, monkeypatch):
 def test_saying_the_same_again_changes_nothing(settled):
     settled.revise([BLUE], OWN_WORDS, NIGHT)
     again = settled.revise([BLUE], OWN_WORDS, NIGHT + timedelta(days=1))
-    assert (again.added, again.replaced) == ([], [])
+    assert (again.added, again.replaced) == ((), ())
     assert len(settled.held()) == 1
 
 
@@ -134,14 +134,14 @@ def test_no_one_idea_fills_the_list(settled):
         ]
     ]
     settled.revise(gears[:3], OWN_WORDS, NIGHT)
-    assert settled.revise(gears[3:], OWN_WORDS, NIGHT).added == []
+    assert settled.revise(gears[3:], OWN_WORDS, NIGHT).added == ()
     assert len(settled.held()) == 3
 
 
 def test_a_new_statement_needs_room_but_a_change_does_not(settled, monkeypatch):
     monkeypatch.setattr(settled_module, "MOST_HELD", 2)
     settled.revise([BLUE, PAWS], OWN_WORDS, NIGHT)
-    assert settled.revise([MARBLE], OWN_WORDS, NIGHT).added == []
+    assert settled.revise([MARBLE], OWN_WORDS, NIGHT).added == ()
     dry = ProposedStatement("wet paws", "Wet paws make me grumpy.", PAWS.evidence)
     assert len(settled.revise([dry], OWN_WORDS, NIGHT).replaced) == 1
 
@@ -152,5 +152,5 @@ def test_two_statements_about_one_thing_in_a_night_count_once(settled):
     )
     changes = settled.revise([BLUE, red], OWN_WORDS, NIGHT)
     assert [s.text for s in changes.added] == [BLUE.text]
-    assert changes.replaced == []
+    assert changes.replaced == ()
     assert [s.text for s in settled.held()] == [BLUE.text]

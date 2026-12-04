@@ -26,6 +26,19 @@ MAX_EXCERPT_CHARS = 240
 # would leave it hanging.
 _CUT_TRAILING = " \t\n,;:-"
 
+# Quotation marks, curly and Japanese, and the plain ones each is compared as.
+QUOTES = {
+    chr(0x201C): '"',
+    chr(0x201D): '"',
+    chr(0x2018): "'",
+    chr(0x2019): "'",
+    chr(0x300C): '"',
+    chr(0x300D): '"',
+    chr(0x300E): '"',
+    chr(0x300F): '"',
+}
+_PLAIN_QUOTES = str.maketrans(QUOTES)
+
 
 def join(items: Iterable[str], last: str = " and ") -> str:
     """A list in words: "a, b and c", or "a, b or c" with `last=" or "`."""
@@ -55,6 +68,12 @@ def minutes_text(minutes: float) -> str:
 def one_line(text: str) -> str:
     """A text on one line, with its spacing made single and trimmed."""
     return " ".join(text.split())
+
+
+def fold_quotes(text: str) -> str:
+    """A text with its curly and Japanese quotation marks made plain (see QUOTES),
+    to compare as quotes are compared."""
+    return text.translate(_PLAIN_QUOTES)
 
 
 def shorten(text: str, max_words: int, max_chars: int) -> str:

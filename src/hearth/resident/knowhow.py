@@ -10,7 +10,7 @@ tips hazy; each go after that brings one back.
 
 import sqlite3
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
@@ -54,9 +54,9 @@ class ProposedTip:
 
 @dataclass(frozen=True, slots=True)
 class TipChanges:
-    added: list[Tip] = field(default_factory=list)
-    reworded: list[Tip] = field(default_factory=list)
-    dropped: list[Tip] = field(default_factory=list)
+    added: tuple[Tip, ...] = ()
+    reworded: tuple[Tip, ...] = ()
+    dropped: tuple[Tip, ...] = ()
 
 
 class KnowHow:
@@ -89,7 +89,9 @@ class KnowHow:
         sensible length, evidence from the day (`day_texts`), and no idea already
         filling the craft's list. All at once: a failure partway takes in none of
         them."""
-        changes = TipChanges()
+        added: list[Tip] = []
+        reworded: list[Tip] = []
+        dropped: list[Tip] = []
         # The tips reworded or dropped tonight: one change a night each.
         changed_tonight: set[int] = set()
         with transaction(self.conn):
@@ -101,7 +103,7 @@ class KnowHow:
                     continue
                 if item.drop and item.tip_id is not None:
                     self._drop(item.tip_id, at)
-                    changes.dropped.append(held[item.tip_id])
+                    dropped.append(held[item.tip_id])
                     changed_tonight.add(item.tip_id)
                     continue
                 text = one_line(item.text)
@@ -116,23 +118,23 @@ class KnowHow:
                 if item.tip_id is None:
                     if len(held) >= MAX_PER_CRAFT:
                         continue
-                    changes.added.append(self._add(item.craft, text, evidence, at))
+                    added.append(self._add(item.craft, text, evidence, at))
                 else:
-                    changes.reworded.append(
-                        self._reword(held[item.tip_id], text, evidence, at)
-                    )
+                    reworded.append(self._reword(held[item.tip_id], text, evidence, at))
                     changed_tonight.add(item.tip_id)
-        return changes
+        return TipChanges(
+            added=tuple(added), reworded=tuple(reworded), dropped=tuple(dropped)
+        )
 
     def go_hazy(self, craft: str, count: int = HAZY_ON_RETURN) -> list[Tip]:
         """After a rusty return, make up to `count` clear tips hazy, the earliest
         learned first. Returns them."""
         clear = [tip for tip in self.tips(craft) if not tip.hazy][:count]
         with transaction(self.conn):
-            for tip in clear:
-                self.conn.execute(
-                    "UPDATE know_how SET hazy = 1 WHERE id = ?", (tip.id,)
-                )
+            self.conn.executemany(
+                "UPDATE know_how SET hazy = 1 WHERE id = ?",
+                [(tip.id,) for tip in clear],
+            )
         return clear
 
     def clear_one(self, craft: str) -> Tip | None:

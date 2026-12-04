@@ -11,9 +11,10 @@ from loop_town import (
 )
 
 from hearth.loop import Loop
-from hearth.making.paintings import PICTURE_SUFFIX, PICTURE_TYPE
+from hearth.making.cabinet import MOST_TOP_FOLDERS, Cabinet
+from hearth.making.paintings import PICTURE_TYPE, picture_file
 from hearth.making.tunes import describe, read_tune
-from hearth.making.works import MOST_TOP_FOLDERS, MUSIC, PAINTING, Works
+from hearth.making.works import MUSIC, PAINTING, Works
 from hearth.resident.crafts import Crafts
 from hearth.state import OnTheBench, on_the_bench
 from hearth.thinking.composing import read_back
@@ -152,9 +153,9 @@ def test_looking_over_its_work_it_files_what_is_loose_as_it_chooses(conn):
         ("Heron", None, "Heron all day."),
     ]
     assert told.folders == ()
-    works = Works(conn)
-    folders = {folder.id: folder.name for folder in works.folders()}
-    assert {k.title: folders[k.folder] for k in works.in_cabinet()} == {
+    cabinet = Cabinet(conn)
+    folders = {folder.id: folder.name for folder in cabinet.folders()}
+    assert {k.title: folders[k.folder] for k in cabinet.in_cabinet()} == {
         "Moss": "Green things",
         "Rain": "Weather",
         "Heron": "Birds",
@@ -169,9 +170,9 @@ def test_looking_over_its_work_it_files_what_is_loose_as_it_chooses(conn):
 
 def test_with_everything_filed_and_room_to_spare_it_does_not_tidy(conn):
     write(conn, "Heron")
-    works = Works(conn)
-    [heron] = works.in_cabinet()
-    works.file(heron, "Birds", None, MORNING)
+    cabinet = Cabinet(conn)
+    [heron] = cabinet.in_cabinet()
+    cabinet.file(heron, "Birds", None, MORNING)
     tidier = Tidying()
     tidy_over_work(conn, tidier)
     assert tidier.told == []
@@ -180,12 +181,12 @@ def test_with_everything_filed_and_room_to_spare_it_does_not_tidy(conn):
 
 def test_it_renames_before_filing_and_a_move_past_the_limits_is_left_out(conn):
     write(conn, "Heron", "Rain")
-    works = Works(conn)
-    heron = works.in_cabinet()[1]
-    works.file(heron, "Birds", None, MORNING)
+    cabinet = Cabinet(conn)
+    heron = cabinet.in_cabinet()[1]
+    cabinet.file(heron, "Birds", None, MORNING)
     for n in range(MOST_TOP_FOLDERS - 1):
-        works.file(heron, f"Spare {n}", None, MORNING)
-    works.file(heron, "Birds", None, MORNING)
+        cabinet.file(heron, f"Spare {n}", None, MORNING)
+    cabinet.file(heron, "Birds", None, MORNING)
     tidier = Tidying(
         Tidy(
             renamed=(Renaming("birds", None, "Feathers"), Renaming("Gone", None, "X")),
@@ -195,12 +196,12 @@ def test_it_renames_before_filing_and_a_move_past_the_limits_is_left_out(conn):
         )
     )
     tidy_over_work(conn, tidier)
-    rain, heron = works.in_cabinet()
-    feathers = works.folder_named("Feathers")
+    rain, heron = cabinet.in_cabinet()
+    feathers = cabinet.folder_named("Feathers")
     assert feathers is not None
     assert (heron.folder, rain.folder) == (feathers.id, None)
     # The spare folders were empty, so they were let go.
-    assert [folder.name for folder in works.folders()] == ["Feathers"]
+    assert [folder.name for folder in cabinet.folders()] == ["Feathers"]
     assert "tidied the writing cabinet: renamed a folder" in feed(conn, "did")
 
 
@@ -211,9 +212,9 @@ def test_over_its_room_what_it_takes_out_goes_and_then_the_oldest(conn, monkeypa
     tidy_over_work(conn, tidier)
     [told] = tidier.told
     assert told.room == 2
-    works = Works(conn)
-    assert [kept.title for kept in works.in_cabinet()] == ["Fern", "Rain"]
-    assert [kept.title for kept in works.archived()] == ["Moss", "Heron"]
+    cabinet = Cabinet(conn)
+    assert [kept.title for kept in cabinet.in_cabinet()] == ["Fern", "Rain"]
+    assert [kept.title for kept in cabinet.archived()] == ["Moss", "Heron"]
     assert "tidied the writing cabinet: took 2 pieces out to the archive" in feed(
         conn, "did"
     )
@@ -223,10 +224,10 @@ def test_without_a_tidier_its_writing_stays_loose_and_the_oldest_go(conn, monkey
     monkeypatch.setattr("hearth.loop.gallery.IN_CABINET", 1)
     write(conn, "Heron", "Rain")
     look_over_work(conn)
-    works = Works(conn)
-    [rain] = works.in_cabinet()
+    cabinet = Cabinet(conn)
+    [rain] = cabinet.in_cabinet()
     assert (rain.title, rain.folder) == ("Rain", None)
-    assert [kept.title for kept in works.archived()] == ["Heron"]
+    assert [kept.title for kept in cabinet.archived()] == ["Heron"]
 
 
 # --- Sitting on the bench with its own work ---------------------------------------
@@ -320,7 +321,7 @@ def test_on_the_bench_it_looks_at_a_painting_as_its_picture(conn, tmp_path):
     made = AFTERNOON - timedelta(days=2)
     noon = works.painting("a sketch", "Noon", "the sun", "circle 1 1 1", made, "x")
     works.put_up(noon.id, PAINTING, 4)
-    (tmp_path / f"{noon.id}{PICTURE_SUFFIX}").write_bytes(b"the picture")
+    picture_file(tmp_path, noon.id).write_bytes(b"the picture")
     revisiter = Revisiting("Noon", "The yellow is too loud.")
     loop, clock = bench_loop(
         conn, "look at the paintings", revisiter, paintings_folder=tmp_path

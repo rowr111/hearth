@@ -44,7 +44,6 @@ const MAP: TownMap = {
 };
 const STATE: TownState = {
   place: "home",
-  doing: "idle",
   asleep: false,
   walk: null,
   inside: null,

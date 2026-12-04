@@ -29,10 +29,10 @@ from hearth.site.api.shared import (
     NOTES_SHOWN,
     Data,
     Refused,
-    about_choice,
     answering,
     letter_line,
     listed,
+    note_form,
     notes_again,
     page,
     real_moment,
@@ -85,12 +85,14 @@ def _note_page(
             None if to_hide is None else _hide_question(context, said, to_hide, known)
         ),
         "ask": _ask(context, said, Crafts(conn, context.town).waiting()),
-        "write": {
-            "heading": words.say("note.title", name=names.name),
-            "status": f"{will_find} {words.say('note.no_links')}",
+        "write": note_form(
+            context,
+            conn,
+            said,
+            will_find,
             # Whom it is from, on this machine alone: at the front door, the owner
             # writes only as themselves (see frontdoor.queue).
-            "from": None
+            sender=None
             if context.door
             else _sender_choice(
                 words,
@@ -102,16 +104,10 @@ def _note_page(
                     if (again := notes_again(conn, clock, friend.id)) is not None
                 },
             ),
-            "about": about_choice(
-                words, said, Board(conn).pinned(), letters.answered_pins()
-            ),
-            "label": words.say("note.your_note"),
-            "send": words.say("note.send"),
-            "max": MAX_LETTER_CHARS,
             # When the writer can write again, in place of the form: never, for the
             # owner (see letters, for a friend's).
-            "again": None,
-        },
+            again=None,
+        ),
         "letters": {
             **listed(
                 words.say("note.between", name=names.name),

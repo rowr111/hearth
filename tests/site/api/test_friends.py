@@ -440,9 +440,7 @@ def test_the_page_pairs_devices_and_signs_its_forms_at_the_front_door_alone(town
     # A device is said to be paired once it is, by its id, which only it knows.
     assert door["device"]["paired"] == {}
     code = devices.new_code("phone", NOW).replace("-", "")
-    phone, _ = devices.signer(
-        owner.words, PAIR, signed({}, PAIR, device=0, at=NOW, code=code), NOW
-    )
+    phone, _ = devices.signer(PAIR, signed({}, PAIR, device=0, at=NOW, code=code), NOW)
     paired = friends(replace(owner, door=True))["device"]["paired"]
     assert paired == {str(phone.id): "This device is paired as phone."}
     assert note(owner)["signs"] is False

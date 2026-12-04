@@ -19,6 +19,7 @@ from hearth.remembering.nights import (
     MAX_SUMMARY_CHARS,
     Night,
 )
+from hearth.resident.beliefs import MAX_BELIEFS, Belief
 from hearth.resident.character import MAX_OWN_LINES, OwnLine, ProposedLine
 from hearth.resident.crafts import (
     MAX_OWN_CRAFTS,
@@ -27,7 +28,7 @@ from hearth.resident.crafts import (
     PracticeNote,
     ProposedCraft,
 )
-from hearth.resident.growth import MAX_BELIEFS, ActivityStats, Belief
+from hearth.resident.growth import ActivityStats
 from hearth.resident.interests import (
     MASTERED_WORKS,
     MAX_INTERESTS,

@@ -29,13 +29,10 @@ class Bookshelf:
         self.shelf = shelf
         self.reader = reader
 
-    def room_to_read(self, now: datetime) -> bool:
-        """Whether it may read a book now (see reading.books)."""
-        return (
-            self.shelf is not None
-            and self.reader is not None
-            and self.shelf.room_to_read(now)
-        )
+    def can_read(self) -> bool:
+        """Whether it has it in it to read (see situation's Able): with a reader;
+        whether it may read a book now is the shelf's to say (see reading.books)."""
+        return self.reader is not None
 
     def read_book(self, at: datetime, place: str) -> None:
         """Read a few pages at the den's bookshelf: of the book it has open, or of

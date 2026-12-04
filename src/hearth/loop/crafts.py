@@ -51,10 +51,6 @@ class Crafting:
         self.know_how = know_how
         self.writer = writer
 
-    def own_activities(self, place: str) -> tuple[Activity, ...]:
-        """What its own crafts add to a place, by the place's key."""
-        return self.crafts.activities_at(place) if self.crafts else ()
-
     def ask(
         self, reflection: Reflection, context: ReflectionContext, at: datetime
     ) -> None:
@@ -67,12 +63,7 @@ class Crafting:
             return
         text = f"asked {self.life.keeper} if it could learn {craft.name}"
         self.life.memory.note(
-            at,
-            "did",
-            text,
-            self.life.world.state.location,
-            ASK_MEMORY_STRENGTH,
-            person=KEEPER,
+            at, "did", text, self.life.place, ASK_MEMORY_STRENGTH, person=KEEPER
         )
 
     def hear_answers(self, now: datetime) -> bool:
@@ -88,7 +79,7 @@ class Crafting:
                     now,
                     "noticed",
                     text,
-                    self.life.world.state.location,
+                    self.life.place,
                     ANSWER_MEMORY_STRENGTH,
                     person=KEEPER,
                     # being told yes to a craft is a big moment
@@ -164,9 +155,7 @@ class Crafting:
         changes = self.know_how.revise(reflection.know_how, context.day_texts(), at)
         for tip in changes.added:
             text = f'worked out something about {tip.craft}: "{tip.text}"'
-            self.life.memory.note(
-                at, "noticed", text, self.life.world.state.location, TIP_STRENGTH
-            )
+            self.life.memory.note(at, "noticed", text, self.life.place, TIP_STRENGTH)
         for tip in changes.dropped:
             text = f'let go of a tip about {tip.craft}: "{tip.text}"'
             self.life.memory.add_feed(at, "noticed", text)
@@ -184,11 +173,7 @@ class Crafting:
             for craft in self.crafts.set_aside_idle(at, last_go):
                 text = f"set {craft.name} aside for now"
                 self.life.memory.note(
-                    at,
-                    "noticed",
-                    text,
-                    self.life.world.state.location,
-                    SET_ASIDE_STRENGTH,
+                    at, "noticed", text, self.life.place, SET_ASIDE_STRENGTH
                 )
 
     def take_up(self, reflection: Reflection, at: datetime) -> None:
@@ -200,9 +185,7 @@ class Crafting:
             log.info("Could not take up %r again: no room.", reflection.take_up)
             return
         text = f"took up {craft.name} again"
-        self.life.memory.note(
-            at, "did", text, self.life.world.state.location, SET_ASIDE_STRENGTH
-        )
+        self.life.memory.note(at, "did", text, self.life.place, SET_ASIDE_STRENGTH)
 
     def _note_practice(
         self,

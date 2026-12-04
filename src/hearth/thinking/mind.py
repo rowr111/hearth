@@ -16,11 +16,12 @@ from typing import Protocol
 from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary
 from hearth.remembering.fixation import content_words
-from hearth.remembering.knowledge import Knowledge, Moment, craft_key, place_key
+from hearth.remembering.keys import craft_key, place_key
+from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
+from hearth.resident.beliefs import Beliefs
 from hearth.resident.character import Character
-from hearth.resident.growth import Growth
 from hearth.resident.identity import Identity
 from hearth.resident.interests import Interests
 from hearth.resident.interests import describe as interest_text
@@ -177,7 +178,7 @@ class ModelMind:
         memory: Memory,
         budget: Budget,
         autopilot: Mind | None = None,
-        growth: Growth | None = None,
+        beliefs: Beliefs | None = None,
         diary: Diary | None = None,
         character: Character | None = None,
         nights: Nights | None = None,
@@ -194,7 +195,7 @@ class ModelMind:
         self.memory = memory
         self.budget = budget
         self.autopilot = autopilot if autopilot is not None else ScriptedMind()
-        self.growth = growth
+        self.beliefs = beliefs
         self.diary = diary
         self.character = character
         self.nights = nights
@@ -216,7 +217,7 @@ class ModelMind:
         observation = world.observe().shuffled(self.rng)
         labels = list(observation.labels)
         now = world.clock.now()
-        beliefs = self.growth.belief_texts() if self.growth else []
+        beliefs = self.beliefs.texts() if self.beliefs else []
         own_lines = prompts.own_texts(self.character)
         night = self.nights.latest() if self.nights else None
         people = (

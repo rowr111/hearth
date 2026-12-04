@@ -71,7 +71,7 @@ export type Animated = {
 export type Weather = { kind: string; wind: string | null };
 
 // How the resident is, as the Town page draws it (see town_state): where it is,
-// what it is doing, the walk under way with its start and end in real time
+// whether it is asleep, the walk under way with its start and end in real time
 // (milliseconds), the indoor place it is in, if any, the activity under way, if
 // any, whether mail is waiting, how the chores stand, how many finds it has kept,
 // what is pinned on the noticeboard, when it last chose what to do (real time), the
@@ -79,7 +79,6 @@ export type Weather = { kind: string; wind: string | null };
 // from the gallery's jukebox, while it listens.
 export type TownState = {
   place: string;
-  doing: string;
   asleep: boolean;
   walk: { from: string; to: string; start: number; end: number } | null;
   inside: string | null;

@@ -32,11 +32,9 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from http import HTTPStatus
+from typing import Literal
 
 from hearth import storage
-from hearth.site.api.shared import Data, refusal
-from hearth.site.words import Words
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
 # Where the form that pairs a device is sent, and the field a form's signature is
@@ -69,8 +67,23 @@ SIGNATURE = re.compile(
 SIGNED_FOR = b"hearth owner form\n"
 
 
+# Why a form is not taken from a device (see Devices.signer): it is not signed by a
+# device paired; pairing, it is not signed with a code waiting; its device's clock
+# is too far from hearth's; or it cannot be read, or was sent before.
+type Unsigned = Literal["unpaired", "code", "clock", "unreadable"]
+
+
 class DeviceError(Exception):
     """A device cannot be paired as asked: why, in a sentence."""
+
+
+class NotTaken(DeviceError):
+    """A form not taken from a device (see Devices.signer): why, in a word, for the
+    front door to say (see frontdoor.queue)."""
+
+    def __init__(self, why: Unsigned) -> None:
+        super().__init__(why)
+        self.why = why
 
 
 @dataclass(frozen=True)
@@ -106,10 +119,8 @@ class Devices:
         code = "".join(secrets.choice(BASE32) for _ in range(CODE_CHARACTERS))
         with storage.transaction(self.conn):
             self._forget_unpaired(now)
-            row = self.conn.execute(
-                "SELECT paired_at FROM owner_devices WHERE name = ?", (name,)
-            ).fetchone()
-            if row is not None and row["paired_at"] is not None:
+            named = self._select("name = ?", name)
+            if named and named[0]["paired_at"] is not None:
                 raise DeviceError(
                     f'A device named "{name}" is paired already: forget it first, or '
                     "give this one another name."
@@ -126,20 +137,14 @@ class Devices:
     def everyone(self, now: datetime) -> list[Device]:
         """Every device paired, and every one whose code still waits at `now`, by
         name."""
-        rows = self.conn.execute(
-            "SELECT id, name, made_at, paired_at, used_at FROM owner_devices "
-            "WHERE paired_at IS NOT NULL OR made_at > ? ORDER BY name",
-            (db_time(now - CODE_LASTS),),
+        rows = self._select(
+            "paired_at IS NOT NULL OR made_at > ?", db_time(now - CODE_LASTS)
         )
         return [_device(row) for row in rows]
 
     def paired(self) -> list[Device]:
         """Every device paired, by name."""
-        rows = self.conn.execute(
-            "SELECT id, name, made_at, paired_at, used_at FROM owner_devices "
-            "WHERE paired_at IS NOT NULL ORDER BY name"
-        )
-        return [_device(row) for row in rows]
+        return [_device(row) for row in self._select("paired_at IS NOT NULL")]
 
     def forget(self, name: str) -> bool:
         """Forget the device named `name`, paired or waiting to be, so nothing it
@@ -151,34 +156,26 @@ class Devices:
         return forgotten.rowcount > 0
 
     def signer(
-        self,
-        words: Words,
-        kind: str,
-        fields: Mapping[str, str],
-        now: datetime,
+        self, kind: str, fields: Mapping[str, str], now: datetime
     ) -> tuple[Device, dict[str, str]]:
         """The device that signed the owner's form `fields`, sent to `kind`, by its
         SIGNED field, now taken as theirs (see the module), at `now`; or, for PAIR,
         the device it pairs, paired now. With the form's own fields: the rest.
-        Raises Refused, with what to do about it, if it is not one to take."""
+        Raises NotTaken, saying why, if it is not one to take."""
         signed = fields.get(SIGNED)
         rest = {name: value for name, value in fields.items() if name != SIGNED}
         found = SIGNATURE.fullmatch(signed) if signed is not None else None
         if found is None:
-            raise refusal(words, HTTPStatus.FORBIDDEN, "device.unpaired")
+            raise NotTaken("unpaired")
         device, at = int(found["device"]), int(found["at"])
         nonce, signature = found["nonce"], found["signature"]
         try:
             text = signed_text(kind, device, at, nonce, rest)
         except UnicodeEncodeError:
-            raise refusal(words, HTTPStatus.BAD_REQUEST, "status.400") from None
+            raise NotTaken("unreadable") from None
         pairs = kind == PAIR
         if pairs != (device == 0):
-            raise refusal(
-                words,
-                HTTPStatus.BAD_REQUEST if pairs else HTTPStatus.FORBIDDEN,
-                "status.400" if pairs else "device.unpaired",
-            )
+            raise NotTaken("unreadable" if pairs else "unpaired")
         with storage.transaction(self.conn):
             self._forget_unpaired(now)
             signer = (
@@ -187,11 +184,10 @@ class Devices:
                 else self._paired(device, text, signature)
             )
             if signer is None:
-                key = "device.code" if pairs else "device.unpaired"
-                raise refusal(words, HTTPStatus.FORBIDDEN, key)
+                raise NotTaken("code" if pairs else "unpaired")
             signed_at = datetime.fromtimestamp(at / 1000, UTC)
             if abs(now - signed_at) > SIGNED_WITHIN:
-                raise refusal(words, HTTPStatus.FORBIDDEN, "device.clock")
+                raise NotTaken("clock")
             self.conn.execute(
                 "DELETE FROM device_nonces WHERE signed_at < ?",
                 (db_time(now - NONCES_KEPT_FOR),),
@@ -204,7 +200,7 @@ class Devices:
                 )
             except sqlite3.IntegrityError:
                 # Sent before: what the front door, or anyone, gives again.
-                raise refusal(words, HTTPStatus.BAD_REQUEST, "status.400") from None
+                raise NotTaken("unreadable") from None
             if pairs:
                 self.conn.execute(
                     "UPDATE owner_devices SET paired_at = ? WHERE id = ?",
@@ -214,38 +210,35 @@ class Devices:
                 "UPDATE owner_devices SET used_at = ? WHERE id = ?",
                 (db_time(now), signer.id),
             )
-        return _device(self._row(signer.id)), rest
+        [row] = self._select("id = ?", signer.id)
+        return _device(row), rest
 
     def _waiting(self, text: bytes, signature: str, now: datetime) -> Device | None:
         """The device whose code, still waiting at `now`, signed `text` as
         `signature`, if any."""
-        rows = self.conn.execute(
-            "SELECT id, name, key, made_at, paired_at, used_at FROM owner_devices "
-            "WHERE paired_at IS NULL AND made_at > ?",
-            (db_time(now - CODE_LASTS),),
+        rows = self._select(
+            "paired_at IS NULL AND made_at > ?", db_time(now - CODE_LASTS)
         )
-        for row in rows.fetchall():
+        for row in rows:
             if _signs(row["key"], text, signature):
                 return _device(row)
         return None
 
     def _paired(self, device: int, text: bytes, signature: str) -> Device | None:
         """The paired device `device`, if it signed `text` as `signature`."""
-        row = self.conn.execute(
-            "SELECT id, name, key, made_at, paired_at, used_at FROM owner_devices "
-            "WHERE id = ? AND paired_at IS NOT NULL",
-            (device,),
-        ).fetchone()
-        if row is None or not _signs(row["key"], text, signature):
+        rows = self._select("id = ? AND paired_at IS NOT NULL", device)
+        if not rows or not _signs(rows[0]["key"], text, signature):
             return None
-        return _device(row)
+        return _device(rows[0])
 
-    def _row(self, device: int) -> sqlite3.Row:
+    def _select(self, where: str, *values: object) -> list[sqlite3.Row]:
+        """The devices `where` picks, its places filled from `values`, by name, each
+        with its key."""
         return self.conn.execute(
-            "SELECT id, name, made_at, paired_at, used_at FROM owner_devices "
-            "WHERE id = ?",
-            (device,),
-        ).fetchone()
+            "SELECT id, name, key, made_at, paired_at, used_at FROM owner_devices "
+            f"WHERE {where} ORDER BY name",
+            values,
+        ).fetchall()
 
     def _forget_unpaired(self, now: datetime) -> None:
         """Forget every code that has run out by `now` without a device typing it
@@ -279,15 +272,6 @@ def sign(key: str, text: bytes) -> str:
     HMAC-SHA256, in base64url, with no padding."""
     digest = hmac.new(key.encode(), text, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
-
-
-def paired(words: Words, device: Device) -> Data:
-    """What hearth says to the form that paired `device`: so, and its id, which the
-    app keeps with its key."""
-    return {
-        "said": words.say("friends.device_paired", name=device.name),
-        "device": str(device.id),
-    }
 
 
 def _signs(key: str, text: bytes, signature: str) -> bool:

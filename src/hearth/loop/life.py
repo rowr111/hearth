@@ -8,7 +8,7 @@ import logging
 import random
 import sqlite3
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from hearth.mail.people import People
@@ -21,7 +21,7 @@ from hearth.resident.interests import Interests
 from hearth.resident.interests import describe as describe_interest
 from hearth.resident.needs import Needs
 from hearth.resident.threads import Threads, describe
-from hearth.situation import stale_on
+from hearth.storage import transaction
 from hearth.thinking.about import names_it
 from hearth.thinking.prompts import Surroundings
 from hearth.town.clock import (
@@ -81,8 +81,11 @@ class Life:
     interests: Interests | None = None
     threads: Threads | None = None
     nights: Nights | None = None
-    # The activities that feel stale, worked out once a day: (day, labels).
-    _stale_on: tuple[date, frozenset[str]] | None = field(default=None, init=False)
+
+    @property
+    def place(self) -> str:
+        """The key of the place it is in, or set out from, while it walks."""
+        return self.world.state.location
 
     def known_people(self) -> dict[str, str]:
         """The people the resident knows, by internal key."""
@@ -149,6 +152,34 @@ class Life:
                 at, "did", said.swapped.format(title=work.title, down=down.title)
             )
 
+    def reread(
+        self,
+        at: datetime,
+        place: str,
+        text: str,
+        made_at: datetime | None = None,
+        person: str | None = None,
+        letter: int | None = None,
+    ) -> int:
+        """Remember rereading something, or taking in a work of its own again, as
+        `text` says it, and bring back the day it was made (`made_at`), if given,
+        all at once; a note it reread is remembered with who wrote it (`person`)
+        and the note (`letter`). Returns how many memories from that day came
+        back."""
+        with transaction(self.conn):
+            self.memory.note(
+                at,
+                "noticed",
+                text,
+                place,
+                REREAD_MEMORY_STRENGTH,
+                person=person,
+                letter=letter,
+            )
+            if made_at is None:
+                return 0
+            return self.memory.strengthen_day(reflection_day(made_at), at)
+
     def year_ago(self, day: date) -> Night | None:
         """Its look back on the same day of the year before, if it had one."""
         if self.nights is None:
@@ -183,18 +214,10 @@ class Life:
 
     # --- The repetition guard -------------------------------------------------------
 
-    def stale(self) -> frozenset[str]:
-        """The labels of the activities that feel stale today, after yesterday."""
-        if self.growth is None:
-            return frozenset()
-        today = reflection_day(self.clock.now())
-        if self._stale_on is None or self._stale_on[0] != today:
-            self._stale_on = (today, stale_on(today, self.growth, self.world.town))
-        return self._stale_on[1]
-
     def _feels(self, activity: Activity | None) -> Activity | None:
-        """The activity as it eases needs today: half as much if it feels stale."""
-        if activity is None or activity.label not in self.stale():
+        """The activity as it eases needs today: half as much if it feels stale
+        (see situation's stale_on)."""
+        if activity is None or activity.label not in self.world.stale:
             return activity
         eases = {
             need: amount * STALE_EASE for need, amount in activity.satisfies.items()

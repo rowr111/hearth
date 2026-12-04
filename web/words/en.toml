@@ -342,7 +342,7 @@ no_thoughts = "No thoughts yet today."
 show_thoughts = { one = "Show today's thought", other = "Show all {count} of today's thoughts" }
 hide_thoughts = "Hide today's thoughts"
 found = "Found and kept"
-found_at = "{name}, {where}"
+at = "{name}, {where}"
 mended_at = "{name}, {where}, mended"
 mended = "{name}, mended"
 nothing_kept = "Nothing kept yet."

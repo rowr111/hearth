@@ -11,7 +11,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -561,7 +561,7 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
 
     -- The folders of the gallery's cabinet, which the resident names and arranges
-    -- its writing in (see making.works): each by its name, at the top of the
+    -- its writing in (see making.cabinet): each by its name, at the top of the
     -- cabinet or inside one there (`inside`), never deeper, and when it was made.
     CREATE TABLE folders (
         id INTEGER PRIMARY KEY,
@@ -780,6 +780,21 @@ def parse_db_time(text: str) -> datetime:
 def parse_db_time_or_none(text: str | None) -> datetime | None:
     """A stored time that may be missing (NULL, such as a letter not yet read)."""
     return parse_db_time(text) if text else None
+
+
+def db_day(day: date) -> str:
+    """A day as stored in the database: ISO 8601 ("2026-12-05"), so days sort
+    correctly as text."""
+    return day.isoformat()
+
+
+def parse_db_day(text: str) -> date:
+    return date.fromisoformat(text)
+
+
+def marks(count: int) -> str:
+    """The places for `count` values in a query's IN list: "?, ?, ?"."""
+    return ", ".join("?" * count)
 
 
 def save_state(conn: sqlite3.Connection, name: str, value: Any, at: datetime) -> None:

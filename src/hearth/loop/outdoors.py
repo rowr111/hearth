@@ -142,11 +142,7 @@ class Outdoors:
         self.life.advance_needs(self.life.needs, now, underway.move)
         self.life.needs.nudge({"rest": WOKEN_REST})
         self.life.memory.note(
-            now,
-            "noticed",
-            text,
-            self.life.world.state.location,
-            WOKEN_MEMORY_STRENGTH,
+            now, "noticed", text, self.life.place, WOKEN_MEMORY_STRENGTH
         )
         return True
 
@@ -172,7 +168,7 @@ class Outdoors:
         underway = self.life.world.state.underway
         move = underway.move if underway is not None else None
         asleep = isinstance(move, Activity) and move.sleep
-        place = self.life.world.state.location
+        place = self.life.place
         context = self._happening_context(now, place, move, asleep)
         happening = self.happener.happen(context, self.life.rng)
         if happening is None:
@@ -198,8 +194,10 @@ class Outdoors:
             recent=tuple(text for _, text in self.recent_happenings),
         )
 
-    def chore_states(self) -> dict[str, str]:
-        return self.chores.states(self.life.clock.now()) if self.chores else {}
+    def tend(self, chore: str, at: datetime) -> None:
+        """One go at tending a chore (see chores), if the town has any."""
+        if self.chores is not None:
+            self.chores.tend(chore, at)
 
     def note_chores_run_out(self, now: datetime) -> bool:
         """Put each chore that has just run out in the feed, once, and remember it, all
@@ -210,10 +208,6 @@ class Outdoors:
             out = self.chores.newly_out(now)
             for chore in out:
                 self.life.memory.note(
-                    now,
-                    "noticed",
-                    chore.out,
-                    self.life.world.state.location,
-                    CHORE_MEMORY_STRENGTH,
+                    now, "noticed", chore.out, self.life.place, CHORE_MEMORY_STRENGTH
                 )
         return bool(out)

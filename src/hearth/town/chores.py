@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from hearth.storage import db_time, parse_db_time, transaction
-from hearth.town.world import Chore, Town
+from hearth.town.world import Chore, ChoreState, Town
 
 
 class Chores:
@@ -22,11 +22,10 @@ class Chores:
     def start(self, at: datetime) -> None:
         """Count every chore not yet tended as tended at `at`."""
         with transaction(self.conn):
-            for key in self.town.chores:
-                self.conn.execute(
-                    "INSERT OR IGNORE INTO chores (chore, tended_at) VALUES (?, ?)",
-                    (key, db_time(at)),
-                )
+            self.conn.executemany(
+                "INSERT OR IGNORE INTO chores (chore, tended_at) VALUES (?, ?)",
+                [(key, db_time(at)) for key in self.town.chores],
+            )
 
     def tend(self, key: str, at: datetime) -> None:
         """One go at tending a chore: it is going again, for as long as it lasts."""
@@ -40,11 +39,11 @@ class Chores:
                 (key, db_time(at)),
             )
 
-    def states(self, now: datetime) -> dict[str, str]:
+    def states(self, now: datetime) -> dict[str, ChoreState]:
         """How each chore stands now: "going", "low" or "out". This only reads, so the
         pages can ask too; a chore with no record yet counts as going."""
         tended = self._tended()
-        states = {}
+        states: dict[str, ChoreState] = {}
         for key, chore in self.town.chores.items():
             if key not in tended:
                 states[key] = "going"
@@ -72,11 +71,10 @@ class Chores:
         ]
         if out:
             with transaction(self.conn):
-                for chore in out:
-                    self.conn.execute(
-                        "UPDATE chores SET out_noted_at = ? WHERE chore = ?",
-                        (db_time(now), chore.key),
-                    )
+                self.conn.executemany(
+                    "UPDATE chores SET out_noted_at = ? WHERE chore = ?",
+                    [(db_time(now), chore.key) for chore in out],
+                )
         return out
 
     def _tended(self) -> dict[str, datetime]:

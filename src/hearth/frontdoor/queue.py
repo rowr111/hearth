@@ -34,21 +34,21 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from http import HTTPStatus
-from typing import TypeIs
 
 from hearth import storage
-from hearth.frontdoor.devices import PAIR, Devices, paired
+from hearth.frontdoor.devices import PAIR, Device, Devices, NotTaken, Unsigned
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.people import KEEPER
-from hearth.site.api.shared import Action, Refused, refusal
+from hearth.site.api.shared import Action, Data, Refused, refusal, status_words
 from hearth.site.context import PageContext
 from hearth.site.web import (
     APP_ACTIONS,
     APP_DATA,
     DOOR_ACTIONS,
     MAX_BODY_BYTES,
-    MAX_FIELDS,
+    is_form,
 )
+from hearth.site.words import Words
 from hearth.storage import db_time
 from hearth.town.clock import real_clock
 
@@ -63,6 +63,14 @@ DELIVERED_KEPT_FOR = timedelta(days=1)
 # (its MOST_ANSWER_BYTES), as it measures an answer by its own JSON, which can be
 # longer than hearth's (it writes "/" as "\/"). One longer goes as a refusal.
 MOST_ANSWER_BYTES = 256 * 1024
+# What the owner is told when a form of theirs is not taken from their device, by
+# why (see devices): the status, and the wording at "errors.<key>".
+NOT_TAKEN: Mapping[Unsigned, tuple[HTTPStatus, str]] = {
+    "unpaired": (HTTPStatus.FORBIDDEN, "device.unpaired"),
+    "code": (HTTPStatus.FORBIDDEN, "device.code"),
+    "clock": (HTTPStatus.FORBIDDEN, "device.clock"),
+    "unreadable": (HTTPStatus.BAD_REQUEST, "status.400"),
+}
 
 log = logging.getLogger(__name__)
 
@@ -198,18 +206,24 @@ def _answer(
         and (kind in READS if reads else action is not None or pairs)
         and isinstance(person, str)
         and (person == KEEPER or (kind == NOTE and not reads))
-        and _is_form(fields)
+        and is_form(fields)
+        # No longer than a form could be, as JSON.
+        and len(json.dumps(fields).encode("utf-8")) <= MAX_BODY_BYTES
     ):
         return _refused(refusal(context.words, HTTPStatus.BAD_REQUEST, "status.400"))
     if person == KEEPER and not reads:
         # Only what a device of the owner's signed is theirs (see devices).
         now = real_clock(context.clock).now()
         try:
-            device, fields = Devices(conn).signer(context.words, kind, fields, now)
-        except Refused as refused:
-            return _refused(refused)
+            device, fields = Devices(conn).signer(kind, fields, now)
+        except NotTaken as error:
+            status, key = NOT_TAKEN[error.why]
+            return _refused(refusal(context.words, status, key))
         if pairs:
-            return {"status": int(HTTPStatus.OK), "body": paired(context.words, device)}
+            return {
+                "status": int(HTTPStatus.OK),
+                "body": _paired(context.words, device),
+            }
     if person != KEEPER:
         # A friend writes as themselves, whoever the note says it is from.
         fields = {**fields, "from": person}
@@ -234,32 +248,24 @@ def _answer(
     # be, rather than given and failing again every second.
     except Exception:
         log.exception("Could not %s, as the front door asked.", what)
-        phrase = HTTPStatus.INTERNAL_SERVER_ERROR.phrase
-        return {
-            "status": int(HTTPStatus.INTERNAL_SERVER_ERROR),
-            "body": {"refused": [f"{phrase}."]},
-        }
+        failed = HTTPStatus.INTERNAL_SERVER_ERROR
+        return _refused(Refused(failed, [status_words(context.words, failed)]))
     return {"status": int(HTTPStatus.OK), "body": body}
-
-
-def _is_form(fields: object) -> TypeIs[dict[str, str]]:
-    """Whether `fields` are what a form could send: text by name, no more than
-    MAX_FIELDS of them, and no longer than MAX_BODY_BYTES as JSON."""
-    return (
-        isinstance(fields, dict)
-        and len(fields) <= MAX_FIELDS
-        and all(
-            isinstance(name, str) and isinstance(value, str)
-            for name, value in fields.items()
-        )
-        and len(json.dumps(fields).encode("utf-8")) <= MAX_BODY_BYTES
-    )
 
 
 def _refused(refused: Refused) -> Answer:
     """The answer saying why an item was refused, with its status, as the page would
     have answered."""
-    return {"status": int(refused.status), "body": {"refused": refused.said}}
+    return {"status": int(refused.status), "body": refused.body()}
+
+
+def _paired(words: Words, device: Device) -> Data:
+    """What hearth says to the form that paired `device`: so, and its id, which the
+    app keeps with its key."""
+    return {
+        "said": words.say("friends.device_paired", name=device.name),
+        "device": str(device.id),
+    }
 
 
 def _action(kind: str) -> tuple[Action, str] | None:

@@ -4,8 +4,11 @@ the same choice, a search service and a page opener that never reach the network
 and a screener that gives every note the same verdict; and Claude's own models and
 every model's prices, as models/models.toml lists them. And the app as small as a
 build could leave it, for the pages it shows; and a town, its resident and a
-moment, for the tests that need just one."""
+moment, for the tests that need just one; and a world's circumstances, as given.
+"""
 
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,12 +24,50 @@ from hearth.thinking.models import load_models
 from hearth.thinking.providers.claude import ClaudeProvider
 from hearth.thinking.providers.request import Answer, Bill, Request
 from hearth.thinking.screening import Verdict
-from hearth.town.world import load_town
+from hearth.town.moves import Activity
+from hearth.town.weather import Weather
+from hearth.town.world import ChoreState, load_town
 
 MODELS = load_models()
 CLAUDE = MODELS.choose("claude")
 WRITING_MODEL, ROUTINE_MODEL = CLAUDE.writing, CLAUDE.routine
 PRICES = MODELS.prices(CLAUDE)
+
+
+@dataclass
+class Given:
+    """A world's circumstances as a test gives them (see town.world's
+    Circumstances): each what is given, or nothing; `conditions_now`, `extras_at`
+    and `notices_at` are asked each time, so a test can count the asking."""
+
+    conditions_now: Callable[[], frozenset[str]] = frozenset
+    extras_at: Callable[[str], Sequence[Activity]] = lambda place: ()
+    weather_now: Weather | None = None
+    chore_states: Mapping[str, ChoreState] = field(default_factory=dict)
+    stale_now: frozenset[str] = frozenset()
+    enough_now: frozenset[str] = frozenset()
+    notices_at: Callable[[str], Sequence[str]] = lambda place: ()
+
+    def conditions(self) -> frozenset[str]:
+        return self.conditions_now()
+
+    def extras(self, place: str) -> Sequence[Activity]:
+        return self.extras_at(place)
+
+    def weather(self) -> Weather | None:
+        return self.weather_now
+
+    def chores(self) -> Mapping[str, ChoreState]:
+        return self.chore_states
+
+    def stale(self) -> frozenset[str]:
+        return self.stale_now
+
+    def enough(self) -> frozenset[str]:
+        return self.enough_now
+
+    def notices(self, place: str) -> Sequence[str]:
+        return self.notices_at(place)
 
 
 class FakeEndpoint:

@@ -23,6 +23,7 @@ from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
+from hearth.making.cabinet import Cabinet
 from hearth.making.works import MUSIC, PAINTING, Works
 from hearth.reading.books import Shelf, load_books
 from hearth.remembering.diary import Diary
@@ -551,7 +552,7 @@ def test_the_panels_in_japanese_are_worded_in_japanese(database):
     assert shown["under"]["along"]["label"] == words.say("under.along")
 
 
-def test_the_noticeboard_card_offers_a_way_to_answer_each_unanswered_pin(database):
+def test_the_noticeboard_card_offers_a_way_to_answer_each_pin(database):
     _, conn = database
     board = Board(conn)
     asked = board.pin(NOW - timedelta(hours=2), "question", "Who hums at night?")
@@ -567,7 +568,11 @@ def test_the_noticeboard_card_offers_a_way_to_answer_each_unanswered_pin(databas
     }
     assert pins["Who hums at night?"]["answered"] is None
     assert pins["a new spring"]["answered"] == "answered"
-    assert pins["a new spring"]["answer"] is None
+    # Answered, it may still be answered by another note.
+    assert pins["a new spring"]["answer"] == {
+        "href": f"/note?about={wished.id}",
+        "text": "Answer this",
+    }
 
 
 def test_the_mailbox_card_says_what_is_waiting_and_the_latest_letters(database):
@@ -1051,18 +1056,18 @@ def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(databa
 
 def test_the_writing_cabinet_shows_its_folders_and_what_it_took_out(database):
     _, conn = database
-    works = Works(conn)
+    works, cabinet = Works(conn), Cabinet(conn)
     for days, title in enumerate(["Moss", "Heron", "Rain", "Frost", "Wren"], start=1):
         works.piece("a poem", title, "Again.", NOW - timedelta(days=days), "home")
 
     def kept(title):
-        return next(kept for kept in works.in_cabinet() if kept.title == title)
+        return next(kept for kept in cabinet.in_cabinet() if kept.title == title)
 
-    works.file(kept("Moss"), "Poems", None, NOW)
-    works.file(kept("Heron"), "Haiku", "Poems", NOW)
-    works.file(kept("Wren"), "Birds", "Notes", NOW)
-    works.file(kept("Frost"), "Odds", None, NOW)
-    works.take_out(kept("Frost"))
+    cabinet.file(kept("Moss"), "Poems", None, NOW)
+    cabinet.file(kept("Heron"), "Haiku", "Poems", NOW)
+    cabinet.file(kept("Wren"), "Birds", "Notes", NOW)
+    cabinet.file(kept("Frost"), "Odds", None, NOW)
+    cabinet.take_out(kept("Frost"))
     card = shown_cards(database)["writing"]
     assert card["foldersLabel"] == "Folders"
     assert [item["title"]["text"] for item in card["loose"]["items"]] == ["Rain"]

@@ -9,6 +9,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from hearth.loop.bookshelf import Bookshelf
@@ -20,6 +21,7 @@ from hearth.loop.gallery import BENCH, Gallery
 from hearth.loop.keyboard import Keyboard
 from hearth.loop.life import Life
 from hearth.loop.mail import Mail
+from hearth.loop.making import Maker
 from hearth.loop.night import Reflecting
 from hearth.loop.outdoors import Outdoors
 from hearth.loop.terminal import Terminal
@@ -28,11 +30,11 @@ from hearth.loop.workbench import Workbench
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
-from hearth.making.works import MUSIC, PAINTING, Works
+from hearth.making.works import Works
 from hearth.reading.books import Shelf
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
-from hearth.remembering.lookups import Lookups, what_to_look_up
+from hearth.remembering.lookups import Lookups
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
@@ -47,7 +49,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads
 from hearth.resident.views import Views
-from hearth.situation import conditions_now, had_enough, place_notices
+from hearth.situation import Situation, Tables
 from hearth.state import (
     ON_THE_BENCH,
     bench_to_json,
@@ -73,9 +75,10 @@ from hearth.thinking.tidying import Tidier
 from hearth.thinking.translator import Translator
 from hearth.thinking.writer import Writer
 from hearth.town.chores import Chores
-from hearth.town.clock import Clock, day_start, real_clock, reflection_day
+from hearth.town.clock import Clock, day_start, real_clock
 from hearth.town.finds import Finds
-from hearth.town.moves import Activity, Go, Move
+from hearth.town.mending import Mending
+from hearth.town.moves import Activity, Go, Making, Move, Reading
 from hearth.town.weather import WeatherSource
 from hearth.town.world import Event, Town, World
 from hearth.translations import Translations
@@ -199,26 +202,38 @@ class Loop:
             people=people,
         )
         world_state, needs = load_state(conn, town)
+        needs = needs if needs is not None else Needs.start(clock.now())
         # The world asks the parts below only as it runs, once they are made.
-        world = World(
+        situation = Situation(
             town,
             clock,
-            world_state,
-            conditions_source=self._conditions,
-            extras_source=lambda place: self.crafting.own_activities(place),
-            weather_source=lambda: self.outdoors.weather,
-            chores_source=lambda: self.outdoors.chore_states(),
-            stale_source=lambda: self.life.stale(),
-            enough_source=lambda: had_enough(self.needs.recent),
-            notices_source=self._place_notices,
+            Tables(
+                letters=letters,
+                board=board,
+                finds=finds,
+                works=works,
+                mending=Mending(conn) if finds is not None else None,
+                crafts=crafts,
+                chores=chores,
+                shelf=shelf,
+                lookups=lookups,
+                threads=threads,
+                interests=interests,
+                growth=growth,
+            ),
+            able=self,
+            diary=diary,
+            weather=lambda: self.outdoors.weather,
+            needs=needs,
         )
+        world = World(town, clock, world_state, situation)
         self.life = Life(
             conn,
             clock,
             rng if rng is not None else random.Random(),
             keeper,
             world,
-            needs if needs is not None else Needs.start(clock.now()),
+            needs,
             memory,
             people,
             knowledge,
@@ -263,6 +278,25 @@ class Loop:
             views,
             works,
         )
+        # What finishing an activity does, by what it reads, and by what it makes
+        # (see _finished).
+        self._readers: dict[Reading, Callable[[datetime, str], None]] = {
+            "diary": self.desk.reread_diary,
+            "mail": self.mail.read_mail,
+            "finds": self.finding.look_over_finds,
+            "notes": self.mail.reread_notes,
+            "web": self.terminal.look_up,
+            "works": self.gallery.look_over_work,
+            "book": self.bookshelf.read_book,
+            "mending": self.workbench.look_over,
+            "paintings": partial(self.gallery.take_in, reads="paintings"),
+            "jukebox": partial(self.gallery.take_in, reads="jukebox"),
+        }
+        self._makers: dict[Making, Maker] = {
+            "work": self.desk,
+            "painting": self.easel,
+            "tune": self.keyboard,
+        }
 
     @property
     def world(self) -> World:
@@ -348,7 +382,7 @@ class Loop:
         anything happened."""
         underway = self.world.state.underway
         current = underway.move if underway else None
-        place = self.world.state.location
+        place = self.life.place
         happened = False
         while events := self.world.update():
             current, place = self._apply(events, current, place)
@@ -369,7 +403,7 @@ class Loop:
             "; ".join(decision.moves),
             decision.because,
         )
-        place = self.world.state.location
+        place = self.life.place
         # The thought, and what it asked to remember, go in together.
         with transaction(self.life.conn):
             self.thoughts.record(
@@ -430,7 +464,7 @@ class Loop:
                                 event.at, falling_asleep=True
                             )
                         if event.move.reads in BENCH:
-                            self.gallery.sit_down(event.at, event.move)
+                            self.gallery.sit_down(event.at, event.move.reads)
                 case "finished":
                     if isinstance(event.move, Activity):
                         self._finished(event.at, event.move, place)
@@ -447,50 +481,36 @@ class Loop:
         the loop does its share."""
         self.needs.finished(activity)
         self._measure(at, activity, place)
-        if activity.writes == "diary":
-            self.desk.write_diary(at, place, activity.doing)
-        if activity.reads == "diary":
-            self.desk.reread_diary(at, place)
-        if activity.reads == "mail":
-            self.mail.read_mail(at, place)
-        if activity.reads == "notes":
-            self.mail.reread_notes(at, place)
-        if activity.reads == "web":
-            self.terminal.look_up(at, place)
-        if activity.reads == "works":
-            self.gallery.look_over_work(at, place)
-        if activity.reads == "book":
-            self.bookshelf.read_book(at, place)
-        if activity.reads in BENCH:
-            self.gallery.take_in(at, place, activity)
-        if activity.writes == "letter":
-            self.mail.write_letter(at, place)
-        if activity.writes == "pin":
-            self.mail.pin(at, place)
-        if activity.writes == "work":
-            self.desk.write_piece(at, place, activity.doing)
-        if activity.writes == "painting":
-            self.easel.paint(at, place, activity.doing)
-        if activity.writes == "tune":
-            self.keyboard.play(at, place, activity.doing)
+        match activity.writes:
+            case "diary":
+                self.desk.write_diary(at, place, activity.doing)
+            case "letter":
+                self.mail.write_letter(at, place)
+            case "pin":
+                self.mail.pin(at, place)
+            case None:
+                pass
+            case making:
+                self._makers[making].make(at, place, activity.doing)
         if activity.removes == "pin":
             self.mail.take_down(at, place)
         if activity.may_find:
             self.finding.look_for_finds(at, place, activity)
-        if activity.with_find == "keep":
-            self.finding.keep_held(at)
-        if activity.with_find == "leave":
-            self.finding.put_back(at)
-        if activity.with_find == "mend":
-            self.workbench.shelve_held(at, place)
-        if activity.reads == "finds":
-            self.finding.look_over_finds(at, place)
-        if activity.reads == "mending":
-            self.workbench.look_over(at, place)
+        match activity.with_find:
+            case "keep":
+                self.finding.keep_held(at)
+            case "leave":
+                self.finding.put_back(at)
+            case "mend":
+                self.workbench.shelve_held(at, place)
+        # Read once what it may have just found is dealt with, as looking over the
+        # half-mended things may come across something too.
+        if activity.reads is not None:
+            self._readers[activity.reads](at, place)
         if activity.skill:
             self._practice(at, activity, place)
-        if activity.tends and self.outdoors.chores is not None:
-            self.outdoors.chores.tend(activity.tends, at)
+        if activity.tends:
+            self.outdoors.tend(activity.tends, at)
 
     def _practice(self, at: datetime, activity: Activity, place: str) -> None:
         """A go at a craft, and its note on what the go made, if anything; or, for
@@ -509,13 +529,8 @@ class Loop:
     def _made_lines(self, activity: Activity) -> list[str]:
         """What it made at the desk, the easel or the keyboard with `activity`, if
         anything, as the note on the go is told it."""
-        if activity.writes == "work":
-            return self.desk.made_lines()
-        if activity.writes == "painting":
-            return self.easel.made_lines()
-        if activity.writes == "tune":
-            return self.keyboard.made_lines()
-        return []
+        maker = self._makers.get(activity.writes) if activity.writes else None
+        return maker.made_lines() if maker is not None else []
 
     def _advance_to_now(self, current: Move | None, place: str) -> None:
         """Move the needs along to now, with `current` under way at `place`."""
@@ -553,14 +568,11 @@ class Loop:
         growth = self.life.growth
         if growth is None or activity.sleep or not effect:
             return
-        sleeping = {
-            other.label
-            for somewhere in self.world.town.places.values()
-            for other in self.world.town.activities_in(somewhere)
-            if other.sleep
-        }
         cutoff = growth.unusual_effect(
-            LOOK_BACK_SHARE, LOOK_BACK_FROM, LOOK_BACK_OVER, sleeping
+            LOOK_BACK_SHARE,
+            LOOK_BACK_FROM,
+            LOOK_BACK_OVER,
+            self.world.town.sleep_labels(),
         )
         if cutoff is None or abs(effect) < cutoff:
             return
@@ -568,37 +580,19 @@ class Loop:
         text = f"felt {how} after {activity.doing}"
         self.life.memory.note(at, "noticed", text, place, LOOKED_BACK_STRENGTH)
 
-    def _conditions(self) -> frozenset[str]:
-        """Which conditions are true right now (see conditions_now)."""
-        now = self.life.clock.now()
-        return conditions_now(
-            self.desk.older_diary(reflection_day(now)),
-            self.mail.letters,
-            self.mail.board,
-            self.finding.finds,
-            self.outdoors.weather,
-            something_to_look_up=self.terminal.to_look_up() is not None,
-            room_to_write=self.desk.room_to_write(now),
-            has_works=self.gallery.has_works(),
-            room_to_read=self.bookshelf.room_to_read(now),
-            room_to_paint=self.easel.room_to_paint(now),
-            room_to_play=self.keyboard.room_to_play(now),
-            paintings_hung=self.gallery.shows(PAINTING),
-            tunes_in_jukebox=self.gallery.shows(MUSIC),
-        )
+    # --- What it has it in it to do (see situation's Able) --------------------------
 
-    def _place_notices(self, place: str) -> list[str]:
-        """What it notices at a place besides its chores (see place_notices)."""
-        topic = self.terminal.to_look_up()
-        return place_notices(
-            self.world.town,
-            place,
-            self.mail.letters,
-            self.mail.board,
-            self.life.clock.now(),
-            what_to_look_up(topic) if topic is not None else None,
-            self.workbench.mending,
-        )
+    def can_look_up(self) -> bool:
+        return self.terminal.can_look_up()
+
+    def can_read(self) -> bool:
+        return self.bookshelf.can_read()
+
+    def can_paint(self) -> bool:
+        return self.easel.can_paint()
+
+    def can_play(self) -> bool:
+        return self.keyboard.can_play()
 
     def _note_feelings(self) -> None:
         """Put a feeling in the feed only when the strongest feeling changes."""

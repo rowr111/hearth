@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from hearth import storage
@@ -27,12 +27,22 @@ from hearth.languages import LANGUAGES
 from hearth.storage import db_time, parse_db_time
 from hearth.toml_files import entry_list, load_toml, repeated, same_keys, text
 from hearth.town.clock import today_span
-from hearth.words import one_line
+from hearth.words import QUOTES, fold_quotes, one_line
 
 BOOKS_FILE = CONTENT_DIR / "books.toml"
 # The books' words in Japanese (see load_book_words).
 JAPANESE_BOOKS_FILE = CONTENT_DIR / "ja" / "books.toml"
-KINDS = (
+type Kind = Literal[
+    "nature",
+    "childrens",
+    "poetry",
+    "tales",
+    "crafts",
+    "adventure",
+    "essays",
+    "fiction",
+]
+KINDS: tuple[Kind, ...] = (
     "nature",
     "childrens",
     "poetry",
@@ -52,21 +62,11 @@ MOST_A_DAY = 4
 MOST_LINE_CHARS = 300
 
 # How it stands with a book it has opened.
-READING = "reading"
-PUT_DOWN = "put down"
-FINISHED = "finished"
+type Status = Literal["reading", "put down", "finished"]
+READING: Status = "reading"
+PUT_DOWN: Status = "put down"
+FINISHED: Status = "finished"
 
-# Quotation marks, curly and Japanese, and the plain ones each is compared as.
-QUOTES = {
-    chr(0x201C): '"',
-    chr(0x201D): '"',
-    chr(0x2018): "'",
-    chr(0x2019): "'",
-    chr(0x300C): '"',
-    chr(0x300D): '"',
-    chr(0x300E): '"',
-    chr(0x300F): '"',
-}
 # The end of a sentence, in English and in Japanese.
 SENTENCE_END = re.compile(r"[.!?][\"')\]]*$")
 JAPANESE_STOP = chr(0x3002)
@@ -86,7 +86,7 @@ class Book:
     title: str
     author: str
     about: str
-    kind: str
+    kind: Kind
     language: str
     source: str
     translator: str | None = None
@@ -101,7 +101,7 @@ class Standing:
 
     book: str
     place: int
-    status: str
+    status: Status
     started_at: datetime
     read_at: datetime
     finished: int
@@ -463,7 +463,7 @@ def in_pages(line: str | None, pages: str) -> str | None:
 
 def _plain(words: str) -> str:
     """`words` as compared: plain quotation marks, and one space between words."""
-    return one_line("".join(QUOTES.get(char, char) for char in words))
+    return one_line(fold_quotes(words))
 
 
 def _pages_end(whole: str, start: int, language: str) -> int:

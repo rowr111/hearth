@@ -481,6 +481,14 @@ def content_words_in_order(text: str, names: Collection[str] = ()) -> tuple[str,
     return _content_in_order(text, _name_words(names))
 
 
+def name_word(name: str) -> str | None:
+    """The word that names a thing outright: the last content word of its name,
+    which says most what it is, or None if it has none ("someone"). The same every
+    time, even when one written word holds several ("pocket-watch")."""
+    words = content_words_in_order(name)
+    return words[-1] if words else None
+
+
 def telling_words(
     wanted: frozenset[str], held: Collection[frozenset[str]], share: float
 ) -> frozenset[str]:

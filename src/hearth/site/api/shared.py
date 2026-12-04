@@ -27,20 +27,24 @@ from http import HTTPStatus
 
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board, Pin
-from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letter, Letters
+from hearth.mail.letters import (
+    FRIEND_NOTES_A_DAY,
+    MAX_LETTER_CHARS,
+    Letter,
+    Letters,
+)
 from hearth.making.paintings import PICTURE_SUFFIX
 from hearth.making.tunes import Tune, read_tune, timed
-from hearth.making.works import Serial, Work
+from hearth.making.works import FRAMES, PAINTING, Serial, Work, Works
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
-from hearth.site.context import PageContext, connect_read_only
+from hearth.site.context import PageContext, read_only
 from hearth.site.translated import Translated
-from hearth.site.when import day_label, real_when, town_clock, town_when
+from hearth.site.when import real_when, town_clock, town_when
 from hearth.site.words import Words
 from hearth.storage import load_state_value
 from hearth.town.clock import (
     Clock,
-    day_number,
     real_clock,
     real_time,
     reflection_day,
@@ -76,21 +80,29 @@ class Refused(Exception):
         self.status = status
         self.said = said
 
+    def body(self) -> Data:
+        """What the page is answered with: why, as the app reads it."""
+        return {"refused": self.said}
+
 
 def refusal(words: Words, status: HTTPStatus, key: str, **values: object) -> Refused:
     """A refusal saying the wording at "errors.<key>", filled from `values`."""
     return Refused(status, [words.say(f"errors.{key}", **values)])
 
 
+def status_words(words: Words, status: int) -> str:
+    """What a status says, when there is nothing more to say: from the wording, if
+    it has a line for it, or else its English name ("Not Found.")."""
+    key = f"errors.status.{int(status)}"
+    return words.say(key) if key in words.entries else f"{HTTPStatus(status).phrase}."
+
+
 def page(context: PageContext, make: Making) -> Data:
     """A page made by `make` from the database, read-only, at the town's now, with
     when it was made."""
-    conn = connect_read_only(context.database)
-    try:
+    with read_only(context.database) as conn:
         said = Translated(conn, context.language)
         made = make(context, conn, said, context.clock.now())
-    finally:
-        conn.close()
     return {"updated": updated(context), **made}
 
 
@@ -135,9 +147,10 @@ def real_moment(words: Words, moment: datetime) -> dict[str, str]:
     return {"shown": real_when(words, moment), "datetime": to_local(moment).isoformat()}
 
 
-def label_day(words: Words, at: datetime) -> str:
-    """The town's day a moment fell on, as a label: "Year 1, Day 3"."""
-    return day_label(words, day_number(at))
+def real_moment_of(words: Words, clock: Clock, at: datetime) -> dict[str, str]:
+    """A town moment as the real moment it was, by the town's `clock` (see
+    real_moment): the reader lives in real time."""
+    return real_moment(words, real_time(clock, at))
 
 
 def thought(context: PageContext, said: Translated, chosen: Thought) -> Data:
@@ -287,6 +300,16 @@ def picture_address(number: int) -> str:
     return f"/paintings/{number}{PICTURE_SUFFIX}"
 
 
+def in_frames[T](works: Works, shown: Callable[[Work], T]) -> list[T | None]:
+    """The gallery's frames, left to right: the painting hanging in each, as
+    `shown` makes it, or None for an empty one."""
+    hanging = works.shown(PAINTING)
+    return [
+        shown(hanging[frame]) if frame in hanging else None
+        for frame in range(1, FRAMES + 1)
+    ]
+
+
 def works_words(words: Words) -> Data:
     """The words of the popup something it wrote opens in: the button that closes
     it, those that go to the part before and after, and the one back to the list it
@@ -294,6 +317,11 @@ def works_words(words: Words) -> Data:
     return {
         key: words.say(f"works.{key}") for key in ("close", "before", "after", "back")
     }
+
+
+def tune_words(words: Words) -> dict[str, str]:
+    """The words of the button a tune plays from: to play it, and to stop it."""
+    return {"play": words.say("tunes.play"), "stop": words.say("tunes.stop")}
 
 
 def _status_line(
@@ -374,7 +402,7 @@ def letter_line(
     pin = pins.get(letter.about_wish) if letter.about_wish is not None else None
     return {
         "id": letter.id,
-        "at": real_moment(words, real_time(clock, letter.at)),
+        "at": real_moment_of(words, clock, letter.at),
         "reply": letter.direction == "from resident",
         "status": status,
         "waiting": letter.screening in NOT_YET_SHOWN,
@@ -418,19 +446,24 @@ def collection(conn: sqlite3.Connection) -> list[Collected]:
 
 
 def found_words(
-    context: PageContext, found: Found, said: Translated, mended: bool = False
+    context: PageContext,
+    found: Found,
+    said: Translated,
+    mended: bool = False,
+    table: str = "found",
 ) -> str:
     """Something it found, by its name, and where it found it, if that place is
     still in the town ("a marble, found in the garden"), in the town's words in
     the page's language (see find_name); and that it mended it, if it did ("an
-    umbrella, found in the workshop and mended")."""
+    umbrella, found in the workshop and mended"). The pages' wording says it as
+    its `table` does: "found", or the Days page's shorter "days"."""
     name, where = find_name(context, found, said), context.town_words.where(found.place)
     words = context.words
     if mended:
         if where:
-            return words.say("found.mended_at", name=name, where=where)
-        return words.say("found.mended", name=name)
-    return words.say("found.at", name=name, where=where) if where else name
+            return words.say(f"{table}.mended_at", name=name, where=where)
+        return words.say(f"{table}.mended", name=name)
+    return words.say(f"{table}.at", name=name, where=where) if where else name
 
 
 def find_name(context: PageContext, found: Found, said: Translated) -> str:
@@ -480,6 +513,18 @@ def newest_feed(
     return entries[:limit]
 
 
+def pin_item(words: Words, said: Translated, pin: Pin, answered: set[int]) -> Data:
+    """A pin on the noticeboard as the pages show it: its kind, what it says, and
+    that it was answered, once someone has sent a note about it (`answered`, the ids
+    of those, read yet or not: see Letters.answered_pins)."""
+    return {
+        "kind": pin.kind,
+        "kindShown": words.say(f"cards.board.kinds.{pin.kind}"),
+        "said": written(said, pin.text),
+        "answered": words.say("cards.board.answered") if pin.id in answered else None,
+    }
+
+
 def answering(
     conn: sqlite3.Connection, letters: Sequence[Letter]
 ) -> dict[int, Pin | None]:
@@ -516,6 +561,35 @@ def about_choice(
         for pin in pinned
     ]
     return {"legend": words.say("note.about"), "choices": choices}
+
+
+def note_form(
+    context: PageContext,
+    conn: sqlite3.Connection,
+    said: Translated,
+    will_find: str,
+    sender: Data | None = None,
+    again: str | None = None,
+) -> Data:
+    """The form to leave the resident a note, as the note page and the Letters
+    page show it: what it says the note does (`will_find`, who finds it, before the
+    words on links), whom it is from (`sender`, a choice, or None for only the one
+    writing), which pin on the noticeboard it answers, if any (see about_choice),
+    and, once the writer cannot write again for now, when they can (`again`), to
+    show in place of it."""
+    words = context.words
+    return {
+        "heading": words.say("note.title", name=context.names.name),
+        "status": f"{will_find} {words.say('note.no_links')}",
+        "from": sender,
+        "about": about_choice(
+            words, said, Board(conn).pinned(), Letters(conn).answered_pins()
+        ),
+        "label": words.say("note.your_note"),
+        "send": words.say("note.send"),
+        "max": MAX_LETTER_CHARS,
+        "again": again,
+    }
 
 
 def notes_again(conn: sqlite3.Connection, clock: Clock, friend: str) -> datetime | None:

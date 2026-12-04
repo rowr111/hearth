@@ -4,7 +4,6 @@ a device paired, within ten minutes of hearth's clock, each once."""
 
 import re
 from datetime import timedelta
-from http import HTTPStatus
 
 import pytest
 from fakes import NOW
@@ -18,13 +17,11 @@ from hearth.frontdoor.devices import (
     SIGNED_WITHIN,
     DeviceError,
     Devices,
+    NotTaken,
     sign,
     signed_text,
 )
-from hearth.site.api.shared import Refused
-from hearth.site.words import load_words
 
-WORDS = load_words()["en"]
 NOTE = {"note": "Hello."}
 
 
@@ -36,19 +33,18 @@ def devices(tmp_path):
 
 
 def refused(devices, kind, fields, at=NOW):
-    """Why `fields`, sent to `kind`, are not taken at `at`: what is said, with the
-    status."""
-    with pytest.raises(Refused) as refusal:
-        devices.signer(WORDS, kind, fields, at)
-    return refusal.value.status, refusal.value.said[0]
+    """Why `fields`, sent to `kind`, are not taken at `at`, in a word."""
+    with pytest.raises(NotTaken) as refusal:
+        devices.signer(kind, fields, at)
+    return refusal.value.why
 
 
 # Why a form is refused: not signed by a paired device; pairing, with a code not
 # waiting; signed too far from hearth's clock; and sent before, or not readable.
-UNPAIRED = (HTTPStatus.FORBIDDEN, WORDS.say("errors.device.unpaired"))
-NOT_A_CODE = (HTTPStatus.FORBIDDEN, WORDS.say("errors.device.code"))
-CLOCK = (HTTPStatus.FORBIDDEN, WORDS.say("errors.device.clock"))
-SENT_BEFORE = (HTTPStatus.BAD_REQUEST, "That request could not be read.")
+UNPAIRED = "unpaired"
+NOT_A_CODE = "code"
+CLOCK = "clock"
+SENT_BEFORE = "unreadable"
 
 
 def test_signing_is_as_the_app_signs():
@@ -73,7 +69,7 @@ def test_a_code_pairs_a_device_by_the_name_given_it(devices):
     assert devices.paired() == []
     later = NOW + timedelta(minutes=9)
     pairing = signed({}, PAIR, device=0, at=later, code=code.replace("-", ""))
-    device, fields = devices.signer(WORDS, PAIR, pairing, later)
+    device, fields = devices.signer(PAIR, pairing, later)
     assert (device.name, device.paired_at, device.used_at) == ("phone", later, later)
     assert fields == {}
     assert devices.paired() == [device]
@@ -85,7 +81,7 @@ def test_a_code_pairs_a_device_by_the_name_given_it(devices):
     note = signed(
         NOTE, "/api/note", device=device.id, at=later, code=code.replace("-", "")
     )
-    assert devices.signer(WORDS, "/api/note", note, later)[1] == NOTE
+    assert devices.signer("/api/note", note, later)[1] == NOTE
 
 
 def test_a_code_lasts_ten_minutes_and_pairs_one_device(devices):
@@ -95,7 +91,7 @@ def test_a_code_lasts_ten_minutes_and_pairs_one_device(devices):
     assert refused(devices, PAIR, pairing, late) == NOT_A_CODE
     assert devices.everyone(late) == []
     code = devices.new_code("phone", NOW).replace("-", "")
-    devices.signer(WORDS, PAIR, signed({}, PAIR, device=0, code=code), NOW)
+    devices.signer(PAIR, signed({}, PAIR, device=0, code=code), NOW)
     again = signed({}, PAIR, device=0, code=code)
     assert refused(devices, PAIR, again, NOW) == NOT_A_CODE
 
@@ -106,7 +102,7 @@ def test_a_new_code_for_a_name_waiting_takes_the_place_of_the_one_before(devices
     pairing = signed({}, PAIR, device=0, code=before)
     assert refused(devices, PAIR, pairing, NOW) == NOT_A_CODE
     pairing = signed({}, PAIR, device=0, code=after)
-    assert devices.signer(WORDS, PAIR, pairing, NOW)[0].name == "Phone"
+    assert devices.signer(PAIR, pairing, NOW)[0].name == "Phone"
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 41, "tab\there"])
@@ -160,7 +156,7 @@ def test_the_form_that_pairs_names_no_device(devices):
 def test_a_form_is_taken_within_ten_minutes_of_hearth_s_clock(devices, way):
     paired_device(devices.conn)
     within = signed(NOTE, "/api/note", at=NOW + way * SIGNED_WITHIN)
-    devices.signer(WORDS, "/api/note", within, NOW)
+    devices.signer("/api/note", within, NOW)
     beyond = NOW + way * (SIGNED_WITHIN + timedelta(seconds=1))
     assert refused(devices, "/api/note", signed(NOTE, "/api/note", at=beyond)) == CLOCK
 
@@ -168,13 +164,11 @@ def test_a_form_is_taken_within_ten_minutes_of_hearth_s_clock(devices, way):
 def test_each_form_is_taken_once(devices):
     paired_device(devices.conn)
     note = signed(NOTE, "/api/note")
-    devices.signer(WORDS, "/api/note", note, NOW)
+    devices.signer("/api/note", note, NOW)
     assert refused(devices, "/api/note", note) == SENT_BEFORE
     # Its one-time number is forgotten once the form could no longer be taken.
     much_later = NOW + SIGNED_WITHIN * 3
-    devices.signer(
-        WORDS, "/api/note", signed(NOTE, "/api/note", at=much_later), much_later
-    )
+    devices.signer("/api/note", signed(NOTE, "/api/note", at=much_later), much_later)
     kept = devices.conn.execute("SELECT COUNT(*) FROM device_nonces").fetchone()[0]
     assert kept == 1
 
@@ -182,8 +176,6 @@ def test_each_form_is_taken_once(devices):
 def test_a_signed_form_says_when_its_device_was_last_used(devices):
     paired_device(devices.conn)
     later = NOW + timedelta(minutes=5)
-    device, _ = devices.signer(
-        WORDS, "/api/note", signed(NOTE, "/api/note", at=later), later
-    )
+    device, _ = devices.signer("/api/note", signed(NOTE, "/api/note", at=later), later)
     assert (device.paired_at, device.used_at) == (NOW, later)
     assert DEVICE_CODE not in repr(device)

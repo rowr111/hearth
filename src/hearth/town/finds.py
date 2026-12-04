@@ -182,11 +182,6 @@ class Finds:
     def __init__(self, conn: sqlite3.Connection, finds: Sequence[Find]) -> None:
         self.conn = conn
         self.finds = tuple(finds)
-        self._by_name = {find.name: find for find in self.finds}
-
-    def find(self, name: str) -> Find | None:
-        """A find in the list by name, if it is still there."""
-        return self._by_name.get(name)
 
     def may_find(self, at: datetime) -> bool:
         """Whether anything more can be come across today (days begin at 4 am)."""

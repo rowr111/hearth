@@ -7,11 +7,11 @@ the world writes, so they cannot leak into a prompt.
 """
 
 import random
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from hearth.config import CONTENT_DIR
 from hearth.toml_files import (
@@ -104,7 +104,7 @@ class Chore:
 
 
 # How a chore stands: still going, low (told so), or run out.
-CHORE_STATES = ("going", "low", "out")
+type ChoreState = Literal["going", "low", "out"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +127,15 @@ class Town:
         """Everything that can be done in a place: its own activities, then those
         possible anywhere."""
         return place.activities + self.anywhere
+
+    def sleep_labels(self) -> frozenset[str]:
+        """The labels of the activities that are sleep, wherever they are done."""
+        return frozenset(
+            activity.label
+            for place in self.places.values()
+            for activity in self.activities_in(place)
+            if activity.sleep
+        )
 
 
 def load_town(path: Path = TOWN_FILE) -> Town:
@@ -494,8 +503,45 @@ class _Look:
     the chores stand, and what the resident has had enough of."""
 
     conditions: frozenset[str]
-    chores: Mapping[str, str]
+    chores: Mapping[str, ChoreState]
     enough: frozenset[str]
+
+
+class Circumstances(Protocol):
+    """What the world asks of how things stand beyond it, each time it matters (see
+    situation's Situation, which works it out from the database)."""
+
+    def conditions(self) -> frozenset[str]:
+        """Which conditions are true, asked each time they matter, so a letter read
+        a moment ago counts at once."""
+        ...
+
+    def extras(self, place: str) -> Sequence[Activity]:
+        """The activities added to a place since the town was loaded (crafts the
+        owner has said yes to), by the place's key, asked each time they matter."""
+        ...
+
+    def weather(self) -> Weather | None:
+        """The weather now, if it is known: it is told to the mind."""
+        ...
+
+    def chores(self) -> Mapping[str, ChoreState]:
+        """How each chore stands, by its key."""
+        ...
+
+    def stale(self) -> frozenset[str]:
+        """Which activities feel stale today (told to the resident), by label."""
+        ...
+
+    def enough(self) -> frozenset[str]:
+        """Which activities it has had enough of for now (not on offer), by
+        label."""
+        ...
+
+    def notices(self, place: str) -> Sequence[str]:
+        """What else it notices at a place, by the place's key, asked each time it
+        looks around (what is pinned on the noticeboard)."""
+        ...
 
 
 class World:
@@ -504,36 +550,16 @@ class World:
         town: Town,
         clock: Clock,
         state: WorldState | None = None,
-        conditions_source: Callable[[], frozenset[str]] | None = None,
-        extras_source: Callable[[str], Sequence[Activity]] | None = None,
-        weather_source: Callable[[], Weather | None] | None = None,
-        chores_source: Callable[[], Mapping[str, str]] | None = None,
-        stale_source: Callable[[], frozenset[str]] | None = None,
-        enough_source: Callable[[], frozenset[str]] | None = None,
-        notices_source: Callable[[str], Sequence[str]] | None = None,
+        circumstances: Circumstances | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
         self.state = state if state is not None else WorldState(location=town.start)
-        # Where to find out which conditions are true, asked each time they matter, so
-        # a letter read a moment ago counts at once. Without one, a fixed set is used.
-        self._conditions_source = conditions_source
+        # How things stand beyond the world, asked each time they matter. Without
+        # them, a fixed set of conditions is used, every chore counts as going, and
+        # nothing else is known.
+        self._circumstances = circumstances
         self._fixed_conditions: frozenset[str] = frozenset()
-        # Where to find activities added to a place since the town was loaded (crafts
-        # the owner has said yes to), by the place's key, asked each time they matter.
-        self._extras_source = extras_source
-        # Where to find the weather now, if anywhere: it is told to the mind.
-        self._weather_source = weather_source
-        # Where to find how each chore stands, by its key ("going", "low", "out").
-        # Without one, every chore counts as going.
-        self._chores_source = chores_source
-        # Where to find which activities feel stale today (told to the resident), and
-        # which it has had enough of for now (not on offer), by label.
-        self._stale_source = stale_source
-        self._enough_source = enough_source
-        # Where to find what else it notices at a place, by the place's key, asked
-        # each time it looks around (what is pinned on the noticeboard).
-        self._notices_source = notices_source
         # When the last move finished, while the next planned one has yet to start,
         # so it starts then, however late it is caught up.
         self._free_since: datetime | None = None
@@ -541,23 +567,27 @@ class World:
     @property
     def stale(self) -> frozenset[str]:
         """The labels of the activities that feel stale today."""
-        return self._stale_source() if self._stale_source else frozenset()
+        around = self._circumstances
+        return around.stale() if around is not None else frozenset()
 
     @property
     def enough(self) -> frozenset[str]:
         """The labels of the activities it has had enough of for now."""
-        return self._enough_source() if self._enough_source else frozenset()
+        around = self._circumstances
+        return around.enough() if around is not None else frozenset()
 
     @property
-    def chore_states(self) -> Mapping[str, str]:
+    def chore_states(self) -> Mapping[str, ChoreState]:
         """How each of the town's chores stands right now."""
-        known = self._chores_source() if self._chores_source else {}
+        around = self._circumstances
+        known = around.chores() if around is not None else {}
         return {key: known.get(key, "going") for key in self.town.chores}
 
     @property
     def weather(self) -> Weather | None:
         """The weather now, if it is known."""
-        return self._weather_source() if self._weather_source else None
+        around = self._circumstances
+        return around.weather() if around is not None else None
 
     @property
     def conditions(self) -> frozenset[str]:
@@ -565,10 +595,10 @@ class World:
         among them."""
         return self._conditions_with(self.chore_states)
 
-    def _conditions_with(self, chores: Mapping[str, str]) -> frozenset[str]:
+    def _conditions_with(self, chores: Mapping[str, ChoreState]) -> frozenset[str]:
         """The conditions true right now, with the chores standing as `chores`."""
-        if self._conditions_source is not None:
-            conditions = self._conditions_source()
+        if self._circumstances is not None:
+            conditions = self._circumstances.conditions()
         else:
             conditions = self._fixed_conditions
         going = {
@@ -593,7 +623,8 @@ class World:
 
     def activities_in(self, place: Place) -> tuple[Activity, ...]:
         """Everything that can be done in a place: the town's, then any added since."""
-        extras = self._extras_source(place.key) if self._extras_source else ()
+        around = self._circumstances
+        extras = around.extras(place.key) if around is not None else ()
         return self.town.activities_in(place) + tuple(extras)
 
     @property
@@ -744,7 +775,7 @@ class World:
             onward=onward,
         )
 
-    def _time_text(self, local: datetime, states: Mapping[str, str]) -> str:
+    def _time_text(self, local: datetime, states: Mapping[str, ChoreState]) -> str:
         """The day, the part of it and the time, or no time while a chore that
         keeps time has run out (`states` says how each chore stands); and, on the
         resident's birthday in the town, that it is."""
@@ -760,7 +791,7 @@ class World:
         years = years_here(number)
         return f"{told} {birthday_text(years)}" if years else told
 
-    def _notices(self, states: Mapping[str, str]) -> list[str]:
+    def _notices(self, states: Mapping[str, ChoreState]) -> list[str]:
         """What the chores running low or run out tell the resident (`states` says
         how each stands), which activities feel stale after yesterday, and what else
         it notices where it is."""
@@ -773,8 +804,8 @@ class World:
                 notices.append(chore.gone)
         for doing in self._doings(self.stale):
             notices.append(f"After so much {doing} yesterday, it feels stale today.")
-        if self._notices_source is not None:
-            notices += self._notices_source(self.state.location)
+        if self._circumstances is not None:
+            notices += self._circumstances.notices(self.state.location)
         return notices
 
     def _doings(self, labels: frozenset[str]) -> list[str]:

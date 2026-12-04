@@ -52,13 +52,14 @@ from dataclasses import dataclass, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TypeIs
 from urllib.parse import parse_qs, urlsplit
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT
+from hearth.config import HOST, PROJECT_ROOT
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.letters import MAX_LETTER_CHARS
-from hearth.making.paintings import PICTURE_SUFFIX, PICTURE_TYPE
+from hearth.making.paintings import PICTURE_SUFFIX, PICTURE_TYPE, picture_file
 from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame, me
@@ -66,7 +67,7 @@ from hearth.site.api.friends import decide, friends, invite, new_link, revoke
 from hearth.site.api.letters import letters
 from hearth.site.api.memories import memories
 from hearth.site.api.note import answer_craft, hide, leave_note, note
-from hearth.site.api.shared import Action, Refused
+from hearth.site.api.shared import Action, Refused, status_words
 from hearth.site.api.town import cards, panels
 from hearth.site.api.town_state import town_state
 from hearth.site.api.who_it_is import who_it_is
@@ -74,7 +75,6 @@ from hearth.site.context import PageContext, page_version
 from hearth.site.language import PICKER_PATH, chosen, language_cookie
 from hearth.site.words import Words
 
-HOST = "127.0.0.1"
 # Room for the longest note however it is written: a character can take up to 4
 # bytes in UTF-8, and up to 6 once sent as JSON (a control character such as U+0001
 # is sent as "\u0001"), so a note can take far more bytes than it has characters.
@@ -162,20 +162,33 @@ APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]]
     ),
     "/api/letters": lambda context, _: letters(context),
 }
+
+
+def _made_at(asked: str) -> Callable[[PageContext], object]:
+    """How the app's data asked for at `asked`, a path with its query, if any, is
+    made (see APP_DATA), for data made before it is asked for."""
+    url = urlsplit(asked)
+    make, query = APP_DATA[url.path], parse_qs(url.query)
+    return lambda context: make(context, query)
+
+
 # The public view's data, as the front door is sent it to serve (see
 # frontdoor.sending), by the path and query the app asks for it at: what APP_DATA
 # makes there in the public view.
 PUBLIC_DATA: Mapping[str, Callable[[PageContext], object]] = {
-    "/api/frame": frame,
-    "/api/details": details,
-    "/api/self": who_it_is,
-    "/api/days": lambda context: days(context, thoughts=False),
-    "/api/days?thoughts=1": lambda context: days(context, thoughts=True),
-    "/api/memories": memories,
-    "/api/town": panels,
-    "/api/town/state": town_state,
-    "/api/town/cards": cards,
-    "/api/letters": letters,
+    asked: _made_at(asked)
+    for asked in (
+        "/api/frame",
+        "/api/details",
+        "/api/self",
+        "/api/days",
+        "/api/days?thoughts=1",
+        "/api/memories",
+        "/api/town",
+        "/api/town/state",
+        "/api/town/cards",
+        "/api/letters",
+    )
 }
 # The owner's view's data, as the front door is sent it while the owner is watching
 # (see frontdoor.sending): every page's, as the owner's own page makes it, and the
@@ -183,8 +196,7 @@ PUBLIC_DATA: Mapping[str, Callable[[PageContext], object]] = {
 # front door asks hearth for, see frontdoor.queue).
 OWNER_DATA: Mapping[str, Callable[[PageContext], object]] = {
     **PUBLIC_DATA,
-    "/api/note": note,
-    "/api/friends": friends,
+    **{asked: _made_at(asked) for asked in ("/api/note", "/api/friends")},
 }
 # A friend's view's data, as the front door is sent it while they are watching (see
 # frontdoor.sending): what of the public view is theirs alone (see
@@ -192,8 +204,7 @@ OWNER_DATA: Mapping[str, Callable[[PageContext], object]] = {
 # everyone, and the town's cards with a way to answer the noticeboard; the rest
 # they see as anyone does.
 FRIEND_DATA: Mapping[str, Callable[[PageContext], object]] = {
-    "/api/town/cards": cards,
-    "/api/letters": letters,
+    asked: PUBLIC_DATA[asked] for asked in ("/api/town/cards", "/api/letters")
 }
 # What the app asks hearth to do, by path, each with what it is, for the log, if
 # it cannot be saved: the note page's forms, and the Friends page's.
@@ -246,6 +257,19 @@ ERROR_PAGE = """<!doctype html>
 NO_BODY = frozenset(
     {HTTPStatus.NO_CONTENT, HTTPStatus.RESET_CONTENT, HTTPStatus.NOT_MODIFIED}
 )
+
+
+def is_form(fields: object) -> TypeIs[dict[str, str]]:
+    """Whether `fields` are what one of the app's forms could send: text by name, no
+    more than MAX_FIELDS of them."""
+    return (
+        isinstance(fields, dict)
+        and len(fields) <= MAX_FIELDS
+        and all(
+            isinstance(name, str) and isinstance(value, str)
+            for name, value in fields.items()
+        )
+    )
 
 
 def esc(text: str) -> str:
@@ -422,7 +446,7 @@ class _Handler(BaseHTTPRequestHandler):
             with closing(storage.connect(self.server.context.database)) as conn:
                 done = act(self._context(), conn, fields)
         except Refused as refused:
-            self._send_json({"refused": refused.said}, refused.status)
+            self._send_json(refused.body(), refused.status)
             return
         except DATABASE_ERRORS:
             self._unavailable(what)
@@ -441,11 +465,7 @@ class _Handler(BaseHTTPRequestHandler):
             fields = json.loads(raw.decode("utf-8", errors="replace"))
         except ValueError:
             pass
-        if not (
-            isinstance(fields, dict)
-            and len(fields) <= MAX_FIELDS
-            and all(isinstance(value, str) for value in fields.values())
-        ):
+        if not is_form(fields):
             self._refuse(HTTPStatus.BAD_REQUEST)
             return None
         return fields
@@ -486,12 +506,7 @@ class _Handler(BaseHTTPRequestHandler):
         Japanese, goes only on the page."""
         words = self.server.context.wording[self._language()]
         if message is None:
-            key = f"errors.status.{int(code)}"
-            message = (
-                words.say(key)
-                if key in words.entries
-                else f"{HTTPStatus(code).phrase}."
-            )
+            message = status_words(words, code)
         self.log_error("code %d, message %s", code, message)
         self.send_response(code)
         self.send_header("Connection", "close")
@@ -591,9 +606,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse(HTTPStatus.NOT_FOUND)
             return
         try:
-            picture = (
-                context.paintings_folder / f"{number}{PICTURE_SUFFIX}"
-            ).read_bytes()
+            picture = picture_file(context.paintings_folder, number).read_bytes()
         except OSError:
             self._refuse(HTTPStatus.NOT_FOUND)
             return

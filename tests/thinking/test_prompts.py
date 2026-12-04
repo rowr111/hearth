@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
+from fakes import Given
 
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
@@ -389,7 +390,7 @@ def test_what_it_is_into_is_in_the_stable_prompt():
 
 def test_the_weather_comes_right_after_where_it_is():
     rain = Weather(MORNING, "rain", 6.0, 10.0, 15.0)
-    world = World(TOWN, ManualClock(MORNING), weather_source=lambda: rain)
+    world = World(TOWN, ManualClock(MORNING), circumstances=Given(weather_now=rain))
     text = situation(observation=world.observe())
     place = text.index("You are in the meadow.")
     told = text.index(rain.describe())

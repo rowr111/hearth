@@ -1,6 +1,6 @@
 """What the resident does with its own work at the gallery: looks it over, rereading
 something of its own, and tidies the cabinet its writing is kept in (see
-making.works and thinking.tidying); and sits on the long velvet bench with one of
+making.cabinet and thinking.tidying); and sits on the long velvet bench with one of
 its paintings hanging there, or one of the tunes in its jukebox, chosen as it sits
 down and taken in as it gets up (see BENCH and thinking.revisiting): a memory,
 bringing back the day it was made, and a note on its craft, which its next go at
@@ -12,18 +12,11 @@ from datetime import datetime
 from pathlib import Path
 
 from hearth.loop.crafts import Crafting
-from hearth.loop.life import REREAD_MEMORY_STRENGTH, Life
-from hearth.making.paintings import PICTURE_SUFFIX, PICTURE_TYPE
+from hearth.loop.life import Life
+from hearth.making.cabinet import IN_CABINET, Cabinet, Folder, Kept
+from hearth.making.paintings import PICTURE_TYPE, picture_file
 from hearth.making.tunes import TuneError, describe, read_tune
-from hearth.making.works import (
-    IN_CABINET,
-    PAINTING,
-    Folder,
-    Kept,
-    Work,
-    WorkError,
-    Works,
-)
+from hearth.making.works import PAINTING, Work, WorkError, Works
 from hearth.state import OnTheBench, on_the_bench
 from hearth.storage import transaction
 from hearth.thinking.composing import read_back
@@ -45,8 +38,8 @@ from hearth.thinking.tidying import (
     TidyContext,
     TidyPiece,
 )
-from hearth.town.clock import reflection_day, when_text
-from hearth.town.moves import Activity
+from hearth.town.clock import when_text
+from hearth.town.moves import Reading
 from hearth.words import excerpt, join
 
 # How strong the memory of tidying the gallery's cabinet starts.
@@ -72,7 +65,7 @@ class Bench:
 
 # The bench, by what its activities read (see places.toml): one of the paintings
 # hanging in the gallery, or one of the tunes in its jukebox.
-BENCH = {
+BENCH: dict[Reading, Bench] = {
     "paintings": Bench(
         PAINTINGS,
         craft="painting",
@@ -111,6 +104,7 @@ class Gallery:
         self.life = life
         self.crafting = crafting
         self.works = works
+        self.cabinet = Cabinet(works.conn) if works is not None else None
         self.tidier = tidier if tidier is not None else ScriptedTidier()
         self.revisiter = revisiter if revisiter is not None else ScriptedRevisiter()
         self.paintings_folder = paintings_folder
@@ -119,28 +113,17 @@ class Gallery:
         # on with it, and the Town page knows which tune plays.
         self.chosen = on_the_bench(life.conn, life.world.state.underway)
 
-    def has_works(self) -> bool:
-        """Whether it has made anything to reread."""
-        return self.works is not None and bool(self.works.latest(1))
-
-    def shows(self, kind: str) -> bool:
-        """Whether any of its works of `kind` are shown at the gallery (see
-        making.works' SLOTS), to take in from the bench."""
-        return self.works is not None and bool(self.works.shown(kind))
-
     def saved(self) -> OnTheBench | None:
         """What it chose to take in from the bench, to save with the state, if it
         chose for the activity under way."""
         return self.chosen
 
-    def sit_down(self, at: datetime, activity: Activity) -> None:
-        """Sit down on the gallery's bench, for one of its activities (see BENCH):
-        choose which of its works shown there to take in (see thinking.revisiting),
-        kept until it gets up. If it chooses none, the feed says so, and nothing
-        comes of the sitting."""
-        bench = BENCH.get(activity.reads or "")
-        if bench is None:
-            return
+    def sit_down(self, at: datetime, reads: Reading) -> None:
+        """Sit down on the gallery's bench, for one of its activities, which reads
+        `reads` (see BENCH): choose which of its works shown there to take in (see
+        thinking.revisiting), kept until it gets up. If it chooses none, the feed
+        says so, and nothing comes of the sitting."""
+        bench = BENCH[reads]
         self.chosen = None
         if self.works is None:
             return
@@ -159,16 +142,16 @@ class Gallery:
         self.chosen = OnTheBench(work.id, at)
         log.info('Sat down on the bench with "%s".', work.title)
 
-    def take_in(self, at: datetime, place: str, activity: Activity) -> None:
-        """Get up from the gallery's bench, for one of its activities (see BENCH),
-        having taken in the work it chose as it sat down (see thinking.revisiting):
-        what it noticed in it now is remembered, bringing back the day it was
-        made, as rereading does, and kept as a note on its craft, which its next go
-        at it sees (see crafts' keep_note); they go in together. If nothing came
-        of it, the feed says so."""
-        bench = BENCH.get(activity.reads or "")
+    def take_in(self, at: datetime, place: str, reads: Reading) -> None:
+        """Get up from the gallery's bench, for one of its activities, which reads
+        `reads` (see BENCH), having taken in the work it chose as it sat down (see
+        thinking.revisiting): what it noticed in it now is remembered, bringing
+        back the day it was made, as rereading does, and kept as a note on its
+        craft, which its next go at it sees (see crafts' keep_note); they go in
+        together. If nothing came of it, the feed says so."""
+        bench = BENCH[reads]
         chosen, self.chosen = self.chosen, None
-        if bench is None or chosen is None or self.works is None:
+        if chosen is None or self.works is None:
             return
         work = next(
             (
@@ -195,10 +178,7 @@ class Gallery:
         )
         note = bench.noted.format(title=work.title, impression=impression)
         with transaction(self.life.conn):
-            self.life.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
-            brought_back = self.life.memory.strengthen_day(
-                reflection_day(work.made_at), at
-            )
+            brought_back = self.life.reread(at, place, text, work.made_at)
             self.crafting.keep_note(at, bench.craft, note)
         log.info(
             'Took in "%s" from the bench; %d memories from that day came back.',
@@ -222,7 +202,7 @@ class Gallery:
         if work.kind == PAINTING:
             if self.paintings_folder is None:
                 return None
-            path = self.paintings_folder / f"{work.id}{PICTURE_SUFFIX}"
+            path = picture_file(self.paintings_folder, work.id)
             try:
                 picture = Picture(path.read_bytes(), PICTURE_TYPE)
             except OSError as error:
@@ -245,17 +225,17 @@ class Gallery:
     def tidy_cabinet(self, at: datetime, place: str) -> None:
         """Tidy the gallery's cabinet, if there is something to tidy: pieces not
         filed yet, or more than it has room for (IN_CABINET). The tidier's moves
-        are made as far as the limits allow (see making.works), renaming first, so
+        are made as far as the limits allow (see making.cabinet), renaming first, so
         a piece may be filed under a folder's new name; then, if the cabinet is
         still over, the oldest are taken out, and every folder left empty is let
         go. What it did goes in the feed, and is remembered, in a line."""
-        if self.works is None:
+        if self.cabinet is None:
             return
-        works = self.works
-        cabinet = works.in_cabinet()
-        if len(cabinet) <= IN_CABINET and all(k.folder is not None for k in cabinet):
+        cabinet = self.cabinet
+        pieces = cabinet.in_cabinet()
+        if len(pieces) <= IN_CABINET and all(k.folder is not None for k in pieces):
             return
-        before = works.folders()
+        before = cabinet.folders()
         names = {folder.id: folder for folder in before}
         context = TidyContext(
             now=at,
@@ -263,7 +243,7 @@ class Gallery:
                 (f.name, names[f.inside].name if f.inside is not None else None)
                 for f in before
             ),
-            pieces=tuple(_piece(kept, names) for kept in cabinet),
+            pieces=tuple(_piece(kept, names) for kept in pieces),
             room=IN_CABINET,
         )
         tidy = self.tidier.tidy(context)
@@ -274,13 +254,13 @@ class Gallery:
                 for renaming in tidy.renamed:
                     renamed += self._rename(renaming)
                 for filing in tidy.filed:
-                    filed += self._file(cabinet[filing.piece - 1], filing, at)
+                    filed += self._file(pieces[filing.piece - 1], filing, at)
                 for number in tidy.taken_out:
-                    works.take_out(cabinet[number - 1])
-                    taken_out.append(cabinet[number - 1])
-            oldest = works.archive_oldest(IN_CABINET)
-            works.drop_empty_folders()
-            made = [f.name for f in works.folders() if f.id not in names]
+                    cabinet.take_out(pieces[number - 1])
+                    taken_out.append(pieces[number - 1])
+            oldest = cabinet.archive_oldest(IN_CABINET)
+            cabinet.drop_empty_folders()
+            made = [f.name for f in cabinet.folders() if f.id not in names]
             text = _tidied(filed, made, renamed, len(taken_out) + len(oldest))
             if text is not None:
                 self.life.memory.note(at, "did", text, place, TIDY_MEMORY_STRENGTH)
@@ -297,13 +277,13 @@ class Gallery:
     def _rename(self, renaming: Renaming) -> bool:
         """Rename the folder `renaming` names, if there is one by that name where it
         says and the new name is free beside it: whether it was."""
-        assert self.works is not None
-        folder = self.works.folder_named(renaming.folder, renaming.inside)
+        assert self.cabinet is not None
+        folder = self.cabinet.folder_named(renaming.folder, renaming.inside)
         if folder is None:
             log.info("No folder %r to rename.", renaming.folder)
             return False
         try:
-            self.works.rename_folder(folder, renaming.to)
+            self.cabinet.rename_folder(folder, renaming.to)
         except WorkError as error:
             log.info("A folder was not renamed: %s", error)
             return False
@@ -312,9 +292,9 @@ class Gallery:
     def _file(self, kept: Kept, filing: Filing, at: datetime) -> bool:
         """File `kept` as `filing` says, if the limits allow it: whether it was
         moved (filed where it was already is no move)."""
-        assert self.works is not None
+        assert self.cabinet is not None
         try:
-            folder = self.works.file(kept, filing.folder, filing.inside, at)
+            folder = self.cabinet.file(kept, filing.folder, filing.inside, at)
         except WorkError as error:
             log.info('"%s" was not filed: %s', kept.title, error)
             return False
@@ -338,11 +318,7 @@ class Gallery:
             f"reread {what}, written {when_text(work.made_at, at)}: "
             f'"{excerpt(work.body)}"'
         )
-        with transaction(self.life.conn):
-            self.life.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
-            brought_back = self.life.memory.strengthen_day(
-                reflection_day(work.made_at), at
-            )
+        brought_back = self.life.reread(at, place, text, work.made_at)
         log.info(
             "Reread a piece of its own; %d memories from that day came back.",
             brought_back,

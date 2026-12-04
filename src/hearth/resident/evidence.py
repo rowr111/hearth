@@ -9,7 +9,7 @@ really are there, so nothing is taken on the model's word alone.
 import unicodedata
 from collections.abc import Sequence
 
-from hearth.words import one_line
+from hearth.words import fold_quotes, one_line
 
 # Evidence is a quote from the day of at least MIN_EVIDENCE_WORDS words, or, for
 # writing without spaces between words such as Japanese, of at least
@@ -19,17 +19,9 @@ MIN_EVIDENCE_CHARS = 6
 MAX_EVIDENCE_CHARS = 300
 
 # Quotes are compared ignoring case, spacing, the punctuation around them, and curly
-# quotation marks. Letters are also compared in one standard form (NFKC), so a letter
-# typed one way matches the same letter typed another, and full-width Latin letters
-# and signs match ordinary ones.
-_QUOTE_MARKS = str.maketrans(
-    {
-        "\N{LEFT SINGLE QUOTATION MARK}": "'",
-        "\N{RIGHT SINGLE QUOTATION MARK}": "'",
-        "\N{LEFT DOUBLE QUOTATION MARK}": '"',
-        "\N{RIGHT DOUBLE QUOTATION MARK}": '"',
-    }
-)
+# and Japanese quotation marks (see words.fold_quotes). Letters are also compared in
+# one standard form (NFKC), so a letter typed one way matches the same letter typed
+# another, and full-width Latin letters and signs match ordinary ones.
 _QUOTE_TRIM = (
     " \"'.,;:!?-"
     "\N{IDEOGRAPHIC FULL STOP}\N{IDEOGRAPHIC COMMA}"
@@ -56,7 +48,7 @@ def _long_enough(quote: str) -> bool:
 
 
 def normalized(text: str) -> str:
-    """A text as quotes are compared: in one standard form and case, with curly
-    quotation marks made straight and its spacing made single."""
-    text = unicodedata.normalize("NFKC", text).translate(_QUOTE_MARKS)
+    """A text as quotes are compared: in one standard form and case, with curly and
+    Japanese quotation marks made straight and its spacing made single."""
+    text = fold_quotes(unicodedata.normalize("NFKC", text))
     return one_line(text.casefold())

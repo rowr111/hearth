@@ -8,11 +8,11 @@ from datetime import datetime
 
 from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life, PutUpWords
+from hearth.loop.making import Maker
 from hearth.making.tunes import TuneError, describe, read_tune, revised
 from hearth.making.works import MUSIC, Work, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.composing import Composer, ListenContext, TuneContext
-from hearth.town.clock import real_time
 
 # How strong the memory of making up a tune of its own starts; how many of its
 # tunes before the last it is shown at the keyboard, by title and form; and how
@@ -33,7 +33,7 @@ PUT_IN = PutUpWords(
 log = logging.getLogger(__name__)
 
 
-class Keyboard:
+class Keyboard(Maker):
     def __init__(
         self,
         life: Life,
@@ -44,30 +44,22 @@ class Keyboard:
         """`composer` makes up tunes at the workshop's keyboard, kept in `works`;
         without both, it is not offered the keyboard. `crafting` has its notes on
         its crafts."""
-        self.life = life
-        self.crafting = crafting
-        self.works = works
+        super().__init__(life, crafting, works)
         self.composer = composer
-        # What it made up just now, if anything, for the note on the go at music
-        # that follows (see the crafts' practice_go), and the tune it reworked, if
-        # it reworked one.
-        self.made: Work | None = None
+        # The tune it reworked just now, if it reworked one, for the note on the go
+        # at music that follows (see the crafts' practice_go).
         self.reworked: Work | None = None
         # What it made of what it made up just now, going back over it, if
         # anything, for the note on the go at music that follows.
         self.listened: str | None = None
 
-    def room_to_play(self, now: datetime) -> bool:
-        """Whether it may make up a tune now (see making.tunes)."""
-        clock = self.life.clock
-        return (
-            self.works is not None
-            and self.composer is not None
-            and self.works.room_to_play(now, lambda moment: real_time(clock, moment))
-            and self.composer.can_play()
-        )
+    def can_play(self) -> bool:
+        """Whether it has it in it to make up a tune now (see situation's Able):
+        with a composer, and the day's allowance allowing it; whether it may make
+        up more today is its works' to say (see making.tunes)."""
+        return self.composer is not None and self.composer.can_play()
 
-    def play(self, at: datetime, place: str, doing: str) -> None:
+    def make(self, at: datetime, place: str, doing: str) -> None:
         """Make up a tune of its own at the keyboard (see making.tunes and
         thinking.composing), from its day and its own earlier tunes, or rework one
         of those it is offered, then go back over it, and mend it if it likes. It

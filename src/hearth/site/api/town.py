@@ -22,11 +22,13 @@ bookshelf's (see CARDS in townmap).
 import sqlite3
 from collections.abc import Sequence
 from datetime import datetime
+from functools import partial
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People, name_of
-from hearth.making.works import FRAMES, MUSIC, PAINTING, Folder, Work, Works
+from hearth.making.cabinet import Cabinet, Folder
+from hearth.making.works import MUSIC, PAINTING, Work, Works
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
@@ -39,14 +41,17 @@ from hearth.site.api.shared import (
     feed_line,
     find_name,
     found_words,
+    in_frames,
     known_weather,
     newest_feed,
     page,
     painted_work,
+    pin_item,
     played_work,
-    real_moment,
+    real_moment_of,
     thought,
     town_moment,
+    tune_words,
     works_words,
     written,
     written_work,
@@ -359,7 +364,7 @@ def _mail_card(
         else:
             who = words.say("cards.mail.from_resident_to", name=name, friend=friend)
         # A letter crosses from the reader's world, so it is told in real time.
-        sent = {"time": real_moment(words, real_time(context.clock, letter.at))}
+        sent = {"time": real_moment_of(words, context.clock, letter.at)}
         whole = written(said, letter.text)
         # Its start, shortened from what is shown, and marked as the whole is; it
         # shows only while the letter is folded (see .start in style.css).
@@ -390,10 +395,10 @@ def _mail_card(
 def _board_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """What is pinned on the noticeboard, each with whether a note answers it, or,
-    for the owner or a friend, a way to answer it."""
+    """What is pinned on the noticeboard, each with whether a note answers it, and,
+    for the owner or a friend, a way to answer it (another note may answer it too)."""
     words = context.words
-    # Answered once the owner has sent a note about it, whether or not the
+    # Answered once anyone has sent a note about it, whether or not the
     # resident has read it yet.
     answered = Letters(conn).answered_pins()
     # Where a note is left: the owner's on the note page, a friend's on Letters.
@@ -402,24 +407,12 @@ def _board_card(
     for pin in Board(conn).pinned():
         answer = None
         # Answering is by note, which a visitor cannot leave, but a friend can.
-        if pin.id not in answered and (
-            not context.visitor or context.friend is not None
-        ):
+        if not context.visitor or context.friend is not None:
             answer = {
                 "href": f"{form}?about={pin.id}",
                 "text": words.say("cards.board.answer"),
             }
-        items.append(
-            {
-                "kind": pin.kind,
-                "kindShown": words.say(f"cards.board.kinds.{pin.kind}"),
-                "said": written(said, pin.text),
-                "answered": (
-                    words.say("cards.board.answered") if pin.id in answered else None
-                ),
-                "answer": answer,
-            }
-        )
+        items.append({**pin_item(words, said, pin, answered), "answer": answer})
     return {
         "title": words.say("cards.board.title"),
         "items": items,
@@ -560,13 +553,13 @@ def _writing_card(
     translated as titles are. And its archive, what it took out of the cabinet, by
     the real month each was written in (see _by_month), behind a link saying how
     much it holds. With the popup's words."""
-    works, words = Works(conn), context.words
+    cabinet, words = Cabinet(conn), context.words
     filed: dict[int | None, list[Data]] = {}
-    for kept in works.in_cabinet():
+    for kept in cabinet.in_cabinet():
         filed.setdefault(kept.folder, []).append(
             written_work(context, said, kept.serial, kept.parts)
         )
-    folders = works.folders()
+    folders = cabinet.folders()
 
     def folder(shown: Folder, inside: list[Data]) -> Data:
         return {
@@ -582,7 +575,7 @@ def _writing_card(
         ]
         if filed.get(top.id) or inside:
             tops.append(folder(top, inside))
-    archived = works.archived()
+    archived = cabinet.archived()
     return {
         "title": words.say("cards.writing.title"),
         "loose": {
@@ -611,13 +604,10 @@ def _frame_card(
     """The gallery's frames, left to right: the painting hanging in each (see
     painted_work), or None for an empty one, for the frame clicked to open large in
     a popup; with what an empty one says, and the popup's words."""
-    words, hanging = context.words, Works(conn).shown(PAINTING)
+    words = context.words
     return {
         "title": words.say("cards.frame.title"),
-        "frames": [
-            painted_work(context, said, hanging[frame]) if frame in hanging else None
-            for frame in range(1, FRAMES + 1)
-        ],
+        "frames": in_frames(Works(conn), partial(painted_work, context, said)),
         "nothing": words.say("cards.frame.nothing"),
         "close": words.say("works.close"),
     }
@@ -656,8 +646,7 @@ def _crate_card(
                 for work in works.put_away(MUSIC)
             ],
         ),
-        "play": words.say("tunes.play"),
-        "stop": words.say("tunes.stop"),
+        **tune_words(words),
     }
 
 
@@ -715,8 +704,7 @@ def _jukebox_card(
             played_work(context, said, work, works.versions(work)) for work in jukebox
         ],
         "nothing": words.say("cards.jukebox.nothing"),
-        "play": words.say("tunes.play"),
-        "stop": words.say("tunes.stop"),
+        **tune_words(words),
         "close": words.say("works.close"),
     }
 

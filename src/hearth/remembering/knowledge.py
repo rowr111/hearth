@@ -24,29 +24,31 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letter, Letters, Tally
 from hearth.mail.people import KEEPER, People, name_of
-from hearth.remembering.fixation import (
-    content_words,
-    content_words_in_order,
-    telling_words,
+from hearth.remembering.fixation import content_words, name_word, telling_words
+from hearth.remembering.keys import (
+    craft_key,
+    find_key,
+    letter_key,
+    person_key,
+    pin_key,
+    place_key,
+    settled_key,
+    view_key,
 )
 from hearth.remembering.memory import DISTINGUISHING_SHARE, SHARED_WORDS
 from hearth.resident.crafts import Crafts
 from hearth.resident.identity import DEFAULT_KEEPER
 from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
+from hearth.resident.views import Views
 from hearth.town.clock import reflection_day, when_text
 from hearth.town.finds import Finds
 from hearth.town.world import Town
 from hearth.words import join, shorten
-
-if TYPE_CHECKING:
-    # Views are named as what it knows is named, so they import from here.
-    from hearth.resident.views import Views
 
 # How relevant a thing is when what the resident is responding to names it outright
 # (has the last word of its name, which says most what it is: "marble" for an old
@@ -72,35 +74,6 @@ LETTER_CHARS = 240
 
 # Before anything that has a time, for ranking the things that have none last.
 _TIMELESS = datetime.min.replace(tzinfo=UTC)
-
-
-def place_key(place: str) -> str:
-    """The key of a place, by the place's own key."""
-    return f"place:{place}"
-
-
-def craft_key(craft: str) -> str:
-    return f"craft:{craft}"
-
-
-def person_key(person: str) -> str:
-    return f"person:{person}"
-
-
-def letter_key(letter_id: int) -> str:
-    return f"letter:{letter_id}"
-
-
-def pin_key(pin_id: int) -> str:
-    return f"pin:{pin_id}"
-
-
-def settled_key(statement_id: int) -> str:
-    return f"settled:{statement_id}"
-
-
-def view_key(view_id: int) -> str:
-    return f"view:{view_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,7 +183,7 @@ class Knowledge:
             told = found.text
             things.append(
                 Thing(
-                    key=f"find:{found.id}",
+                    key=find_key(found.id),
                     text=(
                         f"{found.name}, which you found {when_text(found.at, now)}"
                         f"{where} and kept"
@@ -406,14 +379,6 @@ def relevant(
     ranked.sort(key=lambda thing: thing.at or _TIMELESS, reverse=True)
     ranked.sort(key=lambda thing: relevance[thing.key], reverse=True)
     return ranked
-
-
-def name_word(name: str) -> str | None:
-    """The word that names a thing outright: the last content word of its name,
-    which says most what it is, or None if it has none ("someone"). The same every
-    time, even when one written word holds several ("pocket-watch")."""
-    words = content_words_in_order(name)
-    return words[-1] if words else None
 
 
 def handed_over(ranked: Iterable[Thing]) -> list[str]:

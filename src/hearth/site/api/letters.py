@@ -14,17 +14,17 @@ import sqlite3
 from collections.abc import Mapping
 from datetime import datetime
 
-from hearth.mail.board import Board, Pin
-from hearth.mail.letters import MAX_LETTER_CHARS, Letter, Letters
+from hearth.mail.board import Pin
+from hearth.mail.letters import Letter, Letters
 from hearth.mail.people import People, Person, name_of
 from hearth.site.api.shared import (
     NOT_YET_SHOWN,
     NOTES_SHOWN,
     Data,
-    about_choice,
     answering,
     letter_line,
     listed,
+    note_form,
     notes_again,
     page,
 )
@@ -87,19 +87,8 @@ def _write(
     if moment is not None:
         now = real_clock(context.clock).now()
         again = words.say("letters.again", when=real_in(words, moment, now))
-    return {
-        "heading": words.say("note.title", name=name),
-        "status": f"{words.say('letters.will_find', name=name)} "
-        f"{words.say('note.no_links')}",
-        "from": None,
-        "about": about_choice(
-            words, said, Board(conn).pinned(), Letters(conn).answered_pins()
-        ),
-        "label": words.say("note.your_note"),
-        "send": words.say("note.send"),
-        "max": MAX_LETTER_CHARS,
-        "again": again,
-    }
+    will_find = words.say("letters.will_find", name=name)
+    return note_form(context, conn, said, will_find, again=again)
 
 
 def _letter(

@@ -260,7 +260,7 @@ class Letters:
             "ORDER BY at, id",
             (person, db_time(since)),
         )
-        return [parse_db_time(row[0]) for row in rows]
+        return [parse_db_time(row["at"]) for row in rows]
 
     def read_from(self, person: str) -> list[Letter]:
         """The letters from a person that the resident has read, oldest first, so it
@@ -322,7 +322,7 @@ class Letters:
         rows = self.conn.execute(
             "SELECT id FROM letters WHERE person = ? AND hidden_at IS NULL", (person,)
         ).fetchall()
-        ids = [row[0] for row in rows]
+        ids = [row["id"] for row in rows]
         self._hide(ids, at)
         return ids
 
@@ -343,7 +343,7 @@ class Letters:
             "WHERE direction = 'to resident' AND about_wish IS NOT NULL "
             f"AND hidden_at IS NULL AND {CLEARED_SQL}"
         ).fetchall()
-        return {row[0] for row in rows}
+        return {row["about_wish"] for row in rows}
 
     def people(self) -> list[str]:
         """Everyone with letters to or from the resident, not hidden, by internal
@@ -351,7 +351,7 @@ class Letters:
         rows = self.conn.execute(
             "SELECT DISTINCT person FROM letters WHERE hidden_at IS NULL ORDER BY person"
         ).fetchall()
-        return [row[0] for row in rows]
+        return [row["person"] for row in rows]
 
     def tallies(self, read: bool = False) -> dict[str, Tally]:
         """Each person's notes to the resident, by internal key: all of them but the
@@ -363,11 +363,15 @@ class Letters:
         if read:
             where += " AND read_at IS NOT NULL"
         rows = self.conn.execute(
-            "SELECT person, COUNT(*), MIN(at), MAX(at) FROM letters "
-            f"WHERE {where} GROUP BY person"
+            "SELECT person, COUNT(*) AS notes, MIN(at) AS first_at, "
+            f"MAX(at) AS latest_at FROM letters WHERE {where} GROUP BY person"
         ).fetchall()
         return {
-            row[0]: Tally(row[1], parse_db_time(row[2]), parse_db_time(row[3]))
+            row["person"]: Tally(
+                notes=row["notes"],
+                first_at=parse_db_time(row["first_at"]),
+                latest_at=parse_db_time(row["latest_at"]),
+            )
             for row in rows
         }
 
@@ -438,18 +442,18 @@ class Letters:
         ).fetchall()
         return [
             Letter(
-                id=row[0],
-                at=parse_db_time(row[1]),
-                person=row[2],
-                direction=row[3],
-                text=row[4],
-                in_reply_to=row[5],
-                read_at=parse_db_time_or_none(row[6]),
-                answered_at=parse_db_time_or_none(row[7]),
-                about_wish=row[8],
-                screening=row[9],
-                screened_why=row[10],
-                answered_by=row[11],
+                id=row["id"],
+                at=parse_db_time(row["at"]),
+                person=row["person"],
+                direction=row["direction"],
+                text=row["text"],
+                in_reply_to=row["in_reply_to"],
+                read_at=parse_db_time_or_none(row["read_at"]),
+                answered_at=parse_db_time_or_none(row["answered_at"]),
+                about_wish=row["about_wish"],
+                screening=row["screening"],
+                screened_why=row["screened_why"],
+                answered_by=row["answered_by"],
             )
             for row in rows
         ]

@@ -10,6 +10,8 @@ from api_town import NOW, RESIDENT, TOWN, in_japanese, think, translate
 from hearth import storage
 from hearth.loop import Loop
 from hearth.mail.board import Board
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER
 from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.nights import Nights
@@ -134,7 +136,8 @@ def test_the_noticeboard_says_what_was_answered(world):
     board = Board(conn)
     board.pin(NOW, "wish", "a new spring")
     answered = board.pin(NOW, "question", "Who rings the bell?")
-    board.answered(answered.id, NOW)
+    # Answered as soon as a note about it is sent, before Juniper reads it.
+    Letters(conn).leave(KEEPER, NOW, "The wind does.", answered.id)
     pins = days(context)["board"]["items"]
     assert [(pin["kind"], pin["said"]["text"]) for pin in pins] == [
         ("wish", "a new spring"),

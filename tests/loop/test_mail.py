@@ -185,7 +185,7 @@ def test_a_friend_s_note_held_when_checked_never_reaches_juniper(conn):
     assert (held.id, held.screening) == (note.id, "held")
     assert held.screened_why == "shares a phone number"
     assert loop.mail.letters.unread() == []
-    assert "mail waiting" not in loop._conditions()
+    assert "mail waiting" not in loop.world.conditions
     live(loop, clock, hours=1)
     [still] = loop.mail.letters.held()
     assert still.read_at is None
@@ -411,7 +411,7 @@ def test_a_friend_s_old_note_can_be_reread_too(conn):
         letters=letters,
         keeper="the Keeper",
     )
-    assert "has notes" in loop._conditions()
+    assert "has notes" in loop.world.conditions
     live(loop, clock, hours=0.2)
     assert 'reread a note from Mossy: "Hello from the hill."' in feed(conn, "noticed")
     [person, letter] = conn.execute(
@@ -428,7 +428,7 @@ def test_with_no_notes_yet_there_is_nothing_to_reread(conn):
         Prefer("tidy the den"),
         letters=Letters(conn),
     )
-    assert "has notes" not in loop._conditions()
+    assert "has notes" not in loop.world.conditions
     assert "reread your old notes" not in [m.label for m in loop.world.offered_moves()]
 
 

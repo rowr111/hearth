@@ -17,8 +17,8 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from hearth.config import HOST
 from hearth.frontdoor.deploy import FRONT_DOOR
-from hearth.site.web import HOST
 
 DEFAULT_PORT = 8780
 # Where the front door's settings point it to, and where its PHP finds the secret.

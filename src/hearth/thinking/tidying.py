@@ -2,7 +2,7 @@
 wrote into folders it names and arranges itself, with the small model.
 
 Plain code decides when it tidies (see loop.gallery) and keeps the limits on the
-folders as the moves are made (see making.works). The resident is told how the
+folders as the moves are made (see making.cabinet). The resident is told how the
 cabinet stands: its folders, and those inside them; every piece in it, newest
 first, numbered, with where it is filed, and how a piece not filed yet begins; and,
 when the cabinet holds more than it has room for, how many to take out to the
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from hearth.making.works import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
+from hearth.making.cabinet import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
 from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import list_of, object_schema
@@ -153,7 +153,7 @@ class ModelTidier:
 
 
 def tidy_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
-    """The limits on folders are told as making.works keeps them, so it can keep
+    """The limits on folders are told as making.cabinet keeps them, so it can keep
     to them."""
     return (
         f"{introduction(identity, own_lines)}\n\n"

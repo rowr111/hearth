@@ -36,11 +36,18 @@ from hearth.mail.people import (
     PersonError,
     name_of,
 )
-from hearth.site.api.shared import Data, Refused, listed, page, real_moment, refusal
+from hearth.site.api.shared import (
+    Data,
+    Refused,
+    listed,
+    page,
+    real_moment_of,
+    refusal,
+)
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
-from hearth.site.words import Words
-from hearth.town.clock import Clock, real_time
+from hearth.site.words import Words, join_parts
+from hearth.town.clock import Clock
 from hearth.words import fold
 
 PATH = "/friends"
@@ -219,7 +226,7 @@ def _held_note(
         "letter": letter.id,
         "name": name,
         "status": [
-            {"time": _when(words, context.clock, letter.at)},
+            {"time": real_moment_of(words, context.clock, letter.at)},
             words.say("friends.separator") + how,
         ],
         "said": (
@@ -271,15 +278,17 @@ def _about(
     """When a friend came, how many notes they have written and the latest, and
     when their invite was revoked, if it was: real times, in a sentence in parts."""
     said = [
-        words.parts("friends.came", when={"time": _when(words, clock, person.came_at)})
+        words.parts(
+            "friends.came", when={"time": real_moment_of(words, clock, person.came_at)}
+        )
     ]
     if tally is None:
         said.append([words.say("friends.no_notes")])
     else:
-        when = {"time": _when(words, clock, tally.latest_at)}
+        when = {"time": real_moment_of(words, clock, tally.latest_at)}
         said.append(words.parts("friends.notes", count=tally.notes, when=when))
     if person.revoked_at is not None:
-        when = {"time": _when(words, clock, person.revoked_at)}
+        when = {"time": real_moment_of(words, clock, person.revoked_at)}
         said.append(words.parts("friends.revoked_when", when=when))
     return _joined(words.say("friends.separator"), said)
 
@@ -287,14 +296,10 @@ def _about(
 def _joined(separator: str, sentences: list[list[object]]) -> list[object]:
     """Sentences in parts, one after another with `separator` between them, its text
     joining the text around it, as in a sentence (see Words.parts)."""
-    parts: list[object] = []
+    pieces: list[object] = []
     for number, sentence in enumerate(sentences):
-        for part in ([separator] if number else []) + sentence:
-            if isinstance(part, str) and parts and isinstance(parts[-1], str):
-                parts[-1] += part
-            else:
-                parts.append(part)
-    return parts
+        pieces += ([separator] if number else []) + sentence
+    return join_parts(pieces)
 
 
 def _confirm(context: PageContext, person: Person) -> Data:
@@ -317,11 +322,6 @@ def _revoking(person: Person, search: str = "") -> str:
     `search` it was asked from, if any."""
     asked = {"q": search, "revoke": person.id} if search else {"revoke": person.id}
     return f"{PATH}?{urlencode(asked)}"
-
-
-def _when(words: Words, clock: Clock, at: datetime) -> dict[str, str]:
-    """A town moment as the real moment it was: the owner lives in real time."""
-    return real_moment(words, real_time(clock, at))
 
 
 # --- What its forms do --------------------------------------------------------------

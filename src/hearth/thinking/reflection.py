@@ -3,7 +3,7 @@
 It reads the day's diary entries (its main input), how its activities have tended to
 leave it (the measurements), and what it believed before tonight, and says what it now
 believes. Every belief it proposes is checked against the measurements before it is
-kept (see growth), so a belief can be worded freely but never made up.
+kept (see beliefs), so a belief can be worded freely but never made up.
 
 It also chooses the few moments of its day it wants to remember for a long time, from
 the day's memories; those become long-term memories (see memory). And it may write, keep
@@ -32,17 +32,17 @@ from typing import Protocol
 from hearth.remembering.diary import Entry
 from hearth.remembering.memory import StoredMemory, detail
 from hearth.remembering.nights import MAX_NOTES, Night
-from hearth.resident.character import MAX_OWN_LINES, UNSUPPORTED_FOR, OwnLine
-from hearth.resident.crafts import MAX_OWN_CRAFTS, SET_ASIDE_AFTER, Craft, PracticeNote
-from hearth.resident.evidence import MIN_EVIDENCE_WORDS
-from hearth.resident.growth import (
+from hearth.resident.beliefs import (
     MAX_BELIEFS,
     MIN_EVIDENCE,
-    ActivityStats,
     Belief,
     ProposedBelief,
     effect_borne_out,
 )
+from hearth.resident.character import MAX_OWN_LINES, UNSUPPORTED_FOR, OwnLine
+from hearth.resident.crafts import MAX_OWN_CRAFTS, SET_ASIDE_AFTER, Craft, PracticeNote
+from hearth.resident.evidence import MIN_EVIDENCE_WORDS
+from hearth.resident.growth import ActivityStats
 from hearth.resident.identity import Identity
 from hearth.resident.interests import (
     FADING_AFTER,

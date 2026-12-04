@@ -20,9 +20,10 @@ from api_town import (
 
 from hearth.mail.people import People
 from hearth.remembering.nights import Nights
+from hearth.resident.beliefs import Beliefs, ProposedBelief
 from hearth.resident.character import UNSUPPORTED_FOR, Character, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
-from hearth.resident.growth import Growth, ProposedBelief, Snapshot
+from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.interests import (
     FADING_AFTER,
     HOBBY_NIGHTS,
@@ -92,9 +93,7 @@ def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
     nap = next(a for a in TOWN.places["home"].activities if a.label == "take a nap")
     for _ in range(3):
         growth.record(NOW, nap, Snapshot(nap.label, NOW, 0.4, {}), 0.6, {}, 0.4)
-    growth.replace_beliefs(
-        [ProposedBelief("Naps restore me.", nap.label, "lifts")], NOW
-    )
+    Beliefs(conn).replace([ProposedBelief("Naps restore me.", nap.label, "lifts")], NOW)
 
     shown = who_it_is(context)
     changes = shown["changes"]["items"]

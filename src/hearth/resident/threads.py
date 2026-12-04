@@ -31,6 +31,9 @@ KINDS: tuple[Kind, ...] = ("project", "question", "promise")
 # given up.
 type Outcome = Literal["open", "done", "given up"]
 OUTCOMES: tuple[Outcome, ...] = ("open", "done", "given up")
+# How a thread ended: done or given up, as reflection says, or drifted, left too
+# long without moving on.
+type Ending = Literal["done", "given up", "drifted"]
 
 MAX_OPEN = 5
 MAX_THREAD_CHARS = 160
@@ -52,7 +55,7 @@ class Thread:
     moved_at: datetime
     nights: int
     closed_at: datetime | None = None
-    outcome: str | None = None
+    outcome: Ending | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,7 +233,7 @@ class Threads:
             "SELECT memory FROM thread_memories WHERE thread = ? ORDER BY rowid",
             (thread_id,),
         ).fetchall()
-        return [row[0] for row in rows]
+        return [row["memory"] for row in rows]
 
     def drift(self, at: datetime) -> list[Thread]:
         """Close every open thread untouched for DRIFTS_AFTER."""
@@ -282,7 +285,7 @@ class Threads:
             (text, evidence, db_time(at), thread_id),
         )
 
-    def _close(self, thread_id: int, outcome: str, at: datetime) -> None:
+    def _close(self, thread_id: int, outcome: Ending, at: datetime) -> None:
         self.conn.execute(
             "UPDATE threads SET closed_at = ?, outcome = ? WHERE id = ?",
             (db_time(at), outcome, thread_id),

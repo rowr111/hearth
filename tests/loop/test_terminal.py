@@ -102,7 +102,7 @@ def test_what_it_looks_up_goes_in_the_feed_and_is_remembered_with_its_question(
         "SELECT text FROM memories WHERE id = ?", (memory_id,)
     ).fetchone()
     assert text == f'looked up "{MOSS}" at the old terminal: "{found.text}"'
-    assert "something to look up" not in loop._conditions()
+    assert "something to look up" not in loop.world.conditions
 
 
 def test_a_sitting_counts_even_when_the_old_terminal_will_not_wake(conn):
@@ -115,9 +115,9 @@ def test_a_sitting_counts_even_when_the_old_terminal_will_not_wake(conn):
     )
     [sitting] = Lookups(conn).on(reflection_day(AFTERNOON))
     assert sitting.text is None
-    assert "something to look up" not in loop._conditions()
+    assert "something to look up" not in loop.world.conditions
     clock.advance(BREATHER)
-    assert "something to look up" in loop._conditions()
+    assert "something to look up" in loop.world.conditions
 
 
 def test_thinking_better_of_a_topic_leaves_it_out_of_the_feed_and_memory(conn):
@@ -134,4 +134,4 @@ def test_thinking_better_of_a_topic_leaves_it_out_of_the_feed_and_memory(conn):
     [sitting] = Lookups(conn).on(reflection_day(AFTERNOON))
     assert sitting.outcome == "declined"
     clock.advance(BREATHER)
-    assert "something to look up" not in loop._conditions()  # it waits
+    assert "something to look up" not in loop.world.conditions  # it waits
