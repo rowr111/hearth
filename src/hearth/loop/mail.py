@@ -6,8 +6,7 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from hearth.loop.life import Life, noticed_in
-from hearth.loop.reading import REREAD_MEMORY_STRENGTH
+from hearth.loop.life import REREAD_MEMORY_STRENGTH, Life, noticed_in
 from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import Letter, LetterError, Letters
 from hearth.mail.people import name_of

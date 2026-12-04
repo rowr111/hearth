@@ -11,16 +11,18 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from hearth.loop.bookshelf import Bookshelf
 from hearth.loop.crafts import Crafting
 from hearth.loop.desk import Desk
 from hearth.loop.easel import Easel
 from hearth.loop.finds import Finding
+from hearth.loop.gallery import Gallery
 from hearth.loop.keyboard import Keyboard
 from hearth.loop.life import Life
 from hearth.loop.mail import Mail
 from hearth.loop.night import Reflecting
 from hearth.loop.outdoors import Outdoors
-from hearth.loop.reading import Reading
+from hearth.loop.terminal import Terminal
 from hearth.loop.translating import Translating
 from hearth.loop.workbench import Workbench
 from hearth.mail.board import Board
@@ -232,9 +234,9 @@ class Loop:
         self.finding = Finding(life, finds, finder)
         self.workbench = Workbench(life, self.finding, mender)
         self.mail = Mail(life, letters, board, writer, screener)
-        self.reading = Reading(
-            life, diary, works, shelf, reader, looker, lookups, tidier
-        )
+        self.gallery = Gallery(life, works, tidier)
+        self.bookshelf = Bookshelf(life, shelf, reader)
+        self.terminal = Terminal(life, looker, lookups)
         self.crafting = Crafting(life, crafts, practice, know_how, writer)
         self.desk = Desk(life, self.crafting, writer, diary, works)
         self.easel = Easel(
@@ -435,17 +437,17 @@ class Loop:
         if activity.writes == "diary":
             self.desk.write_diary(at, place, activity.doing)
         if activity.reads == "diary":
-            self.reading.reread_diary(at, place)
+            self.desk.reread_diary(at, place)
         if activity.reads == "mail":
             self.mail.read_mail(at, place)
         if activity.reads == "notes":
             self.mail.reread_notes(at, place)
         if activity.reads == "web":
-            self.reading.look_up(at, place)
+            self.terminal.look_up(at, place)
         if activity.reads == "works":
-            self.reading.look_over_work(at, place)
+            self.gallery.look_over_work(at, place)
         if activity.reads == "book":
-            self.reading.read_book(at, place)
+            self.bookshelf.read_book(at, place)
         if activity.writes == "letter":
             self.mail.write_letter(at, place)
         if activity.writes == "pin":
@@ -555,22 +557,22 @@ class Loop:
         """Which conditions are true right now (see conditions_now)."""
         now = self.life.clock.now()
         return conditions_now(
-            self.reading.older_diary(reflection_day(now)),
+            self.desk.older_diary(reflection_day(now)),
             self.mail.letters,
             self.mail.board,
             self.finding.finds,
             self.outdoors.weather,
-            something_to_look_up=self.reading.to_look_up() is not None,
+            something_to_look_up=self.terminal.to_look_up() is not None,
             room_to_write=self.desk.room_to_write(now),
-            has_works=self.reading.has_works(),
-            room_to_read=self.reading.room_to_read(now),
+            has_works=self.gallery.has_works(),
+            room_to_read=self.bookshelf.room_to_read(now),
             room_to_paint=self.easel.room_to_paint(now),
             room_to_play=self.keyboard.room_to_play(now),
         )
 
     def _place_notices(self, place: str) -> list[str]:
         """What it notices at a place besides its chores (see place_notices)."""
-        topic = self.reading.to_look_up()
+        topic = self.terminal.to_look_up()
         return place_notices(
             self.world.town,
             place,

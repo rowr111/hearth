@@ -46,6 +46,10 @@ FEED_FOR_WRITING = 300
 # much of it yesterday, eases needs STALE_EASE as much.
 STALE_EASE = 0.5
 
+# How strong the memory of rereading an old entry starts (and a piece of its own,
+# or a note).
+REREAD_MEMORY_STRENGTH = 0.5
+
 
 @dataclass(frozen=True, slots=True)
 class PutUpWords:

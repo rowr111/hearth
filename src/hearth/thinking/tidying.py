@@ -1,7 +1,7 @@
 """Tidying the gallery's cabinet: the resident, looking over its work, files what it
 wrote into folders it names and arranges itself, with the small model.
 
-Plain code decides when it tidies (see loop.reading) and keeps the limits on the
+Plain code decides when it tidies (see loop.gallery) and keeps the limits on the
 folders as the moves are made (see making.works). The resident is told how the
 cabinet stands: its folders, and those inside them; every piece in it, newest
 first, numbered, with where it is filed, and how a piece not filed yet begins; and,

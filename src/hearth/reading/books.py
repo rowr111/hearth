@@ -1,5 +1,5 @@
 """The books on the den's bookshelf (see content/books.toml), read a few pages at a
-sitting (see loop.reading), each from its own text in the data folder (see
+sitting (see loop.bookshelf), each from its own text in the data folder (see
 fetching); how the resident stands with each, by its bookmark; its notebook of
 lines it loved; and the books' words in each language the pages come in (see
 load_book_words).

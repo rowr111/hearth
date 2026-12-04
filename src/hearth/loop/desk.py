@@ -1,11 +1,12 @@
 """Writing at the desk: the diary, and writing of its own, a piece or a serial begun
-or gone on with (see making.works and thinking.pieces)."""
+or gone on with (see making.works and thinking.pieces); and the diary's older
+entries, reread."""
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 
 from hearth.loop.crafts import Crafting
-from hearth.loop.life import Life, noticed_in
+from hearth.loop.life import REREAD_MEMORY_STRENGTH, Life, noticed_in
 from hearth.loop.night import EARLIER_NIGHTS
 from hearth.making.works import MOST_OPEN, WRITING, Work, WorkError, Works
 from hearth.remembering.diary import Diary
@@ -13,7 +14,8 @@ from hearth.remembering.knowledge import Moment
 from hearth.storage import transaction
 from hearth.thinking.pieces import OpenSerial, PieceContext, PieceText
 from hearth.thinking.writer import DiaryContext, Writer
-from hearth.town.clock import reflection_day
+from hearth.town.clock import reflection_day, when_text
+from hearth.words import excerpt
 
 # Writing a diary entry: how many earlier entries to show so the resident keeps its
 # own voice.
@@ -38,7 +40,8 @@ class Desk:
     ) -> None:
         """`writer` writes at the desk, into the `diary`, and what it makes of its
         own into `works`; without `works`, it is not offered the desk to write at.
-        `crafting` has its notes on its crafts, and what it worked out about them."""
+        `diary` holds the entries it rereads too. `crafting` has its notes on its
+        crafts, and what it worked out about them."""
         self.life = life
         self.crafting = crafting
         self.writer = writer
@@ -47,6 +50,39 @@ class Desk:
         # What it made at the desk just now, if anything, for the note on the go at
         # writing that follows (see the crafts' practice_go).
         self.made: Work | None = None
+        # Whether the diary has an entry from an earlier day (once true, always).
+        self._older_diary = False
+
+    def older_diary(self, today: date) -> bool:
+        """Whether the diary has an entry from a day before `today`, to reread."""
+        # Once there is an entry from an earlier day there always is, so the diary's
+        # folder need not be looked through again.
+        if not self._older_diary and self.diary is not None:
+            self._older_diary = self.diary.has_entries_before(today)
+        return self._older_diary
+
+    def reread_diary(self, at: datetime, place: str) -> None:
+        """Reread an older entry: note what it said, and bring back that day."""
+        if self.diary is None:
+            return
+        interests = self.life.interests
+        into = (
+            [i.name for i in interests.active(reflection_day(at))] if interests else []
+        )
+        entry = self.diary.pick_to_reread(reflection_day(at), self.life.rng, into)
+        if entry is None:
+            self.life.memory.add_feed(at, "noticed", "found nothing older in the diary")
+            return
+        text = (
+            f"reread the diary entry written {when_text(entry.at, at)}: "
+            f'"{excerpt(entry.text)}"'
+        )
+        with transaction(self.life.conn):
+            self.life.memory.note(at, "noticed", text, place, REREAD_MEMORY_STRENGTH)
+            brought_back = self.life.memory.strengthen_day(reflection_day(entry.at), at)
+        log.info(
+            "Reread an old entry; %d memories from that day came back.", brought_back
+        )
 
     def room_to_write(self, now: datetime) -> bool:
         """Whether it may write something of its own now (see making.works)."""

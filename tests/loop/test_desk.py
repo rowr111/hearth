@@ -1,3 +1,4 @@
+import random
 from datetime import timedelta
 
 import pytest
@@ -9,9 +10,12 @@ from loop_town import (
     DeskWriter,
     FakeWriter,
     PracticeWriter,
+    Prefer,
     diary_loop,
     feed,
+    interests_loop,
     live,
+    local,
 )
 
 from hearth.loop import Loop
@@ -295,3 +299,57 @@ def test_a_serial_left_too_long_is_let_go_at_the_desk(conn):
     sit_at_the_desk(loop, clock)
     assert 'let "Old Thing" go, after leaving it so long' in feed(conn, "did")
     assert works.open_serials() == []
+
+
+# --- Rereading the diary ----------------------------------------------------------
+
+
+def test_an_older_diary_lets_juniper_reread_it(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(AFTERNOON - timedelta(days=3), "I found a blue feather. It was lovely.")
+    clock = ManualClock(AFTERNOON)
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("read the old diary"),
+        diary=diary,
+        rng=random.Random(1),
+    )
+    loop.step()
+    assert loop.world.state.underway.move.label == "read the old diary"
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+
+    assert feed(conn, "noticed") == [
+        'reread the diary entry written 3 days ago: "I found a blue feather."'
+    ]
+
+
+def test_without_older_entries_rereading_is_not_on_offer(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(AFTERNOON, "Written today.")
+    loop = Loop(
+        conn,
+        TOWN,
+        ManualClock(AFTERNOON),
+        ChooseFirst("read the old diary"),
+        diary=diary,
+    )
+    loop.step()
+    assert loop.world.state.underway.move.label != "read the old diary"
+
+
+def test_rereading_prefers_an_entry_about_what_it_is_into(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    diary.write(local(2026, 11, 20, 20), "Rain all day.")
+    diary.write(local(2026, 11, 21, 20), "I oiled the old clocks in the workshop.")
+    clock = ManualClock(AFTERNOON)
+    loop, interests = interests_loop(
+        conn, clock, Prefer("read the old diary"), None, diary=diary
+    )
+    interests.seed(["old clocks"], AFTERNOON - timedelta(days=1))
+    loop.step()
+    clock.advance(timedelta(minutes=20))
+    loop.step()
+    assert any("I oiled the old clocks" in text for text in feed(conn, "noticed"))
