@@ -3,10 +3,28 @@ world to the resident or writes as it."""
 
 import math
 import re
+import unicodedata
 from collections.abc import Iterable
 
 # Where one sentence ends and the next begins: after its stop, at the space.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+# A first sentence ends at a period, exclamation point or question mark followed by a
+# space or the end, or at the Japanese ones, which need no space after them.
+_FIRST_SENTENCE = re.compile(
+    r"\s*(.+?(?:[.!?](?=\s|$)"
+    r"|[\N{IDEOGRAPHIC FULL STOP}\N{FULLWIDTH EXCLAMATION MARK}"
+    r"\N{FULLWIDTH QUESTION MARK}]))",
+    re.DOTALL,
+)
+
+# An excerpt is cut to this many characters too, for writing without spaces, such as
+# Japanese, which a count of words cannot shorten.
+MAX_EXCERPT_CHARS = 240
+
+# What a text cut short does not end on, before its mark: spaces, and the stops that
+# would leave it hanging.
+_CUT_TRAILING = " \t\n,;:-"
 
 
 def join(items: Iterable[str], last: str = " and ") -> str:
@@ -45,10 +63,35 @@ def shorten(text: str, max_words: int, max_chars: int) -> str:
     shorten. "..." marks where it was cut."""
     words = text.split()
     short = " ".join(words[:max_words])
-    cut = len(words) > max_words
+    shortened = len(words) > max_words
     if len(short) > max_chars:
-        short, cut = short[:max_chars].rstrip(), True
-    return f"{short}..." if cut else short
+        short, shortened = short[:max_chars].rstrip(), True
+    return f"{short}..." if shortened else short
+
+
+def cut(text: str, most: int, mark: str = "") -> str:
+    """`text`, cut at its last whole word to fit `most` characters if it runs long
+    (or at `most` itself, for one long word, or writing without spaces), with `mark`
+    after it to show where (" ...")."""
+    if len(text) <= most:
+        return text
+    kept = text[: most + 1]
+    space = max(kept.rfind(" "), kept.rfind("\n"))
+    kept = kept[:space] if space > 0 else text[:most]
+    return kept.rstrip(_CUT_TRAILING) + mark
+
+
+def excerpt(text: str, max_words: int = 30) -> str:
+    """The first sentence of a text, cut to `max_words` words if it runs long."""
+    first = _FIRST_SENTENCE.match(text)
+    return shorten(first.group(1) if first else text, max_words, MAX_EXCERPT_CHARS)
+
+
+def fold(name: str) -> str:
+    """A name as names are compared: in one form (NFKC, so a full-width letter is
+    the letter), lowercase, and only its letters and digits."""
+    folded = unicodedata.normalize("NFKC", name).casefold()
+    return "".join(ch for ch in folded if ch.isalnum())
 
 
 def sentences(text: str) -> list[str]:

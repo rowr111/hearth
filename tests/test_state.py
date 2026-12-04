@@ -4,12 +4,11 @@ import json
 from dataclasses import MISSING, fields
 from datetime import datetime, timedelta
 
-from hearth.config import PROJECT_ROOT
 from hearth.state import world_from_json, world_to_json
 from hearth.town.moves import Activity, Go
 from hearth.town.world import Underway, WorldState, load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 NOW = datetime(2026, 11, 28, 14).astimezone()
 
 # An activity with every field set to something other than its default, so no field

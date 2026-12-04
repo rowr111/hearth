@@ -8,6 +8,7 @@ import urllib.parse
 
 import pytest
 
+from hearth import outbound
 from hearth.outbound import USER_AGENT
 from hearth.searching import searxng as searxng_module
 from hearth.searching.searxng import (
@@ -31,7 +32,7 @@ def requests(monkeypatch):
             raise reply
         return io.BytesIO(reply)
 
-    monkeypatch.setattr(searxng_module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(outbound.urllib.request, "urlopen", urlopen)
     return sent, replies
 
 

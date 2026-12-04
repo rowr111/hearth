@@ -3,23 +3,30 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from hearth.town.clock import (
+    PARTS_OF_DAY,
     TOWN_FIRST_DAY,
     YEAR_DAYS,
     ManualClock,
     TownClock,
+    a_year_before,
     birthday_text,
     by_the_hour,
+    date_of,
     day_number,
     day_of,
+    day_start,
     day_text,
+    is_night,
     next_dawn,
     paces_from_json,
     paces_to_json,
+    part_of_day,
     real_clock,
     real_time,
     reflection_day,
     reflection_span,
     to_local,
+    today_span,
     town_moment,
     year_and_day,
     years_here,
@@ -141,11 +148,43 @@ def test_days_are_numbered_from_the_first_and_begin_at_4_am():
     assert day_of(reflection_day(local(2000, 1, 12, 9))) == 12
 
 
+def test_a_day_s_number_gives_its_date_back():
+    assert date_of(1) == TOWN_FIRST_DAY
+    assert date_of(day_of(date(2026, 11, 27))) == date(2026, 11, 27)
+
+
+def test_a_year_before_is_a_town_year_not_a_calendar_one():
+    # 2000 is a leap year, but the town's years are YEAR_DAYS days each.
+    assert a_year_before(date_of(366)) == date_of(1) == date(2000, 1, 1)
+    assert year_and_day(day_of(a_year_before(date_of(800)))) == (2, 70)
+
+
 def test_a_reflection_day_s_span_matches_the_days_its_moments_belong_to():
     start, end = reflection_span(date(2026, 11, 27))
     assert start == datetime(2026, 11, 27, 4).astimezone()
     assert end == datetime(2026, 11, 28, 4).astimezone()
     assert reflection_day(start) == reflection_day(end - timedelta(seconds=1))
+
+
+def test_today_s_span_is_the_span_of_the_day_a_moment_belongs_to():
+    evening = local(2026, 11, 27, 21)
+    assert today_span(evening) == reflection_span(date(2026, 11, 27))
+    # Before 4 am, it is still the day before.
+    assert today_span(local(2026, 11, 28, 3)) == today_span(evening)
+    assert day_start(evening) == local(2026, 11, 27, 4)
+
+
+def test_the_part_of_the_day_is_told_in_local_time_whatever_zone_it_is_given_in():
+    for hour, part in [(3, "night"), (6, "early morning"), (9, "morning")]:
+        moment = local(2026, 11, 27, hour)
+        assert part_of_day(moment) == part_of_day(moment.astimezone(UTC)) == part
+    assert is_night(local(2026, 11, 27, 22))
+    assert not is_night(local(2026, 11, 27, 14))
+
+
+def test_the_parts_of_the_day_are_every_one_it_names_in_the_day_s_order():
+    named = [part_of_day(local(2026, 11, 27, (5 + hour) % 24)) for hour in range(24)]
+    assert PARTS_OF_DAY == tuple(dict.fromkeys(named))
 
 
 def test_the_town_s_dawn_is_at_half_past_seven_its_time():

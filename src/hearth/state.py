@@ -4,7 +4,6 @@ was when the activity under way began, for measuring it. Saved as it changes, so
 restart carries on where it left off. The loop saves it, and the pages read it.
 """
 
-import json
 import logging
 import sqlite3
 from collections.abc import Mapping
@@ -13,7 +12,7 @@ from typing import Any, get_origin
 
 from hearth.resident.growth import Snapshot
 from hearth.resident.needs import STARTING_LEVELS, Needs
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, load_state_value, parse_db_time
 from hearth.town.moves import NEEDS, Activity, Go, Move
 from hearth.town.world import Outcome, Town, Underway, WorldState
 
@@ -24,13 +23,12 @@ def load_state(
     conn: sqlite3.Connection, town: Town
 ) -> tuple[WorldState | None, Needs | None]:
     """The saved world and needs, or None for each that has not been saved yet."""
-    saved = {
-        row["name"]: json.loads(row["value"])
-        for row in conn.execute("SELECT name, value FROM state").fetchall()
-    }
-    world = world_from_json(saved["world"], town) if "world" in saved else None
-    needs = needs_from_json(saved["needs"]) if "needs" in saved else None
-    return world, needs
+    world = load_state_value(conn, "world")
+    needs = load_state_value(conn, "needs")
+    return (
+        world_from_json(world, town) if world is not None else None,
+        needs_from_json(needs) if needs is not None else None,
+    )
 
 
 def world_to_json(state: WorldState) -> dict[str, Any]:

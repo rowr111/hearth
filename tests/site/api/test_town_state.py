@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fakes import Choose
 
-from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
@@ -21,7 +20,7 @@ from hearth.town.finds import Find, Finds
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.town.world import WorldState, load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 RESIDENT = Identity("Juniper", "raccoon", ())
 AFTERNOON = datetime(2026, 11, 27, 14).astimezone()
 NIGHT = datetime(2026, 11, 27, 23).astimezone()

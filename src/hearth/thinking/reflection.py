@@ -27,9 +27,9 @@ import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Protocol, TypeIs
+from typing import Any, Protocol
 
-from hearth.remembering.diary import Entry, excerpt
+from hearth.remembering.diary import Entry
 from hearth.remembering.memory import StoredMemory, detail
 from hearth.remembering.nights import (
     MAX_NOTE_CHARS,
@@ -89,6 +89,7 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask, writing_model
 from hearth.thinking.prompts import introduction, year_ago
 from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.toml_files import is_whole
 from hearth.town.clock import (
     birthday_text,
     day_number,
@@ -98,7 +99,7 @@ from hearth.town.clock import (
     to_local,
     years_here,
 )
-from hearth.words import one_line, times
+from hearth.words import excerpt, one_line, times
 
 log = logging.getLogger(__name__)
 
@@ -985,7 +986,7 @@ def _views(items: object, on_mind: Sequence[OnMind]) -> tuple[ProposedView, ...]
         number, text = item.get("subject"), item.get("text")
         evidence, why = item.get("evidence"), item.get("why")
         if (
-            _is_number(number)
+            is_whole(number)
             and 1 <= number <= len(on_mind)
             and isinstance(text, str)
             and isinstance(evidence, str)
@@ -1040,7 +1041,7 @@ def _half_remembered(
             continue
         number, words = item.get("memory"), item.get("words")
         if (
-            _is_number(number)
+            is_whole(number)
             and 1 <= number <= len(faded)
             and isinstance(words, str)
             and words.strip()
@@ -1066,7 +1067,7 @@ def _tips(
         text, evidence, drop = item.get("text"), item.get("evidence"), item.get("drop")
         if (
             craft not in know_how
-            or not _is_number(number)
+            or not is_whole(number)
             or not 0 <= number <= len(know_how[craft])
             or not isinstance(text, str)
             or not isinstance(evidence, str)
@@ -1122,7 +1123,7 @@ def _interests(
             item.get("evidence"),
         )
         if not (
-            _is_number(number)
+            is_whole(number)
             and 0 <= number <= len(interests)
             and isinstance(name, str)
             and isinstance(evidence, str)
@@ -1149,7 +1150,7 @@ def _by_number(items: object, held: Sequence[Interest]) -> tuple[int, ...]:
     ids = [
         held[number - 1].id
         for number in items
-        if _is_number(number) and 1 <= number <= len(held)
+        if is_whole(number) and 1 <= number <= len(held)
     ]
     return tuple(dict.fromkeys(ids))
 
@@ -1182,7 +1183,7 @@ def _threads(
         )
         outcome, kind, craft = item.get("outcome"), item.get("kind"), item.get("craft")
         if not (
-            _is_number(number)
+            is_whole(number)
             and 0 <= number <= len(threads)
             and outcome in OUTCOMES
             and isinstance(words, str)
@@ -1244,7 +1245,7 @@ def _lines(items: object, own_lines: Sequence[OwnLine]) -> tuple[ProposedLine, .
             item.get("evidence"),
         )
         if not (
-            _is_number(number)
+            is_whole(number)
             and 0 <= number <= len(own_lines)
             and isinstance(words, str)
             and words.strip()
@@ -1263,14 +1264,9 @@ def _let_go(items: object, own_lines: Sequence[OwnLine]) -> tuple[int, ...]:
     ids = [
         own_lines[number - 1].id
         for number in items
-        if _is_number(number) and 1 <= number <= len(own_lines)
+        if is_whole(number) and 1 <= number <= len(own_lines)
     ]
     return tuple(dict.fromkeys(ids))
-
-
-def _is_number(value: object) -> TypeIs[int]:
-    """Whether a value read from JSON is a whole number (true and false are not)."""
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _keeps(items: object, memories: Sequence[StoredMemory]) -> tuple[Keep, ...]:
@@ -1284,7 +1280,7 @@ def _keeps(items: object, memories: Sequence[StoredMemory]) -> tuple[Keep, ...]:
         if not isinstance(item, dict):
             continue
         number, words = item.get("number"), item.get("words")
-        if _is_number(number) and 1 <= number <= len(memories):
+        if is_whole(number) and 1 <= number <= len(memories):
             memory = memories[number - 1]
             if memory.id not in chosen:
                 words = words.strip() if isinstance(words, str) else ""

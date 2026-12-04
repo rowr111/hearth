@@ -12,19 +12,16 @@ weather now, but the town keeps its own days (see clock), so its dawn comes at
 TOWN_DAWN, town time, not with the real sunrise.
 """
 
-import http.client
-import json
 import logging
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 
-from hearth.outbound import USER_AGENT
+from hearth.outbound import get_json
 from hearth.toml_files import is_number
 
 log = logging.getLogger(__name__)
@@ -177,22 +174,9 @@ def open_meteo(latitude: float, longitude: float) -> Callable[[], Any]:
             "timeformat": "unixtime",
         }
     )
-    request = urllib.request.Request(
-        f"{API}?{query}", headers={"User-Agent": USER_AGENT}
+    return partial(
+        get_json, f"{API}?{query}", WeatherError, "Open-Meteo", TIMEOUT_SECONDS
     )
-
-    def fetch() -> Any:
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as error:
-            raise WeatherError(f"Open-Meteo answered {error.code}") from error
-        # A reply cut short or garbled raises http.client's own errors, which are
-        # not OSErrors.
-        except (OSError, ValueError, http.client.HTTPException) as error:
-            raise WeatherError(f"could not reach Open-Meteo: {error}") from error
-
-    return fetch
 
 
 def parse_forecast(data: Any, at: datetime) -> Weather:

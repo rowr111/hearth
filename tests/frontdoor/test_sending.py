@@ -31,11 +31,11 @@ from hearth.frontdoor.sending import (
     Sender,
     door_words,
 )
+from hearth.languages import LANGUAGES
 from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letters
 from hearth.mail.people import KEEPER, People
 from hearth.making.works import Works
 from hearth.site.context import PageContext, load_page_context
-from hearth.site.language import LANGUAGES
 from hearth.site.web import (
     FRIEND_DATA,
     OWNER_DATA,

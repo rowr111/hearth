@@ -17,13 +17,13 @@ needs.
 """
 
 import string
-import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from hearth.config import PROJECT_ROOT
-from hearth.site.language import ENGLISH, LANGUAGES
+from hearth.languages import ENGLISH, LANGUAGES
+from hearth.toml_files import read_toml, same_keys
 
 WORDS_DIR = PROJECT_ROOT / "web" / "words"
 
@@ -110,12 +110,7 @@ def wording_files(directory: Path = WORDS_DIR) -> list[bytes]:
 
 
 def _read(directory: Path, code: str) -> dict[str, object]:
-    path = directory / f"{code}.toml"
-    try:
-        with path.open("rb") as file:
-            return tomllib.load(file)
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise WordsError(f"Could not read the wording in {path}: {error}") from None
+    return read_toml(directory / f"{code}.toml", WordsError, "the wording")
 
 
 def _entries(
@@ -179,13 +174,12 @@ def _check_against(
     """A language has what English has, and nothing more: the same entries, each
     with the same named places, and its own plural forms wherever English's
     wording changes with a number."""
-    missing = sorted(set(english) - set(entries))
-    unknown = sorted(set(entries) - set(english))
-    if missing or unknown:
-        raise WordsError(
-            f"{code}.toml must have the same entries as {ENGLISH}.toml: "
-            f"missing {missing}, unknown {unknown}."
-        )
+    same_keys(
+        entries,
+        english,
+        WordsError,
+        f"{code}.toml must have the same entries as {ENGLISH}.toml",
+    )
     _, needed = PLURALS[code]
     for key, entry in english.items():
         other = entries[key]

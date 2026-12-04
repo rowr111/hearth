@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from hearth.config import PROJECT_ROOT
+from hearth.config import CONTENT_DIR
 from hearth.resident.identity import (
     CharacterLine,
     Identity,
@@ -86,7 +86,7 @@ def test_bad_values_are_reported(tmp_path, text, problem):
 
 
 def test_the_committed_example_is_valid():
-    identity = load_identity(PROJECT_ROOT / "content" / "identity.example.toml")
+    identity = load_identity(CONTENT_DIR / "identity.example.toml")
     assert identity.lines
 
 
@@ -124,7 +124,7 @@ def test_interests_must_be_a_list_of_words(tmp_path, value):
 
 
 def test_the_committed_example_gives_interests_to_start_with():
-    identity = load_identity(PROJECT_ROOT / "content" / "identity.example.toml")
+    identity = load_identity(CONTENT_DIR / "identity.example.toml")
     assert identity.interests
 
 
@@ -199,7 +199,7 @@ def test_a_look_that_is_not_a_plain_name_is_refused(tmp_path, look):
         ('names = "Junipaa"', "a table for each language"),
         ("[names]\nja = 3", "a table for each language"),
         ('[names.ja]\nnickname = "J"', "not ['nickname']"),
-        ('[names.ja]\nname = "  "', "[names.ja]: 'name' must be some text"),
+        ('[names.ja]\nname = "  "', "[names.ja], 'name' must be some text"),
         ("[names.ja]\nspecies = 7", "'species' must be some text"),
     ],
 )

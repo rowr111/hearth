@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth.config import PROJECT_ROOT
 from hearth.town.clock import ManualClock, day_number, day_text
 from hearth.town.moves import Activity
 from hearth.town.weather import Weather
@@ -77,7 +76,7 @@ def offered(world):
 
 
 def test_the_real_town_is_valid():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON))
     assert world.offered_moves()
     assert "go to the path by the stream" not in offered(world)  # not next to home
@@ -85,7 +84,7 @@ def test_the_real_town_is_valid():
 
 def test_the_real_town_s_doings_name_no_one():
     # The resident reads them as "You are ...", the pages as "Juniper is ...".
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     activities = [a for place in town.places.values() for a in place.activities]
     for activity in activities + list(town.anywhere):
         words = set(activity.doing.split())
@@ -95,7 +94,7 @@ def test_the_real_town_s_doings_name_no_one():
 def test_the_real_town_s_things_each_read_as_one():
     # The resident is told them in one list, "Around you: a, b and c", so a comma
     # inside one would read as two things.
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     for place in town.places.values():
         for thing in place.things:
             assert "," not in thing, thing
@@ -403,7 +402,7 @@ def test_refusals_give_a_reason(label, reason):
 
 
 def test_no_path_to_a_place_that_is_not_next_door():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON))
     world.choose(["go to the path by the stream"])
     assert world.state.outcomes[0].reason == (
@@ -467,7 +466,7 @@ def test_the_observation_while_busy():
 
 
 def test_walking_reads_naturally_for_every_place():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON))
     world.choose(["go to the garden"])
     assert world.observe().doing.startswith("You are walking to the garden,")
@@ -478,7 +477,7 @@ def test_walking_reads_naturally_for_every_place():
 
 
 def test_activities_can_write_something():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     [diary] = [
         a for a in town.places["home"].activities if a.label == "write in the diary"
     ]
@@ -500,7 +499,7 @@ def test_an_unknown_kind_of_writing_is_a_mistake():
 
 
 def test_an_activity_needing_a_condition_is_offered_only_while_it_holds():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON))
     assert "read the old diary" not in offered(world)
     world.conditions = frozenset({"older diary"})
@@ -508,7 +507,7 @@ def test_an_activity_needing_a_condition_is_offered_only_while_it_holds():
 
 
 def test_choosing_it_without_the_condition_is_refused_with_a_reason():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON))
     world.choose(["read the old diary"])
     assert world.state.outcomes[0].reason == (
@@ -528,7 +527,7 @@ def test_unknown_readings_and_conditions_are_mistakes(field, value):
 
 
 def test_the_mailbox_is_checked_only_when_mail_is_waiting():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON))
     assert "check the mailbox" not in offered(world)
     world.conditions = frozenset({"mail waiting"})
@@ -536,7 +535,7 @@ def test_the_mailbox_is_checked_only_when_mail_is_waiting():
 
 
 def test_a_reply_is_offered_only_when_a_letter_waits_for_an_answer():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON))
     assert "write a reply" not in offered(world)
     world.conditions = frozenset({"letter to answer"})
@@ -544,7 +543,7 @@ def test_a_reply_is_offered_only_when_a_letter_waits_for_an_answer():
 
 
 def test_the_noticeboard_moves_need_room_or_something_pinned():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     world = World(town, ManualClock(AFTERNOON), WorldState(location="garden"))
     assert "pin something on the noticeboard" not in offered(world)
     assert "take something down from the noticeboard" not in offered(world)
@@ -562,7 +561,7 @@ def test_an_unknown_removal_is_a_mistake():
 
 
 def test_crafts_and_sleep_are_marked_on_activities():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     activities = {a.label: a for p in town.places.values() for a in p.activities}
     assert activities["tinker at the workbench"].skill == "tinkering"
     assert activities["write in the diary"].skill == "writing"
@@ -642,7 +641,7 @@ def test_mistakes_in_finding_fields_are_reported(field, value, problem):
 
 
 def test_the_real_town_lets_it_find_things_and_decide_what_to_keep():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     assert {a.with_find for a in town.anywhere} == {"keep", "leave"}
     exploring = [a for p in town.places.values() for a in p.activities if a.may_find]
     assert exploring
@@ -650,7 +649,7 @@ def test_the_real_town_lets_it_find_things_and_decide_what_to_keep():
 
 
 def test_the_real_workshop_mends_what_it_found_broken():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     workshop = {a.label: a for a in town.places["workshop"].activities}
     shelve = workshop["put what you found on the shelf of half-mended things"]
     assert (shelve.with_find, shelve.only_when) == ("mend", "holding something broken")
@@ -766,13 +765,13 @@ def test_mistakes_in_what_is_in_sight_are_reported(in_sight, problem):
 
 
 def test_the_real_town_has_the_den_in_sight_of_the_garden_only():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     seen = {key: place.in_sight for key, place in town.places.items() if place.in_sight}
     assert seen == {"garden": ("home",)}
 
 
 def test_the_real_town_has_the_garden_and_stream_outdoors_and_sleep_ends_at_dawn():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     assert {key for key, place in town.places.items() if place.outdoors} == {
         "garden",
         "stream",
@@ -786,7 +785,7 @@ def test_the_real_town_has_the_garden_and_stream_outdoors_and_sleep_ends_at_dawn
 
 
 def home_at(hour, weather=None):
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     clock = ManualClock(
         local(2026, 11, 27, hour) if hour >= 12 else local(2026, 11, 28, hour)
     )
@@ -933,7 +932,7 @@ def test_what_else_it_notices_is_asked_for_where_it_is():
 
 
 def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     clock = ManualClock(local(2026, 11, 27, 14, 20))
     going = World(town, clock, chores_source=lambda: {"clock": "going"})
     day = day_text(day_number(clock.now()))
@@ -946,7 +945,7 @@ def test_with_the_clock_stopped_it_knows_only_the_day_and_the_part_of_it():
 
 
 def test_on_its_birthday_in_the_town_it_is_told_so_after_the_time():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     # Day 366, the first of year 2 (2000 was a leap year: days, not dates).
     clock = ManualClock(local(2000, 12, 31, 9))
     assert day_number(clock.now()) == 366

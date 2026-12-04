@@ -22,14 +22,16 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT
+from hearth.config import CONTENT_DIR
+from hearth.languages import LANGUAGES
 from hearth.storage import db_time, parse_db_time
-from hearth.toml_files import load_toml, text
-from hearth.town.clock import reflection_day, reflection_span
+from hearth.toml_files import entry_list, load_toml, repeated, same_keys, text
+from hearth.town.clock import today_span
+from hearth.words import one_line
 
-BOOKS_FILE = PROJECT_ROOT / "content" / "books.toml"
+BOOKS_FILE = CONTENT_DIR / "books.toml"
 # The books' words in Japanese (see load_book_words).
-JAPANESE_BOOKS_FILE = PROJECT_ROOT / "content" / "ja" / "books.toml"
+JAPANESE_BOOKS_FILE = CONTENT_DIR / "ja" / "books.toml"
 KINDS = (
     "nature",
     "childrens",
@@ -40,7 +42,6 @@ KINDS = (
     "essays",
     "fiction",
 )
-LANGUAGES = ("en", "ja")
 # Where the books come from (see fetching).
 STANDARD_EBOOKS = "standardebooks.org"
 AOZORA = "www.aozora.gr.jp"
@@ -181,17 +182,14 @@ def load_books(path: Path = BOOKS_FILE) -> tuple[Book, ...]:
 
 
 def parse_books(data: Mapping[str, Any]) -> tuple[Book, ...]:
-    raw_books = data.get("books", [])
-    if not isinstance(raw_books, list):
-        raise BooksError("'books' must be a list of [[books]] entries.")
+    raw_books = entry_list(data, "books", BooksError)
     books = tuple(
         _parse_book(raw, f"book {number}")
         for number, raw in enumerate(raw_books, start=1)
     )
-    keys = [book.key for book in books]
-    repeated = sorted({key for key in keys if keys.count(key) > 1})
-    if repeated:
-        raise BooksError(f"These books are listed more than once: {repeated}.")
+    twice = repeated(book.key for book in books)
+    if twice:
+        raise BooksError(f"These books are listed more than once: {twice}.")
     return books
 
 
@@ -216,13 +214,12 @@ def load_book_words(
     raw = data.get("books")
     if not isinstance(raw, dict):
         raise BooksError(f"{path.name} needs a [books.<key>] table for each book.")
-    keys = {book.key for book in books}
-    missing, unknown = sorted(keys - set(raw)), sorted(set(raw) - keys)
-    if missing or unknown:
-        raise BooksError(
-            f"{path.name} must have every book's words: missing {missing}, unknown "
-            f"{unknown}."
-        )
+    same_keys(
+        raw,
+        (book.key for book in books),
+        BooksError,
+        f"{path.name} must have every book's words",
+    )
     japanese = {}
     for key, entry in raw.items():
         where = f"{path.name}'s {key}"
@@ -244,7 +241,7 @@ def _parse_book(raw: Any, where: str) -> Book:
         raise BooksError(f"In {where}, 'kind' must be one of {KINDS}.")
     language = raw.get("language")
     if language not in LANGUAGES:
-        raise BooksError(f"In {where}, 'language' must be one of {LANGUAGES}.")
+        raise BooksError(f"In {where}, 'language' must be one of {tuple(LANGUAGES)}.")
     translator = None
     if "translator" in raw:
         translator = text(raw, "translator", where, BooksError)
@@ -352,7 +349,7 @@ class Shelf:
     def room_today(self, now: datetime) -> bool:
         """Whether it may read more today: it has had fewer than MOST_A_DAY
         sittings in the town day `now` is in."""
-        start, end = reflection_span(reflection_day(now))
+        start, end = today_span(now)
         (count,) = self.conn.execute(
             "SELECT COUNT(*) FROM readings WHERE read_at >= ? AND read_at < ?",
             (db_time(start), db_time(end)),
@@ -453,7 +450,7 @@ def in_pages(line: str | None, pages: str) -> str | None:
     out); or None."""
     if not line:
         return None
-    kept = " ".join(line.split())
+    kept = one_line(line)
     for candidate in (kept, kept.strip("".join(['"', "'", *QUOTES])).strip()):
         if (
             candidate
@@ -466,7 +463,7 @@ def in_pages(line: str | None, pages: str) -> str | None:
 
 def _plain(words: str) -> str:
     """`words` as compared: plain quotation marks, and one space between words."""
-    return " ".join("".join(QUOTES.get(char, char) for char in words).split())
+    return one_line("".join(QUOTES.get(char, char) for char in words))
 
 
 def _pages_end(whole: str, start: int, language: str) -> int:

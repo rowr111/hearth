@@ -32,6 +32,7 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.calls import allowed, ask_or_none
 from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import Provider, Request
+from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
 from hearth.town.finds import COLLECTION_SIZE, Found
 from hearth.town.mending import SHELF_ROOM, HalfMended, how_far
@@ -178,7 +179,7 @@ class ModelMender:
 def _number(value: object, count: int) -> int | None:
     """A number on a list of `count`, if `value` is one (0, or anything else, is
     none)."""
-    if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= count:
+    if is_whole(value) and 1 <= value <= count:
         return value
     return None
 

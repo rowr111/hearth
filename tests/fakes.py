@@ -11,7 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from hearth.config import PROJECT_ROOT
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.searching.opening import Fetched, OpenError
 from hearth.searching.searxng import Result
@@ -212,6 +211,6 @@ def built_app(folder: Path) -> BuiltApp:
 # A town and its resident, at a moment: the resident the tests of its character
 # and its thinking use, and what the public view's pages, and what hearth sends the
 # front door, are made from.
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 RESIDENT = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
 NOW = datetime(2026, 11, 30, 15).astimezone()

@@ -11,12 +11,12 @@ from hearth.loop.reading import REREAD_MEMORY_STRENGTH
 from hearth.mail.board import Board, BoardError, Pin
 from hearth.mail.letters import Letter, LetterError, Letters
 from hearth.mail.people import name_of
-from hearth.remembering.diary import excerpt
 from hearth.remembering.knowledge import Moment, letter_key, pin_key
 from hearth.remembering.memory import Recollection
 from hearth.storage import transaction
 from hearth.thinking.screening import Screener
 from hearth.thinking.writer import LetterContext, PinContext, Writer
+from hearth.words import excerpt
 
 # How long, in real time, before trying again to check the notes waiting, after one
 # could not be checked (the allowance was spent, or the model could not be reached).

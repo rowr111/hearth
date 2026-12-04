@@ -13,7 +13,6 @@ from datetime import datetime, timedelta
 from hearth import storage
 from hearth.config import (
     DEFAULT_PACE,
-    PROJECT_ROOT,
     SEARCH_WAYS,
     ConfigError,
     choose_search,
@@ -30,6 +29,7 @@ from hearth.frontdoor.local import LocalError, find_php, start_front_door
 from hearth.frontdoor.owner_link import owner_link_here, owner_link_on_host
 from hearth.frontdoor.secret import load_secret
 from hearth.frontdoor.sending import Sender
+from hearth.languages import ENGLISH
 from hearth.logs import setup_logging
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -57,7 +57,6 @@ from hearth.searching.opening import PageOpener
 from hearth.searching.searxng import SearXNG
 from hearth.site.art import ArtError, find_look
 from hearth.site.context import load_page_context
-from hearth.site.language import ENGLISH
 from hearth.site.townmap import MapError
 from hearth.site.townwords import load_town_words
 from hearth.site.web import APP_PAGES, HOST, load_built_app, start_page_server
@@ -97,13 +96,10 @@ from hearth.town.clock import (
     town_moment,
 )
 from hearth.town.finds import FINDS_FILE, Find, Finds, FindsError, load_finds
-from hearth.town.happenings import HappeningsError, load_happenings
+from hearth.town.happenings import HAPPENINGS_FILE, HappeningsError, load_happenings
 from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
 from hearth.town.world import Town, WorldError, load_town
 from hearth.translations import Translations
-
-TOWN_FILE = PROJECT_ROOT / "content" / "places.toml"
-HAPPENINGS_FILE = PROJECT_ROOT / "content" / "happenings.toml"
 
 DEFAULT_PORT = 8765
 DEFAULT_PUBLIC_PORT = 8766
@@ -480,7 +476,7 @@ def _run(args: argparse.Namespace) -> int:
     resident = load_resident(config.paths.identity)
     # Its look: one the owner drew beside the identity file, or one hearth has.
     look = find_look(resident.look, resident.species, beside=config.paths.identity)
-    town = load_town(TOWN_FILE)
+    town = load_town()
     finds_list = load_finds(FINDS_FILE, town)
     happenings = load_happenings(HAPPENINGS_FILE, town)
     books = load_books()

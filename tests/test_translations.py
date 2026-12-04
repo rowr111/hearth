@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 import pytest
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
@@ -29,7 +28,7 @@ from hearth.translations import (
     told_lines,
 )
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 NOW = datetime(2026, 11, 29, 14).astimezone()
 FEED = "a line in Juniper's feed of what it did, felt and noticed"
 # The names of what a new town's shelf of half-mended things starts with, and what is

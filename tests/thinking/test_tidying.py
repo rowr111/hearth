@@ -102,9 +102,11 @@ def test_moves_naming_no_piece_or_no_folder_are_left_out():
                 {"piece": 2, "folder": "Tales", "inside": ""},
                 # One taken out is not filed too.
                 {"piece": 3, "folder": "Tales", "inside": ""},
+                # true is not piece 1.
+                {"piece": True, "folder": "Tales", "inside": ""},
             ],
             rename=[{"folder": "", "inside": "", "to": "Skies"}],
-            take_out=[3, 3, 9],
+            take_out=[3, 3, 9, True],
         ),
         3,
     )

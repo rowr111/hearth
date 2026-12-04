@@ -4,7 +4,6 @@ from dataclasses import replace
 
 import pytest
 
-from hearth.config import PROJECT_ROOT
 from hearth.site.art import LOOKS_DIR, TILE, Art, Sprite, load_art
 from hearth.site.townmap import (
     DOOR,
@@ -59,7 +58,7 @@ def broken(change):
 
 
 def test_the_real_map_fits_the_real_town_and_art():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     town_map = load_map(load_art(RACCOON), town)
     assert set(town_map.spots) == set(town.places)
     for key, place in town.places.items():
@@ -84,7 +83,7 @@ def test_a_route_keeps_to_walkable_tiles_and_is_the_shortest():
 
 
 def test_the_real_buildings_say_which_places_they_are():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     objects = {o.name: o for o in load_map(load_art(RACCOON), town).objects}
     assert (objects["den"].place, objects["den"].lit_by) == ("home", "lamp")
     assert (objects["shed"].place, objects["shed"].lit_by) == ("workshop", None)
@@ -92,7 +91,7 @@ def test_the_real_buildings_say_which_places_they_are():
 
 
 def test_the_real_clickable_things_name_their_cards():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     town_map = load_map(load_art(RACCOON), town)
     outside = {o.name: o.card for o in town_map.objects if o.card}
     inside = {o.name: o.card for o in town_map.rooms["home"].objects if o.card}
@@ -146,7 +145,7 @@ def test_the_map_goes_to_the_page_as_json():
 
 
 def test_every_path_between_places_has_its_route_kept():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     town_map = load_map(load_art(RACCOON), town)
     joined = {
         f"{key}>{other}" for key, place in town.places.items() for other in place.exits
@@ -221,7 +220,7 @@ def edged(rows, den, pond, legend=None):
 
 def test_the_real_map_and_rooms_draw_only_tiles_in_the_art():
     art = load_art(RACCOON)
-    town_map = load_map(art, load_town(PROJECT_ROOT / "content" / "places.toml"))
+    town_map = load_map(art, load_town())
     for view in (town_map, *town_map.rooms.values()):
         drawn = {name for row in view.cells() for cell in row for name in cell}
         assert drawn <= set(art.tiles)
@@ -372,7 +371,7 @@ def broken_rooms(change):
 
 
 def test_the_real_rooms_fit_the_real_town_and_art():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     rooms = load_map(load_art(RACCOON), town).rooms
     indoor = {key for key, place in town.places.items() if not place.outdoors}
     assert set(rooms) == indoor == {"home", "workshop", "gallery"}
@@ -455,7 +454,7 @@ def test_missing_rooms_are_a_clear_error(tmp_path):
     with pytest.raises(MapError, match="Could not read the rooms"):
         load_map(
             load_art(RACCOON),
-            load_town(PROJECT_ROOT / "content" / "places.toml"),
+            load_town(),
             rooms_path=tmp_path / "rooms.toml",
         )
 
@@ -642,7 +641,7 @@ def test_a_named_bed_needs_its_picture_in_use():
 
 
 def test_the_real_workshop_naps_in_its_armchair():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     workshop = load_map(load_art(RACCOON), town).rooms["workshop"]
     assert (workshop.bed, workshop.in_bed) == ("armchair", ("nap in the old armchair",))
     assert "armchair" in {placed.name for placed in workshop.objects}
@@ -673,7 +672,7 @@ def posed(change=lambda d: None):
 
 def test_the_real_activities_have_their_spots_and_poses():
     art = load_art(RACCOON)
-    town_map = load_map(art, load_town(PROJECT_ROOT / "content" / "places.toml"))
+    town_map = load_map(art, load_town())
     bench = next(placed for placed in town_map.objects if placed.name == "bench")
     assert town_map.activity_spots["sit on the bench and watch"] == (bench.x, bench.y)
     # On the bench it perches, raised onto the seat, not sitting on the ground.

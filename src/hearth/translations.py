@@ -23,10 +23,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from hearth.languages import LANGUAGES
 from hearth.remembering.diary import Diary
 from hearth.resident.crafts import Crafts, practice_activity
 from hearth.resident.identity import Identity
-from hearth.site.language import LANGUAGES
 from hearth.storage import (
     db_time,
     load_state_value,

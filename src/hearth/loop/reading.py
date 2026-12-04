@@ -8,7 +8,7 @@ from datetime import date, datetime
 from hearth.loop.life import Life
 from hearth.making.works import IN_CABINET, Folder, Kept, WorkError, Works
 from hearth.reading.books import FINISHED, PUT_DOWN, Book, Shelf
-from hearth.remembering.diary import Diary, excerpt
+from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Topic, sites, what_was_looked_up
 from hearth.situation import to_look_up
 from hearth.storage import transaction
@@ -23,7 +23,7 @@ from hearth.thinking.tidying import (
     TidyPiece,
 )
 from hearth.town.clock import reflection_day, when_text
-from hearth.words import join
+from hearth.words import excerpt, join
 
 # How strong the memory of rereading an old entry starts.
 REREAD_MEMORY_STRENGTH = 0.5

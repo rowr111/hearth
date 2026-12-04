@@ -7,7 +7,6 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT
 from hearth.loop import Loop
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
@@ -22,7 +21,7 @@ from hearth.thinking.reflection import Keep, Reflection
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 
 
 def local(year, month, day, hour, minute=0):

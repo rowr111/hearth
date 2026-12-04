@@ -55,6 +55,7 @@ from fractions import Fraction
 from itertools import pairwise
 
 from hearth.making.unread import Unread
+from hearth.words import count_of
 
 # The keyboard's sounds, and the one played unless the tune says.
 SOUNDS = ("piano", "organ", "bell", "pluck", "flute")
@@ -543,10 +544,10 @@ def _how_long(tune: Tune) -> str:
     seconds = round(tune.seconds)
     minutes, rest = divmod(seconds, 60)
     if minutes:
-        took = f"{minutes} minute{'s' if minutes > 1 else ''}"
-        took += f" {rest} second{'s' if rest != 1 else ''}" if rest else ""
+        took = count_of(minutes, "minute", "minutes")
+        took += f" {count_of(rest, 'second', 'seconds')}" if rest else ""
     else:
-        took = f"{seconds} second{'s' if seconds != 1 else ''}"
+        took = count_of(seconds, "second", "seconds")
     pace = next((word for most, word in PACES if tune.tempo < most), FASTEST_PACE)
     said = f"About {took}, at {pace} {tune.tempo} beats a minute: "
     if not tune.under:
@@ -653,7 +654,7 @@ def _moves(melody: Sequence[Phrase]) -> str:
         (leaps, "leap", "leaps"),
         (repeats, "note repeated", "notes repeated"),
     ]
-    told = [f"{n} {one if n == 1 else many}" for n, one, many in counted if n]
+    told = [count_of(n, one, many) for n, one, many in counted if n]
     said = "From note to note: " + ", ".join(told) + "."
     if biggest is not None:
         _, before, after = biggest

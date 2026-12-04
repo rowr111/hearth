@@ -18,7 +18,7 @@ from typing import Any
 
 from hearth.config import PROJECT_ROOT
 from hearth.thinking.budget import Prices, Rates
-from hearth.toml_files import is_number, load_toml, text
+from hearth.toml_files import flag, is_number, load_toml, text
 
 MODELS_FILE = PROJECT_ROOT / "models" / "models.toml"
 # How the file is named in what hearth says when it refuses to start.
@@ -184,8 +184,8 @@ def _provider(name: str, raw: Any) -> ProviderSettings:
     search = raw.get("search", 0.0)
     if not is_number(search) or search < 0:
         raise ModelsError(f"In {where}, 'search' must be a price of zero or more.")
-    free = _yes_or_no(raw, "free", False, where)
-    effort = _yes_or_no(raw, "effort", True, where)
+    free = flag(raw, "free", where, ModelsError)
+    effort = flag(raw, "effort", where, ModelsError, default=True)
     length = raw.get("length", "max_completion_tokens")
     if length not in LENGTHS:
         raise ModelsError(f"In {where}, 'length' must be one of {list(LENGTHS)}.")
@@ -213,13 +213,6 @@ def _provider(name: str, raw: Any) -> ProviderSettings:
         length=length,
         extra=dict(extra),
     )
-
-
-def _yes_or_no(raw: Mapping[str, Any], key: str, default: bool, where: str) -> bool:
-    value = raw.get(key, default)
-    if not isinstance(value, bool):
-        raise ModelsError(f"In {where}, '{key}' must be true or false.")
-    return value
 
 
 def _rates(raw_prices: Any) -> dict[str, Rates]:

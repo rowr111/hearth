@@ -1,7 +1,11 @@
 import pytest
 
 from hearth.words import (
+    MAX_EXCERPT_CHARS,
     count_of,
+    cut,
+    excerpt,
+    fold,
     join,
     minutes_text,
     one_line,
@@ -10,6 +14,11 @@ from hearth.words import (
     times,
     whole_sentences,
 )
+
+NEKO = "\N{CJK UNIFIED IDEOGRAPH-732B}"  # cat
+GA = "\N{HIRAGANA LETTER GA}"
+IRU = "\N{HIRAGANA LETTER I}\N{HIRAGANA LETTER RU}"
+MARU = "\N{IDEOGRAPHIC FULL STOP}"
 
 
 @pytest.mark.parametrize(
@@ -97,3 +106,50 @@ def test_a_count_is_said_with_its_word():
 )
 def test_minutes_are_said_rounded_up_and_at_least_one(minutes, words):
     assert minutes_text(minutes) == words
+
+
+def test_a_long_text_is_cut_on_a_whole_word():
+    assert cut("Moss likes shade.", 100, " ...") == "Moss likes shade."
+    assert cut("Moss likes shade and damp.", 15, " ...") == "Moss likes ..."
+    assert cut("Mosslikesshade", 6, " ...") == "Mossli ..."
+    # A word that ends right at the limit fits.
+    assert cut("Moss likes shade and damp.", 16) == "Moss likes shade"
+    # A line break is somewhere to cut too.
+    assert cut("Moss\nlikes shade.", 8) == "Moss"
+
+
+def test_a_text_cut_short_ends_on_no_hanging_stop():
+    assert cut("Moss likes shade, and damp.", 17) == "Moss likes shade"
+    assert cut("Moss likes shade - and damp.", 18, "...") == "Moss likes shade..."
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("I mended the lamp. Then I slept.", "I mended the lamp."),
+        ("Is it spring?\nMaybe.", "Is it spring?"),
+        ("No period at all", "No period at all"),
+        (" ".join(["word"] * 40) + ".", " ".join(["word"] * 30) + "..."),
+    ],
+)
+def test_an_excerpt_is_the_first_sentence(text, expected):
+    assert excerpt(text) == expected
+
+
+def test_a_japanese_excerpt_ends_at_its_own_full_stop():
+    first = f"{NEKO}{GA}{IRU}{MARU}"
+    assert excerpt(f"{first}{NEKO}{GA}{IRU}{MARU}") == first
+    question = f"{NEKO}{GA}{IRU}\N{FULLWIDTH QUESTION MARK}"
+    assert excerpt(f"{question}{NEKO}") == question
+
+
+def test_writing_without_spaces_is_cut_by_characters():
+    long = NEKO * (MAX_EXCERPT_CHARS + 50)
+    assert excerpt(long) == NEKO * MAX_EXCERPT_CHARS + "..."
+
+
+def test_names_are_compared_lowercase_by_their_letters_and_digits_only():
+    assert fold("The_Keeper") == fold("the keeper") == fold("TheKeeper") == "thekeeper"
+    # A full-width letter is the letter.
+    assert fold("\uff2b\uff45\uff45\uff50\uff45\uff52") == "keeper"
+    assert fold("Stra\u00dfe") == "strasse"

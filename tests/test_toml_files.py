@@ -1,8 +1,21 @@
 """Reading hearth's TOML files, and the checks their entries share."""
 
+import re
+
 import pytest
 
-from hearth.toml_files import is_number, load_toml, text
+from hearth.toml_files import (
+    entry_list,
+    flag,
+    is_fraction,
+    is_number,
+    is_whole,
+    load_toml,
+    read_toml,
+    repeated,
+    same_keys,
+    text,
+)
 
 
 class ContentError(Exception):
@@ -27,11 +40,56 @@ def test_a_missing_content_file_is_refused_in_its_own_words_if_it_has_some(tmp_p
         load_toml(missing, ContentError, missing="No list here.")
 
 
+def test_a_file_the_pages_need_is_refused_whatever_is_wrong_with_it(tmp_path):
+    good = tmp_path / "good.toml"
+    good.write_text('name = "home"\n', encoding="utf-8")
+    assert read_toml(good, ContentError, "the map") == {"name": "home"}
+    broken = tmp_path / "broken.toml"
+    broken.write_text("[places\n", encoding="utf-8")
+    for path in (broken, tmp_path / "missing.toml", tmp_path):
+        with pytest.raises(ContentError, match=r"Could not read the map in "):
+            read_toml(path, ContentError, "the map")
+
+
 def test_text_must_be_some_text():
     assert text({"name": "  the den "}, "name", "a place", ContentError) == "the den"
     for raw in ({}, {"name": "  "}, {"name": 3}):
         with pytest.raises(ContentError, match="In a place, 'name' must be some text"):
             text(raw, "name", "a place", ContentError)
+
+
+def test_a_flag_is_true_or_false_or_its_default():
+    assert flag({"sleep": True}, "sleep", "a nap", ContentError) is True
+    assert flag({}, "sleep", "a nap", ContentError) is False
+    assert flag({}, "sleep", "a nap", ContentError, default=True) is True
+    for value in ("yes", 1, None):
+        with pytest.raises(ContentError, match="In a nap, 'sleep' must be true or"):
+            flag({"sleep": value}, "sleep", "a nap", ContentError)
+
+
+def test_entries_are_a_list_or_none():
+    assert entry_list({"finds": [{"a": 1}]}, "finds", ContentError) == [{"a": 1}]
+    assert entry_list({}, "finds", ContentError) == []
+    with pytest.raises(ContentError, match=r"^'finds' must be a list of \[\[finds\]\]"):
+        entry_list({"finds": "pebble"}, "finds", ContentError)
+    with pytest.raises(ContentError, match=r"^In the den, 'lines' must be a list"):
+        entry_list({"lines": 3}, "lines", ContentError, "the den")
+
+
+def test_the_same_keys_or_what_is_missing_and_unknown():
+    same_keys({"den": 1, "pond": 2}, ["pond", "den"], ContentError, "Rooms")
+    with pytest.raises(
+        ContentError, match=re.escape("Rooms: missing ['pond'], unknown ['attic'].")
+    ):
+        same_keys(["den", "attic"], ["den", "pond"], ContentError, "Rooms")
+
+
+def test_what_is_repeated_is_named_once_each():
+    assert repeated(["moss", "fern", "moss", "acorn", "fern", "moss"]) == [
+        "fern",
+        "moss",
+    ]
+    assert repeated(["moss", "fern"]) == []
 
 
 @pytest.mark.parametrize(
@@ -48,3 +106,19 @@ def test_text_must_be_some_text():
 )
 def test_a_number_is_a_real_number(value, number):
     assert is_number(value) is number
+
+
+@pytest.mark.parametrize(
+    ("value", "fraction"),
+    [(0, True), (0.5, True), (1, True), (1.5, False), (-0.1, False), (True, False)],
+)
+def test_a_fraction_is_a_number_from_0_to_1(value, fraction):
+    assert is_fraction(value) is fraction
+
+
+@pytest.mark.parametrize(
+    ("value", "whole"),
+    [(3, True), (0, True), (True, False), (False, False), (0.5, False), ("3", False)],
+)
+def test_a_whole_number_is_never_true_or_false(value, whole):
+    assert is_whole(value) is whole

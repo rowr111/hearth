@@ -14,7 +14,7 @@ from datetime import timedelta
 from typing import Protocol
 
 from hearth.mail.people import KEEPER, People
-from hearth.remembering.diary import Diary, excerpt
+from hearth.remembering.diary import Diary
 from hearth.remembering.fixation import content_words
 from hearth.remembering.knowledge import Knowledge, Moment, craft_key, place_key
 from hearth.remembering.memory import Memory
@@ -35,7 +35,7 @@ from hearth.town.clock import reflection_day
 from hearth.town.finds import COLLECTION_SIZE, Finds
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.world import MAX_MOVES_PER_CHOICE, World
-from hearth.words import join
+from hearth.words import excerpt, join
 
 log = logging.getLogger(__name__)
 

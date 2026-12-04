@@ -8,11 +8,12 @@ with, if the owner chooses one other than its species' (see site.art.find_look).
 """
 
 import re
-import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from hearth.toml_files import entry_list, flag, load_toml, text
 
 
 class IdentityError(Exception):
@@ -101,30 +102,22 @@ def load_resident(identity_dir: Path) -> Identity:
 
 
 def load_identity(path: Path) -> Identity:
-    try:
-        with path.open("rb") as file:
-            data = tomllib.load(file)
-    except FileNotFoundError:
-        raise IdentityError(f"No identity file at {path}.") from None
-    except tomllib.TOMLDecodeError as error:
-        raise IdentityError(f"{path.name} is not valid TOML: {error}") from error
+    data = load_toml(path, IdentityError, missing=f"No identity file at {path}.")
     return _parse(data, path.name)
 
 
 def _parse(data: dict[str, Any], source: str) -> Identity:
-    name = _required_text(data, "name", source)
-    species = _required_text(data, "species", source)
-    raw_lines = data.get("lines", [])
-    if not isinstance(raw_lines, list):
-        raise IdentityError(
-            f"In {source}, 'lines' must be a list of [[lines]] entries."
-        )
+    name = text(data, "name", source, IdentityError)
+    species = text(data, "species", source, IdentityError)
+    raw_lines = entry_list(data, "lines", IdentityError, source)
     lines = tuple(
         _parse_line(raw, f"{source}, line entry {number}")
         for number, raw in enumerate(raw_lines, start=1)
     )
     keeper = (
-        _required_text(data, "keeper", source) if "keeper" in data else DEFAULT_KEEPER
+        text(data, "keeper", source, IdentityError)
+        if "keeper" in data
+        else DEFAULT_KEEPER
     )
     interests = data.get("interests", [])
     if not isinstance(interests, list) or not all(
@@ -141,7 +134,7 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
         keeper=keeper,
         interests=tuple(interest.strip() for interest in interests),
         names=_parse_names(data.get("names"), source),
-        town=_required_text(data, "town", source) if "town" in data else None,
+        town=text(data, "town", source, IdentityError) if "town" in data else None,
         look=_parse_look(data, source),
     )
 
@@ -150,7 +143,7 @@ def _parse_look(data: dict[str, Any], source: str) -> str | None:
     """The look the owner chose, if any: a plain name, as its file's."""
     if "look" not in data:
         return None
-    look = _required_text(data, "look", source)
+    look = text(data, "look", source, IdentityError)
     if not _LOOK.fullmatch(look):
         raise IdentityError(
             f"In {source}, 'look' is the plain name of a look, such as \"raccoon\"."
@@ -178,7 +171,7 @@ def _parse_names(value: object, source: str) -> dict[str, dict[str, str]]:
             raise IdentityError(
                 f"In {where}: it can give {list(NAMED)}, not {unknown}."
             )
-        names[language] = {key: _required_text(given, key, where) for key in given}
+        names[language] = {key: text(given, key, where, IdentityError) for key in given}
     return names
 
 
@@ -187,15 +180,7 @@ def _parse_line(raw: object, where: str) -> CharacterLine:
         raise IdentityError(
             f"In {where}: each entry needs a 'text' and an optional 'locked'."
         )
-    text = _required_text(raw, "text", where)
-    locked = raw.get("locked", False)
-    if not isinstance(locked, bool):
-        raise IdentityError(f"In {where}: 'locked' must be true or false.")
-    return CharacterLine(text=text, locked=locked)
-
-
-def _required_text(data: dict[str, Any], key: str, where: str) -> str:
-    value = data.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise IdentityError(f"In {where}: '{key}' must be some text.")
-    return value.strip()
+    return CharacterLine(
+        text=text(raw, "text", where, IdentityError),
+        locked=flag(raw, "locked", where, IdentityError),
+    )

@@ -4,9 +4,9 @@ speaker's words for the pages that show it; and the
 version of what hearth serves, so an open page loads itself again when it
 changes. And who is logged in, for the top right corner (see me)."""
 
+from hearth.languages import LANGUAGES
 from hearth.site.api.shared import Data
 from hearth.site.context import PageContext, held_count, menu_links, subtitle
-from hearth.site.language import LANGUAGES
 
 
 def frame(context: PageContext) -> Data:

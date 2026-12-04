@@ -9,8 +9,8 @@ A username is checked before it is saved: letters and digits of any language, wi
 single space, hyphen or underscore between them, and nothing that would stand for
 someone else in what the resident is told ("you", "someone"), sound like hearth's own
 voice ("system"), or have the owner's word, "keeper", anywhere in it. Names are
-compared as they are folded (see fold), so "The_Keeper", "the keeper" and "TheKeeper"
-are one name, and no two people can share one.
+compared as they are folded (see words.fold), so "The_Keeper", "the keeper" and
+"TheKeeper" are one name, and no two people can share one.
 
 The owner can revoke a person's invite, for good. A revoked person keeps their name,
 since their letters and the resident's memories of them do, and no one else can take
@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.words import fold
 
 KEEPER = "keeper"
 # What the resident calls anyone it has no name for.
@@ -59,13 +60,6 @@ class Person:
     username: str
     came_at: datetime
     revoked_at: datetime | None = None
-
-
-def fold(name: str) -> str:
-    """A name as names are compared: in one form (NFKC, so a full-width letter is
-    the letter), lowercase, and only its letters and digits."""
-    folded = unicodedata.normalize("NFKC", name).casefold()
-    return "".join(ch for ch in folded if ch.isalnum())
 
 
 # Names no one may choose, as folded: words that stand for someone else in what the

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 
+from hearth.languages import ENGLISH
 from hearth.mail.board import Board, Pin
 from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letter, Letters
 from hearth.making.paintings import PICTURE_SUFFIX
@@ -33,7 +34,6 @@ from hearth.making.works import Serial, Work
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
 from hearth.site.context import PageContext, connect_read_only
-from hearth.site.language import ENGLISH
 from hearth.site.translated import Translated
 from hearth.site.when import day_label, real_when, town_clock, town_when
 from hearth.site.words import Words

@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
 from hearth.storage import db_time, parse_db_time, transaction
-from hearth.town.clock import reflection_day, reflection_span
+from hearth.town.clock import reflection_day, reflection_span, today_span
 
 type Kind = Literal["question", "interest"]
 # How a sitting went: it found something, thought better of it, or the terminal would
@@ -150,7 +150,7 @@ class Lookups:
     def due(self, at: datetime) -> bool:
         """Whether it may sit at the terminal at `at`: fewer than MAX_PER_DAY times
         this town day, and not within BREATHER of the last time."""
-        start, end = reflection_span(reflection_day(at))
+        start, end = today_span(at)
         [(today, latest)] = self.conn.execute(
             """
             SELECT

@@ -1,9 +1,7 @@
 import random
 from datetime import UTC, date, datetime, timedelta
 
-import pytest
-
-from hearth.remembering.diary import MAX_EXCERPT_CHARS, Diary, excerpt
+from hearth.remembering.diary import Diary
 from hearth.town.clock import day_of
 
 
@@ -102,6 +100,17 @@ def test_rereading_prefers_this_day_last_year(tmp_path):
         assert entry.text == "A year ago today."
 
 
+def test_this_day_last_year_is_the_town_s_not_the_calendar_s(tmp_path):
+    # Town day 366, the first of its second year, is the last day of 2000 (a leap
+    # year); a year before it is town day 1.
+    diary = Diary(tmp_path)
+    diary.write(local(2000, 1, 1, 20), "My first day here.")
+    diary.write(local(2000, 12, 20, 20), "Last week.")
+    for seed in range(5):
+        entry = diary.pick_to_reread(date(2000, 12, 31), random.Random(seed))
+        assert entry.text == "My first day here."
+
+
 def test_otherwise_rereading_picks_an_earlier_day(tmp_path):
     diary = Diary(tmp_path)
     diary.write(local(2026, 11, 20, 20), "Last week.")
@@ -114,31 +123,6 @@ def test_nothing_to_reread_without_earlier_days(tmp_path):
     diary = Diary(tmp_path)
     diary.write(local(2026, 11, 27, 9), "Today.")
     assert diary.pick_to_reread(date(2026, 11, 27), random.Random(1)) is None
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("I mended the lamp. Then I slept.", "I mended the lamp."),
-        ("Is it spring?\nMaybe.", "Is it spring?"),
-        ("No period at all", "No period at all"),
-        (" ".join(["word"] * 40) + ".", " ".join(["word"] * 30) + "..."),
-    ],
-)
-def test_an_excerpt_is_the_first_sentence(text, expected):
-    assert excerpt(text) == expected
-
-
-def test_a_japanese_excerpt_ends_at_its_own_full_stop():
-    first = f"{NEKO}{GA}{IRU}{MARU}"
-    assert excerpt(f"{first}{NEKO}{GA}{IRU}{MARU}") == first
-    question = f"{NEKO}{GA}{IRU}\N{FULLWIDTH QUESTION MARK}"
-    assert excerpt(f"{question}{NEKO}") == question
-
-
-def test_writing_without_spaces_is_cut_by_characters():
-    long = NEKO * (MAX_EXCERPT_CHARS + 50)
-    assert excerpt(long) == NEKO * MAX_EXCERPT_CHARS + "..."
 
 
 def test_otherwise_rereading_prefers_an_entry_about_something_it_is_into(tmp_path):

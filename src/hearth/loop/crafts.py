@@ -15,7 +15,7 @@ from hearth.resident.practice import RUST_AFTER, Practice, climbed
 from hearth.storage import transaction
 from hearth.thinking.reflection import Reflection, ReflectionContext
 from hearth.thinking.writer import PracticeContext, Writer
-from hearth.town.clock import reflection_day, reflection_span
+from hearth.town.clock import day_start
 from hearth.town.moves import MAKINGS, Activity
 
 # How strong the memory of asking to learn a craft starts, and of hearing the answer;
@@ -257,15 +257,13 @@ class Crafting:
         """The tips it has for each craft it practiced today, in words."""
         if self.know_how is None:
             return {}
-        start, _ = reflection_span(reflection_day(at))
         return {
             craft: self.know_how.described(craft)
-            for craft in self.practiced(start, at + timedelta(seconds=1))
+            for craft in self.practiced(day_start(at), at + timedelta(seconds=1))
         }
 
     def notes_today(self, at: datetime) -> list[PracticeNote]:
         """The notes on its crafts since today began (days begin at 4 am)."""
         if self.crafts is None:
             return []
-        start, _ = reflection_span(reflection_day(at))
-        return self.crafts.notes_between(start, at + timedelta(seconds=1))
+        return self.crafts.notes_between(day_start(at), at + timedelta(seconds=1))

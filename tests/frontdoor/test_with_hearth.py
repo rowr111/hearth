@@ -27,10 +27,10 @@ from hearth import storage
 from hearth.frontdoor.devices import PAIR, Devices
 from hearth.frontdoor.local import start_front_door
 from hearth.frontdoor.sending import Sender
+from hearth.languages import LANGUAGES
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.site.context import load_page_context
-from hearth.site.language import LANGUAGES
 from hearth.site.web import APP_PAGES, OWNERS_PAGES, PUBLIC_DATA, start_page_server
 from hearth.town.clock import ManualClock
 

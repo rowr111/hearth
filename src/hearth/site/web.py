@@ -56,6 +56,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
+from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.letters import MAX_LETTER_CHARS
 from hearth.making.paintings import PICTURE_SUFFIX, PICTURE_TYPE
 from hearth.site.api.days import days
@@ -70,13 +71,7 @@ from hearth.site.api.town import cards, panels
 from hearth.site.api.town_state import town_state
 from hearth.site.api.who_it_is import who_it_is
 from hearth.site.context import PageContext, page_version
-from hearth.site.language import (
-    ENGLISH,
-    LANGUAGES,
-    PICKER_PATH,
-    chosen,
-    language_cookie,
-)
+from hearth.site.language import PICKER_PATH, chosen, language_cookie
 from hearth.site.words import Words
 
 HOST = "127.0.0.1"

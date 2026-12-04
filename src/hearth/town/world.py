@@ -13,13 +13,24 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from hearth.toml_files import is_number, load_toml, text
+from hearth.config import CONTENT_DIR
+from hearth.toml_files import (
+    entry_list,
+    flag,
+    is_fraction,
+    is_number,
+    load_toml,
+    repeated,
+    text,
+)
 from hearth.town.clock import (
+    PARTS_OF_DAY,
     Clock,
     birthday_text,
     clock_text,
     day_number,
     day_text,
+    is_night,
     next_dawn,
     part_of_day,
     to_local,
@@ -41,6 +52,8 @@ from hearth.town.moves import (
 from hearth.town.weather import Weather
 from hearth.words import join, minutes_text
 
+# The town's places and what can be done in them.
+TOWN_FILE = CONTENT_DIR / "places.toml"
 MAX_MOVES_PER_CHOICE = 3
 
 
@@ -116,7 +129,7 @@ class Town:
         return place.activities + self.anywhere
 
 
-def load_town(path: Path) -> Town:
+def load_town(path: Path = TOWN_FILE) -> Town:
     return parse_town(load_toml(path, WorldError))
 
 
@@ -158,9 +171,7 @@ def parse_town(data: Mapping[str, Any]) -> Town:
                     f"not {seen!r}."
                 )
 
-    raw_anywhere = data.get("anywhere", [])
-    if not isinstance(raw_anywhere, list):
-        raise WorldError("'anywhere' must be a list of [[anywhere]] activities.")
+    raw_anywhere = entry_list(data, "anywhere", WorldError)
     anywhere = tuple(
         _parse_activity(
             raw, f"anywhere activity {number}", conditions, frozenset(chores)
@@ -171,7 +182,7 @@ def parse_town(data: Mapping[str, Any]) -> Town:
     for place in places.values():
         labels = [activity.label for activity in place.activities + anywhere]
         labels += [places[neighbor].go_label for neighbor in place.exits]
-        duplicates = sorted({label for label in labels if labels.count(label) > 1})
+        duplicates = repeated(labels)
         if duplicates:
             raise WorldError(
                 f"In {place.key}, these moves share a label: {duplicates}."
@@ -196,9 +207,7 @@ def _parse_chores(raw: Any) -> dict[str, Chore]:
             raise WorldError(
                 f"In {where}, 'warns' must be more than 0 hours and less than 'lasts'."
             )
-        hides_time = item.get("hides_time", False)
-        if not isinstance(hides_time, bool):
-            raise WorldError(f"In {where}, 'hides_time' must be true or false.")
+        hides_time = flag(item, "hides_time", where, WorldError)
         condition = _text(item, "condition", where)
         if condition in CONDITIONS or condition in (
             c.condition for c in chores.values()
@@ -235,12 +244,8 @@ def _parse_place(
         isinstance(t, str) and t for t in things
     ):
         raise WorldError(f"In {where}, 'things' must be a list of words.")
-    activities = raw.get("activities", [])
-    if not isinstance(activities, list):
-        raise WorldError(f"In {where}, 'activities' must be a list of [[activities]].")
-    outdoors = raw.get("outdoors", False)
-    if not isinstance(outdoors, bool):
-        raise WorldError(f"In {where}, 'outdoors' must be true or false.")
+    activities = entry_list(raw, "activities", WorldError, where)
+    outdoors = flag(raw, "outdoors", where, WorldError)
     in_sight = raw.get("in_sight", [])
     if not isinstance(in_sight, list) or not all(
         isinstance(seen, str) and seen for seen in in_sight
@@ -280,7 +285,7 @@ def _parse_activity(
     for need, amount in satisfies.items():
         if need not in NEEDS:
             raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
-        if not is_number(amount) or not 0 <= amount <= 1:
+        if not is_fraction(amount):
             raise WorldError(
                 f"In {where}, how much it eases {need} must be from 0 to 1."
             )
@@ -301,11 +306,9 @@ def _parse_activity(
     skill = raw.get("skill")
     if skill is not None and skill not in SKILLS:
         raise WorldError(f"In {where}, 'skill' must be one of {SKILLS}.")
-    sleep = raw.get("sleep", False)
-    if not isinstance(sleep, bool):
-        raise WorldError(f"In {where}, 'sleep' must be true or false.")
+    sleep = flag(raw, "sleep", where, WorldError)
     may_find = raw.get("may_find", 0.0)
-    if not is_number(may_find) or not 0 <= may_find <= 1:
+    if not is_fraction(may_find):
         raise WorldError(f"In {where}, 'may_find' must be a chance from 0 to 1.")
     with_find = raw.get("with_find")
     if with_find is not None and with_find not in WITH_FIND:
@@ -318,19 +321,15 @@ def _parse_activity(
             raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
         if need in satisfies:
             raise WorldError(f"In {where}, it cannot both ease and cost {need}.")
-        if not is_number(amount) or not 0 <= amount <= 1:
+        if not is_fraction(amount):
             raise WorldError(
                 f"In {where}, how much it costs {need} must be from 0 to 1."
             )
-    until_dawn = raw.get("until_dawn", False)
-    if not isinstance(until_dawn, bool):
-        raise WorldError(f"In {where}, 'until_dawn' must be true or false.")
+    until_dawn = flag(raw, "until_dawn", where, WorldError)
     tends = raw.get("tends")
     if tends is not None and tends not in chores:
         raise WorldError(f"In {where}, 'tends' must be one of {sorted(chores)}.")
-    mends = raw.get("mends", False)
-    if not isinstance(mends, bool):
-        raise WorldError(f"In {where}, 'mends' must be true or false.")
+    mends = flag(raw, "mends", where, WorldError)
     # A go at mending is practice at a craft: its note is what it says of the go.
     if mends and skill is None:
         raise WorldError(f"In {where}, an activity that 'mends' needs a 'skill'.")
@@ -737,7 +736,7 @@ class World:
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
             moves=tuple(move.label for move in offered),
             weather=(
-                weather.describe(daylight=part_of_day(local) != "night")
+                weather.describe(daylight=not is_night(local))
                 if (weather := self.weather)
                 else ""
             ),
@@ -814,7 +813,7 @@ class World:
         the day (its own crafts among them) whose conditions hold now, and that the
         resident has not had enough of. `look` is what is true now, if already
         worked out."""
-        part = part_of_day(to_local(moment))
+        part = part_of_day(moment)
         look = look or self._look()
         return [
             activity
@@ -883,10 +882,9 @@ def _ends_at(move: Move, at: datetime) -> datetime:
 
 
 def _when_text(parts: frozenset[str]) -> str:
-    order = ["early morning", "morning", "afternoon", "evening", "night"]
     names = [
         ("at night" if part == "night" else f"in the {part}")
-        for part in order
+        for part in PARTS_OF_DAY
         if part in parts
     ]
     return join(names, last=" or ")

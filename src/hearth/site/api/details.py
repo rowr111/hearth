@@ -6,6 +6,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
+from hearth.languages import ENGLISH
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.making.works import Works
@@ -28,7 +29,6 @@ from hearth.site.api.shared import (
     written,
 )
 from hearth.site.context import PageContext
-from hearth.site.language import ENGLISH
 from hearth.site.translated import Translated
 from hearth.situation import (
     conditions_now,

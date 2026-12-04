@@ -38,10 +38,10 @@ from typing import TypeIs
 
 from hearth import storage
 from hearth.frontdoor.devices import PAIR, Devices, paired
+from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.people import KEEPER
 from hearth.site.api.shared import Action, Refused, refusal
 from hearth.site.context import PageContext
-from hearth.site.language import ENGLISH, LANGUAGES
 from hearth.site.web import (
     APP_ACTIONS,
     APP_DATA,

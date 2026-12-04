@@ -2,11 +2,15 @@
 the text it makes of a Standard Ebooks EPUB and an Aozora Bunko page, with no
 network: each test hands it what the web would answer."""
 
+import http.client
 import io
+import urllib.error
 import zipfile
 
 import pytest
 
+from hearth import outbound
+from hearth.outbound import USER_AGENT
 from hearth.reading import fetching
 from hearth.reading.books import Book
 from hearth.reading.fetching import (
@@ -210,6 +214,39 @@ def test_a_book_that_cannot_be_fetched_is_said_so_and_the_rest_go_on(tmp_path):
     assert said[0] == f"Walden: not fetched. {WALDEN.source} answered 503."
     assert not (tmp_path / "henry-david-thoreau-walden.txt").exists()
     assert (tmp_path / "aozora-637.txt").exists()
+
+
+class CutShort(io.BytesIO):
+    """An answer that stops partway, as a dropped download does."""
+
+    def read(self, *_):
+        raise http.client.IncompleteRead(b"PK")
+
+
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (
+            urllib.error.HTTPError(WALDEN.source, 503, "Busy", None, None),
+            "answered 503.",
+        ),
+        # A download cut short is no book, not a crash.
+        (CutShort(), "could not reach"),
+    ],
+)
+def test_a_book_that_cannot_be_had_is_a_fetch_error_in_a_sentence(
+    monkeypatch, failure, said
+):
+    def urlopen(request, timeout):
+        assert request.get_header("User-agent") == USER_AGENT
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    monkeypatch.setattr(outbound.urllib.request, "urlopen", urlopen)
+    with pytest.raises(FetchError, match=said) as error:
+        fetching.fetch(WALDEN.source)
+    assert str(error.value).endswith(".")
 
 
 # --- The text it makes ---------------------------------------------------------------

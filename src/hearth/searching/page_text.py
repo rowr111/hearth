@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 
 from hearth.searching.opening import Fetched
+from hearth.words import one_line
 
 # Elements whose words a reader does not read.
 SKIPPED = frozenset(
@@ -111,17 +112,8 @@ def page_text(fetched: Fetched) -> PageText:
     reader = _Reader()
     reader.feed(words)
     reader.close()
-    title = " ".join("".join(reader.title).split())
+    title = one_line("".join(reader.title))
     return PageText(title or None, _tidy("".join(reader.text)))
-
-
-def cut(text: str, limit: int) -> str:
-    """The text, at most `limit` characters of it, ending on a whole word."""
-    if len(text) <= limit:
-        return text
-    kept = text[:limit]
-    space = max(kept.rfind(" "), kept.rfind("\n"))
-    return (kept[:space] if space > 0 else kept).rstrip() + " ..."
 
 
 def _charset(fetched: Fetched) -> str:
@@ -141,7 +133,7 @@ def _charset(fetched: Fetched) -> str:
 
 def _tidy(text: str) -> str:
     """Each line's spaces run together, and the empty lines left out."""
-    lines = (" ".join(line.split()) for line in text.splitlines())
+    lines = (one_line(line) for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 
 

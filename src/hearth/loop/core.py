@@ -68,7 +68,7 @@ from hearth.thinking.tidying import Tidier
 from hearth.thinking.translator import Translator
 from hearth.thinking.writer import Writer
 from hearth.town.chores import Chores
-from hearth.town.clock import Clock, real_clock, reflection_day, reflection_span
+from hearth.town.clock import Clock, day_start, real_clock, reflection_day
 from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.weather import WeatherSource
@@ -380,9 +380,8 @@ class Loop:
         """Remember a moment the mind asked to, unless it has asked enough today; the
         feed's line and the memory go in together."""
         memory = self.life.memory
-        start, _ = reflection_span(reflection_day(at))
         with transaction(self.life.conn):
-            if memory.feed_count(WANTED_TO_REMEMBER, start) >= REMEMBER_A_DAY:
+            if memory.feed_count(WANTED_TO_REMEMBER, day_start(at)) >= REMEMBER_A_DAY:
                 return
             memory.add_feed(at, "noticed", f'{WANTED_TO_REMEMBER} "{words}"')
             memory.remember(at, place, words, REMEMBER_STRENGTH)

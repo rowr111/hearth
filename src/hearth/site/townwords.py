@@ -15,18 +15,17 @@ What the resident names itself, such as the activities of a craft it took up, is
 not the town's, and keeps its own words (see the translations).
 """
 
-import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from hearth.config import PROJECT_ROOT
-from hearth.site.language import ENGLISH, LANGUAGES
+from hearth.config import CONTENT_DIR
+from hearth.languages import ENGLISH, LANGUAGES
+from hearth.toml_files import read_toml, same_keys, text
 from hearth.town.finds import Find
 from hearth.town.moves import Activity, Move
 from hearth.town.world import Town
 
-CONTENT_DIR = PROJECT_ROOT / "content"
 # The words a place has, and an activity, in every language.
 PLACE_WORDS = ("name", "where", "go", "going")
 ACTIVITY_WORDS = ("label", "doing")
@@ -139,14 +138,7 @@ def _path(directory: Path, code: str) -> Path:
 
 
 def _read(directory: Path, code: str) -> dict[str, object]:
-    path = _path(directory, code)
-    try:
-        with path.open("rb") as file:
-            return tomllib.load(file)
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise TownWordsError(
-            f"Could not read the town's words in {path}: {error}"
-        ) from None
+    return read_toml(_path(directory, code), TownWordsError, "the town's words")
 
 
 def _language_words(
@@ -173,8 +165,7 @@ def _language_words(
     }
     finds = _same_keys(data.get("finds"), english.finds, f"{where} [finds]")
     named = {
-        name: _text(said, f"In {where} [finds], {name!r}")
-        for name, said in finds.items()
+        name: text(finds, name, f"{where} [finds]", TownWordsError) for name in finds
     }
     return TownWords(places, activities, named, english.walks_to)
 
@@ -189,7 +180,8 @@ def _entries(
         if not isinstance(words, dict) or set(words) != set(fields):
             raise TownWordsError(f"In {where}, {key!r} needs {list(fields)}.")
         entries[key] = {
-            name: _text(words[name], f"In {where}, {key!r}'s {name}") for name in fields
+            name: text(words, name, f"{where}, {key!r}", TownWordsError)
+            for name in fields
         }
     return entries
 
@@ -200,19 +192,7 @@ def _same_keys(
     """A language's table, if it is one with the same keys as English's."""
     if not isinstance(value, dict):
         raise TownWordsError(f"{where} is missing: it is a table.")
-    missing = sorted(set(english) - set(value))
-    unknown = sorted(set(value) - set(english))
-    if missing or unknown:
-        raise TownWordsError(
-            f"{where} must have what the town has: missing {missing}, unknown "
-            f"{unknown}."
-        )
-    return value
-
-
-def _text(value: object, what: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise TownWordsError(f"{what} must be some text.")
+    same_keys(value, english, TownWordsError, f"{where} must have what the town has")
     return value
 
 

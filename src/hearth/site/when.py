@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from babel.dates import format_skeleton, format_time, get_datetime_format
 
-from hearth.site.language import LANGUAGES
+from hearth.languages import LANGUAGES
 from hearth.site.words import Words
 from hearth.town.clock import day_number, part_of_day, to_local, year_and_day
 
@@ -87,7 +87,7 @@ def day_in_sentence(words: Words, day: int) -> str:
 
 def part_words(words: Words, moment: datetime) -> str:
     """The part of the day a town moment falls in: "morning"."""
-    return words.say(f"time.parts.{part_of_day(to_local(moment))}")
+    return words.say(f"time.parts.{part_of_day(moment)}")
 
 
 def _locale(words: Words) -> str:

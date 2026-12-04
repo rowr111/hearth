@@ -11,7 +11,6 @@ import pytest
 from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import reply as fake_reply
 
-from hearth.config import PROJECT_ROOT
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.remembering.diary import Diary
@@ -32,7 +31,7 @@ from hearth.town.finds import COLLECTION_SIZE, Find, Finds
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.world import World, load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 AFTERNOON = datetime(2026, 11, 27, 14).astimezone()
 REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 

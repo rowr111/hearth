@@ -3,11 +3,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT
 from hearth.town.chores import Chores
 from hearth.town.world import load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 LAMP = TOWN.chores["lamp"]
 NOW = datetime(2026, 11, 28, 14, tzinfo=UTC)
 

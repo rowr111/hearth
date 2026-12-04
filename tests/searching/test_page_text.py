@@ -1,7 +1,7 @@
 """What a page says, as plain text."""
 
 from hearth.searching.opening import Fetched
-from hearth.searching.page_text import PageText, cut, page_text
+from hearth.searching.page_text import PageText, page_text
 
 
 def read(html, charset="utf-8", kind="text/html"):
@@ -64,9 +64,3 @@ def test_the_character_set_near_the_top_of_the_page_is_used_if_none_is_sent():
 
 def test_an_unknown_character_set_is_read_as_utf_8():
     assert read("<p>Moss</p>", charset="no-such-charset").text == "Moss"
-
-
-def test_a_long_text_is_cut_on_a_whole_word():
-    assert cut("Moss likes shade.", 100) == "Moss likes shade."
-    assert cut("Moss likes shade and damp.", 15) == "Moss likes ..."
-    assert cut("Mosslikesshade", 6) == "Mossli ..."

@@ -8,15 +8,12 @@ title and a snippet of it. Its address is the owner's own (see config), usually 
 the same machine, so it is not checked as a page's is (see opening).
 """
 
-import http.client
-import json
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from hearth.outbound import USER_AGENT
+from hearth.outbound import get_json
+from hearth.words import one_line
 
 TIMEOUT_SECONDS = 10
 # Strict: SearXNG's safe search goes 0 (none), 1 (moderate), 2 (strict).
@@ -62,19 +59,10 @@ class SearXNG:
                 "safesearch": SAFE_SEARCH,
             }
         )
-        request = urllib.request.Request(
-            f"{self.address}/search?{query}", headers={"User-Agent": USER_AGENT}
+        # 403 is what it answers while the JSON format is not turned on.
+        data = get_json(
+            f"{self.address}/search?{query}", SearchError, "SearXNG", TIMEOUT_SECONDS
         )
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                data = json.load(response)
-        except urllib.error.HTTPError as error:
-            # 403 is what it answers while the JSON format is not turned on.
-            raise SearchError(f"SearXNG answered {error.code}") from error
-        # A reply cut short or garbled raises http.client's own errors, which are
-        # not OSErrors.
-        except (OSError, ValueError, http.client.HTTPException) as error:
-            raise SearchError(f"could not reach SearXNG: {error}") from error
         return results_in(data)
 
 
@@ -107,4 +95,4 @@ def results_in(data: Any) -> list[Result]:
 
 
 def _text(value: object) -> str:
-    return " ".join(value.split()) if isinstance(value, str) else ""
+    return one_line(value) if isinstance(value, str) else ""

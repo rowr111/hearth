@@ -8,9 +8,8 @@ neither. Choosing the browser's own language on the picker clears the cookie
 instead, so the pages follow the browser again.
 """
 
-from dataclasses import dataclass
+from hearth.languages import ENGLISH, LANGUAGES
 
-ENGLISH = "en"
 # The cookie keeping the picker's choice, named for hearth: every site served from
 # this machine shares its cookies, whatever its port. How long a choice is kept, in
 # seconds.
@@ -18,31 +17,6 @@ COOKIE = "hearth_language"
 KEPT_FOR = 365 * 24 * 60 * 60
 # Where the picker's links send a choice.
 PICKER_PATH = "/language"
-
-
-@dataclass(frozen=True, slots=True)
-class Language:
-    """A language the pages can be in: its code (as in <html lang>), its label on
-    the picker, and its name in itself, and the locale its dates and times are
-    written in (see when)."""
-
-    code: str
-    label: str
-    name: str
-    locale: str
-
-
-# Japanese, written in Japanese: by its characters' numbers, so this file stays
-# plain ASCII.
-NIHONGO = "".join(map(chr, (0x65E5, 0x672C, 0x8A9E)))
-
-LANGUAGES = {
-    language.code: language
-    for language in (
-        Language("en", "ENG", "English", "en_US"),
-        Language("ja", NIHONGO, NIHONGO, "ja_JP"),
-    )
-}
 
 
 def from_browser(accept_language: str | None) -> str:

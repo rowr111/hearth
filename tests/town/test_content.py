@@ -4,7 +4,7 @@ test_toml_files."""
 
 import pytest
 
-from hearth.town.content import parts_of_day
+from hearth.town.content import fits_part, parts_of_day
 from hearth.town.world import WorldError, parse_town
 
 
@@ -19,6 +19,12 @@ def test_parts_of_the_day_must_be_named_as_the_clock_names_them():
     for bad in ("night", ["midnight"], [["night"]], [3]):
         with pytest.raises(ContentError, match="'when' must list parts of the day"):
             parts_of_day({"when": bad}, "a find", ContentError)
+
+
+def test_an_entry_for_no_parts_of_the_day_is_for_any_part():
+    assert fits_part(frozenset(), "night")
+    assert fits_part({"night", "morning"}, "night")
+    assert not fits_part({"morning"}, "night")
 
 
 def test_an_activity_cannot_ease_a_need_by_true():

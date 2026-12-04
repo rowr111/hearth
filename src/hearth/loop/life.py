@@ -9,7 +9,7 @@ import random
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from hearth.mail.people import People
 from hearth.making.works import SLOTS, Work, Works
@@ -24,12 +24,11 @@ from hearth.resident.threads import Threads, describe
 from hearth.situation import stale_on
 from hearth.thinking.about import names_it
 from hearth.town.clock import (
-    YEAR_DAYS,
     Clock,
+    a_year_before,
     by_the_hour,
-    part_of_day,
+    is_night,
     reflection_day,
-    to_local,
 )
 from hearth.town.moves import Activity, Move
 from hearth.town.world import World
@@ -146,7 +145,7 @@ class Life:
         """Its look back on the same day of the year before, if it had one."""
         if self.nights is None:
             return None
-        return self.nights.on(day - timedelta(days=YEAR_DAYS))
+        return self.nights.on(a_year_before(day))
 
     def feed_today(self, at: datetime) -> list[FeedEntry]:
         """What went in its feed today, up to `at` (days begin at 4 am), as far back
@@ -190,8 +189,7 @@ class Life:
         all night or none of it."""
         activity = self._feels(_easing(move))
         for start, end in by_the_hour(needs.updated_at, until):
-            night = part_of_day(to_local(start)) == "night"
-            needs.advance(end, activity, rises, night=night)
+            needs.advance(end, activity, rises, night=is_night(start))
 
 
 def _easing(move: Move | None) -> Activity | None:

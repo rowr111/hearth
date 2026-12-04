@@ -171,6 +171,17 @@ def day_of(day: date) -> int:
     return (day - TOWN_FIRST_DAY).days + 1
 
 
+def date_of(number: int) -> date:
+    """One of the town's days, given by its number, as its date (see day_of)."""
+    return TOWN_FIRST_DAY + timedelta(days=number - 1)
+
+
+def a_year_before(day: date) -> date:
+    """The same day of the town's year before: YEAR_DAYS days earlier, as the town
+    counts its years, not the calendar."""
+    return day - timedelta(days=YEAR_DAYS)
+
+
 def year_and_day(day: int) -> tuple[int, int]:
     """One of the town's days, by its number, as its year and its day in that year,
     each counted from 1: day 366 is day 1 of year 2."""
@@ -255,12 +266,23 @@ def reflection_span(day: date) -> tuple[datetime, datetime]:
     return start, end
 
 
-def part_of_day(local: datetime) -> str:
-    """A plain name for the time of day, from a local time.
+def today_span(moment: datetime) -> tuple[datetime, datetime]:
+    """When the day `moment` belongs to begins and ends (see reflection_span)."""
+    return reflection_span(reflection_day(moment))
+
+
+def day_start(moment: datetime) -> datetime:
+    """When the day `moment` belongs to began: at 4 am, local time."""
+    start, _ = today_span(moment)
+    return start
+
+
+def part_of_day(moment: datetime) -> str:
+    """A plain name for the time of day at `moment`, local time.
 
     Fixed hours, the same all year.
     """
-    hour = local.hour
+    hour = to_local(moment).hour
     if hour < 5:
         return "night"
     if hour < 8:
@@ -274,8 +296,13 @@ def part_of_day(local: datetime) -> str:
     return "night"
 
 
-# Every part of the day part_of_day can name.
-PARTS_OF_DAY = frozenset(part_of_day(datetime(2000, 1, 1, hour)) for hour in range(24))
+def is_night(moment: datetime) -> bool:
+    """Whether `moment` falls in the night (see part_of_day)."""
+    return part_of_day(moment) == "night"
+
+
+# Every part of the day part_of_day can name, in the day's order from early morning.
+PARTS_OF_DAY = ("early morning", "morning", "afternoon", "evening", "night")
 
 
 def by_the_hour(start: datetime, end: datetime) -> Iterator[tuple[datetime, datetime]]:

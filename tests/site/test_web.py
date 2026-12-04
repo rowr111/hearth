@@ -33,7 +33,7 @@ from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 RESIDENT = Identity(name="Juniper", species="raccoon", lines=())
 MORNING = datetime(2026, 11, 27, 9).astimezone()
 

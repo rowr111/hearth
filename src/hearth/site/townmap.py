@@ -28,18 +28,18 @@ and any activity, indoors or out, a pose, whose frames must be in the art.
 """
 
 import json
-import tomllib
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from hearth.config import PROJECT_ROOT
+from hearth.config import CONTENT_DIR
 from hearth.site.art import IN_USE, Art
+from hearth.toml_files import is_whole, read_toml, same_keys
 from hearth.town.world import Town
 
-MAP_FILE = PROJECT_ROOT / "content" / "map.toml"
-ROOMS_FILE = PROJECT_ROOT / "content" / "rooms.toml"
+MAP_FILE = CONTENT_DIR / "map.toml"
+ROOMS_FILE = CONTENT_DIR / "rooms.toml"
 # The spots every room has besides one for each of its place's activities: where the
 # resident comes in, and where it stands for anything without a spot of its own.
 DOOR = "door"
@@ -289,17 +289,9 @@ def load_map(
 ) -> TownMap:
     """The map in `path`, with the rooms in `rooms_path`, checked against the art
     and the town."""
-    town_map = parse_map(_read(path, "the map"), art, town)
-    rooms = parse_rooms(_read(rooms_path, "the rooms"), art, town)
+    town_map = parse_map(read_toml(path, MapError, "the map"), art, town)
+    rooms = parse_rooms(read_toml(rooms_path, MapError, "the rooms"), art, town)
     return replace(town_map, rooms=rooms)
-
-
-def _read(path: Path, what: str) -> dict[str, object]:
-    try:
-        with path.open("rb") as file:
-            return tomllib.load(file)
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise MapError(f"Could not read {what} in {path}: {error}") from None
 
 
 def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
@@ -353,12 +345,7 @@ def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, T
             "The rooms are [rooms.<place>] tables, one for each indoor place."
         )
     indoor = {key for key, place in town.places.items() if not place.outdoors}
-    missing, unknown = sorted(indoor - set(raw)), sorted(set(raw) - indoor)
-    if missing or unknown:
-        raise MapError(
-            f"The rooms must be the indoor places': missing {missing}, "
-            f"unknown {unknown}."
-        )
+    same_keys(raw, indoor, MapError, "The rooms must be the indoor places'")
     rooms = {}
     for key, room in raw.items():
         try:
@@ -469,13 +456,12 @@ def _room_spots(value: object, labels: set[str], room: TownMap) -> dict[str, Til
     the furniture."""
     if not isinstance(value, dict):
         raise MapError("the room needs [spots], where it stands for each activity.")
-    wanted = labels | {DOOR, MIDDLE}
-    missing, unknown = sorted(wanted - set(value)), sorted(set(value) - wanted)
-    if missing or unknown:
-        raise MapError(
-            f"the spots must be {DOOR!r}, {MIDDLE!r} and the place's activities: "
-            f"missing {missing}, unknown {unknown}."
-        )
+    same_keys(
+        value,
+        labels | {DOOR, MIDDLE},
+        MapError,
+        f"the spots must be {DOOR!r}, {MIDDLE!r} and the place's activities",
+    )
     spots = {}
     for label, tile in value.items():
         spot = _tile(tile, f"The spot for {label!r}")
@@ -566,7 +552,7 @@ def _tile(value: object, what: str) -> Tile:
     if (
         not isinstance(value, list)
         or len(value) != 2
-        or not all(isinstance(n, int) and not isinstance(n, bool) for n in value)
+        or not all(is_whole(n) for n in value)
     ):
         raise MapError(f"{what} needs a tile, as [x, y].")
     return value[0], value[1]
@@ -616,13 +602,7 @@ def _spots(value: object, town: Town, town_map: TownMap) -> dict[str, Tile]:
     """Each place's spot. A spot is walkable, so no object can stand on it."""
     if not isinstance(value, dict):
         raise MapError("The map needs [spots], where it stands at each place.")
-    missing = sorted(set(town.places) - set(value))
-    unknown = sorted(set(value) - set(town.places))
-    if missing or unknown:
-        raise MapError(
-            f"The map's spots must be the town's places: missing {missing}, "
-            f"unknown {unknown}."
-        )
+    same_keys(value, town.places, MapError, "The map's spots must be the town's places")
     spots = {}
     for key, tile in value.items():
         spot = _tile(tile, f"The spot for {key!r}")

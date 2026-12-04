@@ -8,7 +8,7 @@ words, once, and remembered for the rest of the page.
 
 import sqlite3
 
-from hearth.site.language import ENGLISH
+from hearth.languages import ENGLISH
 from hearth.translations import Translations
 
 

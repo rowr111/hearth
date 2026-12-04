@@ -31,15 +31,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from hearth.config import PROJECT_ROOT
+from hearth.config import CONTENT_DIR
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
-from hearth.toml_files import load_toml, text
-from hearth.town.clock import part_of_day, reflection_day, reflection_span, to_local
-from hearth.town.content import parts_of_day
+from hearth.toml_files import entry_list, load_toml, repeated, text
+from hearth.town.clock import part_of_day, reflection_day, reflection_span
+from hearth.town.content import fits_part, parts_of_day
 from hearth.town.world import Town
 
 # The town's things to find.
-FINDS_FILE = PROJECT_ROOT / "content" / "finds.toml"
+FINDS_FILE = CONTENT_DIR / "finds.toml"
 
 type Kind = Literal["object", "sight"]
 KINDS: tuple[Kind, ...] = ("object", "sight")
@@ -82,7 +82,7 @@ class Find:
     wrong: str | None = None
 
     def possible_in(self, part_of_day: str) -> bool:
-        return not self.when or part_of_day in self.when
+        return fits_part(self.when, part_of_day)
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,17 +147,14 @@ def load_finds(path: Path, town: Town) -> tuple[Find, ...]:
 
 
 def parse_finds(data: Mapping[str, Any], town: Town) -> tuple[Find, ...]:
-    raw_finds = data.get("finds", [])
-    if not isinstance(raw_finds, list):
-        raise FindsError("'finds' must be a list of [[finds]] entries.")
+    raw_finds = entry_list(data, "finds", FindsError)
     finds = tuple(
         _parse_find(raw, town, f"find {number}")
         for number, raw in enumerate(raw_finds, start=1)
     )
-    names = [find.name for find in finds]
-    repeated = sorted({name for name in names if names.count(name) > 1})
-    if repeated:
-        raise FindsError(f"These finds share a name: {repeated}.")
+    shared = repeated(find.name for find in finds)
+    if shared:
+        raise FindsError(f"These finds share a name: {shared}.")
     return finds
 
 
@@ -214,7 +211,7 @@ class Finds:
         """Something listed that could be come across in a place now, of `kind`
         when one can be, else of any kind that can (never an object while one is
         held); or None if nothing listed is left to find there now."""
-        part = part_of_day(to_local(at))
+        part = part_of_day(at)
         holding = self.held() is not None
         possible = [
             find

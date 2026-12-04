@@ -61,7 +61,8 @@ from hearth.making.paintings import MOST_SUBJECT_CHARS
 from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
-from hearth.town.clock import reflection_day, reflection_span, to_local
+from hearth.town.clock import reflection_span, to_local, today_span
+from hearth.words import cut, fold, one_line
 
 # The kinds of work, and the ways a serial ends.
 WRITING = "writing"
@@ -560,7 +561,7 @@ class Works:
     def room_today(self, now: datetime) -> bool:
         """Whether it may write more today: it has had fewer than MOST_A_DAY goes
         at the desk in the town day `now` is in, kept or not."""
-        start, end = reflection_span(reflection_day(now))
+        start, end = today_span(now)
         [goes] = self.conn.execute(
             "SELECT COUNT(*) FROM making_goes WHERE kind = ? AND at >= ? AND at < ?",
             (WRITING, db_time(start), db_time(end)),
@@ -714,8 +715,8 @@ class Works:
             ") ORDER BY at DESC LIMIT ?",
             (TITLES_COMPARED,),
         )
-        folded = _folded(title)
-        return any(_folded(row["title"]) == folded for row in rows)
+        folded = fold(title)
+        return any(fold(row["title"]) == folded for row in rows)
 
     def _kept(self, archived: bool) -> list[Kept]:
         """Its writing in the cabinet, or taken out to the archive (`archived`),
@@ -807,8 +808,8 @@ class Works:
             "ORDER BY made_at DESC, id DESC LIMIT ?",
             (kind, but, TITLES_COMPARED),
         )
-        folded = _folded(title)
-        return any(_folded(row["title"]) == folded for row in rows)
+        folded = fold(title)
+        return any(fold(row["title"]) == folded for row in rows)
 
     def _room_in_a_real_day(
         self,
@@ -925,18 +926,10 @@ def _fitted(text: str, most: int, what: str) -> str:
     """`text`, trimmed, and cut at its last whole word to fit `most` characters if it
     runs long (or at `most` itself, for one long word, or writing without spaces);
     raises WorkError if it is empty."""
-    text = " ".join(text.split())
+    text = one_line(text)
     if not text:
         raise WorkError(f"{what} cannot be empty.")
-    if len(text) <= most:
-        return text
-    cut = text[: most + 1].rsplit(" ", 1)[0] if " " in text[: most + 1] else text[:most]
-    return cut[:most].rstrip(" ,;:-")
-
-
-def _folded(title: str) -> str:
-    """A title as compared: its letters and digits alone, in one case."""
-    return "".join(char for char in title.casefold() if char.isalnum())
+    return cut(text, most)
 
 
 def _work(row: sqlite3.Row) -> Work:
@@ -973,8 +966,8 @@ def _named(name: str, folders: Sequence[Folder]) -> Folder | None:
     to fit as a name is; None if none is (or `name` is empty)."""
     if not name.strip():
         return None
-    wanted = _folded(_fitted(name, MOST_FOLDER_CHARS, "A folder's name"))
-    return next((f for f in folders if _folded(f.name) == wanted), None)
+    wanted = fold(_fitted(name, MOST_FOLDER_CHARS, "A folder's name"))
+    return next((f for f in folders if fold(f.name) == wanted), None)
 
 
 def _whole(kept: Kept) -> tuple[str, int]:

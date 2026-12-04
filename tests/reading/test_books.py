@@ -6,10 +6,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from hearth.languages import LANGUAGES
 from hearth.reading.books import (
     FINISHED,
     KINDS,
-    LANGUAGES,
     MOST_A_DAY,
     MOST_LINE_CHARS,
     PAGE_CHARS,

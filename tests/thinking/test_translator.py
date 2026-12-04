@@ -149,6 +149,8 @@ def test_a_text_left_out_or_left_untranslated_is_not_translated():
             {"number": 1, "language": "en", "en": "", "ja": "  "},
             {"number": 2, "language": "ja", "en": "It rains.", "ja": ""},
             {"number": 9, "language": "en", "en": "", "ja": "nani?"},
+            # true is not text 1.
+            {"number": True, "language": "en", "en": "", "ja": "Haabu ni mizu."},
         ]
     }
     assert parse_translations(json.dumps(answer), TEXTS) == {

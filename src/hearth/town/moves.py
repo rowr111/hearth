@@ -7,6 +7,8 @@ Labels are what the mind sees and picks from, so they never contain internal ids
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from hearth.town.content import fits_part
+
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 
 # What an activity can write, or read, when it is finished: a painting or a tune
@@ -84,7 +86,7 @@ class Activity:
     mends: bool = False
 
     def possible_in(self, part_of_day: str) -> bool:
-        return not self.when or part_of_day in self.when
+        return fits_part(self.when, part_of_day)
 
 
 @dataclass(frozen=True, slots=True)

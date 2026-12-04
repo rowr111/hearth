@@ -10,7 +10,6 @@ from hearth.mail.people import (
     People,
     PersonError,
     clean_username,
-    fold,
     name_of,
 )
 
@@ -47,13 +46,6 @@ def test_no_two_people_share_a_name_however_it_is_written(people):
             people.add(same, MORNING)
         assert error.value.reason == "taken"
     assert [p.username for p in people.everyone()] == ["Moss Y"]
-
-
-def test_names_are_compared_lowercase_by_their_letters_and_digits_only():
-    assert fold("The_Keeper") == fold("the keeper") == fold("TheKeeper") == "thekeeper"
-    # A full-width letter is the letter.
-    assert fold("\uff2b\uff45\uff45\uff50\uff45\uff52") == "keeper"
-    assert fold("Stra\u00dfe") == "strasse"
 
 
 @pytest.mark.parametrize(

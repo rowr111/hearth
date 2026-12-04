@@ -59,17 +59,16 @@ from hearth.site.words import Words
 from hearth.state import load_state
 from hearth.town.clock import (
     day_number,
-    part_of_day,
+    is_night,
     real_clock,
     real_time,
-    to_local,
     years_here,
 )
 from hearth.town.mending import HalfMended, Mending, stage
 from hearth.town.moves import Go
 from hearth.town.weather import Weather
 from hearth.town.world import WorldState
-from hearth.words import one_line, shorten
+from hearth.words import shorten
 
 # How many of the newest lines of its feed the right panel shows.
 FEED_SHOWN = 3
@@ -196,7 +195,7 @@ def _top(context: PageContext, now: datetime, weather: Weather | None) -> Data:
     is."""
     words = context.words
     when = {"time": town_moment(words, now, context.clock)}
-    daylight = part_of_day(to_local(now)) != "night"
+    daylight = not is_night(now)
     birthday = None
     if years := years_here(day_number(now)):
         name = context.names.name
@@ -364,7 +363,7 @@ def _mail_card(
         whole = written(said, letter.text)
         # Its start, shortened from what is shown, and marked as the whole is; it
         # shows only while the letter is folded (see .start in style.css).
-        start = shorten(one_line(whole["text"]), LETTER_WORDS, LETTER_CHARS)
+        start = shorten(whole["text"], LETTER_WORDS, LETTER_CHARS)
         items.append(
             {
                 "status": words.parts("cards.mail.status", who=who, when=sent),

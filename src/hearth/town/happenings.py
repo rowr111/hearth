@@ -22,12 +22,22 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from hearth.config import CONTENT_DIR
 from hearth.remembering.fixation import content_words
-from hearth.toml_files import is_number, load_toml, text
-from hearth.town.content import parts_of_day
+from hearth.toml_files import (
+    entry_list,
+    is_fraction,
+    is_number,
+    load_toml,
+    repeated,
+    text,
+)
+from hearth.town.content import fits_part, parts_of_day
 from hearth.town.moves import NEEDS
 from hearth.town.world import Town
 
+# The town's happenings.
+HAPPENINGS_FILE = CONTENT_DIR / "happenings.toml"
 # How often something happens, on average, and how soon after the last at the
 # soonest, in town time.
 MEAN_GAP = timedelta(hours=10)
@@ -67,7 +77,7 @@ class Happening:
     def could_happen(self, place: str, part: str, asleep: bool) -> bool:
         return (
             (not self.where or place in self.where)
-            and (not self.when or part in self.when)
+            and fits_part(self.when, part)
             and (self.asleep is None or self.asleep == asleep)
         )
 
@@ -136,15 +146,12 @@ def load_happenings(path: Path, town: Town) -> tuple[Happening, ...]:
 
 
 def parse_happenings(data: Mapping[str, Any], town: Town) -> tuple[Happening, ...]:
-    raw = data.get("happenings", [])
-    if not isinstance(raw, list):
-        raise HappeningsError("'happenings' must be a list of [[happenings]].")
+    raw = entry_list(data, "happenings", HappeningsError)
     happenings = tuple(
         _parse(item, f"happening {number}", town)
         for number, item in enumerate(raw, start=1)
     )
-    texts = [happening.text for happening in happenings]
-    duplicates = sorted({text for text in texts if texts.count(text) > 1})
+    duplicates = repeated(happening.text for happening in happenings)
     if duplicates:
         raise HappeningsError(f"These happenings are listed twice: {duplicates}.")
     return happenings
@@ -179,7 +186,7 @@ def _parse(raw: Any, where: str, town: Town) -> Happening:
     if asleep is not None and not isinstance(asleep, bool):
         raise HappeningsError(f"In {where}, 'asleep' must be true or false.")
     memory = raw.get("memory")
-    if memory is not None and not _fraction(memory):
+    if memory is not None and not is_fraction(memory):
         raise HappeningsError(f"In {where}, 'memory' must be from 0 to 1.")
     return Happening(
         text=words,
@@ -190,7 +197,3 @@ def _parse(raw: Any, where: str, town: Town) -> Happening:
         when=when,
         asleep=asleep,
     )
-
-
-def _fraction(value: Any) -> bool:
-    return is_number(value) and 0 <= value <= 1

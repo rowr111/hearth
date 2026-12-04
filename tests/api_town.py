@@ -12,7 +12,6 @@ from datetime import datetime
 import pytest
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.site.api.shared import Refused
@@ -20,7 +19,7 @@ from hearth.thinking.budget import Prices, Rates
 from hearth.town.world import load_town
 from hearth.translations import Translations
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 NOW = datetime(2026, 11, 27, 15).astimezone()
 # A model with prices of its own, for the spending the pages show.
 SMALL = "small-model"

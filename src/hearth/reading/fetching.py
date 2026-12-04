@@ -15,8 +15,8 @@ each line a paragraph, without the readings over its words (ruby) or the editors
 notes, and with the credits at its end kept, as Aozora Bunko asks.
 
 It asks for nothing but those, a few seconds apart (PAUSE), naming itself plainly
-(AGENT), and follows no link but the EPUB's and the XHTML file's (Standard Ebooks'
-pages hide one that bans whoever follows it). What it gets is limited in size
+(see outbound), and follows no link but the EPUB's and the XHTML file's (Standard
+Ebooks' pages hide one that bans whoever follows it). What it gets is limited in size
 (MOST_BYTES: an EPUB with many pictures in it is big), and each of an EPUB's files
 it reads, unpacked, more tightly (MOST_PART_BYTES). A book already fetched is let
 be, so running it again fetches only what is missing; one that cannot be fetched
@@ -27,8 +27,6 @@ import io
 import posixpath
 import re
 import time
-import urllib.error
-import urllib.request
 import zipfile
 from collections.abc import Callable, Sequence
 from html.parser import HTMLParser
@@ -36,9 +34,10 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
+from hearth import outbound
 from hearth.reading.books import AOZORA, STANDARD_EBOOKS, Book
+from hearth.words import one_line
 
-AGENT = "hearth (a small private town, fetching the books for its bookshelf once)"
 PAUSE = 3.0
 # What Standard Ebooks' download page adds to an EPUB's link to send the file.
 DOWNLOAD = "?source=download"
@@ -114,7 +113,7 @@ def fetch_books(
 ) -> int:
     """Fetch each of `books` not yet in `folder` (see the module), saying how each
     went; return how many could not be fetched. `get` asks for one address (by
-    default, over the web, as AGENT); `sleep` waits `pause` seconds between asks."""
+    default, over the web, see fetch); `sleep` waits `pause` seconds between asks."""
     folder.mkdir(parents=True, exist_ok=True)
     asked = False
     failed = 0
@@ -146,18 +145,11 @@ def fetch_books(
 
 def fetch(url: str) -> bytes:
     """What `url` answers with, up to MOST_BYTES; raises FetchError if it cannot
-    be had."""
-    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    be had, saying why in a sentence, as the others do."""
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
-            data = answer.read(MOST_BYTES + 1)
-    except urllib.error.HTTPError as error:
-        raise FetchError(f"{url} answered {error.code}.") from error
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise FetchError(f"{url} could not be reached: {error}.") from error
-    if len(data) > MOST_BYTES:
-        raise FetchError(f"{url} is over {MOST_BYTES:,} bytes.")
-    return data
+        return outbound.get(url, FetchError, url, TIMEOUT, MOST_BYTES)
+    except FetchError as error:
+        raise FetchError(f"{error}.") from error
 
 
 def book_text(book: Book, get: Get) -> str:
@@ -257,7 +249,7 @@ def page_text(page: str, line_break: str = "\n") -> str:
     reader.close()
     paragraphs = []
     for paragraph in "".join(reader.parts).split("\n\n"):
-        lines = [" ".join(line.split()) for line in paragraph.split("\n")]
+        lines = [one_line(line) for line in paragraph.split("\n")]
         kept = "\n".join(line for line in lines if line)
         if kept:
             paragraphs.append(kept)

@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 import pytest
 
 from hearth import storage
-from hearth.config import PROJECT_ROOT
 from hearth.resident.crafts import (
     ASK_AGAIN_AFTER,
     MAX_NOTE_CHARS,
@@ -19,7 +18,7 @@ from hearth.resident.crafts import (
 from hearth.town.clock import ManualClock, TownClock
 from hearth.town.world import load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 NOW = datetime(2026, 11, 28, 23, 0).astimezone()
 DAY_TEXTS = [
     "I watched a pale moth circling the lamp for ages.",

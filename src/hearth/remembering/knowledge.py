@@ -67,7 +67,7 @@ MOST_CHARS = 1300
 # greeting).
 LETTERS_KNOWN = 20
 LETTER_WORDS = 30
-# And no more than this many characters of it, as a diary excerpt (see diary).
+# And no more than this many characters of it, as a diary excerpt (see words.excerpt).
 LETTER_CHARS = 240
 
 # Before anything that has a time, for ranking the things that have none last.

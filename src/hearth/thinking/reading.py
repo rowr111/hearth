@@ -30,7 +30,7 @@ from hearth.thinking.calls import allowed, ask_or_none
 from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import Provider, Request
 from hearth.town.clock import town_moment
-from hearth.words import join
+from hearth.words import cut, join, one_line
 
 # What the answers are: the number of the book it chooses ("none" for none); and,
 # after a sitting, what struck it, a line for its notebook ("" for none), and
@@ -316,11 +316,10 @@ def parse_sitting(text: str) -> Sitting | None:
         return None
     if not isinstance(go_on, bool):
         return None
-    struck = " ".join(struck.split())
+    struck = one_line(struck)
     if not struck:
         return None
-    if len(struck) > MOST_STRUCK_CHARS:
-        struck = struck[:MOST_STRUCK_CHARS].rsplit(" ", 1)[0] + "..."
+    struck = cut(struck, MOST_STRUCK_CHARS, "...")
     return Sitting(struck=struck, line=line.strip() or None, go_on=go_on)
 
 

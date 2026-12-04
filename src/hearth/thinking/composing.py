@@ -66,7 +66,8 @@ from hearth.thinking.workshop import (
     mending_ask,
     parse_mending,
 )
-from hearth.words import join
+from hearth.toml_files import is_whole
+from hearth.words import join, times
 
 log = logging.getLogger(__name__)
 
@@ -386,8 +387,7 @@ def _offered(work: Work, numbers: dict[int, int]) -> str:
         return named
     reworked = ""
     if work.reworked:
-        times = "once" if work.reworked == 1 else f"{work.reworked} times"
-        reworked = f", reworked {times} already"
+        reworked = f", reworked {times(work.reworked)} already"
     return f"{numbers[work.id]}. {named} (you may rework it{reworked})"
 
 
@@ -463,7 +463,7 @@ def parse_composed(text: str) -> Composed | None:
     form, title, tune = (value.strip() for value in values)
     # Which tune it reworked, if any; anything but a whole number is a new tune.
     rework = data.get("rework", 0)
-    if not isinstance(rework, int) or isinstance(rework, bool):
+    if not is_whole(rework):
         rework = 0
     return Composed(form, title, tune, rework, read_about(data.get("about")))
 

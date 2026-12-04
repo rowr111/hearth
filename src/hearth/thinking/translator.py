@@ -22,6 +22,7 @@ from typing import Any, Protocol
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask
 from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.toml_files import is_whole
 
 log = logging.getLogger(__name__)
 
@@ -203,7 +204,7 @@ def parse_translations(
     translated: dict[str, dict[str, str]] = {}
     for item in items if isinstance(items, list) else []:
         number = item.get("number") if isinstance(item, dict) else None
-        if not isinstance(number, int) or not 1 <= number <= len(texts):
+        if not is_whole(number) or not 1 <= number <= len(texts):
             continue
         source, _ = texts[number - 1]
         language = item.get("language")

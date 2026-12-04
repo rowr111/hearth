@@ -8,6 +8,8 @@ is about none of them."""
 
 from collections.abc import Sequence
 
+from hearth.words import one_line
+
 # What it answers for a work about none of what it is into.
 NONE = "none"
 
@@ -36,7 +38,7 @@ def read_about(value: object) -> str | None:
     answer that is not a name."""
     if not isinstance(value, str):
         return None
-    name = " ".join(value.split(" (", 1)[0].split())
+    name = one_line(value.split(" (", 1)[0])
     return None if not name or name.casefold() == NONE else name
 
 
@@ -50,7 +52,7 @@ def names_it(about: str, name: str) -> bool:
 def _plain(name: str) -> str:
     """A name as names_it compares it: on one line, in lower case, without an
     article in front."""
-    words = " ".join(name.split()).casefold()
+    words = one_line(name).casefold()
     for article in ARTICLES:
         if words.startswith(article):
             return words.removeprefix(article)

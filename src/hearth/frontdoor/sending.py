@@ -60,12 +60,12 @@ from urllib.parse import urlsplit
 
 from hearth import storage
 from hearth.frontdoor.queue import ITEM_ID, Answers, do_item
+from hearth.languages import LANGUAGES
 from hearth.mail.letters import FRIEND_NOTES_A_DAY
 from hearth.mail.people import KEEPER, People
 from hearth.making.paintings import PICTURE_SUFFIX
 from hearth.making.works import Works
 from hearth.site.context import PageContext
-from hearth.site.language import LANGUAGES
 from hearth.site.web import (
     FRIEND_DATA,
     OWNER_DATA,
@@ -73,6 +73,7 @@ from hearth.site.web import (
     BuiltApp,
     served_version,
 )
+from hearth.toml_files import is_whole
 from hearth.town.clock import real_clock
 
 # Where the front door takes the shell, and the data; and where hearth takes its
@@ -555,7 +556,7 @@ def _paintings_of(said: Mapping[str, object]) -> set[int] | None:
     numbers = said.get("paintings")
     if not isinstance(numbers, list):
         return None
-    return {n for n in numbers if isinstance(n, int) and not isinstance(n, bool)}
+    return {n for n in numbers if is_whole(n)}
 
 
 def _answer(answer: bytes) -> dict[str, object] | None:

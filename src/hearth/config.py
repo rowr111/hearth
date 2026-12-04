@@ -30,6 +30,8 @@ SEARCH_WAYS = ("claude", "searxng")
 
 # src/hearth/config.py -> the project folder, two levels above the package.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# The town's own files: its places, finds, happenings, books, map and words.
+CONTENT_DIR = PROJECT_ROOT / "content"
 
 # The front door's own folder on its web host, beside the web folder, unless .env
 # names another; and the host's PHP command, unless .env names another.

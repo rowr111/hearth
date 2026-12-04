@@ -18,6 +18,7 @@ from hearth.resident.crafts import PracticeNote
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import allowed, ask_or_none
 from hearth.thinking.providers.request import Picture, Provider, Request
+from hearth.toml_files import is_whole
 from hearth.town.clock import day_number, day_text, to_local, town_moment
 from hearth.words import join
 
@@ -204,11 +205,7 @@ class Showing:
         from the answer; raises KeyError or TypeError if they are not there as
         asked."""
         put, take = data[self.put], data[self.take]
-        if not (
-            isinstance(put, bool)
-            and isinstance(take, int)
-            and not isinstance(take, bool)
-        ):
+        if not (isinstance(put, bool) and is_whole(take)):
             raise TypeError("not the shape asked for")
         return put, take or None
 

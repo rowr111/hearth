@@ -21,12 +21,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hearth.config import PROJECT_ROOT
+from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.letters import Letters
 from hearth.reading.books import Book, BookWords, load_book_words
 from hearth.remembering.diary import Diary
 from hearth.resident.identity import Identity, IdentityError, Names
 from hearth.site.art import find_look, load_art
-from hearth.site.language import ENGLISH, LANGUAGES
 from hearth.site.townmap import load_map
 from hearth.site.townwords import TownWords, load_town_words, town_wording_files
 from hearth.site.words import Words, load_words, wording_files

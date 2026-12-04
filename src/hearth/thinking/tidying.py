@@ -28,7 +28,9 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.calls import allowed, ask_or_none
 from hearth.thinking.prompts import introduction, own_texts
 from hearth.thinking.providers.request import Provider, Request
+from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
+from hearth.words import one_line
 
 log = logging.getLogger(__name__)
 
@@ -260,14 +262,14 @@ def parse_tidy(text: str, pieces: int) -> Tidy | None:
         log.warning("The tidy could not be read: %s", error)
         return None
     taken_out = tuple(
-        dict.fromkeys(n for n in taking if isinstance(n, int) and 1 <= n <= pieces)
+        dict.fromkeys(n for n in taking if is_whole(n) and 1 <= n <= pieces)
     )
     filed: dict[int, Filing] = {}
     for move in filing:
         if not isinstance(move, dict):
             continue
         piece, folder = move.get("piece"), _name(move.get("folder"))
-        if not isinstance(piece, int) or not 1 <= piece <= pieces or folder is None:
+        if not is_whole(piece) or not 1 <= piece <= pieces or folder is None:
             continue
         if piece not in filed and piece not in taken_out:
             filed[piece] = Filing(piece, folder, _name(move.get("inside")))
@@ -285,5 +287,5 @@ def _name(value: object) -> str | None:
     """A folder's name as answered, on one line, or None for none."""
     if not isinstance(value, str):
         return None
-    name = " ".join(value.split())
+    name = one_line(value)
     return name or None

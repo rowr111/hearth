@@ -25,6 +25,7 @@ from urllib.parse import urlencode
 
 from hearth import storage
 from hearth.frontdoor.devices import Devices
+from hearth.languages import ENGLISH
 from hearth.mail.hiding import take_down
 from hearth.mail.letters import Letter, Letters, Tally
 from hearth.mail.people import (
@@ -33,15 +34,14 @@ from hearth.mail.people import (
     People,
     Person,
     PersonError,
-    fold,
     name_of,
 )
 from hearth.site.api.shared import Data, Refused, listed, page, real_moment, refusal
 from hearth.site.context import PageContext
-from hearth.site.language import ENGLISH
 from hearth.site.translated import Translated
 from hearth.site.words import Words
 from hearth.town.clock import Clock, real_time
+from hearth.words import fold
 
 PATH = "/friends"
 # What the owner can do with a note held for them.

@@ -2,7 +2,6 @@ from dataclasses import replace
 
 import pytest
 
-from hearth.config import PROJECT_ROOT
 from hearth.site.townwords import (
     TownWordsError,
     english_words,
@@ -69,7 +68,7 @@ def words(tmp_path, ja=JA):
 
 
 def test_the_real_town_has_its_words_in_every_language():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     finds = load_finds(FINDS_FILE, town)
     real = load_town_words(town, finds)
     assert set(real) == {"en", "ja"}

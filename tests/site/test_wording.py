@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.site.language import LANGUAGES
+from hearth.languages import LANGUAGES
 from hearth.site.words import PLURALS, WordsError, load_words, wording_files
 
 # A small pair of wording files: the Japanese side in plain letters, since what is

@@ -38,7 +38,7 @@ from hearth.remembering.lookups import Source, Topic, sites
 from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.searching.opening import Opener, OpenError
-from hearth.searching.page_text import cut, page_text
+from hearth.searching.page_text import page_text
 from hearth.searching.searxng import Result, Search, SearchError
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import allowed, call
@@ -50,7 +50,7 @@ from hearth.thinking.providers.request import (
     Request,
     Unreachable,
 )
-from hearth.words import one_line, shorten
+from hearth.words import cut, one_line, shorten
 
 log = logging.getLogger(__name__)
 
@@ -340,7 +340,9 @@ class SearchingLooker:
             if not read.text:
                 continue
             title = read.title or titles.get(url) or None
-            pages.append(ReadPage(fetched.url, title, cut(read.text, MAX_PAGE_CHARS)))
+            pages.append(
+                ReadPage(fetched.url, title, cut(read.text, MAX_PAGE_CHARS, " ..."))
+            )
             if len(pages) == MAX_PAGES:
                 break
         return pages

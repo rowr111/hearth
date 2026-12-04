@@ -36,7 +36,7 @@ from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.site.when import day_label
 from hearth.site.words import Words
-from hearth.town.clock import day_of, reflection_day, reflection_span
+from hearth.town.clock import day_of, reflection_day, today_span
 
 CLOSED_SHOWN = 10
 FINDS_SHOWN = 20
@@ -153,7 +153,7 @@ def _day_thoughts(
     """How many thoughts it has had today, and, when `shown`, all of them, newest
     first: there can be a few hundred, so they are only sent when asked for."""
     words = context.words
-    start, end = reflection_span(reflection_day(now))
+    start, end = today_span(now)
     thoughts = Thoughts(conn)
     count = thoughts.count_between(start, end)
     items = None

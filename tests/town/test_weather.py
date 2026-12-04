@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from hearth import outbound
 from hearth.outbound import USER_AGENT
 from hearth.town import weather as weather_module
 from hearth.town.weather import (
@@ -281,7 +282,7 @@ def requests(monkeypatch):
             raise reply
         return io.BytesIO(reply)
 
-    monkeypatch.setattr(weather_module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(outbound.urllib.request, "urlopen", urlopen)
     return sent, replies
 
 

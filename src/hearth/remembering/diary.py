@@ -18,13 +18,13 @@ from pathlib import Path
 from hearth.remembering.fixation import content_words
 from hearth.town.clock import (
     DAY_STARTS_AT,
-    TOWN_FIRST_DAY,
+    a_year_before,
+    date_of,
     day_of,
     reflection_day,
     reflection_span,
     to_local,
 )
-from hearth.words import shorten
 
 HEADING = re.compile(
     r"^--- (\d{2}):(\d{2})(?: \(written (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\))? ---$"
@@ -110,7 +110,7 @@ class Diary:
         def entries_of(day: date) -> list[Entry]:
             return _parse(day, files[day].read_text(encoding="utf-8"))
 
-        year_ago = _a_year_before(today)
+        year_ago = a_year_before(today)
         if year_ago not in files and interests:
             topics = [content_words(name) for name in interests]
             about = [
@@ -145,35 +145,8 @@ class Diary:
         for path in self.folder.glob("*/day-*.txt"):
             name = FILE_NAME.fullmatch(path.stem)
             if name is not None:
-                files[TOWN_FIRST_DAY + timedelta(days=int(name.group(1)) - 1)] = path
+                files[date_of(int(name.group(1)))] = path
         return files
-
-
-# A first sentence ends at a period, exclamation point or question mark followed by a
-# space or the end, or at the Japanese ones, which need no space after them.
-_FIRST_SENTENCE = re.compile(
-    r"\s*(.+?(?:[.!?](?=\s|$)"
-    r"|[\N{IDEOGRAPHIC FULL STOP}\N{FULLWIDTH EXCLAMATION MARK}"
-    r"\N{FULLWIDTH QUESTION MARK}]))",
-    re.DOTALL,
-)
-
-# An excerpt is cut to this many characters too, for writing without spaces, such as
-# Japanese, which a count of words cannot shorten.
-MAX_EXCERPT_CHARS = 240
-
-
-def excerpt(text: str, max_words: int = 30) -> str:
-    """The first sentence of an entry, cut to `max_words` words if it runs long."""
-    first = _FIRST_SENTENCE.match(text)
-    return shorten(first.group(1) if first else text, max_words, MAX_EXCERPT_CHARS)
-
-
-def _a_year_before(day: date) -> date:
-    try:
-        return day.replace(year=day.year - 1)
-    except ValueError:  # 29 February, in a year without one
-        return day.replace(year=day.year - 1, day=28)
 
 
 def _parse(day: date, text: str) -> list[Entry]:

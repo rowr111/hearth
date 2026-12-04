@@ -2,7 +2,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth.config import PROJECT_ROOT
 from hearth.resident.needs import (
     AWAKE_FLOORS,
     NEW_RELIEF,
@@ -85,9 +84,7 @@ def test_time_never_runs_backwards():
 def test_a_full_night_of_sleep_restores_rest():
     sleep = next(
         activity
-        for activity in load_town(PROJECT_ROOT / "content" / "places.toml")
-        .places["home"]
-        .activities
+        for activity in load_town().places["home"].activities
         if activity.label == "sleep"
     )
     needs = needs_at(rest=0.9)
@@ -284,7 +281,7 @@ def test_an_activity_s_costs_raise_needs_over_its_length():
 
 
 def _costly_activities():
-    town = load_town(PROJECT_ROOT / "content" / "places.toml")
+    town = load_town()
     found = {
         activity.label: activity
         for place in town.places.values()

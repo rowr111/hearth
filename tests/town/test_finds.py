@@ -3,10 +3,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth.config import PROJECT_ROOT
 from hearth.town.finds import (
     BROKEN_SHARE,
     COLLECTION_SIZE,
+    FINDS_FILE,
     LEFT_RETURNS_AFTER,
     MAX_FINDS_PER_DAY,
     OBJECT_SHARE,
@@ -22,7 +22,7 @@ from hearth.town.finds import (
 )
 from hearth.town.world import load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 MORNING = datetime(2026, 11, 27, 9).astimezone()
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
 
@@ -39,7 +39,7 @@ def store(conn, *finds):
 
 
 def test_the_real_list_loads_and_every_place_with_finds_has_some():
-    finds = load_finds(PROJECT_ROOT / "content" / "finds.toml", TOWN)
+    finds = load_finds(FINDS_FILE, TOWN)
     assert len({find.name for find in finds}) == len(finds)
     exploring = {
         key
@@ -214,7 +214,7 @@ def test_about_a_third_of_the_objects_are_broken_and_never_a_sight():
 
 
 def test_nothing_listed_is_broken():
-    finds = load_finds(PROJECT_ROOT / "content" / "finds.toml", TOWN)
+    finds = load_finds(FINDS_FILE, TOWN)
     assert all(find.wrong is None for find in finds)
 
 

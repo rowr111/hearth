@@ -3,8 +3,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth.config import PROJECT_ROOT
 from hearth.town.happenings import (
+    HAPPENINGS_FILE,
     MAX_NEEDS,
     MEAN_GAP,
     MEMORY,
@@ -21,7 +21,7 @@ from hearth.town.happenings import (
 )
 from hearth.town.world import load_town
 
-TOWN = load_town(PROJECT_ROOT / "content" / "places.toml")
+TOWN = load_town()
 NOON = datetime(2026, 11, 28, 12).astimezone()
 
 OWL = {
@@ -36,7 +36,7 @@ OWL = {
 
 
 def test_the_real_happenings_are_valid_and_mostly_small():
-    happenings = load_happenings(PROJECT_ROOT / "content" / "happenings.toml", TOWN)
+    happenings = load_happenings(HAPPENINGS_FILE, TOWN)
     assert len(happenings) >= 10
     assert all(h.weight > 0 for h in happenings)
     assert all(-0.2 <= c <= 0.2 for h in happenings for c in h.changes.values())
