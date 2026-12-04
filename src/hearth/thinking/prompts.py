@@ -1,27 +1,45 @@
-"""What the model mind is shown, and the shape of the answer it gives back.
+"""What the model mind is shown, and the shape of the answer it gives back; and the
+pieces of a prompt that every thinker shares.
 
 The prompt has a stable part (who the resident is and how choosing works), which is
 marked for caching, and a changing part (what is true now). Neither contains internal
 ids: moves are plain labels, and memories carry no place keys. The answer's moves are
 limited to the labels on offer, and are checked again here.
+
+The shared pieces: who the resident is (introduction) and its town (town_named); its
+look back on this day a year ago (year_ago); the sections many prompts have, each a
+heading over a list (bulleted), as its day so far (today_so_far), the last few days
+in brief and the notes it left itself; what it is into and its crafts, each in a
+line; the opening of a prompt to make something (day_lines); and where the resident
+is, for what it comes across and what happens to it (Surroundings).
 """
 
-import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.character import Character
+from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
-from hearth.town.clock import day_of, day_text, to_local, when_text
+from hearth.thinking.answers import json_object, object_schema
+from hearth.town.clock import (
+    day_number,
+    day_of,
+    day_text,
+    to_local,
+    town_moment,
+    when_text,
+)
 from hearth.town.world import MAX_MOVES_PER_CHOICE, Observation
 from hearth.words import join, one_line
 
 # A moment the mind wants to remember is at most this long.
 MAX_REMEMBER_CHARS = 240
+# How many of the newest lines of today's feed it is shown.
+FEED_LINES = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +89,127 @@ def year_ago(night: Night | None) -> str:
     return f"A year ago today ({day}), in brief: {night.summary}"
 
 
+def bulleted(heading: str, items: Iterable[str]) -> list[str]:
+    """A section of a prompt: a blank line, `heading`, and each of `items` on a line
+    of its own after a dash; or nothing, without items."""
+    listed = [f"- {item}" for item in items]
+    return ["", heading, *listed] if listed else []
+
+
+def clocked(entry: FeedEntry) -> str:
+    """A line of the feed as the prompts show it: its time, and what it says
+    ("14:05 found a blue feather")."""
+    return f"{to_local(entry.at):%H:%M} {entry.text}"
+
+
+def today_so_far(today: Sequence[FeedEntry]) -> list[str]:
+    """Today's feed as the prompts show it, each line at its time: its newest
+    FEED_LINES lines, but what it only started (its finishing says it)."""
+    done = [entry for entry in today if not entry.text.startswith("started ")]
+    return [clocked(entry) for entry in done[-FEED_LINES:]]
+
+
+def into_line(interests: Sequence[str]) -> str:
+    """What it is into, each described, in a line."""
+    return f"What you are into: {join(interests)}."
+
+
+def crafts_line(practice: Mapping[str, str]) -> str:
+    """Its crafts, each with how it stands at it, in a line."""
+    crafts = ", ".join(f"{skill} ({standing})" for skill, standing in practice.items())
+    return f"Your crafts: {crafts}."
+
+
+def days_in_brief(nights: Sequence[Night]) -> list[str]:
+    """The days before, each as it summed it up that night, oldest first: those it
+    summed up."""
+    return [
+        f"{day_text(day_of(night.day))}: {night.summary}"
+        for night in nights
+        if night.summary
+    ]
+
+
+def last_notes(nights: Sequence[Night]) -> Sequence[str]:
+    """The notes it left itself on the latest of `nights` (oldest first), if any."""
+    return nights[-1].notes if nights else ()
+
+
+class AtWork(Protocol):
+    """What the resident has to go on as it sits down to make something: the time,
+    what it is doing, its day so far, how it feels, what comes to mind, what it is
+    into and in the middle of, and its latest notes on the craft."""
+
+    @property
+    def now(self) -> datetime: ...
+    @property
+    def feelings(self) -> str: ...
+    @property
+    def doing(self) -> str: ...
+    @property
+    def today(self) -> Sequence[FeedEntry]: ...
+    @property
+    def known(self) -> Sequence[str]: ...
+    @property
+    def interests(self) -> Sequence[str]: ...
+    @property
+    def threads(self) -> Sequence[str]: ...
+    @property
+    def practice_notes(self) -> Sequence[PracticeNote]: ...
+
+
+def day_lines(context: AtWork, craft: str) -> list[str]:
+    """The opening of the prompt to make something: the time, what it is doing, its
+    day so far, how it feels, what comes to mind, what it is into and in the middle
+    of, and its latest notes on `craft` ("painting")."""
+    parts = [f"It is {town_moment(context.now)}."]
+    if context.doing:
+        parts.append(f"You are {context.doing}.")
+    parts += bulleted("Today so far:", today_so_far(context.today))
+    parts += ["", context.feelings]
+    parts += bulleted("What comes to mind:", context.known)
+    if context.interests:
+        parts += ["", into_line(context.interests)]
+    parts += bulleted("What you are in the middle of:", context.threads)
+    parts += bulleted(
+        f"Your latest notes on {craft}:",
+        (
+            f"{day_text(day_number(note.at))}: {note.text}"
+            for note in context.practice_notes
+        ),
+    )
+    return parts
+
+
+@dataclass(frozen=True, slots=True)
+class Surroundings:
+    """Where the resident is and how things stand, for what it comes across and
+    what happens to it: the place's internal key (never shown) and how it is named
+    and described, with what is in it; the part of the day and the time; the
+    weather in words (empty when it is not known); and what it is doing (empty for
+    nothing in particular)."""
+
+    place: str
+    place_name: str
+    description: str
+    things: tuple[str, ...]
+    part: str
+    time: str
+    weather: str
+    doing: str
+
+    def lines(self) -> list[str]:
+        """The place, what is around it, the time and the weather, as the model is
+        told them."""
+        parts = [f"Where it is: {self.place_name}. {self.description}"]
+        if self.things:
+            parts.append(f"Around it: {join(self.things)}.")
+        parts.append(f"The time: {self.part}, {self.time}.")
+        if self.weather:
+            parts.append(f"The weather: {self.weather}")
+        return parts
+
+
 def system_prompt(
     identity: Identity,
     beliefs: Sequence[str] = (),
@@ -90,7 +229,7 @@ def system_prompt(
     learned = f"\n\nWhat you have learned about yourself:\n{learned}" if learned else ""
     middle = "\n".join(f"- {thread}" for thread in threads)
     middle = f"\n\nWhat you are in the middle of:\n{middle}" if middle else ""
-    into = f"\n\nWhat you are into: {join(interests)}." if interests else ""
+    into = f"\n\n{into_line(interests)}" if interests else ""
     looked_back = _looked_back(night, now) if night and now else ""
     return (
         f"{introduction(identity, own_lines)}{learned}{middle}{into}{looked_back}\n\n"
@@ -176,10 +315,7 @@ def situation_prompt(
             "let_go, or put back what you are holding instead."
         )
     if practice:
-        crafts = ", ".join(
-            f"{skill} ({standing})" for skill, standing in practice.items()
-        )
-        parts.append(f"Your crafts: {crafts}.")
+        parts.append(crafts_line(practice))
     if recollections:
         parts.append("You remember:")
         parts += [f"- {recollection.describe(now)}" for recollection in recollections]
@@ -188,7 +324,7 @@ def situation_prompt(
         parts += [f"- {line}" for line in known]
     if recent:
         parts.append("Lately:")
-        parts += [f"- {to_local(entry.at):%H:%M} {entry.text}" for entry in recent]
+        parts += [f"- {clocked(entry)}" for entry in recent]
     if observation.outcomes:
         parts.append("What came of your last choices:")
         parts += [f"- {outcome}" for outcome in observation.outcomes]
@@ -212,12 +348,7 @@ def answer_schema(labels: Sequence[str], let_go: Sequence[str] = ()) -> dict[str
     }
     if let_go:
         properties["let_go"] = {"type": "string", "enum": [*let_go, ""]}
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": list(properties),
-        "additionalProperties": False,
-    }
+    return object_schema(properties)
 
 
 def parse_answer(
@@ -228,11 +359,8 @@ def parse_answer(
 
     Returns None if the answer cannot be used, so the caller can fall back.
     """
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict):
+    data = json_object(text, "choice")
+    if data is None:
         return None
     consider, moves, because = (
         data.get("consider"),

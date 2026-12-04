@@ -1,29 +1,28 @@
 """What making something of its own in the workshop shares, at the easel and at the
-keyboard (see thinking.painting and thinking.composing): what the resident has to go
-on as it sits down to make something (AtWork, told as day_lines), asking the big
-model, and never the small one (ask_big_model), mending what it made, line by
-line, once it has looked at it or listened back (MENDING_PROPERTIES, mending_ask and
-parse_mending), and choosing, as it does, whether to show it at the gallery and
-what to take down for it (Showing).
+keyboard (see thinking.painting and thinking.composing): mending what it made, line
+by line, once it has looked at it or listened back (MENDING_PROPERTIES, mending_ask
+and parse_mending), and choosing, as it does, whether to show it at the gallery and
+what to take down for it (Showing, its look_back reading the answer). What it has
+to go on as it sits down to make something is told as prompts.day_lines, and it
+asks the big model, never the small one (calls.ask_big_model). What it made is
+shown to it line by line, by number (numbered_lines), and the scripted makers'
+titles are numbered so none is used twice (unused_title).
 """
 
-from collections.abc import Callable, Mapping, Sequence
+import json
+import logging
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from itertools import count
 from typing import Any, Protocol
 
+from hearth.making.unread import Unread
 from hearth.making.works import SLOTS, Work
-from hearth.remembering.memory import FeedEntry
-from hearth.resident.crafts import PracticeNote
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import allowed, ask_or_none
-from hearth.thinking.providers.request import Picture, Provider, Request
+from hearth.thinking.answers import list_of
 from hearth.toml_files import is_whole
-from hearth.town.clock import day_number, day_text, to_local, town_moment
-from hearth.words import join
 
-# How many of the newest lines of today's feed it is shown.
-FEED_LINES = 60
+log = logging.getLogger(__name__)
+
 # What it makes of what it made is cut to this.
 MOST_IMPRESSION_CHARS = 400
 # What every answer after looking or listening has: what it makes of it (its
@@ -34,43 +33,9 @@ MOST_IMPRESSION_CHARS = 400
 MENDING_PROPERTIES: dict[str, Any] = {
     "impression": {"type": "string"},
     "title": {"type": "string"},
-    "changes": {
-        "type": "array",
-        "items": {
-            "type": "object",
-            "properties": {
-                "line": {"type": "integer"},
-                "becomes": {"type": "string"},
-            },
-            "required": ["line", "becomes"],
-            "additionalProperties": False,
-        },
-    },
+    "changes": list_of({"line": {"type": "integer"}, "becomes": {"type": "string"}}),
     "add": {"type": "string"},
 }
-
-
-class AtWork(Protocol):
-    """What the resident has to go on as it sits down to make something: the time,
-    what it is doing, its day so far, how it feels, what comes to mind, what it is
-    into and in the middle of, and its latest notes on the craft."""
-
-    @property
-    def now(self) -> datetime: ...
-    @property
-    def feelings(self) -> str: ...
-    @property
-    def doing(self) -> str: ...
-    @property
-    def today(self) -> Sequence[FeedEntry]: ...
-    @property
-    def known(self) -> Sequence[str]: ...
-    @property
-    def interests(self) -> Sequence[str]: ...
-    @property
-    def threads(self) -> Sequence[str]: ...
-    @property
-    def practice_notes(self) -> Sequence[PracticeNote]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,64 +49,6 @@ class Mending:
     title: str
     changes: Mapping[int, str] = field(default_factory=dict)
     add: str = ""
-
-
-def day_lines(context: AtWork, craft: str) -> list[str]:
-    """The opening of the prompt to make something: the time, what it is doing, its
-    day so far, how it feels, what comes to mind, what it is into and in the middle
-    of, and its latest notes on `craft` ("painting")."""
-    parts = [f"It is {town_moment(context.now)}."]
-    if context.doing:
-        parts.append(f"You are {context.doing}.")
-    today = [entry for entry in context.today if not entry.text.startswith("started ")]
-    if today:
-        parts += ["", "Today so far:"]
-        parts += [f"- {to_local(e.at):%H:%M} {e.text}" for e in today[-FEED_LINES:]]
-    parts += ["", context.feelings]
-    if context.known:
-        parts += ["", "What comes to mind:", *(f"- {line}" for line in context.known)]
-    if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
-    if context.threads:
-        parts += ["", "What you are in the middle of:"]
-        parts += [f"- {thread}" for thread in context.threads]
-    if context.practice_notes:
-        parts += ["", f"Your latest notes on {craft}:"]
-        parts += [
-            f"- {day_text(day_number(note.at))}: {note.text}"
-            for note in context.practice_notes
-        ]
-    return parts
-
-
-def ask_big_model(
-    provider: Provider,
-    budget: Budget,
-    system: str,
-    prompt: str,
-    max_tokens: int,
-    schema: dict[str, object],
-    doing: str,
-    to: str,
-    image: Picture | None = None,
-) -> str | None:
-    """The answer's text, from the big model at medium effort; or None if there is
-    none: the day's allowance does not allow the big model (logged as too tired
-    `to`, "paint"), it could not be reached, or the answer stopped early (see
-    calls). `doing` is what the call is for, in the log."""
-    model = provider.writing_model
-    if not allowed(budget, model, to):
-        return None
-    request = Request(
-        model=model,
-        system=system,
-        prompt=prompt,
-        max_tokens=max_tokens,
-        effort="medium",
-        schema=schema,
-        image=image,
-    )
-    return ask_or_none(provider, budget, request, doing)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +116,54 @@ class Showing:
             raise TypeError("not the shape asked for")
         return put, take or None
 
+    def look_back(self, text: str) -> tuple[Mending, bool, int | None] | None:
+        """What it made of its work, looked at or listened back to, from the answer
+        `text`: its mending, whether it shows it, and the slot it takes down for it
+        (None for none); or None, logged, if the answer is not the JSON asked
+        for."""
+        try:
+            data = json.loads(text)
+            mending = parse_mending(data)
+            shown, taken = self.parse(data)
+        except (ValueError, KeyError, TypeError) as error:
+            log.warning(
+                "What it made of its %s could not be read: %s", self.what, error
+            )
+            return None
+        return mending, shown, taken
+
+
+class Line(Protocol):
+    """A line of what it made that could be read: a shape, or a phrase."""
+
+    def text(self) -> str:
+        """The line as it is kept."""
+        ...
+
+
+def numbered_lines(
+    lines: Sequence[Line | str], unread: Sequence[Unread], verb: str
+) -> list[str]:
+    """`lines`, each by its number (counting from 1), as it is kept (a note to
+    itself as it wrote it); then any lines of what it wrote that could not be `verb`
+    ("painted"), each with why."""
+    parts = [
+        f"{number}: {line if isinstance(line, str) else line.text()}"
+        for number, line in enumerate(lines, start=1)
+    ]
+    if unread:
+        parts += ["", f"These lines of what you wrote could not be {verb}:"]
+        parts += [f'- "{u.line}": {u.why}' for u in unread]
+    return parts
+
+
+def unused_title(stem: str, made: Iterable[Work | None]) -> str:
+    """The first title "{stem}, 1", "{stem}, 2" and on that none of `made` has."""
+    titles = {work.title for work in made if work}
+    return next(
+        title for number in count(1) if (title := f"{stem}, {number}") not in titles
+    )
+
 
 def mending_ask(adding: str) -> str:
     """How it is asked for the lines it changes and adds, `adding` saying where an
@@ -251,7 +206,6 @@ def _a_change(change: object) -> bool:
     becomes."""
     return (
         isinstance(change, dict)
-        and isinstance(change.get("line"), int)
-        and not isinstance(change.get("line"), bool)
+        and is_whole(change.get("line"))
         and isinstance(change.get("becomes"), str)
     )

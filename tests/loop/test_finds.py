@@ -176,7 +176,7 @@ def test_what_the_finder_makes_up_is_kept_as_made_up_with_where_it_was(conn):
     held = finds.held()
     assert (held.name, held.made_up) == ("a blue feather", True)
     [context] = finder.contexts
-    assert (context.place, context.kind, context.doing) == (
+    assert (context.around.place, context.kind, context.around.doing) == (
         "home",
         "object",
         "tidying the den",

@@ -15,43 +15,35 @@ The scripted reader, for running without a model, reads the shelf in order and
 notes only that it read on. It costs nothing.
 """
 
-import json
 import random
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol
 
 from hearth.reading.books import FINISHED, PUT_DOWN, Book, Pages
 from hearth.resident.character import Character
 from hearth.resident.identity import Identity
+from hearth.thinking.answers import json_object, object_schema
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import allowed, ask_or_none
-from hearth.thinking.prompts import introduction, own_texts
-from hearth.thinking.providers.request import Provider, Request
+from hearth.thinking.calls import ask_small_model
+from hearth.thinking.prompts import into_line, introduction, own_texts
+from hearth.thinking.providers.request import Provider
 from hearth.town.clock import town_moment
-from hearth.words import cut, join, one_line
+from hearth.words import cut, one_line
 
 # What the answers are: the number of the book it chooses ("none" for none); and,
 # after a sitting, what struck it, a line for its notebook ("" for none), and
 # whether it goes on with the book next time.
 NONE = "none"
-CHOICE_SCHEMA = {
-    "type": "object",
-    "properties": {"book": {"type": "string"}},
-    "required": ["book"],
-    "additionalProperties": False,
-}
-SITTING_SCHEMA = {
-    "type": "object",
-    "properties": {
+CHOICE_SCHEMA = object_schema({"book": {"type": "string"}})
+SITTING_SCHEMA = object_schema(
+    {
         "struck": {"type": "string"},
         "line": {"type": "string"},
         "go_on": {"type": "boolean"},
-    },
-    "required": ["struck", "line", "go_on"],
-    "additionalProperties": False,
-}
+    }
+)
 CHOICE_MAX_TOKENS = 200
 SITTING_MAX_TOKENS = 1000
 # The most of what struck it that is kept, in characters.
@@ -132,25 +124,18 @@ class ScriptedReader:
         return Sitting(f"It read on in {book.title}.", None, go_on=True)
 
 
+@dataclass(frozen=True, slots=True)
 class ModelReader:
     """Reading with the small model: a few pages at a time, and what it makes of
     them in a sentence or two, so it never uses the big one. Choosing, it is shown
     the shelf in a new order each time, from `rng`, as a model leans toward what is
     listed first."""
 
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        character: Character | None = None,
-        rng: random.Random | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.character = character
-        self.rng = rng if rng is not None else random.Random()
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    character: Character | None = None
+    rng: random.Random = field(default_factory=random.Random)
 
     def choose_book(self, context: ChoiceContext) -> Book | None:
         if not context.shelf:
@@ -159,48 +144,30 @@ class ModelReader:
         shown = replace(
             context, shelf=self.rng.sample(context.shelf, len(context.shelf))
         )
-        text = self._ask(
+        text = ask_small_model(
+            self.provider,
+            self.budget,
             choice_system_prompt(self.identity, own_texts(self.character)),
             choice_prompt(shown),
             CHOICE_MAX_TOKENS,
             CHOICE_SCHEMA,
             "choose a book",
+            "read",
         )
         return parse_choice(text, shown.shelf) if text is not None else None
 
     def read(self, context: SittingContext) -> Sitting | None:
-        text = self._ask(
+        text = ask_small_model(
+            self.provider,
+            self.budget,
             sitting_system_prompt(self.identity, own_texts(self.character)),
             sitting_prompt(context),
             SITTING_MAX_TOKENS,
             SITTING_SCHEMA,
             "read",
+            "read",
         )
         return parse_sitting(text) if text is not None else None
-
-    def _ask(
-        self,
-        system: str,
-        prompt: str,
-        max_tokens: int,
-        schema: dict[str, object],
-        doing: str,
-    ) -> str | None:
-        """The answer's text, or None if there is none: the day's allowance does
-        not allow the small model, it could not be reached, or the answer stopped
-        early (see calls)."""
-        model = self.provider.routine_model
-        if not allowed(self.budget, model, "read"):
-            return None
-        request = Request(
-            model=model,
-            system=system,
-            prompt=prompt,
-            max_tokens=max_tokens,
-            effort="low",
-            schema=schema,
-        )
-        return ask_or_none(self.provider, self.budget, request, doing)
 
 
 def choice_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
@@ -216,7 +183,7 @@ def choice_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> s
 def choice_prompt(context: ChoiceContext) -> str:
     parts = [f"It is {town_moment(context.now)}.", "", context.feelings]
     if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
+        parts += ["", into_line(context.interests)]
     parts += ["", "On your bookshelf:"]
     for number, on in enumerate(context.shelf, start=1):
         book = on.book
@@ -261,7 +228,7 @@ def sitting_prompt(context: SittingContext) -> str:
         by += f", translated by {book.translator}"
     parts = [f"It is {town_moment(context.now)}.", "", context.feelings]
     if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
+        parts += ["", into_line(context.interests)]
     parts += ["", f"You are reading {book.title}, {by}{_in_language(book)}."]
     if pages.first:
         parts.append("These are its first pages.")
@@ -289,11 +256,8 @@ def parse_choice(text: str, shelf: Sequence[OnShelf]) -> Book | None:
     """The book the resident chose, from its answer `text` (as CHOICE_SCHEMA asks):
     the one on `shelf` its number names; or None for none, or an answer that cannot
     be read."""
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict) or not isinstance(data.get("book"), str):
+    data = json_object(text, "choice of a book")
+    if data is None or not isinstance(data.get("book"), str):
         return None
     number = data["book"].strip().removeprefix("#").strip()
     if not number.isdigit() or not 1 <= int(number) <= len(shelf):
@@ -305,11 +269,8 @@ def parse_sitting(text: str) -> Sitting | None:
     """What the resident made of a sitting, from its answer `text` (as
     SITTING_SCHEMA asks); or None if it cannot be read, or says nothing of what
     struck it. Whether its line goes in the notebook is for reading.books to say."""
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict):
+    data = json_object(text, "sitting")
+    if data is None:
         return None
     struck, line, go_on = data.get("struck"), data.get("line"), data.get("go_on")
     if not isinstance(struck, str) or not isinstance(line, str):

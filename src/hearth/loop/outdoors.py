@@ -10,7 +10,7 @@ from hearth.loop.life import Life
 from hearth.storage import load_state_value, save_state, transaction
 from hearth.thinking.happener import Happener, HappeningContext
 from hearth.town.chores import Chores
-from hearth.town.clock import clock_text, part_of_day, real_clock, to_local
+from hearth.town.clock import real_clock
 from hearth.town.happenings import REPEAT_WITHIN, next_moment
 from hearth.town.moves import Activity, Move
 from hearth.town.weather import (
@@ -191,20 +191,10 @@ class Outdoors:
         self, now: datetime, key: str, move: Move | None, asleep: bool
     ) -> HappeningContext:
         """Where it is and how things stand, for what happens now."""
-        place = self.life.world.town.places[key]
-        local = to_local(now)
-        part = part_of_day(local)
-        weather = self.life.world.weather
+        doing = move.doing if move is not None and not asleep else ""
         return HappeningContext(
-            place=key,
-            place_name=place.name,
-            description=place.description,
-            things=tuple(place.things),
-            part=part,
-            time=clock_text(local),
-            weather=weather.describe(daylight=part != "night") if weather else "",
+            around=self.life.surroundings(now, key, doing),
             asleep=asleep,
-            doing=move.doing if move is not None and not asleep else "",
             recent=tuple(text for _, text in self.recent_happenings),
         )
 

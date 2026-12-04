@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from hearth.thinking.answers import list_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask
 from hearth.thinking.providers.request import Provider, Request, Unreachable
@@ -35,27 +36,18 @@ SAN = chr(0x3055) + chr(0x3093)
 # another (such as a letter in German), which is put into both.
 IN = ("en", "ja", "other")
 
-ANSWER_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "texts": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "number": {"type": "integer"},
-                    "language": {"type": "string", "enum": list(IN)},
-                    "en": {"type": "string"},
-                    "ja": {"type": "string"},
-                },
-                "required": ["number", "language", "en", "ja"],
-                "additionalProperties": False,
-            },
-        }
-    },
-    "required": ["texts"],
-    "additionalProperties": False,
-}
+ANSWER_SCHEMA = object_schema(
+    {
+        "texts": list_of(
+            {
+                "number": {"type": "integer"},
+                "language": {"type": "string", "enum": list(IN)},
+                "en": {"type": "string"},
+                "ja": {"type": "string"},
+            }
+        )
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)

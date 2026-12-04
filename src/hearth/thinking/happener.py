@@ -23,11 +23,12 @@ import logging
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
+from hearth.thinking.answers import list_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_or_none
-from hearth.thinking.prompts import town_named
+from hearth.thinking.prompts import Surroundings, bulleted, town_named
 from hearth.thinking.providers.request import Provider, Request
 from hearth.town.happenings import (
     MAX_NEEDS,
@@ -47,47 +48,29 @@ MAX_TOKENS = 1024
 MAX_WORDS = 16
 MAX_CHARS = 120
 
-HAPPENING_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
+HAPPENING_SCHEMA = object_schema(
+    {
         "text": {"type": "string"},
-        "needs": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "need": {"type": "string", "enum": list(NEEDS)},
-                    "stronger": {"type": "boolean"},
-                },
-                "required": ["need", "stronger"],
-                "additionalProperties": False,
-            },
-        },
+        "needs": list_of(
+            {
+                "need": {"type": "string", "enum": list(NEEDS)},
+                "stronger": {"type": "boolean"},
+            }
+        ),
         "size": {"type": "string", "enum": list(SIZES)},
         "memorable": {"type": "boolean"},
-    },
-    "required": ["text", "needs", "size", "memorable"],
-    "additionalProperties": False,
-}
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
 class HappeningContext:
-    """Where the resident is and how things stand: the place's internal key (for
-    the list, never shown) and how it is named and described, with what is in it;
-    the part of the day and the time; the weather in words (empty when it is not
-    known); whether it is asleep; what it is doing (empty for nothing in
-    particular); and the happenings of the last few days, which none may be like."""
+    """Where the resident is and how things stand (see prompts.Surroundings: the
+    place's key is for the list); whether it is asleep; and the happenings of the
+    last few days, which none may be like."""
 
-    place: str
-    place_name: str
-    description: str
-    things: tuple[str, ...]
-    part: str
-    time: str
-    weather: str
+    around: Surroundings
     asleep: bool
-    doing: str
     recent: tuple[str, ...]
 
 
@@ -107,8 +90,8 @@ class ScriptedHappener:
     def happen(self, context: HappeningContext, rng: random.Random) -> Happening | None:
         return pick_listed(
             self.listed,
-            context.place,
-            context.part,
+            context.around.place,
+            context.around.part,
             context.asleep,
             context.recent,
             rng,
@@ -193,21 +176,16 @@ def happener_system_prompt(species: str, town: str | None = None) -> str:
 
 
 def happening_prompt(context: HappeningContext) -> str:
-    parts = [f"Where it is: {context.place_name}. {context.description}"]
-    if context.things:
-        parts.append(f"Around it: {join(context.things)}.")
-    parts.append(f"The time: {context.part}, {context.time}.")
-    if context.weather:
-        parts.append(f"The weather: {context.weather}")
+    parts = context.around.lines()
     if context.asleep:
         parts.append("It is asleep.")
-    elif context.doing:
-        parts.append(f"It is {context.doing}.")
+    elif context.around.doing:
+        parts.append(f"It is {context.around.doing}.")
     else:
         parts.append("It is not doing anything in particular.")
-    if context.recent:
-        parts += ["", "What happened lately, not to be repeated or echoed:"]
-        parts += [f"- {text}" for text in context.recent]
+    parts += bulleted(
+        "What happened lately, not to be repeated or echoed:", context.recent
+    )
     parts += ["", "Make up one small happening."]
     return "\n".join(parts)
 

@@ -13,7 +13,8 @@ from hearth.resident.crafts import Craft, Crafts, PracticeNote
 from hearth.resident.knowhow import KnowHow
 from hearth.resident.practice import RUST_AFTER, Practice, climbed
 from hearth.storage import transaction
-from hearth.thinking.reflection import Reflection, ReflectionContext
+from hearth.thinking.reflection import ReflectionContext
+from hearth.thinking.reflection_answer import Reflection
 from hearth.thinking.writer import PracticeContext, Writer
 from hearth.town.clock import day_start
 from hearth.town.moves import MAKINGS, Activity

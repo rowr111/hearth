@@ -19,15 +19,16 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 
 from hearth.making.works import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
 from hearth.resident.character import Character
 from hearth.resident.identity import Identity
+from hearth.thinking.answers import list_of, object_schema
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import allowed, ask_or_none
+from hearth.thinking.calls import ask_small_model
 from hearth.thinking.prompts import introduction, own_texts
-from hearth.thinking.providers.request import Provider, Request
+from hearth.thinking.providers.request import Provider
 from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
 from hearth.words import one_line
@@ -36,40 +37,25 @@ log = logging.getLogger(__name__)
 
 MAX_TOKENS = 8000
 
-TIDY_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "file": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "piece": {"type": "integer"},
-                    "folder": {"type": "string"},
-                    "inside": {"type": "string"},
-                },
-                "required": ["piece", "folder", "inside"],
-                "additionalProperties": False,
-            },
-        },
-        "rename": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "folder": {"type": "string"},
-                    "inside": {"type": "string"},
-                    "to": {"type": "string"},
-                },
-                "required": ["folder", "inside", "to"],
-                "additionalProperties": False,
-            },
-        },
+TIDY_SCHEMA = object_schema(
+    {
+        "file": list_of(
+            {
+                "piece": {"type": "integer"},
+                "folder": {"type": "string"},
+                "inside": {"type": "string"},
+            }
+        ),
+        "rename": list_of(
+            {
+                "folder": {"type": "string"},
+                "inside": {"type": "string"},
+                "to": {"type": "string"},
+            }
+        ),
         "take_out": {"type": "array", "items": {"type": "integer"}},
-    },
-    "required": ["file", "rename", "take_out"],
-    "additionalProperties": False,
-}
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,34 +129,26 @@ class ScriptedTidier:
         return None
 
 
+@dataclass(frozen=True, slots=True)
 class ModelTidier:
     """Tidying with the small model, so it never uses the big one."""
 
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        character: Character | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.character = character
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    character: Character | None = None
 
     def tidy(self, context: TidyContext) -> Tidy | None:
-        model = self.provider.routine_model
-        if not allowed(self.budget, model, "tidy the cabinet"):
-            return None
-        request = Request(
-            model=model,
-            system=tidy_system_prompt(self.identity, own_texts(self.character)),
-            prompt=tidy_prompt(context),
-            max_tokens=MAX_TOKENS,
-            effort="low",
-            schema=TIDY_SCHEMA,
+        text = ask_small_model(
+            self.provider,
+            self.budget,
+            tidy_system_prompt(self.identity, own_texts(self.character)),
+            tidy_prompt(context),
+            MAX_TOKENS,
+            TIDY_SCHEMA,
+            "tidy the cabinet",
+            "tidy the cabinet",
         )
-        text = ask_or_none(self.provider, self.budget, request, "tidy the cabinet")
         return parse_tidy(text, len(context.pieces)) if text is not None else None
 
 

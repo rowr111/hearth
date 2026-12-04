@@ -11,12 +11,11 @@ at the desk (see pieces), answered as a form, a title and the text, with which
 serial it goes on with, if any.
 """
 
-import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from hearth.mail.board import MAX_PIN_CHARS, PIN_KINDS, Pin, PinKind
 from hearth.mail.letters import Letter
@@ -26,8 +25,9 @@ from hearth.remembering.nights import Night
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
+from hearth.thinking.answers import json_object, object_schema
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import allowed, ask_or_none, writing_model
+from hearth.thinking.calls import ask_or_none, ask_small_model, writing_model
 from hearth.thinking.pieces import (
     PIECE_SCHEMA,
     PieceContext,
@@ -36,12 +36,20 @@ from hearth.thinking.pieces import (
     piece_prompt,
     piece_system_prompt,
 )
-from hearth.thinking.prompts import introduction, own_texts, year_ago
+from hearth.thinking.prompts import (
+    bulleted,
+    days_in_brief,
+    into_line,
+    introduction,
+    last_notes,
+    own_texts,
+    today_so_far,
+    year_ago,
+)
 from hearth.thinking.providers.request import Provider, Request
 from hearth.town.clock import (
     birthday_text,
     day_number,
-    day_of,
     day_text,
     to_local,
     town_moment,
@@ -50,21 +58,14 @@ from hearth.town.clock import (
 from hearth.words import join
 
 MAX_TOKENS = 8000
-FEED_LINES = 60
 PIN_MAX_TOKENS = 1024
 NOTE_MAX_TOKENS = 1024
 # How long a note on a go at a craft is asked to be: well inside what is kept of
 # one (MAX_NOTE_CHARS in resident.crafts).
 NOTE_WORDS = 40
-PIN_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "kind": {"type": "string", "enum": list(PIN_KINDS)},
-        "text": {"type": "string"},
-    },
-    "required": ["kind", "text"],
-    "additionalProperties": False,
-}
+PIN_SCHEMA = object_schema(
+    {"kind": {"type": "string", "enum": list(PIN_KINDS)}, "text": {"type": "string"}}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,18 +249,12 @@ SCRIPTED_PINS = (
 )
 
 
+@dataclass(frozen=True, slots=True)
 class ModelWriter:
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        character: Character | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.character = character
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    character: Character | None = None
 
     def write_diary(self, context: DiaryContext) -> str | None:
         system = diary_system_prompt(self.identity, own_texts(self.character))
@@ -271,57 +266,54 @@ class ModelWriter:
 
     def write_pin(self, context: PinContext) -> PinText | None:
         """One sentence is plenty for the small model, so pins never use the big one."""
-        model = self.provider.routine_model
-        if not allowed(self.budget, model, "think of anything to pin"):
-            return None
-        request = Request(
-            model=model,
-            system=pin_system_prompt(
-                self.identity, context.keeper, own_texts(self.character)
-            ),
-            prompt=pin_prompt(context),
-            max_tokens=PIN_MAX_TOKENS,
-            effort="low",
-            schema=PIN_SCHEMA,
+        text = ask_small_model(
+            self.provider,
+            self.budget,
+            pin_system_prompt(self.identity, context.keeper, own_texts(self.character)),
+            pin_prompt(context),
+            PIN_MAX_TOKENS,
+            PIN_SCHEMA,
+            "pin",
+            "think of anything to pin",
         )
-        text = ask_or_none(self.provider, self.budget, request, "pin")
         return parse_pin(text) if text is not None else None
 
     def write_practice_note(self, context: PracticeContext) -> str | None:
         """A sentence or two is plenty for the small model, so these never use the big
         one."""
-        model = self.provider.routine_model
-        if not allowed(self.budget, model, "note how the practice went"):
-            return None
-        request = Request(
-            model=model,
-            system=practice_system_prompt(self.identity, own_texts(self.character)),
-            prompt=practice_prompt(context),
-            max_tokens=NOTE_MAX_TOKENS,
-            effort="low",
+        text = ask_small_model(
+            self.provider,
+            self.budget,
+            practice_system_prompt(self.identity, own_texts(self.character)),
+            practice_prompt(context),
+            NOTE_MAX_TOKENS,
+            None,
+            "note the practice",
+            "note how the practice went",
         )
-        text = ask_or_none(self.provider, self.budget, request, "note the practice")
         return (text or "").strip() or None
 
     def write_piece(self, context: PieceContext) -> PieceText | None:
-        model = writing_model(self.provider, self.budget, "write")
-        if model is None:
-            return None
-        request = Request(
-            model=model,
-            system=piece_system_prompt(self.identity, own_texts(self.character)),
-            prompt=piece_prompt(context),
-            max_tokens=MAX_TOKENS,
-            effort="medium",
-            schema=PIECE_SCHEMA,
-        )
-        text = ask_or_none(
-            self.provider, self.budget, request, "write something of its own"
+        text = self._write(
+            piece_system_prompt(self.identity, own_texts(self.character)),
+            piece_prompt(context),
+            "write something of its own",
+            PIECE_SCHEMA,
         )
         open_serials = {open_serial.serial.id for open_serial in context.serials}
         return parse_piece(text, open_serials) if text is not None else None
 
-    def _write(self, system: str, prompt: str) -> str | None:
+    def _write(
+        self,
+        system: str,
+        prompt: str,
+        doing: str = "write",
+        schema: Mapping[str, Any] | None = None,
+    ) -> str | None:
+        """What it writes, with the big model while the day's allowance allows it,
+        then the small one (see calls.writing_model), in the shape of `schema` if
+        there is one; or None if nothing gets written. `doing` is what it is for,
+        in the log."""
         model = writing_model(self.provider, self.budget, "write")
         if model is None:
             return None
@@ -331,8 +323,9 @@ class ModelWriter:
             prompt=prompt,
             max_tokens=MAX_TOKENS,
             effort="medium",
+            schema=schema,
         )
-        text = ask_or_none(self.provider, self.budget, request, "write")
+        text = ask_or_none(self.provider, self.budget, request, doing)
         return (text or "").strip() or None
 
 
@@ -350,39 +343,33 @@ def diary_prompt(context: DiaryContext) -> str:
     parts = [f"It is {town_moment(context.now)}."]
     if years := years_here(day_number(context.now)):
         parts.append(birthday_text(years))
-    parts += ["", "Today so far:"]
-    today = [entry for entry in context.today if not entry.text.startswith("started ")]
+    # Its day so far is headed even when nothing has happened yet.
     parts += [
-        f"- {to_local(entry.at):%H:%M} {entry.text}" for entry in today[-FEED_LINES:]
+        "",
+        "Today so far:",
+        *(f"- {line}" for line in today_so_far(context.today)),
     ]
     parts += ["", context.feelings]
-    if context.recollections:
-        parts += ["", "You remember:"]
-        parts += [f"- {r.describe(context.now)}" for r in context.recollections]
-    parts += _known_lines(context.known)
-    summaries = [night for night in context.earlier_nights if night.summary]
-    if summaries:
-        parts += ["", "The last few days, in brief:"]
-        parts += [
-            f"- {day_text(day_of(night.day))}: {night.summary}" for night in summaries
-        ]
+    parts += bulleted(
+        "You remember:", (r.describe(context.now) for r in context.recollections)
+    )
+    parts += bulleted("What comes to mind:", context.known)
+    parts += bulleted(
+        "The last few days, in brief:", days_in_brief(context.earlier_nights)
+    )
     if looked_back := year_ago(context.year_ago):
         parts += ["", looked_back]
-    notes = context.earlier_nights[-1].notes if context.earlier_nights else ()
-    if notes:
-        parts += ["", "Notes you left yourself:"]
-        parts += [f"- {note}" for note in notes]
-    if context.threads:
-        parts += ["", "What you are in the middle of:"]
-        parts += [f"- {thread}" for thread in context.threads]
+    parts += bulleted("Notes you left yourself:", last_notes(context.earlier_nights))
+    parts += bulleted("What you are in the middle of:", context.threads)
     if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
-    if context.practice_notes:
-        parts += ["", "What you noted after practicing today:"]
-        parts += [
-            f"- {to_local(note.at):%H:%M} {note.craft}: {note.text}"
+        parts += ["", into_line(context.interests)]
+    parts += bulleted(
+        "What you noted after practicing today:",
+        (
+            f"{to_local(note.at):%H:%M} {note.craft}: {note.text}"
             for note in context.practice_notes
-        ]
+        ),
+    )
     tips = {craft: listed for craft, listed in context.know_how.items() if listed}
     if tips:
         parts += ["", "What you have worked out about the crafts you practiced today:"]
@@ -423,20 +410,20 @@ def practice_prompt(context: PracticeContext) -> str:
             "rusty."
         )
     parts += ["", context.feelings]
-    if context.projects:
-        parts += ["", f"What you are working on in {context.craft}:"]
-        parts += [f"- {project}" for project in context.projects]
-    if context.know_how:
-        parts += ["", f"What you have worked out about {context.craft}:"]
-        parts += [f"- {tip}" for tip in context.know_how]
+    parts += bulleted(f"What you are working on in {context.craft}:", context.projects)
+    parts += bulleted(
+        f"What you have worked out about {context.craft}:", context.know_how
+    )
     if context.made:
         parts += ["", *context.made]
     if context.earlier_notes:
-        parts += ["", f"Your last notes on {context.craft}:"]
-        parts += [
-            f"- {day_text(day_number(note.at))}: {note.text}"
-            for note in context.earlier_notes
-        ]
+        parts += bulleted(
+            f"Your last notes on {context.craft}:",
+            (
+                f"{day_text(day_number(note.at))}: {note.text}"
+                for note in context.earlier_notes
+            ),
+        )
     else:
         parts += ["", f"This is the first note you have made on {context.craft}."]
     return "\n".join(parts)
@@ -461,19 +448,15 @@ def letter_prompt(context: LetterContext) -> str:
     for letter in context.letters:
         parts += [f"--- {town_moment(letter.at)} ---", letter.text]
     parts += ["--- end of letters ---"]
-    if context.recollections:
-        parts += ["", f"You remember about {context.sender}:"]
-        parts += [f"- {r.describe(context.now)}" for r in context.recollections]
-    parts += _known_lines(context.known)
-    if context.promises:
-        parts += ["", f"What you have promised {context.sender}:"]
-        parts += [f"- {promise}" for promise in context.promises]
+    parts += bulleted(
+        f"You remember about {context.sender}:",
+        (r.describe(context.now) for r in context.recollections),
+    )
+    parts += bulleted("What comes to mind:", context.known)
+    parts += bulleted(f"What you have promised {context.sender}:", context.promises)
     if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
-    today = [entry for entry in context.today if not entry.text.startswith("started ")]
-    if today:
-        parts += ["", "Today so far:"]
-        parts += [f"- {to_local(e.at):%H:%M} {e.text}" for e in today[-FEED_LINES:]]
+        parts += ["", into_line(context.interests)]
+    parts += bulleted("Today so far:", today_so_far(context.today))
     parts += ["", context.feelings]
     return "\n".join(parts)
 
@@ -499,30 +482,17 @@ def pin_prompt(context: PinContext) -> str:
         parts += [f"- ({pin.kind}) {pin.text}" for pin in context.pinned]
     else:
         parts.append("The noticeboard is empty.")
-    parts += _known_lines(context.known)
+    parts += bulleted("What comes to mind:", context.known)
     if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
-    today = [entry for entry in context.today if not entry.text.startswith("started ")]
-    if today:
-        parts += ["", "Today so far:"]
-        parts += [f"- {to_local(e.at):%H:%M} {e.text}" for e in today[-FEED_LINES:]]
+        parts += ["", into_line(context.interests)]
+    parts += bulleted("Today so far:", today_so_far(context.today))
     parts += ["", context.feelings]
     return "\n".join(parts)
 
 
-def _known_lines(known: Sequence[str]) -> list[str]:
-    """What comes to mind, as prompt lines, or nothing."""
-    if not known:
-        return []
-    return ["", "What comes to mind:", *(f"- {line}" for line in known)]
-
-
 def parse_pin(text: str) -> PinText | None:
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict):
+    data = json_object(text, "pin")
+    if data is None:
         return None
     kind, words = data.get("kind"), data.get("text")
     if kind not in PIN_KINDS or not isinstance(words, str):

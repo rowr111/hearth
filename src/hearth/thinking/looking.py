@@ -41,15 +41,9 @@ from hearth.searching.opening import Opener, OpenError
 from hearth.searching.page_text import page_text
 from hearth.searching.searxng import Result, Search, SearchError
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import allowed, call
-from hearth.thinking.prompts import introduction, own_texts
-from hearth.thinking.providers.request import (
-    Answer,
-    LookUp,
-    Provider,
-    Request,
-    Unreachable,
-)
+from hearth.thinking.calls import allowed, call_or_none
+from hearth.thinking.prompts import bulleted, introduction, own_texts
+from hearth.thinking.providers.request import Answer, LookUp, Provider, Request
 from hearth.words import cut, one_line, shorten
 
 log = logging.getLogger(__name__)
@@ -158,18 +152,12 @@ class ScriptedLooker:
         return None
 
 
+@dataclass(frozen=True, slots=True)
 class ModelLooker:
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        character: Character | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.character = character
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    character: Character | None = None
 
     def look_up(self, context: LookupContext) -> LookedUp | None:
         """Look it up with the small model, or None if that is not within the day's
@@ -186,49 +174,23 @@ class ModelLooker:
             effort="low",
             look_up=LOOK_UP,
         )
-        try:
-            answer = call(self.provider, self.budget, request, "look something up")
-        except Unreachable:
+        answer = call_or_none(self.provider, self.budget, request, "look something up")
+        if answer is None:
             return None
-        searches, pages = answer.searches, answer.pages
-        if answer.stopped == "refused":
-            log.info("Thought better of looking that up: the model refused.")
-            return LookedUp("", (), searches, pages, declined=True)
-        if answer.stopped != "done":
-            log.warning(
-                "Could not look something up: the answer stopped early (%s).",
-                answer.reason,
-            )
-            return None
-        text = shorten(one_line(answer.text), MAX_FOUND_WORDS, MAX_FOUND_CHARS)
-        if not text:
-            return None
-        if declines(text):
-            log.info("Thought better of looking that up.")
-            return LookedUp("", (), searches, pages, declined=True)
-        log.info("Looked something up: %d searches, %d pages.", searches, pages)
-        return LookedUp(text, sources_in(answer), searches, pages)
+        return _found(answer, answer.searches, answer.pages, sources_in(answer))
 
 
+@dataclass(frozen=True, slots=True)
 class SearchingLooker:
     """Looks things up through a search service (`search`), opening pages with
     `opener`, and the small model reading them, as the module says."""
 
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        search: Search,
-        opener: Opener,
-        character: Character | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.search = search
-        self.opener = opener
-        self.character = character
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    search: Search
+    opener: Opener
+    character: Character | None = None
 
     def look_up(self, context: LookupContext) -> LookedUp | None:
         """Look it up, or None if that is not within the day's allowance, the
@@ -238,10 +200,14 @@ class SearchingLooker:
         if not allowed(self.budget, model, "look anything up"):
             return None
         own_lines = own_texts(self.character)
-        chosen = self._search_words(context, own_lines)
-        if not isinstance(chosen, str):
-            return chosen
-        words = chosen
+        asked = self._search_words(context, own_lines)
+        if asked is None:
+            return None
+        words = _typed(asked.text)
+        if _thought_better(asked, words):
+            return LookedUp("", (), 0, 0, declined=True)
+        if not words:
+            return None
         try:
             results = self.search.search(words)
         except SearchError as error:
@@ -263,38 +229,22 @@ class SearchingLooker:
             max_tokens=MAX_TOKENS,
             effort="low",
         )
-        try:
-            answer = call(self.provider, self.budget, request, "look something up")
-        except Unreachable:
+        answer = call_or_none(self.provider, self.budget, request, "look something up")
+        if answer is None:
             return None
-        if answer.stopped == "refused":
-            log.info("Thought better of looking that up: the model refused.")
-            return LookedUp("", (), searches, len(pages), declined=True)
-        if answer.stopped != "done":
-            log.warning(
-                "Could not look something up: the answer stopped early (%s).",
-                answer.reason,
-            )
-            return None
-        text = shorten(one_line(answer.text), MAX_FOUND_WORDS, MAX_FOUND_CHARS)
-        if not text:
-            return None
-        if declines(text):
-            log.info("Thought better of looking that up.")
-            return LookedUp("", (), searches, len(pages), declined=True)
-        log.info(
-            "Looked something up through the search service: %d searches, %d pages.",
+        return _found(
+            answer,
             searches,
             len(pages),
+            read_sources(pages, results),
+            " through the search service",
         )
-        return LookedUp(text, read_sources(pages, results), searches, len(pages))
 
     def _search_words(
         self, context: LookupContext, own_lines: Sequence[str]
-    ) -> str | LookedUp | None:
-        """What it types into the search box; or that it thought better of it, as
-        not suiting the town; or None if the model cannot be reached or says
-        nothing it can search for."""
+    ) -> Answer | None:
+        """The answer to what it types into the search box, or None if the model
+        cannot be reached or its answer was cut short (see calls.call_or_none)."""
         request = Request(
             model=self.provider.routine_model,
             system=search_words_system_prompt(self.identity, own_lines),
@@ -302,28 +252,9 @@ class SearchingLooker:
             max_tokens=MAX_WORDS_TOKENS,
             effort="low",
         )
-        try:
-            answer = call(
-                self.provider, self.budget, request, "choose what to search for"
-            )
-        except Unreachable:
-            return None
-        if answer.stopped == "refused":
-            log.info("Thought better of looking that up: the model refused.")
-            return LookedUp("", (), 0, 0, declined=True)
-        if answer.stopped != "done":
-            log.warning(
-                "Could not choose what to search for: the answer stopped early (%s).",
-                answer.reason,
-            )
-            return None
-        words = shorten(
-            one_line(answer.text).strip("\"'`"), MAX_SEARCH_WORDS, MAX_SEARCH_CHARS
-        ).removesuffix("...")
-        if declines(words):
-            log.info("Thought better of looking that up.")
-            return LookedUp("", (), 0, 0, declined=True)
-        return words or None
+        return call_or_none(
+            self.provider, self.budget, request, "choose what to search for"
+        )
 
     def _open(self, urls: Sequence[str], titles: dict[str, str]) -> list[ReadPage]:
         """The pages that open of the first PAGES_TRIED, at most MAX_PAGES, each
@@ -346,6 +277,45 @@ class SearchingLooker:
             if len(pages) == MAX_PAGES:
                 break
         return pages
+
+
+def _typed(text: str) -> str:
+    """What it types into the search box, from its answer `text`: one line, without
+    quotes round it, cut to MAX_SEARCH_WORDS and MAX_SEARCH_CHARS."""
+    return shorten(
+        one_line(text).strip("\"'`"), MAX_SEARCH_WORDS, MAX_SEARCH_CHARS
+    ).removesuffix("...")
+
+
+def _found(
+    answer: Answer,
+    searches: int,
+    pages: int,
+    sources: tuple[Source, ...],
+    way: str = "",
+) -> LookedUp | None:
+    """What it found, from the answer to the call that read it (`way`, " through
+    the search service", is how, in the log), with where it read it (`sources`); or
+    that it thought better of it; or None if it said nothing."""
+    text = shorten(one_line(answer.text), MAX_FOUND_WORDS, MAX_FOUND_CHARS)
+    if _thought_better(answer, text):
+        return LookedUp("", (), searches, pages, declined=True)
+    if not text:
+        return None
+    log.info("Looked something up%s: %d searches, %d pages.", way, searches, pages)
+    return LookedUp(text, sources, searches, pages)
+
+
+def _thought_better(answer: Answer, text: str) -> bool:
+    """Whether it thought better of looking that up, logged: the model refused, or
+    its answer, as `text`, says so (see declines)."""
+    if answer.stopped == "refused":
+        log.info("Thought better of looking that up: the model refused.")
+        return True
+    if declines(text):
+        log.info("Thought better of looking that up.")
+        return True
+    return False
 
 
 def little_to_read(url: str) -> bool:
@@ -478,11 +448,7 @@ def _searching_for(topic: Topic) -> str:
 
 def _before_lines(context: LookupContext) -> list[str]:
     """What it found out about the topic before, if anything."""
-    if not context.before:
-        return []
-    return ["", "What you found out about it before:"] + [
-        f"- {text}" for text in context.before
-    ]
+    return bulleted("What you found out about it before:", context.before)
 
 
 def _site(url: str) -> str:

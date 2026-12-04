@@ -23,12 +23,16 @@ from hearth.resident.needs import Needs
 from hearth.resident.threads import Threads, describe
 from hearth.situation import stale_on
 from hearth.thinking.about import names_it
+from hearth.thinking.prompts import Surroundings
 from hearth.town.clock import (
     Clock,
     a_year_before,
     by_the_hour,
+    clock_text,
     is_night,
+    part_of_day,
     reflection_day,
+    to_local,
 )
 from hearth.town.moves import Activity, Move
 from hearth.town.world import World
@@ -156,6 +160,22 @@ class Life:
             for entry in self.memory.recent_feed(FEED_FOR_WRITING)
             if reflection_day(entry.at) == day
         ]
+
+    def surroundings(self, at: datetime, key: str, doing: str) -> Surroundings:
+        """Where it is (the place `key`) and how things stand at `at`, `doing`
+        what it is doing, for what it comes across and what happens to it."""
+        place = self.world.town.places[key]
+        weather = self.world.weather
+        return Surroundings(
+            place=key,
+            place_name=place.name,
+            description=place.description,
+            things=tuple(place.things),
+            part=part_of_day(at),
+            time=clock_text(to_local(at)),
+            weather=weather.describe(daylight=not is_night(at)) if weather else "",
+            doing=doing,
+        )
 
     # --- The repetition guard -------------------------------------------------------
 

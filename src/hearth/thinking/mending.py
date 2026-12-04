@@ -19,8 +19,6 @@ preference, gives up on nothing, turns down what it brought, and lets go the thi
 it has paid least mind to (see finds).
 """
 
-import json
-import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,28 +26,22 @@ from typing import Any, Protocol
 
 from hearth.resident.character import Character
 from hearth.resident.identity import Identity
+from hearth.thinking.answers import json_object, object_schema
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import allowed, ask_or_none
+from hearth.thinking.calls import ask_small_model
 from hearth.thinking.prompts import introduction, own_texts
-from hearth.thinking.providers.request import Provider, Request
+from hearth.thinking.providers.request import Provider
 from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
 from hearth.town.finds import COLLECTION_SIZE, Found
 from hearth.town.mending import SHELF_ROOM, HalfMended, how_far
-
-log = logging.getLogger(__name__)
 
 MAX_TOKENS = 1024
 
 
 def _numbers(*names: str) -> dict[str, Any]:
     """The JSON shape of an answer of one number for each of `names`."""
-    return {
-        "type": "object",
-        "properties": {name: {"type": "integer"} for name in names},
-        "required": list(names),
-        "additionalProperties": False,
-    }
+    return object_schema({name: {"type": "integer"} for name in names})
 
 
 LOOK_OVER_SCHEMA = _numbers("next", "give_up")
@@ -105,21 +97,15 @@ class ScriptedMender:
         return None
 
 
+@dataclass(frozen=True, slots=True)
 class ModelMender:
     """Choosing at the shelf with the small model, so it never uses the big one;
     when it cannot be asked, as with simple rules."""
 
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        character: Character | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.character = character
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    character: Character | None = None
 
     def look_over(self, now: datetime, shelf: Sequence[HalfMended]) -> LookedOver:
         data = self._ask(
@@ -154,26 +140,19 @@ class ModelMender:
 
     def _ask(self, prompt: str, schema: dict[str, Any], to: str) -> dict[str, Any]:
         """The answer, read, or empty when it cannot be asked or does not hold up."""
-        model = self.provider.routine_model
-        if not allowed(self.budget, model, to):
-            return {}
-        request = Request(
-            model=model,
-            system=mending_system_prompt(self.identity, own_texts(self.character)),
-            prompt=prompt,
-            max_tokens=MAX_TOKENS,
-            effort="low",
-            schema=schema,
+        text = ask_small_model(
+            self.provider,
+            self.budget,
+            mending_system_prompt(self.identity, own_texts(self.character)),
+            prompt,
+            MAX_TOKENS,
+            schema,
+            to,
+            to,
         )
-        text = ask_or_none(self.provider, self.budget, request, to)
         if text is None:
             return {}
-        try:
-            data = json.loads(text)
-        except ValueError as error:
-            log.warning("The choice at the shelf could not be used: %s", error)
-            return {}
-        return data if isinstance(data, dict) else {}
+        return json_object(text, "choice at the shelf") or {}
 
 
 def _number(value: object, count: int) -> int | None:

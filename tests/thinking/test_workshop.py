@@ -1,101 +1,27 @@
 """What making something in the workshop shares, at the easel and the keyboard (see
-thinking.workshop): its day as it sits down to make something, asking the big
-model only, and reading what it would mend."""
+thinking.workshop): reading what it would mend, and what it made of it looking
+back; its lines shown by number; and the scripted makers' titles. Its day as it
+sits down to make something is tested with the prompts (see test_prompts), and
+asking the big model with the calls (see test_calls)."""
 
+import json
 import logging
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeProvider
 
-from hearth.remembering.memory import FeedEntry
-from hearth.resident.crafts import PracticeNote
-from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
-from hearth.thinking.composing import TuneContext
-from hearth.thinking.providers.request import Answer, Unreachable
+from hearth.making.unread import Unread
+from hearth.making.works import PAINTING, Work
+from hearth.thinking.painting import HANGING
 from hearth.thinking.workshop import (
-    FEED_LINES,
     MOST_IMPRESSION_CHARS,
     Mending,
-    ask_big_model,
-    day_lines,
     mending_ask,
+    numbered_lines,
     parse_mending,
+    unused_title,
 )
-from hearth.town.clock import ManualClock
-
-AFTERNOON = datetime(2026, 12, 3, 15).astimezone()
-
-
-def test_its_day_is_told_with_its_notes_on_the_craft():
-    today = [
-        FeedEntry(1, AFTERNOON - timedelta(hours=2), "did", "started a walk"),
-        FeedEntry(2, AFTERNOON - timedelta(hours=1), "noticed", "rain on the roof"),
-    ]
-    note = PracticeNote(AFTERNOON - timedelta(days=1), "music", "Slower is better.")
-    context = TuneContext(
-        AFTERNOON,
-        "You feel content.",
-        doing="making up a tune at the old keyboard",
-        today=today,
-        known=["the workshop is cozy"],
-        interests=["rain"],
-        threads=["mending the pocket watch"],
-        practice_notes=[note],
-    )
-    lines = day_lines(context, "music")
-    assert lines[1] == "You are making up a tune at the old keyboard."
-    # What it only started is left out.
-    assert "Today so far:" in lines
-    assert not [line for line in lines if "started" in line]
-    assert [line for line in lines if "rain on the roof" in line]
-    assert "You feel content." in lines
-    assert "- the workshop is cozy" in lines
-    assert "What you are into: rain." in lines
-    assert "- mending the pocket watch" in lines
-    assert "Your latest notes on music:" in lines
-    assert lines[-1].endswith(": Slower is better.")
-
-
-def test_only_so_much_of_its_day_is_told():
-    today = [
-        FeedEntry(n, AFTERNOON, "did", f"went on {n}") for n in range(FEED_LINES + 5)
-    ]
-    lines = day_lines(TuneContext(AFTERNOON, "You feel content.", today=today), "x")
-    told = [line for line in lines if "went on" in line]
-    assert len(told) == FEED_LINES
-    assert told[-1].endswith(f"went on {FEED_LINES + 4}")
-
-
-@pytest.fixture
-def budget(conn):
-    return Budget(conn, ManualClock(AFTERNOON), 1.0, PRICES)
-
-
-def test_the_big_model_is_asked_at_medium_effort(budget):
-    provider = FakeProvider(Answer("{}", "done", "end"))
-    text = ask_big_model(
-        provider, budget, "Be kind.", "Play.", 100, {}, "make up a tune", "play"
-    )
-    assert text == "{}"
-    [request] = provider.requests
-    assert (request.model, request.effort, request.max_tokens) == (
-        WRITING_MODEL,
-        "medium",
-        100,
-    )
-
-
-def test_the_big_model_is_not_asked_past_its_share_nor_when_unreachable(budget, caplog):
-    provider = FakeProvider(Unreachable())
-    assert ask_big_model(provider, budget, "s", "p", 100, {}, "x", "play") is None
-    while budget.spent_today() < WRITING_SHARE:
-        budget.record(ROUTINE_MODEL, Usage(1_000_000, 100_000))
-    provider = FakeProvider()
-    with caplog.at_level(logging.INFO):
-        assert ask_big_model(provider, budget, "s", "p", 100, {}, "x", "play") is None
-    assert provider.requests == []
-    assert "Too tired to play: the day's allowance is spent." in caplog.text
 
 
 def test_what_it_would_mend_is_read_and_its_impression_kept_short():
@@ -119,3 +45,52 @@ def test_it_is_asked_where_added_lines_go():
     asked = mending_ask("play after all the rest")
     assert asked.startswith("As changes, any lines to change where they are")
     assert asked.endswith('any lines to play after all the rest ("" for none).')
+
+
+def test_looking_back_reads_the_mending_and_whether_to_show_it(caplog):
+    answer = {
+        "impression": "Bright.",
+        "title": "Noon",
+        "changes": [{"line": 1, "becomes": ""}],
+        "add": "",
+        "hang": True,
+        "take_down": 0,
+    }
+    assert HANGING.look_back(json.dumps(answer)) == (
+        Mending("Bright.", "Noon", {1: ""}, ""),
+        True,
+        None,
+    )
+    with caplog.at_level(logging.WARNING):
+        assert HANGING.look_back(json.dumps({**answer, "hang": "yes"})) is None
+    assert "What it made of its painting could not be read" in caplog.text
+
+
+@dataclass(frozen=True)
+class Read:
+    kept: str
+
+    def text(self) -> str:
+        return self.kept
+
+
+def test_its_lines_are_numbered_and_those_that_could_not_be_read_listed():
+    lines = [Read("circle 1 1 1"), "# the sun"]
+    assert numbered_lines(lines, [], "painted") == ["1: circle 1 1 1", "2: # the sun"]
+    assert numbered_lines(lines, [Unread(3, "blob", "too few points")], "played") == [
+        "1: circle 1 1 1",
+        "2: # the sun",
+        "",
+        "These lines of what you wrote could not be played:",
+        '- "blob": too few points',
+    ]
+
+
+def test_a_scripted_title_is_the_first_not_used():
+    assert unused_title("The hill", []) == "The hill, 1"
+    at = datetime(2026, 12, 2, 15).astimezone()
+    made = [
+        Work(n, PAINTING, "a sketch", f"The hill, {n}", "", at, "workshop")
+        for n in (1, 3)
+    ]
+    assert unused_title("The hill", [None, *made]) == "The hill, 2"

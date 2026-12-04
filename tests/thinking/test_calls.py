@@ -9,7 +9,16 @@ from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeProvider
 
 from hearth import storage
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.calls import allowed, ask, ask_or_none, call, writing_model
+from hearth.thinking.calls import (
+    allowed,
+    ask,
+    ask_big_model,
+    ask_or_none,
+    ask_small_model,
+    call,
+    call_or_none,
+    writing_model,
+)
 from hearth.thinking.providers.request import Answer, Request, Unreachable
 from hearth.town.clock import ManualClock
 
@@ -102,3 +111,66 @@ def test_a_call_is_allowed_while_the_allowance_allows_its_model(budget, caplog):
         assert not allowed(budget, WRITING_MODEL, "paint")
         assert allowed(budget, ROUTINE_MODEL, "read")
     assert caplog.messages == ["Too tired to paint: the day's allowance is spent."]
+
+
+def test_the_big_model_is_asked_at_medium_effort(budget):
+    provider = FakeProvider(Answer("{}", "done", "end"))
+    text = ask_big_model(
+        provider, budget, "Be kind.", "Play.", 100, {}, "make up a tune", "play"
+    )
+    assert text == "{}"
+    [request] = provider.requests
+    assert (request.model, request.effort, request.max_tokens) == (
+        WRITING_MODEL,
+        "medium",
+        100,
+    )
+
+
+def test_the_big_model_is_not_asked_past_its_share_nor_when_unreachable(budget, caplog):
+    provider = FakeProvider(Unreachable())
+    assert ask_big_model(provider, budget, "s", "p", 100, {}, "x", "play") is None
+    while budget.allows(WRITING_MODEL):
+        budget.record(ROUTINE_MODEL, Usage(1_000_000, 100_000))
+    provider = FakeProvider()
+    with caplog.at_level(logging.INFO):
+        assert ask_big_model(provider, budget, "s", "p", 100, {}, "x", "play") is None
+    assert provider.requests == []
+    assert "Too tired to play: the day's allowance is spent." in caplog.text
+
+
+def test_the_small_model_is_asked_at_low_effort_with_or_without_a_shape(budget):
+    provider = FakeProvider(Answer("A note.", "done", "end"))
+    text = ask_small_model(provider, budget, "s", "p", 50, None, "note", "note it")
+    assert text == "A note."
+    [request] = provider.requests
+    assert (request.model, request.effort, request.schema) == (
+        ROUTINE_MODEL,
+        "low",
+        None,
+    )
+
+
+def test_the_small_model_is_not_asked_once_the_allowance_is_spent(budget, caplog):
+    budget.record(ROUTINE_MODEL, Usage(input_tokens=30_000_000, output_tokens=0))
+    provider = FakeProvider()
+    with caplog.at_level(logging.INFO):
+        assert ask_small_model(provider, budget, "s", "p", 50, {}, "x", "read") is None
+    assert provider.requests == []
+    assert "Too tired to read: the day's allowance is spent." in caplog.text
+
+
+@pytest.mark.parametrize("stopped", ["done", "refused"])
+def test_a_whole_answer_done_or_refused_comes_back(budget, stopped):
+    answer = Answer("", stopped, "end")
+    assert call_or_none(FakeProvider(answer), budget, REQUEST, "check") is answer
+
+
+def test_an_answer_cut_short_or_no_answer_at_all_is_none(budget, caplog):
+    cut = Answer("Half", "cut short", "max_tokens")
+    with caplog.at_level(logging.WARNING):
+        assert call_or_none(FakeProvider(cut), budget, REQUEST, "check a note") is None
+    assert "Could not check a note: the answer stopped early (max_tokens)." in (
+        caplog.text
+    )
+    assert call_or_none(FakeProvider(Unreachable()), budget, REQUEST, "x") is None

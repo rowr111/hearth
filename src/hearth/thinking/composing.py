@@ -55,16 +55,17 @@ from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
+from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
-from hearth.thinking.prompts import introduction, own_texts
+from hearth.thinking.calls import ask_big_model, can_ask_big_model
+from hearth.thinking.prompts import bulleted, day_lines, introduction, own_texts
 from hearth.thinking.providers.request import Provider
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
     Showing,
-    ask_big_model,
-    day_lines,
     mending_ask,
-    parse_mending,
+    numbered_lines,
+    unused_title,
 )
 from hearth.toml_files import is_whole
 from hearth.words import join, times
@@ -96,24 +97,16 @@ JUKEBOX = Showing(
 # thinking.about); and, going back over it,
 # the mending every look back has (see workshop's MENDING_PROPERTIES), and whether
 # to put it in the jukebox, and, every place full, which tune to take out for it.
-COMPOSE_SCHEMA = {
-    "type": "object",
-    "properties": {
+COMPOSE_SCHEMA = object_schema(
+    {
         "form": {"type": "string"},
         "title": {"type": "string"},
         "tune": {"type": "string"},
         "rework": {"type": "integer"},
         **ABOUT_PROPERTY,
-    },
-    "required": ["form", "title", "tune", "rework", *ABOUT_PROPERTY],
-    "additionalProperties": False,
-}
-LISTEN_SCHEMA = {
-    "type": "object",
-    "properties": {**MENDING_PROPERTIES, **JUKEBOX.properties},
-    "required": [*MENDING_PROPERTIES, *JUKEBOX.properties],
-    "additionalProperties": False,
-}
+    }
+)
+LISTEN_SCHEMA = object_schema({**MENDING_PROPERTIES, **JUKEBOX.properties})
 
 # How a tune is written, as the resident is told it.
 HOW_TO_PLAY = f"""\
@@ -260,37 +253,26 @@ class ScriptedComposer:
         return True
 
     def compose(self, context: TuneContext) -> Composed | None:
-        made = [work.title for work in (context.last, *context.earlier) if work]
-        title = next(
-            title
-            for number in range(1, len(made) + 2)
-            if (title := f"A little tune, {number}") not in made
-        )
+        title = unused_title("A little tune", (context.last, *context.earlier))
         return Composed("a little tune", title, SCRIPTED)
 
     def listen(self, context: ListenContext) -> Listened | None:
         return None
 
 
+@dataclass(frozen=True, slots=True)
 class ModelComposer:
     """Making up a tune with the big model, at medium effort, and going back over
     it; never the small one, so when the day's allowance no longer allows the big
     one, it does not play."""
 
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        character: Character | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.character = character
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    character: Character | None = None
 
     def can_play(self) -> bool:
-        return self.budget.allows(self.provider.writing_model)
+        return can_ask_big_model(self.provider, self.budget)
 
     def compose(self, context: TuneContext) -> Composed | None:
         text = ask_big_model(
@@ -345,9 +327,10 @@ def compose_prompt(context: TuneContext) -> str:
         last = context.last
         parts += ["", "The last tune you made up:", _offered(last, numbers) + ":"]
         parts.append(last.body)
-    if context.earlier:
-        parts += ["", "What you made up before that:"]
-        parts += [f'- "{work.title}", {work.form}' for work in context.earlier]
+    parts += bulleted(
+        "What you made up before that:",
+        (f'"{work.title}", {work.form}' for work in context.earlier),
+    )
     if context.last is None:
         parts += ["", "You have not made up a tune before."]
     others = [
@@ -417,11 +400,7 @@ def listen_prompt(context: ListenContext) -> str:
     if tune.under_sound is not None:
         parts.append(f"under sound {tune.under_sound}")
     parts.append(f"tempo {tune.tempo}")
-    for number, line in enumerate(tune.lines, start=1):
-        parts.append(f"{number}: {line if isinstance(line, str) else line.text()}")
-    if context.unread:
-        parts += ["", "These lines of what you wrote could not be played:"]
-        parts += [f'- "{u.line}": {u.why}' for u in context.unread]
+    parts += numbered_lines(tune.lines, context.unread, "played")
     parts += ["", "How it goes:", *(f"- {line}" for line in context.description)]
     parts += JUKEBOX.lines(context.jukebox)
     parts += [
@@ -471,13 +450,10 @@ def parse_composed(text: str) -> Composed | None:
 def parse_listened(text: str) -> Listened | None:
     """What it made of its tune, or None, logged, if the answer is not the JSON
     asked for."""
-    try:
-        data = json.loads(text)
-        mending = parse_mending(data)
-        jukebox, take_out = JUKEBOX.parse(data)
-    except (ValueError, KeyError, TypeError) as error:
-        log.warning("What it made of its tune could not be read: %s", error)
+    listened = JUKEBOX.look_back(text)
+    if listened is None:
         return None
+    mending, jukebox, take_out = listened
     return Listened(
         mending.impression,
         mending.title,

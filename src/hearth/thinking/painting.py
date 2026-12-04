@@ -50,16 +50,17 @@ from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
+from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
-from hearth.thinking.prompts import introduction, own_texts
+from hearth.thinking.calls import ask_big_model, can_ask_big_model
+from hearth.thinking.prompts import bulleted, day_lines, introduction, own_texts
 from hearth.thinking.providers.request import Picture, Provider
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
     Showing,
-    ask_big_model,
-    day_lines,
     mending_ask,
-    parse_mending,
+    numbered_lines,
+    unused_title,
 )
 from hearth.words import join
 
@@ -78,18 +79,15 @@ LOOK_MAX_TOKENS = 12000
 # out), any lines to add, painted over all the rest ("" for none), whether to hang
 # it in the gallery, and, its walls full, which frame's painting to take down to
 # art storage for it (0 for none).
-PAINT_SCHEMA = {
-    "type": "object",
-    "properties": {
+PAINT_SCHEMA = object_schema(
+    {
         "form": {"type": "string"},
         "title": {"type": "string"},
         "subject": {"type": "string"},
         "painting": {"type": "string"},
         **ABOUT_PROPERTY,
-    },
-    "required": ["form", "title", "subject", "painting", *ABOUT_PROPERTY],
-    "additionalProperties": False,
-}
+    }
+)
 # How it is asked whether to hang a painting in the gallery, and what to take down
 # for it (see workshop's Showing).
 HANGING = Showing(
@@ -106,12 +104,7 @@ HANGING = Showing(
     verb="hang it",
     named=lambda work: f'"{work.title}", of {work.subject}',
 )
-LOOK_SCHEMA = {
-    "type": "object",
-    "properties": {**MENDING_PROPERTIES, **HANGING.properties},
-    "required": [*MENDING_PROPERTIES, *HANGING.properties],
-    "additionalProperties": False,
-}
+LOOK_SCHEMA = object_schema({**MENDING_PROPERTIES, **HANGING.properties})
 
 # How a painting is written, as the resident is told it.
 HOW_TO_PAINT = f"""\
@@ -255,12 +248,7 @@ class ScriptedPainter:
             ),
             SCRIPTED[0],
         )
-        made = [work.title for work in (context.last, *context.earlier) if work]
-        title = next(
-            title
-            for number in range(1, len(made) + 2)
-            if (title := f"{subject.capitalize()}, {number}") not in made
-        )
+        title = unused_title(subject.capitalize(), (context.last, *context.earlier))
         text = "\n".join(
             [
                 "background #e9eef2",
@@ -274,25 +262,19 @@ class ScriptedPainter:
         return None
 
 
+@dataclass(frozen=True, slots=True)
 class ModelPainter:
     """Painting with the big model, at medium effort, and stepping back to look at
     what it painted; never the small one, so when the day's allowance no longer
     allows the big one, it does not paint."""
 
-    def __init__(
-        self,
-        provider: Provider,
-        identity: Identity,
-        budget: Budget,
-        character: Character | None = None,
-    ) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
-        self.character = character
+    provider: Provider
+    identity: Identity
+    budget: Budget
+    character: Character | None = None
 
     def can_paint(self) -> bool:
-        return self.budget.allows(self.provider.writing_model)
+        return can_ask_big_model(self.provider, self.budget)
 
     def paint(self, context: PaintingContext) -> Painted | None:
         text = ask_big_model(
@@ -342,9 +324,10 @@ def paint_prompt(context: PaintingContext) -> str:
     parts = day_lines(context, "painting")
     if context.last is not None:
         parts += ["", "The last thing you painted:", *_work(context.last)]
-    if context.earlier:
-        parts += ["", "What you painted before that:"]
-        parts += [f'- "{work.title}", of {work.subject}' for work in context.earlier]
+    parts += bulleted(
+        "What you painted before that:",
+        (f'"{work.title}", of {work.subject}' for work in context.earlier),
+    )
     if context.last is None:
         parts += ["", "You have not painted anything before."]
     if context.resting:
@@ -391,12 +374,8 @@ def look_prompt(context: LookContext) -> str:
         "",
         "Its lines, numbered:",
         f"background {context.painting.background}",
+        *numbered_lines(context.painting.lines, context.unread, "painted"),
     ]
-    for number, line in enumerate(context.painting.lines, start=1):
-        parts.append(f"{number}: {line if isinstance(line, str) else line.text()}")
-    if context.unread:
-        parts += ["", "These lines of what you wrote could not be painted:"]
-        parts += [f'- "{u.line}": {u.why}' for u in context.unread]
     parts += HANGING.lines(context.hanging)
     parts += [
         "",
@@ -428,13 +407,10 @@ def parse_painted(text: str) -> Painted | None:
 def parse_looked(text: str) -> Looked | None:
     """What it made of its painting, or None, logged, if the answer is not the JSON
     asked for."""
-    try:
-        data = json.loads(text)
-        mending = parse_mending(data)
-        hang, take_down = HANGING.parse(data)
-    except (ValueError, KeyError, TypeError) as error:
-        log.warning("What it made of its painting could not be read: %s", error)
+    looked = HANGING.look_back(text)
+    if looked is None:
         return None
+    mending, hang, take_down = looked
     return Looked(
         mending.impression,
         mending.title,

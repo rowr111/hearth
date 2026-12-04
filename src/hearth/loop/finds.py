@@ -8,7 +8,7 @@ from datetime import date, datetime
 from hearth.loop.life import Life
 from hearth.storage import transaction
 from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
-from hearth.town.clock import clock_text, part_of_day, reflection_day, to_local
+from hearth.town.clock import reflection_day
 from hearth.town.finds import Finds, Found, Kind, broken_to_find, kind_to_find
 from hearth.town.moves import Activity
 
@@ -152,20 +152,9 @@ class Finding:
     ) -> FindContext:
         """Where it is and how things stand, for what it comes across now, and
         whether it is broken."""
-        place = self.life.world.town.places[key]
-        local = to_local(at)
-        part = part_of_day(local)
-        weather = self.life.world.weather
         return FindContext(
-            place=key,
-            place_name=place.name,
-            description=place.description,
-            things=tuple(place.things),
+            around=self.life.surroundings(at, key, activity.doing),
             at=at,
-            part=part,
-            time=clock_text(local),
-            weather=weather.describe(daylight=part != "night") if weather else "",
-            doing=activity.doing,
             kind=kind,
             avoid=tuple(self.finds.to_avoid(at)) if self.finds else (),
             broken=broken,

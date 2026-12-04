@@ -25,18 +25,14 @@ passes.
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
 from hearth.making.paintings import PICTURE_TYPE
 from hearth.resident.identity import Identity
+from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import call
-from hearth.thinking.providers.request import (
-    Picture,
-    Provider,
-    Request,
-    Unreachable,
-)
+from hearth.thinking.calls import call_or_none
+from hearth.thinking.providers.request import Picture, Provider, Request
 from hearth.words import one_line, shorten
 
 log = logging.getLogger(__name__)
@@ -50,15 +46,9 @@ MAX_WHY_CHARS = 160
 REFUSED = "the model would not check it"
 NO_REASON = "no reason given"
 
-SCREENING_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "passes": {"type": "boolean"},
-        "why": {"type": "string"},
-    },
-    "required": ["passes", "why"],
-    "additionalProperties": False,
-}
+SCREENING_SCHEMA = object_schema(
+    {"passes": {"type": "boolean"}, "why": {"type": "string"}}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,13 +65,13 @@ class Screener(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
 class ModelScreener:
     """Checks a note with the small model, within the day's allowance."""
 
-    def __init__(self, provider: Provider, identity: Identity, budget: Budget) -> None:
-        self.provider = provider
-        self.identity = identity
-        self.budget = budget
+    provider: Provider
+    identity: Identity
+    budget: Budget
 
     def screen(self, text: str) -> Verdict | None:
         return self._judge(
@@ -116,19 +106,11 @@ class ModelScreener:
             repeated=True,
             image=picture,
         )
-        try:
-            answer = call(self.provider, self.budget, request, f"check {what}")
-        except Unreachable:
+        answer = call_or_none(self.provider, self.budget, request, f"check {what}")
+        if answer is None:
             return None
         if answer.stopped == "refused":
             return Verdict(False, REFUSED)
-        if answer.stopped != "done":
-            log.warning(
-                "Could not check %s: the answer stopped early (%s).",
-                what,
-                answer.reason,
-            )
-            return None
         return parse_verdict(answer.text, what)
 
 

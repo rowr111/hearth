@@ -26,15 +26,16 @@ import logging
 import random
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 
+from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_or_none
-from hearth.thinking.prompts import town_named
+from hearth.thinking.prompts import Surroundings, bulleted, town_named
 from hearth.thinking.providers.request import Provider, Request
 from hearth.town.finds import Find, Finds, Kind
 from hearth.town.happenings import too_close
-from hearth.words import join, one_line
+from hearth.words import one_line
 
 log = logging.getLogger(__name__)
 
@@ -48,41 +49,22 @@ MAX_WRONG_WORDS = 10
 # What a name begins with, so "kept a blue feather" reads right.
 ARTICLES = ("a ", "an ", "some ")
 
-FIND_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "name": {"type": "string"},
-        "text": {"type": "string"},
-    },
-    "required": ["name", "text"],
-    "additionalProperties": False,
-}
+FIND_SCHEMA = object_schema({"name": {"type": "string"}, "text": {"type": "string"}})
 # A broken one says what is wrong with it too.
-BROKEN_FIND_SCHEMA: dict[str, Any] = {
-    **FIND_SCHEMA,
-    "properties": {**FIND_SCHEMA["properties"], "wrong": {"type": "string"}},
-    "required": [*FIND_SCHEMA["required"], "wrong"],
-}
+BROKEN_FIND_SCHEMA = object_schema(
+    {**FIND_SCHEMA["properties"], "wrong": {"type": "string"}}
+)
 
 
 @dataclass(frozen=True, slots=True)
 class FindContext:
-    """Where the resident is and when: the place's internal key (never shown) and
-    how it is named and described, with what is in it; the moment, its part of the
-    day and its time; the weather in words (empty when not known); what it was
-    doing; which kind of thing to come across; the names it must not be like
-    (see Finds.to_avoid); and whether it is broken (only ever an object: see finds'
-    broken_to_find)."""
+    """Where the resident is and how things stand (see prompts.Surroundings: its
+    `doing` is what it was doing), and the moment; which kind of thing to come
+    across; the names it must not be like (see Finds.to_avoid); and whether it is
+    broken (only ever an object: see finds' broken_to_find)."""
 
-    place: str
-    place_name: str
-    description: str
-    things: tuple[str, ...]
+    around: Surroundings
     at: datetime
-    part: str
-    time: str
-    weather: str
-    doing: str
     kind: Kind
     avoid: tuple[str, ...]
     broken: bool = False
@@ -107,7 +89,9 @@ class ScriptedFinder:
     def find(
         self, context: FindContext, rng: random.Random
     ) -> tuple[Find, bool] | None:
-        listed = self.finds.pick_listed(context.place, context.at, rng, context.kind)
+        listed = self.finds.pick_listed(
+            context.around.place, context.at, rng, context.kind
+        )
         return (listed, False) if listed is not None else None
 
 
@@ -194,17 +178,12 @@ def finder_system_prompt(species: str, town: str | None = None) -> str:
 
 
 def find_prompt(context: FindContext) -> str:
-    parts = [f"Where it is: {context.place_name}. {context.description}"]
-    if context.things:
-        parts.append(f"Around it: {join(context.things)}.")
-    parts.append(f"The time: {context.part}, {context.time}.")
-    if context.weather:
-        parts.append(f"The weather: {context.weather}")
-    if context.doing:
-        parts.append(f"It was {context.doing}.")
-    if context.avoid:
-        parts += ["", "What it already has or came across, not to be repeated:"]
-        parts += [f"- {name}" for name in context.avoid]
+    parts = context.around.lines()
+    if context.around.doing:
+        parts.append(f"It was {context.around.doing}.")
+    parts += bulleted(
+        "What it already has or came across, not to be repeated:", context.avoid
+    )
     if context.broken:
         ask = (
             'Make up something broken to pick up: it will read "found ..." in its '
@@ -261,5 +240,9 @@ def parse_find(text: str, context: FindContext, species: str = "") -> Find | Non
         log.info("The find made up was too like one it has: %r", name)
         return None
     return Find(
-        name=name, place=context.place, kind=context.kind, text=line, wrong=wrong
+        name=name,
+        place=context.around.place,
+        kind=context.kind,
+        text=line,
+        wrong=wrong,
     )

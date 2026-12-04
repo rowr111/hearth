@@ -42,9 +42,6 @@ from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.providers.claude import FALLBACK_BETA
 from hearth.thinking.reflection import (
-    MAX_KEPT,
-    HalfRemembered,
-    Keep,
     ModelReflector,
     OnMind,
     ReflectionContext,
@@ -52,10 +49,15 @@ from hearth.thinking.reflection import (
     ScriptedReflector,
     Written,
     memorable,
-    parse_reflection,
     reflection_prompt,
-    reflection_schema,
     reflection_system_prompt,
+)
+from hearth.thinking.reflection_answer import (
+    MAX_KEPT,
+    HalfRemembered,
+    Keep,
+    parse_reflection,
+    reflection_schema,
 )
 from hearth.town.clock import (
     ManualClock,

@@ -95,7 +95,8 @@ def sitting(pages=PAGES, last_time=None):
 
 def make(conn, client, allowance=3.0, rng=None):
     budget = Budget(conn, ManualClock(EVENING), allowance, PRICES)
-    return ModelReader(claude(client), IDENTITY, budget, rng=rng), budget
+    reader = ModelReader(claude(client), IDENTITY, budget, rng=rng or random.Random())
+    return reader, budget
 
 
 # --- Choosing a book ------------------------------------------------------------------

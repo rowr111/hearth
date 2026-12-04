@@ -23,22 +23,26 @@ from hearth.thinking.finder import (
     finder_system_prompt,
     parse_find,
 )
+from hearth.thinking.prompts import Surroundings
 from hearth.thinking.providers.request import Answer, Unreachable
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Find, Finds
 
 NOW = datetime(2026, 11, 29, 14).astimezone()
 PEBBLE = Find("a smooth pebble", "stream", "object", "a smooth pebble by the water")
-CONTEXT = FindContext(
+STREAM = Surroundings(
     place="stream",
     place_name="the path by the stream",
     description="Reeds and stepping stones.",
     things=("stepping stones", "reeds"),
-    at=NOW,
     part="afternoon",
     time="2:20 pm",
     weather="Outside it is cloudy and mild (15 degrees Celsius).",
     doing="walking along the stream",
+)
+CONTEXT = FindContext(
+    around=STREAM,
+    at=NOW,
     kind="object",
     avoid=("a brass button", "a smooth pebble"),
 )
@@ -165,7 +169,7 @@ def test_with_simple_rules_a_listed_one_is_found_or_nothing(conn):
         PEBBLE,
         False,
     )
-    garden = replace(CONTEXT, place="garden")
+    garden = replace(CONTEXT, around=replace(STREAM, place="garden"))
     assert ScriptedFinder(Finds(conn, [PEBBLE])).find(garden, random.Random(1)) is None
 
 

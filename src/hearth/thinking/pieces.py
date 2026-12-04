@@ -12,7 +12,6 @@ The limits on what is kept are in making.works, whatever it answers. It also say
 which of what it is into the piece is about, if any (see thinking.about).
 """
 
-import json
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,12 +21,10 @@ from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
-from hearth.thinking.prompts import introduction
-from hearth.town.clock import day_number, day_text, to_local, town_moment
-from hearth.words import join
+from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.prompts import bulleted, day_lines, introduction
+from hearth.town.clock import town_moment
 
-# How many of the newest lines of today's feed it is shown.
-FEED_LINES = 60
 # What the answer is: the piece's form, title and text; and which serial it goes
 # on with ("none" for a piece on its own, "new" to begin one, named in
 # serial_title, or an open serial's number), the summary of that serial so far with
@@ -36,9 +33,8 @@ FEED_LINES = 60
 # thinking.about).
 NONE = "none"
 NEW = "new"
-PIECE_SCHEMA = {
-    "type": "object",
-    "properties": {
+PIECE_SCHEMA = object_schema(
+    {
         "form": {"type": "string"},
         "title": {"type": "string"},
         "text": {"type": "string"},
@@ -48,20 +44,8 @@ PIECE_SCHEMA = {
         "finished": {"type": "boolean"},
         "put_down": {"type": "string"},
         **ABOUT_PROPERTY,
-    },
-    "required": [
-        "form",
-        "title",
-        "text",
-        "serial",
-        "serial_title",
-        "so_far",
-        "finished",
-        "put_down",
-        *ABOUT_PROPERTY,
-    ],
-    "additionalProperties": False,
-}
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,27 +123,7 @@ def piece_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> st
 
 
 def piece_prompt(context: PieceContext) -> str:
-    parts = [f"It is {town_moment(context.now)}."]
-    if context.doing:
-        parts.append(f"You are {context.doing}.")
-    today = [entry for entry in context.today if not entry.text.startswith("started ")]
-    if today:
-        parts += ["", "Today so far:"]
-        parts += [f"- {to_local(e.at):%H:%M} {e.text}" for e in today[-FEED_LINES:]]
-    parts += ["", context.feelings]
-    if context.known:
-        parts += ["", "What comes to mind:", *(f"- {line}" for line in context.known)]
-    if context.interests:
-        parts += ["", f"What you are into: {join(context.interests)}."]
-    if context.threads:
-        parts += ["", "What you are in the middle of:"]
-        parts += [f"- {thread}" for thread in context.threads]
-    if context.practice_notes:
-        parts += ["", "Your latest notes on writing:"]
-        parts += [
-            f"- {day_text(day_number(note.at))}: {note.text}"
-            for note in context.practice_notes
-        ]
+    parts = day_lines(context, "writing")
     if context.serials:
         parts += ["", "Your serials still open:"]
         for open_serial in context.serials:
@@ -176,9 +140,7 @@ def piece_prompt(context: PieceContext) -> str:
         parts += ["", "The last thing you wrote:", *_work(context.last)]
     if context.older is not None:
         parts += ["", "Something you wrote before that:", *_work(context.older)]
-    if context.titles:
-        parts += ["", "Other titles you have used lately:"]
-        parts += [f"- {title}" for title in context.titles]
+    parts += bulleted("Other titles you have used lately:", context.titles)
     if not (context.last or context.older):
         parts += ["", "You have not written anything of your own before."]
     parts += [
@@ -200,11 +162,8 @@ def parse_piece(text: str, open_serials: Collection[int]) -> PieceText | None:
     """What the resident wrote, from its answer `text` (as PIECE_SCHEMA asks); or
     None if it cannot be read, or names a serial not among `open_serials` (by id).
     Whether it can be kept is for making.works to say."""
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict):
+    data = json_object(text, "piece")
+    if data is None:
         return None
     strings = ("form", "title", "text", "serial", "serial_title", "so_far", "put_down")
     if not all(isinstance(data.get(key), str) for key in strings):

@@ -19,6 +19,7 @@ from hearth.thinking.happener import (
     happening_prompt,
     parse_happening,
 )
+from hearth.thinking.prompts import Surroundings
 from hearth.thinking.providers.request import Answer, Unreachable
 from hearth.town.clock import ManualClock
 from hearth.town.happenings import MEMORY, SIZES, Happening
@@ -27,16 +28,24 @@ from hearth.town.moves import NEEDS
 NOW = datetime(2026, 11, 29, 14).astimezone()
 LISTED = (Happening("a robin sang on the mossy wall", {"quiet": -0.1}),)
 CONTEXT = HappeningContext(
-    place="garden",
-    place_name="the garden",
-    description="Herbs grow in raised beds.",
-    things=("a bench", "a mossy wall"),
-    part="afternoon",
-    time="2:20 pm",
-    weather="Outside it is raining and cool (9 degrees Celsius).",
+    around=Surroundings(
+        place="garden",
+        place_name="the garden",
+        description="Herbs grow in raised beds.",
+        things=("a bench", "a mossy wall"),
+        part="afternoon",
+        time="2:20 pm",
+        weather="Outside it is raining and cool (9 degrees Celsius).",
+        doing="watering the herbs",
+    ),
     asleep=False,
-    doing="watering the herbs",
     recent=("a bee bumbled past, heavy with pollen",),
+)
+# Asleep at home in the night, with nothing around it and nothing lately.
+ASLEEP = HappeningContext(
+    Surroundings("home", "home", "A snug den.", (), "night", "2:00 am", "", ""),
+    asleep=True,
+    recent=(),
 )
 
 
@@ -84,10 +93,7 @@ def test_it_asks_the_small_model_with_where_it_is_and_how_things_stand(budget):
 
 
 def test_asleep_it_is_said_to_be_asleep_and_nothing_else_is_needed():
-    quiet = HappeningContext(
-        "home", "home", "A snug den.", (), "night", "2:00 am", "", True, "", ()
-    )
-    prompt = happening_prompt(quiet)
+    prompt = happening_prompt(ASLEEP)
     assert "It is asleep." in prompt
     assert "The weather" not in prompt
     assert "Around it" not in prompt
@@ -196,7 +202,4 @@ def test_with_the_allowance_spent_a_listed_one_happens_without_asking(budget):
 def test_with_simple_rules_a_listed_one_happens():
     scripted = ScriptedHappener(LISTED)
     assert scripted.happen(CONTEXT, random.Random(1)) == LISTED[0]
-    asleep = HappeningContext(
-        "home", "home", "", (), "night", "2:00 am", "", True, "", ()
-    )
-    assert ScriptedHappener(()).happen(asleep, random.Random(1)) is None
+    assert ScriptedHappener(()).happen(ASLEEP, random.Random(1)) is None

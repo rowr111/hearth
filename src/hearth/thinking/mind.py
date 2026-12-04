@@ -29,8 +29,8 @@ from hearth.resident.practice import Practice
 from hearth.resident.threads import Threads, describe
 from hearth.thinking import prompts
 from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask
-from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.thinking.calls import ask_or_none
+from hearth.thinking.providers.request import Provider, Request
 from hearth.town.clock import reflection_day
 from hearth.town.finds import COLLECTION_SIZE, Finds
 from hearth.town.moves import Activity, Go, Move
@@ -275,10 +275,7 @@ class ModelMind:
             schema=prompts.answer_schema(labels, let_go),
             repeated=True,
         )
-        try:
-            text = ask(self.provider, self.budget, request, "choose")
-        except Unreachable:
-            return self._carry_on(world, needs, FOGGY)
+        text = ask_or_none(self.provider, self.budget, request, "choose")
         if text is None:
             return self._carry_on(world, needs, FOGGY)
         answer = prompts.parse_answer(text, labels, let_go)

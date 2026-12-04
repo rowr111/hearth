@@ -17,7 +17,7 @@ from hearth.resident.growth import Growth
 from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
 from hearth.thinking.mind import Decision, ScriptedMind
-from hearth.thinking.reflection import Keep, Reflection
+from hearth.thinking.reflection_answer import Keep, Reflection
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
 
