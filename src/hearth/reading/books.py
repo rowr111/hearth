@@ -55,6 +55,7 @@ KINDS: tuple[Kind, ...] = (
 # Where the books come from (see fetching).
 STANDARD_EBOOKS = "standardebooks.org"
 AOZORA = "www.aozora.gr.jp"
+GUTENBERG = "www.gutenberg.org"
 
 PAGE_WORDS = 2000
 PAGE_CHARS = 4000
@@ -80,7 +81,10 @@ class BooksError(ValueError):
 class Book:
     """A book on the shelf, as content/books.toml lists it: its key (from its
     source, see book_key), title, author, a line about it, its kind, its language,
-    its page at its source, and its translator, for a translation."""
+    its page at its source, and its translator, for a translation; and the words
+    its text begins at (`begins`), for one whose title page, contents or publisher's
+    notes come first, unmarked, and the words it ends with (`ends`), for one with an
+    index, corrections or advertisements after it (see fetching)."""
 
     key: str
     title: str
@@ -90,6 +94,8 @@ class Book:
     language: str
     source: str
     translator: str | None = None
+    begins: str | None = None
+    ends: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,8 +158,9 @@ class BookWords:
 
 def book_key(source: str) -> str:
     """A book's key, from its page at its source: a Standard Ebooks ebook's path
-    ("henry-david-thoreau-walden"), or "aozora-" and an Aozora Bunko card's number
-    ("aozora-43754"). Raises BooksError for any other page."""
+    ("henry-david-thoreau-walden"), "aozora-" and an Aozora Bunko card's number
+    ("aozora-43754"), or "gutenberg-" and a Project Gutenberg ebook's number
+    ("gutenberg-1887"). Raises BooksError for any other page."""
     parts = urlsplit(source)
     path = parts.path.strip("/").split("/")
     if parts.scheme == "https" and parts.netloc == STANDARD_EBOOKS:
@@ -168,9 +175,17 @@ def book_key(source: str) -> str:
         card = re.fullmatch(r"card(\d+)\.html", path[2])
         if path[0] == "cards" and re.fullmatch(r"\d{6}", path[1]) and card:
             return f"aozora-{card.group(1)}"
+    if (
+        parts.scheme == "https"
+        and parts.netloc == GUTENBERG
+        and len(path) == 2
+        and path[0] == "ebooks"
+        and re.fullmatch(r"[1-9]\d*", path[1])
+    ):
+        return f"gutenberg-{path[1]}"
     raise BooksError(
-        f"{source!r} is not the page of a Standard Ebooks ebook or an Aozora Bunko "
-        "card."
+        f"{source!r} is not the page of a Standard Ebooks ebook, an Aozora Bunko "
+        "card or a Project Gutenberg ebook."
     )
 
 
@@ -245,6 +260,12 @@ def _parse_book(raw: Any, where: str) -> Book:
     translator = None
     if "translator" in raw:
         translator = text(raw, "translator", where, BooksError)
+    begins = None
+    if "begins" in raw:
+        begins = text(raw, "begins", where, BooksError)
+    ends = None
+    if "ends" in raw:
+        ends = text(raw, "ends", where, BooksError)
     source = text(raw, "source", where, BooksError)
     return Book(
         key=book_key(source),
@@ -255,6 +276,8 @@ def _parse_book(raw: Any, where: str) -> Book:
         language=language,
         source=source,
         translator=translator,
+        begins=begins,
+        ends=ends,
     )
 
 

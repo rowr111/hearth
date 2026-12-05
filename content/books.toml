@@ -2,8 +2,11 @@
 # Ebooks (standardebooks.org), which dedicates its editions to the public domain
 # (CC0), and in Japanese from Aozora Bunko (aozora.gr.jp), whose files may be copied
 # and shared freely, and which asks that the credits at the end of each are kept.
-# Each is also out of copyright in Japan, where the owner lives: its author, and its
-# translator if it has one, died long enough ago there too.
+# More in English come from Project Gutenberg (gutenberg.org), whose license leaves
+# a text free to use once its header, footer and license are taken off, as hearth
+# takes them off. Each is also out of copyright in Japan, where the owner lives: its
+# author, and its translator if it has one, died long enough ago there too (for a
+# translator not named, the book came out long enough ago).
 #
 # Each [[books]] has:
 #   title       its title, in English
@@ -13,8 +16,13 @@
 #   kind        nature, childrens, poetry, tales, crafts, adventure, essays or
 #               fiction
 #   language    the language it is written in: "en" or "ja"
-#   source      its page at its source: a Standard Ebooks ebook, or an Aozora
-#               Bunko card
+#   source      its page at its source: a Standard Ebooks ebook, an Aozora Bunko
+#               card, or a Project Gutenberg ebook (whose text hearth fetches
+#               from Project Gutenberg's own mirror, never its website)
+#   begins      optional, for a Project Gutenberg ebook: the words its text
+#               begins at, past its title page, contents and the like
+#   ends        optional, for a Project Gutenberg ebook: the words its text ends
+#               with, short of an index, corrections or advertisements
 
 # --- In English, from Standard Ebooks ---------------------------------------------
 
@@ -300,6 +308,112 @@ about = "Phileas Fogg bets he can go round the world in eighty days, by steamer,
 kind = "adventure"
 language = "en"
 source = "https://standardebooks.org/ebooks/jules-verne/around-the-world-in-eighty-days/george-makepeace-towle"
+
+# --- In English, from Project Gutenberg -------------------------------------------
+
+[[books]]
+title = "The Velveteen Rabbit"
+author = "Margery Williams"
+about = "A toy rabbit, loved by a boy, learns from an old Skin Horse what it means to become Real."
+kind = "childrens"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/11757"
+begins = "HERE was once a velveteen rabbit"
+
+[[books]]
+title = "Poems"
+author = "Emily Dickinson"
+about = "Short poems about nature, love, loss and eternity, from the first three books of her poems."
+kind = "poetry"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/12242"
+begins = "This is my letter to the world"
+
+[[books]]
+title = "Sing-Song"
+author = "Christina Rossetti"
+about = "Nursery rhymes about babies, lambs, birds, flowers and the turning year."
+kind = "poetry"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/76703"
+begins = "Angels at the foot, And Angels at the head"
+
+[[books]]
+title = "The Natural History of Selborne"
+author = "Gilbert White"
+about = "A country parson's letters about the birds, beasts, weather and seasons of his village."
+kind = "nature"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/1408"
+begins = "ADVERTISEMENT The Author of the following Letters"
+
+[[books]]
+title = "The Compleat Angler"
+author = "Izaak Walton"
+about = "A fisherman walks the riverbank with two friends, talking of fish, fishing, songs and the quiet life."
+kind = "nature"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/683"
+
+[[books]]
+title = "Stories from Hans Andersen"
+author = "Hans Christian Andersen"
+about = "The Snow Queen, the Nightingale, the Mermaid and other fairy tales."
+kind = "tales"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/17860"
+begins = "THE SNOW QUEEN A TALE"
+ends = "said the wind, as it veered round. Then it was gone."
+
+[[books]]
+title = "Household Stories"
+author = "Jacob and Wilhelm Grimm"
+translator = "Lucy Crane"
+about = "Hansel and Grethel, Rapunzel, the Frog Prince and other old German fairy tales."
+kind = "tales"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/19068"
+begins = "THE RABBIT'S BRIDE THERE was once a woman"
+ends = "the Simpleton possessed the kingdom, and lived long and happily with his wife."
+
+[[books]]
+title = "The Elements of Drawing"
+author = "John Ruskin"
+about = "Three letters teaching a beginner to draw by looking closely at real things."
+kind = "crafts"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/30325"
+begins = "ADVERTISEMENT TO THE SECOND EDITION"
+ends = "even in Plato, by the time they are fifteen or sixteen."
+
+[[books]]
+title = "How to Listen to Music"
+author = "Henry Edward Krehbiel"
+about = "A guide for music lovers who never studied it: the orchestra, the forms, and what to listen for."
+kind = "crafts"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/17474"
+begins = "I Introduction This book has a purpose"
+ends = "unalterable in allegiance to his ideals, unswervable in integrity."
+
+[[books]]
+title = "The Boy Mechanic"
+author = "H. H. Windsor"
+about = "Seven hundred things to make, from kites and boats to magic tricks, gathered from Popular Mechanics in 1913."
+kind = "crafts"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/12655"
+begins = "A Model Steam Engine"
+ends = "No set rule is used for the tackle and drum below the floor."
+
+[[books]]
+title = "The Life of the Spider"
+author = "J. Henri Fabre"
+translator = "Alexander Teixeira de Mattos"
+about = "A naturalist watches spiders near his home: how they hunt, spin, build and raise their young."
+kind = "nature"
+language = "en"
+source = "https://www.gutenberg.org/ebooks/1887"
 
 # --- In Japanese, from Aozora Bunko -----------------------------------------------
 

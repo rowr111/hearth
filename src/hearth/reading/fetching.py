@@ -12,15 +12,28 @@ but for the pages round the book (SKIPPED_PARTS: its title page, imprint,
 colophon, endnotes and the like). From Aozora Bunko, the
 book's card, for the name of its XHTML file, and that file, in Shift_JIS: its text,
 each line a paragraph, without the readings over its words (ruby) or the editors'
-notes, and with the credits at its end kept, as Aozora Bunko asks.
+notes, and with the credits at its end kept, as Aozora Bunko asks. From Project
+Gutenberg, the ebook's plain text, from Project Gutenberg's own mirror
+(GUTENBERG_TEXT), never its website, which it keeps for people alone and bans
+programs from; and of it only what lies between its start and end lines, without
+Project Gutenberg's header, footer and license (which its license says leaves the
+text free to use), from where the book itself begins to where it ends if the list
+says (`begins` and `ends`, past a title page and the like, and short of an index
+or advertisements), without the credit for who produced it or its marks for
+pictures, footnotes, notes in the margin and italics. Its lines, wrapped to fit a
+page, are joined into paragraphs, but for a book of poetry, and for an indented
+block in any book (verse, as Project Gutenberg sets it inside prose), whose lines
+are kept unless they run the page's width (WRAPPED: prose, as a poetry book's
+preface or a long quotation is).
 
 It asks for nothing but those, a few seconds apart (PAUSE), naming itself plainly
 (see outbound), and follows no link but the EPUB's and the XHTML file's (Standard
-Ebooks' pages hide one that bans whoever follows it). What it gets is limited in size
-(MOST_BYTES: an EPUB with many pictures in it is big), and each of an EPUB's files
-it reads, unpacked, more tightly (MOST_PART_BYTES). A book already fetched is let
-be, so running it again fetches only what is missing; one that cannot be fetched
-is said so, and the rest go on.
+Ebooks' pages hide one that bans whoever follows it); a Project Gutenberg ebook's
+plain text it asks for straight from the mirror, following nothing. What it gets
+is limited in size (MOST_BYTES: an EPUB with many pictures in it is big), and each
+of an EPUB's files it reads, unpacked, more tightly (MOST_PART_BYTES). A book
+already fetched is let be, so running it again fetches only what is missing; one
+that cannot be fetched is said so, and the rest go on.
 """
 
 import io
@@ -35,12 +48,35 @@ from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
 from hearth import outbound
-from hearth.reading.books import AOZORA, STANDARD_EBOOKS, Book
+from hearth.reading.books import AOZORA, GUTENBERG, STANDARD_EBOOKS, Book
 from hearth.words import one_line
 
 PAUSE = 3.0
 # What Standard Ebooks' download page adds to an EPUB's link to send the file.
 DOWNLOAD = "?source=download"
+# Where a Project Gutenberg ebook's plain text is, by its number: on Project
+# Gutenberg's own mirror, not its website (see the module).
+GUTENBERG_TEXT = "https://gutenberg.pglaf.org/cache/epub/{number}/pg{number}.txt"
+# The lines a Project Gutenberg plain text's book lies between.
+GUTENBERG_START = re.compile(
+    r"^\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG E-?BOOK\b.*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+GUTENBERG_END = re.compile(
+    r"^\*\*\* ?END OF (?:THE|THIS) PROJECT GUTENBERG E-?BOOK\b.*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+# What its plain text marks a picture, a footnote or a note in the margin with, and
+# a reference to a footnote; and how the credit for who produced it begins, at the
+# top of the book.
+GUTENBERG_MARKS = re.compile(
+    r"\[(?:Illustration|Footnote|Sidenote)[^\]]*\]|\[\d+\]|\{\d+\}"
+)
+CREDITS = ("Produced by", "E-text prepared by", "Transcribed from")
+# How many characters a line of its plain text runs to, at least, its spacing made
+# single, when it was wrapped to fit the page, as prose is; a line of verse, or of a
+# table, is most often shorter.
+WRAPPED = 48
 TIMEOUT = 60
 MOST_BYTES = 200_000_000
 MOST_PART_BYTES = 30_000_000
@@ -164,6 +200,12 @@ def book_text(book: Book, get: Get) -> str:
         text = aozora_text(
             get(aozora_file(book.source, card)).decode("cp932", "replace")
         )
+    elif host == GUTENBERG:
+        number = urlsplit(book.source).path.rstrip("/").rsplit("/", 1)[-1]
+        plain = get(GUTENBERG_TEXT.format(number=number)).decode("utf-8", "replace")
+        text = gutenberg_text(
+            plain, verse=book.kind == "poetry", begins=book.begins, ends=book.ends
+        )
     else:
         raise FetchError(f"{book.source} is not a page hearth fetches books from.")
     if not text.strip():
@@ -238,6 +280,50 @@ def aozora_text(page: str) -> str:
     at the end."""
     main = re.search(r'<div class="main_text">(.*)', page, re.DOTALL)
     return page_text(main.group(1) if main else page, line_break="\n\n")
+
+
+def gutenberg_text(
+    text: str, verse: bool = False, begins: str | None = None, ends: str | None = None
+) -> str:
+    """The text of a Project Gutenberg plain-text ebook (`text`): what lies between
+    its start and end lines, from `begins` to `ends` if given, without the credit
+    at its top or its marks for pictures, footnotes, notes in the margin and
+    italics (which it marks with underscores, as these books have no other use for
+    them); each paragraph's lines joined into one, but kept as they are in `verse`,
+    and in a block whose every line is indented, unless they were wrapped to fit
+    the page (see WRAPPED). Raises FetchError if it has no start and end lines, or
+    no `begins` or `ends`."""
+    text = text.replace("\r\n", "\n")
+    start = GUTENBERG_START.search(text)
+    end = GUTENBERG_END.search(text, start.end()) if start else None
+    if start is None or end is None:
+        raise FetchError("It has no Project Gutenberg start and end lines.")
+    book = GUTENBERG_MARKS.sub("", text[start.end() : end.start()]).replace("_", "")
+    if begins is not None:
+        book = book[_found(begins, book, "begin at").start() :]
+    if ends is not None:
+        book = book[: _found(ends, book, "end with").end()]
+    paragraphs: list[str] = []
+    for block in re.split(r"\n[ \t]*\n", book.translate(INVISIBLE)):
+        lines = [line for line in block.split("\n") if line.strip()]
+        if not lines or (not paragraphs and lines[0].lstrip().startswith(CREDITS)):
+            continue
+        indented = all(line[0] in " \t" for line in lines)
+        wrapped = all(len(one_line(line)) >= WRAPPED for line in lines[:-1])
+        if (verse or indented) and not (len(lines) > 1 and wrapped):
+            paragraphs.append("\n".join(one_line(line) for line in lines))
+        else:
+            paragraphs.append(one_line(" ".join(lines)))
+    return "\n\n".join(paragraphs)
+
+
+def _found(words: str, book: str, to: str) -> re.Match[str]:
+    """Where `words` first are in `book`, whatever the spacing and line breaks
+    between them; raises FetchError, saying what they were `to` do, if nowhere."""
+    found = re.search(r"\s+".join(map(re.escape, words.split())), book)
+    if found is None:
+        raise FetchError(f"It has no {words!r} to {to}.")
+    return found
 
 
 def page_text(page: str, line_break: str = "\n") -> str:

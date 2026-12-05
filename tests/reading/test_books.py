@@ -70,11 +70,11 @@ def shelf_with(conn, tmp_path, texts):
 # --- The list ------------------------------------------------------------------------
 
 
-def test_the_real_list_has_fifty_books_each_with_its_own_key():
+def test_the_real_list_has_sixty_one_books_each_with_its_own_key():
     books = load_books()
-    assert len(books) == 50
-    assert sum(book.language == "en" for book in books) == 35
-    assert len({book.key for book in books}) == 50
+    assert len(books) == 61
+    assert sum(book.language == "en" for book in books) == 46
+    assert len({book.key for book in books}) == 61
     assert {book.kind for book in books} <= set(KINDS)
     assert {book.language for book in books} == set(LANGUAGES)
 
@@ -88,6 +88,7 @@ def test_a_book_is_known_by_a_key_from_its_page():
         == "johanna-spyri-heidi-elisabeth-p-stork"
     )
     assert book_key(MITTENS.source) == "aozora-637"
+    assert book_key("https://www.gutenberg.org/ebooks/1887") == "gutenberg-1887"
 
 
 @pytest.mark.parametrize(
@@ -98,6 +99,11 @@ def test_a_book_is_known_by_a_key_from_its_page():
         "https://example.org/ebooks/henry-david-thoreau/walden",
         "https://www.aozora.gr.jp/cards/121/card637.html",
         "https://www.aozora.gr.jp/index_pages/person121.html",
+        "http://www.gutenberg.org/ebooks/1887",
+        "https://www.gutenberg.org/ebooks/search",
+        "https://www.gutenberg.org/ebooks/0",
+        # The mirror a book's text is fetched from is not its page.
+        "https://gutenberg.pglaf.org/cache/epub/1887/pg1887.txt",
     ],
 )
 def test_a_page_from_anywhere_else_is_refused(source):
@@ -111,6 +117,13 @@ def test_a_listed_book_is_read_with_its_translator_if_it_has_one():
     assert parse_books({"books": [LISTED]}) == (WALDEN,)
 
 
+def test_a_listed_book_is_read_with_the_words_its_text_begins_and_ends_at():
+    begun = {**LISTED, "begins": "Economy", "ends": "the morning star."}
+    [book] = parse_books({"books": [begun]})
+    assert (book.begins, book.ends) == ("Economy", "the morning star.")
+    assert (WALDEN.begins, WALDEN.ends) == (None, None)
+
+
 @pytest.mark.parametrize(
     ("change", "why"),
     [
@@ -118,6 +131,8 @@ def test_a_listed_book_is_read_with_its_translator_if_it_has_one():
         ({"language": "fr"}, "'language' must be one of"),
         ({"title": " "}, "'title' must be some text"),
         ({"translator": ""}, "'translator' must be some text"),
+        ({"begins": ""}, "'begins' must be some text"),
+        ({"ends": " "}, "'ends' must be some text"),
     ],
 )
 def test_a_book_listed_wrongly_is_refused(change, why):
@@ -313,7 +328,7 @@ def test_japanese_books_words_missing_or_extra_are_refused(tmp_path, written, wh
 
 def test_the_real_japanese_words_have_every_book():
     words = load_book_words(load_books())
-    assert len(words["ja"]) == len(words["en"]) == 50
+    assert len(words["ja"]) == len(words["en"]) == 61
 
 
 def test_a_line_too_long_is_not_copied():

@@ -154,7 +154,7 @@ SearXNG can run on another machine too, such as a small server on your home netw
 
 ## Reading
 
-Your creature has a bookshelf in its den, with the books listed in `content/books.toml`: old books, out of copyright in the US and in Japan, from [Standard Ebooks](https://standardebooks.org/), which gives its editions to the public domain, and [Aozora Bunko](https://www.aozora.gr.jp/), whose files may be shared freely with the credits at their end kept. It reads them for real, a few pages at a sitting, up to four sittings a day, with a bookmark: which book, whether to go on with it, and whether to put it down are its own choice. What struck it goes into its feed and memories, and a line it loved into its notebook. The small model reads, for about a twentieth of a cent a sitting. The Japanese pages name the books as `content/ja/books.toml` does.
+Your creature has a bookshelf in its den, with the books listed in `content/books.toml`: old books, out of copyright in the US and in Japan, from [Standard Ebooks](https://standardebooks.org/), which gives its editions to the public domain, [Aozora Bunko](https://www.aozora.gr.jp/), whose files may be shared freely with the credits at their end kept, and [Project Gutenberg](https://www.gutenberg.org/), whose license leaves a text free to use once its header, footer and license are taken off, as hearth takes them off. It reads them for real, a few pages at a sitting, up to four sittings a day, with a bookmark: which book, whether to go on with it, and whether to put it down are its own choice. What struck it goes into its feed and memories, and a line it loved into its notebook. The small model reads, for about a twentieth of a cent a sitting. The Japanese pages name the books as `content/ja/books.toml` does.
 
 Fetch the books once before it can read them, into the data folder:
 
@@ -162,7 +162,7 @@ Fetch the books once before it can read them, into the data folder:
 uv run hearth books fetch
 ```
 
-It takes a few minutes, as it waits a few seconds between books. Run it again to fetch any that could not be fetched, or any added to the list: those already on the shelf are let be. Reading never touches the web.
+It takes a few minutes, as it waits a few seconds between books. Project Gutenberg's website is for people only, so hearth fetches its books from Project Gutenberg's own mirror instead. Run it again to fetch any that could not be fetched, or any added to the list: those already on the shelf are let be. Reading never touches the web.
 
 ## Painting
 
