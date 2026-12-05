@@ -203,10 +203,11 @@ OWNER_DATA: Mapping[str, Callable[[PageContext], object]] = {
 # A friend's view's data, as the front door is sent it while they are watching (see
 # frontdoor.sending): what of the public view is theirs alone (see
 # PageContext.friend), Letters with their form and their notes not yet shown to
-# everyone, and the town's cards with a way to answer the noticeboard; the rest
-# they see as anyone does.
+# everyone, the town's cards with a way to answer the noticeboard, and the Town
+# page's panels with the form to leave a gift; the rest they see as anyone does.
 FRIEND_DATA: Mapping[str, Callable[[PageContext], object]] = {
-    asked: PUBLIC_DATA[asked] for asked in ("/api/town/cards", "/api/letters")
+    asked: PUBLIC_DATA[asked]
+    for asked in ("/api/town", "/api/town/cards", "/api/letters")
 }
 # What the app asks hearth to do, by path, each with what it is, for the log, if
 # it cannot be saved: the note page's forms, the Friends page's, and the Town page's
@@ -219,6 +220,12 @@ APP_ACTIONS: Mapping[str, tuple[Action, str]] = {
     "/api/decide": (decide, "let the note through or throw it away"),
     "/api/gift": (leave_gift, "leave the gift"),
 }
+# Which of the app's actions a friend may ask at the front door (as its FRIEND_KINDS
+# says): leave a note, or a gift in the willow's hollow; and which may come from
+# someone the front door does not name (see frontdoor.queue): a gift a friend left
+# anonymously, whose giver the front door keeps to itself.
+FRIEND_ACTIONS = frozenset({"/api/note", "/api/gift"})
+ANONYMOUS_ACTIONS = frozenset({"/api/gift"})
 # What the owner asks hearth to do at the front door alone, which makes the links
 # (see frontdoor.queue): an invite for someone new, and a new link for a friend who
 # lost theirs. Never asked at home, where a link would be no use.

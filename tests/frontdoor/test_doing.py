@@ -16,7 +16,7 @@ from hearth import storage
 from hearth.frontdoor.devices import PAIR, Devices
 from hearth.frontdoor.queue import MOST_ANSWER_BYTES, Answers, do_item
 from hearth.mail.letters import Letters
-from hearth.mail.people import KEEPER, People
+from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.site import web
 from hearth.site.api.friends import friends
@@ -24,6 +24,7 @@ from hearth.site.api.note import note
 from hearth.site.context import load_page_context
 from hearth.site.web import MAX_BODY_BYTES
 from hearth.town.clock import ManualClock
+from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
 
 BAD_REQUEST = {
@@ -158,6 +159,38 @@ def test_a_friend_may_leave_a_note_only_as_themselves(town):
         assert answered(conn, given) == BAD_REQUEST
     assert People(conn).get(bea.id).revoked_at is None
     assert letters(conn) == [(mossy.id, "Hi Juniper!")]
+
+
+def test_a_friend_leaves_a_gift_as_themselves(town):
+    conn, owner = town
+    mossy = People(conn).add("Mossy", NOW)
+    bea = People(conn).add("Bea", NOW)
+    fields = {**gift_offered(conn), "from": bea.id}
+    given = item(fields, kind="/api/gift", person=mossy.id)
+    do_item(owner, conn, given)
+    said = "You left a brass bell in the willow's hollow for Juniper to find."
+    assert answered(conn, given) == {"status": 200, "body": {"said": said}}
+    [waiting] = Finds(conn, ()).waiting()
+    assert waiting.given_by == mossy.id
+
+
+def test_someone_the_front_door_does_not_name_may_only_leave_a_gift_anonymously(
+    town,
+):
+    conn, owner = town
+    chosen = gift_offered(conn)
+    given = item({**chosen, "anonymous": "1"}, kind="/api/gift", person=SOMEONE)
+    do_item(owner, conn, given)
+    assert answered(conn, given)["status"] == 200
+    [waiting] = Finds(conn, ()).waiting()
+    assert waiting.given_by is None
+    # Not a gift by name, nor a note.
+    for kind, fields in (("/api/gift", chosen), ("/api/note", {"note": "Hi!"})):
+        given = item(fields, kind=kind, person=SOMEONE)
+        do_item(owner, conn, given)
+        assert answered(conn, given) == BAD_REQUEST
+    assert letters(conn) == []
+    assert len(Finds(conn, ()).waiting()) == 1
 
 
 def test_a_friend_who_has_left_the_day_s_notes_is_told_in_hours(town):

@@ -8,15 +8,19 @@ Everything from the front door is checked before anything is done with it. An it
 has an id as the front door makes them; it is one of the app's actions
 (APP_ACTIONS, sent with POST), or of those asked at the front door alone
 (DOOR_ACTIONS: an invite, a new link), asked by the owner, or by a friend, who may
-only leave a note, and only as themselves (as the owner's notes from the door are
-the owner's own); or one of READS (GET), asked by the owner
+only leave a note or a gift (FRIEND_ACTIONS), and only as themselves (as the
+owner's notes from the door are the owner's own), or by someone the front door does
+not name (SOMEONE), which is only ever a gift a friend left anonymously
+(ANONYMOUS_ACTIONS), whose giver the front door keeps to itself; or one of READS
+(GET), asked by the owner
 alone; in a language the pages have; with no more fields, all text, than a form
 sends. One of the owner's forms (not a read) is done only if a device of theirs
 signed it, and the form that pairs a device (PAIR) does that alone (see devices).
 It is done as the owner's page does it, with the same checks, in the
 asker's language, and answered as the page is answered: with its status, and its
 body, which says what was done, or why it was refused, or is the page's data; a
-friend's is said to them ("Your note will be in the mailbox...").
+friend's is said to them ("Your note will be in the mailbox..."), and so is
+someone's.
 Anything else is answered refused, and never done; an item with no id its answer
 could go back by is left be.
 
@@ -38,13 +42,15 @@ from http import HTTPStatus
 from hearth import storage
 from hearth.frontdoor.devices import PAIR, Device, Devices, NotTaken, Unsigned
 from hearth.languages import ENGLISH, LANGUAGES
-from hearth.mail.people import KEEPER
+from hearth.mail.people import KEEPER, SOMEONE
 from hearth.site.api.shared import Action, Data, Refused, refusal, status_words
 from hearth.site.context import PageContext
 from hearth.site.web import (
+    ANONYMOUS_ACTIONS,
     APP_ACTIONS,
     APP_DATA,
     DOOR_ACTIONS,
+    FRIEND_ACTIONS,
     MAX_BODY_BYTES,
     is_form,
 )
@@ -52,11 +58,10 @@ from hearth.site.words import Words
 from hearth.storage import db_time
 from hearth.town.clock import real_clock
 
-# What an item's id looks like, as the front door makes them; the one thing a friend
-# may ask; the pages' data the owner may ask for with a search or a question, by its
-# path in APP_DATA; and how long an answer the front door has is remembered.
+# What an item's id looks like, as the front door makes them; the pages' data the
+# owner may ask for with a search or a question, by its path in APP_DATA; and how
+# long an answer the front door has is remembered.
 ITEM_ID = re.compile(r"[0-9a-f]{32}")
-NOTE = "/api/note"
 READS = frozenset({"/api/note", "/api/friends"})
 DELIVERED_KEPT_FOR = timedelta(days=1)
 # The most an answer may take as JSON, in bytes: half what the front door takes
@@ -157,9 +162,11 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: object) -> Non
     person = item.get("person")
     if isinstance(person, str) and person != KEEPER:
         # A friend's, done as their own page at the front door would (see
-        # PageContext.friend), so what it says is said to them.
+        # PageContext.friend), so what it says is said to them; someone's, as the
+        # public view would, as no one is named.
+        friend = None if person == SOMEONE else person
         asked = replace(
-            context, visitor=True, door=False, friend=person, language=language
+            context, visitor=True, door=False, friend=friend, language=language
         )
     else:
         asked = replace(context, visitor=False, language=language)
@@ -181,7 +188,7 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: object) -> Non
                 refusal(asked.words, HTTPStatus.INTERNAL_SERVER_ERROR, "too_big")
             )
         answers.keep(item_id, answer, real_clock(context.clock).now())
-    asker = "the owner" if person == KEEPER else "a friend"
+    asker = {KEEPER: "the owner", SOMEONE: "someone"}.get(person, "a friend")
     log.info(
         "From the front door, %r for %s: %s.", item.get("kind"), asker, answer["status"]
     )
@@ -205,7 +212,7 @@ def _answer(
         and isinstance(kind, str)
         and (kind in READS if reads else action is not None or pairs)
         and isinstance(person, str)
-        and (person == KEEPER or (kind == NOTE and not reads))
+        and (person == KEEPER or (not reads and kind in _friends_actions(person)))
         and is_form(fields)
         # No longer than a form could be, as JSON.
         and len(json.dumps(fields).encode("utf-8")) <= MAX_BODY_BYTES
@@ -225,7 +232,8 @@ def _answer(
                 "body": _paired(context.words, device),
             }
     if person != KEEPER:
-        # A friend writes as themselves, whoever the note says it is from.
+        # A friend writes as themselves, whoever the note says it is from, and
+        # someone as no one named.
         fields = {**fields, "from": person}
     elif "from" in fields:
         # And so does the owner at the front door: writing as a friend is for
@@ -266,6 +274,12 @@ def _paired(words: Words, device: Device) -> Data:
         "said": words.say("friends.device_paired", name=device.name),
         "device": str(device.id),
     }
+
+
+def _friends_actions(person: str) -> frozenset[str]:
+    """What `person`, not the owner, may ask: a friend, FRIEND_ACTIONS; someone the
+    front door does not name, ANONYMOUS_ACTIONS."""
+    return ANONYMOUS_ACTIONS if person == SOMEONE else FRIEND_ACTIONS
 
 
 def _action(kind: str) -> tuple[Action, str] | None:

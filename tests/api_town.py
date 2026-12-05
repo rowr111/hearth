@@ -53,6 +53,13 @@ def in_japanese(context):
     return replace(context, language="ja", resident=resident)
 
 
+def at_the_door(context, friend):
+    """The public view as `friend` has it, logged in at the front door, as hearth
+    sends it them (see PageContext.friend): without hearth's own page's form
+    token."""
+    return replace(context, visitor=True, friend=friend.id, token="")
+
+
 def strings(data):
     """Every piece of text in some data, however deep."""
     if isinstance(data, str):

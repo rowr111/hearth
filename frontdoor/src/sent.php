@@ -7,9 +7,9 @@ declare(strict_types=1);
  * folder's reach: the public view's data in each language, the view of each who is
  * watching, the owner's or a friend's (each kept apart, and given only to them), and
  * the shell (the app's page and files, the stylesheet, the town's art and map, the
- * front door's own words in each language, and how many notes a friend may leave in
- * a day) with the version they make; and the pictures of the resident's paintings,
- * each once, by its number. Until
+ * front door's own words in each language, and how many notes, and how many gifts, a
+ * friend may leave in a day) with the version they make; and the pictures of the
+ * resident's paintings, each once, by its number. Until
  * hearth has sent its words, the front door has its own, in English (DOOR_WORDS).
  * Nothing here takes a file name from what it is sent: data is
  * kept only for the paths in SENT_DATA, each in a file named there, and a view's
@@ -41,11 +41,15 @@ const SENT_DATA = [
 // The views hearth sends of who is watching, only while they are (see watching): the
 // owner's view's data, every page's, as the owner's own page has it, with the note
 // page's and the Friends page's too; a friend's, what of the public view is theirs
-// alone (Letters, with their form and their notes not yet shown to everyone, and the
-// town's cards); and how long a piece of a view is given after it was sent, in
-// seconds.
+// alone (Letters, with their form and their notes not yet shown to everyone, the
+// town's cards, and the Town page's panels, with their gift form); and how long a
+// piece of a view is given after it was sent, in seconds.
 const OWNER_DATA = [...SENT_DATA, '/api/note' => 'note', '/api/friends' => 'friends'];
-const FRIEND_DATA = ['/api/town/cards' => 'town-cards', '/api/letters' => 'letters'];
+const FRIEND_DATA = [
+    '/api/town' => 'town',
+    '/api/town/cards' => 'town-cards',
+    '/api/letters' => 'letters',
+];
 const VIEW_FRESH_FOR = 90;
 
 // The types of the app's files that are kept, by extension, as hearth serves them;
@@ -89,16 +93,19 @@ const DOOR_WORDS = [
     'how_devices' => "A friend's link logs in on up to {friend_devices} devices, and {owner}'s on up to {owner_devices}. Each device counts for good, even after you log out of it.",
     'how_cookie' => 'Logging in keeps one cookie on the device, for a year, which says only that it is you. The site keeps when the device logged in and when it was last seen. The only other cookie is the one that remembers your language, if you choose one.',
     'how_kept' => 'The browser also remembers a little for the town, on that device alone: which notes on the noticeboard you have seen, whether the sound is on, and whether you have seen the hints on what can be clicked. None of it is ever sent to the site.',
-    'how_tries' => 'To slow down anyone trying too often, the site also keeps, for ten minutes, the network address that logged in or sent a note, scrambled with a key that changes every day, and never as it is. The web host the site runs on keeps its own logs of every visit, with full addresses, as hosts do.',
+    'how_tries' => 'To slow down anyone trying too often, the site also keeps, for ten minutes, the network address that logged in, sent a note or left a gift, scrambled with a key that changes every day, and never as it is. The web host the site runs on keeps its own logs of every visit, with full addresses, as hosts do.',
     'how_log_out' => 'Log out at the top right of any page, and that device is logged out at once.',
     'how_new_link' => 'If your link stops working, or has logged in on all the devices it may, ask {owner} for a new one. {owner} can stop a link at any time, which logs out every device it logged in on.',
     'how_public' => 'Everything written to {resident}, and every reply, can be read by everyone who visits.',
+    'how_gifts' => "A gift you leave in the willow's hollow shows your name to everyone, unless you leave it anonymously: then no one is told who left it, not {owner} and not {resident}. The site keeps which gifts you left, and when, for a day, only to count them, and then forgets.",
     'written_out' => 'You have written as many notes as a friend can for now. The page says when you can write again.',
+    'gifted_out' => 'You have left as many gifts as a friend can for now. You can leave another a day after you left the first of these.',
+    'gift_left' => 'You already left that one today; choose another.',
     'too_often' => 'Too many tries from here just now. Wait a few minutes and try again.',
 ];
-// The most notes a friend may leave in a day that hearth may name (it names how many
-// in the shell; see notes_a_day).
-const MOST_NOTES_A_DAY = 100;
+// The most notes, or gifts, a friend may leave in a day that hearth may name (it
+// names how many of each in the shell; see a_day), as hearth's config takes them.
+const MOST_A_DAY = 100;
 
 /**
  * Why data hearth sent cannot be taken, or null if it can: the public view's
@@ -214,13 +221,15 @@ function data_file(array $config, string $language, string $path, ?string $perso
  * Why a shell hearth sent cannot be taken, or null if it can: its version, the
  * app's page, its files by path, the stylesheet, and the town's art and map, all as
  * text, the art and map as JSON; the front door's words, by language and key, as
- * text; and how many notes a friend may leave in a day.
+ * text; and how many notes, and how many gifts, a friend may leave in a day.
  */
 function shell_problem(array $shell): ?string
 {
-    $notes = $shell['notes_a_day'] ?? null;
-    if (!is_int($notes) || $notes < 1 || $notes > MOST_NOTES_A_DAY) {
-        return 'no notes a day';
+    foreach (FRIEND_KINDS as ['a_day' => $rule]) {
+        $most = $shell[$rule] ?? null;
+        if (!is_int($most) || $most < 1 || $most > MOST_A_DAY) {
+            return 'no ' . strtr($rule, '_', ' ');
+        }
     }
     $words = $shell['words'] ?? null;
     if (!is_array($words)) {
@@ -273,7 +282,11 @@ function keep_shell(array $config, array $shell): void
     write_whole($folder . '/art.json', $shell['art']);
     write_whole($folder . '/map.json', $shell['map']);
     write_whole($folder . '/words.json', json_encode($shell['words'], JSON_THROW_ON_ERROR));
-    write_whole($folder . '/rules.json', json_encode(['notes_a_day' => $shell['notes_a_day']], JSON_THROW_ON_ERROR));
+    $rules = [];
+    foreach (FRIEND_KINDS as ['a_day' => $rule]) {
+        $rules[$rule] = $shell[$rule];
+    }
+    write_whole($folder . '/rules.json', json_encode($rules, JSON_THROW_ON_ERROR));
     $listed = [];
     foreach (array_values(array_keys($shell['files'])) as $number => $path) {
         $extension = pathinfo($path, PATHINFO_EXTENSION);
@@ -356,15 +369,17 @@ function door_words(array $config, string $language): array
 }
 
 /**
- * How many notes a friend may leave in a day, as hearth last said in its shell, or
- * null before it has sent one: until then no friend's note is taken.
+ * How many of something a friend may leave in a day, by the rule that says it (one
+ * of FRIEND_KINDS' a_day: "notes_a_day", "gifts_a_day"), as hearth last said in its
+ * shell, or null before it has sent one: until then no friend's note or gift is
+ * taken.
  */
-function notes_a_day(array $config): ?int
+function a_day(array $config, string $rule): ?int
 {
     $sent = shell_part($config, 'rules.json');
     $rules = $sent === null ? null : json_decode($sent, true);
-    $notes = is_array($rules) ? ($rules['notes_a_day'] ?? null) : null;
-    return is_int($notes) ? $notes : null;
+    $most = is_array($rules) ? ($rules[$rule] ?? null) : null;
+    return is_int($most) ? $most : null;
 }
 
 function shells_folder(array $config): string

@@ -56,6 +56,8 @@ const APP_POLICY = "default-src 'none'; style-src 'self'; script-src 'self'; "
     . "connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
 const PAINTING_PATH = '~^/paintings/([1-9][0-9]{0,9})\.webp$~';
 const WEBP = 'image/webp';
+// Where the app asks for the Town page's panels, which carry the gift form.
+const PANELS_PATH = '/api/town';
 
 const SECURITY_HEADERS = [
     'Content-Security-Policy' => "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -245,7 +247,8 @@ function data_path(string $path): string
  * The data last sent for `$path`, in the visitor's language, or, before any has
  * been, that there is nothing yet (the app keeps asking). For whoever is logged in
  * on this device (`$visitor`), their own view of it, if their view has it (see
- * view_data); and for the owner, their pages' data asked with a search or a
+ * view_data), a friend's Town page panels with their gift form marked (see
+ * their_gift_form); and for the owner, their pages' data asked with a search or a
  * question queued for hearth (see take_owners_read).
  */
 function serve_data(array $config, string $path, ?array $visitor, bool $headersOnly): void
@@ -259,6 +262,9 @@ function serve_data(array $config, string $path, ?array $visitor, bool $headersO
     if ($sent === null) {
         respond(503, JSON, '{"refused": ["Nothing here yet."]}', [], $headersOnly);
         return;
+    }
+    if ($theirs && !$visitor['owner'] && $path === PANELS_PATH) {
+        $sent = their_gift_form($config, $visitor['person'], $language, $sent);
     }
     respond(200, JSON, $sent, [], $headersOnly);
 }

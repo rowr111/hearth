@@ -428,8 +428,8 @@ def shell(context: PageContext, app: BuiltApp) -> dict[str, object]:
     """The shell, as the front door takes it (see the module): the version of what
     `context` serves with the `app`, the app's page and its files by the path each
     is served at, the stylesheet, and the town's art and map, all as text; the
-    front door's own words (see door_words); and how many notes a friend may leave
-    in a day, which the front door counts before it takes one."""
+    front door's own words (see door_words); and how many notes, and how many gifts,
+    a friend may leave in a day, which the front door counts before it takes one."""
     return {
         "version": context.version,
         "page": app.page.decode("utf-8"),
@@ -439,6 +439,7 @@ def shell(context: PageContext, app: BuiltApp) -> dict[str, object]:
         "map": context.town_map.decode("utf-8"),
         "words": door_words(context),
         "notes_a_day": context.friends.notes,
+        "gifts_a_day": context.friends.gifts,
     }
 
 

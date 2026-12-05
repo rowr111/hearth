@@ -44,9 +44,7 @@ def _letters(
 ) -> Data:
     words, name = context.words, context.names.name
     people = People(conn)
-    friend = None if context.friend is None else people.get(context.friend)
-    if friend is not None and friend.revoked_at is not None:
-        friend = None
+    friend = None if context.friend is None else people.friend(context.friend)
     shown = Letters(conn).latest(
         NOTES_SHOWN, public=True, own=None if friend is None else friend.id
     )

@@ -11,10 +11,13 @@ declare(strict_types=1);
  * by the path the app sends it to), by whom (the owner, or a friend by their id,
  * as hearth names them), in which language, with the fields that came with it,
  * and, once hearth has done it, hearth's answer, kept a while for the page that
- * sent it, then let go; a friend's note is kept a day, so the notes they may leave
- * in a day are counted here before another is taken (see notes_left). And, for ten
- * minutes each, the tries each network address makes at what is limited, the
- * address kept only scrambled (see tried).
+ * sent it, then let go; a friend's note or gift is kept a day, so the notes and
+ * gifts they may leave in a day are counted here before another is taken (see
+ * left_lately), and so is which of the day's gifts they left, each of which they may
+ * leave once (see gifts_left_lately). A gift a friend leaves anonymously is given to
+ * hearth as from someone it does not name, so only the front door knows who left it,
+ * for that day. And, for ten minutes each, the tries each network address makes at
+ * what is limited, the address kept only scrambled (see tried).
  *
  * It keeps SQLite's own journal, not a write-ahead log, which needs every reader
  * on the one machine; a web host's storage may be shared between machines.
@@ -37,6 +40,21 @@ const QUEUE_KINDS = [
     '/api/invite', '/api/link', '/api/pair',
 ];
 const READ_KINDS = ['/api/note', '/api/friends'];
+// What a friend may send, by the path the app sends it to (hearth's FRIEND_ACTIONS):
+// a note, or a gift for the willow's hollow; for each, the rule in hearth's shell
+// that says how many they may leave in a day (see a_day), and the key of the front
+// door's words for when they have left those.
+const FRIEND_KINDS = [
+    '/api/note' => ['a_day' => 'notes_a_day', 'used_up' => 'written_out'],
+    '/api/gift' => ['a_day' => 'gifts_a_day', 'used_up' => 'gifted_out'],
+];
+// A gift (GIFT) a friend leaves anonymously, as the form says with ANONYMOUSLY (as
+// hearth's api/hollow.py reads it), is given to hearth as from SOMEONE (as hearth's
+// mail/people.py names whoever it has no name for), so hearth never learns who left
+// it.
+const GIFT = '/api/gift';
+const ANONYMOUSLY = '1';
+const SOMEONE = 'someone';
 // The owner's forms whose answer, once hearth has kept the friend, the front door
 // makes a link for (see link_made): an invite, and a new link for a friend.
 const LINK_KINDS = ['/api/invite', '/api/link'];
@@ -62,10 +80,13 @@ const MOST_REVOKED = 10000;
 // (in 15 s), and asks again if it is still open, so none pile up while hearth is
 // away.
 const READS_WAIT_FOR_MS = 30 * 1000;
-// How long a friend's notes count toward the notes they may leave in a day, in
-// milliseconds, as hearth counts them: a friend's note is kept that long, answered
-// or not, to be counted.
-const NOTES_COUNTED_FOR_MS = 24 * 60 * 60 * 1000;
+// How long a friend's notes and gifts count toward those they may leave in a day, in
+// milliseconds, as hearth counts notes: a friend's note or gift is kept that long,
+// answered or not, to be counted; and what counts as one they left in that time
+// (see left_lately): one they sent, not refused by hearth, which was never left.
+const FRIEND_FORMS_COUNTED_FOR_MS = 24 * 60 * 60 * 1000;
+const LEFT_LATELY = "method = 'POST' AND person = ? AND asked_at > ? "
+    . "AND (answer IS NULL OR json_extract(answer, '$.status') = 200)";
 // How many times one network address may try something that is limited (logging
 // in with a link, or sending a friend's form: see tried) in TRIES_COUNTED_FOR_MS; each
 // try is forgotten that long after it.
@@ -269,8 +290,9 @@ function link_made(\PDO $store, string $id, string $kind, object $answer, string
 
 /**
  * What hearth has yet to answer, oldest first, MOST_WAITING at most: each item's
- * id, kind, how it was asked (POST to do, GET to read), person, language, fields,
- * and when it was asked, in milliseconds.
+ * id, kind, how it was asked (POST to do, GET to read), person (SOMEONE, for a gift
+ * a friend left anonymously), language, fields, and when it was asked, in
+ * milliseconds.
  */
 function waiting(\PDO $store): array
 {
@@ -280,14 +302,17 @@ function waiting(\PDO $store): array
     );
     $items = [];
     foreach ($found as $row) {
+        // Kept as an object, so no fields stay {} and not [].
+        $fields = json_decode($row['fields'], false, 512, JSON_THROW_ON_ERROR);
+        $anonymous = $row['kind'] === GIFT && $row['person'] !== OWNER
+            && ($fields->anonymous ?? null) === ANONYMOUSLY;
         $items[] = [
             'id' => $row['id'],
             'kind' => $row['kind'],
             'method' => $row['method'],
-            'person' => $row['person'],
+            'person' => $anonymous ? SOMEONE : $row['person'],
             'language' => $row['language'],
-            // Kept as an object, so no fields stay {} and not [].
-            'fields' => json_decode($row['fields'], false, 512, JSON_THROW_ON_ERROR),
+            'fields' => $fields,
             'at' => (int) $row['asked_at'],
         ];
     }
@@ -348,35 +373,54 @@ function take_answers(\PDO $store, array|object $answers): void
 
 /**
  * Let go of every item answered ANSWERS_KEPT_FOR_MS ago or more, but a friend's note
- * until it was asked NOTES_COUNTED_FOR_MS ago, so it is counted (see notes_left); and
- * of every read still unanswered READS_WAIT_FOR_MS after it was asked.
+ * or gift until it was asked FRIEND_FORMS_COUNTED_FOR_MS ago, so it is counted (see
+ * left_lately); and of every read still unanswered READS_WAIT_FOR_MS after it was
+ * asked.
  */
 function forget_answered(\PDO $store): void
 {
     $now = now_ms();
+    $friends = implode(', ', array_fill(0, count(FRIEND_KINDS), '?'));
     $forgotten = $store->prepare(
         'DELETE FROM queue WHERE answered_at <= ? '
-        . "AND (kind != '/api/note' OR method != 'POST' OR person = ? OR asked_at <= ?)"
+        . "AND (kind NOT IN ($friends) OR method != 'POST' OR person = ? OR asked_at <= ?)"
     );
-    $forgotten->execute([$now - ANSWERS_KEPT_FOR_MS, OWNER, $now - NOTES_COUNTED_FOR_MS]);
+    $forgotten->execute([
+        $now - ANSWERS_KEPT_FOR_MS,
+        ...array_keys(FRIEND_KINDS),
+        OWNER,
+        $now - FRIEND_FORMS_COUNTED_FOR_MS,
+    ]);
     $store->prepare("DELETE FROM queue WHERE method = 'GET' AND answer IS NULL AND asked_at <= ?")
         ->execute([$now - READS_WAIT_FOR_MS]);
 }
 
 /**
- * How many notes the friend `$person` has left at the front door in the last
- * NOTES_COUNTED_FOR_MS: those hearth took, and those it has not answered yet; not
- * those it refused, which were never left.
+ * How many of `$kind` (one of FRIEND_KINDS) the friend `$person` has left at the
+ * front door in the last FRIEND_FORMS_COUNTED_FOR_MS: those hearth took, and those it
+ * has not answered yet; not those it refused, which were never left.
  */
-function notes_left(\PDO $store, string $person): int
+function left_lately(\PDO $store, string $person, string $kind): int
+{
+    $left = $store->prepare('SELECT COUNT(*) FROM queue WHERE kind = ? AND ' . LEFT_LATELY);
+    $left->execute([$kind, $person, now_ms() - FRIEND_FORMS_COUNTED_FOR_MS]);
+    return (int) $left->fetchColumn();
+}
+
+/**
+ * Which of the day's gifts the friend `$person` has left in the last
+ * FRIEND_FORMS_COUNTED_FOR_MS, as left_lately counts them, named or anonymously: the
+ * ids the form sent, as text.
+ *
+ * @return list<string>
+ */
+function gifts_left_lately(\PDO $store, string $person): array
 {
     $left = $store->prepare(
-        "SELECT COUNT(*) FROM queue WHERE kind = '/api/note' AND method = 'POST' "
-        . 'AND person = ? AND asked_at > ? '
-        . 'AND (answer IS NULL OR json_extract(answer, \'$.status\') = 200)'
+        "SELECT json_extract(fields, '$.offering') FROM queue WHERE kind = ? AND " . LEFT_LATELY
     );
-    $left->execute([$person, now_ms() - NOTES_COUNTED_FOR_MS]);
-    return (int) $left->fetchColumn();
+    $left->execute([GIFT, $person, now_ms() - FRIEND_FORMS_COUNTED_FOR_MS]);
+    return array_values(array_filter($left->fetchAll(\PDO::FETCH_COLUMN), 'is_string'));
 }
 
 /**

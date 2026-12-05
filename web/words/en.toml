@@ -728,13 +728,20 @@ how_devices = "A friend's link logs in on up to {friend_devices} devices, and {o
 how_cookie = "Logging in keeps one cookie on the device, for a year, which says only that it is you. The site keeps when the device logged in and when it was last seen. The only other cookie is the one that remembers your language, if you choose one."
 how_kept = "The browser also remembers a little for the town, on that device alone: which notes on the noticeboard you have seen, whether the sound is on, and whether you have seen the hints on what can be clicked. None of it is ever sent to the site."
 # What else the site keeps, for the limits on trying too often.
-how_tries = "To slow down anyone trying too often, the site also keeps, for ten minutes, the network address that logged in or sent a note, scrambled with a key that changes every day, and never as it is. The web host the site runs on keeps its own logs of every visit, with full addresses, as hosts do."
+how_tries = "To slow down anyone trying too often, the site also keeps, for ten minutes, the network address that logged in, sent a note or left a gift, scrambled with a key that changes every day, and never as it is. The web host the site runs on keeps its own logs of every visit, with full addresses, as hosts do."
 how_log_out = "Log out at the top right of any page, and that device is logged out at once."
 how_new_link = "If your link stops working, or has logged in on all the devices it may, ask {owner} for a new one. {owner} can stop a link at any time, which logs out every device it logged in on."
 how_public = "Everything written to {resident}, and every reply, can be read by everyone who visits."
+# Who is told who left a gift, and what the site keeps of it.
+how_gifts = "A gift you leave in the willow's hollow shows your name to everyone, unless you leave it anonymously: then no one is told who left it, not {owner} and not {resident}. The site keeps which gifts you left, and when, for a day, only to count them, and then forgets."
 # A friend's note the front door takes no more of, once they have left the day's
 # notes; the note page says when they can write again.
 written_out = "You have written as many notes as a friend can for now. The page says when you can write again."
-# Logging in, or a friend's note, tried too often from one network address in a few
-# minutes.
+# A friend's gift the front door takes no more of, once they have left the day's
+# gifts, said in their gift form in place of its button too.
+gifted_out = "You have left as many gifts as a friend can for now. You can leave another a day after you left the first of these."
+# One of the day's gifts a friend left already, sent again: each may be left once.
+gift_left = "You already left that one today; choose another."
+# Logging in, or a friend's note or gift, tried too often from one network address
+# in a few minutes.
 too_often = "Too many tries from here just now. Wait a few minutes and try again."

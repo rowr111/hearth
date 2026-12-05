@@ -299,8 +299,8 @@ def _may_write(context: PageContext, conn: sqlite3.Connection, sender: str) -> N
     """Raise LetterError unless the friend whose id is `sender` may leave a note now:
     their invite is not revoked, and they have left fewer than a friend may in the
     last day, real time (see notes_again)."""
-    friend = People(conn).get(sender)
-    if friend is None or friend.revoked_at is not None:
+    friend = People(conn).friend(sender)
+    if friend is None:
         raise LetterError("No friend with that invite may write.", reason="no_friend")
     if notes_again(context, conn, friend.id) is not None:
         most = context.friends.notes

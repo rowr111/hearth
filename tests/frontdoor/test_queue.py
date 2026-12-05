@@ -3,16 +3,14 @@ fetch, do and answer."""
 
 import json
 import sqlite3
-import subprocess
 import time
 
 import pytest
 from front_door import (
     FRIEND,
-    FRONT_DOOR,
     NEEDS_PHP,
-    PHP,
     at_front_door,
+    door_constant,
     enqueue,
     push,
     queued,
@@ -20,7 +18,8 @@ from front_door import (
 )
 
 from hearth.frontdoor.devices import PAIR
-from hearth.site.web import APP_ACTIONS, DOOR_ACTIONS
+from hearth.mail.people import SOMEONE
+from hearth.site.web import ANONYMOUS_ACTIONS, APP_ACTIONS, DOOR_ACTIONS, FRIEND_ACTIONS
 
 pytestmark = NEEDS_PHP
 
@@ -32,11 +31,17 @@ def test_what_may_be_queued_is_every_form_hearth_does_from_the_queue():
     """What the front door queues (QUEUE_KINDS) is each of the app's actions, those
     asked at the front door alone, and pairing the owner's device: none left out, so
     the front door never refuses a form hearth would do."""
-    store = (FRONT_DOOR / "src" / "store.php").as_posix()
-    code = f"require '{store}'; echo json_encode(FrontDoor\\QUEUE_KINDS);"
-    done = subprocess.run([PHP, "-r", code], capture_output=True, text=True, check=True)
     kinds = [*APP_ACTIONS, *DOOR_ACTIONS, PAIR]
-    assert sorted(json.loads(done.stdout)) == sorted(kinds)
+    assert sorted(door_constant("store.php", "QUEUE_KINDS")) == sorted(kinds)
+
+
+def test_a_friend_s_forms_the_front_door_counts_are_those_hearth_does_for_them():
+    """What the front door takes from a friend (FRIEND_KINDS) is what hearth does
+    for one (FRIEND_ACTIONS), and of those, a gift alone may be anonymous."""
+    kinds = door_constant("store.php", "FRIEND_KINDS")
+    assert set(kinds) == FRIEND_ACTIONS
+    assert {door_constant("store.php", "GIFT")} == ANONYMOUS_ACTIONS
+    assert door_constant("store.php", "SOMEONE") == SOMEONE
 
 
 def test_hearth_s_first_turn_makes_the_queue(front_door, tmp_path):
@@ -73,6 +78,25 @@ def test_what_is_waiting_comes_oldest_first_and_twenty_at_most(front_door, tmp_p
     assert abs(note["at"] - time.time() * 1000) < 60_000
     # No fields are still an object, as hearth reads them.
     assert hide["fields"] == {}
+
+
+def test_a_friend_s_anonymous_gift_is_given_hearth_as_someone_s(front_door, tmp_path):
+    anonymous = {"offering": "4", "anonymous": "1"}
+    enqueue(
+        tmp_path,
+        ["/api/gift", FRIEND, "en", anonymous],
+        ["/api/gift", FRIEND, "en", {"offering": "5"}],
+        ["/api/gift", "keeper", "en", anonymous],
+    )
+    waiting = push(front_door, QUEUE, {"answers": {}})[1]["waiting"]
+    assert [(item["person"], item["fields"]) for item in waiting] == [
+        (SOMEONE, anonymous),
+        (FRIEND, {"offering": "5"}),
+        # The owner's own is signed by a device of theirs, and theirs to leave.
+        ("keeper", anonymous),
+    ]
+    # Whose it is, the front door still keeps, to count it.
+    assert [item["person"] for item in queued(tmp_path)] == [FRIEND, FRIEND, "keeper"]
 
 
 def test_an_answer_is_taken_once_and_its_item_not_given_again(front_door, tmp_path):

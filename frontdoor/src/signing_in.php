@@ -457,7 +457,7 @@ function serve_how(array $config, bool $headersOnly): void
 {
     $words = visitor_words($config);
     $body = '';
-    foreach (['how_watching', 'how_link', 'how_devices', 'how_cookie', 'how_kept', 'how_tries', 'how_log_out', 'how_new_link', 'how_public'] as $key) {
+    foreach (['how_watching', 'how_link', 'how_devices', 'how_cookie', 'how_kept', 'how_tries', 'how_log_out', 'how_new_link', 'how_public', 'how_gifts'] as $key) {
         $body .= '<p>' . say($words, $key) . '</p>';
     }
     $token = $_GET['invite'] ?? null;

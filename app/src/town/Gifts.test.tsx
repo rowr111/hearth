@@ -195,3 +195,12 @@ it("has nothing to leave once every gift was left today", () => {
   ) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
 });
+
+it("says so in the form's place once a friend has left as many as they may", () => {
+  const spent =
+    "You have left as many gifts as a friend can for now. You can leave another a day after you left the first of these.";
+  opened({ ...withLeft(1, 2), spent });
+  expect(screen.getByText(spent).tagName).toBe("P");
+  expect(screen.getByText(spent).className).toBe("status");
+  expect(document.querySelector("form")).toBeNull();
+});

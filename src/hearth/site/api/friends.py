@@ -395,8 +395,8 @@ def new_link(
     "log_out" (a link that may have got into other hands), logging out every device
     the ones before logged in, which the answer's `devices` tells the front door.
     Raises Refused if there is no such friend."""
-    person = People(conn).get(fields.get("person", ""))
-    if person is None or person.revoked_at is not None:
+    person = People(conn).friend(fields.get("person", ""))
+    if person is None:
         raise refusal(context.words, HTTPStatus.NOT_FOUND, "no_friend")
     made = {"person": person.id, "name": person.username}
     if fields.get("devices") == "log_out":

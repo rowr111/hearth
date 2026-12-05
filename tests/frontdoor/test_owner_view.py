@@ -3,8 +3,11 @@ theirs alone; their forms, and their pages' data asked with a search or a questi
 queued for hearth and answered once it has; and a friend revoked there, or at home,
 logged out once hearth says so.
 And a friend's view, as the owner's is sent and served, theirs alone (see its
-sent.php)."""
+sent.php); and a friend's notes and gifts, queued as theirs and counted there, each
+of the day's gifts left once, with their gift form marked to match (see its
+forms.php)."""
 
+import copy
 import hashlib
 import json
 import os
@@ -487,14 +490,13 @@ def test_a_friend_s_note_is_queued_as_theirs_and_answered_once_hearth_has(
     assert answer_to(front_door, friend, item) == (200, said)
 
 
-def test_a_friend_may_send_only_a_note(front_door, tmp_path, friend):
+def test_a_friend_may_send_only_a_note_or_a_gift(front_door, tmp_path, friend):
     push(front_door, "/from-hearth/shell", SHELL)
     for path in (
         "/api/hide",
         "/api/craft",
         "/api/revoke",
         "/api/decide",
-        "/api/gift",
         "/api/invite",
         "/api/link",
     ):
@@ -540,17 +542,18 @@ def test_a_friend_s_note_waits_until_hearth_says_how_many_they_may_leave(
     assert queued(tmp_path) == []
 
 
-def test_a_friend_s_notes_are_kept_a_day_to_be_counted(
+def test_a_friend_s_notes_and_gifts_are_kept_a_day_to_be_counted(
     front_door, tmp_path, owner, friend
 ):
     theirs = queued_id(form(front_door, friend, "/api/note", {"note": "Hi"}))
     owners = queued_id(form(front_door, owner, "/api/note", {"note": "Mine"}))
+    gift = queued_id(form(front_door, friend, "/api/gift", {"offering": "1"}))
     done = {"status": 200, "body": {"said": "Done."}}
-    turn(front_door, {theirs: done, owners: done})
+    turn(front_door, {theirs: done, owners: done, gift: done})
     # Answered two hours ago: the owner's is let go, a friend's kept.
     age(tmp_path, 2 * 60 * 60 * 1000)
     turn(front_door)
-    assert [item["id"] for item in queued(tmp_path)] == [theirs]
+    assert [item["id"] for item in queued(tmp_path)] == [theirs, gift]
     # Once it was asked a day ago, it is let go too.
     age(tmp_path, 22 * 60 * 60 * 1000)
     turn(front_door)
@@ -598,3 +601,143 @@ def test_no_link_is_made_for_a_friend_revoked_since_hearth_answered(
     turn(front_door, revoked=[FRIEND])
     assert answer_to(front_door, owner, item) == (200, said)
     assert [person for person, _ in invites(tmp_path)].count(FRIEND) == 1
+
+
+# --- A friend's gift ----------------------------------------------------------------
+
+# What the front door says, in its own English, to a friend who has left as many
+# gifts as a friend may, and to one who chose one of the day's they left already.
+GIFTED_OUT = (
+    "You have left as many gifts as a friend can for now. You can leave another a "
+    "day after you left the first of these."
+)
+GIFT_LEFT = "You already left that one today; choose another."
+
+
+def gift(port, device, offering, **more):
+    """Leave the day's gift `offering` from `device`, as the Town page's form does."""
+    return form(port, device, "/api/gift", {"offering": offering, "token": "", **more})
+
+
+def test_a_friend_s_gift_is_queued_as_theirs_named_or_not(front_door, tmp_path, friend):
+    push(front_door, "/from-hearth/shell", SHELL)
+    named = queued_id(gift(front_door, friend, "1"))
+    queued_id(gift(front_door, friend, "2", anonymous="1"))
+    # As theirs, to count it, even left anonymously (hearth is given that one as
+    # someone's: see the queue's tests).
+    assert [
+        (item["kind"], item["person"], json.loads(item["fields"]))
+        for item in queued(tmp_path)
+    ] == [
+        ("/api/gift", FRIEND, {"offering": "1"}),
+        ("/api/gift", FRIEND, {"offering": "2", "anonymous": "1"}),
+    ]
+    said = {"said": "You left a brass bell in the willow's hollow for Juniper to find."}
+    turn(front_door, {named: {"status": 200, "body": said}})
+    assert answer_to(front_door, friend, named) == (200, said)
+
+
+def test_a_friend_s_gifts_are_counted_and_each_left_once(front_door, tmp_path, friend):
+    push(front_door, "/from-hearth/shell", SHELL)
+    first = queued_id(gift(front_door, friend, "1", anonymous="1"))
+    # The same one again, named or not, is refused: each of the day's is left once.
+    for more in ({}, {"anonymous": "1"}):
+        status, _, body = gift(front_door, friend, "1", **more)
+        assert (status, json.loads(body)) == (409, {"refused": [GIFT_LEFT]})
+    rest = [
+        queued_id(gift(front_door, friend, str(offering)))
+        for offering in range(2, SHELL["gifts_a_day"] + 1)
+    ]
+    status, _, body = gift(front_door, friend, "9")
+    assert (status, json.loads(body)) == (429, {"refused": [GIFTED_OUT]})
+    assert len(queued(tmp_path)) == SHELL["gifts_a_day"]
+    # One hearth refused was never left, so it is neither counted nor left; one it
+    # took is both.
+    turn(
+        front_door,
+        {
+            first: {"status": 409, "body": {"refused": ["Gone."]}},
+            rest[0]: {"status": 200, "body": {"said": "Left."}},
+        },
+    )
+    assert gift(front_door, friend, "2")[0] == 409
+    queued_id(gift(front_door, friend, "1"))
+    assert gift(front_door, friend, "9")[0] == 429
+
+
+def test_a_friend_s_gifts_count_for_a_day_apart_from_notes_and_other_friends(
+    front_door, tmp_path, friend
+):
+    push(front_door, "/from-hearth/shell", SHELL)
+    for offering in range(1, SHELL["gifts_a_day"] + 1):
+        queued_id(gift(front_door, friend, str(offering)))
+    assert gift(front_door, friend, "9")[0] == 429
+    # Their notes are counted apart, and another friend's gifts are their own.
+    queued_id(form(front_door, friend, "/api/note", {"note": "And a note"}))
+    bea = device_of(log_in(front_door, invite(tmp_path, BEA, "Bea"))[1])
+    queued_id(gift(front_door, bea, "1"))
+    # Each counts for a day.
+    age(tmp_path, 24 * 60 * 60 * 1000)
+    queued_id(gift(front_door, friend, "9"))
+
+
+# A friend's Town page panels as hearth sends them: their gift form, the day's
+# gifts in it, none marked left, with an empty object in it, which must stay one.
+THEIR_PANELS = {
+    "updated": "Updated just now",
+    "right": {
+        "gift": {
+            "heading": "Leave a gift for Juniper",
+            "kinds": [
+                {
+                    "kind": "food",
+                    "gifts": [{"id": number, "left": False} for number in (1, 2)],
+                },
+                {"kind": "trinket", "gifts": [{"id": 3, "left": False}]},
+            ],
+        },
+        "words": {},
+    },
+}
+PUBLIC_PANELS = '{"updated": "Updated just now", "right": {"gift": null}}'
+
+
+def their_panels(port, device):
+    """The Town page's panels, as `device` is given them."""
+    status, _, body = ask(port, "/api/town", headers=on(device))
+    assert status == 200
+    return json.loads(body)
+
+
+def marked(*left):
+    """THEIR_PANELS with the gifts whose ids are `left` marked left."""
+    panels = copy.deepcopy(THEIR_PANELS)
+    for kind in panels["right"]["gift"]["kinds"]:
+        for each in kind["gifts"]:
+            each["left"] = each["id"] in left
+    return panels
+
+
+def test_a_friend_s_gift_form_marks_what_they_left_and_says_when_they_may_not(
+    front_door, friend
+):
+    push(front_door, "/from-hearth/shell", SHELL)
+    push(
+        front_door,
+        DATA,
+        {
+            "data": {"en": {"/api/town": PUBLIC_PANELS}},
+            "views": {FRIEND: {"en": {"/api/town": json.dumps(THEIR_PANELS)}}},
+        },
+    )
+    # Nothing left yet: as hearth sent it.
+    assert their_panels(front_door, friend) == marked()
+    queued_id(gift(front_door, friend, "2", anonymous="1"))
+    assert their_panels(front_door, friend) == marked(2)
+    # Once they have left as many as a friend may, the form says so.
+    queued_id(gift(front_door, friend, "3"))
+    shown = their_panels(front_door, friend)
+    assert shown["right"]["gift"].pop("spent") == GIFTED_OUT
+    assert shown == marked(2, 3)
+    # What everyone sees is never marked.
+    assert ask(front_door, "/api/town")[2] == PUBLIC_PANELS

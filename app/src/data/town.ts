@@ -62,7 +62,8 @@ export type TownPanels = {
       nothing: string;
       more: PageLink;
     };
-    // For the owner, the form to leave a gift in the willow's hollow.
+    // For the owner, and a friend at the front door, the form to leave a gift in
+    // the willow's hollow.
     gift: GiftForm | null;
   } | null;
   under: {
@@ -187,8 +188,10 @@ export type TownCards = {
 // gifts by kind, each by its id and named in a sentence (with what is wrong with
 // something to mend), and whether the owner left it already (`left`, said beside
 // it as `leftToday`), only the kinds with any; what it says when there are none;
-// whom it says a gift is from, and the choice to leave it anonymously; and the
-// popup's own button to close it.
+// whom it says a gift is from, and the choice to leave it anonymously; the popup's
+// own button to close it; and, for a friend at the front door who has left as many
+// gifts as a friend may in a day, what the front door says of it, in place of the
+// form (`spent`, which the front door adds; it also marks the ones they left).
 export type GiftForm = {
   token: string;
   signs: boolean;
@@ -205,6 +208,7 @@ export type GiftForm = {
   button: string;
   leftToday: string;
   close: string;
+  spent?: string;
 };
 
 // One of the cabinet's folders, by its name: its pieces, newest first, and the

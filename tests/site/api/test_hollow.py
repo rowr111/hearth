@@ -1,16 +1,17 @@
 """The old willow's hollow on the Town page (see api.hollow): its card, how many
-gifts wait in the hollow; for the owner, the form to leave one of the day's gifts
-there, which the panels carry; and what the form does, leave one, from the owner or
-anonymously."""
+gifts wait in the hollow; for the owner, and for a friend at the front door, the
+form to leave one of the day's gifts there, which the panels carry; and what the
+form does, leave one, from the owner or a friend, or anonymously, as someone the
+front door does not name."""
 
 from dataclasses import replace
 from datetime import timedelta
 from http import HTTPStatus
 
-from api_town import NOW, fresh, in_japanese, refused, translate
+from api_town import NOW, at_the_door, fresh, in_japanese, refused, translate
 from gifting import BELL, CAKE, FROG
 
-from hearth.mail.people import KEEPER
+from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.site.api.hollow import ANONYMOUS, gift_form, leave_gift
 from hearth.site.api.town import cards, panels
 from hearth.site.translated import Translated
@@ -129,11 +130,30 @@ def test_the_day_before_s_gifts_may_be_left_until_the_new_day_s_are_offered(town
     assert yesterdays["id"] != cake.id
 
 
-def test_the_form_is_the_owner_s_alone_under_the_thought_and_the_feed(world):
+def test_the_form_is_the_owner_s_and_friends_under_the_thought_and_the_feed(world):
     conn, owner = world
     offer(conn)
-    assert panels(owner)["right"]["gift"]["heading"] == "Leave a gift for Juniper"
+    mossy = People(conn).add("Mossy", NOW)
+    heading = "Leave a gift for Juniper"
+    for context in (owner, at_the_door(owner, mossy)):
+        assert panels(context)["right"]["gift"]["heading"] == heading
+    # Not for anyone else watching, nor a friend whose invite is revoked.
     assert panels(replace(owner, visitor=True))["right"]["gift"] is None
+    People(conn).revoke(mossy.id, NOW)
+    assert panels(at_the_door(owner, mossy))["right"]["gift"] is None
+
+
+def test_a_friend_s_form_marks_none_left_as_the_front_door_marks_theirs(town):
+    conn, owner, visitor = town
+    [cake, _, _] = offer(conn)
+    mossy = People(conn).add("Mossy", NOW)
+    leave_gift(owner, conn, {"offering": str(cake.id)})
+    theirs = at_the_door(visitor, mossy)
+    form = form_for(theirs, fresh(conn))
+    left = [gift["left"] for kind in form["kinds"] for gift in kind["gifts"]]
+    assert left == [False, False, False]
+    assert (form["token"], form["signs"]) == ("", False)
+    assert form["named"] == "Juniper will know it is from you, as will anyone watching."
 
 
 def test_the_gifts_are_named_as_the_translations_have_them(town):
@@ -216,6 +236,42 @@ def test_a_gift_no_longer_on_offer_is_refused(town):
             gone,
         )
     assert Finds(fresh(conn), ()).waiting() == []
+
+
+def test_a_friend_leaves_a_gift_by_name_counted_at_the_front_door_not_here(town):
+    conn, owner, _ = town
+    [_, bell, _] = offer(conn)
+    mossy = People(conn).add("Mossy", NOW)
+    theirs = at_the_door(owner, mossy)
+    fields = {"offering": str(bell.id), "from": mossy.id}
+    done = leave_gift(theirs, conn, fields)
+    assert done == {
+        "said": "You left a brass bell in the willow's hollow for Juniper to find."
+    }
+    [waiting] = Finds(fresh(conn), ()).waiting()
+    assert (waiting.name, waiting.given_by) == ("a brass bell", mossy.id)
+    # Which of the day's a friend left, the front door keeps; and the owner's own
+    # are still the owner's to leave.
+    assert Offerings(fresh(conn)).left_by(mossy.id) == frozenset()
+    leave_gift(owner, conn, {"offering": str(bell.id)})
+    assert len(Finds(fresh(conn), ()).waiting()) == 2
+
+
+def test_someone_the_front_door_does_not_name_leaves_one_only_anonymously(town):
+    conn, _, visitor = town
+    [cake, bell, _] = offer(conn)
+    fields = {"offering": str(cake.id), "from": SOMEONE, "anonymous": ANONYMOUS}
+    leave_gift(visitor, conn, fields)
+    [waiting] = Finds(fresh(conn), ()).waiting()
+    assert (waiting.name, waiting.given_by) == ("a honey cake", None)
+    # Named, it is no one's to leave; nor a friend's whose invite is revoked, nor
+    # anyone's the resident does not know.
+    mossy = People(conn).add("Mossy", NOW)
+    People(conn).revoke(mossy.id, NOW)
+    for sender in (SOMEONE, mossy.id, "nobody"):
+        fields = {"offering": str(bell.id), "from": sender}
+        assert refused(leave_gift, visitor, fields)[0] == HTTPStatus.BAD_REQUEST
+    assert len(Finds(fresh(conn), ()).waiting()) == 1
 
 
 def test_the_refusal_is_in_the_page_s_language(town):

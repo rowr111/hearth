@@ -175,6 +175,12 @@ class People:
         found = self._select("WHERE id = ?", (person_id,))
         return found[0] if found else None
 
+    def friend(self, person_id: str) -> Person | None:
+        """The person with the internal key `person_id`, if there is one and their
+        invite is not revoked."""
+        person = self.get(person_id)
+        return person if person is not None and person.revoked_at is None else None
+
     def everyone(self) -> list[Person]:
         """Everyone with an invite, revoked or not, by their names."""
         return self._select("ORDER BY folded")

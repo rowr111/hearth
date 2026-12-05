@@ -3,7 +3,6 @@ devices it logs in, logging out, who is logged in, and the page on how it works.
 
 import json
 import sqlite3
-import subprocess
 import tomllib
 
 import pytest
@@ -11,11 +10,11 @@ from front_door import (
     COOKIE,
     FRIEND,
     NEEDS_PHP,
-    PHP,
     SHELL,
     ask,
     at_front_door,
     device_of,
+    door_constant,
     from_door,
     invite,
     log_in,
@@ -244,6 +243,11 @@ def test_how_logging_in_works_is_told_on_a_page_of_its_own(front_door, tmp_path)
     # What is kept, all of it: for the limits on trying too often too.
     assert "and nothing more" not in body
     assert "for ten minutes, the network address that logged in" in body
+    # And of a friend's gifts, what the site keeps, and that it never tells who left
+    # one anonymously.
+    assert "sent a note or left a gift" in body
+    assert "then no one is told who left it, not the owner and not" in body
+    assert "which gifts you left, and when, for a day, only to count them" in body
     # And that the web host keeps its own logs, which the site cannot help.
     assert "keeps its own logs of every visit, with full addresses" in body
     # And what the browser itself remembers for the town, which the site never sees.
@@ -440,10 +444,7 @@ def test_the_front_door_s_own_english_is_hearth_s():
     english = tomllib.loads(
         (PROJECT_ROOT / "web" / "words" / "en.toml").read_text(encoding="utf-8")
     )["door"]
-    sent = (PROJECT_ROOT / "frontdoor" / "src" / "sent.php").as_posix()
-    code = f"require '{sent}'; echo json_encode(FrontDoor\\DOOR_WORDS);"
-    done = subprocess.run([PHP, "-r", code], capture_output=True, text=True, check=True)
-    own = json.loads(done.stdout)
+    own = door_constant("sent.php", "DOOR_WORDS")
     assert own.pop("owner") == "the owner"
     assert own.pop("resident") == "the resident"
     assert own == english

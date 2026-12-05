@@ -1,11 +1,13 @@
-// The owner's way to leave a gift in the old willow's hollow (see hearth's
-// api/hollow.py), in a box of its own under its newest thought and the feed beside
-// the town: a link that opens the form in a popup. The day's gifts are offered by
-// kind, each kind a group of choices as the note form's pins are (see Write), one
-// chosen at a time, with whom it says a gift is from and the choice to leave it
-// anonymously; each may be left once, so one left already cannot be chosen, and
-// says so. Once one is left, what hearth said takes the form's place until the
-// popup is closed; each time the popup opens, it opens at the form.
+// The owner's way, and a friend's at the front door, to leave a gift in the old
+// willow's hollow (see hearth's api/hollow.py), in a box of its own under its newest
+// thought and the feed beside the town: a link that opens the form in a popup. The
+// day's gifts are offered by kind, each kind a group of choices as the note form's
+// pins are (see Write), one chosen at a time, with whom it says a gift is from and
+// the choice to leave it anonymously; each may be left once, so one left already
+// cannot be chosen, and says so. A friend who has left as many as a friend may in a
+// day is told so in the form's place. Once one is left, what hearth said takes the
+// form's place until the popup is closed; each time the popup opens, it opens at the
+// form.
 
 import { type FormEvent, useState } from "react";
 import { type PageData, useForms } from "../data/asking";
@@ -66,7 +68,9 @@ function GiftChoices({ form }: { form: GiftForm }) {
       <div aria-live="polite">
         {outcome && <FormOutcome outcome={outcome} />}
       </div>
-      {left ? null : form.kinds.length > 0 ? (
+      {left ? null : form.spent ? (
+        <p className="status">{form.spent}</p>
+      ) : form.kinds.length > 0 ? (
         <form onSubmit={leave}>
           <div className="gift-kinds">
             {form.kinds.map((kind) => (

@@ -11,6 +11,7 @@ from api_town import (
     NOW,
     RESIDENT,
     TOWN,
+    at_the_door,
     fresh,
     in_japanese,
     refused,
@@ -70,11 +71,6 @@ def answered_note(conn, text="Herons are tall."):
     )
     reply = letters.reply([sent], NOW, "Herons are lovely.")
     return sent, reply, mossy
-
-
-def mossy_at_the_door(owner, mossy):
-    """The page as Mossy has it at the front door (see PageContext.friend)."""
-    return replace(owner, visitor=True, friend=mossy.id, token="")
 
 
 # --- What the page shows ------------------------------------------------------------
@@ -347,7 +343,7 @@ def test_a_friend_s_note_waits_to_be_checked_and_says_so(town):
 def test_a_friend_s_own_note_at_the_front_door_is_answered_to_them(town):
     conn, owner, _ = town
     mossy = People(conn).add("Mossy", NOW)
-    theirs = mossy_at_the_door(owner, mossy)
+    theirs = at_the_door(owner, mossy)
     said = leave_note(theirs, conn, {"note": "Hi Juniper!", "from": mossy.id})
     [left] = Letters(fresh(conn)).latest(1)
     assert left.person == mossy.id
@@ -432,7 +428,7 @@ def test_a_friend_may_leave_three_notes_a_real_day_and_is_told_when_again(town):
         ".",
     ]
     # And to Mossy at the front door, in hours: 24 since the first, 3 gone by.
-    theirs = mossy_at_the_door(owner, mossy)
+    theirs = at_the_door(owner, mossy)
     status, said = refused(leave_note, theirs, {"note": "One more!", "from": mossy.id})
     assert status == HTTPStatus.TOO_MANY_REQUESTS
     assert said == [

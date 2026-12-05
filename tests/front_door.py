@@ -4,7 +4,7 @@ HEARTH_PHP to its command, or have php on the PATH (see NEEDS_PHP).
 What the tests in tests/frontdoor share: the front door, with settings of its own;
 how a test asks it for something, and sends it what hearth sends, signed as hearth
 signs it; what hearth sends it in the tests; how a test runs PHP there
-(at_front_door), queues something, as its forms will, uses up an address's tries
+(at_front_door), reads one of its constants, queues something, as its forms will, uses up an address's tries
 at what is limited, and reads its queue; an item
 as it gives one to hearth, the owner's signed by a device of theirs paired in the
 test's database; and links made there, and devices logged in with them. The
@@ -55,6 +55,7 @@ SHELL = {
         "ja": {"owner": "Kit", "log_in": "Log in, in Japanese"},
     },
     "notes_a_day": 3,
+    "gifts_a_day": 2,
 }
 DETAILS = {"en": '{"heading": "Details"}', "ja": '{"heading": "\\u8a73\\u7d30"}'}
 DATA = {
@@ -176,6 +177,15 @@ def at_front_door(folder, code, given=None):
         text=True,
         check=False,
     )
+
+
+def door_constant(source, name):
+    """The front door's constant `name`, as its PHP file `source` (in
+    frontdoor/src) has it."""
+    path = (FRONT_DOOR / "src" / source).as_posix()
+    code = f"require '{path}'; echo json_encode(FrontDoor\\{name});"
+    done = subprocess.run([PHP, "-r", code], capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
 
 
 def enqueue(folder, *items):
