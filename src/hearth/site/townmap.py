@@ -38,7 +38,7 @@ from pathlib import Path
 
 from hearth.config import CONTENT_DIR
 from hearth.site.art import IN_USE, Art
-from hearth.toml_files import is_whole, read_toml, same_keys
+from hearth.toml_files import is_whole, optional_choice, read_toml, same_keys
 from hearth.town.world import Town
 
 MAP_FILE = CONTENT_DIR / "map.toml"
@@ -615,14 +615,10 @@ def _objects(
                         f"The object {name!r} hides the walkable tile "
                         f"[{under_x}, {under_y}]."
                     )
-        place, lit_by = entry.get("place"), entry.get("lit_by")
-        if place is not None and place not in town.places:
-            raise MapError(f"The object {name!r} is the place {place!r}, not a place.")
-        if lit_by is not None and lit_by not in town.chores:
-            raise MapError(f"The object {name!r} is lit by {lit_by!r}, not a chore.")
-        card = entry.get("card")
-        if card is not None and card not in CARDS:
-            raise MapError(f"The object {name!r} shows {card!r}; cards are {CARDS}.")
+        where = f"the object {name!r}"
+        place = optional_choice(entry, "place", where, MapError, town.places)
+        lit_by = optional_choice(entry, "lit_by", where, MapError, town.chores)
+        card = optional_choice(entry, "card", where, MapError, CARDS)
         placed.append(Placed(name, x, y, place, lit_by, card))
     return tuple(placed)
 

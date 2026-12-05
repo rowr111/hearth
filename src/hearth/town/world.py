@@ -20,6 +20,8 @@ from hearth.toml_files import (
     is_fraction,
     is_number,
     load_toml,
+    optional_choice,
+    optional_text,
     repeated,
     text,
 )
@@ -264,8 +266,8 @@ def _parse_place(
         key=key,
         name=name,
         where=_text(raw, "where", where),
-        go_label=_text(raw, "go", where) if "go" in raw else f"go to {name}",
-        going=_text(raw, "going", where) if "going" in raw else f"walking to {name}",
+        go_label=optional_text(raw, "go", where, WorldError) or f"go to {name}",
+        going=optional_text(raw, "going", where, WorldError) or f"walking to {name}",
         description=_text(raw, "description", where),
         things=tuple(things),
         exits={neighbor: float(minutes) for neighbor, minutes in exits.items()},
@@ -298,30 +300,16 @@ def _parse_activity(
             raise WorldError(
                 f"In {where}, how much it eases {need} must be from 0 to 1."
             )
-    writes = raw.get("writes")
-    if writes is not None and writes not in WRITINGS:
-        raise WorldError(f"In {where}, 'writes' must be one of {WRITINGS}.")
-    reads = raw.get("reads")
-    if reads is not None and reads not in READINGS:
-        raise WorldError(f"In {where}, 'reads' must be one of {READINGS}.")
-    only_when = raw.get("only_when")
-    if only_when is not None and only_when not in conditions:
-        raise WorldError(
-            f"In {where}, 'only_when' must be one of {sorted(conditions)}."
-        )
-    removes = raw.get("removes")
-    if removes is not None and removes not in REMOVALS:
-        raise WorldError(f"In {where}, 'removes' must be one of {REMOVALS}.")
-    skill = raw.get("skill")
-    if skill is not None and skill not in SKILLS:
-        raise WorldError(f"In {where}, 'skill' must be one of {SKILLS}.")
+    writes = optional_choice(raw, "writes", where, WorldError, WRITINGS)
+    reads = optional_choice(raw, "reads", where, WorldError, READINGS)
+    only_when = optional_choice(raw, "only_when", where, WorldError, conditions)
+    removes = optional_choice(raw, "removes", where, WorldError, REMOVALS)
+    skill = optional_choice(raw, "skill", where, WorldError, SKILLS)
     sleep = flag(raw, "sleep", where, WorldError)
     may_find = raw.get("may_find", 0.0)
     if not is_fraction(may_find):
         raise WorldError(f"In {where}, 'may_find' must be a chance from 0 to 1.")
-    with_find = raw.get("with_find")
-    if with_find is not None and with_find not in WITH_FIND:
-        raise WorldError(f"In {where}, 'with_find' must be one of {WITH_FIND}.")
+    with_find = optional_choice(raw, "with_find", where, WorldError, WITH_FIND)
     costs = raw.get("costs", {})
     if not isinstance(costs, Mapping):
         raise WorldError(f"In {where}, 'costs' must map needs to amounts.")
@@ -335,9 +323,7 @@ def _parse_activity(
                 f"In {where}, how much it costs {need} must be from 0 to 1."
             )
     until_dawn = flag(raw, "until_dawn", where, WorldError)
-    tends = raw.get("tends")
-    if tends is not None and tends not in chores:
-        raise WorldError(f"In {where}, 'tends' must be one of {sorted(chores)}.")
+    tends = optional_choice(raw, "tends", where, WorldError, chores)
     mends = flag(raw, "mends", where, WorldError)
     # A go at mending is practice at a craft: its note is what it says of the go.
     if mends and skill is None:

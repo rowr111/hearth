@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hearth.toml_files import entry_list, flag, load_toml, text
+from hearth.toml_files import entry_list, flag, load_toml, optional_text, text
 
 
 class IdentityError(Exception):
@@ -114,11 +114,7 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
         _parse_line(raw, f"{source}, line entry {number}")
         for number, raw in enumerate(raw_lines, start=1)
     )
-    keeper = (
-        text(data, "keeper", source, IdentityError)
-        if "keeper" in data
-        else DEFAULT_KEEPER
-    )
+    keeper = optional_text(data, "keeper", source, IdentityError) or DEFAULT_KEEPER
     interests = data.get("interests", [])
     if not isinstance(interests, list) or not all(
         isinstance(interest, str) and interest.strip() for interest in interests
@@ -134,7 +130,7 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
         keeper=keeper,
         interests=tuple(interest.strip() for interest in interests),
         names=_parse_names(data.get("names"), source),
-        town=text(data, "town", source, IdentityError) if "town" in data else None,
+        town=optional_text(data, "town", source, IdentityError),
         look=_parse_look(data, source),
     )
 

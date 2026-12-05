@@ -25,7 +25,14 @@ from hearth import storage
 from hearth.config import CONTENT_DIR
 from hearth.languages import LANGUAGES
 from hearth.storage import db_time, parse_db_time
-from hearth.toml_files import entry_list, load_toml, repeated, same_keys, text
+from hearth.toml_files import (
+    entry_list,
+    load_toml,
+    optional_text,
+    repeated,
+    same_keys,
+    text,
+)
 from hearth.town.clock import today_span
 from hearth.words import QUOTES, fold_quotes, one_line
 
@@ -257,15 +264,6 @@ def _parse_book(raw: Any, where: str) -> Book:
     language = raw.get("language")
     if language not in LANGUAGES:
         raise BooksError(f"In {where}, 'language' must be one of {tuple(LANGUAGES)}.")
-    translator = None
-    if "translator" in raw:
-        translator = text(raw, "translator", where, BooksError)
-    begins = None
-    if "begins" in raw:
-        begins = text(raw, "begins", where, BooksError)
-    ends = None
-    if "ends" in raw:
-        ends = text(raw, "ends", where, BooksError)
     source = text(raw, "source", where, BooksError)
     return Book(
         key=book_key(source),
@@ -275,9 +273,9 @@ def _parse_book(raw: Any, where: str) -> Book:
         kind=kind,
         language=language,
         source=source,
-        translator=translator,
-        begins=begins,
-        ends=ends,
+        translator=optional_text(raw, "translator", where, BooksError),
+        begins=optional_text(raw, "begins", where, BooksError),
+        ends=optional_text(raw, "ends", where, BooksError),
     )
 
 

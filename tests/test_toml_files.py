@@ -11,6 +11,8 @@ from hearth.toml_files import (
     is_number,
     is_whole,
     load_toml,
+    optional_choice,
+    optional_text,
     read_toml,
     repeated,
     same_keys,
@@ -56,6 +58,26 @@ def test_text_must_be_some_text():
     for raw in ({}, {"name": "  "}, {"name": 3}):
         with pytest.raises(ContentError, match="In a place, 'name' must be some text"):
             text(raw, "name", "a place", ContentError)
+
+
+def test_optional_text_is_some_text_or_none_if_it_is_not_there():
+    found = optional_text({"town": " Bramble "}, "town", "a home", ContentError)
+    assert found == "Bramble"
+    assert optional_text({}, "town", "a home", ContentError) is None
+    for value in ("  ", 3, None):
+        with pytest.raises(ContentError, match="In a home, 'town' must be some text"):
+            optional_text({"town": value}, "town", "a home", ContentError)
+
+
+def test_an_optional_choice_is_one_of_the_choices_or_none_if_it_is_not_there():
+    choices = ("tea", "milk")
+    found = optional_choice({"cup": "tea"}, "cup", "a cup", ContentError, choices)
+    assert found == "tea"
+    assert optional_choice({}, "cup", "a cup", ContentError, choices) is None
+    with pytest.raises(
+        ContentError, match=re.escape("In a cup, 'cup' must be one of ['milk', 'tea'].")
+    ):
+        optional_choice({"cup": "soup"}, "cup", "a cup", ContentError, choices)
 
 
 def test_a_flag_is_true_or_false_or_its_default():

@@ -105,7 +105,7 @@ def test_a_card_is_read_and_sent_and_an_unknown_one_refused():
     shows = broken(lambda d: d["objects"][0].update({"card": "board"}))
     data = json.loads(parse_map(shows, ART, TOWN).to_json())
     assert data["objects"] == [{"name": "hut", "x": 0, "y": 0, "card": "board"}]
-    with pytest.raises(MapError, match="shows 'menu'; cards are"):
+    with pytest.raises(MapError, match="'hut', 'card' must be one of"):
         parse_map(broken(lambda d: d["objects"][0].update({"card": "menu"})), ART, TOWN)
 
 
@@ -119,7 +119,10 @@ def test_a_building_says_which_place_it_is_and_the_page_is_told():
 
 @pytest.mark.parametrize(
     ("entry", "problem"),
-    [({"place": "moon"}, "not a place"), ({"lit_by": "candle"}, "not a chore")],
+    [
+        ({"place": "moon"}, "'place' must be one of"),
+        ({"lit_by": "candle"}, "'lit_by' must be one of"),
+    ],
 )
 def test_a_building_of_no_place_or_lit_by_no_chore_is_refused(entry, problem):
     with pytest.raises(MapError, match=problem):

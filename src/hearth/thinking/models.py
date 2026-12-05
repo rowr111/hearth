@@ -18,7 +18,7 @@ from typing import Any
 
 from hearth.config import PROJECT_ROOT
 from hearth.thinking.budget import Prices, Rates
-from hearth.toml_files import flag, is_number, load_toml, text
+from hearth.toml_files import flag, is_number, load_toml, optional_text, text
 
 MODELS_FILE = PROJECT_ROOT / "models" / "models.toml"
 # How the file is named in what hearth says when it refuses to start.
@@ -192,22 +192,19 @@ def _provider(name: str, raw: Any) -> ProviderSettings:
     extra = raw.get("extra", {})
     if not isinstance(extra, Mapping):
         raise ModelsError(f"In {where}, 'extra' must be a table of fields.")
-
-    def named(key: str) -> str | None:
-        return text(raw, key, where, ModelsError) if key in raw else None
-
     # A provider that is not free names its own models; a free one may leave them
     # to .env, since they are named as its server names them.
-    writing = named("writing") if free else text(raw, "writing", where, ModelsError)
-    routine = named("routine") if free else text(raw, "routine", where, ModelsError)
+    read_model = optional_text if free else text
+    writing = read_model(raw, "writing", where, ModelsError)
+    routine = read_model(raw, "routine", where, ModelsError)
     return ProviderSettings(
         name=name,
         api=api,
         writing=writing or "",
         routine=routine or "",
         search=float(search),
-        address=named("address"),
-        key=named("key"),
+        address=optional_text(raw, "address", where, ModelsError),
+        key=optional_text(raw, "key", where, ModelsError),
         free=free,
         effort=effort,
         length=length,

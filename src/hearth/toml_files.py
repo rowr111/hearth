@@ -6,7 +6,7 @@ is reported as that file's own kind of error, saying where it is.
 import math
 import tomllib
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Any, TypeIs
 
@@ -44,6 +44,27 @@ def text(raw: Any, key: str, where: str, error: type[Exception]) -> str:
     if not isinstance(value, str) or not value.strip():
         raise error(f"In {where}, '{key}' must be some text.")
     return value.strip()
+
+
+def optional_text(raw: Any, key: str, where: str, error: type[Exception]) -> str | None:
+    """An entry's `key`, which must be some text, trimmed, if it is there; None if it
+    is not. Never empty, so a default can follow it with `or`."""
+    return text(raw, key, where, error) if key in raw else None
+
+
+def optional_choice[T: str](
+    raw: Mapping[str, Any],
+    key: str,
+    where: str,
+    error: type[Exception],
+    choices: Collection[T],
+) -> T | None:
+    """An entry's `key`, which must be one of `choices`, if it is there; None if it
+    is not."""
+    value = raw.get(key)
+    if value is not None and value not in choices:
+        raise error(f"In {where}, '{key}' must be one of {sorted(choices)}.")
+    return value
 
 
 def flag(
