@@ -14,7 +14,8 @@
 #   outdoors     optional: true for a place out in the weather, where rain, snow
 #                and storms wear on the resident
 #   in_sight     optional: other places that can be seen from here, so the resident
-#                notices from here too when the mailbox flag at one of them is up
+#                notices from here too when the mailbox flag at one of them is up,
+#                or something is tucked in the willow's hollow there
 #   activities   what can be done there:
 #     label      the move as it is offered ("tinker at the workbench")
 #     doing      how it reads while under way ("tinkering at the workbench"); the
@@ -401,7 +402,7 @@ things = [
 ]
 exits = { home = 2, workshop = 2, gallery = 1, stream = 5 }
 outdoors = true
-in_sight = ["home"]
+in_sight = ["home", "stream"]
 
 [[places.garden.activities]]
 label = "pin something on the noticeboard"

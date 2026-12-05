@@ -182,20 +182,19 @@ def place_notices(
     what_to_look_up); where the shelf of half-mended things is (where it looks
     them over), what is on it, each with what is wrong with it and how far along it
     is (see `mending`); and where the willow's hollow is (where it takes gifts
-    out), that something is tucked in it, if a gift waits there (see `finds`)."""
+    out), that something is tucked in it, if a gift waits there (see `finds`), and
+    from a place with the hollow's place in sight, that something is tucked
+    there."""
     activities = town.activities_in(town.places[place])
     notices = []
     if letters is not None and letters.unread():
-        if _has_mailbox(town, place):
+        if _reads_at(town, place, "mail"):
             notices.append("The mailbox flag is up: there is mail waiting.")
         else:
-            seen = [
-                key for key in town.places[place].in_sight if _has_mailbox(town, key)
-            ]
             notices.extend(
                 f"From here you can see the mailbox flag is up "
                 f"{town.places[key].where}: there is mail waiting."
-                for key in seen
+                for key in _in_sight(town, place, "mail")
             )
     if board is not None and any(activity.writes == "pin" for activity in activities):
         pinned = board.pinned()
@@ -208,13 +207,9 @@ def place_notices(
                 for pin in pinned
             ]
             notices.append(f"On the noticeboard: {'; '.join(items)}.")
-    if to_look_up is not None and any(
-        activity.reads == "web" for activity in activities
-    ):
+    if to_look_up is not None and _reads_at(town, place, "web"):
         notices.append(f"At the old terminal you could {to_look_up}.")
-    if mending is not None and any(
-        activity.reads == "mending" for activity in activities
-    ):
+    if mending is not None and _reads_at(town, place, "mending"):
         shelf = mending.shelf()
         if not shelf:
             notices.append("The shelf of half-mended things is empty.")
@@ -224,19 +219,28 @@ def place_notices(
                 for thing in shelf
             ]
             notices.append(f"On the shelf of half-mended things: {'; '.join(items)}.")
-    if (
-        finds is not None
-        and any(activity.reads == "hollow" for activity in activities)
-        and finds.waiting()
-    ):
-        notices.append("Something is tucked in the willow's hollow.")
+    if finds is not None and finds.waiting():
+        if _reads_at(town, place, "hollow"):
+            notices.append("Something is tucked in the willow's hollow.")
+        else:
+            notices.extend(
+                "From here you can see something tucked in the willow's hollow "
+                f"{town.places[key].where}."
+                for key in _in_sight(town, place, "hollow")
+            )
     return notices
 
 
-def _has_mailbox(town: Town, place: str) -> bool:
-    """Whether its mail can be read at a place: where the mailbox is."""
+def _reads_at(town: Town, place: str, reads: str) -> bool:
+    """Whether something of its is read (`reads`, as an activity names it) at a
+    place: its mail where the mailbox is, the willow's hollow by the stream."""
     activities = town.activities_in(town.places[place])
-    return any(activity.reads == "mail" for activity in activities)
+    return any(activity.reads == reads for activity in activities)
+
+
+def _in_sight(town: Town, place: str, reads: str) -> list[str]:
+    """The places in sight of `place` where `reads` is read (see _reads_at)."""
+    return [key for key in town.places[place].in_sight if _reads_at(town, key, reads)]
 
 
 class Able(Protocol):

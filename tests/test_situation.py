@@ -61,10 +61,25 @@ def test_a_gift_in_the_hollow_can_be_taken_only_with_free_paws(conn):
     assert "holding food" not in conditions(finds)
 
 
-def test_something_tucked_in_the_hollow_is_noticed_at_the_stream_only(conn):
+def test_something_tucked_in_the_hollow_is_noticed_at_the_stream_and_from_the_garden(
+    conn,
+):
     finds = left(conn, BELL)
     tucked = "Something is tucked in the willow's hollow."
-    assert tucked in place_notices(TOWN, "stream", None, None, NOW, finds=finds)
-    assert tucked not in place_notices(TOWN, "garden", None, None, NOW, finds=finds)
+    from_afar = (
+        "From here you can see something tucked in the willow's hollow on the path "
+        "by the stream."
+    )
+
+    def noticed(place):
+        return place_notices(TOWN, place, None, None, NOW, finds=finds)
+
+    assert tucked in noticed("stream")
+    assert from_afar not in noticed("stream")
+    # The garden has the stream in sight; the workshop does not.
+    assert from_afar in noticed("garden")
+    assert tucked not in noticed("garden")
+    assert not {tucked, from_afar} & set(noticed("workshop"))
     finds.take_waiting()
-    assert tucked not in place_notices(TOWN, "stream", None, None, NOW, finds=finds)
+    for place in ("stream", "garden"):
+        assert not {tucked, from_afar} & set(noticed(place))

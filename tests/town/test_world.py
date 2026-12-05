@@ -786,10 +786,10 @@ def test_mistakes_in_what_is_in_sight_are_reported(in_sight, problem):
         )
 
 
-def test_the_real_town_has_the_den_in_sight_of_the_garden_only():
+def test_the_real_town_has_the_den_and_the_stream_in_sight_of_the_garden_only():
     town = load_town()
     seen = {key: place.in_sight for key, place in town.places.items() if place.in_sight}
-    assert seen == {"garden": ("home",)}
+    assert seen == {"garden": ("home", "stream")}
 
 
 def test_the_real_town_has_the_garden_and_stream_outdoors_and_sleep_ends_at_dawn():
