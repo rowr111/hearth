@@ -15,12 +15,16 @@ const FORM: GiftForm = {
     {
       kind: "food",
       label: "Something to eat",
-      gifts: [{ id: 1, said: [{ said: { text: "a honey cake" } }] }],
+      gifts: [
+        { id: 1, said: [{ said: { text: "a honey cake" } }], left: false },
+      ],
     },
     {
       kind: "trinket",
       label: "A trinket",
-      gifts: [{ id: 2, said: [{ said: { text: "a brass bell" } }] }],
+      gifts: [
+        { id: 2, said: [{ said: { text: "a brass bell" } }], left: false },
+      ],
     },
     {
       kind: "mend",
@@ -33,6 +37,7 @@ const FORM: GiftForm = {
             ": ",
             { said: { text: "its key will not turn" } },
           ],
+          left: false,
         },
       ],
     },
@@ -41,6 +46,7 @@ const FORM: GiftForm = {
   named: "Juniper will know it is from you, as will anyone watching.",
   anonymous: "Leave it anonymously",
   button: "Leave it in the hollow",
+  leftToday: "left today",
   another: "Leave another",
   close: "Close",
 };
@@ -153,4 +159,43 @@ it("says when there are no gifts to leave", () => {
     screen.getByText("There are no gifts to leave just now.").tagName,
   ).toBe("P");
   expect(document.querySelector("form")).toBeNull();
+});
+
+// The form with the gifts whose ids are given marked left already.
+function withLeft(...ids: number[]): GiftForm {
+  return {
+    ...FORM,
+    kinds: FORM.kinds.map((kind) => ({
+      ...kind,
+      gifts: kind.gifts.map((gift) => ({
+        ...gift,
+        left: ids.includes(gift.id),
+      })),
+    })),
+  };
+}
+
+it("greys out a gift left already today, which cannot be chosen again", () => {
+  opened(withLeft(2));
+  const bell = screen.getByRole("radio", { name: /a brass bell/ });
+  expect((bell as HTMLInputElement).disabled).toBe(true);
+  expect(bell.closest("label")?.textContent?.trim()).toBe(
+    "a brass bell left today",
+  );
+  expect(screen.getByText("left today").className).toBe("status");
+  const cake = screen.getByLabelText("a honey cake") as HTMLInputElement;
+  expect(cake.disabled).toBe(false);
+  const button = screen.getByText(
+    "Leave it in the hollow",
+  ) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+});
+
+it("has nothing to leave once every gift was left today", () => {
+  opened(withLeft(1, 2, 3));
+  expect(screen.getAllByText("left today")).toHaveLength(3);
+  const button = screen.getByText(
+    "Leave it in the hollow",
+  ) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
 });

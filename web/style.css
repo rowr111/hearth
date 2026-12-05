@@ -379,6 +379,14 @@ option:disabled {
   accent-color: var(--accent);
 }
 
+/* A choice that cannot be made (a gift left already today): greyed, with nothing
+   to click. */
+
+.answering label:has(input:disabled) {
+  color: var(--soft);
+  cursor: default;
+}
+
 .kind-wish,
 .kind-question {
   color: var(--accent);

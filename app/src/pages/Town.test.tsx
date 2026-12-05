@@ -170,6 +170,7 @@ it("offers the owner, under the feed, a link to leave a gift", async () => {
     named: "Juniper will know it is from you, as will anyone watching.",
     anonymous: "Leave it anonymously",
     button: "Leave it in the hollow",
+    leftToday: "left today",
     another: "Leave another",
     close: "Close",
   };

@@ -185,7 +185,8 @@ export type TownCards = {
 // The form to leave a gift in the willow's hollow, with what it is sent with (see
 // useForms): its heading, which is also the link that opens it; the latest day's
 // gifts by kind, each by its id and named in a sentence (with what is wrong with
-// something to mend), only the kinds with any; what it says when there are none;
+// something to mend), and whether the owner left it already (`left`, said beside
+// it as `leftToday`), only the kinds with any; what it says when there are none;
 // whom it says a gift is from, and the choice to leave it anonymously; and once
 // one is left, the button to leave another, and the popup's own.
 export type GiftForm = {
@@ -196,12 +197,13 @@ export type GiftForm = {
   kinds: {
     kind: string;
     label: string;
-    gifts: { id: number; said: Part[] }[];
+    gifts: { id: number; said: Part[]; left: boolean }[];
   }[];
   nothing: string;
   named: string;
   anonymous: string;
   button: string;
+  leftToday: string;
   another: string;
   close: string;
 };

@@ -70,12 +70,12 @@ def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
         {
             "kind": "food",
             "label": "Something to eat",
-            "gifts": [{"id": cake.id, "said": [said("a honey cake")]}],
+            "gifts": [{"id": cake.id, "said": [said("a honey cake")], "left": False}],
         },
         {
             "kind": "trinket",
             "label": "A trinket",
-            "gifts": [{"id": bell.id, "said": [said("a brass bell")]}],
+            "gifts": [{"id": bell.id, "said": [said("a brass bell")], "left": False}],
         },
         {
             "kind": "mend",
@@ -88,6 +88,7 @@ def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
                         ": ",
                         said("its key will not turn"),
                     ],
+                    "left": False,
                 }
             ],
         },
@@ -99,6 +100,17 @@ def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
         "Leave another",
         "Close",
     )
+    assert form["leftToday"] == "left today"
+
+
+def test_each_gift_the_owner_left_already_is_marked_named_or_not(town):
+    conn, owner, _ = town
+    [cake, bell, _] = offer(conn)
+    leave_gift(owner, conn, {"offering": str(cake.id)})
+    leave_gift(owner, conn, {"offering": str(bell.id), "anonymous": ANONYMOUS})
+    kinds = form_for(owner, fresh(conn))["kinds"]
+    left = [gift["left"] for kind in kinds for gift in kind["gifts"]]
+    assert left == [True, True, False]
 
 
 def test_before_the_day_s_gifts_are_offered_there_is_nothing_to_leave(town):
@@ -115,7 +127,9 @@ def test_the_day_before_s_gifts_may_be_left_until_the_new_day_s_are_offered(town
     [yesterdays] = food["gifts"]
     [cake, _, _] = offer(conn)
     [food, _, _] = form_for(owner, conn)["kinds"]
-    assert food["gifts"] == [{"id": cake.id, "said": [said("a honey cake")]}]
+    assert food["gifts"] == [
+        {"id": cake.id, "said": [said("a honey cake")], "left": False}
+    ]
     assert yesterdays["id"] != cake.id
 
 
@@ -145,7 +159,7 @@ def test_the_gifts_are_named_as_the_translations_have_them(town):
 
 def test_the_owner_leaves_a_gift_in_the_hollow(town):
     conn, owner, _ = town
-    [_, bell, _] = offer(conn)
+    [_, bell, frog] = offer(conn)
     done = leave_gift(owner, conn, {"offering": str(bell.id)})
     left = "You left a brass bell in the willow's hollow for Juniper to find."
     assert done == {"said": left}
@@ -155,8 +169,23 @@ def test_the_owner_leaves_a_gift_in_the_hollow(town):
         "trinket",
         KEEPER,
     )
-    # As many as they like, the same one again too.
+    # Another of the day's gifts as well: each of them once.
+    leave_gift(owner, conn, {"offering": str(frog.id)})
+    assert len(Finds(fresh(conn), ()).waiting()) == 2
+
+
+def test_a_gift_the_owner_left_already_is_refused_named_or_not(town):
+    conn, owner, _ = town
+    [cake, bell, _] = offer(conn)
+    leave_gift(owner, conn, {"offering": str(cake.id), "anonymous": ANONYMOUS})
     leave_gift(owner, conn, {"offering": str(bell.id)})
+    again = ["You already left that one today; choose another."]
+    for fields in (
+        {"offering": str(cake.id)},
+        {"offering": str(bell.id), "anonymous": ANONYMOUS},
+    ):
+        assert refused(leave_gift, owner, fields) == (HTTPStatus.CONFLICT, again)
+    # Nothing more waits in the hollow than the two left.
     assert len(Finds(fresh(conn), ()).waiting()) == 2
 
 

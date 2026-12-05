@@ -206,14 +206,16 @@ nothing = "Nothing is tucked in the hollow."
 
 # The owner's gift popup, opened by its heading, a link under the newest thought and
 # the feed on the Town page: the day's gifts to leave in the old willow's hollow, by
-# kind, saying who will know whom one is from; once one is left, that it is, by its
-# name ({gift}), with a button to leave another.
+# kind, each that was left already marked left today, as each may be left once,
+# saying who will know whom one is from; once one is left, that it is, by its name
+# ({gift}), with a button to leave another.
 [gift]
 heading = "Leave a gift for {name}"
 nothing_offered = "There are no gifts to leave just now."
 named = "{name} will know it is from you, as will anyone watching."
 anonymous = "Leave it anonymously"
 leave = "Leave it in the hollow"
+left_today = "left today"
 left = "You left {gift} in the willow's hollow for {name} to find."
 another = "Leave another"
 close = "Close"
@@ -599,6 +601,7 @@ no_friend = "There is no one with that invite."
 note_gone = "That note is no longer waiting for you."
 letter_gone = "That letter is no longer shown."
 gift_gone = "That gift is no longer on offer; there are new ones today."
+gift_left = "You already left that one today; choose another."
 try_again = "Try again in a moment."
 # What hearth would have shown is too big to send through the front door.
 too_big = "That is too much to send through the front door just now."

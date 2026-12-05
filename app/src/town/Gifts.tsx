@@ -3,7 +3,8 @@
 // the town: a link that opens the form in a popup. The day's gifts are offered by
 // kind, each kind a group of choices as the note form's pins are (see Write), one
 // chosen at a time, with whom it says a gift is from and the choice to leave it
-// anonymously. Once one is left, what hearth said takes the form's place, with a
+// anonymously; each may be left once, so one left already cannot be chosen, and
+// says so. Once one is left, what hearth said takes the form's place, with a
 // button to leave another; each time the popup opens, it opens at the form.
 
 import { type FormEvent, useState } from "react";
@@ -62,6 +63,8 @@ function GiftChoices({ form }: { form: GiftForm }) {
 
   // Once another may be chosen, what hearth said of the one before is not shown.
   const said = outcome && (left || "refused" in outcome) ? outcome : null;
+  // Each of the day's gifts may be left once: once all are, none can be chosen.
+  const anyToLeave = form.kinds.some((kind) => kind.gifts.some((g) => !g.left));
   return (
     <div className="gifts">
       <h2>{form.heading}</h2>
@@ -83,11 +86,18 @@ function GiftChoices({ form }: { form: GiftForm }) {
                       name="offering"
                       value={gift.id}
                       required
+                      disabled={gift.left}
                       checked={chosen === gift.id}
                       onChange={() => setChosen(gift.id)}
                     />{" "}
                     <span>
                       <Sentence parts={gift.said} />
+                      {gift.left && (
+                        <>
+                          {" "}
+                          <span className="status">{form.leftToday}</span>
+                        </>
+                      )}
                     </span>
                   </label>
                 ))}
@@ -103,7 +113,7 @@ function GiftChoices({ form }: { form: GiftForm }) {
             />{" "}
             <span>{form.anonymous}</span>
           </label>
-          <button type="submit" disabled={sending}>
+          <button type="submit" disabled={sending || !anyToLeave}>
             {form.button}
           </button>
         </form>

@@ -319,6 +319,17 @@ MIGRATIONS: tuple[str, ...] = (
         UNIQUE (day, name)
     ) STRICT;
 
+    -- Who left which offering, and when (see gifts), so each giver leaves each of
+    -- a day's offerings once. `giver` is an internal key ('keeper', see people),
+    -- never shown. Kept apart from the gift in finds, which says no one when it was
+    -- left anonymously, so an anonymous gift stays anonymous.
+    CREATE TABLE offerings_left (
+        offering INTEGER NOT NULL REFERENCES offerings (id),
+        giver TEXT NOT NULL,
+        at TEXT NOT NULL,
+        PRIMARY KEY (offering, giver)
+    ) STRICT;
+
     -- What the resident is in the middle of: projects, questions and promises, opened
     -- in nightly reflection. `person` is the internal key of whom a promise is to
     -- ('keeper', or a person's id, see people; NULL for a promise to itself, and

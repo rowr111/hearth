@@ -6,9 +6,11 @@ the small model (see thinking.offering), or picked from content/gifts.toml when 
 cannot be asked, none like what was offered within OFFERED_WITHIN when that can be
 helped. Leaving one of the latest day's offerings, by name or anonymously, makes a
 gift in finds (see Finds.leave_gift): it waits in the hollow until the resident
-takes it out, and is held as anything it finds is. Food is washed in the stream and
-eaten, or turned down; a trinket is kept in its collection, or turned down; and
-something to mend may go to the workshop's shelf of half-mended things too.
+takes it out, and is held as anything it finds is. Each giver leaves each offering
+once: who left which is kept apart from the gift (see Offerings.mark_left), so a
+gift left anonymously still says no one. Food is washed in the stream and eaten, or
+turned down; a trinket is kept in its collection, or turned down; and something to
+mend may go to the workshop's shelf of half-mended things too.
 
 A gift is only a gift: nothing written goes with it, so the resident knows only who
 left it, or that it was left anonymously.
@@ -203,6 +205,35 @@ class Offerings:
         ones that may be left."""
         chosen = [o for o in self.latest() if o.id == offering_id]
         return chosen[0] if chosen else None
+
+    def left_by(self, giver: str) -> frozenset[int]:
+        """The ids of the latest day's offerings `giver` (an internal key) has left,
+        named or anonymously."""
+        rows = self.conn.execute(
+            """
+            SELECT offering FROM offerings_left
+            WHERE giver = ?
+              AND offering IN (
+                  SELECT id FROM offerings
+                  WHERE day = (SELECT MAX(day) FROM offerings)
+              )
+            """,
+            (giver,),
+        ).fetchall()
+        return frozenset(row["offering"] for row in rows)
+
+    def mark_left(self, offering: Offering, giver: str, at: datetime) -> bool:
+        """Note that `giver` (an internal key) left `offering` at `at`, whether by
+        name or anonymously; False, noting nothing, if they had left it already."""
+        with transaction(self.conn):
+            cursor = self.conn.execute(
+                """
+                INSERT INTO offerings_left (offering, giver, at) VALUES (?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """,
+                (offering.id, giver, db_time(at)),
+            )
+        return cursor.rowcount == 1
 
     def offered_lately(self, day: date) -> list[str]:
         """The names of what was offered within OFFERED_WITHIN before a real `day`,

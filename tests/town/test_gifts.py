@@ -4,6 +4,7 @@ from datetime import date, datetime
 import pytest
 from gifting import BELL, CAKE, FROG
 
+from hearth.mail.people import KEEPER
 from hearth.town.gifts import (
     EACH_KIND,
     GIFT_KINDS,
@@ -123,3 +124,21 @@ def test_what_was_offered_lately_is_not_offered_again(conn):
     offerings.offer(date(2026, 12, 4), offered(PEAR, CAKE), NOW)
     offerings.offer(DAY, offered(KITE), NOW)
     assert offerings.offered_lately(DAY) == ["a honey cake", "a brass bell", "a pear"]
+
+
+def test_each_giver_leaves_each_of_the_latest_day_s_offerings_once(conn):
+    offerings = Offerings(conn)
+    [cake, bell] = offerings.offer(date(2026, 12, 4), offered(CAKE, BELL), NOW)
+    assert offerings.left_by(KEEPER) == frozenset()
+    assert offerings.mark_left(cake, KEEPER, NOW) is True
+    assert offerings.mark_left(cake, KEEPER, NOW) is False
+    # Another giver leaves theirs apart.
+    assert offerings.mark_left(cake, "mossy", NOW) is True
+    assert offerings.left_by(KEEPER) == {cake.id}
+    assert offerings.mark_left(bell, KEEPER, NOW) is True
+    assert offerings.left_by(KEEPER) == {cake.id, bell.id}
+    # Once a new day's are offered, those are the ones that count.
+    [pear, _] = offerings.offer(DAY, offered(PEAR, CRANE), NOW)
+    assert offerings.left_by(KEEPER) == frozenset()
+    offerings.mark_left(pear, KEEPER, NOW)
+    assert offerings.left_by(KEEPER) == {pear.id}
