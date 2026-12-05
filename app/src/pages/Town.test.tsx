@@ -171,7 +171,6 @@ it("offers the owner, under the feed, a link to leave a gift", async () => {
     anonymous: "Leave it anonymously",
     button: "Leave it in the hollow",
     leftToday: "left today",
-    another: "Leave another",
     close: "Close",
   };
   showTown({ ...PANELS, right: { ...right, gift } });

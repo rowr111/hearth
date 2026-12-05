@@ -47,7 +47,6 @@ const FORM: GiftForm = {
   anonymous: "Leave it anonymously",
   button: "Leave it in the hollow",
   leftToday: "left today",
-  another: "Leave another",
   close: "Close",
 };
 
@@ -108,15 +107,12 @@ it("leaves the gift chosen, anonymously if asked, and says so in the form's plac
     ["/api/gift", { token: "the-token", offering: "2", anonymous: "1" }],
   ]);
   expect(document.querySelector("form")).toBeNull();
-  // Another, from the form again, with nothing chosen.
-  fireEvent.click(screen.getByRole("button", { name: "Leave another" }));
-  expect(screen.queryByText(LEFT)).toBeNull();
-  const bell = screen.getByLabelText("a brass bell") as HTMLInputElement;
-  expect(bell.checked).toBe(false);
-  const anonymously = screen.getByLabelText(
-    "Leave it anonymously",
-  ) as HTMLInputElement;
-  expect(anonymously.checked).toBe(false);
+  // Nothing more to do but close it: no button to leave another.
+  const buttons = screen.getAllByRole("button", { hidden: true });
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    "Leave a gift for Juniper",
+    "Close",
+  ]);
 });
 
 it("opens at the form each time, not at what was said before", async () => {

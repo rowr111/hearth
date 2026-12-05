@@ -208,7 +208,7 @@ nothing = "Nothing is tucked in the hollow."
 # the feed on the Town page: the day's gifts to leave in the old willow's hollow, by
 # kind, each that was left already marked left today, as each may be left once,
 # saying who will know whom one is from; once one is left, that it is, by its name
-# ({gift}), with a button to leave another.
+# ({gift}).
 [gift]
 heading = "Leave a gift for {name}"
 nothing_offered = "There are no gifts to leave just now."
@@ -217,7 +217,6 @@ anonymous = "Leave it anonymously"
 leave = "Leave it in the hollow"
 left_today = "left today"
 left = "You left {gift} in the willow's hollow for {name} to find."
-another = "Leave another"
 close = "Close"
 
 [gift.kinds]

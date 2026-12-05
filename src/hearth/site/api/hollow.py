@@ -74,8 +74,7 @@ def gift_form(
         "button": words.say("gift.leave"),
         # Beside a gift the owner left already.
         "leftToday": words.say("gift.left_today"),
-        # Once one is left: the button to leave another, and the popup's own.
-        "another": words.say("gift.another"),
+        # The popup's own button.
         "close": words.say("gift.close"),
     }
 

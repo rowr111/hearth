@@ -95,11 +95,7 @@ def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
     ]
     assert form["named"] == "Juniper will know it is from you, as will anyone watching."
     assert form["anonymous"] == "Leave it anonymously"
-    assert (form["button"], form["another"], form["close"]) == (
-        "Leave it in the hollow",
-        "Leave another",
-        "Close",
-    )
+    assert (form["button"], form["close"]) == ("Leave it in the hollow", "Close")
     assert form["leftToday"] == "left today"
 
 

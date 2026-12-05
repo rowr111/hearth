@@ -4,8 +4,8 @@
 // kind, each kind a group of choices as the note form's pins are (see Write), one
 // chosen at a time, with whom it says a gift is from and the choice to leave it
 // anonymously; each may be left once, so one left already cannot be chosen, and
-// says so. Once one is left, what hearth said takes the form's place, with a
-// button to leave another; each time the popup opens, it opens at the form.
+// says so. Once one is left, what hearth said takes the form's place until the
+// popup is closed; each time the popup opens, it opens at the form.
 
 import { type FormEvent, useState } from "react";
 import { type PageData, useForms } from "../data/asking";
@@ -36,14 +36,13 @@ export function LeaveGift({ form }: { form: GiftForm }) {
   );
 }
 
-// The form, and once a gift is left, what hearth said in its place, with the
-// button to leave another. What hearth said, or why it refused, is announced as it
-// comes, for whoever cannot see the form give way to it.
+// The form, and once a gift is left, what hearth said in its place until the popup
+// is closed. What hearth said, or why it refused, is announced as it comes, for
+// whoever cannot see the form give way to it.
 function GiftChoices({ form }: { form: GiftForm }) {
   const { outcome, sending, act } = useForms(PANELS_DATA, form);
   const [chosen, setChosen] = useState<number | null>(null);
   const [anonymous, setAnonymous] = useState(false);
-  const [left, setLeft] = useState(false);
 
   async function leave(event: FormEvent) {
     event.preventDefault();
@@ -54,26 +53,20 @@ function GiftChoices({ form }: { form: GiftForm }) {
     if (anonymous) {
       fields.anonymous = ANONYMOUS;
     }
-    if (await act("/api/gift", fields)) {
-      setChosen(null);
-      setAnonymous(false);
-      setLeft(true);
-    }
+    await act("/api/gift", fields);
   }
 
-  // Once another may be chosen, what hearth said of the one before is not shown.
-  const said = outcome && (left || "refused" in outcome) ? outcome : null;
+  // Once hearth says the gift was left, that takes the form's place.
+  const left = outcome !== null && "said" in outcome;
   // Each of the day's gifts may be left once: once all are, none can be chosen.
   const anyToLeave = form.kinds.some((kind) => kind.gifts.some((g) => !g.left));
   return (
     <div className="gifts">
       <h2>{form.heading}</h2>
-      <div aria-live="polite">{said && <FormOutcome outcome={said} />}</div>
-      {left ? (
-        <button type="button" onClick={() => setLeft(false)}>
-          {form.another}
-        </button>
-      ) : form.kinds.length > 0 ? (
+      <div aria-live="polite">
+        {outcome && <FormOutcome outcome={outcome} />}
+      </div>
+      {left ? null : form.kinds.length > 0 ? (
         <form onSubmit={leave}>
           <div className="gift-kinds">
             {form.kinds.map((kind) => (

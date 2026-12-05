@@ -180,7 +180,6 @@ anonymous = "名前を伏せて置く"
 leave = "うろに置く"
 left_today = "今日置いた"
 left = "{name}が見つけられるように、{gift}を柳のうろに置きました。"
-another = "もうひとつ置く"
 close = "閉じる"
 
 [gift.kinds]
