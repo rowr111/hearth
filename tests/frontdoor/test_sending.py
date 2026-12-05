@@ -17,7 +17,7 @@ from front_door import SECRET, item, paired_device
 
 from hearth import storage
 from hearth.cli import build_parser
-from hearth.config import PROJECT_ROOT
+from hearth.config import DEFAULT_FRIEND_NOTES_A_DAY, PROJECT_ROOT, FriendLimits
 from hearth.frontdoor import sending as sending_module
 from hearth.frontdoor.sending import (
     DATA_PATH,
@@ -30,9 +30,10 @@ from hearth.frontdoor.sending import (
     TOWN_STATE,
     Sender,
     door_words,
+    shell,
 )
 from hearth.languages import LANGUAGES
-from hearth.mail.letters import FRIEND_NOTES_A_DAY, Letters
+from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.making.works import Works
 from hearth.site.context import PageContext, load_page_context
@@ -191,7 +192,7 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
         "map": context.town_map.decode(),
         "words": door_words(context),
         # How many notes a friend may leave in a day, which the door counts.
-        "notes_a_day": FRIEND_NOTES_A_DAY,
+        "notes_a_day": DEFAULT_FRIEND_NOTES_A_DAY,
     }
     # Made as the public view makes it, with the version of what it serves.
     public = replace(context, visitor=True, version=version)
@@ -203,6 +204,11 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
     frame = json.loads(data["ja"]["/api/frame"])
     assert (frame["version"], frame["lang"]) == (version, "ja")
     assert "/note" not in [link["path"] for link in frame["menu"]]
+
+
+def test_the_shell_says_how_many_notes_a_friend_may_leave_as_set(sending):
+    context = replace(sending.context, friends=FriendLimits(notes=5))
+    assert shell(context, sending.app)["notes_a_day"] == 5
 
 
 def painted(sending, tmp_path, count):

@@ -172,7 +172,7 @@ def test_a_friend_who_has_left_the_day_s_notes_is_told_in_hours(town):
     assert answered(conn, given) == {
         "status": 429,
         "body": {
-            "refused": [ja.say("errors.letter.daily_limit_yours", most=3, when=when)]
+            "refused": [ja.say("errors.letter.daily_limit_yours", count=3, when=when)]
         },
     }
 

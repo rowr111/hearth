@@ -27,12 +27,7 @@ from http import HTTPStatus
 
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board, Pin
-from hearth.mail.letters import (
-    FRIEND_NOTES_A_DAY,
-    MAX_LETTER_CHARS,
-    Letter,
-    Letters,
-)
+from hearth.mail.letters import MAX_LETTER_CHARS, Letter, Letters
 from hearth.mail.people import name_of
 from hearth.making.paintings import PICTURE_SUFFIX
 from hearth.making.tunes import Tune, read_tune, timed
@@ -60,7 +55,8 @@ from hearth.town.weather import Weather, still_counts, weather_from_json
 FEED_LIMIT = 40
 # How many of the newest letters the note page and Letters show.
 NOTES_SHOWN = 10
-# How long a friend's notes count toward their FRIEND_NOTES_A_DAY, in real time.
+# How long a friend's notes count toward the notes they may leave in a day (see
+# config's FriendLimits), in real time.
 NOTES_COUNTED_FOR = timedelta(days=1)
 # How a note is screened while it is not yet shown to everyone (see Letters).
 NOT_YET_SHOWN = ("waiting", "held")
@@ -603,17 +599,20 @@ def note_form(
     }
 
 
-def notes_again(conn: sqlite3.Connection, clock: Clock, friend: str) -> datetime | None:
+def notes_again(
+    context: PageContext, conn: sqlite3.Connection, friend: str
+) -> datetime | None:
     """When the friend whose id is `friend` may leave a note again, as a real moment,
-    if they have left FRIEND_NOTES_A_DAY in the last NOTES_COUNTED_FOR, real time
-    (letters keep the town's time, so it is counted back to in the town's time):
-    once the oldest of those that count is that long ago. None if they may now. The
-    same wherever they are, as friends may live in other time zones than the
-    owner's."""
+    if they have left as many as a friend may in a day (the context's) in the last
+    NOTES_COUNTED_FOR, real time (letters keep the town's time, so it is counted
+    back to in the town's time): once the oldest of those that count is that long
+    ago. None if they may now. The same wherever they are, as friends may live in
+    other time zones than the owner's."""
+    clock, most = context.clock, context.friends.notes
     now = real_clock(clock).now()
     left = Letters(conn).notes_since(friend, town_at(clock, now - NOTES_COUNTED_FOR))
-    if len(left) < FRIEND_NOTES_A_DAY:
+    if len(left) < most:
         return None
-    again = real_time(clock, left[-FRIEND_NOTES_A_DAY]) + NOTES_COUNTED_FOR
+    again = real_time(clock, left[-most]) + NOTES_COUNTED_FOR
     # One just that long ago no longer counts.
     return again if again > now else None

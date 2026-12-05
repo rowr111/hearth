@@ -616,10 +616,10 @@ unpinned = "That is no longer on the noticeboard."
 no_friend = "That friend's invite is revoked, so they can't leave a note."
 # {when} is the real moment the friend can write again: a day after the oldest of
 # the notes that count.
-daily_limit = "{friend} has left {most} notes in the last day, the most a friend can. They can write again from {when}."
+daily_limit = { one = "{friend} has left a note in the last day, the most a friend can. They can write again from {when}.", other = "{friend} has left {count} notes in the last day, the most a friend can. They can write again from {when}." }
 # The same, said to the friend at the front door: {when} is how long until they can
 # write again ("in about 4 hours").
-daily_limit_yours = "You have left {most} notes in the last day, the most a friend can. You can write again {when}."
+daily_limit_yours = { one = "You have left a note in the last day, the most a friend can. You can write again {when}.", other = "You have left {count} notes in the last day, the most a friend can. You can write again {when}." }
 
 # Why one of the owner's forms at the front door was refused: it was not signed by a
 # device of theirs that is paired; its device's clock is too far from hearth's; or,

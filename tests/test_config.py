@@ -5,6 +5,7 @@ from hearth.config import (
     PROJECT_ROOT,
     ConfigError,
     DataPaths,
+    FriendLimits,
     FrontDoorHost,
     choose_search,
     load_config,
@@ -123,6 +124,23 @@ def test_the_pace_defaults_to_eight_and_is_read():
 def test_a_bad_pace_is_refused(value):
     with pytest.raises(ConfigError, match="HEARTH_PACE"):
         load_config({"HEARTH_PACE": value})
+
+
+def test_what_a_friend_may_leave_in_a_day_defaults_and_is_read():
+    assert load_config({}).friends == FriendLimits(notes=3, gifts=2)
+    empty = {"HEARTH_FRIEND_NOTES_A_DAY": " ", "HEARTH_FRIEND_GIFTS_A_DAY": ""}
+    assert load_config(empty).friends == FriendLimits(notes=3, gifts=2)
+    given = {"HEARTH_FRIEND_NOTES_A_DAY": "5", "HEARTH_FRIEND_GIFTS_A_DAY": "100"}
+    assert load_config(given).friends == FriendLimits(notes=5, gifts=100)
+
+
+@pytest.mark.parametrize(
+    "name", ["HEARTH_FRIEND_NOTES_A_DAY", "HEARTH_FRIEND_GIFTS_A_DAY"]
+)
+@pytest.mark.parametrize("value", ["two", "1.5", "0", "-1", "101"])
+def test_a_bad_number_a_friend_may_leave_in_a_day_is_refused(name, value):
+    with pytest.raises(ConfigError, match=name):
+        load_config({name: value})
 
 
 def test_the_way_to_search_and_searxng_s_address_are_read():

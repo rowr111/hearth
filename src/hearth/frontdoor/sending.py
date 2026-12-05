@@ -61,7 +61,6 @@ from urllib.parse import urlsplit
 from hearth import storage
 from hearth.frontdoor.queue import ITEM_ID, Answers, do_item
 from hearth.languages import LANGUAGES
-from hearth.mail.letters import FRIEND_NOTES_A_DAY
 from hearth.mail.people import KEEPER, People
 from hearth.making.paintings import picture_file
 from hearth.making.works import Works
@@ -439,7 +438,7 @@ def shell(context: PageContext, app: BuiltApp) -> dict[str, object]:
         "art": context.art.decode("utf-8"),
         "map": context.town_map.decode("utf-8"),
         "words": door_words(context),
-        "notes_a_day": FRIEND_NOTES_A_DAY,
+        "notes_a_day": context.friends.notes,
     }
 
 

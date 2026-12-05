@@ -16,13 +16,7 @@ from http import HTTPStatus
 
 from hearth.mail.board import Board, Pin
 from hearth.mail.hiding import hide_letter
-from hearth.mail.letters import (
-    FRIEND_NOTES_A_DAY,
-    MAX_LETTER_CHARS,
-    Letter,
-    LetterError,
-    Letters,
-)
+from hearth.mail.letters import MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
 from hearth.site.api.shared import (
@@ -101,7 +95,7 @@ def _note_page(
                 {
                     friend.id: again
                     for friend in friends
-                    if (again := notes_again(conn, clock, friend.id)) is not None
+                    if (again := notes_again(context, conn, friend.id)) is not None
                 },
             ),
             # When the writer can write again, in place of the form: never, for the
@@ -252,8 +246,8 @@ def leave_note(
 ) -> Data:
     """Leave a note (`note`) in the mailbox from `from` (the Keeper, by default, or
     a friend by their id), answering a pin on the noticeboard if `about` names one.
-    A friend's invite must not be revoked, and a friend may leave FRIEND_NOTES_A_DAY
-    notes in any real day (see notes_again). Says it is in the mailbox, or, for a
+    A friend's invite must not be revoked, and a friend may leave so many notes in
+    any real day (see notes_again). Says it is in the mailbox, or, for a
     friend's, that it will be once it is checked, to the friend themselves if it is
     theirs at the front door (see PageContext.friend), with the note's id, and what
     to say once it has been checked, so their page can say so when it is; raises
@@ -262,11 +256,7 @@ def leave_note(
     words = context.words
     try:
         left = _leave(
-            conn,
-            context.clock,
-            fields.get("note", ""),
-            fields.get("about", ""),
-            sender,
+            context, conn, fields.get("note", ""), fields.get("about", ""), sender
         )
     except LetterError as error:
         raise _refused(context, conn, error, sender) from error
@@ -285,11 +275,15 @@ def leave_note(
 
 
 def _leave(
-    conn: sqlite3.Connection, clock: Clock, text: str, about: str, sender: str
+    context: PageContext,
+    conn: sqlite3.Connection,
+    text: str,
+    about: str,
+    sender: str,
 ) -> Letter:
     """Leave the note, as leave_note says. Raises LetterError if it cannot."""
     if sender != KEEPER:
-        _may_write(conn, clock, sender)
+        _may_write(context, conn, sender)
     about_wish = None
     if about:
         pinned = {str(pin.id): pin.id for pin in Board(conn).pinned()}
@@ -298,19 +292,20 @@ def _leave(
                 "That is no longer on the noticeboard.", reason="unpinned"
             )
         about_wish = pinned[about]
-    return Letters(conn).leave(sender, clock.now(), text, about_wish)
+    return Letters(conn).leave(sender, context.clock.now(), text, about_wish)
 
 
-def _may_write(conn: sqlite3.Connection, clock: Clock, sender: str) -> None:
+def _may_write(context: PageContext, conn: sqlite3.Connection, sender: str) -> None:
     """Raise LetterError unless the friend whose id is `sender` may leave a note now:
-    their invite is not revoked, and they have left fewer than FRIEND_NOTES_A_DAY
-    in the last day, real time (see notes_again)."""
+    their invite is not revoked, and they have left fewer than a friend may in the
+    last day, real time (see notes_again)."""
     friend = People(conn).get(sender)
     if friend is None or friend.revoked_at is not None:
         raise LetterError("No friend with that invite may write.", reason="no_friend")
-    if notes_again(conn, clock, friend.id) is not None:
+    if notes_again(context, conn, friend.id) is not None:
+        most = context.friends.notes
         raise LetterError(
-            f"{friend.username} has left {FRIEND_NOTES_A_DAY} notes in the last day.",
+            f"{friend.username} has left {most} notes in the last day.",
             reason="daily_limit",
         )
 
@@ -327,13 +322,13 @@ def _refused(
         return refusal(words, HTTPStatus.BAD_REQUEST, "status.400")
     if reason == "daily_limit":
         now = real_clock(context.clock).now()
-        again = notes_again(conn, context.clock, sender) or now
+        again = notes_again(context, conn, sender) or now
         if context.friend == sender:
             return Refused(
                 HTTPStatus.TOO_MANY_REQUESTS,
                 words.parts(
                     "errors.letter.daily_limit_yours",
-                    most=FRIEND_NOTES_A_DAY,
+                    count=context.friends.notes,
                     when=real_in(words, again, now),
                 ),
             )
@@ -343,7 +338,7 @@ def _refused(
             words.parts(
                 "errors.letter.daily_limit",
                 friend=friend,
-                most=FRIEND_NOTES_A_DAY,
+                count=context.friends.notes,
                 when={"time": real_moment(words, again)},
             ),
         )

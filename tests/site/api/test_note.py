@@ -18,6 +18,7 @@ from api_town import (
 )
 
 from hearth import storage
+from hearth.config import FriendLimits
 from hearth.mail.board import Board
 from hearth.mail.letters import MAX_LETTER_CHARS, Letters
 from hearth.mail.people import KEEPER, People
@@ -445,6 +446,16 @@ def test_a_friend_may_leave_three_notes_a_real_day_and_is_told_when_again(town):
     owner.clock.advance(timedelta(hours=21))
     leave_note(owner, conn, {"note": "A day on.", "from": mossy.id})
     assert len(Letters(fresh(conn)).latest(10)) == 4
+
+
+def test_a_friend_may_leave_as_many_notes_a_day_as_set(town):
+    conn, owner, _ = town
+    mossy = People(conn).add("Mossy", NOW)
+    one_a_day = replace(owner, friends=FriendLimits(notes=1))
+    leave_note(one_a_day, conn, {"note": "Hello.", "from": mossy.id})
+    status, said = refused(leave_note, one_a_day, {"note": "Again!", "from": mossy.id})
+    assert status == HTTPStatus.TOO_MANY_REQUESTS
+    assert said[0].startswith("Mossy has left a note in the last day")
 
 
 def test_the_keeper_has_no_daily_limit(town):

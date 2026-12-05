@@ -668,6 +668,7 @@ def _run(args: argparse.Namespace) -> int:
             books_folder=config.paths.books,
             paintings_folder=config.paths.paintings,
             able=loop,
+            friends=config.friends,
         )
         app = load_built_app()
         if app is None:

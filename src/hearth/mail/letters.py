@@ -22,8 +22,6 @@ from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transa
 from hearth.words import has_link
 
 MAX_LETTER_CHARS = 2000
-# How many notes a friend may leave in a real day; the owner has no limit.
-FRIEND_NOTES_A_DAY = 3
 
 type Direction = Literal["to resident", "from resident"]
 # Where a note to the resident stands (see screening): the owner's pass at once; a

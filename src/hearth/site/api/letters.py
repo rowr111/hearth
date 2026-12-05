@@ -83,7 +83,7 @@ def _write(
     another time zone), to show in place of it."""
     words, name = context.words, context.names.name
     again = None
-    moment = notes_again(conn, context.clock, friend.id)
+    moment = notes_again(context, conn, friend.id)
     if moment is not None:
         now = real_clock(context.clock).now()
         again = words.say("letters.again", when=real_in(words, moment, now))

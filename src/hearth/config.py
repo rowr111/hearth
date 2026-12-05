@@ -8,7 +8,7 @@ import math
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -22,6 +22,13 @@ DEFAULT_PACE = 8.0
 # The owner's location, for the weather, is kept to this many decimal places (about
 # 10 km), so the weather service only learns the rough area.
 LOCATION_DECIMALS = 1
+
+# How many notes, and how many gifts, a friend may leave in any real day, unless .env
+# says otherwise (the owner has no limit); and the most either may be, as the front
+# door takes it (its MOST_A_DAY).
+DEFAULT_FRIEND_NOTES_A_DAY = 3
+DEFAULT_FRIEND_GIFTS_A_DAY = 2
+MOST_A_DAY = 100
 
 # The ways it can look things up at the old terminal: with Claude's own web search
 # (no other provider hearth reaches has one), or through SearXNG, a search service
@@ -137,6 +144,16 @@ class DataPaths:
 
 
 @dataclass(frozen=True, slots=True)
+class FriendLimits:
+    """How many notes, and how many gifts, a friend may leave in any real day: counted
+    by hearth, and by the front door before anything reaches hearth (see
+    frontdoor.sending)."""
+
+    notes: int = DEFAULT_FRIEND_NOTES_A_DAY
+    gifts: int = DEFAULT_FRIEND_GIFTS_A_DAY
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """`location` is the rough latitude and longitude for the weather, or None to
     have no weather. `pace` is how many times as fast as real time the town's time
@@ -147,7 +164,8 @@ class Config:
     models). `search` is the way it looks things up (one of SEARCH_WAYS), or None
     to leave it to what can be done (see cli), and `searxng_address` where SearXNG
     is reached, if anywhere. `front_door` is the front door's address, to send it
-    the public view (see frontdoor.sending), or None to send nothing."""
+    the public view (see frontdoor.sending), or None to send nothing. `friends` is
+    how many notes and gifts a friend may leave in a day."""
 
     paths: DataPaths
     daily_allowance_usd: float
@@ -160,6 +178,7 @@ class Config:
     search: str | None = None
     searxng_address: str | None = None
     front_door: str | None = None
+    friends: FriendLimits = field(default_factory=FriendLimits)
 
 
 def load_config(environ: Mapping[str, str] = os.environ) -> Config:
@@ -184,6 +203,18 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         ),
         front_door=parse_front_door(
             environ.get("HEARTH_FRONT_DOOR_URL"), "HEARTH_FRONT_DOOR_URL"
+        ),
+        friends=FriendLimits(
+            notes=_parse_a_day(
+                environ.get("HEARTH_FRIEND_NOTES_A_DAY"),
+                "HEARTH_FRIEND_NOTES_A_DAY",
+                DEFAULT_FRIEND_NOTES_A_DAY,
+            ),
+            gifts=_parse_a_day(
+                environ.get("HEARTH_FRIEND_GIFTS_A_DAY"),
+                "HEARTH_FRIEND_GIFTS_A_DAY",
+                DEFAULT_FRIEND_GIFTS_A_DAY,
+            ),
         ),
     )
 
@@ -365,6 +396,20 @@ def _parse_allowance(value: str | None) -> float:
             f"HEARTH_DAILY_ALLOWANCE_USD must be zero or more, not {value!r}."
         )
     return allowance
+
+
+def _parse_a_day(value: str | None, name: str, default: int) -> int:
+    """How many of something a friend may leave in a day: a whole number from 1 to
+    MOST_A_DAY, or `default` if empty."""
+    if not value or not value.strip():
+        return default
+    try:
+        most = int(value)
+    except ValueError:
+        raise ConfigError(f"{name} must be a whole number, not {value!r}.") from None
+    if not 1 <= most <= MOST_A_DAY:
+        raise ConfigError(f"{name} must be from 1 to {MOST_A_DAY}, not {value!r}.")
+    return most
 
 
 def parse_pace(value: str | None, name: str = "the pace") -> float:
