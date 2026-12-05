@@ -126,6 +126,32 @@ def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
     assert statuses(letters(visitor)) == [("Hello from Mossy.", "from Mossy")]
 
 
+def test_a_friend_s_letters_say_how_well_the_resident_knows_them(town):
+    conn, _, visitor = town
+    store = Letters(conn)
+    mossy = People(conn).add("Mossy", NOW - timedelta(days=10))
+    theirs = at_the_door(visitor, mossy)
+    # Not before the resident has read a note of theirs.
+    note = store.leave(mossy.id, NOW - timedelta(days=6), "Hello from Mossy.")
+    store.screened(note, True, NOW - timedelta(days=6))
+    assert letters(theirs)["friendship"] is None
+    store.mark_read([note], NOW - timedelta(days=6))
+    assert letters(theirs)["friendship"] == "Juniper is getting to know you."
+    # Five days in touch, each counted once.
+    for days in (5, 4, 3, 2):
+        sent = store.leave(mossy.id, NOW - timedelta(days=days), "Hello again.")
+        store.screened(sent, True, NOW)
+        store.mark_read([sent], NOW)
+    assert letters(theirs)["friendship"] == "Juniper knows you."
+    ja = visitor.wording["ja"]
+    japanese = in_japanese(theirs)
+    assert letters(japanese)["friendship"] == ja.say(
+        "friendship.yours.knows", name=japanese.names.name
+    )
+    # Everyone else's page says nothing of it.
+    assert "friendship" not in letters(visitor)
+
+
 def test_a_friend_may_answer_what_is_on_the_noticeboard(town):
     conn, _, visitor = town
     mossy = People(conn).add("Mossy", NOW - timedelta(days=1))

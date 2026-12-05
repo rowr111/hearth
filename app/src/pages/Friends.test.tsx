@@ -38,12 +38,14 @@ const EVERYONE: FriendsPage["friends"] = {
       id: "bea-id",
       name: "Bea",
       about: ["joined ", { time: EVENING }, "; no notes yet"],
+      friendship: null,
       revoke: { href: "/friends?revoke=bea-id", text: "Revoke invite" },
     },
     {
       id: "mossy-id",
       name: "Mossy",
       about: ["joined ", { time: EVENING }, "; 1 note, ", { time: EVENING }],
+      friendship: "Juniper is getting to know Mossy.",
       revoke: { href: "/friends?revoke=mossy-id", text: "Revoke invite" },
     },
   ],
@@ -171,6 +173,15 @@ it("shows everyone with an invite on a card of its own when nothing needs the ow
   expect(bea?.querySelector(".status")?.textContent).toBe(
     `joined ${EVENING.shown}; no notes yet`,
   );
+  // How well the resident knows each, once they have been in touch.
+  expect(bea?.querySelectorAll(".status")).toHaveLength(1);
+  const mossy = document.querySelectorAll(".friends li")[1];
+  expect(
+    [...(mossy?.querySelectorAll(".status") ?? [])].map((p) => p.textContent),
+  ).toEqual([
+    `joined ${EVENING.shown}; 1 note, ${EVENING.shown}`,
+    "Juniper is getting to know Mossy.",
+  ]);
   // The way to revoke an invite stays in the app, on this page.
   const revoke = bea?.querySelector("a");
   expect(revoke?.getAttribute("href")).toBe("/friends?revoke=bea-id");

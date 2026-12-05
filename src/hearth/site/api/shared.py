@@ -14,7 +14,9 @@ in latest first (the Town page's den shelf, Its days), a thought's choice in wor
 feed's newest lines, and what letters answered on the noticeboard. And what the
 forms to leave a note share (the note page, and Letters for a friend): the choice
 of what on the noticeboard a note answers, and when a friend who has left a day's
-notes, counted over the last day, may write again.
+notes, counted over the last day, may write again. And how well the resident knows
+a friend, in words (Letters and the willow's card for the friend, the Friends page
+for the owner).
 
 And what every action a page asks for shares (see web): what it is given, and
 why it can be refused."""
@@ -27,8 +29,9 @@ from http import HTTPStatus
 
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board, Pin
+from hearth.mail.friendship import Friendship, Friendships
 from hearth.mail.letters import MAX_LETTER_CHARS, Letter, Letters
-from hearth.mail.people import name_of
+from hearth.mail.people import People, name_of
 from hearth.making.paintings import PICTURE_SUFFIX
 from hearth.making.tunes import Tune, read_tune, timed
 from hearth.making.works import FRAMES, PAINTING, Serial, Work, Works
@@ -616,3 +619,28 @@ def notes_again(
     again = real_time(clock, left[-most]) + NOTES_COUNTED_FOR
     # One just that long ago no longer counts.
     return again if again > now else None
+
+
+def friendship_said(
+    words: Words, name: str, friendship: Friendship | None, friend: str | None = None
+) -> str | None:
+    """How well the resident (`name`) knows a friend (see friendship), in words: to
+    the friend themselves, or to the owner, of the friend whose name is `friend`.
+    None before any contact, or once all of it faded."""
+    level = None if friendship is None else friendship.level
+    if level is None:
+        return None
+    if friend is None:
+        return words.say(f"friendship.yours.{level}", name=name)
+    return words.say(f"friendship.theirs.{level}", name=name, friend=friend)
+
+
+def your_friendship(context: PageContext, conn: sqlite3.Connection) -> str | None:
+    """For a friend logged in at the front door (see PageContext.friend) whose
+    invite stands, how well the resident knows them, as they are told it (see
+    friendship_said); None for anyone else."""
+    friend = context.friend
+    if friend is None or People(conn).friend(friend) is None:
+        return None
+    friendship = Friendships(conn, context.clock).of(friend)
+    return friendship_said(context.words, context.names.name, friendship)

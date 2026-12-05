@@ -13,12 +13,13 @@ export type HeldNote = {
   revoke: PageLink | null;
 };
 
-// A friend with an invite: their name, when they came and their notes, and the way
-// to revoke it.
+// A friend with an invite: their name, when they came and their notes, how well the
+// resident knows them, once they have been in touch, and the way to revoke it.
 export type Friend = {
   id: string;
   name: string;
   about: Part[];
+  friendship: string | null;
   revoke: PageLink;
 };
 

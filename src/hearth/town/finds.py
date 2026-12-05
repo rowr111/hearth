@@ -37,7 +37,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import (
+    db_time,
+    parse_db_time,
+    parse_db_time_or_none,
+    times_by_key,
+    transaction,
+)
 from hearth.toml_files import choice, entry_list, load_toml, repeated, text
 from hearth.town.clock import part_of_day, reflection_day, reflection_span
 from hearth.town.content import fits_part, parts_of_day
@@ -337,6 +343,18 @@ class Finds:
     def gifts(self) -> list[Found]:
         """Every gift it has taken out of the hollow, oldest first."""
         return self._select("gift IS NOT NULL AND status != 'waiting'")
+
+    def gift_times(self, by: str | None = None) -> dict[str, list[datetime]]:
+        """When each giver left each gift in the hollow by name, taken out yet or
+        not, oldest first, by internal key (one left anonymously is no one's); only
+        `by`'s, if given (see friendship)."""
+        rows = self.conn.execute(
+            "SELECT given_by AS key, at FROM finds "
+            "WHERE gift IS NOT NULL AND given_by IS NOT NULL "
+            "AND (? IS NULL OR given_by = ?) ORDER BY at, id",
+            (by, by),
+        )
+        return times_by_key(rows)
 
     def take_waiting(self) -> Found | None:
         """Take the gift that has waited in the hollow longest into its paws: it is

@@ -1,8 +1,9 @@
 // What a clickable thing on the town shows when clicked, by card (see hearth's
 // api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, the
 // workshop's old terminal's and shelf of half-mended things', and the old willow's
-// hollow's, how many gifts wait in it (see api/hollow.py; the form to leave one is
-// beside the town, see Gifts); and those that open in a popup instead (POPUPS):
+// hollow's, how many gifts wait in it and, for a friend, how well the resident
+// knows them (see api/hollow.py; the form to leave one is beside the town, see
+// Gifts); and those that open in a popup instead (POPUPS):
 // the gallery's cabinet, which shows what it has written, by its folders, and its
 // archive (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame,
 // which shows the painting hanging in it (FramePopup), the gallery's art storage,
@@ -762,12 +763,14 @@ function MendingCard({ card }: { card: TownCards["mending"] }) {
   );
 }
 
-// How many gifts wait in the willow's hollow.
+// How many gifts wait in the willow's hollow, and, for a friend, how well the
+// resident knows them.
 function HollowCard({ card }: { card: TownCards["hollow"] }) {
   return (
     <>
       <h3>{card.title}</h3>
       <p>{card.waiting}</p>
+      {card.friendship && <p className="status">{card.friendship}</p>}
     </>
   );
 }

@@ -18,7 +18,13 @@ from datetime import datetime
 from typing import Literal
 
 from hearth.mail.people import KEEPER
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import (
+    db_time,
+    parse_db_time,
+    parse_db_time_or_none,
+    times_by_key,
+    transaction,
+)
 from hearth.words import has_link
 
 MAX_LETTER_CHARS = 2000
@@ -195,6 +201,18 @@ class Letters:
             (person, db_time(since)),
         )
         return [parse_db_time(row["at"]) for row in rows]
+
+    def read_note_times(self, person: str | None = None) -> dict[str, list[datetime]]:
+        """When each person wrote each note to the resident that it has read (so one
+        that was cleared), and that is not hidden, oldest first, by internal key;
+        only `person`'s, if given (see friendship)."""
+        rows = self.conn.execute(
+            "SELECT person AS key, at FROM letters "
+            "WHERE direction = 'to resident' AND read_at IS NOT NULL "
+            "AND hidden_at IS NULL AND (? IS NULL OR person = ?) ORDER BY at, id",
+            (person, person),
+        )
+        return times_by_key(rows)
 
     def read_from(self, person: str) -> list[Letter]:
         """The letters from a person that the resident has read, oldest first, so it

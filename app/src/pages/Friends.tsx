@@ -1,10 +1,11 @@
 // The Friends page, the owner's alone (hearth leaves it out of the public view), in
 // up to three columns: what needs the owner (the question whether to revoke an
 // invite, when the address asks it, "?revoke=", and the friends' notes held for
-// them, to let through or throw away); everyone with an invite, with a search by
-// name that the address keeps ("?q=moss"); and the friends whose invites are
-// revoked. A column is there only when it has a card, and the page with only the
-// friends' card shows it in the middle. It is asked for every few seconds, as every
+// them, to let through or throw away); everyone with an invite, each with how well
+// the resident knows them, with a search by name that the address keeps
+// ("?q=moss"); and the friends whose invites are revoked. A column is there only
+// when it has a card, and the page with only the friends' card shows it in the
+// middle. It is asked for every few seconds, as every
 // page is, and what is typed in the search stays as it is. What hearth says to a
 // form is said on the friends' card. At the front door, the first column also has a
 // card to invite someone new, where a new link for a friend is shown too, with
@@ -331,6 +332,9 @@ function Everyone({
               <p className="status">
                 <Sentence parts={friend.about} />
               </p>
+              {friend.friendship && (
+                <p className="status">{friend.friendship}</p>
+              )}
             </li>
           )}
         />

@@ -111,6 +111,8 @@ def test_juniper_reads_the_note_and_writes_back(conn):
     [context] = writer.letter_contexts
     assert context.sender == "the Keeper"
     assert [letter.text for letter in context.letters] == ["How is the workshop?"]
+    # The owner is no friend, so it is told no friendship.
+    assert context.friendship is None
     assert letters.unanswered() == []
     assert letters.recent(KEEPER)[-1].text == "Thank you, Keeper."
     assert "wrote back to the Keeper" in feed(conn, "did")
@@ -148,6 +150,10 @@ def test_a_friend_s_note_is_read_and_answered_by_their_username(conn):
 
     [context] = writer.letter_contexts
     assert context.sender == "Mossy"
+    # The note it read is their first day in touch.
+    assert context.friendship == (
+        "You are getting to know Mossy: they have written to you on one day."
+    )
     assert letters.recent(mossy.id)[-1].text == "Hello, Mossy."
     texts = [
         row["text"]

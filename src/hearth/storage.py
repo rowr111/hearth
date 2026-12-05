@@ -9,7 +9,7 @@ depends on them.
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -828,6 +828,15 @@ def parse_db_time(text: str) -> datetime:
 def parse_db_time_or_none(text: str | None) -> datetime | None:
     """A stored time that may be missing (NULL, such as a letter not yet read)."""
     return parse_db_time(text) if text else None
+
+
+def times_by_key(rows: Iterable[sqlite3.Row]) -> dict[str, list[datetime]]:
+    """Rows of a key and a stored time (`key` and `at`), as each key's times, in the
+    rows' order."""
+    times: dict[str, list[datetime]] = {}
+    for row in rows:
+        times.setdefault(row["key"], []).append(parse_db_time(row["at"]))
+    return times
 
 
 def db_day(day: date) -> str:

@@ -375,6 +375,7 @@ const CARDS: TownCards = {
   hollow: {
     title: "The willow's hollow",
     waiting: "Nothing is tucked in the hollow.",
+    friendship: null,
   },
 };
 
@@ -801,4 +802,13 @@ it("says how many gifts wait in the willow's hollow, and nothing more", () => {
       .tagName,
   ).toBe("P");
   expect(document.querySelector("form")).toBeNull();
+  expect(document.querySelectorAll(".status")).toHaveLength(0);
+});
+
+it("says to a friend how well the resident knows them", () => {
+  show("hollow", {
+    ...CARDS,
+    hollow: { ...CARDS.hollow, friendship: "Juniper knows you." },
+  });
+  expect(screen.getByText("Juniper knows you.").className).toBe("status");
 });

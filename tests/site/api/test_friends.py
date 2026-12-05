@@ -92,6 +92,32 @@ def test_each_friend_is_listed_with_when_they_came_and_their_notes(town):
         "text": "Revoke invite",
     }
     assert bea_shown["revoke"]["href"] == f"/friends?revoke={bea.id}"
+    # Their notes are not read yet, so the resident does not know either of them.
+    assert [item["friendship"] for item in listed["items"]] == [None, None]
+
+
+def test_each_friend_says_how_well_the_resident_knows_them(town):
+    conn, owner, _ = town
+    people = People(conn)
+    mossy = people.add("Mossy", NOW - timedelta(days=20))
+    bea = people.add("Bea", NOW - timedelta(days=20))
+    letters = Letters(conn)
+    for days in range(15):
+        sent = letters.leave(mossy.id, NOW - timedelta(days=days), "Hello!")
+        letters.screened(sent, True, NOW)
+        letters.mark_read([sent], NOW)
+    sent = letters.leave(bea.id, NOW, "Hi!")
+    letters.screened(sent, True, NOW)
+    letters.mark_read([sent], NOW)
+    listed = friends(owner)["friends"]["items"]
+    assert [(item["name"], item["friendship"]) for item in listed] == [
+        ("Bea", "Juniper is getting to know Bea."),
+        ("Mossy", "Mossy is Juniper's friend."),
+    ]
+    # A revoked friend is listed apart, with none.
+    people.revoke(bea.id, NOW)
+    [revoked] = friends(owner)["revoked"]["items"]
+    assert "friendship" not in revoked
 
 
 def test_a_search_shows_only_the_names_with_its_words_in_them(town):

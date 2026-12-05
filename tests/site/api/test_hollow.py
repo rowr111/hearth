@@ -1,8 +1,8 @@
 """The old willow's hollow on the Town page (see api.hollow): its card, how many
-gifts wait in the hollow; for the owner, and for a friend at the front door, the
-form to leave one of the day's gifts there, which the panels carry; and what the
-form does, leave one, from the owner or a friend, or anonymously, as someone the
-front door does not name."""
+gifts wait in the hollow, and to a friend how well the resident knows them; for the
+owner, and for a friend at the front door, the form to leave one of the day's gifts
+there, which the panels carry; and what the form does, leave one, from the owner or
+a friend, or anonymously, as someone the front door does not name."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -43,6 +43,7 @@ def test_the_card_says_how_many_gifts_wait_to_anyone(town):
     nothing = {
         "title": "The willow's hollow",
         "waiting": "Nothing is tucked in the hollow.",
+        "friendship": None,
     }
     assert cards(owner)["hollow"] == nothing
     [cake, bell, _] = offer(conn)
@@ -51,11 +52,32 @@ def test_the_card_says_how_many_gifts_wait_to_anyone(town):
     finds.leave_gift(bell, None, NOW)
     two = "2 things are tucked in the hollow, waiting for Juniper."
     for context in (owner, visitor):
-        assert cards(context)["hollow"] == {"title": nothing["title"], "waiting": two}
+        assert cards(context)["hollow"] == {**nothing, "waiting": two}
     finds.take_waiting()
     assert cards(owner)["hollow"]["waiting"] == (
         "Something is tucked in the hollow, waiting for Juniper."
     )
+
+
+def test_a_friend_s_card_says_how_well_the_resident_knows_them(town):
+    conn, owner, visitor = town
+    [cake, _, _] = offer(conn)
+    people = People(conn)
+    mossy = people.add("Mossy", NOW)
+    theirs = at_the_door(visitor, mossy)
+    # Not before they have been in touch.
+    assert cards(theirs)["hollow"]["friendship"] is None
+    Finds(conn, ()).leave_gift(cake, mossy.id, NOW)
+    assert cards(theirs)["hollow"]["friendship"] == "Juniper is getting to know you."
+    ja = visitor.wording["ja"]
+    assert cards(in_japanese(theirs))["hollow"]["friendship"] == ja.say(
+        "friendship.yours.getting_to_know", name=in_japanese(theirs).names.name
+    )
+    # Theirs alone: not the owner's, nor everyone's; nor theirs once revoked.
+    for context in (owner, visitor):
+        assert cards(context)["hollow"]["friendship"] is None
+    people.revoke(mossy.id, NOW)
+    assert cards(theirs)["hollow"]["friendship"] is None
 
 
 # --- The form ------------------------------------------------------------------------

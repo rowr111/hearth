@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 from hearth.loop.life import Life, noticed_in
 from hearth.mail.board import Board, BoardError, Pin
+from hearth.mail.friendship import Friendships, told
 from hearth.mail.letters import Letter, LetterError, Letters
 from hearth.mail.people import name_of
 from hearth.remembering.keys import letter_key, pin_key
@@ -93,6 +94,7 @@ class Mail:
         person = waiting[0].person
         answering = [letter for letter in waiting if letter.person == person]
         sender = name_of(person, self.life.known_people())
+        friendship = Friendships(self.life.conn, self.life.clock).of(person)
         context = LetterContext(
             now=at,
             sender=sender,
@@ -114,6 +116,9 @@ class Mail:
                 ),
                 at,
             ),
+            # Reading mail asks no model, so it is told how well it knows a friend
+            # as it writes back to them.
+            friendship=None if friendship is None else told(sender, friendship),
         )
         text = self.writer.write_letter(context)
         # The reply, and what it makes of writing it, go in together.

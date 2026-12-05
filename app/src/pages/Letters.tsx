@@ -9,7 +9,8 @@
 // ("?about=3", as the noticeboard's card links here for them), and the letters in
 // the other, their own notes not yet shown to everyone among them. What hearth says
 // to the form is said on its card, as on the note page, and once a note they sent
-// has been checked, it says so.
+// has been checked, it says so. And it says how well the resident knows them,
+// once they have been in touch.
 
 import { useSearchParams } from "react-router";
 import { type PageData, useForms } from "../data/asking";
@@ -42,6 +43,7 @@ function LettersCards({ shown }: { shown: LettersPage }) {
     <section className="notes letters">
       <h2>{shown.heading}</h2>
       <p className="status">{shown.about}</p>
+      {shown.friendship && <p className="status">{shown.friendship}</p>}
       <ul>
         <Items
           items={shown.items}

@@ -127,6 +127,7 @@ class LetterContext:
     its open promises to that person, and only to them, since every conversation is
     private. `interests` are what it is into, each described, and `known` the lines
     of what it knows that matter most to what they wrote, none tied to anyone else.
+    `friendship` is how well it knows them, for a friend (see friendship.told).
     """
 
     now: datetime
@@ -138,6 +139,7 @@ class LetterContext:
     promises: Sequence[str] = ()
     interests: Sequence[str] = ()
     known: Sequence[str] = ()
+    friendship: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,6 +450,8 @@ def letter_prompt(context: LetterContext) -> str:
     for letter in context.letters:
         parts += [f"--- {town_moment(letter.at)} ---", letter.text]
     parts += ["--- end of letters ---"]
+    if context.friendship is not None:
+        parts += ["", context.friendship]
     parts += bulleted(
         f"You remember about {context.sender}:",
         (r.describe(context.now) for r in context.recollections),

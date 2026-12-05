@@ -494,6 +494,18 @@ device_label = "コード"
 device_button = "この端末をペアにする"
 device_cannot = "このブラウザは玄関のための鍵を保存できないので、ペアにできません。別のブラウザか、プライベートではないウィンドウでどうぞ。"
 
+[friendship.yours]
+getting_to_know = "{name}はあなたのことを知りはじめています。"
+knows = "{name}はあなたのことを知っています。"
+friend = "あなたは{name}の友だちです。"
+close_friend = "あなたは{name}の親しい友だちのひとりです。"
+
+[friendship.theirs]
+getting_to_know = "{name}は{friend}のことを知りはじめています。"
+knows = "{name}は{friend}のことを知っています。"
+friend = "{friend}は{name}の友だちです。"
+close_friend = "{friend}は{name}の親しい友だちのひとりです。"
+
 [errors]
 title = "うまくいきませんでした"
 code = "エラー{code}"

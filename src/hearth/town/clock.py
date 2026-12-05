@@ -225,6 +225,12 @@ def to_local(moment: datetime) -> datetime:
     return moment.astimezone()
 
 
+def real_day(clock: Clock, moment: datetime) -> date:
+    """The real day a town moment was on, by the town's `clock` (see real_time),
+    by this machine's local time."""
+    return to_local(real_time(clock, moment)).date()
+
+
 def reflection_day(moment: datetime) -> date:
     """The day a moment belongs to, for reflection: days begin at 4 am, local time."""
     return (to_local(moment) - DAY_STARTS_AT).date()

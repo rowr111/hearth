@@ -176,10 +176,13 @@ export type TownCards = {
     close: string;
   };
   storage: ByMonth<PaintedWork>;
-  // The old willow's hollow: how many gifts wait in it for the resident.
+  // The old willow's hollow: how many gifts wait in it for the resident; and, for
+  // a friend at the front door, how well the resident knows them, once they have
+  // been in touch.
   hollow: {
     title: string;
     waiting: string;
+    friendship: string | null;
   };
 };
 

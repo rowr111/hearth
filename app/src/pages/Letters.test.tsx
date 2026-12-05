@@ -111,6 +111,7 @@ const FRIENDS: LettersPage = {
     },
     ...SHOWN.items,
   ],
+  friendship: "Juniper knows you.",
   token: "",
   trouble: "Try again in a moment.",
   write: WRITE,
@@ -123,6 +124,10 @@ it("shows a friend the form in one column and the letters in the other", async (
   expect(screen.getByText("from Mossy, waiting to be checked")).toBeTruthy();
   // They write only as themselves: no choice of whom.
   expect(screen.queryByLabelText("From")).toBeNull();
+  // And they are told how well the resident knows them, under the letters' heading.
+  const friendship = screen.getByText("Juniper knows you.");
+  expect(friendship.className).toBe("status");
+  expect(friendship.closest("section")?.className).toBe("notes letters");
 });
 
 it("comes with the pin the address names chosen, as the noticeboard links here", async () => {

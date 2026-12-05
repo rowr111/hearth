@@ -587,6 +587,22 @@ device_label = "Code"
 device_button = "Pair this device"
 device_cannot = "This browser cannot keep a key for the front door, so it cannot be paired. Try another, or one not in a private window."
 
+# How well the resident knows a friend, by the level it has reached (see
+# friendship), in words, never a number: to the friend, on their Letters page and
+# the willow's card...
+[friendship.yours]
+getting_to_know = "{name} is getting to know you."
+knows = "{name} knows you."
+friend = "You're {name}'s friend."
+close_friend = "You're one of {name}'s close friends."
+
+# ...and to the owner, of each friend ({friend}), on the Friends page.
+[friendship.theirs]
+getting_to_know = "{name} is getting to know {friend}."
+knows = "{name} knows {friend}."
+friend = "{friend} is {name}'s friend."
+close_friend = "{friend} is one of {name}'s close friends."
+
 # The pages hearth shows when it cannot do what was asked.
 [errors]
 title = "Something went wrong"

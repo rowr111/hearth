@@ -1,6 +1,7 @@
 """The Friends page, the owner's alone (hearth leaves it out of the public view): the
 friends' notes held for the owner, and everyone with an invite to write to the
-resident, with a search by name, and a way to revoke an invite, for good.
+resident, each with how well it knows them (see friendship), with a search by name,
+and a way to revoke an invite, for good.
 
 A held note (see screening), or one not checked yet, comes first, with who wrote it,
 when, what it says and why it was held, and the owner lets it through to the
@@ -26,6 +27,7 @@ from urllib.parse import urlencode
 from hearth import storage
 from hearth.frontdoor.devices import Devices
 from hearth.languages import ENGLISH
+from hearth.mail.friendship import Friendship, Friendships
 from hearth.mail.hiding import take_down
 from hearth.mail.letters import Letter, Letters, Tally
 from hearth.mail.people import (
@@ -39,6 +41,7 @@ from hearth.mail.people import (
 from hearth.site.api.shared import (
     Data,
     Refused,
+    friendship_said,
     listed,
     page,
     real_moment_of,
@@ -80,6 +83,7 @@ def _friends(
     found = people.search(search)
     letters = Letters(conn)
     tallies = letters.tallies()
+    friendships = Friendships(conn, context.clock).everyone()
     known = people.known(context.names.keeper)
     everyone = {person.id: person for person in people.everyone()}
     asking = people.get(revoking) if revoking else None
@@ -115,7 +119,13 @@ def _friends(
             **listed(
                 words.say("friends.title"),
                 [
-                    _friend(words, clock, person, tallies.get(person.id), kept)
+                    _friend(
+                        context,
+                        person,
+                        tallies.get(person.id),
+                        friendships.get(person.id),
+                        kept,
+                    )
                     for person in current
                 ],
                 words.say("friends.no_match" if searching else "friends.no_friends"),
@@ -239,13 +249,22 @@ def _held_note(
 
 
 def _friend(
-    words: Words, clock: Clock, person: Person, tally: Tally | None, search: str
+    context: PageContext,
+    person: Person,
+    tally: Tally | None,
+    friendship: Friendship | None,
+    search: str,
 ) -> Data:
-    """A friend with an invite, and the way to revoke it (keeping the `search`)."""
+    """A friend with an invite, how well the resident knows them (see
+    friendship_said), and the way to revoke it (keeping the `search`)."""
+    words = context.words
     return {
         "id": person.id,
         "name": person.username,
-        "about": _about(words, clock, person, tally),
+        "about": _about(words, context.clock, person, tally),
+        "friendship": friendship_said(
+            words, context.names.name, friendship, person.username
+        ),
         "revoke": {
             "href": _revoking(person, search),
             "text": words.say("friends.revoke"),

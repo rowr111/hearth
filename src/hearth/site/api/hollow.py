@@ -1,5 +1,6 @@
 """The old willow's hollow on the Town page: its card, which says how many gifts wait
-there; for the owner, and for a friend logged in at the front door, the form to
+there, and to a friend at the front door how well the resident knows them; for the
+owner, and for a friend logged in at the front door, the form to
 leave one of the day's gifts in it (see town.gifts), which the panels carry beside
 its newest thought and the feed, to open in a popup; and what the form does, leave
 one. The form is sent with the token its data carries, as the note page's are (see
@@ -15,7 +16,7 @@ from collections.abc import Mapping
 from http import HTTPStatus
 
 from hearth.mail.people import KEEPER, SOMEONE, People
-from hearth.site.api.shared import Data, refusal, written
+from hearth.site.api.shared import Data, refusal, written, your_friendship
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.storage import transaction
@@ -29,14 +30,20 @@ ANONYMOUS = "1"
 def hollow_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """How many gifts wait in the willow's hollow for the resident, if any."""
+    """How many gifts wait in the willow's hollow for the resident, if any; and, for
+    a friend logged in at the front door, how well it knows them (see
+    your_friendship)."""
     words, name = context.words, context.names.name
     waiting = Finds(conn, ()).waiting()
     if waiting:
         tucked = words.say("cards.hollow.waiting", count=len(waiting), name=name)
     else:
         tucked = words.say("cards.hollow.nothing")
-    return {"title": words.say("cards.hollow.title"), "waiting": tucked}
+    return {
+        "title": words.say("cards.hollow.title"),
+        "waiting": tucked,
+        "friendship": your_friendship(context, conn),
+    }
 
 
 def gift_form(

@@ -8,7 +8,9 @@ For a friend logged in at the front door (see PageContext.friend), it is theirs:
 it has the form to leave a note, as the note page does, and lists their own notes
 not yet shown to everyone too, each waiting to be checked, as they see it, whether
 it is not checked yet or held: who holds it is not said. Once they have left the
-day's notes, it says when they can write again, in hours, in place of the form."""
+day's notes, it says when they can write again, in hours, in place of the form. And
+it says how well the resident knows them, in words (see friendship), once they
+have been in touch."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -27,6 +29,7 @@ from hearth.site.api.shared import (
     note_form,
     notes_again,
     page,
+    your_friendship,
 )
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
@@ -64,6 +67,7 @@ def _letters(
         return letters_page
     return {
         **letters_page,
+        "friendship": your_friendship(context, conn),
         # What the form is sent with (none: the front door checks its own forms),
         # and what it says when the note cannot be sent.
         "token": context.token,
