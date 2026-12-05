@@ -10,6 +10,7 @@ from datetime import timedelta
 import pytest
 from fakes import NOW, RESIDENT, TOWN
 from front_door import FRIEND, item, paired_device, signed
+from gifting import BELL, CAKE
 
 from hearth import storage
 from hearth.frontdoor.devices import PAIR, Devices
@@ -23,6 +24,7 @@ from hearth.site.api.note import note
 from hearth.site.context import load_page_context
 from hearth.site.web import MAX_BODY_BYTES
 from hearth.town.clock import ManualClock
+from hearth.town.gifts import Offerings
 
 BAD_REQUEST = {
     "status": 400,
@@ -84,6 +86,12 @@ def note_held(conn):
     return {"letter": str(sent.id), "decision": "throw_away"}
 
 
+def gift_offered(conn):
+    """The day's gifts offered, and the bell among them chosen to leave."""
+    _, bell = Offerings(conn).offer(NOW.date(), [(CAKE, False), (BELL, False)], NOW)
+    return {"offering": str(bell.id)}
+
+
 @pytest.mark.parametrize(
     ("kind", "fields", "said"),
     [
@@ -96,6 +104,7 @@ def note_held(conn):
         ("/api/hide", letter_left, "Hidden."),
         ("/api/revoke", friend_added, "Mossy's invite is revoked."),
         ("/api/decide", note_held, "The note is thrown away."),
+        ("/api/gift", gift_offered, "It is tucked in the hollow for Juniper to find."),
     ],
 )
 def test_each_of_the_owner_s_actions_is_done_as_the_page_does_it(

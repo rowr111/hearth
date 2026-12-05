@@ -3,12 +3,15 @@ fetch, do and answer."""
 
 import json
 import sqlite3
+import subprocess
 import time
 
 import pytest
 from front_door import (
     FRIEND,
+    FRONT_DOOR,
     NEEDS_PHP,
+    PHP,
     at_front_door,
     enqueue,
     push,
@@ -16,10 +19,24 @@ from front_door import (
     running_front_door,
 )
 
+from hearth.frontdoor.devices import PAIR
+from hearth.site.web import APP_ACTIONS, DOOR_ACTIONS
+
 pytestmark = NEEDS_PHP
 
 QUEUE = "/from-hearth/queue"
 TAKEN = {"status": 200, "body": {"said": "It is in the mailbox."}}
+
+
+def test_what_may_be_queued_is_every_form_hearth_does_from_the_queue():
+    """What the front door queues (QUEUE_KINDS) is each of the app's actions, those
+    asked at the front door alone, and pairing the owner's device: none left out, so
+    the front door never refuses a form hearth would do."""
+    store = (FRONT_DOOR / "src" / "store.php").as_posix()
+    code = f"require '{store}'; echo json_encode(FrontDoor\\QUEUE_KINDS);"
+    done = subprocess.run([PHP, "-r", code], capture_output=True, text=True, check=True)
+    kinds = [*APP_ACTIONS, *DOOR_ACTIONS, PAIR]
+    assert sorted(json.loads(done.stdout)) == sorted(kinds)
 
 
 def test_hearth_s_first_turn_makes_the_queue(front_door, tmp_path):

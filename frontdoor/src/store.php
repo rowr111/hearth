@@ -33,8 +33,8 @@ const STORE_TIMEOUT = 5;
 // friend by their id); the most fields an item may have, and the most bytes they
 // may take as JSON, as hearth takes the app's forms.
 const QUEUE_KINDS = [
-    '/api/note', '/api/craft', '/api/hide', '/api/revoke', '/api/decide', '/api/invite', '/api/link',
-    '/api/pair',
+    '/api/note', '/api/craft', '/api/hide', '/api/revoke', '/api/decide', '/api/gift',
+    '/api/invite', '/api/link', '/api/pair',
 ];
 const READ_KINDS = ['/api/note', '/api/friends'];
 // The owner's forms whose answer, once hearth has kept the friend, the front door
