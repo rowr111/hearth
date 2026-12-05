@@ -4,6 +4,7 @@ food in the stream and eating it, and food still held at bedtime eaten."""
 
 from datetime import timedelta
 
+from gifting import BELL, CAKE, FROG
 from loop_town import AFTERNOON, TOWN, Prefer, feed, local
 
 from hearth.loop import Loop
@@ -11,11 +12,7 @@ from hearth.loop.gifts import GIFT_COMPANY
 from hearth.mail.people import KEEPER
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Finds
-from hearth.town.gifts import Gift, Offerings
-
-CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
-BELL = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
-FROG = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
+from hearth.town.gifts import Offerings
 
 LOOK = "look in the willow's hollow"
 EAT = "wash the food in the stream and eat it"

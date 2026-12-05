@@ -2,6 +2,7 @@ import random
 from datetime import date, datetime
 
 import pytest
+from gifting import BELL, CAKE, FROG
 
 from hearth.town.gifts import (
     EACH_KIND,
@@ -19,11 +20,9 @@ from hearth.town.gifts import (
 DAY = date(2026, 12, 5)
 NOW = datetime(2026, 12, 5, 9).astimezone()
 
-CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
+# With the shared cake, bell and frog (see gifting), two of each kind.
 PEAR = Gift("food", "a pear", "a pear with a long curly stem")
-BELL = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
 CRANE = Gift("trinket", "a paper crane", "a paper crane folded from yellow paper")
-FROG = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
 KITE = Gift("mend", "a little kite", "a little kite", "its cross stick is loose")
 SIX = [CAKE, PEAR, BELL, CRANE, FROG, KITE]
 

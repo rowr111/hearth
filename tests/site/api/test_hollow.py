@@ -6,17 +6,13 @@ from datetime import timedelta
 from http import HTTPStatus
 
 from api_town import NOW, fresh, in_japanese, refused, translate
+from gifting import BELL, CAKE, FROG
 
 from hearth.mail.people import KEEPER
 from hearth.site.api.hollow import ANONYMOUS, leave_gift
 from hearth.site.api.town import cards
 from hearth.town.finds import Finds
-from hearth.town.gifts import Gift, Offerings
-
-CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
-BELL = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
-FROG = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
-
+from hearth.town.gifts import Offerings
 
 TODAY = NOW.date()
 

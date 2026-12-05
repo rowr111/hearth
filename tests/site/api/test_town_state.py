@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fakes import Choose
+from gifting import BELL
 
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -17,7 +18,7 @@ from hearth.storage import save_state
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.finds import Find, Finds
-from hearth.town.gifts import Gift, Offerings
+from hearth.town.gifts import Offerings
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.town.world import Underway, WorldState, load_town
 
@@ -175,8 +176,7 @@ def test_how_the_chores_stand_and_how_many_finds_are_kept(database):
 
 def test_it_says_whether_a_gift_waits_in_the_willow_s_hollow(database):
     path, conn = database
-    bell = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
-    [offered] = Offerings(conn).offer(AFTERNOON.date(), [(bell, False)], AFTERNOON)
+    [offered] = Offerings(conn).offer(AFTERNOON.date(), [(BELL, False)], AFTERNOON)
     finds = Finds(conn, ())
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
     assert town_state(context)["gift"] is False

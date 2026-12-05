@@ -6,6 +6,7 @@ from hearth.words import (
     cut,
     excerpt,
     fold,
+    has_link,
     join,
     minutes_text,
     one_line,
@@ -153,3 +154,44 @@ def test_names_are_compared_lowercase_by_their_letters_and_digits_only():
     # A full-width letter is the letter.
     assert fold("\uff2b\uff45\uff45\uff50\uff45\uff52") == "keeper"
     assert fold("Stra\u00dfe") == "strasse"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Look at https://example.com/moss!",
+        "http://a",
+        "ftp://files.example.org/moss.txt",
+        "go to www.mossy",
+        "WWW.Example.org",
+        "example.com",
+        "moss.example.com",
+        "see bit.ly/abc",
+        "my site: mossy.town",
+        "write to me@mail.de",
+        "Example.COM",
+        "news.bbc.co.uk/x",
+        # Full-width letters and dots, and the Japanese full stop.
+        "\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45\uff0e\uff43\uff4f\uff4d",
+        "example\u3002jp",
+    ],
+)
+def test_a_link_in_any_form_is_found(text):
+    assert has_link(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hello Juniper! What is your favorite thing?",
+        "We went home today.We had tea.",
+        "e.g. moss, i.e. the green kind",
+        "a U.S. trip, then a Ph.D.",
+        "pi is 3.14, version 2.0",
+        "Mt.Fuji at dawn",
+        "the end.",
+        "\u82d4\u304c\u597d\u304d\u3002\u307e\u305f\u306d\u3002",
+    ],
+)
+def test_ordinary_writing_is_not_taken_for_a_link(text):
+    assert not has_link(text)

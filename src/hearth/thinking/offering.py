@@ -22,7 +22,6 @@ import random
 from collections.abc import Sequence
 from typing import Protocol
 
-from hearth.mail.letters import has_link
 from hearth.thinking.answers import json_object, list_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_small_model
@@ -30,6 +29,7 @@ from hearth.thinking.finder import MAX_WORDS, MAX_WRONG_WORDS, made_up_thing
 from hearth.thinking.prompts import bulleted, town_named
 from hearth.thinking.providers.request import Provider
 from hearth.town.gifts import EACH_KIND, GIFT_KINDS, Gift, pick_listed
+from hearth.words import has_link
 
 log = logging.getLogger(__name__)
 

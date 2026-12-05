@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from api_town import DAY, NOW, TOWN, in_japanese, think, translate
+from gifting import CAKE
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
@@ -24,7 +25,7 @@ from hearth.state import load_state, world_to_json
 from hearth.storage import save_state
 from hearth.town.chores import Chores
 from hearth.town.finds import Find, Finds
-from hearth.town.gifts import Gift, Offerings
+from hearth.town.gifts import Offerings
 from hearth.town.moves import Activity
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.town.world import WorldState
@@ -124,8 +125,7 @@ def test_what_it_is_holding_is_shown(world):
 
 def test_a_gift_it_is_holding_says_who_gave_it(world):
     conn, context = world
-    cake = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
-    [offered] = Offerings(conn).offer(NOW.date(), [(cake, False)], NOW)
+    [offered] = Offerings(conn).offer(NOW.date(), [(CAKE, False)], NOW)
     finds = Finds(conn, ())
     finds.leave_gift(offered, KEEPER, NOW)
     finds.take_waiting()

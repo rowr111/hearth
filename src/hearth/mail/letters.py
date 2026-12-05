@@ -11,7 +11,6 @@ any letter down, for good (see hiding): a hidden letter is kept, but never read 
 shown again.
 """
 
-import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
@@ -20,59 +19,11 @@ from typing import Literal
 
 from hearth.mail.people import KEEPER
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.words import has_link
 
 MAX_LETTER_CHARS = 2000
 # How many notes a friend may leave in a real day; the owner has no limit.
 FRIEND_NOTES_A_DAY = 3
-
-# An address with a scheme ("https://", "ftp://"), or one starting "www.".
-SCHEME_OR_WWW = re.compile(r"\b[a-z][a-z0-9+.-]*://|\bwww\.", re.IGNORECASE)
-# What could be a domain's ending in a bare address: a dot right after a letter or
-# digit, then letters ("example.com", "bit.ly"; an email address ends in one too).
-# Every such ending is looked at, so "moss.example.com" is found by its ".com".
-BARE_ADDRESS = re.compile(r"(?<=[^\W_])\.([A-Za-z]{2,24})\b")
-# The endings of bare addresses taken for links, besides every two-letter one (nearly
-# every two-letter ending is a country's): the ones most addresses use.
-ENDINGS = frozenset(
-    {
-        "ai",
-        "app",
-        "art",
-        "biz",
-        "blog",
-        "club",
-        "cloud",
-        "com",
-        "dev",
-        "edu",
-        "email",
-        "fun",
-        "gov",
-        "info",
-        "int",
-        "link",
-        "live",
-        "mil",
-        "net",
-        "news",
-        "online",
-        "org",
-        "page",
-        "shop",
-        "site",
-        "space",
-        "store",
-        "tech",
-        "top",
-        "town",
-        "website",
-        "wiki",
-        "xyz",
-    }
-)
-# The Japanese full stop, which browsers take for the dot in an address (NFKC has
-# made its half-width form this one already).
-OTHER_DOTS = str.maketrans({chr(0x3002): "."})
 
 type Direction = Literal["to resident", "from resident"]
 # Where a note to the resident stands (see screening): the owner's pass at once; a
@@ -84,21 +35,6 @@ type Screening = Literal["waiting", "passed", "held", "let through", "thrown awa
 # yet).
 CLEARED_SQL = "screening IN ('passed', 'let through')"
 FOR_THE_OWNER_SQL = "screening IN ('held', 'waiting')"
-
-
-def has_link(text: str) -> bool:
-    """Whether a text holds a link: an address with a scheme ("https://"), one
-    starting "www.", or a bare address ("example.com"). A two-letter ending counts
-    only in lowercase, so a sentence that runs on without a space ("today.We") is not
-    taken for one. Full-width letters and Japanese full stops count as plain ones."""
-    plain = unicodedata.normalize("NFKC", text).translate(OTHER_DOTS)
-    if SCHEME_OR_WWW.search(plain):
-        return True
-    for match in BARE_ADDRESS.finditer(plain):
-        ending = match.group(1)
-        if ending.lower() in ENDINGS or (len(ending) == 2 and ending.islower()):
-            return True
-    return False
 
 
 class LetterError(ValueError):

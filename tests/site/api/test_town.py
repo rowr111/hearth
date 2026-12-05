@@ -18,6 +18,7 @@ from api_town import (
 )
 from api_town import think as think_at
 from fakes import Choose
+from gifting import BELL, FROG, SHELL
 
 from hearth.loop import Loop
 from hearth.mail.board import Board
@@ -49,7 +50,7 @@ from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
-from hearth.town.gifts import Gift, Offerings
+from hearth.town.gifts import Offerings
 from hearth.town.mending import Mending
 from hearth.town.moves import NEEDS
 from hearth.town.weather import Weather, weather_to_json
@@ -1308,11 +1309,8 @@ def test_a_made_up_find_on_the_shelf_is_named_as_the_translations_have_it(databa
 def test_a_gift_on_the_shelf_says_who_gave_it_or_that_they_did_not_say(database):
     _, conn = database
     mossy = People(conn).add("Mossy", NOW)
-    bell = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
-    shell = Gift("trinket", "a spiral shell", "a spiral shell, pink inside")
-    frog = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
     offered = Offerings(conn).offer(
-        NOW.date(), [(bell, False), (shell, True), (frog, True)], NOW
+        NOW.date(), [(BELL, False), (SHELL, True), (FROG, True)], NOW
     )
     finds, mending = Finds(conn, ()), Mending(conn)
     for days, offering, by in zip(

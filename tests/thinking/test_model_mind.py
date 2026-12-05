@@ -10,6 +10,7 @@ import httpx2
 import pytest
 from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import reply as fake_reply
+from gifting import CAKE
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
@@ -29,7 +30,7 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ModelMind
 from hearth.town.clock import ManualClock
 from hearth.town.finds import COLLECTION_SIZE, Find, Finds
-from hearth.town.gifts import Gift, Offerings
+from hearth.town.gifts import Offerings
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.world import World, load_town
 
@@ -334,8 +335,7 @@ def test_holding_a_gift_it_is_told_who_left_it_and_food_never_asks_room(conn):
         at = AFTERNOON - timedelta(days=1, minutes=-n)
         finds.record(Find(f"a pebble {n}", "stream", "object", f"pebble {n}"), at)
         finds.keep_held(at)
-    cake = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
-    [offering] = Offerings(conn).offer(AFTERNOON.date(), [(cake, True)], AFTERNOON)
+    [offering] = Offerings(conn).offer(AFTERNOON.date(), [(CAKE, True)], AFTERNOON)
     finds.leave_gift(offering, KEEPER, AFTERNOON - timedelta(minutes=5))
     finds.take_waiting()
     client = FakeClient(good_reply("take a nap"))

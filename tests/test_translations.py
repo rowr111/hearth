@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 import pytest
+from gifting import CAKE, FROG
 
 from hearth import storage
 from hearth.mail.board import Board
@@ -15,7 +16,7 @@ from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.town.finds import Find, Finds
-from hearth.town.gifts import Gift, Offerings
+from hearth.town.gifts import Offerings
 from hearth.town.world import load_town
 from hearth.translations import (
     DIARY_KIND,
@@ -191,9 +192,7 @@ def test_what_is_wrong_with_a_broken_find_waits(conn):
 
 
 def test_the_day_s_gifts_wait_made_up_or_listed(conn):
-    cake = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
-    frog = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
-    Offerings(conn).offer(NOW.date(), [(cake, False), (frog, True)], at(1))
+    Offerings(conn).offer(NOW.date(), [(CAKE, False), (FROG, True)], at(1))
     waiting = dict(Translations(conn).waiting(1000))
     assert (
         waiting["a honey cake"] == "the name of a gift visitors may leave for Juniper"

@@ -2,12 +2,13 @@
 the loop's world and the Details page's alike."""
 
 from fakes import NOW, TOWN
+from gifting import BELL, CAKE
 
 from hearth.making.works import Works
 from hearth.situation import AbleToAll, Situation, Tables, place_notices
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Finds
-from hearth.town.gifts import Gift, Offerings
+from hearth.town.gifts import Offerings
 
 
 class TooTired(AbleToAll):
@@ -30,9 +31,6 @@ def test_what_it_has_it_in_it_to_do_decides_the_room_to_paint_and_play(conn):
 
 
 # --- Gifts ------------------------------------------------------------------------
-
-CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
-BELL = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
 
 
 def left(conn, *gifts):

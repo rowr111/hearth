@@ -3,6 +3,7 @@ import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
+from gifting import BELL, CAKE, FROG
 
 from hearth.town.finds import (
     BROKEN_SHARE,
@@ -334,10 +335,6 @@ def test_the_kept_find_looked_over_longest_ago_comes_next(conn):
 
 
 # --- Gifts ------------------------------------------------------------------------
-
-CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
-BELL = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
-FROG = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
 
 
 def offered(conn, *gifts):
