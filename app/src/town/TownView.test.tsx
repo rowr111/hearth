@@ -51,6 +51,7 @@ const STATE: TownState = {
   mail: false,
   chores: {},
   finds: 0,
+  gift: false,
   frames: [null, null, null, null, null, null],
   pins: [],
   thought: null,

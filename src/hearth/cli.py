@@ -640,6 +640,8 @@ def _run(args: argparse.Namespace) -> int:
             screener=thinkers.screener,
             translator=thinkers.translator,
             translations=records.translations,
+            offerings=records.offerings,
+            offerer=thinkers.offerer,
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

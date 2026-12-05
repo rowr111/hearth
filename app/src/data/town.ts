@@ -172,6 +172,36 @@ export type TownCards = {
     close: string;
   };
   storage: ByMonth<PaintedWork>;
+  // The old willow's hollow: whether anything waits in it for the resident; for
+  // the owner, the form to leave one of the day's gifts there (`leave`), and for
+  // anyone else, that friends can leave gifts there (`friends`).
+  hollow: {
+    title: string;
+    waiting: string;
+    leave: GiftForm | null;
+    friends: string | null;
+  };
+};
+
+// The form to leave a gift in the willow's hollow, with what it is sent with (see
+// useForms): the latest day's gifts by kind, each by its id and named in a
+// sentence (with what is wrong with something to mend), only the kinds with any;
+// what it says when there are none; whom it says a gift is from, and the choice
+// to leave it anonymously.
+export type GiftForm = {
+  token: string;
+  signs: boolean;
+  trouble: string;
+  heading: string;
+  kinds: {
+    kind: string;
+    label: string;
+    gifts: { id: number; said: Part[] }[];
+  }[];
+  nothing: string;
+  named: string;
+  anonymous: string;
+  button: string;
 };
 
 // One of the cabinet's folders, by its name: its pieces, newest first, and the

@@ -23,14 +23,15 @@
 # window; with `lit_by` (a chore in places.toml), instead whenever that chore is
 # going in the evening or at night, home or not, awake or not, as the den's window
 # is lit by its lamp left burning. An object with a `card` ("mail", "board",
-# "finds", "diary", "terminal", "mending", "writing", "jukebox" or "books") shows
-# that card when it is clicked on the Town page: what is in the mailbox, on the
-# noticeboard, on the den's shelf, in today's diary, what it has looked up at the
-# workshop's old terminal, what is on the workshop's shelf of half-mended things and
-# what it has mended lately, what it has written of its own (in a popup, from the
-# gallery's cabinet), what is on the gallery's jukebox, or what it reads (in a
-# popup, from the den's bookshelf: the book it is reading, those it has finished,
-# and its notebook).
+# "finds", "diary", "terminal", "mending", "writing", "jukebox", "books" or
+# "hollow") shows that card when it is clicked on the Town page: what is in the
+# mailbox, on the noticeboard, on the den's shelf, in today's diary, what it has
+# looked up at the workshop's old terminal, what is on the workshop's shelf of
+# half-mended things and what it has mended lately, what it has written of its own
+# (in a popup, from the gallery's cabinet), what is on the gallery's jukebox, what
+# it reads (in a popup, from the den's bookshelf: the book it is reading, those it
+# has finished, and its notebook), or what waits in the old willow's hollow, with
+# the day's gifts to leave there.
 #
 # [spots] are where the resident stands at each place in town (see places.toml), by
 # the place's key: each on a walkable tile. Every path between two places in
@@ -118,6 +119,12 @@ at = [0, 5]
 name = "tree"
 at = [13, 5]
 
+# The old willow on the stream's bank, its hollow facing the path.
+[[objects]]
+name = "willow"
+at = [0, 7]
+card = "hollow"
+
 [spots]
 home = [3, 4]
 workshop = [12, 4]
@@ -132,12 +139,16 @@ stream = [3, 8]
 "take something down from the noticeboard" = [6, 4]
 "skip stones" = [5, 8]
 "sit on a stepping stone and listen" = [3, 9]
+"look in the willow's hollow" = [2, 8]
+"wash the food in the stream and eat it" = [2, 9]
 
 [poses]
 "sit on the bench and watch" = "perch"
 "sit on a stepping stone and listen" = "sit"
 "curl up by the lamp" = "sit"
 "watch the stars" = "sit"
+"look in the willow's hollow" = "reach"
+"wash the food in the stream and eat it" = "wash"
 "water the herbs" = "water"
 "tinker at the workbench" = "tinker"
 "sort the jars of parts" = "tinker"

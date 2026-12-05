@@ -33,7 +33,8 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_or_none
 from hearth.thinking.providers.request import Provider, Request
 from hearth.town.clock import reflection_day
-from hearth.town.finds import COLLECTION_SIZE, Finds
+from hearth.town.finds import COLLECTION_SIZE, Finds, Found
+from hearth.town.gifts import from_whom
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.world import MAX_MOVES_PER_CHOICE, World
 from hearth.words import excerpt, join
@@ -239,7 +240,8 @@ class ModelMind:
             self.identity, beliefs, own_lines, night, now, threads, interests
         )
         recent = self.memory.recent_feed(RECENT_FEED)
-        holding = self._holding(world)
+        held = self.finds.held() if self.finds else None
+        holding = self._holding(world, held, people)
         # What is in front of it brings back earlier days that shared it: what it
         # is holding, and what it noticed lately. Where it is already brings back
         # that place's memories, and what it did would only bring back the first
@@ -249,9 +251,13 @@ class ModelMind:
         )
         practice = self.practice.described(now) if self.practice else None
         # Holding something with its collection full, it says what it would let go
-        # to keep it, from what is in its collection.
+        # to keep it, from what is in its collection. Food is never kept, so never
+        # asks it.
         collection_full = (
-            bool(holding) and self.finds is not None and self.finds.collection_full()
+            held is not None
+            and held.gift != "food"
+            and self.finds is not None
+            and self.finds.collection_full()
         )
         let_go = self._kept() if collection_full else []
         situation = prompts.situation_prompt(
@@ -326,14 +332,20 @@ class ModelMind:
             return []
         return [excerpt(entry.text) for entry in self.diary.recent(VOICE_LINES)]
 
-    def _holding(self, world: World) -> str | None:
-        """What it is holding, if anything, where it found it, and what is wrong
-        with it, if it is broken."""
-        held = self.finds.held() if self.finds else None
+    def _holding(
+        self, world: World, held: Found | None, people: Mapping[str, str]
+    ) -> str | None:
+        """What it is holding (`held`), if anything, where it found it, or who left
+        it in the willow's hollow, if it was a gift (by `people`, those it knows),
+        and what is wrong with it, if it is broken."""
         if held is None:
             return None
         place = world.town.places.get(held.place)
-        said = f"{held.name}, found {place.where}" if place else held.name
+        if held.gift is not None:
+            who = from_whom(held.given_by, people)
+            said = f"{held.name}, a gift from {who}, left in the willow's hollow"
+        else:
+            said = f"{held.name}, found {place.where}" if place else held.name
         return f"{said}: {held.wrong}" if held.wrong else said
 
     def _kept(self) -> list[str]:

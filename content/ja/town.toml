@@ -81,6 +81,8 @@ going = "小川沿いの小道へ歩いています"
 "walk along the stream" = { label = "小川に沿って歩く", doing = "小川に沿って歩いています" }
 "skip stones" = { label = "水切りをする", doing = "水切りをしています" }
 "sit on a stepping stone and listen" = { label = "飛び石に座って耳をすます", doing = "飛び石に座って耳をすましています" }
+"look in the willow's hollow" = { label = "柳のうろをのぞく", doing = "柳のうろをのぞいています" }
+"wash the food in the stream and eat it" = { label = "食べ物を小川で洗って食べる", doing = "食べ物を小川で洗って食べています" }
 "keep what you found" = { label = "見つけたものをしまう", doing = "見つけたものをしまっています" }
 "put back what you found" = { label = "見つけたものを元に戻す", doing = "見つけたものを元に戻しています" }
 

@@ -29,6 +29,7 @@ type Reading = Literal[
     "mending",
     "paintings",
     "jukebox",
+    "hollow",
 ]
 READINGS: tuple[Reading, ...] = (
     "diary",
@@ -41,15 +42,16 @@ READINGS: tuple[Reading, ...] = (
     "mending",
     "paintings",
     "jukebox",
+    "hollow",
 )
 type Removal = Literal["pin"]
 REMOVALS: tuple[Removal, ...] = ("pin",)
 
 # What an activity can do with something the resident has just found and is holding:
 # keep it in its collection, put it back, or put it on the shelf of half-mended
-# things.
-type WithFind = Literal["keep", "leave", "mend"]
-WITH_FIND: tuple[WithFind, ...] = ("keep", "leave", "mend")
+# things; or, if it is food, wash it in the stream and eat it.
+type WithFind = Literal["keep", "leave", "mend", "eat"]
+WITH_FIND: tuple[WithFind, ...] = ("keep", "leave", "mend", "eat")
 
 # The crafts an activity can be practice at.
 type Skill = Literal["tinkering", "writing", "painting", "music"]
@@ -65,6 +67,11 @@ CONDITIONS = {
     "something pinned": "nothing is pinned on the noticeboard",
     "holding a find": "you are not holding anything you found",
     "holding something broken": "you are not holding anything broken",
+    "holding something to keep": "you are not holding anything you could keep",
+    "holding food": "you are not holding anything to eat",
+    "a gift in the hollow": (
+        "nothing is waiting in the willow's hollow, or your paws are full"
+    ),
     "has finds": "there is nothing in your collection yet",
     "has notes": "there are no notes to reread yet",
     "something to look up": "there is nothing you are wondering about to look up",
@@ -90,7 +97,8 @@ class Activity:
     on offer while that is true. `skill` names the craft it is practice at, if any,
     and `sleep` marks sleeping, when the day's reflection happens. `may_find` is the
     chance, from 0 to 1, that finishing it comes across something (see finds), and
-    `with_find` what it does with something just found ("keep", "leave" or "mend").
+    `with_find` what it does with something just found ("keep", "leave", "mend"
+    or "eat").
     `costs` says how much one go raises some needs, as a long walk tires, and
     `until_dawn` that it ends at dawn if that comes first, as sleep does. `tends`
     names the chore one go keeps going, such as the lamp, if any. `mends` marks a

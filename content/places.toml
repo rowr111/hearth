@@ -45,12 +45,16 @@
 #                anything to give up on, "paintings" to look at one of the
 #                paintings hanging in the gallery, and "jukebox" to put on one of
 #                the jukebox's tunes: either chosen as it sits down, and taken in
-#                as it gets up, a memory and a note on the craft)
+#                as it gets up, a memory and a note on the craft; "hollow" to take
+#                the gift that has waited longest out of the willow's hollow, see
+#                town/gifts.py)
 #     removes    optional: what finishing it takes away ("pin" takes one thing
 #                down from the noticeboard)
 #     only_when  optional: a condition it needs ("older diary", "mail waiting",
 #                "letter to answer", "room on the board", "something pinned",
-#                "holding a find", "holding something broken", "has finds", "has
+#                "holding a find", "holding something broken", "holding something
+#                to keep" (anything but food), "holding food", "a gift in the
+#                hollow" (with its paws free to take it), "has finds", "has
 #                notes", "something to look up", "room to write", "has works",
 #                "room to read", "room to paint", "room to play", "paintings
 #                hung", "tunes in the jukebox", "clear sky", "dry", or a chore's
@@ -66,7 +70,8 @@
 #                something listed for this place in content/finds.toml
 #     with_find  optional: what it does with something it has just found and is
 #                holding ("keep" in its collection, "leave" to put it back, or
-#                "mend" to put it on the workshop's shelf of half-mended things)
+#                "mend" to put it on the workshop's shelf of half-mended things;
+#                "eat" to wash food someone left in the stream and eat it)
 #     mends      optional: true for a go at the workbench, which works on the next
 #                thing on the shelf of half-mended things, if there is one; it
 #                needs a skill, as the go is practice at it
@@ -99,7 +104,7 @@ doing = "keeping the find"
 minutes = 2
 satisfies = { curiosity = 0.1 }
 with_find = "keep"
-only_when = "holding a find"
+only_when = "holding something to keep"
 
 [[anywhere]]
 label = "put back what you found"
@@ -453,7 +458,7 @@ may_find = 0.25
 name = "the path by the stream"
 where = "on the path by the stream"
 description = "A narrow path beside a quick, clear stream, with stepping stones and reeds."
-things = ["the stream", "stepping stones", "tall reeds"]
+things = ["the stream", "stepping stones", "tall reeds", "an old willow with a hollow"]
 exits = { garden = 5 }
 outdoors = true
 
@@ -478,3 +483,19 @@ label = "sit on a stepping stone and listen"
 doing = "sitting on a stepping stone, listening"
 minutes = 20
 satisfies = { quiet = 0.4, rest = 0.1 }
+
+[[places.stream.activities]]
+label = "look in the willow's hollow"
+doing = "looking in the willow's hollow"
+minutes = 3
+satisfies = { curiosity = 0.2 }
+reads = "hollow"
+only_when = "a gift in the hollow"
+
+[[places.stream.activities]]
+label = "wash the food in the stream and eat it"
+doing = "washing food in the stream and eating it"
+minutes = 10
+satisfies = { rest = 0.1 }
+with_find = "eat"
+only_when = "holding food"

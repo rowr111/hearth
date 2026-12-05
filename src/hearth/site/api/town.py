@@ -15,8 +15,8 @@ Before the resident has a saved state, all but the top say it is waking up.
 
 The cards (see cards): the mailbox's, the noticeboard's, the den's shelf's and desk's,
 the workshop's old terminal's and shelf of half-mended things', the gallery's
-cabinet's, jukebox's, frames', art storage's and record crate's, and the den's
-bookshelf's (see CARDS in townmap).
+cabinet's, jukebox's, frames', art storage's and record crate's, the den's
+bookshelf's, and the old willow's hollow's (see CARDS in townmap, and hollow).
 """
 
 import sqlite3
@@ -34,6 +34,7 @@ from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.needs import Needs
+from hearth.site.api.hollow import hollow_card
 from hearth.site.api.shared import (
     Data,
     collection,
@@ -113,8 +114,9 @@ def cards(context: PageContext) -> Data:
     mended lately), `writing` (what it has written of its own, in the gallery's cabinet),
     `jukebox` (the tunes in the gallery's jukebox), `books` (the den's bookshelf),
     `frame` (what hangs in each of the gallery's frames), `storage` (the paintings
-    in the gallery's art storage) and `crate` (the tunes in the gallery's record
-    crate)."""
+    in the gallery's art storage), `crate` (the tunes in the gallery's record
+    crate) and `hollow` (what waits in the old willow's hollow, and, for the owner,
+    the day's gifts to leave there; see hollow)."""
     # Each of CARDS, in its order.
     return page(
         context,
@@ -131,6 +133,7 @@ def cards(context: PageContext) -> Data:
             "frame": _frame_card(context, conn, said),
             "storage": _storage_card(context, conn, said),
             "crate": _crate_card(context, conn, said),
+            "hollow": hollow_card(context, conn, said),
         },
     )
 
@@ -424,13 +427,14 @@ def _finds_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
     """What is in its collection, what went in latest first, each with where it
-    found it, whether it mended it, and when it went in."""
+    found it, or who gave it, whether it mended it, and when it went in."""
     words = context.words
+    known = People(conn).known(context.names.keeper)
     return {
         "title": words.say("cards.finds.title"),
         "items": [
             {
-                "text": found_words(context, thing.found, said, thing.mended),
+                "text": found_words(context, thing.found, said, known, thing.mended),
                 "at": town_moment(words, thing.at, context.clock),
             }
             for thing in collection(conn)

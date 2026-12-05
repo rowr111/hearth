@@ -96,7 +96,7 @@ def test_the_real_clickable_things_name_their_cards():
     outside = {o.name: o.card for o in town_map.objects if o.card}
     inside = {o.name: o.card for o in town_map.rooms["home"].objects if o.card}
     workshop = {o.name: o.card for o in town_map.rooms["workshop"].objects if o.card}
-    assert outside == {"mailbox": "mail", "noticeboard": "board"}
+    assert outside == {"mailbox": "mail", "noticeboard": "board", "willow": "hollow"}
     assert inside == {"desk": "diary", "shelf": "finds", "bookshelf": "books"}
     assert workshop == {"terminal": "terminal", "mended things": "mending"}
 

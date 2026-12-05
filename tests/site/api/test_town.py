@@ -49,6 +49,7 @@ from hearth.state import world_to_json
 from hearth.storage import save_state
 from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
+from hearth.town.gifts import Gift, Offerings
 from hearth.town.mending import Mending
 from hearth.town.moves import NEEDS
 from hearth.town.weather import Weather, weather_to_json
@@ -238,6 +239,7 @@ def test_the_town_s_own_parts_say_what_they_are(database):
                 "frame": "A frame",
                 "storage": "Art storage",
                 "crate": "The record crate",
+                "hollow": "The willow's hollow",
             },
             "places": {
                 "home": "Home",
@@ -1301,6 +1303,34 @@ def test_a_made_up_find_on_the_shelf_is_named_as_the_translations_have_it(databa
     assert item["text"] == kept
     [item] = shown_cards(database)["finds"]["items"]
     assert item["text"] == "a blue feather, found on the path by the stream"
+
+
+def test_a_gift_on_the_shelf_says_who_gave_it_or_that_they_did_not_say(database):
+    _, conn = database
+    mossy = People(conn).add("Mossy", NOW)
+    bell = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
+    shell = Gift("trinket", "a spiral shell", "a spiral shell, pink inside")
+    frog = Gift("mend", "a wind-up frog", "a wind-up frog", "its key will not turn")
+    offered = Offerings(conn).offer(
+        NOW.date(), [(bell, False), (shell, True), (frog, True)], NOW
+    )
+    finds, mending = Finds(conn, ()), Mending(conn)
+    for days, offering, by in zip(
+        (3, 2, 1), offered, (mossy.id, None, KEEPER), strict=True
+    ):
+        at = NOW - timedelta(days=days)
+        finds.leave_gift(offering, by, at)
+        finds.take_waiting()
+        if offering.wrong is None:
+            finds.keep_held(at)
+        else:
+            mend(mending, mending.take_held(at, 2), at)
+    items = shown_cards(database)["finds"]["items"]
+    assert [item["text"] for item in items] == [
+        "a wind-up frog, a gift from the Keeper, mended",
+        "a spiral shell, a gift from someone who didn't say",
+        "a brass bell, a gift from Mossy",
+    ]
 
 
 # --- What was written, translated ----------------------------------------------------

@@ -1,5 +1,6 @@
 """What the Town page is told every second or so: where the resident is, whether it
-is asleep, whether mail is waiting, the town's hour, the weather, and when it last
+is asleep, whether mail is waiting, and whether a gift waits in the old willow's
+hollow, the town's hour, the weather, and when it last
 chose what to do next (for the thought bubble). (A page left open across a change
 to hearth's files loads itself again by the frame's version, see frame.) While it
 is in an indoor place it is told which, and
@@ -37,7 +38,8 @@ from hearth.town.world import Town
 def town_state(context: PageContext) -> dict[str, Any]:
     """The resident's state as the Town page draws it: `place` is where it is (the
     place it set out from, while it walks), `walk` is the walk under way, if any, with its start and end in real time, and `mail`
-    says whether mail is waiting. `hour` is the town's local hour, with its
+    says whether mail is waiting, and `gift` whether a gift waits in the old
+    willow's hollow. `hour` is the town's local hour, with its
     fraction, and `weather` the kind of weather and how windy it is, or None while
     the weather is not known. `thought` is when it
     last chose what to do next, in real time, or None before it ever has: the page
@@ -65,12 +67,15 @@ def town_state(context: PageContext) -> dict[str, Any]:
         weather = known_weather(conn, real_clock(context.clock).now())
         latest = Thoughts(conn).latest(1)
         chores = Chores(conn, context.town).states(now)
-        finds = len(Finds(conn, ()).kept())
+        found = Finds(conn, ())
+        finds = len(found.kept())
+        gift = bool(found.waiting())
         frames = in_frames(Works(conn), lambda work: picture_address(work.id))
     local = to_local(now)
     around = {
         "chores": chores,
         "finds": finds,
+        "gift": gift,
         "frames": frames,
         "pins": pins,
         "thought": _real_ms(context.clock, latest[0].at) if latest else None,

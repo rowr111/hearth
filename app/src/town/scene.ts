@@ -169,7 +169,8 @@ export function lookOf(
 }
 
 // Which other picture stands in for an object while something is true: the mailbox
-// with its flag up while mail is waiting, the noticeboard with a slip for each thing
+// with its flag up while mail is waiting, the old willow with something peeking out
+// of its hollow while a gift waits there, the noticeboard with a slip for each thing
 // pinned on it (up to three), the lamp lit while it has oil, the shelf
 // with finds on it once something is kept, the room's bed (the bed, the armchair)
 // with it asleep in it while it sleeps or naps there (see inBed), a seat with it
@@ -215,6 +216,9 @@ export function shownAs(
   }
   if (state.mail) {
     shown.mailbox = "mailbox with mail";
+  }
+  if (state.gift) {
+    shown.willow = "willow with a gift";
   }
   // As many slips on the noticeboard as there are things pinned, up to three.
   const pinned = state.pins ? state.pins.length : 0;

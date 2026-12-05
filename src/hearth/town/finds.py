@@ -342,6 +342,10 @@ class Finds:
         """The gifts waiting in the willow's hollow, oldest first."""
         return self._select("status = 'waiting'")
 
+    def gifts(self) -> list[Found]:
+        """Every gift it has taken out of the hollow, oldest first."""
+        return self._select("gift IS NOT NULL AND status != 'waiting'")
+
     def take_waiting(self) -> Found | None:
         """Take the gift that has waited in the hollow longest into its paws: it is
         then held, as anything it finds is. Returns what it took; None if nothing

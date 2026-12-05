@@ -9,6 +9,7 @@ from datetime import datetime
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
+from hearth.mail.people import People
 from hearth.making.works import Works
 from hearth.reading.books import Shelf
 from hearth.remembering.lookups import Lookups
@@ -124,12 +125,13 @@ def what_it_is_told(context: PageContext, conn: sqlite3.Connection) -> Told:
 
 
 def holding_words(context: PageContext, conn: sqlite3.Connection) -> str | None:
-    """What it is holding, and where it found it, in a sentence; or None if it is
-    holding nothing."""
+    """What it is holding, and where it found it, or who gave it, in a sentence;
+    or None if it is holding nothing."""
     held = Finds(conn, ()).held()
     if held is None:
         return None
-    what = found_words(context, held, Translated(conn, context.language))
+    known = People(conn).known(context.names.keeper)
+    what = found_words(context, held, Translated(conn, context.language), known)
     return context.words.say("found.holding", what=what)
 
 

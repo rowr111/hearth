@@ -1,6 +1,7 @@
 // What a clickable thing on the town shows when clicked, by card (see hearth's
-// api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, and
-// the workshop's old terminal's and shelf of half-mended things'; and those that
+// api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, the
+// workshop's old terminal's and shelf of half-mended things', and the old willow's
+// hollow's, with the form to leave a gift in it (see api/hollow.py); and those that
 // open in a popup instead (POPUPS):
 // the gallery's cabinet, which shows what it has written, by its folders, and its
 // archive (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame,
@@ -8,13 +9,15 @@
 // which shows the paintings kept in it (StoragePopup), and the gallery's jukebox
 // and record crate, which play its tunes (JukeboxPopup, CratePopup).
 
-import { type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { type PageData, useForms } from "../data/asking";
 import type { PaintedWork, WrittenWork } from "../data/shared";
 import type { ByMonth, TownCards, WritingFolder } from "../data/town";
 import { PaintedPreviews, PaintingShown } from "../Painting";
 import { Popup } from "../Popup";
 import {
   DiaryArticle,
+  FormOutcome,
   Items,
   SaidText,
   Sentence,
@@ -37,13 +40,23 @@ export const POPUPS = [
 ] as const;
 export type PopupName = (typeof POPUPS)[number];
 export type CardName = Exclude<keyof TownCards, PopupName>;
+// Where the cards come from, asked for fresh each time one is shown; the hollow's
+// form says it has changed what they say (see useForms).
+export const CARDS_DATA: PageData = { path: "/api/town/cards", passes: [] };
+// What the hollow's form sends to leave a gift anonymously (as hearth's
+// api/hollow.py reads it).
+const ANONYMOUS = "1";
 
+// The card `name`, from the `cards` hearth sent; `onChanged` is told when its form
+// has changed what the cards say, so they can be asked for again.
 export function TownCard({
   name,
   cards,
+  onChanged,
 }: {
   name: CardName;
   cards: TownCards;
+  onChanged?: () => void;
 }) {
   switch (name) {
     case "mail":
@@ -58,6 +71,8 @@ export function TownCard({
       return <TerminalCard card={cards.terminal} />;
     case "mending":
       return <MendingCard card={cards.mending} />;
+    case "hollow":
+      return <HollowCard card={cards.hollow} onLeft={onChanged} />;
   }
 }
 
@@ -750,6 +765,92 @@ function MendingCard({ card }: { card: TownCards["mending"] }) {
             />
           </ul>
         </>
+      )}
+    </>
+  );
+}
+
+// What waits in the willow's hollow; for the owner, the day's gifts to leave there,
+// each kind a group of choices as the note form's pins are (see Write), one chosen
+// at a time, whom it says a gift is from, and the choice to leave it anonymously;
+// for anyone else, that friends can leave gifts there. Once one is left, the choice
+// clears and `onLeft` is told, so the card says what waits now.
+function HollowCard({
+  card,
+  onLeft,
+}: {
+  card: TownCards["hollow"];
+  onLeft?: () => void;
+}) {
+  const form = card.leave;
+  const { outcome, sending, act } = useForms(CARDS_DATA, form ?? undefined);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [anonymous, setAnonymous] = useState(false);
+
+  async function leave(event: FormEvent) {
+    event.preventDefault();
+    if (chosen === null) {
+      return;
+    }
+    const fields: Record<string, string> = { offering: String(chosen) };
+    if (anonymous) {
+      fields.anonymous = ANONYMOUS;
+    }
+    if (await act("/api/gift", fields)) {
+      setChosen(null);
+      setAnonymous(false);
+      onLeft?.();
+    }
+  }
+
+  return (
+    <>
+      <h3>{card.title}</h3>
+      <p>{card.waiting}</p>
+      {card.friends && <p>{card.friends}</p>}
+      {form && (
+        <div className="hollow">
+          <h4>{form.heading}</h4>
+          {outcome && <FormOutcome outcome={outcome} />}
+          {form.kinds.length > 0 ? (
+            <form onSubmit={leave}>
+              {form.kinds.map((kind) => (
+                <fieldset className="answering" key={kind.kind}>
+                  <legend>{kind.label}</legend>
+                  {kind.gifts.map((gift) => (
+                    <label key={gift.id}>
+                      <input
+                        type="radio"
+                        name="offering"
+                        value={gift.id}
+                        required
+                        checked={chosen === gift.id}
+                        onChange={() => setChosen(gift.id)}
+                      />{" "}
+                      <span>
+                        <Sentence parts={gift.said} />
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+              <p className="status">{form.named}</p>
+              <label className="anonymously">
+                <input
+                  type="checkbox"
+                  checked={anonymous}
+                  onChange={(event) => setAnonymous(event.target.checked)}
+                />{" "}
+                <span>{form.anonymous}</span>
+              </label>
+              <button type="submit" disabled={sending}>
+                {form.button}
+              </button>
+            </form>
+          ) : (
+            <p>{form.nothing}</p>
+          )}
+        </div>
       )}
     </>
   );

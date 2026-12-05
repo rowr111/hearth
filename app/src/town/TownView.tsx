@@ -57,6 +57,7 @@ import { useAsked, useLoaded } from "../data/asking";
 import type { TownCards, TownWords } from "../data/town";
 import {
   BookshelfPopup,
+  CARDS_DATA,
   type CardName,
   CratePopup,
   FramePopup,
@@ -491,7 +492,13 @@ export function TownView({ words }: { words?: TownWords }) {
         hidden={!card}
         ref={cardRef}
       >
-        {card && <TownCard name={card.name} cards={card.cards} />}
+        {card && (
+          <TownCard
+            name={card.name}
+            cards={card.cards}
+            onChanged={() => void showCard(card.placed, card.name)}
+          />
+        )}
       </div>
       <WritingPopup
         card={popup?.name === "writing" ? popup.cards.writing : null}
@@ -531,7 +538,7 @@ function isPopup(name: string): name is PopupName {
 // restarting).
 async function askCards(): Promise<TownCards | null> {
   try {
-    const response = await fetch("/api/town/cards");
+    const response = await fetch(CARDS_DATA.path);
     return response.ok ? ((await response.json()) as TownCards) : null;
   } catch {
     return null;

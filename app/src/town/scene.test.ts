@@ -115,6 +115,7 @@ function state(more: Partial<TownState> = {}): TownState {
     mail: false,
     chores: { lamp: "going", clock: "going" },
     finds: 0,
+    gift: false,
     frames: [null, null, null, null, null, null],
     pins: [],
     thought: null,
@@ -298,15 +299,16 @@ it("is drawn at its activity's own spot, in that activity's pose", () => {
   ).toBeNull();
 });
 
-it("shows what is true: mail, pins, the lamp, finds, and lit buildings at dark", () => {
+it("shows what is true: mail, a gift, pins, the lamp, finds, and lit buildings at dark", () => {
   const day = shownAs(
     TOWN,
-    state({ mail: true, pins: [1, 2, 3, 4], finds: 2 }),
+    state({ mail: true, gift: true, pins: [1, 2, 3, 4], finds: 2 }),
     null,
     MAP,
   );
   expect(day).toEqual({
     mailbox: "mailbox with mail",
+    willow: "willow with a gift",
     noticeboard: "noticeboard 3 pins",
     lamp: "lamp lit",
     shelf: "shelf with finds",

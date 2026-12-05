@@ -634,7 +634,7 @@ def test_an_activity_possible_anywhere_cannot_share_a_place_s_label():
     [
         ("may_find", 1.5, "'may_find'"),
         ("may_find", True, "'may_find'"),
-        ("with_find", "eat", "'with_find'"),
+        ("with_find", "sell", "'with_find'"),
     ],
 )
 def test_mistakes_in_finding_fields_are_reported(field, value, problem):
@@ -664,6 +664,21 @@ def test_the_real_workshop_mends_what_it_found_broken():
     assert workshop["tinker at the workbench"].mends
     mending = [a for p in town.places.values() for a in p.activities if a.mends]
     assert [a.label for a in mending] == ["tinker at the workbench"]
+
+
+def test_the_real_stream_has_the_willow_s_hollow_and_food_is_eaten_there():
+    town = load_town()
+    stream = town.places["stream"]
+    assert "an old willow with a hollow" in stream.things
+    activities = {a.label: a for a in stream.activities}
+    look = activities["look in the willow's hollow"]
+    assert (look.reads, look.only_when) == ("hollow", "a gift in the hollow")
+    eat = activities["wash the food in the stream and eat it"]
+    assert (eat.with_find, eat.only_when) == ("eat", "holding food")
+    assert eat.satisfies["rest"] > 0
+    # Food is never kept.
+    keep = {a.label: a for a in town.anywhere}["keep what you found"]
+    assert keep.only_when == "holding something to keep"
 
 
 def test_an_activity_that_mends_needs_a_craft_and_a_true_or_false():

@@ -18,8 +18,9 @@ The data is read from the database read-only, so watching never affects the
 resident. The only things that write are the forms: the note page's (see api.note)
 leave a letter in the mailbox, answer the resident's ask to learn a craft, or take a
 letter down (see hiding); the Friends page's (see api.friends) revoke a friend's
-invite, or let a note held for the owner through, or throw it away. The same come in
-at the front door, and are done the same way (see frontdoor.queue). Only fixed paths
+invite, or let a note held for the owner through, or throw it away; and the Town
+page's card for the old willow's hollow (see api.hollow) leaves a gift in it. The
+same come in at the front door, and are done the same way (see frontdoor.queue). Only fixed paths
 are served, and no file is ever opened from a name in a request: a painting's picture
 is opened by a name made here from its number alone. The language
 picker's address keeps a choice of language in a cookie (see language) and sends the
@@ -64,6 +65,7 @@ from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame, me
 from hearth.site.api.friends import decide, friends, invite, new_link, revoke
+from hearth.site.api.hollow import leave_gift
 from hearth.site.api.letters import letters
 from hearth.site.api.memories import memories
 from hearth.site.api.note import answer_craft, hide, leave_note, note
@@ -207,13 +209,15 @@ FRIEND_DATA: Mapping[str, Callable[[PageContext], object]] = {
     asked: PUBLIC_DATA[asked] for asked in ("/api/town/cards", "/api/letters")
 }
 # What the app asks hearth to do, by path, each with what it is, for the log, if
-# it cannot be saved: the note page's forms, and the Friends page's.
+# it cannot be saved: the note page's forms, the Friends page's, and the hollow's
+# card's.
 APP_ACTIONS: Mapping[str, tuple[Action, str]] = {
     "/api/note": (leave_note, "save the note"),
     "/api/craft": (answer_craft, "save the answer"),
     "/api/hide": (hide, "take the letter down"),
     "/api/revoke": (revoke, "revoke the invite"),
     "/api/decide": (decide, "let the note through or throw it away"),
+    "/api/gift": (leave_gift, "leave the gift"),
 }
 # What the owner asks hearth to do at the front door alone, which makes the links
 # (see frontdoor.queue): an invite for someone new, and a new link for a friend who

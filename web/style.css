@@ -345,7 +345,9 @@ option:disabled {
 
 /* Which pin on the noticeboard a note answers, if any: the question as the form's
    other labels are, then each choice on a row of its own, its words wrapping
-   beside its button however long they are. */
+   beside its button however long they are. The willow's hollow's gifts are chosen
+   the same way, kind by kind, and its choice to leave one anonymously has its box
+   beside its words as each choice does. */
 
 .answering {
   display: grid;
@@ -362,7 +364,8 @@ option:disabled {
   color: var(--soft);
 }
 
-.answering label {
+.answering label,
+.anonymously {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
@@ -370,7 +373,8 @@ option:disabled {
   cursor: pointer;
 }
 
-.answering input {
+.answering input,
+.anonymously input {
   flex: none;
   accent-color: var(--accent);
 }
@@ -947,6 +951,18 @@ h3 {
 
 .town-card .mending .status {
   margin: 0.1rem 0 0.2rem;
+}
+
+/* The willow's hollow's card: under what waits there, the form to leave a gift,
+   under a heading of its own, whom it says a gift is from close above the choice
+   to leave it anonymously. */
+
+.town-card .hollow h4 {
+  margin: 0.75rem 0 0.25rem;
+}
+
+.town-card .hollow .status {
+  margin: 0;
 }
 
 /* The header's top right corner: on every page, the language picker, a small

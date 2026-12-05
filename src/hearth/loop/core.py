@@ -18,6 +18,7 @@ from hearth.loop.desk import Desk
 from hearth.loop.easel import Easel
 from hearth.loop.finds import Finding
 from hearth.loop.gallery import BENCH, Gallery
+from hearth.loop.gifts import Gifting
 from hearth.loop.keyboard import Keyboard
 from hearth.loop.life import Life
 from hearth.loop.mail import Mail
@@ -66,6 +67,7 @@ from hearth.thinking.happener import Happener
 from hearth.thinking.looking import Looker
 from hearth.thinking.mending import Mender
 from hearth.thinking.mind import Decision, Mind
+from hearth.thinking.offering import Offerer
 from hearth.thinking.painting import Painter
 from hearth.thinking.reading import Reader
 from hearth.thinking.reflection import Reflector
@@ -77,6 +79,7 @@ from hearth.thinking.writer import Writer
 from hearth.town.chores import Chores
 from hearth.town.clock import Clock, day_start, real_clock
 from hearth.town.finds import Finds
+from hearth.town.gifts import Offerings
 from hearth.town.mending import Mending
 from hearth.town.moves import Activity, Go, Making, Move, Reading
 from hearth.town.weather import WeatherSource
@@ -153,6 +156,8 @@ class Loop:
         composer: Composer | None = None,
         mender: Mender | None = None,
         revisiter: Revisiter | None = None,
+        offerings: Offerings | None = None,
+        offerer: Offerer | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -183,7 +188,10 @@ class Loop:
         keyboard. `mender` makes its choices at the workshop's shelf of half-mended
         things, by simple rules if not given; without `finds`, there is no shelf.
         `revisiter` chooses which of its works shown at the gallery to take in from
-        its bench, and takes it in, by simple rules if not given."""
+        its bench, and takes it in, by simple rules if not given. `offerings`
+        keeps the gifts offered each real day, to leave in the willow's hollow,
+        and `offerer` makes them up or picks them; without both, nothing is
+        offered, and without `finds`, there is no hollow."""
         self.mind = mind
         names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
@@ -254,6 +262,7 @@ class Loop:
         self.outdoors = Outdoors(life, weather, happener, chores)
         self.finding = Finding(life, finds, finder)
         self.workbench = Workbench(life, self.finding, mender)
+        self.gifting = Gifting(life, self.finding, offerings, offerer)
         self.mail = Mail(life, letters, board, writer, screener)
         self.bookshelf = Bookshelf(life, shelf, reader)
         self.terminal = Terminal(life, looker, lookups)
@@ -291,6 +300,7 @@ class Loop:
             "mending": self.workbench.look_over,
             "paintings": partial(self.gallery.take_in, reads="paintings"),
             "jukebox": partial(self.gallery.take_in, reads="jukebox"),
+            "hollow": self.gifting.look_in_hollow,
         }
         self._makers: dict[Making, Maker] = {
             "work": self.desk,
@@ -316,6 +326,7 @@ class Loop:
         changed = self.outdoors.check_weather(real_clock(clock).now())
         changed |= self._catch_up()
         changed |= self.finding.keep_what_is_still_held(clock.now())
+        changed |= self.gifting.offer_today(clock.now())
         changed |= self.crafting.hear_answers(clock.now())
         changed |= self.outdoors.wake_in_a_wild_night(clock.now())
         changed |= self.outdoors.happen(clock.now())
@@ -503,6 +514,8 @@ class Loop:
                 self.finding.put_back(at)
             case "mend":
                 self.workbench.shelve_held(at, place)
+            case "eat":
+                self.gifting.eat_held(at, place)
         # Read once what it may have just found is dealt with, as looking over the
         # half-mended things may come across something too.
         if activity.reads is not None:

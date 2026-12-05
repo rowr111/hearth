@@ -11,7 +11,7 @@ from hearth import storage
 from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
-from hearth.mail.people import KEEPER
+from hearth.mail.people import KEEPER, People
 from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.nights import Nights
@@ -23,6 +23,7 @@ from hearth.site.when import day_label, real_when
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock, TownClock, day_of
 from hearth.town.finds import Find, Finds
+from hearth.town.gifts import Gift, Offerings
 from hearth.town.mending import Mending
 
 
@@ -79,6 +80,22 @@ def test_what_it_mended_is_found_and_kept_from_the_day_it_was_mended(world):
         "text": "an umbrella, in the workshop, mended",
     }
     assert feather["text"] == "a blue feather, in the garden"
+
+
+def test_a_gift_it_kept_says_who_gave_it(world):
+    conn, context = world
+    mossy = People(conn).add("Mossy", NOW)
+    bell = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
+    shell = Gift("trinket", "a spiral shell", "a spiral shell, pink inside")
+    offered = Offerings(conn).offer(NOW.date(), [(bell, False), (shell, True)], NOW)
+    finds = Finds(conn, ())
+    for hours, offering, by in zip((2, 1), offered, (mossy.id, None), strict=True):
+        finds.leave_gift(offering, by, NOW - timedelta(hours=hours))
+        finds.take_waiting()
+        finds.keep_held(NOW - timedelta(hours=hours))
+    shell, bell = days(context)["finds"]["items"]
+    assert bell["text"] == "a brass bell, from Mossy"
+    assert shell["text"] == "a spiral shell, from someone who didn't say"
 
 
 def test_before_it_has_looked_back_it_says_so(town):

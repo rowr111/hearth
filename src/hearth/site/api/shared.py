@@ -33,6 +33,7 @@ from hearth.mail.letters import (
     Letter,
     Letters,
 )
+from hearth.mail.people import name_of
 from hearth.making.paintings import PICTURE_SUFFIX
 from hearth.making.tunes import Tune, read_tune, timed
 from hearth.making.works import FRAMES, PAINTING, Serial, Work, Works
@@ -449,16 +450,26 @@ def found_words(
     context: PageContext,
     found: Found,
     said: Translated,
+    known: Mapping[str, str],
     mended: bool = False,
     table: str = "found",
 ) -> str:
     """Something it found, by its name, and where it found it, if that place is
     still in the town ("a marble, found in the garden"), in the town's words in
     the page's language (see find_name); and that it mended it, if it did ("an
-    umbrella, found in the workshop and mended"). The pages' wording says it as
-    its `table` does: "found", or the Days page's shorter "days"."""
+    umbrella, found in the workshop and mended"). A gift says who gave it in place
+    of where, from everyone it knows (`known`, see People.known), or that they did
+    not say ("a brass bell, a gift from Mossy"). The pages' wording says it as its
+    `table` does: "found", or the Days page's shorter "days"."""
     name, where = find_name(context, found, said), context.town_words.where(found.place)
     words = context.words
+    if found.gift is not None:
+        if found.given_by is None:
+            giver = words.say("found.anonymous")
+        else:
+            giver = name_of(found.given_by, known)
+        key = f"{table}.gift_mended" if mended else f"{table}.gift"
+        return words.say(key, name=name, giver=giver)
     if mended:
         if where:
             return words.say(f"{table}.mended_at", name=name, where=where)
@@ -468,10 +479,10 @@ def found_words(
 
 def find_name(context: PageContext, found: Found, said: Translated) -> str:
     """A find's name in the page's language: a listed one's in the town's words,
-    and one the model made up as the translations have it."""
-    return (
-        said.text(found.name) if found.made_up else context.town_words.find(found.name)
-    )
+    and one the model made up, or a gift, as the translations have it."""
+    if found.made_up or found.gift is not None:
+        return said.text(found.name)
+    return context.town_words.find(found.name)
 
 
 def made_by_words(words: Words, chosen: Thought) -> str | None:

@@ -132,6 +132,14 @@ def conditions_now(
             conditions.add("holding a find")
             if held.wrong is not None:
                 conditions.add("holding something broken")
+            # Food is eaten or put back, never kept.
+            if held.gift == "food":
+                conditions.add("holding food")
+            else:
+                conditions.add("holding something to keep")
+        elif finds.waiting():
+            # A gift waits in the willow's hollow, and its paws are free to take it.
+            conditions.add("a gift in the hollow")
         if finds.kept():
             conditions.add("has finds")
     # With no weather known, the sky counts as clear and dry.
@@ -163,6 +171,7 @@ def place_notices(
     now: datetime,
     to_look_up: str | None = None,
     mending: Mending | None = None,
+    finds: Finds | None = None,
 ) -> list[str]:
     """What it notices at a place besides its chores, so it can see without doing
     anything: where the mailbox is (where it reads its mail), that mail is waiting,
@@ -170,9 +179,10 @@ def place_notices(
     up there; where the noticeboard is (where it can pin things), what is pinned on
     it, each with when and whether it has read an answer to it; where the old
     terminal is, what it could look up there, if anything (`to_look_up`, see
-    what_to_look_up); and where the shelf of half-mended things is (where it looks
+    what_to_look_up); where the shelf of half-mended things is (where it looks
     them over), what is on it, each with what is wrong with it and how far along it
-    is (see `mending`)."""
+    is (see `mending`); and where the willow's hollow is (where it takes gifts
+    out), that something is tucked in it, if a gift waits there (see `finds`)."""
     activities = town.activities_in(town.places[place])
     notices = []
     if letters is not None and letters.unread():
@@ -214,6 +224,12 @@ def place_notices(
                 for thing in shelf
             ]
             notices.append(f"On the shelf of half-mended things: {'; '.join(items)}.")
+    if (
+        finds is not None
+        and any(activity.reads == "hollow" for activity in activities)
+        and finds.waiting()
+    ):
+        notices.append("Something is tucked in the willow's hollow.")
     return notices
 
 
@@ -376,6 +392,7 @@ class Situation:
             self.clock.now(),
             what_to_look_up(topic) if topic is not None else None,
             self.tables.mending,
+            self.tables.finds,
         )
 
     def older_diary(self, today: date) -> bool:

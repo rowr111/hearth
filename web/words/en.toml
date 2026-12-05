@@ -198,6 +198,26 @@ notebook = "{name}'s notebook"
 nothing_copied = "Nothing copied out yet."
 close = "Close"
 
+# The old willow's hollow: whether anything is tucked in it for the resident; for
+# the owner, the day's gifts to leave there, by kind, saying who will know whom
+# one is from; and for anyone else, that friends can leave gifts there.
+[cards.hollow]
+title = "The willow's hollow"
+waiting = { one = "Something is tucked in the hollow, waiting for {name}.", other = "{count} things are tucked in the hollow, waiting for {name}." }
+nothing = "Nothing is tucked in the hollow."
+leave_heading = "Leave a gift for {name}"
+nothing_offered = "There are no gifts to leave just now."
+named = "{name} will know it is from you, as will anyone watching."
+anonymous = "Leave it anonymously"
+leave = "Leave it in the hollow"
+left = "It is tucked in the hollow for {name} to find."
+friends = "Friends can leave gifts for {name} here."
+
+[cards.hollow.kinds]
+food = "Something to eat"
+trinket = "A trinket"
+mend = "Something to mend"
+
 [thoughts]
 nothing = "Nothing yet."
 chose = "Chose to {moves}."
@@ -217,6 +237,10 @@ holding = "In its paws: {what}."
 # in the town.
 mended_at = "{name}, found {where} and mended"
 mended = "{name}, mended"
+# A gift, in its collection or in its paws: who gave it, or that they did not say.
+gift = "{name}, a gift from {giver}"
+gift_mended = "{name}, a gift from {giver}, mended"
+anonymous = "someone who didn't say"
 
 # --- The other pages -------------------------------------------------------------
 
@@ -345,6 +369,8 @@ found = "Found and kept"
 at = "{name}, {where}"
 mended_at = "{name}, {where}, mended"
 mended = "{name}, mended"
+gift = "{name}, from {giver}"
+gift_mended = "{name}, from {giver}, mended"
 nothing_kept = "Nothing kept yet."
 closed = "Finished, given up or drifted"
 nothing_closed = "Nothing closed yet."
@@ -567,6 +593,7 @@ ask_gone = "That ask is no longer waiting for an answer."
 no_friend = "There is no one with that invite."
 note_gone = "That note is no longer waiting for you."
 letter_gone = "That letter is no longer shown."
+gift_gone = "That gift is no longer on offer; there are new ones today."
 try_again = "Try again in a moment."
 # What hearth would have shown is too big to send through the front door.
 too_big = "That is too much to send through the front door just now."

@@ -39,6 +39,17 @@ EACH_KIND = 2
 HOLLOW_PLACE = "stream"
 # How long an offering is not offered again, nor one much like it.
 OFFERED_WITHIN = timedelta(days=14)
+# Who left a gift left anonymously, as the resident knows it.
+ANONYMOUS = "someone who didn't say"
+
+
+def from_whom(given_by: str | None, known: Mapping[str, str]) -> str:
+    """Who left a gift, as the resident knows them, from its internal key and the
+    people it knows (see People.known): "Mossy"; or ANONYMOUS when it was left
+    anonymously, or by someone it no longer knows."""
+    if given_by is None:
+        return ANONYMOUS
+    return known.get(given_by, ANONYMOUS)
 
 
 class GiftsError(Exception):

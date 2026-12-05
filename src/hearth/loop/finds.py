@@ -1,6 +1,9 @@
 """What the resident comes across exploring (see town.finds and thinking.finder): what
 it finds or sees, broken or whole, what it keeps in its collection, making room
-there or putting back what it holds, and turning over what it kept."""
+there or putting back what it holds, and turning over what it kept. A gift someone
+left (see loop.gifts) is kept or put back (turned down) the same way, saying who
+gave it; food is never kept, and if it is still in its paws at bedtime, it is
+eaten."""
 
 import logging
 from datetime import date, datetime
@@ -10,6 +13,7 @@ from hearth.storage import transaction
 from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
 from hearth.town.clock import reflection_day
 from hearth.town.finds import Finds, Found, Kind, broken_to_find, kind_to_find
+from hearth.town.gifts import from_whom
 from hearth.town.moves import Activity
 
 # How strong the memory of finding something starts, of seeing something, and of
@@ -73,12 +77,26 @@ class Finding:
     def keep_held(self, at: datetime, at_bedtime: bool = False) -> None:
         """Keep what it is holding, if anything: on choosing to, or because it is
         still in its paws at bedtime. Making room for it, keeping it and remembering
-        it go in together, or none of them."""
+        it go in together, or none of them. Food is never kept: still in its paws at
+        bedtime, it is eaten."""
         if self.finds is None:
             return
         with transaction(self.life.conn):
             held = self.finds.held()
             if held is None:
+                return
+            if held.gift == "food":
+                eaten = self.finds.eat_held(at) if at_bedtime else None
+                if eaten is not None:
+                    text = f"ate {eaten.name} at the end of the day{self.given(eaten)}"
+                    self.life.memory.note(
+                        at,
+                        "noticed",
+                        text,
+                        self.life.place,
+                        SIGHT_MEMORY_STRENGTH,
+                        person=eaten.given_by,
+                    )
                 return
             if self.finds.collection_full():
                 if at_bedtime:
@@ -92,14 +110,20 @@ class Finding:
             kept = self.finds.keep_held(at)
             if kept is None:
                 return
+            given = self.given(kept)
             if at_bedtime:
-                text = f"carried {kept.name} home and kept it"
+                text = f"carried {kept.name} home and kept it{given}"
             else:
-                text = f"kept {kept.name}, found {self.where(kept)}"
+                text = f"kept {kept.name}" + (given or f", found {self.where(kept)}")
             self.life.memory.add_feed(at, "noticed", text)
             # The memory leaves out where: its place is already its cue for recall.
             self.life.memory.remember(
-                at, kept.place, f"kept {kept.name}", FIND_MEMORY_STRENGTH, big=first
+                at,
+                kept.place,
+                f"kept {kept.name}{given}",
+                FIND_MEMORY_STRENGTH,
+                person=kept.given_by,
+                big=first,
             )
 
     def keep_what_is_still_held(self, now: datetime) -> bool:
@@ -132,19 +156,28 @@ class Finding:
         )
 
     def put_back(self, at: datetime, full: str | None = None) -> None:
-        """Put back what it is holding, if anything, where it was found; `full` is
-        what had no room for it, if that is why ("its collection")."""
+        """Put back what it is holding, if anything, where it was found, or turn it
+        down, if it was a gift; `full` is what had no room for it, if that is why
+        ("its collection")."""
         if self.finds is None:
             return
         with transaction(self.life.conn):
             left = self.finds.leave_held(at)
             if left is None:
                 return
-            text = f"put {left.name} back where it was found"
+            if left.gift is not None:
+                text = f"turned down {left.name}{self.given(left)}"
+            else:
+                text = f"put {left.name} back where it was found"
             if full is not None:
                 text += f": {full} was full"
             self.life.memory.note(
-                at, "noticed", text, left.place, SIGHT_MEMORY_STRENGTH
+                at,
+                "noticed",
+                text,
+                left.place,
+                SIGHT_MEMORY_STRENGTH,
+                person=left.given_by,
             )
 
     def _find_context(
@@ -168,12 +201,18 @@ class Finding:
         if found is None:
             return
         text = f"turned {found.name} over in its paws"
+        origin = self.given(found) or f", found {self.where(found)}"
         with transaction(self.life.conn):
             self.finds.looked_over(found, at)
-            self.life.memory.add_feed(
-                at, "noticed", f"{text}, found {self.where(found)}"
-            )
+            self.life.memory.add_feed(at, "noticed", f"{text}{origin}")
             self.life.memory.remember(at, place, text, LOOK_OVER_MEMORY_STRENGTH)
+
+    def given(self, found: Found) -> str:
+        """Who gave something, if it was a gift, to follow its name (", a gift from
+        Mossy"); nothing for anything else."""
+        if found.gift is None:
+            return ""
+        return f", a gift from {from_whom(found.given_by, self.life.known_people())}"
 
     def where(self, found: Found) -> str:
         """Where it found something, as being there reads ("by the stream")."""

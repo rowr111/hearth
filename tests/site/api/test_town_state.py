@@ -17,6 +17,7 @@ from hearth.storage import save_state
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.finds import Find, Finds
+from hearth.town.gifts import Gift, Offerings
 from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.town.world import Underway, WorldState, load_town
 
@@ -49,6 +50,7 @@ def test_before_anything_it_is_just_waking_up_at_the_start(database):
         "mail": False,
         "chores": {"lamp": "going", "clock": "going"},
         "finds": 0,
+        "gift": False,
         "frames": [None] * FRAMES,
         "pins": [],
         "thought": None,
@@ -169,6 +171,19 @@ def test_how_the_chores_stand_and_how_many_finds_are_kept(database):
     state = town_state(load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON)))
     assert state["chores"] == {"lamp": "low", "clock": "out"}
     assert state["finds"] == 1
+
+
+def test_it_says_whether_a_gift_waits_in_the_willow_s_hollow(database):
+    path, conn = database
+    bell = Gift("trinket", "a brass bell", "a brass bell on a red ribbon")
+    [offered] = Offerings(conn).offer(AFTERNOON.date(), [(bell, False)], AFTERNOON)
+    finds = Finds(conn, ())
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON))
+    assert town_state(context)["gift"] is False
+    finds.leave_gift(offered, None, AFTERNOON)
+    assert town_state(context)["gift"] is True
+    finds.take_waiting()  # in its paws now, not in the hollow
+    assert town_state(context)["gift"] is False
 
 
 def test_asleep_it_is_said_to_be_asleep(database):

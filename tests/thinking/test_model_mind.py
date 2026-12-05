@@ -29,6 +29,7 @@ from hearth.thinking.budget import Budget
 from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ModelMind
 from hearth.town.clock import ManualClock
 from hearth.town.finds import COLLECTION_SIZE, Find, Finds
+from hearth.town.gifts import Gift, Offerings
 from hearth.town.moves import NEEDS, Activity
 from hearth.town.world import World, load_town
 
@@ -325,6 +326,29 @@ def test_holding_something_broken_it_is_told_what_is_wrong_with_it(conn):
         "In your paws: a tin music box, found on the path by the stream: its crank "
         "is stuck." in call["messages"][0]["content"]
     )
+
+
+def test_holding_a_gift_it_is_told_who_left_it_and_food_never_asks_room(conn):
+    finds = Finds(conn, [])
+    for n in range(COLLECTION_SIZE):
+        at = AFTERNOON - timedelta(days=1, minutes=-n)
+        finds.record(Find(f"a pebble {n}", "stream", "object", f"pebble {n}"), at)
+        finds.keep_held(at)
+    cake = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
+    [offering] = Offerings(conn).offer(AFTERNOON.date(), [(cake, True)], AFTERNOON)
+    finds.leave_gift(offering, KEEPER, AFTERNOON - timedelta(minutes=5))
+    finds.take_waiting()
+    client = FakeClient(good_reply("take a nap"))
+    mind, world, needs, _ = make(conn, client)
+    mind.finds = finds
+    mind.decide(world, needs)
+    [call] = client.messages.calls
+    assert (
+        "In your paws: a honey cake, a gift from the Keeper, left in the willow's "
+        "hollow." in call["messages"][0]["content"]
+    )
+    # Food is never kept, so a full collection asks nothing of it.
+    assert "let_go" not in call["output_config"]["format"]["schema"]["properties"]
 
 
 def test_holding_something_with_a_full_collection_it_says_what_it_would_let_go(

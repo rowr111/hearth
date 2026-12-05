@@ -14,6 +14,7 @@ from datetime import datetime
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
+from hearth.mail.people import People
 from hearth.making.works import Works
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thoughts
@@ -211,11 +212,12 @@ def _kept_finds(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> list[object]:
     """What is in its collection, what went in latest first, with the day it went
-    in, where it found each, and whether it mended it."""
+    in, where it found each, or who gave it, and whether it mended it."""
+    known = People(conn).known(context.names.keeper)
     return [
         {
             "day": day_label_of(context.words, kept.at),
-            "text": found_words(context, kept.found, said, kept.mended, "days"),
+            "text": found_words(context, kept.found, said, known, kept.mended, "days"),
         }
         for kept in collection(conn)[:FINDS_SHOWN]
     ]

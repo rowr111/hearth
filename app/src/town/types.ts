@@ -74,7 +74,8 @@ export type Weather = { kind: string; wind: string | null };
 // whether it is asleep, the walk under way with its start and end in real time
 // (milliseconds), the indoor place it is in, if any, the activity under way, if
 // any, whether mail is waiting, how the chores stand, how many finds it has kept,
-// what is pinned on the noticeboard, when it last chose what to do (real time), the
+// whether a gift waits in the old willow's hollow, what is pinned on the
+// noticeboard, when it last chose what to do (real time), the
 // town's hour, with its fraction, the weather it last heard, and the tune it put on
 // from the gallery's jukebox, while it listens.
 export type TownState = {
@@ -86,6 +87,7 @@ export type TownState = {
   mail: boolean;
   chores: Record<string, string>;
   finds: number;
+  gift: boolean;
   // The picture hanging in each of the gallery's frames, left to right, by its
   // address, or null for an empty frame.
   frames: (string | null)[];
