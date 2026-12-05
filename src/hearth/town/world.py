@@ -15,6 +15,7 @@ from typing import Any, Literal, Protocol
 
 from hearth.config import CONTENT_DIR
 from hearth.toml_files import (
+    choice,
     entry_list,
     flag,
     is_fraction,
@@ -155,9 +156,7 @@ def parse_town(data: Mapping[str, Any]) -> Town:
         for key, raw in raw_places.items()
     }
 
-    start = data.get("start")
-    if start not in places:
-        raise WorldError(f"'start' must name one of the places, not {start!r}.")
+    start = choice(data, "start", "the town", WorldError, places)
 
     for place in places.values():
         for neighbor, minutes in place.exits.items():

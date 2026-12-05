@@ -52,6 +52,20 @@ def optional_text(raw: Any, key: str, where: str, error: type[Exception]) -> str
     return text(raw, key, where, error) if key in raw else None
 
 
+def choice[T: str](
+    raw: Mapping[str, Any],
+    key: str,
+    where: str,
+    error: type[Exception],
+    choices: Collection[T],
+) -> T:
+    """An entry's `key`, which must be one of `choices`."""
+    value = raw.get(key)
+    if not isinstance(value, str) or value not in choices:
+        raise error(f"In {where}, '{key}' must be one of {sorted(choices)}.")
+    return value
+
+
 def optional_choice[T: str](
     raw: Mapping[str, Any],
     key: str,
@@ -61,10 +75,7 @@ def optional_choice[T: str](
 ) -> T | None:
     """An entry's `key`, which must be one of `choices`, if it is there; None if it
     is not."""
-    value = raw.get(key)
-    if value is not None and value not in choices:
-        raise error(f"In {where}, '{key}' must be one of {sorted(choices)}.")
-    return value
+    return choice(raw, key, where, error, choices) if key in raw else None
 
 
 def flag(

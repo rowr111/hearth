@@ -137,10 +137,8 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
 
 def _parse_look(data: dict[str, Any], source: str) -> str | None:
     """The look the owner chose, if any: a plain name, as its file's."""
-    if "look" not in data:
-        return None
-    look = text(data, "look", source, IdentityError)
-    if not _LOOK.fullmatch(look):
+    look = optional_text(data, "look", source, IdentityError)
+    if look is not None and not _LOOK.fullmatch(look):
         raise IdentityError(
             f"In {source}, 'look' is the plain name of a look, such as \"raccoon\"."
         )

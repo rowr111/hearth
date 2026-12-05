@@ -26,6 +26,7 @@ from hearth.config import CONTENT_DIR
 from hearth.languages import LANGUAGES
 from hearth.storage import db_time, parse_db_time
 from hearth.toml_files import (
+    choice,
     entry_list,
     load_toml,
     optional_text,
@@ -258,12 +259,8 @@ def load_book_words(
 def _parse_book(raw: Any, where: str) -> Book:
     if not isinstance(raw, Mapping):
         raise BooksError(f"In {where}: a book must be a table.")
-    kind = raw.get("kind")
-    if kind not in KINDS:
-        raise BooksError(f"In {where}, 'kind' must be one of {KINDS}.")
-    language = raw.get("language")
-    if language not in LANGUAGES:
-        raise BooksError(f"In {where}, 'language' must be one of {tuple(LANGUAGES)}.")
+    kind = choice(raw, "kind", where, BooksError, KINDS)
+    language = choice(raw, "language", where, BooksError, LANGUAGES)
     source = text(raw, "source", where, BooksError)
     return Book(
         key=book_key(source),

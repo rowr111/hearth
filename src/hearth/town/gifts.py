@@ -26,7 +26,7 @@ from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
 from hearth.storage import db_day, db_time, parse_db_day, transaction
-from hearth.toml_files import entry_list, load_toml, repeated, text
+from hearth.toml_files import choice, entry_list, load_toml, repeated, text
 from hearth.town.happenings import too_close
 
 # The gifts to offer when the model cannot make them up.
@@ -113,9 +113,7 @@ def parse_gifts(data: Mapping[str, Any]) -> tuple[Gift, ...]:
 def _parse_gift(raw: Any, where: str) -> Gift:
     if not isinstance(raw, Mapping):
         raise GiftsError(f"In {where}: a gift must be a table.")
-    kind = raw.get("kind")
-    if kind not in GIFT_KINDS:
-        raise GiftsError(f"In {where}, 'kind' must be one of {GIFT_KINDS}.")
+    kind = choice(raw, "kind", where, GiftsError, GIFT_KINDS)
     if kind != "mend" and "wrong" in raw:
         raise GiftsError(
             f"In {where}, only something to mend says what is wrong with it."

@@ -5,6 +5,7 @@ import re
 import pytest
 
 from hearth.toml_files import (
+    choice,
     entry_list,
     flag,
     is_fraction,
@@ -67,6 +68,15 @@ def test_optional_text_is_some_text_or_none_if_it_is_not_there():
     for value in ("  ", 3, None):
         with pytest.raises(ContentError, match="In a home, 'town' must be some text"):
             optional_text({"town": value}, "town", "a home", ContentError)
+
+
+def test_a_choice_must_be_one_of_the_choices():
+    choices = {"tea": 1, "milk": 2}
+    assert choice({"cup": "milk"}, "cup", "a cup", ContentError, choices) == "milk"
+    refused = re.escape("In a cup, 'cup' must be one of ['milk', 'tea'].")
+    for raw in ({}, {"cup": "soup"}, {"cup": ["tea"]}):
+        with pytest.raises(ContentError, match=refused):
+            choice(raw, "cup", "a cup", ContentError, choices)
 
 
 def test_an_optional_choice_is_one_of_the_choices_or_none_if_it_is_not_there():

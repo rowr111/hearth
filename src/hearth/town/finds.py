@@ -38,7 +38,7 @@ from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
-from hearth.toml_files import entry_list, load_toml, repeated, text
+from hearth.toml_files import choice, entry_list, load_toml, repeated, text
 from hearth.town.clock import part_of_day, reflection_day, reflection_span
 from hearth.town.content import fits_part, parts_of_day
 from hearth.town.gifts import HOLLOW_PLACE, GiftKind, Offering
@@ -176,18 +176,10 @@ def parse_finds(data: Mapping[str, Any], town: Town) -> tuple[Find, ...]:
 def _parse_find(raw: Any, town: Town, where: str) -> Find:
     if not isinstance(raw, Mapping):
         raise FindsError(f"In {where}: a find must be a table.")
-    place = raw.get("place")
-    if place not in town.places:
-        raise FindsError(
-            f"In {where}, 'place' must be one of the places: {sorted(town.places)}."
-        )
-    kind = raw.get("kind")
-    if kind not in KINDS:
-        raise FindsError(f"In {where}, 'kind' must be one of {KINDS}.")
     return Find(
         name=text(raw, "name", where, FindsError),
-        place=place,
-        kind=kind,
+        place=choice(raw, "place", where, FindsError, town.places),
+        kind=choice(raw, "kind", where, FindsError, KINDS),
         text=text(raw, "text", where, FindsError),
         when=parts_of_day(raw, where, FindsError),
     )

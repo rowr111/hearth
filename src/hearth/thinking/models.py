@@ -18,7 +18,15 @@ from typing import Any
 
 from hearth.config import PROJECT_ROOT
 from hearth.thinking.budget import Prices, Rates
-from hearth.toml_files import flag, is_number, load_toml, optional_text, text
+from hearth.toml_files import (
+    choice,
+    flag,
+    is_number,
+    load_toml,
+    optional_choice,
+    optional_text,
+    text,
+)
 
 MODELS_FILE = PROJECT_ROOT / "models" / "models.toml"
 # How the file is named in what hearth says when it refuses to start.
@@ -178,17 +186,16 @@ def _provider(name: str, raw: Any) -> ProviderSettings:
     unknown = sorted(set(raw) - set(PROVIDER_KEYS))
     if unknown:
         raise ModelsError(f"In {where}, {unknown} are not settings hearth knows.")
-    api = text(raw, "api", where, ModelsError)
-    if api not in APIS:
-        raise ModelsError(f"In {where}, 'api' must be one of {list(APIS)}.")
+    api = choice(raw, "api", where, ModelsError, APIS)
     search = raw.get("search", 0.0)
     if not is_number(search) or search < 0:
         raise ModelsError(f"In {where}, 'search' must be a price of zero or more.")
     free = flag(raw, "free", where, ModelsError)
     effort = flag(raw, "effort", where, ModelsError, default=True)
-    length = raw.get("length", "max_completion_tokens")
-    if length not in LENGTHS:
-        raise ModelsError(f"In {where}, 'length' must be one of {list(LENGTHS)}.")
+    length = (
+        optional_choice(raw, "length", where, ModelsError, LENGTHS)
+        or "max_completion_tokens"
+    )
     extra = raw.get("extra", {})
     if not isinstance(extra, Mapping):
         raise ModelsError(f"In {where}, 'extra' must be a table of fields.")
