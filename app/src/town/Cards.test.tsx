@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { PlayedWork, WrittenWork } from "../data/shared";
 import type { TownCards } from "../data/town";
 import { playTune, stopTune } from "../sound/tunes";
-import { fakeHearth, inApp, MORNING, popupDialogs, sent } from "../testing";
+import { inApp, MORNING, popupDialogs } from "../testing";
 import {
   BookshelfPopup,
   type CardName,
@@ -375,43 +375,6 @@ const CARDS: TownCards = {
   hollow: {
     title: "The willow's hollow",
     waiting: "Nothing is tucked in the hollow.",
-    leave: {
-      token: "the-token",
-      signs: false,
-      trouble: "Try again in a moment.",
-      heading: "Leave a gift for Juniper",
-      kinds: [
-        {
-          kind: "food",
-          label: "Something to eat",
-          gifts: [{ id: 1, said: [{ said: { text: "a honey cake" } }] }],
-        },
-        {
-          kind: "trinket",
-          label: "A trinket",
-          gifts: [{ id: 2, said: [{ said: { text: "a brass bell" } }] }],
-        },
-        {
-          kind: "mend",
-          label: "Something to mend",
-          gifts: [
-            {
-              id: 3,
-              said: [
-                { said: { text: "a wind-up frog" } },
-                ": ",
-                { said: { text: "its key will not turn" } },
-              ],
-            },
-          ],
-        },
-      ],
-      nothing: "There are no gifts to leave just now.",
-      named: "Juniper will know it is from you, as will anyone watching.",
-      anonymous: "Leave it anonymously",
-      button: "Leave it in the hollow",
-    },
-    friends: null,
   },
 };
 
@@ -420,10 +383,7 @@ function show(name: CardName, cards: TownCards = CARDS) {
   inApp(<TownCard name={name} cards={cards} />);
 }
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+afterEach(cleanup);
 
 it("shows the mailbox's letters folded to who, when and their start", () => {
   show("mail");
@@ -827,94 +787,18 @@ it("says when the cabinet has nothing in it, and stays shut until opened", () =>
   expect(screen.queryByText("Nothing written of its own yet.")).toBeNull();
 });
 
-it("leaves the gift chosen in the willow's hollow, anonymously if asked, and says so", async () => {
-  const asked = fakeHearth(() => undefined, {
-    status: 200,
-    body: { said: "It is tucked in the hollow for Juniper to find." },
-  });
-  const changed = vi.fn();
-  inApp(<TownCard name="hollow" cards={CARDS} onChanged={changed} />);
-  expect(screen.getByText("The willow's hollow").tagName).toBe("H3");
-  expect(screen.getByText("Something to mend").tagName).toBe("LEGEND");
-  expect(
-    screen.getByLabelText("a wind-up frog: its key will not turn"),
-  ).toBeTruthy();
-  expect(
-    screen.getByText(
-      "Juniper will know it is from you, as will anyone watching.",
-    ).className,
-  ).toBe("status");
-  fireEvent.click(screen.getByLabelText("a brass bell"));
-  fireEvent.click(screen.getByLabelText("Leave it anonymously"));
-  fireEvent.click(screen.getByText("Leave it in the hollow"));
-  const said = await screen.findByText(
-    "It is tucked in the hollow for Juniper to find.",
-  );
-  expect(said.className).toBe("sent");
-  expect(sent(asked)).toEqual([
-    ["/api/gift", { token: "the-token", offering: "2", anonymous: "1" }],
-  ]);
-  // The cards are asked for again, and the choice clears for the next.
-  expect(changed).toHaveBeenCalledTimes(1);
-  const bell = screen.getByLabelText("a brass bell") as HTMLInputElement;
-  expect(bell.checked).toBe(false);
-  const anonymously = screen.getByLabelText(
-    "Leave it anonymously",
-  ) as HTMLInputElement;
-  expect(anonymously.checked).toBe(false);
-});
-
-it("says why a gift could not be left, keeping what was chosen", async () => {
-  const asked = fakeHearth(() => undefined, {
-    status: 409,
-    body: {
-      refused: ["That gift is no longer on offer; there are new ones today."],
-    },
-  });
-  const changed = vi.fn();
-  inApp(<TownCard name="hollow" cards={CARDS} onChanged={changed} />);
-  fireEvent.click(screen.getByLabelText("a honey cake"));
-  fireEvent.click(screen.getByText("Leave it in the hollow"));
-  const why = await screen.findByText(/no longer on offer/);
-  expect(why.closest("p")?.className).toBe("refused");
-  expect(sent(asked)).toEqual([
-    ["/api/gift", { token: "the-token", offering: "1" }],
-  ]);
-  expect(changed).not.toHaveBeenCalled();
-  const cake = screen.getByLabelText("a honey cake") as HTMLInputElement;
-  expect(cake.checked).toBe(true);
-});
-
-it("says when there are no gifts to leave", () => {
-  const leave = CARDS.hollow.leave;
-  if (leave === null) {
-    throw new Error("The cards have a form to leave a gift.");
-  }
-  show("hollow", {
-    ...CARDS,
-    hollow: { ...CARDS.hollow, leave: { ...leave, kinds: [] } },
-  });
-  expect(
-    screen.getByText("There are no gifts to leave just now.").tagName,
-  ).toBe("P");
-  expect(document.querySelector("form")).toBeNull();
-});
-
-it("tells anyone else what waits in the hollow and that friends can leave gifts", () => {
+it("says how many gifts wait in the willow's hollow, and nothing more", () => {
   show("hollow", {
     ...CARDS,
     hollow: {
       ...CARDS.hollow,
-      waiting: "Something is tucked in the hollow, waiting for Juniper.",
-      leave: null,
-      friends: "Friends can leave gifts for Juniper here.",
+      waiting: "2 things are tucked in the hollow, waiting for Juniper.",
     },
   });
+  expect(screen.getByText("The willow's hollow").tagName).toBe("H3");
   expect(
-    screen.getByText("Something is tucked in the hollow, waiting for Juniper."),
-  ).toBeTruthy();
-  expect(
-    screen.getByText("Friends can leave gifts for Juniper here."),
-  ).toBeTruthy();
+    screen.getByText("2 things are tucked in the hollow, waiting for Juniper.")
+      .tagName,
+  ).toBe("P");
   expect(document.querySelector("form")).toBeNull();
 });

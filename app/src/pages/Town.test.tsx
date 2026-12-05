@@ -58,6 +58,7 @@ const PANELS: TownPanels = {
       nothing: "Nothing yet.",
       more: { href: "/details#feed", text: "Everything that has happened" },
     },
+    gift: null,
   },
   under: {
     doing: "Juniper is tidying the den, at home.",
@@ -148,6 +149,41 @@ it("draws the town in its frame, said in words for whoever cannot see it", async
   expect((document.getElementById("town-card") as HTMLElement).hidden).toBe(
     true,
   );
+});
+
+it("offers the owner, under the feed, a link to leave a gift", async () => {
+  const right = PANELS.right;
+  if (right === null) {
+    throw new Error("The panels have a right column.");
+  }
+  showTown(PANELS);
+  await screen.findByText("Rain, 6 degrees");
+  expect(document.querySelector(".gift")).toBeNull();
+  cleanup();
+  const gift = {
+    token: "the-token",
+    signs: false,
+    trouble: "Try again in a moment.",
+    heading: "Leave a gift for Juniper",
+    kinds: [],
+    nothing: "There are no gifts to leave just now.",
+    named: "Juniper will know it is from you, as will anyone watching.",
+    anonymous: "Leave it anonymously",
+    button: "Leave it in the hollow",
+    another: "Leave another",
+    close: "Close",
+  };
+  showTown({ ...PANELS, right: { ...right, gift } });
+  const link = await screen.findByRole("button", {
+    name: "Leave a gift for Juniper",
+  });
+  const sections = [...document.querySelectorAll("#panel-right > section")];
+  expect(sections.map((section) => section.className)).toEqual([
+    "thinking",
+    "lately",
+    "gift",
+  ]);
+  expect(link.closest("section")?.className).toBe("gift");
 });
 
 it("says it is waking up until it has a state", async () => {

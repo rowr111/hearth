@@ -8,7 +8,8 @@ The panels (see panels), with what the town's own parts say (see _words):
 - needs: how well its needs are met, and its mood, as gauges;
 - right: its newest thought, and the newest few lines of its feed but for what it is
   doing now (the line under the town says that), each with a link to the whole of
-  it on the Details page;
+  it on the Details page; and, for the owner, the form to leave a gift in the old
+  willow's hollow;
 - under: what it is doing, in words, and while something is under way, when it
   began, when it ends, and how far along it is.
 Before the resident has a saved state, all but the top say it is waking up.
@@ -34,7 +35,7 @@ from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.needs import Needs
-from hearth.site.api.hollow import hollow_card
+from hearth.site.api.hollow import gift_form, hollow_card
 from hearth.site.api.shared import (
     Data,
     collection,
@@ -115,8 +116,8 @@ def cards(context: PageContext) -> Data:
     `jukebox` (the tunes in the gallery's jukebox), `books` (the den's bookshelf),
     `frame` (what hangs in each of the gallery's frames), `storage` (the paintings
     in the gallery's art storage), `crate` (the tunes in the gallery's record
-    crate) and `hollow` (what waits in the old willow's hollow, and, for the owner,
-    the day's gifts to leave there; see hollow)."""
+    crate) and `hollow` (how many gifts wait in the old willow's hollow; see
+    hollow)."""
     # Each of CARDS, in its order.
     return page(
         context,
@@ -260,7 +261,8 @@ def _right(
 ) -> Data:
     """Its newest thought, and the newest few lines of its feed but for the start of
     what it is doing now (the line under the town says that), newest first; each
-    with a link to the whole of it on the Details page."""
+    with a link to the whole of it on the Details page. Under them, for the owner,
+    the form to leave a gift in the willow's hollow (see hollow.gift_form)."""
     words, name = context.words, context.names.name
     latest = Thoughts(conn).latest(1)
     underway = world_state.underway
@@ -285,6 +287,7 @@ def _right(
                 "text": words.say("panels.whole_feed", name=name),
             },
         },
+        "gift": gift_form(context, conn, said),
     }
 
 

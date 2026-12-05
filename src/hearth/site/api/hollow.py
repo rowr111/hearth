@@ -1,7 +1,8 @@
-"""The old willow's hollow on the Town page: its card, which says whether a gift waits
-there and, for the owner, has the day's gifts to leave in it (see town.gifts); and
-what its form does, leave one. The card's form is sent with the token its data
-carries, as the note page's are (see web for how the requests are checked)."""
+"""The old willow's hollow on the Town page: its card, which says how many gifts wait
+there; for the owner, the form to leave one of the day's gifts in it (see
+town.gifts), which the panels carry beside its newest thought and the feed, to open
+in a popup; and what the form does, leave one. The form is sent with the token its
+data carries, as the note page's are (see web for how the requests are checked)."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -21,36 +22,31 @@ ANONYMOUS = "1"
 def hollow_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
-    """Whether anything waits in the willow's hollow for the resident; and, for the
-    owner, the form to leave one of the day's gifts there (see _leave_form), or,
-    for anyone else, that friends can leave gifts there."""
+    """How many gifts wait in the willow's hollow for the resident, if any."""
     words, name = context.words, context.names.name
     waiting = Finds(conn, ()).waiting()
     if waiting:
         tucked = words.say("cards.hollow.waiting", count=len(waiting), name=name)
     else:
         tucked = words.say("cards.hollow.nothing")
-    owner = not context.visitor
-    return {
-        "title": words.say("cards.hollow.title"),
-        "waiting": tucked,
-        "leave": _leave_form(context, conn, said) if owner else None,
-        "friends": None if owner else words.say("cards.hollow.friends", name=name),
-    }
+    return {"title": words.say("cards.hollow.title"), "waiting": tucked}
 
 
-def _leave_form(
+def gift_form(
     context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
-    """The form to leave a gift: the latest day's gifts by kind, each by its name
-    (and, for something to mend, what is wrong with it), as the translations have
-    them; whom it says it is from, and the choice to leave it anonymously."""
+) -> Data | None:
+    """For the owner, the form to leave a gift: the latest day's gifts by kind,
+    each by its name (and, for something to mend, what is wrong with it), as the
+    translations have them; whom it says it is from, and the choice to leave it
+    anonymously. None for anyone else."""
+    if context.visitor:
+        return None
     words, name = context.words, context.names.name
     offered = Offerings(conn).latest()
     kinds = [
         {
             "kind": kind,
-            "label": words.say(f"cards.hollow.kinds.{kind}"),
+            "label": words.say(f"gift.kinds.{kind}"),
             "gifts": [
                 _gift(context, said, offering)
                 for offering in offered
@@ -66,12 +62,16 @@ def _leave_form(
         "signs": context.door,
         # What it says when hearth cannot be reached to send it.
         "trouble": words.say("errors.try_again"),
-        "heading": words.say("cards.hollow.leave_heading", name=name),
+        # The link that opens it, and its popup's heading.
+        "heading": words.say("gift.heading", name=name),
         "kinds": [kind for kind in kinds if kind["gifts"]],
-        "nothing": words.say("cards.hollow.nothing_offered"),
-        "named": words.say("cards.hollow.named", name=name),
-        "anonymous": words.say("cards.hollow.anonymous"),
-        "button": words.say("cards.hollow.leave"),
+        "nothing": words.say("gift.nothing_offered"),
+        "named": words.say("gift.named", name=name),
+        "anonymous": words.say("gift.anonymous"),
+        "button": words.say("gift.leave"),
+        # Once one is left: the button to leave another, and the popup's own.
+        "another": words.say("gift.another"),
+        "close": words.say("gift.close"),
     }
 
 
@@ -96,12 +96,15 @@ def leave_gift(
 ) -> Data:
     """Leave one of the latest day's gifts (`offering`, its id) in the willow's
     hollow, from the owner, or anonymously if `anonymous` is ANONYMOUS, through
-    `conn`, and say it is there; raises Refused if that gift may no longer be left
-    (a new day's are offered). The owner may leave as many as they like."""
+    `conn`, and say it is there, by its name as the translations have it; raises
+    Refused if that gift may no longer be left (a new day's are offered). The owner
+    may leave as many as they like."""
     chosen = fields.get("offering", "")
     offering = Offerings(conn).to_leave(int(chosen)) if chosen.isdecimal() else None
     if offering is None:
         raise refusal(context.words, HTTPStatus.CONFLICT, "gift_gone")
     by = None if fields.get("anonymous") == ANONYMOUS else KEEPER
     Finds(conn, ()).leave_gift(offering, by, context.clock.now())
-    return {"said": context.words.say("cards.hollow.left", name=context.names.name)}
+    gift = Translated(conn, context.language).text(offering.name)
+    said = context.words.say("gift.left", gift=gift, name=context.names.name)
+    return {"said": said}

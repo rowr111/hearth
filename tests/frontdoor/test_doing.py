@@ -104,7 +104,11 @@ def gift_offered(conn):
         ("/api/hide", letter_left, "Hidden."),
         ("/api/revoke", friend_added, "Mossy's invite is revoked."),
         ("/api/decide", note_held, "The note is thrown away."),
-        ("/api/gift", gift_offered, "It is tucked in the hollow for Juniper to find."),
+        (
+            "/api/gift",
+            gift_offered,
+            "You left a brass bell in the willow's hollow for Juniper to find.",
+        ),
     ],
 )
 def test_each_of_the_owner_s_actions_is_done_as_the_page_does_it(

@@ -1,7 +1,9 @@
-"""The old willow's hollow on the Town page (see api.hollow): its card, what waits in
-the hollow and, for the owner, the day's gifts to leave there, and its form, leaving
-one, from the owner or anonymously."""
+"""The old willow's hollow on the Town page (see api.hollow): its card, how many
+gifts wait in the hollow; for the owner, the form to leave one of the day's gifts
+there, which the panels carry; and what the form does, leave one, from the owner or
+anonymously."""
 
+from dataclasses import replace
 from datetime import timedelta
 from http import HTTPStatus
 
@@ -9,8 +11,9 @@ from api_town import NOW, fresh, in_japanese, refused, translate
 from gifting import BELL, CAKE, FROG
 
 from hearth.mail.people import KEEPER
-from hearth.site.api.hollow import ANONYMOUS, leave_gift
-from hearth.site.api.town import cards
+from hearth.site.api.hollow import ANONYMOUS, gift_form, leave_gift
+from hearth.site.api.town import cards, panels
+from hearth.site.translated import Translated
 from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
 
@@ -26,17 +29,41 @@ def said(text):
     return {"said": {"text": text}}
 
 
+def form_for(context, conn):
+    """The gift form, as the panels carry it for `context`."""
+    return gift_form(context, conn, Translated(conn, context.language))
+
+
 # --- The card -----------------------------------------------------------------------
+
+
+def test_the_card_says_how_many_gifts_wait_to_anyone(town):
+    conn, owner, visitor = town
+    nothing = {
+        "title": "The willow's hollow",
+        "waiting": "Nothing is tucked in the hollow.",
+    }
+    assert cards(owner)["hollow"] == nothing
+    [cake, bell, _] = offer(conn)
+    finds = Finds(conn, ())
+    finds.leave_gift(cake, KEEPER, NOW)
+    finds.leave_gift(bell, None, NOW)
+    two = "2 things are tucked in the hollow, waiting for Juniper."
+    for context in (owner, visitor):
+        assert cards(context)["hollow"] == {"title": nothing["title"], "waiting": two}
+    finds.take_waiting()
+    assert cards(owner)["hollow"]["waiting"] == (
+        "Something is tucked in the hollow, waiting for Juniper."
+    )
+
+
+# --- The form ------------------------------------------------------------------------
 
 
 def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
     conn, owner, _ = town
     cake, bell, frog = offer(conn)
-    card = cards(owner)["hollow"]
-    assert card["title"] == "The willow's hollow"
-    assert card["waiting"] == "Nothing is tucked in the hollow."
-    assert card["friends"] is None
-    form = card["leave"]
+    form = form_for(owner, conn)
     assert (form["token"], form["signs"]) == (owner.token, False)
     assert form["heading"] == "Leave a gift for Juniper"
     assert form["kinds"] == [
@@ -67,11 +94,16 @@ def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
     ]
     assert form["named"] == "Juniper will know it is from you, as will anyone watching."
     assert form["anonymous"] == "Leave it anonymously"
+    assert (form["button"], form["another"], form["close"]) == (
+        "Leave it in the hollow",
+        "Leave another",
+        "Close",
+    )
 
 
 def test_before_the_day_s_gifts_are_offered_there_is_nothing_to_leave(town):
-    _, owner, _ = town
-    form = cards(owner)["hollow"]["leave"]
+    conn, owner, _ = town
+    form = form_for(owner, conn)
     assert form["kinds"] == []
     assert form["nothing"] == "There are no gifts to leave just now."
 
@@ -79,28 +111,19 @@ def test_before_the_day_s_gifts_are_offered_there_is_nothing_to_leave(town):
 def test_the_day_before_s_gifts_may_be_left_until_the_new_day_s_are_offered(town):
     conn, owner, _ = town
     offer(conn, TODAY - timedelta(days=1))
-    [food, _, _] = cards(owner)["hollow"]["leave"]["kinds"]
+    [food, _, _] = form_for(owner, conn)["kinds"]
     [yesterdays] = food["gifts"]
     [cake, _, _] = offer(conn)
-    [food, _, _] = cards(owner)["hollow"]["leave"]["kinds"]
+    [food, _, _] = form_for(owner, conn)["kinds"]
     assert food["gifts"] == [{"id": cake.id, "said": [said("a honey cake")]}]
     assert yesterdays["id"] != cake.id
 
 
-def test_anyone_else_sees_what_waits_and_that_friends_can_leave_gifts(town):
-    conn, owner, visitor = town
-    [cake, bell, _] = offer(conn)
-    finds = Finds(conn, ())
-    finds.leave_gift(cake, KEEPER, NOW)
-    finds.leave_gift(bell, None, NOW)
-    card = cards(visitor)["hollow"]
-    assert card["leave"] is None
-    assert card["friends"] == "Friends can leave gifts for Juniper here."
-    assert card["waiting"] == "2 things are tucked in the hollow, waiting for Juniper."
-    finds.take_waiting()
-    assert cards(owner)["hollow"]["waiting"] == (
-        "Something is tucked in the hollow, waiting for Juniper."
-    )
+def test_the_form_is_the_owner_s_alone_under_the_thought_and_the_feed(world):
+    conn, owner = world
+    offer(conn)
+    assert panels(owner)["right"]["gift"]["heading"] == "Leave a gift for Juniper"
+    assert panels(replace(owner, visitor=True))["right"]["gift"] is None
 
 
 def test_the_gifts_are_named_as_the_translations_have_them(town):
@@ -109,7 +132,7 @@ def test_the_gifts_are_named_as_the_translations_have_them(town):
     kane = "".join(map(chr, (0x771F, 0x936E, 0x306E, 0x9234)))
     translate(conn, "a brass bell", en="a brass bell", ja=kane)
     context = in_japanese(owner)
-    [food, trinket, _] = cards(context)["hollow"]["leave"]["kinds"]
+    [food, trinket, _] = form_for(context, conn)["kinds"]
     [bell] = trinket["gifts"]
     assert bell["said"] == [said(kane)]
     # Not translated yet: shown as it was written, marked English.
@@ -124,7 +147,8 @@ def test_the_owner_leaves_a_gift_in_the_hollow(town):
     conn, owner, _ = town
     [_, bell, _] = offer(conn)
     done = leave_gift(owner, conn, {"offering": str(bell.id)})
-    assert done == {"said": "It is tucked in the hollow for Juniper to find."}
+    left = "You left a brass bell in the willow's hollow for Juniper to find."
+    assert done == {"said": left}
     [waiting] = Finds(fresh(conn), ()).waiting()
     assert (waiting.name, waiting.gift, waiting.given_by) == (
         "a brass bell",
@@ -142,6 +166,18 @@ def test_a_gift_left_anonymously_says_no_one(town):
     leave_gift(owner, conn, {"offering": str(cake.id), "anonymous": ANONYMOUS})
     [waiting] = Finds(fresh(conn), ()).waiting()
     assert waiting.given_by is None
+
+
+def test_what_was_left_is_named_as_the_translations_have_it(town):
+    conn, owner, _ = town
+    [_, bell, _] = offer(conn)
+    kane = "".join(map(chr, (0x771F, 0x936E, 0x306E, 0x9234)))
+    translate(conn, "a brass bell", en="a brass bell", ja=kane)
+    context = in_japanese(owner)
+    done = leave_gift(context, conn, {"offering": str(bell.id)})
+    name = context.names.name
+    assert done == {"said": context.words.say("gift.left", gift=kane, name=name)}
+    assert kane in done["said"]
 
 
 def test_a_gift_no_longer_on_offer_is_refused(town):

@@ -171,15 +171,18 @@ close = "閉じる"
 title = "柳のうろ"
 waiting = "うろの中で、{count}個のものが{name}を待っています。"
 nothing = "うろには何も入っていません。"
-leave_heading = "{name}に贈り物を置く"
+
+[gift]
+heading = "{name}に贈り物を置く"
 nothing_offered = "いまは置ける贈り物がありません。"
 named = "あなたからだと{name}にわかります。見ている人にもわかります。"
 anonymous = "名前を伏せて置く"
 leave = "うろに置く"
-left = "{name}が見つけられるように、うろに置きました。"
-friends = "友だちはここで{name}に贈り物を置けます。"
+left = "{name}が見つけられるように、{gift}を柳のうろに置きました。"
+another = "もうひとつ置く"
+close = "閉じる"
 
-[cards.hollow.kinds]
+[gift.kinds]
 food = "食べもの"
 trinket = "小物"
 mend = "直すもの"

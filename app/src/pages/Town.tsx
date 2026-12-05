@@ -1,7 +1,7 @@
 // The Town page, the home page: the town, drawn in pixels (see TownView), with its
 // panels around it: the day and the weather above, how its needs are met, its
-// newest thought and what has happened just now beside it, and what it is doing
-// under it. The panels are asked for every few seconds and only what changed is
+// newest thought and what has happened just now beside it (with, for the owner, a
+// way to leave it a gift under them), and what it is doing under it. The panels are asked for every few seconds and only what changed is
 // redrawn, so the town itself is never interrupted. Its speaker goes in the header's
 // corner (see Speaker).
 
@@ -9,6 +9,7 @@ import { ASK_EVERY_MS, useAsked } from "../data/asking";
 import type { TownPanels } from "../data/town";
 import { useSpeaker } from "../Frame";
 import { FeedItem, Items, Page, Sentence, ThoughtItem, ToPage } from "../shown";
+import { LeaveGift } from "../town/Gifts";
 import { TownView } from "../town/TownView";
 
 export function Town() {
@@ -88,9 +89,10 @@ function Needs({ needs }: { needs: NonNullable<TownPanels["needs"]> }) {
 }
 
 // Its newest thought, and what has happened just now, each with a link to the whole
-// of it on the Details page.
+// of it on the Details page; and under them, for the owner, the link that opens
+// the form to leave a gift in the willow's hollow (see LeaveGift).
 function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
-  const { thinking, lately } = right;
+  const { thinking, lately, gift } = right;
   return (
     <>
       <section className="thinking">
@@ -119,6 +121,7 @@ function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
           <ToPage link={lately.more} />
         </p>
       </section>
+      {gift && <LeaveGift form={gift} />}
     </>
   );
 }

@@ -492,13 +492,7 @@ export function TownView({ words }: { words?: TownWords }) {
         hidden={!card}
         ref={cardRef}
       >
-        {card && (
-          <TownCard
-            name={card.name}
-            cards={card.cards}
-            onChanged={() => void showCard(card.placed, card.name)}
-          />
-        )}
+        {card && <TownCard name={card.name} cards={card.cards} />}
       </div>
       <WritingPopup
         card={popup?.name === "writing" ? popup.cards.writing : null}

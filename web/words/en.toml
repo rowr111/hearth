@@ -198,22 +198,27 @@ notebook = "{name}'s notebook"
 nothing_copied = "Nothing copied out yet."
 close = "Close"
 
-# The old willow's hollow: whether anything is tucked in it for the resident; for
-# the owner, the day's gifts to leave there, by kind, saying who will know whom
-# one is from; and for anyone else, that friends can leave gifts there.
+# The old willow's hollow: how many gifts are tucked in it for the resident.
 [cards.hollow]
 title = "The willow's hollow"
 waiting = { one = "Something is tucked in the hollow, waiting for {name}.", other = "{count} things are tucked in the hollow, waiting for {name}." }
 nothing = "Nothing is tucked in the hollow."
-leave_heading = "Leave a gift for {name}"
+
+# The owner's gift popup, opened by its heading, a link under the newest thought and
+# the feed on the Town page: the day's gifts to leave in the old willow's hollow, by
+# kind, saying who will know whom one is from; once one is left, that it is, by its
+# name ({gift}), with a button to leave another.
+[gift]
+heading = "Leave a gift for {name}"
 nothing_offered = "There are no gifts to leave just now."
 named = "{name} will know it is from you, as will anyone watching."
 anonymous = "Leave it anonymously"
 leave = "Leave it in the hollow"
-left = "It is tucked in the hollow for {name} to find."
-friends = "Friends can leave gifts for {name} here."
+left = "You left {gift} in the willow's hollow for {name} to find."
+another = "Leave another"
+close = "Close"
 
-[cards.hollow.kinds]
+[gift.kinds]
 food = "Something to eat"
 trinket = "A trinket"
 mend = "Something to mend"

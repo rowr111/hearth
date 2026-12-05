@@ -19,7 +19,7 @@ resident. The only things that write are the forms: the note page's (see api.not
 leave a letter in the mailbox, answer the resident's ask to learn a craft, or take a
 letter down (see hiding); the Friends page's (see api.friends) revoke a friend's
 invite, or let a note held for the owner through, or throw it away; and the Town
-page's card for the old willow's hollow (see api.hollow) leaves a gift in it. The
+page's gift popup (see api.hollow) leaves a gift in the old willow's hollow. The
 same come in at the front door, and are done the same way (see frontdoor.queue). Only fixed paths
 are served, and no file is ever opened from a name in a request: a painting's picture
 is opened by a name made here from its number alone. The language
@@ -209,8 +209,8 @@ FRIEND_DATA: Mapping[str, Callable[[PageContext], object]] = {
     asked: PUBLIC_DATA[asked] for asked in ("/api/town/cards", "/api/letters")
 }
 # What the app asks hearth to do, by path, each with what it is, for the log, if
-# it cannot be saved: the note page's forms, the Friends page's, and the hollow's
-# card's.
+# it cannot be saved: the note page's forms, the Friends page's, and the Town page's
+# gift popup's.
 APP_ACTIONS: Mapping[str, tuple[Action, str]] = {
     "/api/note": (leave_note, "save the note"),
     "/api/craft": (answer_craft, "save the answer"),

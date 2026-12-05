@@ -728,7 +728,11 @@ h3 {
   white-space: pre-wrap;
 }
 
-.work-title {
+/* A work's title, which opens it in a popup, and the link beside the town that
+   opens the gift popup: buttons that look like links. */
+
+.work-title,
+.gift-link {
   padding: 0;
   color: var(--accent);
   text-align: left;
@@ -891,6 +895,25 @@ h3 {
   }
 }
 
+/* The gift popup, as wide as one to read in: the day's gifts, a kind to a column
+   side by side where there is room for them (one under another on a phone), then
+   whom it says a gift is from close above the choice to leave it anonymously. */
+
+.popup:has(.gifts) {
+  width: min(40rem, 92vw);
+}
+
+.gift-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.gifts .status {
+  margin: 0;
+}
+
 /* The den's bookshelf, in a popup: a book by its title, a little bolder (not in
    italics, which Japanese does not use), and a line from its notebook set off as a
    quotation, its line breaks kept. */
@@ -951,18 +974,6 @@ h3 {
 
 .town-card .mending .status {
   margin: 0.1rem 0 0.2rem;
-}
-
-/* The willow's hollow's card: under what waits there, the form to leave a gift,
-   under a heading of its own, whom it says a gift is from close above the choice
-   to leave it anonymously. */
-
-.town-card .hollow h4 {
-  margin: 0.75rem 0 0.25rem;
-}
-
-.town-card .hollow .status {
-  margin: 0;
 }
 
 /* The header's top right corner: on every page, the language picker, a small
@@ -1246,7 +1257,8 @@ header.with-me:has(.volume) {
 }
 
 /* The two boxes on the right: its newest thought, and the newest lines of its feed,
-   each ending in a quiet link to the whole of it on the Details page. */
+   each ending in a quiet link to the whole of it on the Details page. Under them,
+   for the owner, a box holding only the link that opens the gift popup. */
 
 .town-page .more {
   margin: 0.5rem 0 0;

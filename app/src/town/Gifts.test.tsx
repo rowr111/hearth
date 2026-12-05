@@ -1,0 +1,156 @@
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { GiftForm } from "../data/town";
+import { fakeHearth, inApp, popupDialogs, sent } from "../testing";
+import { LeaveGift } from "./Gifts";
+
+popupDialogs();
+
+const FORM: GiftForm = {
+  token: "the-token",
+  signs: false,
+  trouble: "Try again in a moment.",
+  heading: "Leave a gift for Juniper",
+  kinds: [
+    {
+      kind: "food",
+      label: "Something to eat",
+      gifts: [{ id: 1, said: [{ said: { text: "a honey cake" } }] }],
+    },
+    {
+      kind: "trinket",
+      label: "A trinket",
+      gifts: [{ id: 2, said: [{ said: { text: "a brass bell" } }] }],
+    },
+    {
+      kind: "mend",
+      label: "Something to mend",
+      gifts: [
+        {
+          id: 3,
+          said: [
+            { said: { text: "a wind-up frog" } },
+            ": ",
+            { said: { text: "its key will not turn" } },
+          ],
+        },
+      ],
+    },
+  ],
+  nothing: "There are no gifts to leave just now.",
+  named: "Juniper will know it is from you, as will anyone watching.",
+  anonymous: "Leave it anonymously",
+  button: "Leave it in the hollow",
+  another: "Leave another",
+  close: "Close",
+};
+
+const LEFT =
+  "You left a brass bell in the willow's hollow for Juniper to find.";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function dialog() {
+  return document.querySelector("dialog");
+}
+
+// Its link, clicked: the popup with the form opens.
+function opened(form: GiftForm = FORM) {
+  inApp(<LeaveGift form={form} />);
+  expect(dialog()?.hasAttribute("open")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: form.heading }));
+  expect(dialog()?.hasAttribute("open")).toBe(true);
+}
+
+it("is a link in a box of its own that opens the form in a popup", () => {
+  inApp(<LeaveGift form={FORM} />);
+  const link = screen.getByRole("button", { name: "Leave a gift for Juniper" });
+  expect(link.className).toBe("gift-link");
+  expect(link.closest("section")?.className).toBe("gift");
+  fireEvent.click(link);
+  expect(dialog()?.hasAttribute("open")).toBe(true);
+  expect(
+    screen.getByRole("heading", { name: "Leave a gift for Juniper" }).tagName,
+  ).toBe("H2");
+  expect(screen.getByText("Something to mend").tagName).toBe("LEGEND");
+  expect(
+    screen.getByLabelText("a wind-up frog: its key will not turn"),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Juniper will know it is from you, as will anyone watching.",
+    ).className,
+  ).toBe("status");
+});
+
+it("leaves the gift chosen, anonymously if asked, and says so in the form's place", async () => {
+  const asked = fakeHearth(() => undefined, {
+    status: 200,
+    body: { said: LEFT },
+  });
+  opened();
+  fireEvent.click(screen.getByLabelText("a brass bell"));
+  fireEvent.click(screen.getByLabelText("Leave it anonymously"));
+  fireEvent.click(screen.getByText("Leave it in the hollow"));
+  const said = await screen.findByText(LEFT);
+  expect(said.className).toBe("sent");
+  expect(said.parentElement?.getAttribute("aria-live")).toBe("polite");
+  expect(sent(asked)).toEqual([
+    ["/api/gift", { token: "the-token", offering: "2", anonymous: "1" }],
+  ]);
+  expect(document.querySelector("form")).toBeNull();
+  // Another, from the form again, with nothing chosen.
+  fireEvent.click(screen.getByRole("button", { name: "Leave another" }));
+  expect(screen.queryByText(LEFT)).toBeNull();
+  const bell = screen.getByLabelText("a brass bell") as HTMLInputElement;
+  expect(bell.checked).toBe(false);
+  const anonymously = screen.getByLabelText(
+    "Leave it anonymously",
+  ) as HTMLInputElement;
+  expect(anonymously.checked).toBe(false);
+});
+
+it("opens at the form each time, not at what was said before", async () => {
+  fakeHearth(() => undefined, { status: 200, body: { said: LEFT } });
+  opened();
+  fireEvent.click(screen.getByLabelText("a brass bell"));
+  fireEvent.click(screen.getByText("Leave it in the hollow"));
+  await screen.findByText(LEFT);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(dialog()?.hasAttribute("open")).toBe(false);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Leave a gift for Juniper" }),
+  );
+  expect(screen.queryByText(LEFT)).toBeNull();
+  expect(document.querySelector("form")).not.toBeNull();
+});
+
+it("says why a gift could not be left, keeping what was chosen", async () => {
+  const asked = fakeHearth(() => undefined, {
+    status: 409,
+    body: {
+      refused: ["That gift is no longer on offer; there are new ones today."],
+    },
+  });
+  opened();
+  fireEvent.click(screen.getByLabelText("a honey cake"));
+  fireEvent.click(screen.getByText("Leave it in the hollow"));
+  const why = await screen.findByText(/no longer on offer/);
+  expect(why.closest("p")?.className).toBe("refused");
+  expect(sent(asked)).toEqual([
+    ["/api/gift", { token: "the-token", offering: "1" }],
+  ]);
+  const cake = screen.getByLabelText("a honey cake") as HTMLInputElement;
+  expect(cake.checked).toBe(true);
+});
+
+it("says when there are no gifts to leave", () => {
+  opened({ ...FORM, kinds: [] });
+  expect(
+    screen.getByText("There are no gifts to leave just now.").tagName,
+  ).toBe("P");
+  expect(document.querySelector("form")).toBeNull();
+});
