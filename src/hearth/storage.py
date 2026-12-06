@@ -745,6 +745,10 @@ def connect(path: Path, backups: Path | None = None) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 5000")
+        # What is wiped or deleted (a discarded note's text, a letter taken down, a
+        # forgotten memory) is overwritten in the file, not left in its free space,
+        # where a copy of the file would take it along.
+        conn.execute("PRAGMA secure_delete = ON")
         _migrate(conn, backups)
         _check_tables(conn, path)
     except BaseException:
@@ -877,9 +881,13 @@ def load_state_value(conn: sqlite3.Connection, name: str) -> Any | None:
 def copy_database(conn: sqlite3.Connection, to: Path) -> None:
     """Copy the database `conn` is open on to a file at `to`, whole and consistent
     even while it is being written to, with SQLite's own backup (a plain copy of
-    the file may catch it halfway through a write)."""
-    with closing(sqlite3.connect(to)) as copy:
+    the file may catch it halfway through a write). Friends' notes still waiting to
+    be checked are left out of the copy, as one may yet be discarded, and nothing
+    of a discarded note is kept (see screening)."""
+    with closing(sqlite3.connect(to, autocommit=True)) as copy:
         conn.backup(copy)
+        copy.execute("PRAGMA secure_delete = ON")
+        copy.execute("DELETE FROM letters WHERE screening = 'waiting'")
 
 
 def _migrate(conn: sqlite3.Connection, backups: Path | None = None) -> None:

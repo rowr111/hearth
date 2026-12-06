@@ -359,22 +359,30 @@ function turn_problem(array $turn): ?string
  * Keep hearth's answers (see turn_problem), by item id, each once: an item answered
  * before, or not in the queue (let go already, or never there), is left as it is.
  * They are kept as they came, an object as hearth sent them, so an empty object in
- * one stays one.
+ * one stays one. Once answered, a form lets go of what it said (its fields), so what
+ * a friend wrote stays here only until hearth has it; a gift keeps which of the
+ * day's it was, as each is left once (see gifts_left_lately). A read keeps its
+ * fields, by which asking the same again is matched (see enqueue_read).
  */
 function take_answers(\PDO $store, array|object $answers): void
 {
     $answered = $store->prepare(
-        'UPDATE queue SET answer = ?, answered_at = ? WHERE id = ? AND answer IS NULL'
+        'UPDATE queue SET answer = ?, answered_at = ?, fields = CASE '
+        . "WHEN method != 'POST' THEN fields "
+        . "WHEN kind = ? THEN json_object('offering', json_extract(fields, '$.offering')) "
+        . "ELSE '{}' END "
+        . 'WHERE id = ? AND answer IS NULL'
     );
     foreach ($answers as $id => $answer) {
-        $answered->execute([json_encode($answer, JSON_THROW_ON_ERROR), now_ms(), $id]);
+        $answered->execute([json_encode($answer, JSON_THROW_ON_ERROR), now_ms(), GIFT, $id]);
     }
 }
 
 /**
  * Let go of every item answered ANSWERS_KEPT_FOR_MS ago or more, but a friend's note
  * or gift until it was asked FRIEND_FORMS_COUNTED_FOR_MS ago, so it is counted (see
- * left_lately); and of every read still unanswered READS_WAIT_FOR_MS after it was
+ * left_lately), with nothing left of what it said by then but a gift's choice (see
+ * take_answers); and of every read still unanswered READS_WAIT_FOR_MS after it was
  * asked.
  */
 function forget_answered(\PDO $store): void

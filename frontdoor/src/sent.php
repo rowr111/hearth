@@ -44,7 +44,8 @@ const SENT_DATA = [
 // page's and the Friends page's too; a friend's, what of the public view is theirs
 // alone (Letters, with their form and their notes not yet shown to everyone, the
 // town's cards, and the Town page's panels, with their gift form); and how long a
-// piece of a view is given after it was sent, in seconds.
+// piece of a view is given after it was sent, in seconds, and how long it is kept
+// before it is deleted (see forget_old_views).
 const OWNER_DATA = [...SENT_DATA, '/api/note' => 'note', '/api/friends' => 'friends'];
 const FRIEND_DATA = [
     '/api/town' => 'town',
@@ -52,6 +53,7 @@ const FRIEND_DATA = [
     '/api/letters' => 'letters',
 ];
 const VIEW_FRESH_FOR = 90;
+const VIEW_KEPT_FOR = 2 * VIEW_FRESH_FOR;
 
 // The types of the app's files that are kept, by extension, as hearth serves them;
 // what an app's file may be called (in its build's assets folder, of one of those
@@ -151,7 +153,8 @@ function data_problem(array $sent): ?string
 
 /**
  * Keep data hearth sent (see data_problem), each in its own file, each view apart
- * from the public view's and from every other.
+ * from the public view's and from every other; and let go of the old pieces of views
+ * (see forget_old_views).
  */
 function keep_data(array $config, array $sent): void
 {
@@ -165,6 +168,32 @@ function keep_data(array $config, array $sent): void
             foreach ($paths as $path => $text) {
                 write_whole(data_file($config, $language, $path, $person), $text);
             }
+        }
+    }
+    forget_old_views($config);
+}
+
+/**
+ * Delete every piece of a view not sent for VIEW_KEPT_FOR, and the folders that
+ * leaves empty. It is no longer given by then (see sent_data), and so nothing someone
+ * was shown, such as a note of theirs waiting to be checked that was then discarded,
+ * stays here for long once they stop watching, or may no longer watch.
+ */
+function forget_old_views(array $config): void
+{
+    $views = $config['data'] . '/sent-views';
+    $old = time() - VIEW_KEPT_FOR;
+    foreach (glob($views . '/*/*/*.json') ?: [] as $file) {
+        if (filemtime($file) < $old) {
+            unlink($file);
+        }
+    }
+    $languages = glob($views . '/*/*', GLOB_ONLYDIR) ?: [];
+    $people = glob($views . '/*', GLOB_ONLYDIR) ?: [];
+    // Each language's folder first, then the person's, once those are gone.
+    foreach ([...$languages, ...$people] as $folder) {
+        if (scandir($folder) === ['.', '..']) {
+            rmdir($folder);
         }
     }
 }

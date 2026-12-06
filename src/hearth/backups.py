@@ -3,7 +3,8 @@
 Once a real day, at the loop's first tick of the day (so at once if hearth was off
 at midnight), the database is copied, with SQLite's own backup, which is safe while
 hearth runs, and so are the folders written as it lives: its diary, its works and
-the identity file. Each day's copies go in a folder of their own in the backups
+the identity file. Friends' notes still waiting to be checked are left out of the
+copy, as one may yet be discarded (see storage.copy_database). Each day's copies go in a folder of their own in the backups
 folder, named for the day, and only the newest KEEP_DAYS are kept. The books, which
 can be fetched again, the logs, the front door run on this machine, and its secret,
 which can be made again, are not copied. A backup that cannot be made is logged and

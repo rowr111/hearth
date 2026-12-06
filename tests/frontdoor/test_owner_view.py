@@ -139,6 +139,18 @@ def test_the_owner_s_view_is_not_given_once_it_is_old(front_door, tmp_path, owne
     assert ask(front_door, "/api/frame", headers=on(owner))[0] == 200
 
 
+def test_a_view_not_sent_for_a_while_is_deleted(front_door, tmp_path):
+    push(front_door, DATA, {"views": {"keeper": OWNER_VIEW, FRIEND: MOSSYS}})
+    views = tmp_path / "sent-views"
+    # The owner stopped watching ten minutes ago; the friend is still watching.
+    long_ago = time.time() - 10 * 60
+    for piece in (views / "keeper").rglob("*.json"):
+        os.utime(piece, (long_ago, long_ago))
+    push(front_door, DATA, {"data": EVERYONE})
+    assert not (views / "keeper").exists()
+    assert (views / FRIEND / "en" / "letters.json").is_file()
+
+
 def test_hearth_is_told_who_is_watching(front_door, tmp_path):
     push(front_door, "/from-hearth/shell", SHELL)
     assert turn(front_door)["watching"] == []

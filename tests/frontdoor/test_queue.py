@@ -140,6 +140,23 @@ def test_an_answer_is_let_go_an_hour_on(front_door, tmp_path):
     assert [item["id"] for item in queued(tmp_path)] == [waiting]
 
 
+def test_once_answered_a_form_keeps_nothing_of_what_it_said(front_door, tmp_path):
+    note, gift, read = enqueue(
+        tmp_path,
+        ["/api/note", FRIEND, "en", {"note": "My address is 12 Pond Lane."}],
+        ["/api/gift", FRIEND, "en", {"offering": "4", "anonymous": "1"}],
+        ["/api/friends", "keeper", "en", {"q": "moss"}, "GET", "d" * 64],
+    )
+    push(front_door, QUEUE, {"answers": {note: TAKEN, gift: TAKEN, read: TAKEN}})
+    kept = {item["id"]: json.loads(item["fields"]) for item in queued(tmp_path)}
+    # Each still kept a while (a friend's note and gift for the day they count),
+    # but a gift keeps only which of the day's it was, and a read what it asked, by
+    # which asking the same again is matched.
+    assert kept == {note: {}, gift: {"offering": "4"}, read: {"q": "moss"}}
+    stored = b"".join(path.read_bytes() for path in tmp_path.glob("store.sqlite3*"))
+    assert b"12 Pond Lane" not in stored
+
+
 @pytest.mark.parametrize(
     "sent",
     [

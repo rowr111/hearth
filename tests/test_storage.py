@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from hearth import storage
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER
 from hearth.storage import StorageError
 
 
@@ -238,6 +240,36 @@ def test_a_new_database_keeps_no_copy(tmp_path):
     storage.connect(tmp_path / "hearth.sqlite3", backups=backups).close()
 
     assert not backups.exists()
+
+
+def test_a_copy_leaves_out_notes_still_waiting_to_be_checked(tmp_path, conn):
+    at = datetime(2026, 12, 7, 9, tzinfo=UTC)
+    letters = Letters(conn)
+    letters.leave("mossy", at, "Meet me by the pond, by the old mill. " * 10)
+    letters.leave(KEEPER, at, "Good morning.")
+    copy = tmp_path / "copy.sqlite3"
+
+    storage.copy_database(conn, copy)
+
+    with closing(sqlite3.connect(copy)) as copied:
+        assert [row[0] for row in copied.execute("SELECT text FROM letters")] == [
+            "Good morning."
+        ]
+    assert b"by the pond" not in copy.read_bytes()
+
+
+def test_a_discarded_note_leaves_nothing_of_it_in_a_copy(tmp_path, conn):
+    at = datetime(2026, 12, 7, 9, tzinfo=UTC)
+    letters = Letters(conn)
+    # Long enough that the space its text took is not all taken again by the row
+    # with its text wiped, so what is left of it shows unless it is written over.
+    note = letters.leave("mossy", at, "I live at 12 Pond Lane, by the old mill. " * 10)
+    letters.screened(note, False, at)
+    copy = tmp_path / "copy.sqlite3"
+
+    storage.copy_database(conn, copy)
+
+    assert b"12 Pond Lane" not in copy.read_bytes()
 
 
 def test_an_upgrade_can_rebuild_a_table_others_refer_to(tmp_path, monkeypatch):
