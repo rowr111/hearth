@@ -145,7 +145,7 @@ stream = [3, 8]
 [poses]
 "sit on the bench and watch" = "perch"
 "sit on a stepping stone and listen" = "sit"
-"curl up by the lamp" = "sit"
+"curl up by the lamp" = "curl"
 "watch the stars" = "sit"
 "look in the willow's hollow" = "reach"
 "wash the food in the stream and eat it" = "wash"
