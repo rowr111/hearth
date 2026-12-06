@@ -23,8 +23,6 @@ memories = "Memories"
 details = "Details"
 note = "Leave a note"
 friends = "Friends"
-# The same, while friends' notes are held for the owner.
-friends_held = { one = "Friends (1 held)", other = "Friends ({count} held)" }
 # Where anyone watching reads the letters (see [letters]).
 letters = "Letters"
 # What anyone may want to know about the town and the resident, last for everyone
@@ -475,7 +473,7 @@ sent = "Your note is in the mailbox."
 # A friend's note is checked before it goes in the mailbox.
 sent_friend = "{friend}'s note will be in the mailbox once it has been checked."
 # The same, said to the friend, who left it at the front door; and, once it has been
-# checked and let through, what their page says instead.
+# checked and has passed, what their page says instead.
 sent_yours = "Your note will be in the mailbox once it has been checked."
 checked_yours = "Your note has been checked and is in the mailbox."
 no_notes = "No notes yet."
@@ -499,9 +497,8 @@ answered = "answered"
 read = "read {when}"
 in_the_mailbox = "in the mailbox"
 waiting = "waiting to be checked"
-held = "held for you: {why}"
-# A friend's note the owner let through once it was held, and what became of it.
-let_through = "let through by you, {status}"
+# A friend's own note the check discarded, said in place of its text, which is gone.
+discarded = "Not passed on: it was rejected by the filter."
 # Taking a letter down, for good, and the question that comes first.
 hide = "Hide"
 hide_yours = "Hide your note?"
@@ -553,18 +550,6 @@ confirm_text = "This cannot be undone: {friend} will not be able to write to {na
 confirm = "Revoke the invite"
 keep = "Keep it"
 revoked = "{friend}'s invite is revoked."
-# Friends' notes held for the owner: held when they were checked, or not checked yet.
-held_title = "Held for you"
-held_about = "These notes from friends have not gone to {name}. Let one through, and {name} will find it in the mailbox; throw one away, and no one will see it."
-held_why = "held: {why}"
-# After the heading's line, when more are held than are shown at once.
-held_more = { one = "1 more is waiting behind these, and comes up as these are decided.", other = "{count} more are waiting behind these, and come up as these are decided." }
-not_checked = "not checked yet"
-let_through = "Let it through"
-throw_away = "Throw it away"
-revoke_their = "Revoke {friend}'s invite"
-let_through_done = "The note is let through: {name} will find it in the mailbox."
-throw_away_done = "The note is thrown away."
 # At the front door alone: an invite for someone new, by the username they are to
 # have, and a new link for a friend who lost theirs; each link shown once.
 invite_title = "Invite a friend"
@@ -637,7 +622,7 @@ memories = "{page}: what it keeps for good, and what it has remembered most late
 details = "{page}: what it is told each time it thinks, what it thought, and a feed of everything it does, notices and feels."
 letters = "{page}: the notes written to {name}, and its replies."
 note = "{page}: write to {name}, and answer when it asks to learn a craft."
-friends = "{page}: everyone with an invite to write, and friends' notes held until they are checked."
+friends = "{page}: everyone with an invite to write, and how well {name} knows each of them."
 
 # What can be clicked in the town, and the speaker, on the pages that make sound.
 [about.clicking]
@@ -671,7 +656,6 @@ elsewhere = "This can only be sent from the hearth page."
 expired = "This form has expired. Reload the page and try again."
 ask_gone = "That ask is no longer waiting for an answer."
 no_friend = "There is no one with that invite."
-note_gone = "That note is no longer waiting for you."
 letter_gone = "That letter is no longer shown."
 gift_gone = "That gift is no longer on offer; there are new ones today."
 gift_left = "You already left that one today; choose another."

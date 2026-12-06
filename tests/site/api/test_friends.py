@@ -1,7 +1,7 @@
-"""The Friends page's data, the owner's alone (see api.friends): the notes held for
-the owner, everyone with an invite, with a search by name, the question whether to
-revoke an invite, and the friends whose invites are revoked; and what its forms
-do."""
+"""The Friends page's data, the owner's alone (see api.friends): everyone with an
+invite, with a search by name, the question whether to revoke an invite, and the
+friends whose invites are revoked, but never a friend's note before it has passed
+its check; and what its forms do."""
 
 import sqlite3
 from dataclasses import replace
@@ -16,17 +16,9 @@ from hearth.frontdoor.devices import PAIR, Devices
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.remembering.memory import Memory
-from hearth.site.api.friends import (
-    HELD_SHOWN,
-    decide,
-    friends,
-    invite,
-    new_link,
-    revoke,
-)
+from hearth.site.api.friends import friends, invite, new_link, revoke
 from hearth.site.api.note import note
 from hearth.site.api.shared import real_moment
-from hearth.translations import Translations
 
 
 def when(context, at):
@@ -38,14 +30,10 @@ def names(section):
     return [item["name"] for item in section["items"]]
 
 
-def held_note(conn, text="Call me on 555-0100!", checked=True):
-    """A note from Mossy held for the owner (or not checked yet), and Mossy."""
+def unchecked_note(conn, text="Call me on 555-0100!"):
+    """A note from Mossy not checked yet, and Mossy."""
     mossy = People(conn).add("Mossy", NOW)
-    letters = Letters(conn)
-    sent = letters.leave(mossy.id, NOW, text)
-    if checked:
-        letters.screened(sent, False, NOW, "shares a phone number")
-    return sent, mossy
+    return Letters(conn).leave(mossy.id, NOW, text), mossy
 
 
 # --- What the page shows ------------------------------------------------------------
@@ -62,7 +50,8 @@ def test_with_no_friends_yet_the_page_says_so(town):
     assert listed["about"] == "Everyone with an invite to write to Juniper."
     assert listed["search"] == {"label": "Search by name", "button": "Search"}
     assert listed["showing"] is None
-    assert (shown["held"], shown["revoked"], shown["confirm"]) == (None, None, None)
+    assert (shown["revoked"], shown["confirm"]) == (None, None)
+    assert "held" not in shown
 
 
 def test_each_friend_is_listed_with_when_they_came_and_their_notes(town):
@@ -75,8 +64,9 @@ def test_each_friend_is_listed_with_when_they_came_and_their_notes(town):
     for days, text in ((2, "Hello!"), (1, "Again!")):
         sent = letters.leave(mossy.id, NOW - timedelta(days=days), text)
         letters.screened(sent, True, NOW)
+    # One the check discarded is not counted among their notes.
+    letters.screened(letters.leave(mossy.id, NOW, "Buy pills!"), False, NOW)
     shown = friends(owner)
-    assert shown["held"] is None
     listed = shown["friends"]
     assert names(listed) == ["Bea", "Mossy"]
     bea_shown, mossy_shown = listed["items"]
@@ -142,14 +132,9 @@ def test_a_search_shows_only_the_names_with_its_words_in_them(town):
 def test_the_way_to_revoke_an_invite_keeps_the_search(town):
     conn, owner, _ = town
     mossy = People(conn).add("Moss Y", NOW)
-    letters = Letters(conn)
-    sent = letters.leave(mossy.id, NOW, "Call me on 555-0100!")
-    letters.screened(sent, False, NOW, "shares a phone number")
     shown = friends(owner, search="moss y")
     [listed] = shown["friends"]["items"]
     assert listed["revoke"]["href"] == f"/friends?q=moss+y&revoke={mossy.id}"
-    [held] = shown["held"]["items"]
-    assert held["revoke"]["href"] == f"/friends?q=moss+y&revoke={mossy.id}"
     # Without a search, or with one that searches for nothing, there is none to keep.
     for search in ("", " %_ "):
         [listed] = friends(owner, search=search)["friends"]["items"]
@@ -201,54 +186,15 @@ def test_a_revoked_friend_is_listed_apart_and_cannot_be_revoked_again(town):
     }
 
 
-def test_a_held_note_is_shown_to_the_owner_with_why_and_a_way_to_revoke(town):
+def test_the_owner_never_sees_a_friend_s_note_before_it_has_passed(town):
     conn, owner, _ = town
-    sent, mossy = held_note(conn)
-    held = friends(owner)["held"]
-    assert held["heading"] == "Held for you"
-    assert held["about"].startswith(
-        "These notes from friends have not gone to Juniper."
-    )
-    assert (held["letThrough"], held["throwAway"]) == (
-        "Let it through",
-        "Throw it away",
-    )
-    assert held["items"] == [
-        {
-            "letter": sent.id,
-            "name": "Mossy",
-            "status": [when(owner, NOW), "; held: shares a phone number"],
-            "said": {"text": "Call me on 555-0100!"},
-            "revoke": {
-                "href": f"/friends?revoke={mossy.id}",
-                "text": "Revoke Mossy's invite",
-            },
-        }
-    ]
-    # Once their invite is revoked, there is nothing more to revoke.
-    People(conn).revoke(mossy.id, NOW)
-    assert friends(owner)["held"]["items"][0]["revoke"] is None
-
-
-def test_so_many_held_notes_are_shown_at_once_the_oldest(town):
-    conn, owner, _ = town
-    mossy = People(conn).add("Mossy", NOW)
+    unchecked_note(conn, "Not checked yet: 555-0100")
+    bea = People(conn).add("Bea", NOW)
     letters = Letters(conn)
-    for number in range(HELD_SHOWN + 5):
-        letters.leave(mossy.id, NOW + timedelta(minutes=number), f"Note {number}.")
-    held = friends(owner)["held"]
-    shown = [item["said"]["text"] for item in held["items"]]
-    assert shown == [f"Note {number}." for number in range(HELD_SHOWN)]
-    assert held["about"].endswith(
-        " 5 more are waiting behind these, and come up as these are decided."
-    )
-
-
-def test_a_note_not_checked_yet_waits_for_the_owner_too(town):
-    conn, owner, _ = town
-    held_note(conn, "Hello!", checked=False)
-    [item] = friends(owner)["held"]["items"]
-    assert item["status"] == [when(owner, NOW), "; not checked yet"]
+    letters.screened(letters.leave(bea.id, NOW, "Discarded: 555-0199"), False, NOW)
+    fresh(conn)
+    for shown in (friends(owner), note(owner)):
+        assert "555-01" not in str(shown)
 
 
 def test_the_page_comes_in_japanese_too(town):
@@ -259,20 +205,6 @@ def test_the_page_comes_in_japanese_too(town):
     assert listed["heading"] == japanese.words.say("friends.title")
     assert listed["heading"] != owner.words.say("friends.title")
     assert names(listed) == ["Mossy"]
-
-
-def test_a_held_note_shows_as_written_and_on_a_japanese_page_marked_english(town):
-    conn, owner, _ = town
-    held_note(conn)
-    # Even when the same words were translated before, for a note let through: the
-    # owner decides on what was written.
-    denwa = "".join(map(chr, (0x96FB, 0x8A71)))
-    Translations(conn).keep({"Call me on 555-0100!": {"ja": denwa}}, NOW)
-    japanese = replace(owner, language="ja")
-    [item] = friends(japanese)["held"]["items"]
-    assert item["said"] == {"text": "Call me on 555-0100!", "lang": "en"}
-    [item] = friends(owner)["held"]["items"]
-    assert item["said"] == {"text": "Call me on 555-0100!"}
 
 
 # --- What its forms do ----------------------------------------------------------------
@@ -297,7 +229,7 @@ def test_a_revoke_that_fails_partway_changes_nothing_and_can_be_tried_again(
     town, monkeypatch
 ):
     conn, owner, _ = town
-    sent, mossy = held_note(conn)
+    sent, mossy = unchecked_note(conn)
 
     def hidden():
         row = (
@@ -322,55 +254,6 @@ def test_a_revoke_that_fails_partway_changes_nothing_and_can_be_tried_again(
     }
     assert People(fresh(conn)).get(mossy.id).revoked_at == NOW
     assert hidden()
-
-
-@pytest.mark.parametrize(
-    ("decision", "screening", "said"),
-    [
-        (
-            "let_through",
-            "let through",
-            "The note is let through: Juniper will find it in the mailbox.",
-        ),
-        ("throw_away", "thrown away", "The note is thrown away."),
-    ],
-)
-def test_the_owner_lets_a_held_note_through_or_throws_it_away(
-    town, decision, screening, said
-):
-    conn, owner, _ = town
-    sent, _ = held_note(conn)
-    fields = {"letter": str(sent.id), "decision": decision}
-    assert decide(owner, conn, fields) == {"said": said}
-    assert Letters(fresh(conn)).get(sent.id).screening == screening
-    assert friends(owner)["held"] is None
-    # Once decided, it cannot be decided again.
-    assert refused(decide, owner, fields) == (
-        HTTPStatus.CONFLICT,
-        ["That note is no longer waiting for you."],
-    )
-
-
-def test_a_decision_not_on_offer_is_refused(town):
-    conn, owner, _ = town
-    sent, _ = held_note(conn)
-    for decision in ("forget", "", "LET_THROUGH"):
-        status, _ = refused(
-            decide, owner, {"letter": str(sent.id), "decision": decision}
-        )
-        assert status == HTTPStatus.BAD_REQUEST
-    status, _ = refused(decide, owner, {"letter": "x", "decision": "throw_away"})
-    assert status == HTTPStatus.CONFLICT
-    assert Letters(fresh(conn)).get(sent.id).screening == "held"
-
-
-def test_a_note_thrown_away_is_shown_nowhere(town):
-    conn, owner, _ = town
-    sent, _ = held_note(conn)
-    decide(owner, conn, {"letter": str(sent.id), "decision": "throw_away"})
-    fresh(conn)
-    assert "555-0100" not in str(friends(owner))
-    assert "555-0100" not in str(note(owner))
 
 
 # --- Invites, made at the front door ---------------------------------------------------

@@ -43,7 +43,7 @@ class Mail:
     ) -> None:
         """`letters` keeps its letters, `board` the noticeboard, and `writer` writes
         its replies and pins. `screener` checks friends' notes before the resident
-        can find them; without one, each waits for the owner."""
+        can find them; without one, each waits unchecked."""
         self.life = life
         self.letters = letters
         self.board = board
@@ -71,16 +71,12 @@ class Mail:
             if verdict is None:
                 self._screen_after = now + SCREEN_AGAIN_AFTER
                 return
-            self.letters.screened(
-                letter, verdict.passes, self.life.clock.now(), verdict.why or None
-            )
+            self.letters.screened(letter, verdict.passes, self.life.clock.now())
             name = name_of(letter.person, known)
             if verdict.passes:
                 log.info("A note from %s passed its check.", name)
             else:
-                log.info(
-                    "A note from %s was held for the owner: %s.", name, verdict.why
-                )
+                log.info("A note from %s was discarded: %s.", name, verdict.why)
         self._screen_after = None
 
     def write_letter(self, at: datetime, place: str) -> None:

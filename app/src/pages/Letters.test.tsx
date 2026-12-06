@@ -24,6 +24,7 @@ const SHOWN: LettersPage = {
       reply: true,
       status: "Juniper wrote back to Mossy",
       waiting: false,
+      discarded: false,
       answering: null,
       said: { text: "Hello, Mossy." },
     },
@@ -33,6 +34,7 @@ const SHOWN: LettersPage = {
       reply: false,
       status: "from Mossy",
       waiting: false,
+      discarded: false,
       answering: "Answering: I wish for a pond.",
       said: { text: "Hello from Mossy.", lang: "en" },
     },
@@ -106,6 +108,7 @@ const FRIENDS: LettersPage = {
       reply: false,
       status: "from Mossy, waiting to be checked",
       waiting: true,
+      discarded: false,
       answering: null,
       said: { text: "Not checked yet." },
     },
@@ -194,6 +197,7 @@ it("says a friend's note has been checked once it has, and not before", async ()
     reply: false,
     status: "from Mossy, waiting to be checked",
     waiting: true,
+    discarded: false,
     answering: null,
     said: { text: "Hello, Juniper!" },
   };
@@ -201,7 +205,7 @@ it("says a friend's note has been checked once it has, and not before", async ()
   fireEvent.click(screen.getByText("Leave it in the mailbox"));
   const waiting = "Your note will be in the mailbox once it has been checked.";
   expect(await screen.findByText(waiting)).toBeTruthy();
-  // In the list and still waiting (or held, as they see it): what was said stays.
+  // In the list and still waiting: what was said stays.
   await waitFor(() =>
     expect(
       asked.mock.calls.filter(([path]) => path === "/api/letters").length,
@@ -226,7 +230,53 @@ it("says a friend's note has been checked once it has, and not before", async ()
   expect(screen.queryByText(waiting)).toBeNull();
 });
 
-it("keeps what was said of a note not in the list, as one thrown away", async () => {
+it("says a friend's note was not passed on once the check discards it", async () => {
+  let page: LettersPage = FRIENDS;
+  fakeHearth(() => page, {
+    status: 200,
+    body: {
+      said: "Your note will be in the mailbox once it has been checked.",
+      letter: 10,
+      checked: "Your note has been checked and is in the mailbox.",
+    },
+  });
+  inApp(<Letters />, "/letters");
+  fireEvent.change(await screen.findByLabelText("Your note"), {
+    target: { value: "Call me!" },
+  });
+  fireEvent.click(screen.getByText("Leave it in the mailbox"));
+  const waiting = "Your note will be in the mailbox once it has been checked.";
+  expect(await screen.findByText(waiting)).toBeTruthy();
+  // Discarded, its text gone: the list and the form both say it was not passed on.
+  const notPassed = "Not passed on: it was rejected by the filter.";
+  page = {
+    ...FRIENDS,
+    items: [
+      {
+        id: 10,
+        at: EVENING,
+        reply: false,
+        status: "from Mossy",
+        waiting: false,
+        discarded: true,
+        answering: null,
+        said: { text: notPassed },
+      },
+      ...FRIENDS.items,
+    ],
+  };
+  await act(async () => {
+    askAgain("/api/letters");
+  });
+  await waitFor(() => expect(screen.getAllByText(notPassed)).toHaveLength(2));
+  expect(document.querySelector(".write .sent")?.textContent).toBe(notPassed);
+  expect(screen.queryByText(waiting)).toBeNull();
+  expect(
+    screen.queryByText("Your note has been checked and is in the mailbox."),
+  ).toBeNull();
+});
+
+it("keeps what was said of a note not in the list, as one taken down", async () => {
   fakeHearth(() => FRIENDS, {
     status: 200,
     body: {

@@ -92,7 +92,7 @@ def test_the_public_pages_are_served(public, path):
 
 @pytest.mark.parametrize(
     "path",
-    ["/api/note", "/api/craft", "/api/hide", "/api/revoke", "/api/decide", "/note"],
+    ["/api/note", "/api/craft", "/api/hide", "/api/revoke", "/note"],
 )
 def test_nothing_can_be_sent_to_the_public_view(town, public, path):
     conn, _, visitor = town

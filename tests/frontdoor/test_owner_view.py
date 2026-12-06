@@ -497,7 +497,6 @@ def test_a_friend_may_send_only_a_note_or_a_gift(front_door, tmp_path, friend):
         "/api/hide",
         "/api/craft",
         "/api/revoke",
-        "/api/decide",
         "/api/invite",
         "/api/link",
     ):

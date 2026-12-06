@@ -1,8 +1,8 @@
 """Friendship: how well the resident knows each friend, from steady contact.
 
 It grows with the real days on which a friend wrote a note the resident read (one
-that passed its check, or that the owner let through; an answer to a pin on the
-noticeboard is a note too) or left it a gift by name: each day counted once,
+that passed its check; an answer to a pin on the noticeboard is a note too) or left
+it a gift by name: each day counted once,
 however much happened on it, in a row or not, and never by how much the resident
 liked or kept anything, so no one can play to its taste. A gift left anonymously is
 no one's, so it never counts. Nothing is lost for GRACE_DAYS away; after that, one

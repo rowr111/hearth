@@ -72,14 +72,14 @@ def test_the_rules_are_all_in_what_the_model_is_told():
         assert rule in told, rule
 
 
-def test_a_held_note_says_why_in_a_few_words(budget):
+def test_a_note_that_does_not_pass_says_why_in_a_few_words(budget):
     checker, _ = screener(budget, verdict(False, "shares a\nphone number"))
     assert checker.screen("Call me on 555-0100!") == Verdict(
         False, "shares a phone number"
     )
 
 
-def test_a_note_the_model_will_not_judge_is_held(budget):
+def test_a_note_the_model_will_not_judge_does_not_pass(budget):
     checker, _ = screener(budget, Answer("", "refused", "refusal"))
     assert checker.screen("Something awful.") == Verdict(False, REFUSED)
 

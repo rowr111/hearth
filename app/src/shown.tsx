@@ -267,12 +267,16 @@ const KEEPER = "keeper";
 
 // What to say of a note just sent (`outcome`): what hearth said once it has been
 // checked, if hearth said what that would be and the note is in `letters` and no
-// longer waiting; or else what hearth said.
+// longer waiting; that it was not passed on, if the check discarded it; or else
+// what hearth said.
 function checkedYet(outcome: Outcome, letters?: LetterItem[]): Outcome {
   if (!("said" in outcome) || outcome.checked === undefined) {
     return outcome;
   }
   const sent = letters?.find((letter) => letter.id === outcome.letter);
+  if (sent?.discarded) {
+    return { said: sent.said.text };
+  }
   return sent && !sent.waiting ? { said: outcome.checked } : outcome;
 }
 
@@ -285,8 +289,9 @@ function checkedYet(outcome: Outcome, letters?: LetterItem[]): Outcome {
 // page's, and Letters' for a friend at the front door, who writes only as
 // themselves. Given the page's `letters`, what hearth said of a friend's note (that
 // it will be in the mailbox once it has been checked) changes once it has been:
-// once the note is in the list and no longer waiting. While it waits (held, too, as
-// a friend sees it), or is not in the list at all, what was said stays.
+// once the note is in the list and no longer waiting, to say it is in the mailbox,
+// or that it was not passed on. While it waits, or is not in the list at all, what
+// was said stays.
 export function Write({
   write,
   outcome,

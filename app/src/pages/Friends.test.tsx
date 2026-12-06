@@ -61,7 +61,6 @@ const QUIET: FriendsPage = {
   signs: false,
   trouble: "Try again in a moment.",
   confirm: null,
-  held: null,
   friends: EVERYONE,
   revoked: null,
   invite: null,
@@ -92,24 +91,6 @@ const BUSY: FriendsPage = {
     text: "This cannot be undone.",
     confirm: "Revoke the invite",
     keep: "Keep it",
-  },
-  held: {
-    heading: "Held for you",
-    about: "These notes from friends have not gone to Juniper.",
-    items: [
-      {
-        letter: 7,
-        name: "Mossy",
-        status: [{ time: EVENING }, "; held: shares a phone number"],
-        said: { text: "Call me on 555-0100!" },
-        revoke: {
-          href: "/friends?revoke=mossy-id",
-          text: "Revoke Mossy's invite",
-        },
-      },
-    ],
-    letThrough: "Let it through",
-    throwAway: "Throw it away",
   },
   revoked: {
     heading: "Invites revoked",
@@ -193,14 +174,7 @@ it("puts what needs the owner first, and the revoked invites last", async () => 
   hearth();
   showAt("/friends?revoke=mossy-id");
   expect(await screen.findByText("Revoke Mossy's invite?")).toBeTruthy();
-  expect(columns()).toEqual([["confirm", "held"], "friends", "revoked"]);
-  const note = document.querySelector(".held li");
-  expect(note?.querySelector(".status")?.textContent).toBe(
-    `${EVENING.shown}; held: shares a phone number`,
-  );
-  expect(note?.querySelector(".entry")?.textContent).toBe(
-    "Call me on 555-0100!",
-  );
+  expect(columns()).toEqual([["confirm"], "friends", "revoked"]);
   expect(screen.getByText("Wren").closest("section")?.className).toBe(
     "revoked",
   );
@@ -241,31 +215,6 @@ it("revokes an invite once asked, says so, and asks no more", async () => {
   await waitFor(() =>
     expect(screen.queryByText("Revoke Mossy's invite?")).toBeNull(),
   );
-});
-
-it("lets a held note through, or throws it away, and says why it would not", async () => {
-  const asked = hearth({
-    status: 409,
-    body: { refused: ["That note is no longer waiting for you."] },
-  });
-  showAt("/friends?revoke=mossy-id");
-  fireEvent.click(await screen.findByText("Let it through"));
-  const why = await screen.findByText(
-    "That note is no longer waiting for you.",
-  );
-  expect(why.className).toBe("refused");
-  fireEvent.click(screen.getByText("Throw it away"));
-  await waitFor(() => expect(sent(asked)).toHaveLength(2));
-  expect(sent(asked)).toEqual([
-    [
-      "/api/decide",
-      { token: "the-token", letter: "7", decision: "let_through" },
-    ],
-    [
-      "/api/decide",
-      { token: "the-token", letter: "7", decision: "throw_away" },
-    ],
-  ]);
 });
 
 it("keeps the search through a revoke, its data asked for before it is shown", async () => {

@@ -65,7 +65,7 @@ from hearth.site.api.about import about
 from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame, me
-from hearth.site.api.friends import decide, friends, invite, new_link, revoke
+from hearth.site.api.friends import friends, invite, new_link, revoke
 from hearth.site.api.hollow import leave_gift
 from hearth.site.api.letters import letters
 from hearth.site.api.memories import memories
@@ -221,7 +221,6 @@ APP_ACTIONS: Mapping[str, tuple[Action, str]] = {
     "/api/craft": (answer_craft, "save the answer"),
     "/api/hide": (hide, "take the letter down"),
     "/api/revoke": (revoke, "revoke the invite"),
-    "/api/decide": (decide, "let the note through or throw it away"),
     "/api/gift": (leave_gift, "leave the gift"),
 }
 # Which of the app's actions a friend may ask at the front door (as its FRIEND_KINDS

@@ -33,7 +33,7 @@ const FRAME: FrameData = {
     { path: "/", label: "Town" },
     { path: "/details", label: "Details" },
     { path: "/self", label: "Who Juniper is" },
-    { path: "/friends", label: "Friends (1 held)" },
+    { path: "/friends", label: "Friends" },
   ],
   languages: {
     label: "Language",
@@ -98,7 +98,7 @@ it("marks the page shown in the menu, and links to hearth's other pages", async 
   const town = screen.getByRole("link", { name: "Town" });
   expect(town.getAttribute("href")).toBe("/");
   expect(town.getAttribute("aria-current")).toBeNull();
-  const friends = screen.getByRole("link", { name: "Friends (1 held)" });
+  const friends = screen.getByRole("link", { name: "Friends" });
   expect(friends.getAttribute("href")).toBe("/friends");
 });
 

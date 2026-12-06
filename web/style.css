@@ -524,8 +524,7 @@ h3 {
 .diary .entry,
 .looked-back .entry,
 .notes .entry,
-.confirm .entry,
-.held .entry {
+.confirm .entry {
   margin: 0.25rem 0 0;
   white-space: pre-wrap;
 }

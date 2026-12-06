@@ -203,8 +203,7 @@ def _letter(
     known: Mapping[str, str],
 ) -> Data:
     """A note or reply (see letter_line), with what became of it. A friend's note,
-    or a reply to one, names them (`known`, everyone by internal key), and one the
-    owner let through says so."""
+    or a reply to one, names them (`known`, everyone by internal key)."""
     friend = None if letter.person == KEEPER else name_of(letter.person, known)
     if letter.direction == "from resident":
         if friend is None:
@@ -219,23 +218,14 @@ def _letter(
 
 
 def _status(words: Words, letter: Letter, clock: Clock) -> str:
-    """What became of a note to the resident: waiting to be checked, held for the
-    owner, or answered, read or in the mailbox, and let through by the owner, if it
-    was."""
-    if letter.screening == "waiting":
-        return words.say("note.waiting")
-    if letter.screening == "held":
-        return words.say("note.held", why=letter.screened_why or "")
+    """What became of a note to the resident (one that passed its check, as the page
+    shows no other): answered, read or in the mailbox."""
     if letter.answered_at:
-        status = words.say("note.answered")
-    elif letter.read_at:
+        return words.say("note.answered")
+    if letter.read_at:
         read = real_when(words, real_time(clock, letter.read_at))
-        status = words.say("note.read", when=read)
-    else:
-        status = words.say("note.in_the_mailbox")
-    if letter.screening == "let through":
-        return words.say("note.let_through", status=status)
-    return status
+        return words.say("note.read", when=read)
+    return words.say("note.in_the_mailbox")
 
 
 # --- What its forms do --------------------------------------------------------------

@@ -59,6 +59,7 @@ const SHOWN: NotePage = {
         reply: true,
         status: "Juniper wrote back to Wren",
         waiting: false,
+        discarded: false,
         answering: null,
         said: { text: "Herons are tall, Wren." },
       },
@@ -66,8 +67,9 @@ const SHOWN: NotePage = {
         id: 7,
         at: EVENING,
         reply: false,
-        status: "from Wren, let through by you, answered",
+        status: "from Wren, answered",
         waiting: false,
+        discarded: false,
         answering: "Answering: I wish for a pond.",
         said: { text: "Herons!", lang: "en" },
       },
@@ -133,7 +135,7 @@ it("shows the form in one column and the letters, newest first, in the other", a
   expect(reply?.className).toBe("reply");
   expect(note?.className).toBe("");
   expect(note?.querySelector(".status")?.textContent).toBe(
-    "from Wren, let through by you, answered",
+    "from Wren, answered",
   );
   expect(note?.querySelector(".about")?.textContent).toBe(
     "Answering: I wish for a pond.",

@@ -128,10 +128,10 @@ MIGRATIONS: tuple[str, ...] = (
     -- `person` is an internal key such as 'keeper', or a person's id (see people),
     -- never shown. `about_wish` is the pin on the noticeboard a letter answers, if
     -- any. `screening` is where a note to the resident stands (see screening): the
-    -- owner's pass at once; a friend's waits to be checked, then passes or is held
-    -- for the owner, who may let it through or throw it away (hidden for good,
-    -- never deleted). It is NULL for the resident's own letters. `screened_why`
-    -- says why a note was held, and `screened_at` when its screening last changed.
+    -- owner's pass at once; a friend's waits to be checked, then passes or is
+    -- discarded: its text wiped, the note kept, so it still counts toward the notes
+    -- they may leave in a day. It is NULL for the resident's own letters.
+    -- `screened_at` is when its screening last changed.
     -- `answered_by` is the reply that answered a note. `hidden_at` is when the owner
     -- took a letter down, for good: it is kept, but never read or shown again
     -- (see hiding).
@@ -147,10 +147,7 @@ MIGRATIONS: tuple[str, ...] = (
         answered_at TEXT,
         answered_by INTEGER REFERENCES letters (id),
         hidden_at TEXT,
-        screening TEXT CHECK (
-            screening IN ('waiting', 'passed', 'held', 'let through', 'thrown away')
-        ),
-        screened_why TEXT,
+        screening TEXT CHECK (screening IN ('waiting', 'passed', 'discarded')),
         screened_at TEXT,
         CHECK ((screening IS NULL) = (direction = 'from resident'))
     ) STRICT;

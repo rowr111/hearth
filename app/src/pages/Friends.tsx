@@ -1,8 +1,7 @@
 // The Friends page, the owner's alone (hearth leaves it out of the public view), in
 // up to three columns: what needs the owner (the question whether to revoke an
-// invite, when the address asks it, "?revoke=", and the friends' notes held for
-// them, to let through or throw away); everyone with an invite, each with how well
-// the resident knows them, with a search by name that the address keeps
+// invite, when the address asks it, "?revoke="); everyone with an invite, each with
+// how well the resident knows them, with a search by name that the address keeps
 // ("?q=moss"); and the friends whose invites are revoked. A column is there only
 // when it has a card, and the page with only the friends' card shows it in the
 // middle. It is asked for every few seconds, as every
@@ -41,7 +40,6 @@ import {
   Items,
   ListedSection,
   Question,
-  SaidText,
   Sentence,
   ToPage,
 } from "../shown";
@@ -89,10 +87,10 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   const settled = words
     ? `${FRIENDS}?${new URLSearchParams({ q: words })}`
     : FRIENDS;
-  const { confirm, held, revoked, invite, device } = shown;
+  const { confirm, revoked, invite, device } = shown;
   return (
     <>
-      {(confirm || held || invite || device) && (
+      {(confirm || invite || device) && (
         <div className="column">
           {invite && (
             <Invite
@@ -110,7 +108,6 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
               sending={sending}
             />
           )}
-          {held && <Held held={held} act={acting(false)} sending={sending} />}
           {device && (
             <ThisDevice
               device={device}
@@ -182,69 +179,6 @@ function RevokeQuestion({
     >
       <p>{confirm.text}</p>
     </Question>
-  );
-}
-
-// The notes held for the owner: who wrote each, when and why it was held, and what
-// it says, with the answers to give it, and the way to revoke its writer's invite.
-function Held({
-  held,
-  act,
-  sending,
-}: {
-  held: NonNullable<FriendsPage["held"]>;
-  act: Act;
-  sending: boolean;
-}) {
-  return (
-    <section className="held">
-      <h2>{held.heading}</h2>
-      <p className="status">{held.about}</p>
-      <ul>
-        <Items
-          items={held.items}
-          each={(note) => {
-            const letter = String(note.letter);
-            return (
-              <li key={note.letter}>
-                <strong>{note.name}</strong>{" "}
-                <span className="status">
-                  <Sentence parts={note.status} />
-                </span>
-                <p className="entry">
-                  <SaidText said={note.said} />
-                </p>
-                <div className="answer">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      act("/api/decide", { letter, decision: "let_through" })
-                    }
-                    disabled={sending}
-                  >
-                    {held.letThrough}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      act("/api/decide", { letter, decision: "throw_away" })
-                    }
-                    disabled={sending}
-                  >
-                    {held.throwAway}
-                  </button>
-                </div>
-                {note.revoke && (
-                  <p>
-                    <ToPage link={note.revoke} />
-                  </p>
-                )}
-              </li>
-            );
-          }}
-        />
-      </ul>
-    </section>
   );
 }
 

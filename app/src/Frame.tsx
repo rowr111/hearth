@@ -26,7 +26,7 @@ import { APP_PAGES } from "./paths";
 import { Speaker } from "./town/Speaker";
 
 // How often the frame is asked for again, in milliseconds. It seldom changes: most
-// often, the count of friends' notes held for the owner, in the menu.
+// often, the version of what hearth serves (see useReloadWhenChanged).
 export const FRAME_EVERY_MS = 30_000;
 
 // What a page can put in the frame: the speaker, or nothing.

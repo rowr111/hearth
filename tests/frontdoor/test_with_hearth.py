@@ -89,8 +89,8 @@ def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(tmp_p
         (queued_id,) = enqueue(folder, note)
         app = built_app(tmp_path / "dist")
         Sender(f"http://127.0.0.1:{port}", SECRET, context, app).send_round()
-        sent = [(letter.person, letter.text) for letter in Letters(conn).latest()]
-        assert sent == [(mossy.id, "Hello from the door!")]
+        [sent] = Letters(conn).waiting_to_screen()
+        assert (sent.person, sent.text) == (mossy.id, "Hello from the door!")
         (kept,) = queued(folder)
         # Said to the friend, in the language they wrote from, with their note.
         japanese = replace(context, language="ja").words
@@ -100,7 +100,7 @@ def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(tmp_p
                 "status": 200,
                 "body": {
                     "said": japanese.say("note.sent_yours"),
-                    "letter": Letters(conn).latest()[0].id,
+                    "letter": sent.id,
                     "checked": japanese.say("note.checked_yours"),
                 },
             },

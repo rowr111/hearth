@@ -854,17 +854,17 @@ def test_revoking_no_one_s_invite_says_so(server, setup):
     assert json.loads(body) == {"refused": ["There is no one with that invite."]}
 
 
-# --- Notes held for the owner ---------------------------------------------------------
+# --- Friends' notes not passed ----------------------------------------------------------
 
 
-def held_note(setup, text="Call me on 555-0100!", checked=True):
-    """A friend's note held for the owner (or not checked yet), and the friend."""
+def unpassed_note(setup, text="Call me on 555-0100!", checked=True):
+    """A friend's note the check discarded (or not checked yet), and the friend."""
     conn, _, context = setup
     mossy, _ = friend(setup)
     letters = Letters(conn)
     note = letters.leave(mossy.id, context.clock.now(), text)
     if checked:
-        letters.screened(note, False, context.clock.now(), "shares a phone number")
+        letters.screened(note, False, context.clock.now())
     return note, mossy
 
 
@@ -875,67 +875,22 @@ def screening_of(setup, note):
     return row[0]
 
 
-def test_a_held_note_is_counted_in_the_menu(server, setup):
-    held_note(setup)
+@pytest.mark.parametrize("checked", [True, False])
+def test_a_friend_s_note_not_passed_never_reaches_the_owner(server, setup, checked):
+    unpassed_note(setup, checked=checked)
+    for path in ("/api/frame", "/api/friends", "/api/note"):
+        _, _, body = get(server, path)
+        assert b"555-0100" not in body, path
     _, _, body = get(server, "/api/frame")
-    assert {"path": "/friends", "label": "Friends (1 held)"} in json.loads(body)["menu"]
+    assert {"path": "/friends", "label": "Friends"} in json.loads(body)["menu"]
 
 
-def test_a_note_not_checked_yet_waits_for_the_owner_on_the_note_page_too(server, setup):
-    held_note(setup, "Hello!", checked=False)
-    _, _, body = get(server, "/api/note")
-    assert b"from Mossy, waiting to be checked" in body
-
-
-@pytest.mark.parametrize(
-    ("decision", "screening", "said"),
-    [
-        ("let_through", "let through", "The note is let through"),
-        ("throw_away", "thrown away", "The note is thrown away."),
-    ],
-)
-def test_the_owner_lets_a_held_note_through_or_throws_it_away(
-    server, setup, decision, screening, said
-):
+def test_there_is_no_deciding_what_becomes_of_a_friend_s_note(server, setup):
     _, _, context = setup
-    note, _ = held_note(setup)
-    fields = {"token": context.token, "letter": str(note.id), "decision": decision}
-    status, _, body = post(server, fields, path="/api/decide")
-    assert status == 200
-    assert json.loads(body)["said"].startswith(said)
-    assert screening_of(setup, note) == screening
-    # Once decided, it cannot be decided again.
-    status, _, body = post(server, fields, path="/api/decide")
-    assert status == 409
-    assert json.loads(body) == {"refused": ["That note is no longer waiting for you."]}
-
-
-def test_a_note_let_through_says_so_on_the_note_page(server, setup):
-    _, _, context = setup
-    note, _ = held_note(setup)
+    note, _ = unpassed_note(setup, checked=False)
     fields = {"token": context.token, "letter": str(note.id), "decision": "let_through"}
-    assert post(server, fields, path="/api/decide")[0] == 200
-    _, _, body = get(server, "/api/note")
-    assert b"from Mossy, let through by you, in the mailbox" in body
-
-
-@pytest.mark.parametrize("token", ["", "wrong"])
-def test_a_held_note_cannot_be_let_through_without_the_right_token(
-    server, setup, token
-):
-    note, _ = held_note(setup)
-    fields = {"token": token, "letter": str(note.id), "decision": "let_through"}
-    status, _, _ = post(server, fields, path="/api/decide")
-    assert status == 403
-    assert screening_of(setup, note) == "held"
-
-
-def test_a_decision_not_on_offer_is_refused(server, setup):
-    _, _, context = setup
-    note, _ = held_note(setup)
-    fields = {"token": context.token, "letter": str(note.id), "decision": "forget"}
-    assert post(server, fields, path="/api/decide")[0] == 400
-    assert screening_of(setup, note) == "held"
+    assert post(server, fields, path="/api/decide")[0] == 404
+    assert screening_of(setup, note) == "waiting"
 
 
 # --- Taking letters down ------------------------------------------------------------

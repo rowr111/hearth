@@ -6,9 +6,9 @@ some text, is kept to a sensible length, and loses control characters, so whatev
 arrives is safe to store and show. A note to the resident may not hold a link, from
 anyone (see has_link): everything said in hearth can be read by everyone. A friend's
 note is checked before the resident can find it, and the resident reads only the
-notes that passed, or that the owner let through (see screening). The owner can take
-any letter down, for good (see hiding): a hidden letter is kept, but never read or
-shown again.
+notes that passed; one that does not pass is discarded (see screening). The owner
+can take any letter down, for good (see hiding): a hidden letter is kept, but never
+read or shown again.
 """
 
 import sqlite3
@@ -31,14 +31,13 @@ MAX_LETTER_CHARS = 2000
 
 type Direction = Literal["to resident", "from resident"]
 # Where a note to the resident stands (see screening): the owner's pass at once; a
-# friend's waits to be checked, then passes or is held for the owner, who may let it
-# through or throw it away.
-type Screening = Literal["waiting", "passed", "held", "let through", "thrown away"]
+# friend's waits to be checked, then passes or is discarded, its text wiped.
+type Screening = Literal["waiting", "passed", "discarded"]
 # A note's screening, in SQL, for each kind of note: the ones the resident may read
-# and everyone may see, and the ones waiting for the owner (held, or not checked
-# yet).
-CLEARED_SQL = "screening IN ('passed', 'let through')"
-FOR_THE_OWNER_SQL = "screening IN ('held', 'waiting')"
+# and everyone may see, and the ones only the friend who wrote them sees (not checked
+# yet, or discarded).
+CLEARED_SQL = "screening = 'passed'"
+WRITER_ONLY_SQL = "screening IN ('waiting', 'discarded')"
 
 
 class LetterError(ValueError):
@@ -54,9 +53,9 @@ class LetterError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Letter:
-    """A letter. `screening` is where a note to the resident stands, and
-    `screened_why` why it was held, if it was; both are None for the resident's own
-    letters. `answered_by` is the reply that answered a note, if one has."""
+    """A letter. `screening` is where a note to the resident stands, None for the
+    resident's own letters. `answered_by` is the reply that answered a note, if one
+    has."""
 
     id: int
     at: datetime
@@ -68,7 +67,6 @@ class Letter:
     answered_at: datetime | None
     about_wish: int | None = None
     screening: Screening | None = None
-    screened_why: str | None = None
     answered_by: int | None = None
 
 
@@ -130,7 +128,7 @@ class Letters:
 
     def unread(self) -> list[Letter]:
         """Letters waiting for the resident, oldest first: only the ones it may read,
-        that passed or were let through."""
+        that passed."""
         return self._select(
             f"direction = 'to resident' AND read_at IS NULL AND {CLEARED_SQL} "
             "ORDER BY at, id"
@@ -140,34 +138,20 @@ class Letters:
         """The notes waiting to be checked, oldest first."""
         return self._select("screening = 'waiting' ORDER BY at, id")
 
-    def screened(
-        self, letter: Letter, passes: bool, at: datetime, why: str | None = None
-    ) -> None:
-        """Keep how a note waiting to be checked was found: passed, or held for the
-        owner, and `why`. A note no longer waiting is left as it is."""
+    def screened(self, letter: Letter, passes: bool, at: datetime) -> None:
+        """Keep how a note waiting to be checked was found: passed, or discarded,
+        its text wiped, so all that is kept of it is that it was sent. A note no
+        longer waiting is left as it is."""
+        screening: Screening = "passed" if passes else "discarded"
         with transaction(self.conn):
             self.conn.execute(
                 """
-                UPDATE letters SET screening = ?, screened_why = ?, screened_at = ?
+                UPDATE letters SET screening = ?, screened_at = ?,
+                    text = iif(? = 'discarded', '', text)
                 WHERE id = ? AND screening = 'waiting'
                 """,
-                ("passed" if passes else "held", why, db_time(at), letter.id),
+                (screening, db_time(at), screening, letter.id),
             )
-
-    def held(self) -> list[Letter]:
-        """The notes waiting for the owner, oldest first: held, or not checked
-        yet."""
-        return self._select(f"{FOR_THE_OWNER_SQL} ORDER BY at, id")
-
-    def let_through(self, letter_id: int, at: datetime) -> Letter | None:
-        """Let a note waiting for the owner through to the resident, and return it;
-        None if no such note is waiting for the owner."""
-        return self._decide(letter_id, "let through", at)
-
-    def throw_away(self, letter_id: int, at: datetime) -> Letter | None:
-        """Throw away a note waiting for the owner, for good: it is kept, but never
-        read or shown. Returns it; None if no such note is waiting for the owner."""
-        return self._decide(letter_id, "thrown away", at)
 
     def mark_read(self, letters: list[Letter], at: datetime) -> None:
         """Mark letters read at `at`; one read already keeps when it was first read."""
@@ -193,7 +177,7 @@ class Letters:
 
     def notes_since(self, person: str, since: datetime) -> list[datetime]:
         """When a person left each note to the resident from `since` on, oldest
-        first, hidden or thrown away too: they were still sent."""
+        first, hidden or discarded too: they were still sent."""
         rows = self.conn.execute(
             "SELECT at FROM letters "
             "WHERE direction = 'to resident' AND person = ? AND at >= ? "
@@ -307,9 +291,9 @@ class Letters:
 
     def tallies(self, read: bool = False) -> dict[str, Tally]:
         """Each person's notes to the resident, by internal key: all of them but the
-        ones thrown away or hidden, or only the ones it has read if `read`."""
+        ones discarded or hidden, or only the ones it has read if `read`."""
         where = (
-            "direction = 'to resident' AND screening != 'thrown away' "
+            "direction = 'to resident' AND screening != 'discarded' "
             "AND hidden_at IS NULL"
         )
         if read:
@@ -334,42 +318,23 @@ class Letters:
         )
         return list(reversed(rows))
 
-    def latest(
-        self, limit: int = 20, public: bool = False, own: str | None = None
-    ) -> list[Letter]:
-        """The latest letters to and from anyone, oldest first, but none thrown
-        away; if `public`, only what everyone may see: the resident's letters, and
-        the notes that passed or were let through, with the notes of the person
-        `own` names, if any, that are not checked yet or are held, as they alone
-        see them."""
-        where = "(screening IS NULL OR screening != 'thrown away')"
+    def latest(self, limit: int = 20, own: str | None = None) -> list[Letter]:
+        """The latest letters to and from anyone, oldest first, as everyone may see
+        them, the owner too: the resident's letters, and the notes that passed;
+        with the notes of the person `own` names, if any, that are not checked yet
+        or were discarded, as they alone see them."""
+        where = f"(screening IS NULL OR {CLEARED_SQL})"
         params: tuple = ()
-        if public:
-            where = f"(screening IS NULL OR {CLEARED_SQL})"
-        if public and own is not None:
+        if own is not None:
             where = (
                 f"(screening IS NULL OR {CLEARED_SQL} "
-                f"OR (person = ? AND {FOR_THE_OWNER_SQL}))"
+                f"OR (person = ? AND {WRITER_ONLY_SQL}))"
             )
             params = (own,)
         rows = self._select(
             f"{where} ORDER BY at DESC, id DESC LIMIT ?", (*params, limit)
         )
         return list(reversed(rows))
-
-    def _decide(
-        self, letter_id: int, screening: Screening, at: datetime
-    ) -> Letter | None:
-        """The owner's word on a note waiting for them (see let_through)."""
-        with transaction(self.conn):
-            cursor = self.conn.execute(
-                f"""
-                UPDATE letters SET screening = ?, screened_at = ?
-                WHERE id = ? AND hidden_at IS NULL AND {FOR_THE_OWNER_SQL}
-                """,
-                (screening, db_time(at), letter_id),
-            )
-        return self._get(letter_id) if cursor.rowcount else None
 
     def _hide(self, ids: list[int], at: datetime) -> None:
         with transaction(self.conn):
@@ -388,7 +353,7 @@ class Letters:
         is in brackets."""
         rows = self.conn.execute(
             "SELECT id, at, person, direction, text, in_reply_to, read_at, answered_at, "
-            "about_wish, screening, screened_why, answered_by FROM letters "
+            "about_wish, screening, answered_by FROM letters "
             f"WHERE hidden_at IS NULL AND {where}",
             params,
         ).fetchall()
@@ -404,7 +369,6 @@ class Letters:
                 answered_at=parse_db_time_or_none(row["answered_at"]),
                 about_wish=row["about_wish"],
                 screening=row["screening"],
-                screened_why=row["screened_why"],
                 answered_by=row["answered_by"],
             )
             for row in rows

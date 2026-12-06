@@ -52,7 +52,7 @@ def test_only_notes_it_read_and_gifts_left_by_name_count(conn):
     people = People(conn)
     mossy = people.add("Mossy", NOW - 10 * DAY)
     friendships = Friendships(conn, ManualClock(NOW))
-    # Not read yet, held for the owner, read but taken down since, or anonymous.
+    # Not read yet, discarded by its check, read but taken down since, or anonymous.
     wrote(conn, mossy.id, NOW - 4 * DAY, read=False)
     wrote(conn, mossy.id, NOW - 3 * DAY, cleared=False, read=False)
     hidden = wrote(conn, mossy.id, NOW - 2 * DAY)

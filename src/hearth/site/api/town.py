@@ -353,8 +353,8 @@ def _mail_card(
     items = []
     # Each letter folded to who, when and its start, opening to the whole of it: the
     # owner's and every friend's, a friend's by their name, but only what everyone
-    # may see (never a note held, or not checked yet).
-    for letter in reversed(letters.latest(LETTERS_SHOWN, public=True)):
+    # may see (never a note not checked yet, or discarded).
+    for letter in reversed(letters.latest(LETTERS_SHOWN)):
         friend = None if letter.person == KEEPER else name_of(letter.person, known)
         # A visitor sees the owner named, as anyone else is, not "you".
         if friend is None and context.visitor:

@@ -66,7 +66,6 @@ def test_the_owner_s_note_passes_at_once_and_a_friend_s_waits_to_be_checked(lett
     assert (mine.screening, theirs.screening) == ("passed", "waiting")
     assert letters.unread() == [mine]
     assert letters.waiting_to_screen() == [theirs]
-    assert letters.held() == [theirs]
 
 
 def test_a_note_that_passes_its_check_goes_in_the_mailbox(letters):
@@ -74,84 +73,62 @@ def test_a_note_that_passes_its_check_goes_in_the_mailbox(letters):
     letters.screened(note, True, MORNING + timedelta(minutes=1))
     [passed] = letters.unread()
     assert (passed.id, passed.screening) == (note.id, "passed")
-    assert letters.waiting_to_screen() == letters.held() == []
+    assert letters.waiting_to_screen() == []
 
 
-def test_a_held_note_waits_for_the_owner_with_why(letters):
+def test_a_discarded_note_is_wiped_never_read_or_shown_but_still_counts(letters):
     note = letters.leave("friend", MORNING, "Call me on 555-0100!")
-    letters.screened(note, False, MORNING, "shares a phone number")
-    assert letters.unread() == []
-    [held] = letters.held()
-    assert (held.screening, held.screened_why) == ("held", "shares a phone number")
-    # A note no longer waiting is not checked again.
-    letters.screened(note, True, MORNING)
-    assert letters.held()[0].screening == "held"
-
-
-def test_the_owner_lets_a_held_note_through_once(letters):
-    note = letters.leave("friend", MORNING, "Hmm.")
-    letters.screened(note, False, MORNING, "odd")
-    through = letters.let_through(note.id, MORNING + timedelta(hours=1))
-    assert through is not None
-    assert through.screening == "let through"
-    assert [letter.id for letter in letters.unread()] == [note.id]
-    assert letters.let_through(note.id, MORNING) is None
-    assert letters.throw_away(note.id, MORNING) is None
-
-
-def test_a_note_thrown_away_is_never_read_or_shown(letters):
-    note = letters.leave("friend", MORNING, "Rude.")
-    assert letters.throw_away(note.id, MORNING) is not None
-    assert letters.unread() == letters.held() == []
+    letters.screened(note, False, MORNING + timedelta(minutes=1))
+    discarded = letters.get(note.id)
+    assert discarded is not None
+    assert (discarded.screening, discarded.text) == ("discarded", "")
+    assert letters.unread() == letters.waiting_to_screen() == []
     assert letters.latest() == []
     assert letters.tallies() == {}
     # It still counts toward the day's notes.
     assert letters.notes_since("friend", MORNING) == [MORNING]
+    # A note no longer waiting is not checked again.
+    letters.screened(note, True, MORNING)
+    assert letters.get(note.id).screening == "discarded"
 
 
-def test_only_what_everyone_may_see_is_public(letters):
+def test_everyone_sees_only_the_notes_that_passed_and_the_replies(letters):
+    mine = letters.leave(KEEPER, MORNING, "Mine.")
+    letters.leave("friend", MORNING + timedelta(hours=1), "Waiting.")
+    discarded = letters.leave("friend", MORNING + timedelta(hours=2), "Rude.")
+    letters.screened(discarded, False, MORNING)
+    passed = letters.leave("friend", MORNING + timedelta(hours=3), "Kind.")
+    letters.screened(passed, True, MORNING)
+    letters.mark_read([mine], MORNING + timedelta(hours=4))
+    reply = letters.reply([mine], MORNING + timedelta(hours=5), "A reply.")
+    assert [letter.id for letter in letters.latest()] == [mine.id, passed.id, reply.id]
+
+
+def test_a_friend_s_own_notes_not_passed_are_shown_to_them_alone(letters):
     mine = letters.leave(KEEPER, MORNING, "Mine.")
     waiting = letters.leave("friend", MORNING + timedelta(hours=1), "Waiting.")
-    held = letters.leave("friend", MORNING + timedelta(hours=2), "Held.")
-    letters.screened(held, False, MORNING, "rude")
-    letters.mark_read([mine], MORNING + timedelta(hours=3))
-    reply = letters.reply([mine], MORNING + timedelta(hours=4), "A reply.")
-    assert [letter.id for letter in letters.latest(public=True)] == [mine.id, reply.id]
-    assert [letter.id for letter in letters.latest()] == [
+    discarded = letters.leave("friend", MORNING + timedelta(hours=2), "Rude.")
+    letters.screened(discarded, False, MORNING)
+    others = letters.leave("other", MORNING + timedelta(hours=3), "Another's.")
+    assert [letter.id for letter in letters.latest(own="friend")] == [
         mine.id,
         waiting.id,
-        held.id,
-        reply.id,
+        discarded.id,
     ]
-
-
-def test_a_friend_s_own_notes_not_yet_public_are_shown_to_them(letters):
-    mine = letters.leave(KEEPER, MORNING, "Mine.")
-    waiting = letters.leave("friend", MORNING + timedelta(hours=1), "Waiting.")
-    held = letters.leave("friend", MORNING + timedelta(hours=2), "Held.")
-    letters.screened(held, False, MORNING, "rude")
-    thrown = letters.leave("friend", MORNING + timedelta(hours=3), "Thrown.")
-    letters.screened(thrown, False, MORNING, "rude")
-    letters.throw_away(thrown.id, MORNING)
-    others = letters.leave("other", MORNING + timedelta(hours=4), "Another's.")
-    assert [letter.id for letter in letters.latest(public=True, own="friend")] == [
-        mine.id,
-        waiting.id,
-        held.id,
-    ]
-    assert [letter.id for letter in letters.latest(public=True, own="other")] == [
+    assert [letter.id for letter in letters.latest(own="other")] == [
         mine.id,
         others.id,
     ]
 
 
-def test_a_held_note_about_a_pin_does_not_answer_it(letters):
+def test_only_a_note_that_passed_answers_a_pin(letters):
     board = Board(letters.conn)
     pin = board.pin(MORNING, "wish", "I wish for a lantern.")
-    note = letters.leave("friend", MORNING, "Here is a lantern.", pin.id)
-    letters.screened(note, False, MORNING, "odd")
+    discarded = letters.leave("friend", MORNING, "Here is a lantern.", pin.id)
+    letters.screened(discarded, False, MORNING)
+    waiting = letters.leave("friend", MORNING, "Here is another.", pin.id)
     assert letters.answered_pins() == set()
-    letters.let_through(note.id, MORNING)
+    letters.screened(waiting, True, MORNING)
     assert letters.answered_pins() == {pin.id}
 
 
@@ -193,7 +170,7 @@ def test_a_hidden_letter_is_never_read_or_shown_but_still_counts_today(letters):
     letters.screened(note, True, MORNING)
     letters.hide(note.id, MORNING)
     assert letters.unread() == []
-    assert letters.latest() == letters.latest(public=True) == []
+    assert letters.latest() == letters.latest(own="friend") == []
     assert letters.people() == []
     assert letters.tallies() == {}
     assert letters.notes_since("friend", MORNING) == [MORNING]
@@ -231,7 +208,8 @@ def test_every_read_note_from_anyone_can_be_reread(letters):
 def test_the_latest_letters_are_everyone_s_oldest_first(letters):
     for hours in range(4):
         person = KEEPER if hours % 2 else "friend"
-        letters.leave(person, MORNING + timedelta(hours=hours), f"Note {hours}.")
+        note = letters.leave(person, MORNING + timedelta(hours=hours), f"Note {hours}.")
+        letters.screened(note, True, MORNING)
     assert [letter.text for letter in letters.latest(3)] == [
         "Note 1.",
         "Note 2.",

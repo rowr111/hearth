@@ -146,14 +146,16 @@ export type WriteCard = {
 
 // A letter on the note page or Letters: when it was written, in real time; a reply
 // of the resident's, or a note to it; what is said of it ("from Mossy, answered");
-// whether it is a note waiting to be checked, or held; what it answered on the
-// noticeboard, if anything; and what it says.
+// whether it is a note waiting to be checked, or one discarded by the check, as the
+// friend who wrote it alone sees them; what it answered on the noticeboard, if
+// anything; and what it says (for one discarded, that it was not passed on).
 export type LetterItem = {
   id: number;
   at: Time;
   reply: boolean;
   status: string;
   waiting: boolean;
+  discarded: boolean;
   answering: string | null;
   said: Said;
 };

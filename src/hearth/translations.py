@@ -80,9 +80,11 @@ SOURCES = (
         "what Juniper considered before it chose", "SELECT at, consider FROM thoughts"
     ),
     Source("why Juniper chose what it did", "SELECT at, because FROM thoughts"),
+    # A note only once it has passed its check: one not checked yet goes nowhere.
     Source(
         "a letter from the Keeper to Juniper",
-        "SELECT at, text FROM letters WHERE direction = 'to resident'",
+        "SELECT at, text FROM letters "
+        "WHERE direction = 'to resident' AND screening = 'passed'",
     ),
     Source(
         "a letter from Juniper to the Keeper",

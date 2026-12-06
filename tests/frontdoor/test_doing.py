@@ -51,8 +51,10 @@ def answered(conn, given):
 
 
 def letters(conn):
-    """Every letter, newest first, as (who it is from, what it says)."""
-    return [(letter.person, letter.text) for letter in Letters(conn).latest()]
+    """Every letter, newest first, as (who it is from, what it says), a friend's
+    note not checked yet too."""
+    rows = conn.execute("SELECT person, text FROM letters ORDER BY at DESC, id DESC")
+    return [(row["person"], row["text"]) for row in rows]
 
 
 def craft_asked(conn):
@@ -79,14 +81,6 @@ def friend_added(conn):
     return {"person": People(conn).add("Mossy", NOW).id}
 
 
-def note_held(conn):
-    mossy = People(conn).add("Mossy", NOW)
-    letters = Letters(conn)
-    sent = letters.leave(mossy.id, NOW, "Call me on 555-0100!")
-    letters.screened(sent, False, NOW, "shares a phone number")
-    return {"letter": str(sent.id), "decision": "throw_away"}
-
-
 def gift_offered(conn):
     """The day's gifts offered, and the bell among them chosen to leave."""
     _, bell = Offerings(conn).offer(NOW.date(), [(CAKE, False), (BELL, False)], NOW)
@@ -104,7 +98,6 @@ def gift_offered(conn):
         ),
         ("/api/hide", letter_left, "Hidden."),
         ("/api/revoke", friend_added, "Mossy's invite is revoked."),
-        ("/api/decide", note_held, "The note is thrown away."),
         (
             "/api/gift",
             gift_offered,
@@ -139,12 +132,13 @@ def test_a_friend_may_leave_a_note_only_as_themselves(town):
     bea = People(conn).add("Bea", NOW)
     given = item({"note": "Hi Juniper!", "from": bea.id}, person=mossy.id)
     do_item(owner, conn, given)
+    [sent] = Letters(conn).waiting_to_screen()
     # Said to them, with their note.
     assert answered(conn, given) == {
         "status": 200,
         "body": {
             "said": "Your note will be in the mailbox once it has been checked.",
-            "letter": Letters(conn).latest()[0].id,
+            "letter": sent.id,
             "checked": "Your note has been checked and is in the mailbox.",
         },
     }
@@ -152,7 +146,7 @@ def test_a_friend_may_leave_a_note_only_as_themselves(town):
     # And nothing else.
     for kind, fields in (
         ("/api/revoke", {"person": bea.id}),
-        ("/api/hide", {"letter": str(Letters(conn).latest()[0].id)}),
+        ("/api/hide", {"letter": str(sent.id)}),
     ):
         given = item(fields, kind=kind, person=mossy.id)
         do_item(owner, conn, given)

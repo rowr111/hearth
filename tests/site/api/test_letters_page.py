@@ -28,8 +28,8 @@ def test_the_letters_show_only_what_everyone_may_see(town):
     mine = store.leave(KEEPER, NOW - timedelta(hours=4), "Hello from the Keeper.")
     theirs = store.leave(mossy.id, NOW - timedelta(hours=3), "Hello from Mossy.")
     store.screened(theirs, True, NOW)
-    held = store.leave(mossy.id, NOW - timedelta(hours=2), "Call me on 555-0100.")
-    store.screened(held, False, NOW, "shares a phone number")
+    discarded = store.leave(mossy.id, NOW - timedelta(hours=2), "Call me on 555-0100.")
+    store.screened(discarded, False, NOW)
     store.leave(mossy.id, NOW - timedelta(hours=1), "Not checked yet.")
     store.mark_read([mine, theirs], NOW)
     store.reply([theirs], NOW, "Hello, Mossy.")
@@ -88,25 +88,27 @@ def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
     # Over a day ago, so it no longer counts, and they may write once more.
     passed = store.leave(mossy.id, NOW - timedelta(hours=25), "Hello from Mossy.")
     store.screened(passed, True, NOW)
-    held = store.leave(mossy.id, NOW - timedelta(hours=3), "Call me on 555-0100.")
-    store.screened(held, False, NOW, "shares a phone number")
+    discarded = store.leave(mossy.id, NOW - timedelta(hours=3), "Call me on 555-0100.")
+    store.screened(discarded, False, NOW)
     store.leave(mossy.id, NOW - timedelta(hours=2), "Not checked yet.")
-    beas = store.leave(bea.id, NOW - timedelta(hours=1), "Bea's, held.")
-    store.screened(beas, False, NOW, "asks for money")
+    store.leave(bea.id, NOW - timedelta(hours=1), "Bea's, not checked yet.")
+    beas = store.leave(bea.id, NOW - timedelta(hours=1), "Bea's, discarded.")
+    store.screened(beas, False, NOW)
     shown = letters(at_the_door(visitor, mossy))
     assert shown["about"] == (
         "Everyone who visits can read these, once they have been checked."
     )
-    # Their own notes not yet shown to everyone are, to them, waiting to be checked,
-    # held or not, with no word of why or by whom; no one else's are listed.
+    # Their own notes not shown to everyone are, to them, waiting to be checked, or
+    # not passed on, its text gone; no one else's are listed.
     assert statuses(shown) == [
         ("Not checked yet.", "from Mossy, waiting to be checked"),
-        ("Call me on 555-0100.", "from Mossy, waiting to be checked"),
+        ("Not passed on: it was rejected by the filter.", "from Mossy"),
         ("Hello from Mossy.", "from Mossy"),
     ]
-    # Which are waiting, for their page to say when one sent has been checked.
-    assert [item["waiting"] for item in shown["items"]] == [True, True, False]
-    assert "shares a phone number" not in strings(shown)
+    # Which are waiting, or discarded, for their page to say how one sent went.
+    assert [item["waiting"] for item in shown["items"]] == [True, False, False]
+    assert [item["discarded"] for item in shown["items"]] == [False, True, False]
+    assert "555-0100" not in strings(shown)
     assert (shown["token"], shown["trouble"]) == ("", "Try again in a moment.")
     assert shown["write"] == {
         "heading": "A note for Juniper",

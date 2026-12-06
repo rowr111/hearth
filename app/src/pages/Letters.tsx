@@ -1,15 +1,16 @@
 // The Letters page, for anyone watching: every letter everyone may see (the notes
-// that passed, or were let through, and the resident's replies), newest first, each
-// with who wrote it, or whom the resident wrote back to, when, in real time, and
-// what it answered on the noticeboard. It says that writing needs an invite, and has
-// no form. Its one card stands in the middle of the page.
+// that passed, and the resident's replies), newest first, each with who wrote it, or
+// whom the resident wrote back to, when, in real time, and what it answered on the
+// noticeboard. It says that writing needs an invite, and has no form. Its one card
+// stands in the middle of the page.
 //
 // For a friend logged in at the front door, it is theirs: the form to leave a note
 // in one column, answering a pin on the noticeboard if the address names one
 // ("?about=3", as the noticeboard's card links here for them), and the letters in
-// the other, their own notes not yet shown to everyone among them. What hearth says
-// to the form is said on its card, as on the note page, and once a note they sent
-// has been checked, it says so. And it says how well the resident knows them,
+// the other, their own notes not shown to everyone among them (waiting to be
+// checked, or not passed on). What hearth says to the form is said on its card, as
+// on the note page, and once a note they sent has been checked, it says how that
+// went. And it says how well the resident knows them,
 // once they have been in touch.
 
 import { useSearchParams } from "react-router";

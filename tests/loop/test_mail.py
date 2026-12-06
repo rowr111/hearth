@@ -179,7 +179,7 @@ def screening_loop(conn, clock, screener):
     )
 
 
-def test_a_friend_s_note_held_when_checked_never_reaches_juniper(conn):
+def test_a_friend_s_note_discarded_when_checked_never_reaches_juniper(conn):
     mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
     note = Letters(conn).leave(mossy.id, AFTERNOON, "Call me on 555-0100!")
     clock = ManualClock(AFTERNOON)
@@ -187,14 +187,12 @@ def test_a_friend_s_note_held_when_checked_never_reaches_juniper(conn):
     loop = screening_loop(conn, clock, screener)
     loop.step()
     assert screener.checked == ["Call me on 555-0100!"]
-    [held] = loop.mail.letters.held()
-    assert (held.id, held.screening) == (note.id, "held")
-    assert held.screened_why == "shares a phone number"
+    discarded = loop.mail.letters.get(note.id)
+    assert (discarded.screening, discarded.text) == ("discarded", "")
     assert loop.mail.letters.unread() == []
     assert "mail waiting" not in loop.world.conditions
     live(loop, clock, hours=1)
-    [still] = loop.mail.letters.held()
-    assert still.read_at is None
+    assert loop.mail.letters.get(note.id).read_at is None
     assert not [text for text in feed(conn) if "555-0100" in text]
 
 
@@ -218,7 +216,7 @@ def test_a_note_that_cannot_be_checked_yet_waits_and_is_tried_again_later(conn):
     loop.step()
     # The rest wait with the one that could not be checked.
     assert screener.checked == ["One."]
-    assert [note.screening for note in letters.held()] == ["waiting", "waiting"]
+    assert [note.text for note in letters.waiting_to_screen()] == ["One.", "Two."]
     clock.advance(SCREEN_AGAIN_AFTER - timedelta(seconds=1))
     loop.step()
     assert screener.checked == ["One."]
@@ -226,18 +224,19 @@ def test_a_note_that_cannot_be_checked_yet_waits_and_is_tried_again_later(conn):
     clock.advance(timedelta(seconds=1))
     loop.step()
     assert screener.checked == ["One.", "One.", "Two."]
-    assert letters.held() == []
+    assert letters.waiting_to_screen() == []
 
 
-def test_without_a_screener_a_friend_s_note_waits_for_the_owner(conn):
+def test_without_a_screener_a_friend_s_note_waits_unchecked(conn):
     mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
     note = Letters(conn).leave(mossy.id, AFTERNOON, "Hello!")
     clock = ManualClock(AFTERNOON)
     loop = screening_loop(conn, clock, None)
     live(loop, clock, hours=1)
-    assert [held.id for held in loop.mail.letters.held()] == [note.id]
-    loop.mail.letters.let_through(note.id, clock.now())
-    assert [letter.id for letter in loop.mail.letters.unread()] == [note.id]
+    assert [waiting.id for waiting in loop.mail.letters.waiting_to_screen()] == [
+        note.id
+    ]
+    assert loop.mail.letters.unread() == []
 
 
 def test_what_it_reads_and_writes_back_is_tied_to_the_letter(conn):

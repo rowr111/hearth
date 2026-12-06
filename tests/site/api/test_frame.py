@@ -26,12 +26,10 @@ OWNERS_MENU = [
 ]
 
 
-def held_note(conn):
-    """A friend's note, held for the owner."""
+def unchecked_note(conn):
+    """A friend's note, not checked yet."""
     mossy = People(conn).add("Mossy", NOW)
-    letters = Letters(conn)
-    note = letters.leave(mossy.id, NOW, "Call me on 555-0100!")
-    letters.screened(note, False, NOW, "shares a phone number")
+    Letters(conn).leave(mossy.id, NOW, "Call me on 555-0100!")
 
 
 def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(town):
@@ -46,15 +44,15 @@ def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(town):
     assert shown["menu"][-1] == {"path": "/about", "label": "About"}
 
 
-def test_the_owner_s_menu_counts_the_notes_held_for_them(town):
+def test_the_owner_s_menu_says_nothing_of_a_note_not_checked_yet(town):
     conn, owner, _ = town
-    held_note(conn)
-    assert {"path": "/friends", "label": "Friends (1 held)"} in frame(owner)["menu"]
+    unchecked_note(conn)
+    assert {"path": "/friends", "label": "Friends"} in frame(owner)["menu"]
 
 
 def test_the_public_frame_has_the_letters_and_none_of_the_owner_s_pages(town):
     conn, _, visitor = town
-    held_note(conn)
+    unchecked_note(conn)
     menu = frame(visitor)["menu"]
     assert [link["path"] for link in menu] == [*OWNERS_MENU[:5], "/letters", "/about"]
 

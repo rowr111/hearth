@@ -1,13 +1,13 @@
 """The Letters page, for anyone watching: every letter everyone may see (the notes
-that passed, or were let through, and the resident's replies), newest first, each
-with who wrote it, or whom the resident wrote back to, each by name (the owner too),
-when, in real time, and what it answered on the noticeboard, if anything. It says
-that writing needs an invite, and has no form.
+that passed, and the resident's replies), newest first, each with who wrote it, or
+whom the resident wrote back to, each by name (the owner too), when, in real time,
+and what it answered on the noticeboard, if anything. It says that writing needs an
+invite, and has no form.
 
 For a friend logged in at the front door (see PageContext.friend), it is theirs:
 it has the form to leave a note, as the note page does, and lists their own notes
-not yet shown to everyone too, each waiting to be checked, as they see it, whether
-it is not checked yet or held: who holds it is not said. Once they have left the
+not shown to everyone too: each waiting to be checked, or, discarded by the check,
+saying it was not passed on (see letter_line). Once they have left the
 day's notes, it says when they can write again, in hours, in place of the form. And
 it says how well the resident knows them, in words (see friendship), once they
 have been in touch."""
@@ -20,7 +20,6 @@ from hearth.mail.board import Pin
 from hearth.mail.letters import Letter, Letters
 from hearth.mail.people import People, Person, name_of
 from hearth.site.api.shared import (
-    NOT_YET_SHOWN,
     NOTES_SHOWN,
     Data,
     answering,
@@ -48,9 +47,7 @@ def _letters(
     words, name = context.words, context.names.name
     people = People(conn)
     friend = None if context.friend is None else people.friend(context.friend)
-    shown = Letters(conn).latest(
-        NOTES_SHOWN, public=True, own=None if friend is None else friend.id
-    )
+    shown = Letters(conn).latest(NOTES_SHOWN, own=None if friend is None else friend.id)
     known = people.known(context.names.keeper)
     pins = answering(conn, shown)
     letters_page = {
@@ -101,12 +98,12 @@ def _letter(
     known: Mapping[str, str],
 ) -> Data:
     """A letter (see letter_line), with who wrote it, or whom the resident wrote
-    back to; and, for a friend's own note not yet shown to everyone, that it is
-    waiting to be checked."""
+    back to; and, for a friend's own note not checked yet, that it is waiting to be
+    checked."""
     words, who = context.words, name_of(letter.person, known)
     if letter.direction == "from resident":
         status = words.say("note.wrote_back_to", name=context.names.name, friend=who)
-    elif letter.screening in NOT_YET_SHOWN:
+    elif letter.screening == "waiting":
         waiting = words.say("note.waiting")
         status = words.say("note.from_friend", friend=who, status=waiting)
     else:

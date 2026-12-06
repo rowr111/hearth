@@ -1,15 +1,13 @@
-"""The Friends page, the owner's alone (hearth leaves it out of the public view): the
-friends' notes held for the owner, and everyone with an invite to write to the
-resident, each with how well it knows them (see friendship), with a search by name,
-and a way to revoke an invite, for good.
+"""The Friends page, the owner's alone (hearth leaves it out of the public view):
+everyone with an invite to write to the resident, each with how well it knows them
+(see friendship), with a search by name, and a way to revoke an invite, for good.
+Friends' notes never wait here: one is checked before anyone sees it, the owner too,
+and one that does not pass is discarded (see screening).
 
-A held note (see screening), or one not checked yet, comes first, with who wrote it,
-when, what it says and why it was held, and the owner lets it through to the
-resident or throws it away, for good. Revoking asks once more, on the same page,
-since it cannot be undone, and takes down everything to and from the friend (see
-hiding). The page asks with the token its data carries, as the note page does (see
-web for how the requests are checked). A revoked friend is listed apart, with when
-it was, and keeps their name.
+Revoking asks once more, on the same page, since it cannot be undone, and takes down
+everything to and from the friend (see hiding). The page asks with the token its
+data carries, as the note page does (see web for how the requests are checked). A
+revoked friend is listed apart, with when it was, and keeps their name.
 
 At the front door, the page also invites someone new, and asks a new link for a
 friend who lost theirs (see invite and new_link): the front door makes the links,
@@ -26,17 +24,15 @@ from urllib.parse import urlencode
 
 from hearth import storage
 from hearth.frontdoor.devices import Devices
-from hearth.languages import ENGLISH
 from hearth.mail.friendship import Friendship, Friendships
 from hearth.mail.hiding import take_down
-from hearth.mail.letters import Letter, Letters, Tally
+from hearth.mail.letters import Letters, Tally
 from hearth.mail.people import (
     MAX_USERNAME_CHARS,
     MIN_USERNAME_CHARS,
     People,
     Person,
     PersonError,
-    name_of,
 )
 from hearth.site.api.shared import (
     Data,
@@ -54,19 +50,12 @@ from hearth.town.clock import Clock
 from hearth.words import fold
 
 PATH = "/friends"
-# What the owner can do with a note held for them.
-DECISIONS = ("let_through", "throw_away")
-# How many notes held for the owner are shown at once, oldest first, so the page
-# stays small enough to send through the front door whatever comes in: the rest
-# come up as these are decided.
-HELD_SHOWN = 20
 
 
 def friends(context: PageContext, search: str = "", revoking: str = "") -> Data:
-    """The Friends page's data: the notes held for the owner; everyone whose name has
-    `search` in it (everyone, without it); and the question whether to revoke the
-    invite of the friend whose id is `revoking`, if their invite is not revoked
-    yet."""
+    """The Friends page's data: everyone whose name has `search` in it (everyone,
+    without it); and the question whether to revoke the invite of the friend whose
+    id is `revoking`, if their invite is not revoked yet."""
 
     def make(
         context: PageContext, conn: sqlite3.Connection, _: Translated, __: datetime
@@ -84,8 +73,6 @@ def _friends(
     letters = Letters(conn)
     tallies = letters.tallies()
     friendships = Friendships(conn, context.clock).everyone()
-    known = people.known(context.names.keeper)
-    everyone = {person.id: person for person in people.everyone()}
     asking = people.get(revoking) if revoking else None
     words, clock = context.words, context.clock
     # Words with no letters or digits in them search for nothing, and find everyone.
@@ -114,7 +101,6 @@ def _friends(
             if asking is not None and asking.revoked_at is None
             else None
         ),
-        "held": _held(context, letters.held(), known, everyone, kept),
         "friends": {
             **listed(
                 words.say("friends.title"),
@@ -176,75 +162,6 @@ def _device(words: Words, conn: sqlite3.Connection) -> Data:
         "label": words.say("friends.device_label"),
         "button": words.say("friends.device_button"),
         "cannot": words.say("friends.device_cannot"),
-    }
-
-
-def _held(
-    context: PageContext,
-    held: list[Letter],
-    known: Mapping[str, str],
-    everyone: Mapping[str, Person],
-    search: str,
-) -> Data | None:
-    """The notes waiting for the owner, in a section of their own, if any: held, or
-    not checked yet, oldest first, HELD_SHOWN at most (with how many more there
-    are), each with the answers to give it, and a way to revoke the invite of who
-    wrote it, if it is not revoked yet (keeping the `search`)."""
-    if not held:
-        return None
-    words = context.words
-    about = words.say("friends.held_about", name=context.names.name)
-    if len(held) > HELD_SHOWN:
-        more = words.say("friends.held_more", count=len(held) - HELD_SHOWN)
-        about = f"{about} {more}"
-    return {
-        "heading": words.say("friends.held_title"),
-        "about": about,
-        "items": [
-            _held_note(context, letter, name_of(letter.person, known), everyone, search)
-            for letter in held[:HELD_SHOWN]
-        ],
-        "letThrough": words.say("friends.let_through"),
-        "throwAway": words.say("friends.throw_away"),
-    }
-
-
-def _held_note(
-    context: PageContext,
-    letter: Letter,
-    name: str,
-    everyone: Mapping[str, Person],
-    search: str,
-) -> Data:
-    """A note waiting for the owner: who wrote it, when, why it was held (or that
-    it is not checked yet), and what it says, as written (it has not been
-    translated, and may never go further), marked English on a page in another
-    language, as a letter shown as written is (see written)."""
-    words = context.words
-    if letter.screening == "held":
-        how = words.say("friends.held_why", why=letter.screened_why or "")
-    else:
-        how = words.say("friends.not_checked")
-    person = everyone.get(letter.person)
-    revoke = None
-    if person is not None and person.revoked_at is None:
-        revoke = {
-            "href": _revoking(person, search),
-            "text": words.say("friends.revoke_their", friend=name),
-        }
-    return {
-        "letter": letter.id,
-        "name": name,
-        "status": [
-            {"time": real_moment_of(words, context.clock, letter.at)},
-            words.say("friends.separator") + how,
-        ],
-        "said": (
-            {"text": letter.text}
-            if context.language == ENGLISH
-            else {"text": letter.text, "lang": ENGLISH}
-        ),
-        "revoke": revoke,
     }
 
 
@@ -363,29 +280,6 @@ def revoke(
     if person is None:
         raise refusal(context.words, HTTPStatus.NOT_FOUND, "no_friend")
     return {"said": context.words.say("friends.revoked", friend=person.username)}
-
-
-def decide(
-    context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
-) -> Data:
-    """Let a note held for the owner (`letter`, its id) through to the resident, or
-    throw it away, for good (`decision`, one of DECISIONS), through `conn`, and say
-    so; raises Refused if that is not one of them, or no such note is waiting for
-    the owner."""
-    words, decision = context.words, fields.get("decision", "")
-    letter_id = fields.get("letter", "")
-    if decision not in DECISIONS:
-        raise refusal(words, HTTPStatus.BAD_REQUEST, "status.400")
-    decided = None
-    if letter_id.isdecimal():
-        letters, now = Letters(conn), context.clock.now()
-        if decision == "let_through":
-            decided = letters.let_through(int(letter_id), now)
-        else:
-            decided = letters.throw_away(int(letter_id), now)
-    if decided is None:
-        raise refusal(words, HTTPStatus.CONFLICT, "note_gone")
-    return {"said": words.say(f"friends.{decision}_done", name=context.names.name)}
 
 
 def invite(

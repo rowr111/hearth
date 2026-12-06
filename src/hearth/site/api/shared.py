@@ -61,8 +61,6 @@ NOTES_SHOWN = 10
 # How long a friend's notes count toward the notes they may leave in a day (see
 # config's FriendLimits), in real time.
 NOTES_COUNTED_FOR = timedelta(days=1)
-# How a note is screened while it is not yet shown to everyone (see Letters).
-NOT_YET_SHOWN = ("waiting", "held")
 
 type Data = dict[str, object]
 type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
@@ -395,23 +393,30 @@ def letter_line(
     """A letter, as the note page and Letters show it: at the real time it was
     written, not the town's (the reader lives in real time); a reply of the
     resident's, or a note to it; what is said of it (`status`, "from Mossy,
-    answered"); whether it is a note waiting to be checked, or held (see
-    NOT_YET_SHOWN); what it answered on the noticeboard, if anything (`pins`, by
-    id: see answering); and what it says, in the page's language as far as the
-    translations go."""
+    answered"); whether it is a note waiting to be checked, or one discarded, as the
+    friend who wrote it alone sees them (see Letters.latest); what it answered on
+    the noticeboard, if anything (`pins`, by id: see answering); and what it says,
+    in the page's language as far as the translations go, or for one discarded,
+    whose text is gone, that it was not passed on."""
     pin = pins.get(letter.about_wish) if letter.about_wish is not None else None
+    discarded = letter.screening == "discarded"
     return {
         "id": letter.id,
         "at": real_moment_of(words, clock, letter.at),
         "reply": letter.direction == "from resident",
         "status": status,
-        "waiting": letter.screening in NOT_YET_SHOWN,
+        "waiting": letter.screening == "waiting",
+        "discarded": discarded,
         "answering": (
             None
             if pin is None
             else words.say("note.answering", pin=said.text(pin.text))
         ),
-        "said": written(said, letter.text),
+        "said": (
+            {"text": words.say("note.discarded")}
+            if discarded
+            else written(said, letter.text)
+        ),
     }
 
 

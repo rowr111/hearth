@@ -140,25 +140,17 @@ def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
     people, letters = People(conn), Letters(conn)
     mossy, bea, wren = (people.add(name, NOW) for name in ("Mossy", "Bea", "Wren"))
     letters.leave(mossy.id, NOW, "Not checked yet.")
-    held = letters.leave(bea.id, NOW, "Call me on 555-0100!")
-    letters.screened(held, False, NOW, "shares a phone number")
-    let_through = letters.leave(wren.id, NOW, "Herons!")
-    letters.screened(let_through, False, NOW, "seemed odd")
-    letters.let_through(let_through.id, NOW)
-    thrown = letters.leave(bea.id, NOW, "Buy my watches.")
-    letters.screened(thrown, False, NOW, "advertises a shop")
-    letters.throw_away(thrown.id, NOW)
+    discarded = letters.leave(bea.id, NOW, "Call me on 555-0100!")
+    letters.screened(discarded, False, NOW)
+    passed = letters.leave(wren.id, NOW, "Herons!")
+    letters.screened(passed, True, NOW)
+    # Only the one that passed: the owner never sees one before it has.
+    assert statuses(note(owner)) == [("Herons!", "from Wren, in the mailbox")]
+    letters.mark_read([letters.get(passed.id)], NOW)
+    letters.reply([letters.get(passed.id)], NOW, "Herons are tall, Wren.")
     assert statuses(note(owner)) == [
-        ("Herons!", "from Wren, let through by you, in the mailbox"),
-        ("Call me on 555-0100!", "from Bea, held for you: shares a phone number"),
-        ("Not checked yet.", "from Mossy, waiting to be checked"),
-    ]
-    # Read and answered, it still says the owner let it through.
-    letters.mark_read([letters.get(let_through.id)], NOW)
-    letters.reply([letters.get(let_through.id)], NOW, "Herons are tall, Wren.")
-    assert statuses(note(owner))[:2] == [
         ("Herons are tall, Wren.", "Juniper wrote back to Wren"),
-        ("Herons!", "from Wren, let through by you, answered"),
+        ("Herons!", "from Wren, answered"),
     ]
 
 
@@ -337,7 +329,8 @@ def test_a_friend_s_note_waits_to_be_checked_and_says_so(town):
     }
     # It is checked before Juniper can find it.
     assert unread(conn) == []
-    assert Letters(fresh(conn)).latest(1)[0].screening == "waiting"
+    [waiting] = Letters(fresh(conn)).waiting_to_screen()
+    assert waiting.text == "Hi Juniper!"
 
 
 def test_a_friend_s_own_note_at_the_front_door_is_answered_to_them(town):
@@ -345,7 +338,7 @@ def test_a_friend_s_own_note_at_the_front_door_is_answered_to_them(town):
     mossy = People(conn).add("Mossy", NOW)
     theirs = at_the_door(owner, mossy)
     said = leave_note(theirs, conn, {"note": "Hi Juniper!", "from": mossy.id})
-    [left] = Letters(fresh(conn)).latest(1)
+    [left] = Letters(fresh(conn)).waiting_to_screen()
     assert left.person == mossy.id
     # With the note, and what their page says once it has been checked.
     assert said == {
@@ -437,11 +430,11 @@ def test_a_friend_may_leave_three_notes_a_real_day_and_is_told_when_again(town):
             "write again in about 21 hours."
         )
     ]
-    assert len(Letters(fresh(conn)).latest(10)) == 3
+    assert len(Letters(fresh(conn)).waiting_to_screen()) == 3
     # A day after the first, they may write again.
     owner.clock.advance(timedelta(hours=21))
     leave_note(owner, conn, {"note": "A day on.", "from": mossy.id})
-    assert len(Letters(fresh(conn)).latest(10)) == 4
+    assert len(Letters(fresh(conn)).waiting_to_screen()) == 4
 
 
 def test_a_friend_may_leave_as_many_notes_a_day_as_set(town):

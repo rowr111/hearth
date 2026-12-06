@@ -141,9 +141,8 @@ export function dataPath(data: PageData, search: URLSearchParams): string {
 // said. Once one is done, what was remembered of the page's data (`data`) at any
 // address is forgotten, as it has changed; the page goes on to `then`, if given,
 // with its data there asked for first, so it never shows it from before; and the
-// page's data and the frame, whose menu counts the notes held for the owner, are
-// asked for again at once. What hearth said stays through that move, and goes
-// with any other.
+// page's data and the frame are asked for again at once. What hearth said stays
+// through that move, and goes with any other.
 export function useForms(
   data: PageData,
   page: { token: string; trouble: string; signs?: boolean } | undefined,
