@@ -13,6 +13,7 @@ from hearth import storage
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.translator import (
     ANSWER_SCHEMA,
+    QUOTED_CHARS,
     SAN,
     WATASHI,
     Glossary,
@@ -149,7 +150,7 @@ def test_a_refusal_or_an_answer_that_cannot_be_read_fails_every_text(
     assert translate.translate(TEXTS) == {}
 
 
-def test_a_text_left_out_or_left_untranslated_is_not_translated():
+def test_a_text_left_out_or_left_untranslated_is_not_translated(caplog):
     answer = {
         "texts": [
             {"number": 1, "language": "en", "en": "", "ja": "  "},
@@ -162,6 +163,30 @@ def test_a_text_left_out_or_left_untranslated_is_not_translated():
     assert parse_translations(json.dumps(answer), TEXTS) == {
         "Kyou wa ame.": {"en": "It rains.", "ja": "Kyou wa ame."}
     }
+    # Each is logged, with why.
+    assert caplog.messages == [
+        (
+            "Translation 1 (a line in Juniper's feed) not kept: came back as en with "
+            "no ja: 'I watered the herbs.'"
+        ),
+        "A translation came back numbered 9, which is not one of the texts.",
+        "A translation came back numbered True, which is not one of the texts.",
+        (
+            "Translation 3 (a letter from the Keeper to Juniper) not kept: did not "
+            "come back: 'Guten Morgen, Juniper!'"
+        ),
+    ]
+
+
+def test_a_text_not_kept_is_quoted_only_so_far(caplog):
+    long = "The kettle sings. " * 10
+    answer = {"texts": [{"number": 1, "language": "other", "en": "", "ja": ""}]}
+    assert parse_translations(json.dumps(answer), [(long, "a diary entry")]) == {}
+    [said] = caplog.messages
+    assert said == (
+        "Translation 1 (a diary entry) not kept: came back as other with no en and "
+        f"no ja: {long[:QUOTED_CHARS]!r}"
+    )
 
 
 def test_the_texts_go_numbered_with_their_kinds():

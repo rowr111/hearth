@@ -76,7 +76,7 @@ class Mail:
             if verdict.passes:
                 log.info("A note from %s passed its check.", name)
             else:
-                log.info("A note from %s was discarded: %s.", name, verdict.why)
+                log.info("A note from %s was discarded.", name)
         self._screen_after = None
 
     def write_letter(self, at: datetime, place: str) -> None:

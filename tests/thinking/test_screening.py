@@ -90,12 +90,17 @@ def test_a_note_the_model_will_not_judge_does_not_pass(budget):
         Answer("", "cut short", "max_tokens"),
         Answer("not json", "done", "end_turn"),
         Answer('{"passes": "yes", "why": ""}', "done", "end_turn"),
+        Answer('{"passes": "no", "why": "shares a phone number"}', "done", "end_turn"),
         Answer('{"why": ""}', "done", "end_turn"),
     ],
 )
-def test_an_answer_that_does_not_hold_up_leaves_the_note_unchecked(budget, answer):
+def test_an_answer_that_does_not_hold_up_leaves_the_note_unchecked(
+    budget, answer, caplog
+):
     checker, _ = screener(budget, answer)
     assert checker.screen("Hello!") is None
+    # Nothing of what the model said is logged.
+    assert not [said for said in caplog.messages if "phone" in said]
 
 
 def test_an_unreachable_model_leaves_the_note_unchecked(budget):

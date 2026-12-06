@@ -35,6 +35,8 @@ SAN = chr(0x3055) + chr(0x3093)
 # The languages a text can be in, as the translator says: one of the pages', or
 # another (such as a letter in German), which is put into both.
 IN = ("en", "ja", "other")
+# How much of a text not kept its warning quotes, in characters.
+QUOTED_CHARS = 60
 
 ANSWER_SCHEMA = object_schema(
     {
@@ -188,7 +190,9 @@ def parse_translations(
 ) -> dict[str, dict[str, str]]:
     """What came back, by text: each in English and Japanese, the text itself kept
     as its own language's. A number it does not have, a text left untranslated, or
-    an answer that is not the JSON asked for, counts as not translated."""
+    an answer that is not the JSON asked for, counts as not translated. Each text
+    not kept is logged, with why: it came back with a language left empty, or not
+    at all (see _not_kept); and so is a number that is not one of the texts."""
     try:
         data: Any = json.loads(answer)
         items = data["texts"]
@@ -196,15 +200,41 @@ def parse_translations(
         log.warning("The translations could not be read.")
         return {}
     translated: dict[str, dict[str, str]] = {}
+    came_back: set[int] = set()
     for item in items if isinstance(items, list) else []:
         number = item.get("number") if isinstance(item, dict) else None
         if not is_whole(number) or not 1 <= number <= len(texts):
+            log.warning(
+                "A translation came back numbered %r, which is not one of the texts.",
+                number,
+            )
             continue
+        came_back.add(number)
         source, _ = texts[number - 1]
         language = item.get("language")
         both = {code: item.get(code) for code in ("en", "ja")}
         if language in both:
             both[language] = source
-        if all(isinstance(text, str) and text.strip() for text in both.values()):
-            translated[source] = {code: str(text) for code, text in both.items()}
+        empty = [
+            code
+            for code, text in both.items()
+            if not (isinstance(text, str) and text.strip())
+        ]
+        if empty:
+            missing = " and no ".join(empty)
+            _not_kept(texts, number, f"came back as {language} with no {missing}")
+            continue
+        translated[source] = {code: str(text) for code, text in both.items()}
+    for number in range(1, len(texts) + 1):
+        if number not in came_back:
+            _not_kept(texts, number, "did not come back")
     return translated
+
+
+def _not_kept(texts: Sequence[tuple[str, str]], number: int, why: str) -> None:
+    """Log that text `number` of `texts` was not kept, and why: its kind, and as
+    much of it as QUOTED_CHARS."""
+    text, kind = texts[number - 1]
+    log.warning(
+        "Translation %d (%s) not kept: %s: %r", number, kind, why, text[:QUOTED_CHARS]
+    )

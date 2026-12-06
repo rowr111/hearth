@@ -1,3 +1,4 @@
+import logging
 import random
 import sqlite3
 from datetime import timedelta
@@ -179,7 +180,8 @@ def screening_loop(conn, clock, screener):
     )
 
 
-def test_a_friend_s_note_discarded_when_checked_never_reaches_juniper(conn):
+def test_a_friend_s_note_discarded_when_checked_never_reaches_juniper(conn, caplog):
+    caplog.set_level(logging.INFO, logger="hearth.loop")
     mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
     note = Letters(conn).leave(mossy.id, AFTERNOON, "Call me on 555-0100!")
     clock = ManualClock(AFTERNOON)
@@ -189,6 +191,9 @@ def test_a_friend_s_note_discarded_when_checked_never_reaches_juniper(conn):
     assert screener.checked == ["Call me on 555-0100!"]
     discarded = loop.mail.letters.get(note.id)
     assert (discarded.screening, discarded.text) == ("discarded", "")
+    # The log says so, but nothing of the note, nor why.
+    assert "A note from Mossy was discarded." in caplog.messages
+    assert not [said for said in caplog.messages if "phone" in said or "555" in said]
     assert loop.mail.letters.unread() == []
     assert "mail waiting" not in loop.world.conditions
     live(loop, clock, hours=1)
