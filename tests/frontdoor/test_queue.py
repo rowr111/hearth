@@ -140,6 +140,21 @@ def test_an_answer_is_let_go_an_hour_on(front_door, tmp_path):
     assert [item["id"] for item in queued(tmp_path)] == [waiting]
 
 
+def test_a_device_may_have_only_so_many_items_waiting(front_door, tmp_path):
+    most = door_constant("store.php", "MOST_UNANSWERED")
+    phone, laptop = "a" * 64, "b" * 64
+    note = ["/api/note", "keeper", "en", {"note": "Hello!"}, "POST"]
+    waiting = enqueue(tmp_path, *[[*note, phone]] * most)
+    assert len(waiting) == most
+    said = enqueue(tmp_path, [*note, phone])
+    assert isinstance(said, str)
+    assert "too many waiting" in said
+    # Another device is not held back by it, nor this one once hearth answers one.
+    assert len(enqueue(tmp_path, [*note, laptop])) == 1
+    push(front_door, QUEUE, {"answers": {waiting[0]: TAKEN}})
+    assert len(enqueue(tmp_path, [*note, phone])) == 1
+
+
 def test_once_answered_a_form_keeps_nothing_of_what_it_said(front_door, tmp_path):
     note, gift, read = enqueue(
         tmp_path,

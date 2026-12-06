@@ -22,7 +22,7 @@ from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame
 from hearth.site.api.memories import memories
-from hearth.site.api.shared import real_moment, town_moment
+from hearth.site.api.shared import form_id, real_moment, town_moment
 from hearth.site.api.who_it_is import who_it_is
 from hearth.site.when import real_when, town_clock, town_when
 from hearth.town.clock import ManualClock, TownClock, to_local
@@ -145,3 +145,24 @@ def test_a_real_moment_says_when_it_was_for_machines_too(town):
         "shown": real_when(owner.words, NOW),
         "datetime": to_local(NOW).isoformat(),
     }
+
+
+@pytest.mark.parametrize(
+    ("text", "id_"),
+    [
+        ("7", 7),
+        ("120", 120),
+        ("9" * 18, int("9" * 18)),
+        # Each id one way: no leading zero, sign or space, and ASCII digits alone.
+        ("07", None),
+        ("0", None),
+        ("+7", None),
+        (" 7", None),
+        ("7\n", None),
+        (chr(0xFF17), None),
+        ("9" * 19, None),
+        ("", None),
+    ],
+)
+def test_an_id_from_a_form_is_written_one_way(text, id_):
+    assert form_id(text) == id_

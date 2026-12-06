@@ -190,8 +190,9 @@ def parse_translations(
 ) -> dict[str, dict[str, str]]:
     """What came back, by text: each in English and Japanese, the text itself kept
     as its own language's. A number it does not have, a text left untranslated, or
-    an answer that is not the JSON asked for, counts as not translated. Each text
-    not kept is logged, with why: it came back with a language left empty, or not
+    an answer that is not the JSON asked for, counts as not translated; a number
+    that came back more than once keeps its first whole translation. Each text not
+    kept is logged once, with why: it came back with a language left empty, or not
     at all (see _not_kept); and so is a number that is not one of the texts."""
     try:
         data: Any = json.loads(answer)
@@ -200,7 +201,9 @@ def parse_translations(
         log.warning("The translations could not be read.")
         return {}
     translated: dict[str, dict[str, str]] = {}
-    came_back: set[int] = set()
+    kept: set[int] = set()
+    # Why each text not kept so far was not: what its latest answer lacked.
+    why_not: dict[int, str] = {}
     for item in items if isinstance(items, list) else []:
         number = item.get("number") if isinstance(item, dict) else None
         if not is_whole(number) or not 1 <= number <= len(texts):
@@ -209,7 +212,8 @@ def parse_translations(
                 number,
             )
             continue
-        came_back.add(number)
+        if number in kept:
+            continue
         source, _ = texts[number - 1]
         language = item.get("language")
         both = {code: item.get(code) for code in ("en", "ja")}
@@ -222,12 +226,13 @@ def parse_translations(
         ]
         if empty:
             missing = " and no ".join(empty)
-            _not_kept(texts, number, f"came back as {language} with no {missing}")
+            why_not[number] = f"came back as {language} with no {missing}"
             continue
         translated[source] = {code: str(text) for code, text in both.items()}
+        kept.add(number)
     for number in range(1, len(texts) + 1):
-        if number not in came_back:
-            _not_kept(texts, number, "did not come back")
+        if number not in kept:
+            _not_kept(texts, number, why_not.get(number, "did not come back"))
     return translated
 
 

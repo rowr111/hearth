@@ -18,9 +18,10 @@ notes, counted over the last day, may write again. And how well the resident kno
 a friend, in words (Letters and the willow's card for the friend, the Friends page
 for the owner).
 
-And what every action a page asks for shares (see web): what it is given, and
-why it can be refused."""
+And what every action a page asks for shares (see web): what it is given, the ids
+it is given read one way, and why it can be refused."""
 
+import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -61,6 +62,9 @@ NOTES_SHOWN = 10
 # How long a friend's notes count toward the notes they may leave in a day (see
 # config's FriendLimits), in real time.
 NOTES_COUNTED_FOR = timedelta(days=1)
+# What an id looks like in a form or a page's question (see form_id): ASCII digits,
+# with no leading zero, and few enough to be one of SQLite's integers.
+FORM_ID = re.compile(r"[1-9][0-9]{0,17}")
 
 type Data = dict[str, object]
 type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
@@ -86,6 +90,12 @@ class Refused(Exception):
 def refusal(words: Words, status: HTTPStatus, key: str, **values: object) -> Refused:
     """A refusal saying the wording at "errors.<key>", filled from `values`."""
     return Refused(status, [words.say(f"errors.{key}", **values)])
+
+
+def form_id(text: str) -> int | None:
+    """The id a form or a page's question gave as `text`, if it is one (see
+    FORM_ID): one way of writing each, so no two texts are the same id."""
+    return int(text) if FORM_ID.fullmatch(text) else None
 
 
 def status_words(words: Words, status: int) -> str:

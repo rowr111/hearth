@@ -23,6 +23,8 @@ from front_door import (
     SHELL,
     ask,
     device_of,
+    door_constant,
+    enqueue,
     invite,
     log_in,
     me,
@@ -590,6 +592,28 @@ def test_a_friend_s_forms_too_often_from_one_address_are_refused_not_the_owner_s
     queued_id(form(front_door, owner, "/api/hide", {"letter": "3"}))
 
 
+def test_a_device_with_as_much_waiting_as_it_may_have_is_refused_more(
+    front_door, tmp_path, owner
+):
+    queued_id(form(front_door, owner, "/api/hide", {"letter": "3"}))
+    [item] = queued(tmp_path)
+    most = door_constant("store.php", "MOST_UNANSWERED")
+    note = ["/api/note", "keeper", "en", {"note": "Hi"}, "POST", item["device"]]
+    enqueue(tmp_path, *[note] * (most - 1))
+    status, _, body = form(front_door, owner, "/api/hide", {"letter": "3"})
+    assert (status, json.loads(body)) == (
+        429,
+        {
+            "refused": [
+                "Too many tries from here just now. Wait a few minutes and try again."
+            ]
+        },
+    )
+    # And so is a page's question.
+    assert ask(front_door, "/api/friends?q=moss", headers=on(owner))[0] == 429
+    assert len(queued(tmp_path)) == most
+
+
 def test_a_read_left_unanswered_is_let_go_after_thirty_seconds(
     front_door, tmp_path, owner
 ):
@@ -675,6 +699,16 @@ def test_a_friend_s_gifts_are_counted_and_each_left_once(front_door, tmp_path, f
     assert gift(front_door, friend, "2")[0] == 409
     queued_id(gift(front_door, friend, "1"))
     assert gift(front_door, friend, "9")[0] == 429
+
+
+def test_a_gift_not_written_as_hearth_takes_it_is_refused(front_door, tmp_path, friend):
+    # As hearth would never take it, it is refused before it is counted, so the
+    # same gift written another way is never counted as another.
+    push(front_door, "/from-hearth/shell", SHELL)
+    queued_id(gift(front_door, friend, "1"))
+    for other in ("01", chr(0xFF11), "1 ", 1):
+        assert gift(front_door, friend, other)[0] == 400
+    assert len(queued(tmp_path)) == 1
 
 
 def test_a_friend_s_gifts_count_for_a_day_apart_from_notes_and_other_friends(

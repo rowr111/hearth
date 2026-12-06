@@ -82,25 +82,26 @@ SOURCES = (
     ),
     Source("why Juniper chose what it did", "SELECT at, because FROM thoughts"),
     # A note only once it has passed its check: one not checked yet goes nowhere.
+    # Nor does a letter taken down (hidden), which is never shown again.
     Source(
         "a letter from the Keeper to Juniper",
         "SELECT at, text FROM letters WHERE direction = 'to resident' "
-        f"AND person = '{KEEPER}' AND screening = 'passed'",
+        f"AND person = '{KEEPER}' AND screening = 'passed' AND hidden_at IS NULL",
     ),
     Source(
         "a letter from a friend to Juniper",
         "SELECT at, text FROM letters WHERE direction = 'to resident' "
-        f"AND person != '{KEEPER}' AND screening = 'passed'",
+        f"AND person != '{KEEPER}' AND screening = 'passed' AND hidden_at IS NULL",
     ),
     Source(
         "a letter from Juniper to the Keeper",
-        "SELECT at, text FROM letters "
-        f"WHERE direction = 'from resident' AND person = '{KEEPER}'",
+        "SELECT at, text FROM letters WHERE direction = 'from resident' "
+        f"AND person = '{KEEPER}' AND hidden_at IS NULL",
     ),
     Source(
         "a letter from Juniper to a friend",
-        "SELECT at, text FROM letters "
-        f"WHERE direction = 'from resident' AND person != '{KEEPER}'",
+        "SELECT at, text FROM letters WHERE direction = 'from resident' "
+        f"AND person != '{KEEPER}' AND hidden_at IS NULL",
     ),
     Source("one of Juniper's memories", "SELECT last_at, text FROM memories"),
     Source(

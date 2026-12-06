@@ -116,9 +116,17 @@ class TownClock:
         return self.town_of(self.real.now())
 
     def town_of(self, real: datetime) -> datetime:
-        """The town's time at a real moment."""
-        pace = next((p for p in reversed(self.paces) if p.real <= real), self.paces[0])
-        return pace.town + (real - pace.real) * pace.pace
+        """The town's time at a real moment: while hearth was stopped, the time it
+        stopped at, where the pace after it carries on from."""
+        at = next(
+            (n for n in reversed(range(len(self.paces))) if self.paces[n].real <= real),
+            0,
+        )
+        pace = self.paces[at]
+        town = pace.town + (real - pace.real) * pace.pace
+        if at + 1 < len(self.paces):
+            town = min(town, self.paces[at + 1].town)
+        return town
 
     def real_of(self, town: datetime) -> datetime:
         """The real moment the town's time was `town`."""

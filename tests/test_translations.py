@@ -161,6 +161,16 @@ def test_a_friend_s_letter_and_the_reply_are_said_to_be_a_friend_s(conn):
     assert kinds["Dear Mossy, very much."] == "a letter from Juniper to a friend"
 
 
+def test_a_letter_taken_down_waits_no_more(conn):
+    letters = Letters(conn)
+    note = letters.leave(KEEPER, at(1), "How are you?")
+    letters.mark_read([note], at(2))
+    reply = letters.reply([note], at(3), "Dear Keeper, very well.")
+    letters.hide(note.id, at(4))
+    letters.hide(reply.id, at(4))
+    assert Translations(conn).waiting(1000) == []
+
+
 def test_a_night_s_notes_wait_one_by_one(conn):
     Nights(conn).record(
         NOW.date(), at(1), "A quiet day.", ("Water the herbs.", "Ask about the key.")

@@ -77,10 +77,14 @@ class ScriptedOfferer:
         up."""
         offered: list[tuple[Gift, bool]] = []
         taken = [*avoid, *(gift.name for gift in made)]
+        # The day's names so far, which no other of its gifts may have.
+        days = {gift.name for gift in made}
         for kind in GIFT_KINDS:
             own = [gift for gift in made if gift.kind == kind][:EACH_KIND]
-            listed = pick_listed(self.gifts, kind, EACH_KIND - len(own), taken, rng)
+            needed = EACH_KIND - len(own)
+            listed = pick_listed(self.gifts, kind, needed, taken, rng, days)
             taken += [gift.name for gift in listed]
+            days |= {gift.name for gift in listed}
             offered += [(gift, True) for gift in own]
             offered += [(gift, False) for gift in listed]
         return offered

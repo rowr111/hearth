@@ -30,8 +30,8 @@ const READ_FIELDS = ['/api/note' => ['hide'], '/api/friends' => ['q', 'revoke']]
 
 /**
  * If the owner's page asked for `$path` with a search or a question (READ_FIELDS),
- * queue it for hearth (see enqueue_read), and answer at once with its id: whether
- * it did. The owner is `$owner`, as logged in on this device (see visitor).
+ * queue it for hearth (see enqueue_read), and answer at once with its id (or 429,
+ * if this device has as much waiting as it may: see enqueue): whether it did. The owner is `$owner`, as logged in on this device (see visitor).
  */
 function take_owners_read(array $config, string $path, string $language, array $owner, bool $headersOnly): bool
 {
@@ -49,6 +49,9 @@ function take_owners_read(array $config, string $path, string $language, array $
         $id = enqueue_read(open_store($config), $path, $language, $asked, $owner['device']);
     } catch (\InvalidArgumentException) {
         respond(400, JSON, '{}', [], $headersOnly);
+        return true;
+    } catch (\OverflowException) {
+        respond(429, JSON, '{}', [], $headersOnly);
         return true;
     }
     respond(202, JSON, json_encode(['queued' => $id], JSON_THROW_ON_ERROR), [], $headersOnly);

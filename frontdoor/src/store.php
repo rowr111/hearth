@@ -55,6 +55,10 @@ const FRIEND_KINDS = [
 const GIFT = '/api/gift';
 const ANONYMOUSLY = '1';
 const SOMEONE = 'someone';
+// What the gift a form leaves (its offering) looks like: its id, written the one
+// way hearth takes it (as hearth's site/api/shared.py FORM_ID), so each of the day's
+// gifts is counted once however it is written (see gifts_left_lately).
+const OFFERING_ID = '~^[1-9][0-9]{0,17}$~';
 // The owner's forms whose answer, once hearth has kept the friend, the front door
 // makes a link for (see link_made): an invite, and a new link for a friend.
 const LINK_KINDS = ['/api/invite', '/api/link'];
@@ -70,6 +74,10 @@ const QUEUE_ID = '~^[0-9a-f]{32}$~';
 const MOST_WAITING = 20;
 const MOST_ANSWER_BYTES = 512 * 1024;
 const ANSWERS_KEPT_FOR_MS = 60 * 60 * 1000;
+// The most items one device may have waiting for hearth's answer at once (see
+// enqueue): far more than anyone sends by hand while hearth is away, so whoever
+// has a device's login cannot pile up the queue.
+const MOST_UNANSWERED = 50;
 // How long a page's data asked for with a search or a question is given again from
 // the same asking, in milliseconds, as the page asks every two seconds; and the most
 // revoked friends hearth may name at a turn.
@@ -161,7 +169,8 @@ function open_store(array $config): \PDO
  * `$method` GET, one of READ_KINDS to read, the owner's alone) in `$language`, with
  * its `$fields`, for hearth to do, from the device whose token's hash is `$device`,
  * if any, which alone is told hearth's answer: its id. Raises
- * InvalidArgumentException for an item that is not one hearth could be given.
+ * InvalidArgumentException for an item that is not one hearth could be given, and
+ * OverflowException if its device has MOST_UNANSWERED waiting already.
  */
 function enqueue(
     \PDO $store,
@@ -200,6 +209,13 @@ function enqueue(
     $json = json_encode((object) $fields, JSON_THROW_ON_ERROR);
     if (strlen($json) > MOST_FIELD_BYTES) {
         throw new \InvalidArgumentException('too long');
+    }
+    if ($device !== null) {
+        $waiting = $store->prepare('SELECT COUNT(*) FROM queue WHERE device = ? AND answer IS NULL');
+        $waiting->execute([$device]);
+        if ((int) $waiting->fetchColumn() >= MOST_UNANSWERED) {
+            throw new \OverflowException('too many waiting');
+        }
     }
     $id = bin2hex(random_bytes(16));
     $added = $store->prepare(

@@ -106,6 +106,22 @@ def test_carrying_on_from_a_stop_at_another_pace():
     assert again.now() == stopped + timedelta(days=1)
 
 
+def test_while_hearth_was_stopped_the_town_s_time_stood_still():
+    real = ManualClock(REAL)
+    first = TownClock.carry_on(real, 8)
+    real.advance(timedelta(hours=1))
+    stopped, stopped_real = first.now(), real.now()
+    real.advance(timedelta(hours=30))  # hearth is off
+    again = TownClock.carry_on(real, 8, first.paces, stopped)
+    # Any moment it was off, the town was where it stopped, not run on at its pace.
+    for into in (timedelta(0), timedelta(hours=1), timedelta(hours=29)):
+        assert again.town_of(stopped_real + into) == stopped
+    # And before the stop, as it was.
+    assert again.town_of(REAL + timedelta(minutes=30)) == first.paces[0].town + (
+        timedelta(hours=4)
+    )
+
+
 def test_without_a_saved_stop_the_town_s_time_ran_on_as_before():
     real = ManualClock(REAL)
     first = TownClock.carry_on(real, 8)

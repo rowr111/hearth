@@ -18,7 +18,7 @@ left it, or that it was left anonymously.
 
 import random
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -132,10 +132,12 @@ def pick_listed(
     count: int,
     avoid: Sequence[str],
     rng: random.Random,
+    taken: Collection[str] = (),
 ) -> list[Gift]:
     """`count` listed gifts of `kind`, none like the names to `avoid` when that can
-    be helped; fewer only if fewer of that kind are listed."""
-    of_kind = [gift for gift in gifts if gift.kind == kind]
+    be helped, and never one named as one `taken` already (the day's, as no two of
+    a day's gifts share a name); fewer only if fewer of that kind are left."""
+    of_kind = [gift for gift in gifts if gift.kind == kind and gift.name not in taken]
     fresh = [gift for gift in of_kind if not too_close(gift.name, avoid)]
     picked = rng.sample(fresh, min(count, len(fresh)))
     rest = [gift for gift in of_kind if gift not in picked]

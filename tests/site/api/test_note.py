@@ -437,6 +437,24 @@ def test_a_friend_may_leave_three_notes_a_real_day_and_is_told_when_again(town):
     assert len(Letters(fresh(conn)).waiting_to_screen()) == 4
 
 
+def test_a_friend_s_notes_since_a_stop_of_more_than_a_day_count(town):
+    conn, owner, _ = town
+    mossy = People(conn).add("Mossy", NOW)
+    real = ManualClock(NOW)
+    first = TownClock.carry_on(real, 8)
+    real.advance(timedelta(hours=1))
+    stopped = first.now()
+    real.advance(timedelta(hours=30))  # hearth is off
+    context = replace(owner, clock=TownClock.carry_on(real, 8, first.paces, stopped))
+    for number in range(3):
+        leave_note(context, conn, {"note": f"Note {number}.", "from": mossy.id})
+        real.advance(timedelta(minutes=10))
+    # All three since hearth came back count, though the town's time stood still
+    # for the day before them.
+    status, _ = refused(leave_note, context, {"note": "One more!", "from": mossy.id})
+    assert status == HTTPStatus.TOO_MANY_REQUESTS
+
+
 def test_a_friend_may_leave_as_many_notes_a_day_as_set(town):
     conn, owner, _ = town
     mossy = People(conn).add("Mossy", NOW)

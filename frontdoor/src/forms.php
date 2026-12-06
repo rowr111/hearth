@@ -32,9 +32,10 @@ namespace FrontDoor;
  * Take a form the owner's page, or a friend's, sent to `$path` (one of QUEUE_KINDS):
  * queued for hearth, and answered at once with its id; or refused, with nothing
  * said, so the app says it could not be sent, or, for a friend who may not leave it
- * now (see friend_refusal), saying why. Its fields are as hearth takes the app's
- * forms (a JSON object of text, MOST_FIELDS at most), the token hearth's own page
- * sends them with left out.
+ * now (see friend_refusal), or a device with as much waiting as it may have (see
+ * enqueue), saying why. Its fields are as hearth takes the app's
+ * forms (a JSON object of text, MOST_FIELDS at most, a gift's offering written as
+ * OFFERING_ID says), the token hearth's own page sends them with left out.
  */
 function take_form(array $config, string $path): void
 {
@@ -64,6 +65,11 @@ function take_form(array $config, string $path): void
         return;
     }
     unset($fields['token']);
+    $offering = $fields['offering'] ?? null;
+    if ($path === GIFT && !(is_string($offering) && preg_match(OFFERING_ID, $offering))) {
+        respond(400, JSON, '{}');
+        return;
+    }
     $most = $friend ? a_day($config, FRIEND_KINDS[$path]['a_day']) : null;
     if ($friend && $most === null) {
         respond(503, JSON, '{}');
@@ -80,6 +86,9 @@ function take_form(array $config, string $path): void
         });
     } catch (\InvalidArgumentException) {
         respond(400, JSON, '{}');
+        return;
+    } catch (\OverflowException) {
+        refuse_form($config, $language, 'too_often');
         return;
     }
     if (isset($taken['refused'])) {

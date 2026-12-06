@@ -24,6 +24,7 @@ from hearth.site.api.shared import (
     Data,
     Refused,
     answering,
+    form_id,
     letter_line,
     listed,
     note_form,
@@ -61,7 +62,8 @@ def _note_page(
     words, names, clock = context.words, context.names, context.clock
     letters = Letters(conn)
     notes = letters.latest(NOTES_SHOWN)
-    to_hide = letters.get(int(hiding)) if hiding.isdecimal() else None
+    hiding_id = form_id(hiding)
+    to_hide = letters.get(hiding_id) if hiding_id is not None else None
     people = People(conn)
     known = people.known(names.keeper)
     friends = [p for p in people.everyone() if p.revoked_at is None]
@@ -343,11 +345,11 @@ def answer_craft(
     """Give the Keeper's answer (`answer`, one of ANSWERS) to the resident's ask to
     learn a craft (`craft`, its id), through `conn`, and say it is given; raises
     Refused if that answer is not one on offer or that ask is no longer waiting."""
-    craft, answer = fields.get("craft", ""), fields.get("answer", "")
+    craft, answer = form_id(fields.get("craft", "")), fields.get("answer", "")
     answered = None
-    if answer in ANSWERS and craft.isdecimal():
+    if answer in ANSWERS and craft is not None:
         answered = Crafts(conn, context.town).answer(
-            int(craft), ANSWERS[answer], context.clock.now()
+            craft, ANSWERS[answer], context.clock.now()
         )
     if answered is None:
         raise refusal(context.words, HTTPStatus.CONFLICT, "ask_gone")
@@ -360,10 +362,10 @@ def hide(
     """Take a letter (`letter`, its id) down, for good, at the owner's word (see
     hiding), through `conn`, and say so; raises Refused if there is no such letter
     shown."""
-    letter = fields.get("letter", "")
+    letter = form_id(fields.get("letter", ""))
     hidden: list[int] = []
-    if letter.isdecimal():
-        hidden = hide_letter(conn, int(letter), context.clock.now())
+    if letter is not None:
+        hidden = hide_letter(conn, letter, context.clock.now())
     if not hidden:
         raise refusal(context.words, HTTPStatus.CONFLICT, "letter_gone")
     return {"said": context.words.say("note.hidden")}

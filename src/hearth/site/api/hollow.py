@@ -16,7 +16,13 @@ from collections.abc import Mapping
 from http import HTTPStatus
 
 from hearth.mail.people import KEEPER, SOMEONE, People
-from hearth.site.api.shared import Data, refusal, written, your_friendship
+from hearth.site.api.shared import (
+    Data,
+    form_id,
+    refusal,
+    written,
+    your_friendship,
+)
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.storage import transaction
@@ -140,8 +146,8 @@ def leave_gift(
     if not allowed:
         raise refusal(context.words, HTTPStatus.BAD_REQUEST, "status.400")
     offerings = Offerings(conn)
-    chosen = fields.get("offering", "")
-    offering = offerings.to_leave(int(chosen)) if chosen.isdecimal() else None
+    chosen = form_id(fields.get("offering", ""))
+    offering = offerings.to_leave(chosen) if chosen is not None else None
     if offering is None:
         raise refusal(context.words, HTTPStatus.CONFLICT, "gift_gone")
     now = context.clock.now()

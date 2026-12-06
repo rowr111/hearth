@@ -250,9 +250,13 @@ def test_what_was_left_is_named_as_the_translations_have_it(town):
 def test_a_gift_no_longer_on_offer_is_refused(town):
     conn, owner, _ = town
     [yesterdays, _, _] = offer(conn, TODAY - timedelta(days=1))
-    offer(conn)
+    [todays, _, _] = offer(conn)
     gone = ["That gift is no longer on offer; there are new ones today."]
-    for asked in (str(yesterdays.id), "999", "x", ""):
+    # Today's written other than its one way: with a leading zero, in full-width
+    # digits; and a number far too long to be one.
+    wide = "".join(chr(0xFF10 + int(digit)) for digit in str(todays.id))
+    others = (f"0{todays.id}", wide, "9" * 5000)
+    for asked in (str(yesterdays.id), "999", "x", "", *others):
         assert refused(leave_gift, owner, {"offering": asked}) == (
             HTTPStatus.CONFLICT,
             gone,

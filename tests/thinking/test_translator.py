@@ -163,17 +163,41 @@ def test_a_text_left_out_or_left_untranslated_is_not_translated(caplog):
     assert parse_translations(json.dumps(answer), TEXTS) == {
         "Kyou wa ame.": {"en": "It rains.", "ja": "Kyou wa ame."}
     }
-    # Each is logged, with why.
+    # Each is logged, with why: the texts not kept once all have been read.
     assert caplog.messages == [
+        "A translation came back numbered 9, which is not one of the texts.",
+        "A translation came back numbered True, which is not one of the texts.",
         (
             "Translation 1 (a line in Juniper's feed) not kept: came back as en with "
             "no ja: 'I watered the herbs.'"
         ),
-        "A translation came back numbered 9, which is not one of the texts.",
-        "A translation came back numbered True, which is not one of the texts.",
         (
             "Translation 3 (a letter from the Keeper to Juniper) not kept: did not "
             "come back: 'Guten Morgen, Juniper!'"
+        ),
+    ]
+
+
+def test_a_text_that_came_back_twice_keeps_its_first_whole_translation(caplog):
+    answer = {
+        "texts": [
+            {"number": 1, "language": "en", "en": "", "ja": "haabu ni mizu."},
+            {"number": 1, "language": "en", "en": "", "ja": ""},
+            {"number": 2, "language": "ja", "en": "", "ja": ""},
+            {"number": 2, "language": "ja", "en": "It rains.", "ja": ""},
+            {"number": 2, "language": "ja", "en": "It is raining.", "ja": ""},
+            {"number": 3, "language": "other", "en": "", "ja": ""},
+        ]
+    }
+    assert parse_translations(json.dumps(answer), TEXTS) == {
+        "I watered the herbs.": {"en": "I watered the herbs.", "ja": "haabu ni mizu."},
+        "Kyou wa ame.": {"en": "It rains.", "ja": "Kyou wa ame."},
+    }
+    # Only the one not kept is said to be not kept.
+    assert caplog.messages == [
+        (
+            "Translation 3 (a letter from the Keeper to Juniper) not kept: came back "
+            "as other with no en and no ja: 'Guten Morgen, Juniper!'"
         ),
     ]
 

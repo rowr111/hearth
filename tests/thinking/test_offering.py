@@ -195,3 +195,22 @@ def test_with_simple_rules_listed_ones_unlike_what_was_offered_lately(conn):
     assert len(set(names)) == len(names)
     assert not set(names) & set(LATELY)
     assert not any(made_up for _, made_up in offered)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_no_two_of_the_day_s_gifts_share_a_name(seed):
+    # A made-up cake named as a listed one, with the only other listed food much
+    # like one offered lately: the listed cake is never offered beside it.
+    listed = [
+        Gift("food", "a honey cake", "a honey cake on a leaf"),
+        Gift("food", "a plum", "a plum, still cold"),
+        Gift("trinket", "a glass marble", "a glass marble, green"),
+        Gift("trinket", "a paper crane", "a paper crane, folded small"),
+        Gift("mend", "a tin locket", "a tin locket, dented", "its clasp is bent"),
+        Gift("mend", "a music box", "a music box, quiet", "its key will not turn"),
+    ]
+    made = [Gift("food", "a honey cake", "a honey cake in a twist of paper")]
+    offered = ScriptedOfferer(listed).fill(made, ["a plum"], random.Random(seed))
+    names = [gift.name for gift, _ in offered]
+    assert len(set(names)) == len(names)
+    assert names[:2] == ["a honey cake", "a plum"]
