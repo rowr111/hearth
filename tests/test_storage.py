@@ -240,6 +240,62 @@ def test_a_new_database_keeps_no_copy(tmp_path):
     assert not backups.exists()
 
 
+def test_an_upgrade_can_rebuild_a_table_others_refer_to(tmp_path, monkeypatch):
+    path = tmp_path / "hearth.sqlite3"
+    with closing(storage.connect(path)) as conn:
+        conn.execute(
+            "INSERT INTO owner_devices (name, key, made_at) VALUES ('phone', 'k', 'then')"
+        )
+        conn.execute(
+            "INSERT INTO device_nonces (device, nonce, signed_at) VALUES (1, 'n', 'then')"
+        )
+        [made] = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'owner_devices'"
+        ).fetchone()
+    # SQLite's way to change a table: make it anew, copy it over, drop the old one,
+    # and give the new one its name. Its devices' one-time numbers refer to it, and
+    # go with it ON DELETE CASCADE.
+    rebuild = (
+        f"{made.replace('owner_devices', 'new_owner_devices', 1)};"
+        "INSERT INTO new_owner_devices SELECT * FROM owner_devices;"
+        "DROP TABLE owner_devices;"
+        "ALTER TABLE new_owner_devices RENAME TO owner_devices;"
+    )
+    version_before = storage.SCHEMA_VERSION
+    monkeypatch.setattr(storage, "MIGRATIONS", (*storage.MIGRATIONS, rebuild))
+    monkeypatch.setattr(storage, "SCHEMA_VERSION", version_before + 1)
+
+    with closing(storage.connect(path)) as conn:
+        assert storage.schema_version(conn) == version_before + 1
+        assert [row[0] for row in conn.execute("SELECT name FROM owner_devices")] == [
+            "phone"
+        ]
+        assert [row[0] for row in conn.execute("SELECT nonce FROM device_nonces")] == [
+            "n"
+        ]
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+
+
+def test_an_upgrade_that_would_leave_a_row_referring_to_none_is_refused(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "hearth.sqlite3"
+    storage.connect(path).close()
+    version_before = storage.SCHEMA_VERSION
+
+    to_none = (
+        "INSERT INTO device_nonces (device, nonce, signed_at) VALUES (9, 'n', 't')"
+    )
+    monkeypatch.setattr(storage, "MIGRATIONS", (*storage.MIGRATIONS, to_none))
+    monkeypatch.setattr(storage, "SCHEMA_VERSION", version_before + 1)
+    with pytest.raises(StorageError, match="rows in device_nonces referring to rows"):
+        storage.connect(path)
+
+    with closing(sqlite3.connect(path)) as raw:
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == version_before
+        assert raw.execute("SELECT count(*) FROM device_nonces").fetchone()[0] == 0
+
+
 def test_version_one_has_every_table(tmp_path):
     conn = storage.connect(tmp_path / "hearth.sqlite3")
     try:

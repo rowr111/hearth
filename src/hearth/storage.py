@@ -43,7 +43,7 @@ MIGRATIONS: tuple[str, ...] = (
         at TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('did', 'noticed', 'felt')),
         text TEXT NOT NULL,
-        letter INTEGER
+        letter INTEGER REFERENCES letters (id)
     ) STRICT;
     CREATE INDEX feed_by_time ON feed (at);
     CREATE INDEX feed_by_letter ON feed (letter) WHERE letter IS NOT NULL;
@@ -75,7 +75,7 @@ MIGRATIONS: tuple[str, ...] = (
         times INTEGER NOT NULL DEFAULT 1 CHECK (times >= 1),
         place TEXT NOT NULL,
         person TEXT,
-        letter INTEGER,
+        letter INTEGER REFERENCES letters (id),
         text TEXT NOT NULL,
         strength REAL NOT NULL CHECK (strength BETWEEN 0 AND 1),
         mood REAL CHECK (mood BETWEEN 0 AND 1),
@@ -267,7 +267,7 @@ MIGRATIONS: tuple[str, ...] = (
     -- the shelf and was mended.
     CREATE TABLE mending (
         find INTEGER PRIMARY KEY REFERENCES finds (id),
-        goes INTEGER NOT NULL CHECK (goes BETWEEN 2 AND 5),
+        goes INTEGER NOT NULL CHECK (goes >= 1),
         had INTEGER NOT NULL DEFAULT 0,
         note TEXT,
         chosen INTEGER NOT NULL DEFAULT 0 CHECK (chosen IN (0, 1)),
@@ -476,7 +476,7 @@ MIGRATIONS: tuple[str, ...] = (
         subject TEXT NOT NULL,
         day TEXT NOT NULL,
         said TEXT NOT NULL,
-        PRIMARY KEY (subject, day)
+        PRIMARY KEY (day, subject)
     ) STRICT;
 
     -- What the resident thinks of a place, craft or interest (see views): `name`
@@ -540,7 +540,7 @@ MIGRATIONS: tuple[str, ...] = (
     -- once.
     CREATE TABLE translations (
         source TEXT NOT NULL,
-        language TEXT NOT NULL CHECK (language IN ('en', 'ja')),
+        language TEXT NOT NULL,
         text TEXT NOT NULL,
         at TEXT NOT NULL,
         PRIMARY KEY (source, language)
@@ -610,7 +610,7 @@ MIGRATIONS: tuple[str, ...] = (
     -- cabinet or inside one there (`inside`), never deeper, and when it was made.
     CREATE TABLE folders (
         id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 24),
+        name TEXT NOT NULL CHECK (length(name) >= 1),
         inside INTEGER REFERENCES folders (id),
         made_at TEXT NOT NULL
     ) STRICT;
@@ -621,13 +621,15 @@ MIGRATIONS: tuple[str, ...] = (
     -- tune's, for music: see making.tunes), when and where it made it (town time),
     -- for a part of a serial, which serial and which part, and for a painting, its
     -- subject, in a few words. A painting or a tune may be shown at the gallery, in
-    -- a numbered place (`slot`), one work to each: a painting in a frame (1 to 6,
-    -- left to right; none, in art storage), a tune in the jukebox (1 to 20; none,
-    -- in the record crate). Only writing comes in serials, and writing is never in
-    -- a slot. A tune may be a reworking of one of its own:
+    -- a numbered place (`slot`), one work to each: a painting in a frame (from 1,
+    -- left to right, up to making.works' FRAMES; none, in art storage), a tune in
+    -- the jukebox (from 1 up to making.tunes' IN_JUKEBOX; none, in the record
+    -- crate). Only writing comes in serials, and writing is never in a slot. A tune
+    -- may be a reworking of one of its own:
     -- the version it reworks (`before`), each version reworked at most once, so a
     -- tune's versions run in a line, and how many times the tune has been reworked
-    -- with it (1 to 5; 0 for a tune made up new). Writing is kept in the gallery's
+    -- with it (from 1 up to making.tunes' MOST_REWORKINGS; 0 for a tune made up
+    -- new). Writing is kept in the gallery's
     -- cabinet, loose or filed in one of its folders (`folder`), or taken out to the
     -- archive (`archived`, never in a folder); a serial's parts are all kept
     -- together. A work may be about one of the resident's interests (`interest`,
@@ -648,7 +650,7 @@ MIGRATIONS: tuple[str, ...] = (
         subject TEXT,
         slot INTEGER CHECK (slot > 0),
         before INTEGER UNIQUE REFERENCES works (id),
-        reworked INTEGER NOT NULL DEFAULT 0 CHECK (reworked BETWEEN 0 AND 5),
+        reworked INTEGER NOT NULL DEFAULT 0 CHECK (reworked >= 0),
         folder INTEGER REFERENCES folders (id),
         archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
         interest INTEGER REFERENCES interests (id),
@@ -656,11 +658,7 @@ MIGRATIONS: tuple[str, ...] = (
         CHECK ((serial IS NULL) = (part IS NULL)),
         CHECK (kind = 'writing' OR serial IS NULL),
         CHECK ((kind = 'painting') = (subject IS NOT NULL)),
-        CHECK (
-            slot IS NULL
-            OR (kind = 'painting' AND slot <= 6)
-            OR (kind = 'music' AND slot <= 20)
-        ),
+        CHECK (slot IS NULL OR kind IN ('painting', 'music')),
         CHECK (kind = 'music' OR before IS NULL),
         CHECK ((before IS NULL) = (reworked = 0)),
         CHECK (kind = 'writing' OR (folder IS NULL AND archived = 0)),
@@ -893,18 +891,43 @@ def _migrate(conn: sqlite3.Connection, backups: Path | None = None) -> None:
         )
     if backups is not None and 0 < current < SCHEMA_VERSION:
         _keep_before_upgrade(conn, backups, current)
-    for version in range(current + 1, SCHEMA_VERSION + 1):
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            conn.executescript(MIGRATIONS[version - 1])
+    # A version may rebuild a table that others refer to, which SQLite allows only
+    # with foreign keys off (with them on, dropping the old table fails, or empties
+    # the tables that refer to it ON DELETE CASCADE), and they can be switched only
+    # outside a transaction. So they are off while the versions go in, and each
+    # version is checked whole for rows referring to none before it is committed.
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        for version in range(current + 1, SCHEMA_VERSION + 1):
+            _upgrade_to(conn, version)
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _upgrade_to(conn: sqlite3.Connection, version: int) -> None:
+    """Bring the database up to `version` from the one before, whole or not at all.
+    Raises StorageError if it cannot, or if it would leave a row referring to one
+    that is not there."""
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.executescript(MIGRATIONS[version - 1])
+        referring_to_none = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if not referring_to_none:
             conn.execute(f"PRAGMA user_version = {version}")
             conn.execute("COMMIT")
-        except sqlite3.Error as error:
-            if conn.in_transaction:
-                conn.execute("ROLLBACK")
-            raise StorageError(
-                f"Could not update the database to schema version {version}: {error}"
-            ) from error
+            return
+        conn.execute("ROLLBACK")
+    except sqlite3.Error as error:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise StorageError(
+            f"Could not update the database to schema version {version}: {error}"
+        ) from error
+    tables = sorted({row[0] for row in referring_to_none})
+    raise StorageError(
+        f"Could not update the database to schema version {version}: it would leave "
+        f"rows in {', '.join(tables)} referring to rows that are not there."
+    )
 
 
 def _keep_before_upgrade(conn: sqlite3.Connection, backups: Path, version: int) -> None:

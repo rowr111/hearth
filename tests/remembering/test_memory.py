@@ -4,6 +4,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from hearth import storage
+from hearth.mail.letters import Letters
+from hearth.mail.people import KEEPER
 from hearth.remembering.fixation import MEMORY_CEILING
 from hearth.remembering.memory import (
     BIG_STRENGTH,
@@ -824,24 +826,29 @@ def test_a_faded_memory_comes_back_half_remembered(memory):
 
 
 def test_what_came_from_a_letter_is_forgotten_with_it(memory):
-    memory.add_feed(START, "noticed", 'read a note from Mossy: "Hi!"', letter=7)
-    memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, person="mossy", letter=7)
-    memory.note(START, "noticed", "reread a note from Mossy", "home", 0.4, letter=7)
+    letters = Letters(memory.conn)
+    mossy = letters.leave("mossy", START, "Hi!").id
+    keeper = letters.leave(KEEPER, START, "Good morning.").id
+    memory.add_feed(START, "noticed", 'read a note from Mossy: "Hi!"', letter=mossy)
+    memory.remember(
+        START, "home", 'Mossy wrote: "Hi!"', 0.6, person="mossy", letter=mossy
+    )
+    memory.note(START, "noticed", "reread a note from Mossy", "home", 0.4, letter=mossy)
     memory.remember(START, "home", "watered the herbs", 0.5)
     memory.add_feed(START, "did", "watered the herbs")
-    kept = memory.remember(START, "home", "a note from the Keeper", 0.6, letter=8)
+    kept = memory.remember(START, "home", "a note from the Keeper", 0.6, letter=keeper)
     memory.conn.execute(
         "INSERT INTO threads (kind, text, evidence, opened_at, moved_at) "
         "VALUES ('question', 'who is Mossy?', 'Hi!', ?, ?)",
         (storage.db_time(START), storage.db_time(START)),
     )
-    [(from_seven,)] = memory.conn.execute(
+    [(from_mossy,)] = memory.conn.execute(
         "SELECT id FROM memories WHERE text LIKE 'Mossy wrote%'"
     ).fetchall()
     memory.conn.execute(
-        "INSERT INTO thread_memories (thread, memory) VALUES (1, ?)", (from_seven,)
+        "INSERT INTO thread_memories (thread, memory) VALUES (1, ?)", (from_mossy,)
     )
-    assert memory.forget_letters([7]) == 2
+    assert memory.forget_letters([mossy]) == 2
     assert [m["text"] for m in memories(memory)] == [
         "watered the herbs",
         "a note from the Keeper",
@@ -853,10 +860,12 @@ def test_what_came_from_a_letter_is_forgotten_with_it(memory):
 
 
 def test_the_same_words_from_two_letters_are_two_memories(memory):
-    first = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=1)
-    second = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=2)
+    letters = Letters(memory.conn)
+    one, other = (letters.leave("mossy", START, "Hi!").id for _ in range(2))
+    first = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=one)
+    second = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=other)
     assert first != second
-    memory.forget_letters([1])
+    memory.forget_letters([one])
     assert [m["id"] for m in memories(memory)] == [second]
 
 
