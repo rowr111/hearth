@@ -8,11 +8,15 @@ check is refused, never done. Reads, and friends' notes, are not signed.
 
 A device is paired once: `hearth front-door pair-device NAME`, run here, makes a
 code (CODE_CHARACTERS of BASE32) that lasts CODE_LASTS. Typed into the "This
-device" card on the owner's Friends page at the front door, it becomes the key the
-browser signs with, kept where the app can use it but never read it; the form
-that pairs the device (PAIR) is itself signed with it, so the code never leaves
-the device. hearth then knows the device by its id, and the owner by its name. A
-device forgotten (`front-door forget-device NAME`) signs nothing hearth takes again.
+device" card on the owner's Friends page at the front door, it signs the form that
+pairs the device (PAIR), so the code never leaves the device. That form carries,
+in its KEY field, the public half of a key the browser makes for the device, the
+private half kept where the app can sign with it but never read it. hearth keeps
+the public key in the code's place, and the code signs nothing more: every form
+after is signed with the device's own key (ECDSA on P-256, with SHA-256), which
+hearth can check but not make, so not even a copy of hearth's data can sign as the
+owner. hearth then knows the device by its id, and the owner by its name. A device
+forgotten (`front-door forget-device NAME`) signs nothing hearth takes again.
 
 A form is signed (see signed_text) with what it asks (its path and fields), the
 device, when (in milliseconds, by the device's clock) and a one-time number, all
@@ -34,13 +38,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+
 from hearth import storage
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
-# Where the form that pairs a device is sent, and the field a form's signature is
-# carried in.
+# Where the form that pairs a device is sent, the field a form's signature is
+# carried in, and the field the form that pairs a device carries its public key in.
 PAIR = "/api/pair"
 SIGNED = "signed"
+KEY = "key"
 # What a code is made of (RFC 4648's base32, which has no 0, 1, 8 or 9 to mistake
 # for O, I or B), how long it is, in groups of how many for reading, and how long
 # it lasts.
@@ -57,11 +67,19 @@ NONCES_KEPT_FOR = SIGNED_WITHIN + timedelta(minutes=1)
 MOST_NAME_CHARACTERS = 40
 # What a signature looks like: the device's id (none, 0, for the form that pairs
 # it), when it was signed, in milliseconds, the one-time number and the signature
-# itself, both in base64url, with no padding.
+# itself, both in base64url, with no padding: by the code (32 bytes) for the form
+# that pairs a device, and by the device's key (64) for any other.
 SIGNATURE = re.compile(
     r"(?P<device>0|[1-9][0-9]{0,17})\.(?P<at>[0-9]{1,15})\."
-    r"(?P<nonce>[A-Za-z0-9_-]{22})\.(?P<signature>[A-Za-z0-9_-]{43})"
+    r"(?P<nonce>[A-Za-z0-9_-]{22})\."
+    r"(?P<signature>[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{86})"
 )
+# What a device's public key looks like: a point on P-256, uncompressed (65 bytes),
+# in base64url, with no padding, as browsers give it.
+PUBLIC_KEY = re.compile(r"[A-Za-z0-9_-]{87}")
+# How many bytes each of the two numbers of a signature by a device's key (r and
+# s, one after the other, as browsers sign) is.
+NUMBER_BYTES = 32
 # What every signed text begins with, so a signature made for something else is
 # never taken for one of these.
 SIGNED_FOR = b"hearth owner form\n"
@@ -127,7 +145,7 @@ class Devices:
                 )
             self.conn.execute("DELETE FROM owner_devices WHERE name = ?", (name,))
             self.conn.execute(
-                "INSERT INTO owner_devices (name, key, made_at) VALUES (?, ?, ?)",
+                "INSERT INTO owner_devices (name, code, made_at) VALUES (?, ?, ?)",
                 (name, code, db_time(now)),
             )
         return "-".join(
@@ -176,6 +194,9 @@ class Devices:
         pairs = kind == PAIR
         if pairs != (device == 0):
             raise NotTaken("unreadable" if pairs else "unpaired")
+        key = rest.get(KEY)
+        if pairs and (key is None or public_key(key) is None):
+            raise NotTaken("unreadable")
         with storage.transaction(self.conn):
             self._forget_unpaired(now)
             signer = (
@@ -202,9 +223,11 @@ class Devices:
                 # Sent before: what the front door, or anyone, gives again.
                 raise NotTaken("unreadable") from None
             if pairs:
+                # The device's key in its code's place, which then signs nothing.
                 self.conn.execute(
-                    "UPDATE owner_devices SET paired_at = ? WHERE id = ?",
-                    (db_time(now), signer.id),
+                    "UPDATE owner_devices SET code = NULL, key = ?, paired_at = ? "
+                    "WHERE id = ?",
+                    (key, db_time(now), signer.id),
                 )
             self.conn.execute(
                 "UPDATE owner_devices SET used_at = ? WHERE id = ?",
@@ -220,23 +243,23 @@ class Devices:
             "paired_at IS NULL AND made_at > ?", db_time(now - CODE_LASTS)
         )
         for row in rows:
-            if _signs(row["key"], text, signature):
+            if _code_signs(row["code"], text, signature):
                 return _device(row)
         return None
 
     def _paired(self, device: int, text: bytes, signature: str) -> Device | None:
         """The paired device `device`, if it signed `text` as `signature`."""
         rows = self._select("id = ? AND paired_at IS NOT NULL", device)
-        if not rows or not _signs(rows[0]["key"], text, signature):
+        if not rows or not _key_signs(rows[0]["key"], text, signature):
             return None
         return _device(rows[0])
 
     def _select(self, where: str, *values: object) -> list[sqlite3.Row]:
         """The devices `where` picks, its places filled from `values`, by name, each
-        with its key."""
+        with its code or key."""
         return self.conn.execute(
-            "SELECT id, name, key, made_at, paired_at, used_at FROM owner_devices "
-            f"WHERE {where} ORDER BY name",
+            "SELECT id, name, code, key, made_at, paired_at, used_at "
+            f"FROM owner_devices WHERE {where} ORDER BY name",
             values,
         ).fetchall()
 
@@ -267,16 +290,50 @@ def signed_text(
     return text
 
 
-def sign(key: str, text: bytes) -> str:
-    """The signature of `text` with the device key `key` (its code, as typed in):
-    HMAC-SHA256, in base64url, with no padding."""
-    digest = hmac.new(key.encode(), text, hashlib.sha256).digest()
+def sign(code: str, text: bytes) -> str:
+    """The signature of `text` with the code `code`, as typed in, as the form that
+    pairs a device is signed: HMAC-SHA256, in base64url, with no padding."""
+    digest = hmac.new(code.encode(), text, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 
-def _signs(key: str, text: bytes, signature: str) -> bool:
-    """Whether `signature` is `text`'s, signed with `key`."""
-    return hmac.compare_digest(sign(key, text), signature)
+def public_key(key: str) -> ec.EllipticCurvePublicKey | None:
+    """The device's public key `key` (see PUBLIC_KEY), or None if it is not one."""
+    if PUBLIC_KEY.fullmatch(key) is None:
+        return None
+    try:
+        return ec.EllipticCurvePublicKey.from_encoded_point(
+            ec.SECP256R1(), _unbase64url(key)
+        )
+    except ValueError:
+        return None
+
+
+def _code_signs(code: str, text: bytes, signature: str) -> bool:
+    """Whether `signature` is `text`'s, signed with the code `code`."""
+    return hmac.compare_digest(sign(code, text), signature)
+
+
+def _key_signs(key: str, text: bytes, signature: str) -> bool:
+    """Whether `signature` is `text`'s, signed by the device whose public key is
+    `key`: ECDSA on P-256, with SHA-256, its two numbers one after the other (see
+    NUMBER_BYTES)."""
+    public = public_key(key)
+    numbers = _unbase64url(signature)
+    if public is None or len(numbers) != 2 * NUMBER_BYTES:
+        return False
+    r = int.from_bytes(numbers[:NUMBER_BYTES])
+    s = int.from_bytes(numbers[NUMBER_BYTES:])
+    try:
+        public.verify(encode_dss_signature(r, s), text, ec.ECDSA(hashes.SHA256()))
+    except InvalidSignature:
+        return False
+    return True
+
+
+def _unbase64url(text: str) -> bytes:
+    """The bytes `text` is in base64url, with no padding."""
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
 def _device(row: sqlite3.Row) -> Device:

@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import pytest
 from fakes import NOW, RESIDENT, TOWN
-from front_door import FRIEND, item, paired_device, signed
+from front_door import FRIEND, item, paired_device, pairing, signed
 from gifting import BELL, CAKE
 
 from hearth import storage
@@ -451,15 +451,15 @@ def test_the_owner_s_form_not_signed_by_a_device_of_theirs_is_refused(town, fiel
 
 def test_a_device_is_paired_at_the_front_door_and_said_so(town):
     conn, owner = town
-    code = Devices(conn).new_code("phone", NOW).replace("-", "")
-    given = item(signed({}, PAIR, device=0, code=code), kind=PAIR, signed_at=None)
+    code = Devices(conn).new_code("phone", NOW)
+    given = item(pairing(code), kind=PAIR, signed_at=None)
     do_item(owner, conn, given)
     assert answered(conn, given) == {
         "status": 200,
         "body": {"said": "This device is paired as phone.", "device": "2"},
     }
     # Only by the owner, and only with a code waiting.
-    given = item(signed({}, PAIR, device=0, code=code), kind=PAIR, signed_at=None)
+    given = item(pairing(code), kind=PAIR, signed_at=None)
     do_item(owner, conn, given)
     assert answered(conn, given)["status"] == 403
     given = item({}, kind=PAIR, person=FRIEND)

@@ -10,7 +10,7 @@ from http import HTTPStatus
 
 import pytest
 from api_town import JUNIPER_IN_JAPANESE, NOW, fresh, refused
-from front_door import signed
+from front_door import pairing
 
 from hearth.frontdoor.devices import PAIR, Devices
 from hearth.mail.letters import Letters
@@ -348,8 +348,8 @@ def test_the_page_pairs_devices_and_signs_its_forms_at_the_front_door_alone(town
     assert door["device"]["button"] == "Pair this device"
     # A device is said to be paired once it is, by its id, which only it knows.
     assert door["device"]["paired"] == {}
-    code = devices.new_code("phone", NOW).replace("-", "")
-    phone, _ = devices.signer(PAIR, signed({}, PAIR, device=0, at=NOW, code=code), NOW)
+    code = devices.new_code("phone", NOW)
+    phone, _ = devices.signer(PAIR, pairing(code, at=NOW), NOW)
     paired = friends(replace(owner, door=True))["device"]["paired"]
     assert paired == {str(phone.id): "This device is paired as phone."}
     assert note(owner)["signs"] is False

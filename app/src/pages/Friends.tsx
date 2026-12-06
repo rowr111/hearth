@@ -26,10 +26,13 @@ import type { FriendsPage } from "../data/friends";
 import {
   canSign,
   codeKey,
+  deviceKeys,
+  KEY,
   keepPairing,
   keptPairing,
   PAIR,
   PAIRING_DEVICE,
+  publicKey,
   SIGNED,
   signature,
 } from "../data/signing";
@@ -354,18 +357,26 @@ function ThisDevice({
     };
   }, []);
 
-  // The code typed made into a key, the form that pairs the device signed with it,
-  // and the key kept once hearth has paired the device; what hearth said.
+  // The code typed made into a key, a key of the device's own made, the form that
+  // pairs the device, with its own key's public half, signed with the code's, and
+  // its own key's private half kept once hearth has paired the device; what hearth
+  // said.
   async function pair(event: FormEvent) {
     event.preventDefault();
     setSending(true);
     let said: Outcome = { refused: [trouble] };
     try {
-      const key = await codeKey(code);
-      const signed = await signature(key, PAIR, PAIRING_DEVICE, {});
-      said = await send(PAIR, { token, [SIGNED]: signed }, trouble);
+      const keys = await deviceKeys();
+      const fields = { [KEY]: await publicKey(keys) };
+      const signed = await signature(
+        await codeKey(code),
+        PAIR,
+        PAIRING_DEVICE,
+        fields,
+      );
+      said = await send(PAIR, { token, ...fields, [SIGNED]: signed }, trouble);
       if ("said" in said && said.device !== undefined) {
-        await keepPairing({ device: said.device, key });
+        await keepPairing({ device: said.device, key: keys.privateKey });
         setKept(said.device);
         setCode("");
       }

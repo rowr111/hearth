@@ -5,8 +5,10 @@ import type { FriendsPage } from "../data/friends";
 import {
   canSign,
   codeKey,
+  deviceKeys,
   keepPairing,
   keptPairing,
+  signature,
   signedFields,
 } from "../data/signing";
 import {
@@ -411,22 +413,35 @@ it("at the front door, pairs the device the owner is on with a code typed in", a
   expect(
     await screen.findByText("This device is paired as tablet."),
   ).toBeTruthy();
-  // Signed with the code's key, as a device not yet paired, which keeps the key
-  // once hearth has paired it; the code never sent.
+  // With the public half of a key of the device's own, signed with the code's
+  // key, as a device not yet paired, which keeps its own key's private half once
+  // hearth has paired it; the code never sent.
   expect(sent(asked)).toEqual([
     [
       "/api/pair",
       {
         token: "the-token",
+        key: expect.stringMatching(/^B[A-Za-z0-9_-]{86}$/),
         signed: expect.stringMatching(
           /^0\.\d{13}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/,
         ),
       },
     ],
   ]);
+  const [[, form]] = sent(asked) as [[string, { key: string; signed: string }]];
+  const [, at, nonce] = form.signed.split(".");
+  const code = await codeKey("MZXW6YTBOI2DMNBVGQ3TQOJQG");
+  const fields = { key: form.key };
+  expect(form.signed).toBe(
+    await signature(code, "/api/pair", "0", fields, Number(at), nonce),
+  );
   expect(vi.mocked(keepPairing)).toHaveBeenCalledWith({
     device: "8",
-    key: expect.any(CryptoKey),
+    key: expect.objectContaining({
+      type: "private",
+      extractable: false,
+      algorithm: expect.objectContaining({ name: "ECDSA" }),
+    }),
   });
   expect(screen.queryByLabelText("Code")).toBeNull();
 });
@@ -452,7 +467,7 @@ it("at the front door, says why a code did not pair the device, and keeps nothin
 it("at the front door, says the device is paired, by the name hearth knows it by", async () => {
   vi.mocked(keptPairing).mockResolvedValue({
     device: "7",
-    key: await codeKey("MZXW6YTBOI2DMNBVGQ3TQOJQG"),
+    key: (await deviceKeys()).privateKey,
   });
   fakeHearth(() => SIGNING);
   showAt("/friends");
@@ -465,7 +480,7 @@ it("at the front door, says the device is paired, by the name hearth knows it by
 it("at the front door, offers to pair again a device hearth has forgotten", async () => {
   vi.mocked(keptPairing).mockResolvedValue({
     device: "3",
-    key: await codeKey("MZXW6YTBOI2DMNBVGQ3TQOJQG"),
+    key: (await deviceKeys()).privateKey,
   });
   fakeHearth(() => SIGNING);
   showAt("/friends");

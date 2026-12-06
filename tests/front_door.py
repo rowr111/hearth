@@ -26,11 +26,22 @@ import time
 from contextlib import contextmanager
 
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fakes import NOW
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
-from hearth.frontdoor.devices import SIGNED, sign, signed_text
+from hearth.frontdoor.devices import (
+    KEY,
+    NUMBER_BYTES,
+    PAIR,
+    SIGNED,
+    sign,
+    signed_text,
+)
 from hearth.frontdoor.local import find_php, sqlite_options
 from hearth.storage import db_time
 
@@ -222,32 +233,63 @@ def queued(folder):
         conn.close()
 
 
-# The code the owner's device the tests pair is paired with, its key (see
-# paired_device).
+# A code, as typed in, of the kind a device is paired with.
 DEVICE_CODE = "MZXW6YTBOI2DMNBVGQ3TQOJQG"
+# The key of the owner's device the tests pair, the same each time they run, and
+# its public half, as hearth keeps it (see paired_device).
+DEVICE_KEY = ec.derive_private_key(int.from_bytes(b"the tests' device"), ec.SECP256R1())
 
 
-def paired_device(conn, at=NOW, name="laptop", code=DEVICE_CODE):
-    """Pair a device of the owner's named `name`, with the key `code`, in `conn`'s
-    database at `at`, as if its code had been typed in there: its id (1, the first
-    paired, for the one the tests' items are signed by: see item)."""
+def _base64url(data):
+    """`data` in base64url, with no padding."""
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def public_half(key):
+    """The public half of the device key `key`, as the app sends it: the point,
+    uncompressed, in base64url, with no padding."""
+    point = key.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    return _base64url(point)
+
+
+DEVICE_PUBLIC_KEY = public_half(DEVICE_KEY)
+
+
+def paired_device(conn, at=NOW, name="laptop", key=DEVICE_PUBLIC_KEY):
+    """Pair a device of the owner's named `name`, with the public key `key`, in
+    `conn`'s database at `at`, as if its code had been typed in there: its id (1,
+    the first paired, for the one the tests' items are signed by: see item)."""
     with storage.transaction(conn):
         done = conn.execute(
             "INSERT INTO owner_devices (name, key, made_at, paired_at) "
             "VALUES (?, ?, ?, ?)",
-            (name, code, db_time(at), db_time(at)),
+            (name, key, db_time(at), db_time(at)),
         )
     return done.lastrowid
 
 
-def signed(fields, kind, device=1, at=NOW, code=DEVICE_CODE, nonce=None):
-    """`fields`, signed for `kind` by the owner's device `device`, with the key
-    `code`, at `at`, as the app signs them (see hearth's frontdoor.devices), with
+def signed(fields, kind, device=1, at=NOW, key=DEVICE_KEY, nonce=None):
+    """`fields`, signed for `kind` by the owner's device `device`, with `key` (the
+    device's own, or a code, as typed in, as the form that pairs a device is
+    signed), at `at`, as the app signs them (see hearth's frontdoor.devices), with
     the one-time number `nonce` (one of its own, if none)."""
-    nonce = nonce or base64.urlsafe_b64encode(os.urandom(16)).rstrip(b"=").decode()
+    nonce = nonce or _base64url(os.urandom(16))
     ms = int(at.timestamp() * 1000)
     text = signed_text(kind, device, ms, nonce, fields)
-    return {**fields, SIGNED: f"{device}.{ms}.{nonce}.{sign(code, text)}"}
+    if isinstance(key, str):
+        signature = sign(key, text)
+    else:
+        numbers = decode_dss_signature(key.sign(text, ec.ECDSA(hashes.SHA256())))
+        signature = _base64url(b"".join(n.to_bytes(NUMBER_BYTES) for n in numbers))
+    return {**fields, SIGNED: f"{device}.{ms}.{nonce}.{signature}"}
+
+
+def pairing(code, at=NOW, key=DEVICE_KEY):
+    """The form that pairs the device whose key is `key` with `code`, as hearth
+    shows it, at `at`, as the app sends it: with the key's public half, signed with
+    the code as typed in."""
+    fields = {KEY: public_half(key)}
+    return signed(fields, PAIR, device=0, at=at, key=code.replace("-", ""))
 
 
 def item(

@@ -1,13 +1,15 @@
 // Signing the owner's forms at the front door on the device they are sent from, so
 // hearth knows they are the owner's (see hearth's frontdoor/devices.py): with a key
-// made from the code hearth prints to pair the device, kept in the browser's own
-// database for the front door's pages, where the app can sign with it but never
-// read it back, and which never leaves the device.
+// the device makes for itself as it is paired, the code hearth prints signing only
+// the form that pairs it, kept in the browser's own database for the front door's
+// pages, where the app can sign with it but never read it back, and which never
+// leaves the device.
 
-// Where the form that pairs a device is sent, and the field a form's signature
-// goes in.
+// Where the form that pairs a device is sent, the field a form's signature goes in,
+// and the field the form that pairs a device carries its public key in.
 export const PAIR = "/api/pair";
 export const SIGNED = "signed";
+export const KEY = "key";
 
 // A device's id for the form that pairs it, which has none yet.
 export const PAIRING_DEVICE = "0";
@@ -20,13 +22,18 @@ const MISTAKEN: Record<string, string> = { "0": "O", "1": "I", "8": "B" };
 // What every signed text begins with, as in hearth's.
 const SIGNED_FOR = "hearth owner form\n";
 
+// A device's own key, and how it signs: ECDSA on P-256, with SHA-256.
+const DEVICE_KEY: EcKeyGenParams = { name: "ECDSA", namedCurve: "P-256" };
+const DEVICE_SIGNING: EcdsaParams = { name: "ECDSA", hash: "SHA-256" };
+
 // Where the pairing is kept: the database, its one store, and the pairing's name
 // in it.
 const DATABASE = "hearth";
 const STORE = "device";
 const PAIRING = "pairing";
 
-// This device's pairing: its id, as hearth knows it, and its key.
+// This device's pairing: its id, as hearth knows it, and its own key's private
+// half.
 export type Pairing = { device: string; key: CryptoKey };
 
 // Whether this browser can keep a key and sign with it: not without a database for
@@ -56,6 +63,19 @@ export function codeKey(code: string): Promise<CryptoKey> {
     false,
     ["sign"],
   );
+}
+
+// A key of this device's own: its private half for signing alone, and never read
+// back, and its public half for hearth to check what it signs.
+export function deviceKeys(): Promise<CryptoKeyPair> {
+  return crypto.subtle.generateKey(DEVICE_KEY, false, ["sign"]);
+}
+
+// The public half of a device's key, as hearth reads it: the point, uncompressed,
+// in base64url.
+export async function publicKey(keys: CryptoKeyPair): Promise<string> {
+  const raw = await crypto.subtle.exportKey("raw", keys.publicKey);
+  return base64url(new Uint8Array(raw));
 }
 
 // What a device signs for a form sent to `path`, by `device`, at `at`
@@ -94,8 +114,9 @@ export function signedText(
   return text;
 }
 
-// The signature of a form sent to `path` with `fields`, by `device`, with `key`:
-// the device, when, a one-time number and the signature itself, as hearth reads it.
+// The signature of a form sent to `path` with `fields`, by `device`, with `key`
+// (a code's, for the form that pairs a device, or the device's own): the device,
+// when, a one-time number and the signature itself, as hearth reads it.
 export async function signature(
   key: CryptoKey,
   path: string,
@@ -105,7 +126,8 @@ export async function signature(
   nonce = base64url(crypto.getRandomValues(new Uint8Array(16))),
 ): Promise<string> {
   const text = signedText(path, device, at, nonce, fields);
-  const signed = await crypto.subtle.sign("HMAC", key, text);
+  const signing = key.algorithm.name === "HMAC" ? "HMAC" : DEVICE_SIGNING;
+  const signed = await crypto.subtle.sign(signing, key, text);
   return `${device}.${at}.${nonce}.${base64url(new Uint8Array(signed))}`;
 }
 
@@ -147,13 +169,14 @@ export async function keepPairing(pairing: Pairing): Promise<void> {
   await inStore("readwrite", (store) => store.put(pairing, PAIRING));
 }
 
-// Whether what was kept is a pairing.
+// Whether what was kept is a pairing, with a key of the device's own.
 function isPairing(kept: unknown): kept is Pairing {
   return (
     typeof kept === "object" &&
     kept !== null &&
     typeof (kept as Pairing).device === "string" &&
-    (kept as Pairing).key instanceof CryptoKey
+    (kept as Pairing).key instanceof CryptoKey &&
+    (kept as Pairing).key.algorithm.name === DEVICE_KEY.name
   );
 }
 

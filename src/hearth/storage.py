@@ -567,16 +567,20 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX front_door_answers_by_delivery ON front_door_answers (delivered_at);
 
     -- The owner's devices at the front door (see frontdoor.devices): each with the
-    -- name the owner gave it, the key it signs the owner's forms with (the code it
-    -- was paired with), when that code was made, when it was paired (none while
-    -- the code waits to be typed in), and when it last signed a form.
+    -- name the owner gave it, the code it is to be paired with while that waits to
+    -- be typed in, then, once paired, the public key its signatures are checked
+    -- with in its place, when that code was made, when it was paired, and when it
+    -- last signed a form.
     CREATE TABLE owner_devices (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        key TEXT NOT NULL UNIQUE,
+        code TEXT UNIQUE,
+        key TEXT,
         made_at TEXT NOT NULL,
         paired_at TEXT,
-        used_at TEXT
+        used_at TEXT,
+        CHECK ((code IS NULL) = (key IS NOT NULL)),
+        CHECK ((key IS NULL) = (paired_at IS NULL))
     ) STRICT;
 
     -- The one-time numbers the owner's devices signed their forms with, kept while

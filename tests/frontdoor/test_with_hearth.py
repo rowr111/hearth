@@ -18,6 +18,7 @@ from front_door import (
     log_in,
     owner_link,
     paired_device,
+    pairing,
     queued,
     signed,
     wait_for,
@@ -205,7 +206,7 @@ def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
-    code = Devices(conn).new_code("phone", NOW).replace("-", "")
+    code = Devices(conn).new_code("phone", NOW)
     folder, port = tmp_path / "door", free_port()
     door = start_front_door(PHP, folder, SECRET, port)
     try:
@@ -229,10 +230,10 @@ def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
             status, _, said = ask(port, f"/api/answer?id={item}", headers=owner)
             return status, json.loads(said)
 
-        status, answer = done(PAIR, signed({}, PAIR, device=0, code=code))
+        status, answer = done(PAIR, pairing(code))
         assert (status, answer["device"]) == (200, "1")
         assert answer["said"] == "This device is paired as phone."
-        note = signed({"note": "Paired."}, "/api/note", code=code)
+        note = signed({"note": "Paired."}, "/api/note")
         assert done("/api/note", note)[0] == 200
         assert done("/api/note", {"note": "Not signed."})[0] == 403
         assert [letter.text for letter in Letters(conn).latest()] == ["Paired."]

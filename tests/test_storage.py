@@ -276,7 +276,7 @@ def test_an_upgrade_can_rebuild_a_table_others_refer_to(tmp_path, monkeypatch):
     path = tmp_path / "hearth.sqlite3"
     with closing(storage.connect(path)) as conn:
         conn.execute(
-            "INSERT INTO owner_devices (name, key, made_at) VALUES ('phone', 'k', 'then')"
+            "INSERT INTO owner_devices (name, code, made_at) VALUES ('phone', 'c', 'then')"
         )
         conn.execute(
             "INSERT INTO device_nonces (device, nonce, signed_at) VALUES (1, 'n', 'then')"
