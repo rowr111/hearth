@@ -2,8 +2,9 @@
 answer's paragraphs in parts, links among them: to who the resident is now, and to
 how logging in works; how many notes and gifts a friend may leave in any 24 hours
 of real time; that it looks things up on the web, only where it can; how long a
-town day takes here, and where its weather is from; and the sentence pointing
-friends to how logging in works; in each language."""
+town day takes here, and where its weather is from, named in the page's language
+if the owner has; and the sentence pointing friends to how logging in works; in
+each language."""
 
 from dataclasses import replace
 
@@ -24,6 +25,8 @@ ASKED = [
     "What is kept about me?",
 ]
 HOW = {"link": {"href": "/logging-in", "text": "How logging in works"}}
+# "Tokyo", in Japanese.
+TOKYO = chr(0x6771) + chr(0x4EAC)
 
 
 def text(parts):
@@ -153,30 +156,44 @@ def test_a_clock_that_is_not_the_town_s_keeps_real_time(town):
 
 
 @pytest.mark.parametrize(
-    ("weather", "place", "said"),
+    ("weather", "places", "said"),
     [
         (
             True,
-            "Tokyo",
+            {"en": "Tokyo"},
             ["The town's weather reflects the real-time weather in Tokyo."],
         ),
-        (True, None, ["The town's weather reflects real-time weather."]),
+        (True, {}, ["The town's weather reflects real-time weather."]),
         # Named, but with no weather, it says none.
-        (False, "Tokyo", []),
+        (False, {"en": "Tokyo"}, []),
+        # Named only in Japanese, the page in English says only that it is real.
+        (True, {"ja": TOKYO}, ["The town's weather reflects real-time weather."]),
     ],
 )
 def test_the_weather_is_said_to_be_real_and_where_from_if_named(
-    town, weather, place, said
+    town, weather, places, said
 ):
     _, _, visitor = town
-    context = replace(visitor, weather=weather, weather_place=place)
+    context = replace(visitor, weather=weather, weather_places=places)
     _, *weather_said = answer(about(context), "Daytime")
     assert [text(paragraph) for paragraph in weather_said] == said
 
 
+@pytest.mark.parametrize(
+    ("places", "named"),
+    [({"en": "Tokyo", "ja": TOKYO}, TOKYO), ({"en": "Tokyo"}, "Tokyo")],
+)
+def test_the_page_in_japanese_names_the_place_in_japanese_if_given(town, places, named):
+    _, _, visitor = town
+    context = replace(in_japanese(visitor), weather=True, weather_places=places)
+    [_, weather] = about(context)["questions"][4]["answer"]
+    assert named in text(weather)
+    assert ("Tokyo" in text(weather)) == (named == "Tokyo")
+
+
 def test_the_page_in_japanese_is_worded_in_japanese(town):
     _, _, visitor = town
-    everything = {"weather": True, "weather_place": "Tokyo", "searching": True}
+    everything = {"weather": True, "weather_places": {"en": "Tokyo"}, "searching": True}
     english = about(replace(at_pace(visitor, 7), **everything))
     japanese = in_japanese(at_pace(visitor, 7))
     shown = about(replace(japanese, **everything))

@@ -99,10 +99,17 @@ def test_the_location_is_kept_only_roughly():
     assert config.location == (51.5, -0.1)
 
 
-def test_the_weather_s_place_is_named_only_if_given():
-    assert load_config({}).weather_place is None
-    assert load_config({"HEARTH_WEATHER_PLACE": "  "}).weather_place is None
-    assert load_config({"HEARTH_WEATHER_PLACE": " London "}).weather_place == "London"
+def test_the_weather_s_place_is_named_only_in_the_languages_given():
+    assert load_config({}).weather_places == {}
+    blank = {"HEARTH_WEATHER_PLACE": "  ", "HEARTH_WEATHER_PLACE_JA": ""}
+    assert load_config(blank).weather_places == {}
+    assert load_config({"HEARTH_WEATHER_PLACE": " London "}).weather_places == {
+        "en": "London"
+    }
+    # "Tokyo", in Japanese.
+    tokyo = chr(0x6771) + chr(0x4EAC)
+    both = {"HEARTH_WEATHER_PLACE": "Tokyo", "HEARTH_WEATHER_PLACE_JA": f" {tokyo} "}
+    assert load_config(both).weather_places == {"en": "Tokyo", "ja": tokyo}
 
 
 @pytest.mark.parametrize(

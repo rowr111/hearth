@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from hearth.languages import ENGLISH, LANGUAGES
+
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DAILY_ALLOWANCE_USD = 3.00
 
@@ -156,8 +158,9 @@ class FriendLimits:
 @dataclass(frozen=True, slots=True)
 class Config:
     """`location` is the rough latitude and longitude for the weather, or None to
-    have no weather, and `weather_place` what the About page calls the place it is
-    from, if anything. `pace` is how many times as fast as real time the town's time
+    have no weather, and `weather_places` what the About page calls the place it is
+    from, by language, in those the owner has named it in (see _weather_places).
+    `pace` is how many times as fast as real time the town's time
     runs. `provider` is the provider the model mind thinks with (None if .env does
     not say, which the model mind does not go without), `provider_address`
     where it is reached in place of its own address, if given, and `writing_model`
@@ -171,7 +174,7 @@ class Config:
     paths: DataPaths
     daily_allowance_usd: float
     location: tuple[float, float] | None = None
-    weather_place: str | None = None
+    weather_places: Mapping[str, str] = field(default_factory=dict)
     pace: float = DEFAULT_PACE
     provider: str | None = None
     provider_address: str | None = None
@@ -194,7 +197,7 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         paths=DataPaths(data_dir),
         daily_allowance_usd=allowance,
         location=location,
-        weather_place=_named(environ.get("HEARTH_WEATHER_PLACE")),
+        weather_places=_weather_places(environ),
         pace=parse_pace(environ.get("HEARTH_PACE"), "HEARTH_PACE"),
         provider=_named(environ.get("HEARTH_PROVIDER")),
         provider_address=_named(environ.get("HEARTH_PROVIDER_ADDRESS")),
@@ -371,6 +374,16 @@ def _is_web_address(address: str) -> bool:
 def _named(value: str | None) -> str | None:
     """A name as given, trimmed, or None if none was."""
     return value.strip() if value and value.strip() else None
+
+
+def _weather_places(environ: Mapping[str, str]) -> dict[str, str]:
+    """What the About page calls the place the weather is from, by language: in
+    English, HEARTH_WEATHER_PLACE, and in each other language, the setting with its
+    code after (HEARTH_WEATHER_PLACE_JA); only those given."""
+    named = {ENGLISH: _named(environ.get("HEARTH_WEATHER_PLACE"))}
+    for code in LANGUAGES.keys() - {ENGLISH}:
+        named[code] = _named(environ.get(f"HEARTH_WEATHER_PLACE_{code.upper()}"))
+    return {code: name for code, name in named.items() if name}
 
 
 def _resolve_data_dir(value: str) -> Path:

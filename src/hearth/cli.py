@@ -670,7 +670,7 @@ def _run(args: argparse.Namespace) -> int:
             able=loop,
             friends=config.friends,
             weather=config.location is not None,
-            weather_place=config.weather_place,
+            weather_places=config.weather_places,
             searching=thinkers.looker is not None,
         )
         app = load_built_app()

@@ -36,6 +36,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
    - `HEARTH_DAILY_ALLOWANCE_USD`: the most it may spend on the API in a real day (3.00 if left empty).
    - `HEARTH_LATITUDE` and `HEARTH_LONGITUDE`: optional, your rough location, for real weather (see Weather below).
    - `HEARTH_WEATHER_PLACE`: optional, what the About page calls the place the weather is from, such as the nearest city; left empty, it says only that the weather is real.
+   - `HEARTH_WEATHER_PLACE_JA`: optional, the same place's name in Japanese, for the page in Japanese; left empty, that page uses `HEARTH_WEATHER_PLACE`.
    - `HEARTH_DATA_DIR`: where its data lives (`data` in the project folder if left empty).
    - `HEARTH_PACE`: how many times as fast as real time the town runs (8 if left empty, a town day every 3 real hours).
    - `HEARTH_SEARCH` and `HEARTH_SEARXNG_ADDRESS`: optional, how it looks things up on the web (see Looking things up below).
