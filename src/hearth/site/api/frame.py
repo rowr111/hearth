@@ -7,6 +7,17 @@ changes. And who is logged in, for the top right corner (see me)."""
 from hearth.languages import LANGUAGES
 from hearth.site.api.shared import Data
 from hearth.site.context import PageContext
+from hearth.site.paths import (
+    ABOUT,
+    DAYS,
+    DETAILS,
+    FRIENDS,
+    LETTERS,
+    MEMORIES,
+    NOTE,
+    TOWN,
+    WHO_IT_IS,
+)
 from hearth.site.words import Words
 
 
@@ -65,18 +76,18 @@ def menu_links(words: Words, name: str, visitor: bool = False) -> list[tuple[str
     `visitor`'s, who reads the letters on the Letters page, and has neither the note
     page nor the Friends page. The About page is last, in both."""
     links = [
-        ("/", words.say("menu.town")),
-        ("/self", words.say("menu.self", name=name)),
-        ("/days", words.say("menu.days", name=name)),
-        ("/memories", words.say("menu.memories")),
-        ("/details", words.say("menu.details")),
+        (TOWN, words.say("menu.town")),
+        (WHO_IT_IS, words.say("menu.self", name=name)),
+        (DAYS, words.say("menu.days", name=name)),
+        (MEMORIES, words.say("menu.memories")),
+        (DETAILS, words.say("menu.details")),
     ]
     if visitor:
-        links.append(("/letters", words.say("menu.letters")))
+        links.append((LETTERS, words.say("menu.letters")))
     else:
         links += [
-            ("/note", words.say("menu.note")),
-            ("/friends", words.say("menu.friends")),
+            (NOTE, words.say("menu.note")),
+            (FRIENDS, words.say("menu.friends")),
         ]
-    links.append(("/about", words.say("menu.about")))
+    links.append((ABOUT, words.say("menu.about")))
     return links

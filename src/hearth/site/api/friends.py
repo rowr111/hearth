@@ -44,12 +44,11 @@ from hearth.site.api.shared import (
     refusal,
 )
 from hearth.site.context import PageContext
+from hearth.site.paths import FRIENDS
 from hearth.site.translated import Translated
 from hearth.site.words import Words, join_parts
 from hearth.town.clock import Clock
 from hearth.words import fold
-
-PATH = "/friends"
 
 
 def friends(context: PageContext, search: str = "", revoking: str = "") -> Data:
@@ -86,7 +85,7 @@ def _friends(
     if searching:
         showing = [
             words.say("friends.showing", words=search) + " ",
-            {"link": {"href": PATH, "text": words.say("friends.everyone")}},
+            {"link": {"href": FRIENDS, "text": words.say("friends.everyone")}},
         ]
     return {
         # What the page's forms are sent with (see web).
@@ -257,7 +256,7 @@ def _revoking(person: Person, search: str = "") -> str:
     """The page's address asking whether to revoke a friend's invite, keeping the
     `search` it was asked from, if any."""
     asked = {"q": search, "revoke": person.id} if search else {"revoke": person.id}
-    return f"{PATH}?{urlencode(asked)}"
+    return f"{FRIENDS}?{urlencode(asked)}"
 
 
 # --- What its forms do --------------------------------------------------------------

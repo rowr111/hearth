@@ -59,6 +59,7 @@ from hearth.site.api.shared import (
     written_work,
 )
 from hearth.site.context import PageContext
+from hearth.site.paths import DAYS, DETAILS, LETTERS, NOTE
 from hearth.site.townmap import CARDS
 from hearth.site.translated import Translated
 from hearth.site.when import part_words, real_month
@@ -274,7 +275,7 @@ def _right(
             "thought": thought(context, said, latest[0]) if latest else None,
             "nothing": words.say("thoughts.nothing"),
             "more": {
-                "href": "/details#thinking",
+                "href": f"{DETAILS}#thinking",
                 "text": words.say("panels.all_thoughts", name=name),
             },
         },
@@ -283,7 +284,7 @@ def _right(
             "lines": [feed_line(context, said, entry) for entry in lines],
             "nothing": words.say("details.nothing"),
             "more": {
-                "href": "/details#feed",
+                "href": f"{DETAILS}#feed",
                 "text": words.say("panels.whole_feed", name=name),
             },
         },
@@ -385,11 +386,11 @@ def _mail_card(
     # The owner leaves a note; a visitor reads the letters.
     if context.friend is not None:
         # A friend leaves their notes on Letters.
-        link = {"href": "/letters", "text": words.say("cards.mail.leave_note")}
+        link = {"href": LETTERS, "text": words.say("cards.mail.leave_note")}
     elif context.visitor:
-        link = {"href": "/letters", "text": words.say("cards.mail.read_letters")}
+        link = {"href": LETTERS, "text": words.say("cards.mail.read_letters")}
     else:
-        link = {"href": "/note", "text": words.say("cards.mail.leave_note")}
+        link = {"href": NOTE, "text": words.say("cards.mail.leave_note")}
     return {
         "title": words.say("cards.mail.title"),
         "waiting": many,
@@ -408,7 +409,7 @@ def _board_card(
     # resident has read it yet.
     answered = Letters(conn).answered_pins()
     # Where a note is left: the owner's on the note page, a friend's on Letters.
-    form = "/letters" if context.friend is not None else "/note"
+    form = LETTERS if context.friend is not None else NOTE
     items = []
     for pin in Board(conn).pinned():
         answer = None
@@ -454,7 +455,7 @@ def _diary_card(context: PageContext, said: Translated, now: datetime) -> Data:
         "items": diary_today(context, said, now),
         "nothing": words.say("cards.diary.nothing"),
         "link": {
-            "href": "/days",
+            "href": DAYS,
             "text": words.say("cards.diary.days", name=context.names.name),
         },
     }

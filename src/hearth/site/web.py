@@ -2,7 +2,7 @@
 
 Every page is the app's (built from the project's app folder; see the README): the
 Town page, the home page, and Details, Who it is, Its days, Memories, the note page,
-Friends, Letters and About (APP_PAGES). Its page is served at their addresses, with the
+Friends, Letters and About (see paths). Its page is served at their addresses, with the
 files its build made, by those names alone, read when hearth starts (see
 load_built_app); and with them, the data it asks for (see api), the town's art and
 map among it, and what it asks hearth to do (APP_ACTIONS), which answers in JSON, as
@@ -75,6 +75,7 @@ from hearth.site.api.town_state import town_state
 from hearth.site.api.who_it_is import who_it_is
 from hearth.site.context import PageContext, page_version
 from hearth.site.language import PICKER_PATH, chosen, language_cookie
+from hearth.site.paths import APP_PAGES, FRIENDS, NOTE, TOWN
 from hearth.site.words import Words
 
 # Room for the longest note however it is written: a character can take up to 4
@@ -89,7 +90,7 @@ MAX_FIELDS = 5
 
 # The owner's own pages and their data, never served in the public view (see
 # PageContext.visitor).
-OWNERS_PAGES = frozenset({"/note", "/friends", "/api/note", "/api/friends"})
+OWNERS_PAGES = frozenset({NOTE, FRIENDS, "/api/note", "/api/friends"})
 
 # What saving a note or an answer, or revoking an invite, can fail with for now: the
 # database locked past its busy timeout, or not opening.
@@ -120,23 +121,10 @@ APP_POLICY = (
 # Where a painting's picture is served, by its number (see making.works).
 PAINTING = re.compile(rf"/paintings/([1-9][0-9]{{0,9}}){re.escape(PICTURE_SUFFIX)}")
 
-# Where the app's build puts it; the pages it shows; the data it asks for, by
-# path; and the types of file its build makes that are served, each with its
-# content type (any other is left out, see load_built_app).
+# Where the app's build puts it (the pages it shows are paths' APP_PAGES); the
+# data it asks for, by path; and the types of file its build makes that are served,
+# each with its content type (any other is left out, see load_built_app).
 APP_DIR = PROJECT_ROOT / "app" / "dist"
-APP_PAGES = frozenset(
-    {
-        "/",
-        "/details",
-        "/self",
-        "/days",
-        "/memories",
-        "/note",
-        "/friends",
-        "/letters",
-        "/about",
-    }
-)
 APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]] = {
     "/api/frame": lambda context, _: frame(context),
     # Who is logged in, for the top right corner: at the front door, the door says.
@@ -260,7 +248,7 @@ ERROR_PAGE = """<!doctype html>
 <h1>{title}</h1>
 <p>{message}</p>
 <p class="status">{code}</p>
-<p><a href="/">{home}</a></p>
+<p><a href="{town}">{home}</a></p>
 </section>
 </main>
 </body>
@@ -298,6 +286,7 @@ def error_page(words: Words, code: int, message: str) -> str:
         message=esc(message),
         code=esc(words.say("errors.code", code=code)),
         home=esc(words.say("errors.home")),
+        town=TOWN,
     )
 
 
@@ -406,7 +395,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(context.stylesheet, "text/css; charset=utf-8")
         elif url.path == "/town":
             # Where the Town page was before it became the home page.
-            self._moved_to("/")
+            self._moved_to(TOWN)
         elif url.path == PICKER_PATH:
             self._choose_language(parse_qs(url.query))
         elif url.path == "/api/town/art":
@@ -547,7 +536,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         back = query.get("back", [""])[0]
         self._see_other(
-            back if back in APP_PAGES else "/",
+            back if back in APP_PAGES else TOWN,
             language_cookie(choice, self.headers.get("Accept-Language")),
         )
 

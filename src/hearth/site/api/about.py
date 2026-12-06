@@ -12,6 +12,7 @@ and elsewhere the link to it as its words alone."""
 
 from hearth.site.api.shared import Data, updated
 from hearth.site.context import PageContext
+from hearth.site.paths import HOW_LOGGING_IN_WORKS, WHO_IT_IS
 from hearth.town.clock import TownClock
 
 # The questions, in the order they show, each by its table in the wording
@@ -30,10 +31,6 @@ QUESTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
 SEARCH = "search"
 TIME = "time"
 KEPT = "kept"
-# Where the front door tells how logging in works, and where the app shows who the
-# resident is now.
-HOW_LOGGING_IN_WORKS = "/logging-in"
-WHO_IT_IS = "/self"
 # A day, in minutes of real time.
 DAY_MINUTES = 24 * 60
 

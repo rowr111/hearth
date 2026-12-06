@@ -22,6 +22,7 @@ from hearth.resident.threads import Thread, Threads
 from hearth.resident.views import FormerView, View, Views
 from hearth.site.api.shared import Data, listed, page, written
 from hearth.site.context import PageContext
+from hearth.site.paths import NOTE
 from hearth.site.translated import Translated
 from hearth.site.when import day_in_sentence_of, day_label, day_label_of
 from hearth.site.words import Words
@@ -378,7 +379,7 @@ def _asking(
     if context.visitor:
         keeper = context.names.keeper
         return words.parts("self.asking_keeper", craft=craft, keeper=keeper)
-    link = {"link": {"href": "/note", "text": words.say("self.asking_link")}}
+    link = {"link": {"href": NOTE, "text": words.say("self.asking_link")}}
     return words.parts("self.asking", craft=craft, link=link)
 
 

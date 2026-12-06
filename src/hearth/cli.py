@@ -61,9 +61,10 @@ from hearth.searching.opening import PageOpener
 from hearth.searching.searxng import SearXNG
 from hearth.site.art import ArtError, find_look
 from hearth.site.context import load_page_context
+from hearth.site.paths import APP_PAGES
 from hearth.site.townmap import MapError
 from hearth.site.townwords import load_town_words
-from hearth.site.web import APP_PAGES, load_built_app, start_page_server
+from hearth.site.web import load_built_app, start_page_server
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.composing import Composer, ModelComposer, ScriptedComposer
