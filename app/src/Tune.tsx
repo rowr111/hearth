@@ -2,11 +2,13 @@
 // jukebox and record crate list it: each tune by its title, with the line under it,
 // and a button that plays it, or stops it while it plays (see sound/tunes), and a
 // tune it reworked with its earlier versions under it, to play too. One tune plays
-// at a time, on the page as anywhere.
+// at a time, on the page as anywhere. A tune played is heard: the sound, if it is
+// off, is turned on (see sound/ear).
 
 import { useEffect, useState } from "react";
 import type { PlayedWork } from "./data/shared";
 import { SaidText, Sentence } from "./shown";
+import { setSound, soundNow } from "./sound/ear";
 import { playTune, stopTune } from "./sound/tunes";
 
 // Which tune is playing, by when it was made up (its `at`), a way to play or stop
@@ -22,6 +24,10 @@ export function usePlayer() {
       return;
     }
     setPlaying(key);
+    // Asked for, it is heard, never played unheard.
+    if (soundNow() === "off") {
+      setSound(true);
+    }
     void playTune(tune, () => setPlaying((now) => (now === key ? null : now)));
   };
   return { playing, toggle, stop: stopTune };

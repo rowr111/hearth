@@ -3,76 +3,28 @@
 // (see putOn). Sound can only be made in the browser; it is made
 // there with the Web Audio API, so there are no sound files. It is off until the
 // speaker in the header's corner is pressed, which plays the door once, so it can be
-// heard at once; the choice is remembered in this browser, and a page loaded with it
-// on stays quiet until it is first clicked, since browsers let a page play sound
-// only after that: meanwhile the speaker shows dimmed, saying so. Nothing plays
-// while the tab is hidden.
+// heard at once; the choice is remembered in this browser (see sound/ear, which
+// keeps it, and keeps everything playing unheard while it is off), and a page loaded
+// with it on stays quiet until it is first clicked, since browsers let a page play
+// sound only after that: meanwhile the speaker shows dimmed, saying so. Nothing
+// plays while the tab is hidden.
 
-import { keep, kept } from "../data/kept";
 import type { PlayedWork } from "../data/shared";
-import { earNow, earOut, wakeEar, watchEar } from "../sound/ear";
-import { playTune, stopTune, tunePlaying } from "../sound/tunes";
+import { earNow, earOut, setSound, soundNow, wakeEar } from "../sound/ear";
+import { playTune, tunePlaying } from "../sound/tunes";
 
-// Where the choice is remembered in this browser, and how loud the door is at most
-// (from 0 to 1, before the volume; see ear).
-const KEPT = "hearth sound";
+// How loud the door is at most (from 0 to 1, before the volume; see ear).
 const VOLUME = 0.3;
 
-// The sound as the speaker shows it: off, on, or on but waiting for a click before
-// the browser lets it play.
-export type Sound = "off" | "on" | "waiting";
-
-// In a browser that keeps nothing: off each time (see kept).
-let on = kept(KEPT) === "on";
-// Who to tell when the sound's state changes (the speaker).
-const listeners = new Set<() => void>();
-
-function changed() {
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
-// The browser's sound starting or stopping changes how the speaker shows.
-watchEar(changed);
-
-// Be told whenever the sound's state changes; returns how to stop being told.
-export function watchSound(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-// The sound as the choice stands: on or off, and waiting while it is on but the
-// browser is not yet letting the page play sound (until the page is clicked).
-export function soundNow(): Sound {
-  if (!on) {
-    return "off";
-  }
-  const ear = earNow();
-  return ear === null || ear.state !== "running" ? "waiting" : "on";
-}
-
-// A page loaded with the sound on wakes it at its first click anywhere.
-export function wakeIfOn() {
-  if (on) {
-    void wakeEar();
-  }
-}
-
-// The speaker pressed: the sound on or off, remembered; turned on, the door plays
-// once, so it is heard at once; turned off, a tune playing stops too (a tune's
-// Play plays it whether the sound is on or not, as it was asked for).
+// The speaker pressed: the sound on or off, remembered (see sound/ear); turned on,
+// the door plays once, so it is heard at once; turned off, a tune playing plays on
+// unheard, heard again from wherever it has got to once the sound is on (a tune's
+// Stop is what stops it).
 export function toggleSound() {
-  on = !on;
-  // In a browser that keeps nothing: the choice lasts until the page is left.
-  keep(KEPT, on ? "on" : "off");
-  changed();
-  if (on) {
+  const turned = soundNow() === "off";
+  setSound(turned);
+  if (turned) {
     void wakeEar().then(door);
-  } else {
-    stopTune();
   }
 }
 
@@ -126,9 +78,15 @@ function thump(ear: AudioContext, at: number) {
 
 // Whether the sound is on and can be heard: the browser letting the page play it,
 // and the tab shown.
-export function heard(): boolean {
+function heard(): boolean {
+  return soundNow() === "on" && playable();
+}
+
+// Whether a tune can play: the browser letting the page play sound, and the tab
+// shown; heard, too, only while the sound is on (see heard).
+export function playable(): boolean {
   const ear = earNow();
-  return on && ear !== null && ear.state === "running" && !document.hidden;
+  return ear !== null && ear.state === "running" && !document.hidden;
 }
 
 // The door, as the resident goes in or out, if the sound is on and can be heard.
@@ -142,11 +100,12 @@ export function door() {
   thump(ear, at + 0.4);
 }
 
-// A tune it put on from the gallery's jukebox, played from its start if the sound is
-// on and can be heard, to its end, even once it gets up; never over a tune already
-// playing, as one the visitor put on.
+// A tune it put on from the gallery's jukebox, played from its start if it can play,
+// heard or not (with the sound off, it plays on unheard, to be heard from wherever
+// it has got to once the sound is on), to its end, even once it gets up; never over
+// a tune already playing, as one the visitor put on.
 export function putOn(tune: PlayedWork) {
-  if (heard() && !tunePlaying()) {
+  if (playable() && !tunePlaying()) {
     void playTune(tune, () => {});
   }
 }

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { Days as DaysData } from "../data/days";
 import type { PlayedWork, Thought } from "../data/shared";
+import { setSound, soundNow } from "../sound/ear";
 import { playTune, stopTune } from "../sound/tunes";
 import {
   columns,
@@ -348,6 +349,17 @@ it("plays what it made up with its button, and stops it", async () => {
   const ended = vi.mocked(playTune).mock.calls[0]?.[1];
   ended?.();
   expect(await screen.findByRole("button", { name: "Play" })).toBeTruthy();
+});
+
+it("turns the sound on as a tune is played, if it was off, so it is heard", async () => {
+  setSound(false);
+  hearthSays(CLOSED);
+  showAt("/days");
+  fireEvent.click(await screen.findByRole("button", { name: "Play" }));
+  // On (waiting to be heard, as jsdom has no sound to play it with), and kept so.
+  expect(soundNow()).not.toBe("off");
+  expect(window.localStorage.getItem("hearth sound")).toBe("on");
+  setSound(false);
 });
 
 it("lists a reworked tune's earlier versions under it, each to play", async () => {

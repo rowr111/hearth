@@ -6,11 +6,11 @@ import { putOn } from "./sound";
 import { TownView } from "./TownView";
 import type { Art, TownMap, TownState } from "./types";
 
-// The town's sounds, which only a browser makes, stood in for: the sound heard, and
-// the tune put on from the jukebox only noted.
+// The town's sounds, which only a browser makes, stood in for: the sound able to
+// play, and the tune put on from the jukebox only noted.
 vi.mock("./sound", () => ({
   door: vi.fn(),
-  heard: () => true,
+  playable: () => true,
   putOn: vi.fn(),
 }));
 

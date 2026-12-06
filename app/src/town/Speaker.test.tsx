@@ -38,14 +38,13 @@ it("turns the sound on and off, and remembers the choice", () => {
   expect(window.localStorage.getItem("hearth sound")).toBe("off");
 });
 
-it("stops a tune playing as the sound is turned off, not as it is turned on", () => {
+it("never stops a tune playing as the sound is turned on or off (off, it goes on unheard)", () => {
   render(<Speaker words={WORDS} />);
   const speaker = screen.getByRole("button", { name: "Sound" });
   vi.mocked(stopTune).mockClear();
   fireEvent.click(speaker);
-  expect(stopTune).not.toHaveBeenCalled();
   fireEvent.click(speaker);
-  expect(stopTune).toHaveBeenCalledOnce();
+  expect(stopTune).not.toHaveBeenCalled();
 });
 
 it("sets the volume with the slider beside it", () => {

@@ -22,8 +22,9 @@
 // it is in, as its z's do while it sleeps. Going in or out, the door can creak (see
 // sound), whatever the view; and a tune it puts on from the gallery's jukebox can
 // play, once for each time it sits down to listen, from the start even for a page
-// opened partway through, or once the sound is turned on or first heard (see
-// sound's putOn).
+// opened partway through, or once the browser first lets the page play sound; with
+// the sound off, it plays on unheard, heard from wherever it has got to once the
+// sound is on (see sound's putOn).
 //
 // Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
 // see map.toml): the pointer becomes a hand over them, and a click shows a card
@@ -88,7 +89,7 @@ import {
   viewOf,
   withAsked,
 } from "./scene";
-import { door, heard, putOn } from "./sound";
+import { door, playable, putOn } from "./sound";
 import type { Art, Placed, TownMap, TownState } from "./types";
 
 // How often to ask hearth how the resident is, in milliseconds; and, after a failed
@@ -202,11 +203,12 @@ export function TownView({ words }: { words?: TownWords }) {
     lastThought.current = thought;
   }, [state, town]);
 
-  // A tune it put on from the jukebox, asked of hearth once it can be heard, once
-  // for each time it sits down to listen (asked again if hearth was not there).
+  // A tune it put on from the jukebox, asked of hearth once it can play (heard or
+  // not, see sound's putOn), once for each time it sits down to listen (asked again
+  // if hearth was not there).
   useEffect(() => {
     const jukebox = state?.jukebox;
-    if (!jukebox || !heard()) {
+    if (!jukebox || !playable()) {
       return;
     }
     const now = `${jukebox.tune} ${jukebox.from}`;
