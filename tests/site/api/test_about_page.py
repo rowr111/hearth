@@ -1,7 +1,7 @@
 """The About page's data (see api.about): its questions in order, each with its
-answer's paragraphs in parts, links among them: to who the resident is now, and to
-how logging in works; how many notes and gifts a friend may leave in any 24 hours
-of real time; that it looks things up on the web, only where it can; how long a
+answer's paragraphs in parts, a link among them, to who the resident is now; how
+one becomes a friend, and how many notes and gifts a friend may leave in any 24
+hours of real time; that it looks things up on the web, only where it can; how long a
 town day takes here, and where its weather is from, named in the page's language
 if the owner has; and the sentence pointing friends to how logging in works; in
 each language."""
@@ -92,8 +92,10 @@ def test_what_friends_can_do_says_how_many_notes_and_gifts_in_real_time(
     _, _, visitor = town
     _, friends, _ = answer(about(replace(visitor, friends=limits)), "How can I")
     assert f"{said} of real time (not Juniper's days)" in text(friends)
-    # With the link to how logging in works in it.
-    assert HOW in friends
+    # And how one becomes a friend, with no link: the answer on what is kept has the
+    # one to how logging in works.
+    assert "you need to know the Keeper and ask for an invite link." in text(friends)
+    assert HOW not in friends
 
 
 @pytest.mark.parametrize("searching", [True, False])
@@ -212,4 +214,3 @@ def test_the_page_in_japanese_is_worded_in_japanese(town):
     assert f"3{chr(0x6642)}{chr(0x9593)}26{chr(0x5206)}" in text(time)
     how = {"link": {"href": "/logging-in", "text": words.say("door.how_title")}}
     assert how in shown["questions"][-1]["how"]
-    assert how in shown["questions"][2]["answer"][1]

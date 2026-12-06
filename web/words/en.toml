@@ -605,14 +605,13 @@ question = "Does {name} change over time?"
 answer = "Yes. Each night it looks back on its day. From what keeps happening it forms beliefs about itself and its own way of putting things, and it keeps its strongest memories while the rest fade. It gets better at its crafts (tinkering, writing, painting and music) by practicing, and can ask to learn new ones. It takes up interests and tires of them, and gets to know the friends who write to it. {self} shows who it is now, and how it has changed since it started."
 needs = "{name} has various needs that are affected by time and the actions it chooses to take, shown by the gauges at the top of the Town page."
 
-# What can be clicked in the town; what friends can do, with {how}, the link to the
-# front door's page on how logging in works (its words alone elsewhere), and how
-# many notes ({notes}) and gifts ({gifts}) each friend may leave in any 24 hours of
-# real time; and that staying in touch keeps up a friendship.
+# What can be clicked in the town; what friends can do, how one becomes a friend,
+# and how many notes ({notes}) and gifts ({gifts}) each friend may leave in any 24
+# hours of real time; and that staying in touch keeps up a friendship.
 [about.interact]
 question = "How can I interact with {name}?"
 answer = "Click things in the town to see what {name} is up to and what it has made. On your first visit, small \"?\" marks show what can be clicked; the \"?\" button on the town's frame brings them back."
-friends = "Friends can also reach {name} directly: answer what it pins on the noticeboard, write it notes of their own, and leave it gifts in the old willow's hollow. That needs an invite from {keeper} and logging in (see {how}). For now, to keep costs down, each friend can send up to {notes} and leave up to {gifts} in any 24 hours of real time (not {name}'s days). Every note and reply can be read by everyone on the Letters page; if you know {keeper}, you can ask for an invite."
+friends = "Friends can also interact directly with {name}: you can both answer {name}'s noticeboard and send it independent notes, and you can leave {name} gifts in the old willow's hollow. In order to be {name}'s friend and obtain a login, you need to know {keeper} and ask for an invite link. Each friend can send up to {notes} and leave up to {gifts} in any 24 hours of real time (not {name}'s days). Every note and reply can be read by everyone on the Letters page, so please keep this in mind when writing notes."
 friendship = "You can increase and maintain your friendship with {name} over time by continuing to interact."
 notes = { one = "1 note", other = "{count} notes" }
 gifts = { one = "1 gift", other = "{count} gifts" }

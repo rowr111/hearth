@@ -1,9 +1,8 @@
 """The About page: what anyone watching may want to know, as questions, each with
 its answer: who the resident is, and that no one controls it; how it changes, with
-a link to the page on who it is now, and its needs; how to interact with it, and
-what friends can do, with how many notes and gifts each may leave in any 24 hours
-of real time, and a link to the front door's page on how logging in works; how the
-site is kept safe for all ages, and what the resident can do: look things up on the
+a link to the page on who it is now, and its needs; how to interact with it, what
+friends can do and how one becomes a friend, with how many notes and gifts each may
+leave in any 24 hours of real time; how the site is kept safe for all ages, and what the resident can do: look things up on the
 web, said only where it can, and nothing more than it makes; the town's daytime and
 weather: how long its day takes here, and where its weather is from; and what is
 kept about whoever watches, which ends by pointing friends to how logging in works.
@@ -67,16 +66,14 @@ def how(context: PageContext) -> list[object]:
 
 def _places(context: PageContext) -> dict[str, object]:
     """What the answers' named places are filled with: the resident's names (see
-    _names); the links to the page on who it is now, worded as the menu has it,
-    and to how logging in works; how many notes and gifts a friend may leave in a
-    day; how long a day in the town takes here (see _day); and where its weather is
-    from, if the owner has said."""
+    _names); the link to the page on who it is now, worded as the menu has it; how
+    many notes and gifts a friend may leave in a day; how long a day in the town
+    takes here (see _day); and where its weather is from, if the owner has said."""
     words, names, friends = context.words, context.names, context.friends
     who_it_is = {"href": WHO_IT_IS, "text": words.say("menu.self", name=names.name)}
     return {
         **_names(context),
         "self": {"link": who_it_is},
-        "how": _how_link(context),
         "notes": words.say("about.interact.notes", count=friends.notes),
         "gifts": words.say("about.interact.gifts", count=friends.gifts),
         "day": _day(context),
