@@ -1,37 +1,48 @@
 """The About page's data (see api.about): its questions in order, each with its
-answer; the pages of the view's menu, each with what it shows, its link in it; and
-the sentence pointing friends to how logging in works, with its link; in each
-language."""
+answer's paragraphs in parts, links among them: to who the resident is now, and to
+how logging in works; how many notes and gifts a friend may leave in any 24 hours
+of real time; that it looks things up on the web, only where it can; how long a
+town day takes here, and where its weather is from; and the sentence pointing
+friends to how logging in works; in each language."""
 
-from api_town import JUNIPER_IN_JAPANESE, in_japanese, strings
+from dataclasses import replace
 
+import pytest
+from api_town import JUNIPER_IN_JAPANESE, NOW, in_japanese, strings
+
+from hearth.config import FriendLimits
 from hearth.site.api.about import about
+from hearth.town.clock import ManualClock, TownClock
 
-# The questions' order, by the first words of each.
+# The questions, in order.
 ASKED = [
-    "Who is Juniper?",
-    "Is someone controlling Juniper?",
+    "Who is Juniper, and does anyone control it?",
     "Does Juniper change over time?",
-    "What is on each page?",
-    "What can I click in the town?",
-    "Why is it night in the town when it is day here?",
-    "Can I write to Juniper, or leave it a gift?",
+    "How can I interact with Juniper?",
+    "Safety",
+    "Daytime and weather in Juniper's town",
     "What is kept about me?",
 ]
-# The pages every view's menu has first, then the owner's own, and the Letters page
-# anyone else has in their place.
-EVERYONES = ["/", "/self", "/days", "/memories", "/details"]
-OWNERS = ["/note", "/friends"]
+HOW = {"link": {"href": "/logging-in", "text": "How logging in works"}}
 
 
-def links(parts):
-    """Where each link in a sentence's parts goes."""
-    return [part["link"]["href"] for part in parts if isinstance(part, dict)]
+def text(parts):
+    """A paragraph's parts as it reads, each link as its words."""
+    return "".join(
+        part if isinstance(part, str) else part["link"]["text"] for part in parts
+    )
 
 
-def question(shown, first_words):
-    """The question on the page that begins with `first_words`."""
-    return next(q for q in shown["questions"] if q["question"].startswith(first_words))
+def answer(shown, first_words):
+    """The paragraphs of the answer to the question that begins with `first_words`."""
+    return next(
+        q["answer"] for q in shown["questions"] if q["question"].startswith(first_words)
+    )
+
+
+def at_pace(context, pace):
+    """The context with the town's clock running at `pace`."""
+    return replace(context, clock=TownClock.carry_on(ManualClock(NOW), pace))
 
 
 def test_the_questions_come_in_order_each_with_its_answer_filled_in(town):
@@ -42,46 +53,133 @@ def test_the_questions_come_in_order_each_with_its_answer_filled_in(town):
         assert shown["updated"].startswith("Updated ")
         assert not [text for text in strings(shown) if "{" in text]
     shown = about(visitor)
-    who = question(shown, "Who is")["answer"]
-    assert who[0].startswith("Juniper is a small raccoon who lives on its own")
-    assert "the Keeper" in question(shown, "Is someone")["answer"][0]
-    # Clicking in the town has a second paragraph: the speaker.
-    assert len(question(shown, "What can I click")["answer"]) == 2
-    assert question(shown, "What can I click")["answer"][1].startswith("On the Town")
+    [who] = answer(shown, "Who is")
+    assert text(who).startswith("Juniper is a small raccoon who lives on its own")
+    # What friends can do is a paragraph of its own, and keeping up a friendship.
+    _, _, friendship = answer(shown, "How can I")
+    assert text(friendship).startswith("You can increase and maintain your friendship")
+    safety, _ = answer(shown, "Safety")
+    assert text(safety).startswith("The site aims to keep the content safe")
+    assert "discarded" in text(safety)
 
 
-def test_the_pages_are_listed_as_the_view_s_menu_has_them_with_what_each_shows(town):
-    _, owner, visitor = town
-    for context, menu in ((owner, EVERYONES + OWNERS), (visitor, EVERYONES)):
-        pages = question(about(context), "What is on")["pages"]
-        expected = menu if context is owner else [*menu, "/letters"]
-        assert [links(page) for page in pages] == [[path] for path in expected]
-    first = question(about(visitor), "What is on")["pages"][0]
-    assert first[0] == {"link": {"href": "/", "text": "Town"}}
-    assert first[1].startswith(": the town, live, with Juniper")
-    # The other questions list no pages.
-    others = [q for q in about(visitor)["questions"] if q["question"] != ASKED[3]]
-    assert all(q["pages"] is None for q in others)
+def test_how_it_changes_links_to_who_it_is_now_and_tells_of_its_needs(town):
+    _, _, visitor = town
+    grows, needs = answer(about(visitor), "Does Juniper")
+    assert {"link": {"href": "/self", "text": "Who Juniper is"}} in grows
+    assert text(grows).endswith(
+        "Who Juniper is shows who it is now, and how it has changed since it started."
+    )
+    assert text(needs).endswith("shown by the gauges at the top of the Town page.")
+
+
+@pytest.mark.parametrize(
+    ("limits", "said"),
+    [
+        (FriendLimits(), "up to 3 notes and leave up to 2 gifts in any 24 hours"),
+        (
+            FriendLimits(notes=1, gifts=1),
+            "up to 1 note and leave up to 1 gift in any 24 hours",
+        ),
+    ],
+)
+def test_what_friends_can_do_says_how_many_notes_and_gifts_in_real_time(
+    town, limits, said
+):
+    _, _, visitor = town
+    _, friends, _ = answer(about(replace(visitor, friends=limits)), "How can I")
+    assert f"{said} of real time (not Juniper's days)" in text(friends)
+    # With the link to how logging in works in it.
+    assert HOW in friends
+
+
+@pytest.mark.parametrize("searching", [True, False])
+def test_safety_says_it_looks_things_up_only_where_it_can_and_what_it_makes(
+    town, searching
+):
+    _, _, visitor = town
+    _, *said = [
+        text(paragraph)
+        for paragraph in answer(about(replace(visitor, searching=searching)), "Safety")
+    ]
+    search = (
+        "Juniper can look a few things up on the web each of its days, read-only, "
+        "keeping to topics and pages that suit all ages."
+    )
+    limits = (
+        "Juniper can't send emails, and for now it makes only paintings, writing and "
+        "short tunes."
+    )
+    assert said == ([search, limits] if searching else [limits])
 
 
 def test_what_is_kept_points_friends_to_how_logging_in_works(town):
     _, owner, visitor = town
     for context in (owner, visitor):
         shown = about(context)
-        assert question(shown, "What is kept")["how"] == [
+        kept = shown["questions"][-1]
+        assert kept["how"] == [
             "For friends who log in, ",
-            {"link": {"href": "/logging-in", "text": "How logging in works"}},
+            HOW,
             " says what else is kept, and for how long.",
         ]
-        others = [q for q in shown["questions"] if q["question"] != ASKED[-1]]
-        assert all(q["how"] is None for q in others)
+        assert all(q["how"] is None for q in shown["questions"][:-1])
+
+
+@pytest.mark.parametrize(
+    ("pace", "day"),
+    [
+        (8, "3 hours"),
+        (24, "1 hour"),
+        (7, "3 hours and 26 minutes"),
+        (100, "14 minutes"),
+        (5000, "1 minute"),
+    ],
+)
+def test_the_town_s_day_is_told_in_real_time_at_its_pace_now(town, pace, day):
+    _, _, visitor = town
+    [time] = answer(about(at_pace(visitor, pace)), "Daytime")
+    assert text(time) == (
+        f"The town keeps time of its own: a day there passes in {day} here, so its "
+        "mornings and nights need not match yours."
+    )
+
+
+def test_a_clock_that_is_not_the_town_s_keeps_real_time(town):
+    _, _, visitor = town
+    assert isinstance(visitor.clock, ManualClock)
+    [time] = answer(about(visitor), "Daytime")
+    assert "a day there passes in 24 hours here" in text(time)
+
+
+@pytest.mark.parametrize(
+    ("weather", "place", "said"),
+    [
+        (
+            True,
+            "Tokyo",
+            ["The town's weather reflects the real-time weather in Tokyo."],
+        ),
+        (True, None, ["The town's weather reflects real-time weather."]),
+        # Named, but with no weather, it says none.
+        (False, "Tokyo", []),
+    ],
+)
+def test_the_weather_is_said_to_be_real_and_where_from_if_named(
+    town, weather, place, said
+):
+    _, _, visitor = town
+    context = replace(visitor, weather=weather, weather_place=place)
+    _, *weather_said = answer(about(context), "Daytime")
+    assert [text(paragraph) for paragraph in weather_said] == said
 
 
 def test_the_page_in_japanese_is_worded_in_japanese(town):
     _, _, visitor = town
-    english = about(visitor)
-    japanese = in_japanese(visitor)
-    shown = about(japanese)
+    everything = {"weather": True, "weather_place": "Tokyo", "searching": True}
+    english = about(replace(at_pace(visitor, 7), **everything))
+    japanese = in_japanese(at_pace(visitor, 7))
+    shown = about(replace(japanese, **everything))
     words = japanese.words
     assert not [text for text in strings(shown) if "{" in text]
     assert JUNIPER_IN_JAPANESE in shown["questions"][0]["question"]
@@ -89,7 +187,12 @@ def test_the_page_in_japanese_is_worded_in_japanese(town):
         assert theirs["question"] != ours["question"]
         paragraphs = zip(theirs["answer"], ours["answer"], strict=True)
         assert all(ja != en for ja, en in paragraphs)
-    pages = shown["questions"][3]["pages"]
-    assert pages[0][0] == {"link": {"href": "/", "text": words.say("menu.town")}}
-    how = shown["questions"][-1]["how"]
-    assert {"link": {"href": "/logging-in", "text": words.say("door.how_title")}} in how
+    grows, _ = shown["questions"][1]["answer"]
+    who_it_is = words.say("menu.self", name=JUNIPER_IN_JAPANESE)
+    assert {"link": {"href": "/self", "text": who_it_is}} in grows
+    [time, _] = shown["questions"][4]["answer"]
+    # "3 hours 26 minutes", in Japanese.
+    assert f"3{chr(0x6642)}{chr(0x9593)}26{chr(0x5206)}" in text(time)
+    how = {"link": {"href": "/logging-in", "text": words.say("door.how_title")}}
+    assert how in shown["questions"][-1]["how"]
+    assert how in shown["questions"][2]["answer"][1]

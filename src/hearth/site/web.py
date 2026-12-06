@@ -18,8 +18,7 @@ The data is read from the database read-only, so watching never affects the
 resident. The only things that write are the forms: the note page's (see api.note)
 leave a letter in the mailbox, answer the resident's ask to learn a craft, or take a
 letter down (see hiding); the Friends page's (see api.friends) revoke a friend's
-invite, or let a note held for the owner through, or throw it away; and the Town
-page's gift popup (see api.hollow) leaves a gift in the old willow's hollow. The
+invite; and the Town page's gift popup (see api.hollow) leaves a gift in the old willow's hollow. The
 same come in at the front door, and are done the same way (see frontdoor.queue). Only fixed paths
 are served, and no file is ever opened from a name in a request: a painting's picture
 is opened by a name made here from its number alone. The language

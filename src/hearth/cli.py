@@ -669,6 +669,9 @@ def _run(args: argparse.Namespace) -> int:
             paintings_folder=config.paths.paintings,
             able=loop,
             friends=config.friends,
+            weather=config.location is not None,
+            weather_place=config.weather_place,
+            searching=thinkers.looker is not None,
         )
         app = load_built_app()
         if app is None:
@@ -833,7 +836,7 @@ class Thinkers:
     """What the resident thinks with: by simple rules (see _scripted_thinkers), or
     with the models (see _model_thinkers). Without a `looker`, the old terminal is
     not offered; without a `translator`, the pages stay in the language things were
-    written in; and without a `screener`, friends' notes wait for the owner."""
+    written in; and without a `screener`, friends' notes wait unchecked."""
 
     mind: Mind
     writer: Writer

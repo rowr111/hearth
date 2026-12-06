@@ -33,9 +33,9 @@ What every page is made with is in shared.
   leave a note, the letters between the resident and everyone, and the question
   whether to take one down; and what its forms do (see web's APP_ACTIONS), which
   answers with what to say, or why it will not (see shared's Refused).
-- friends, Friends (the owner's alone): the notes held for the owner, everyone with
-  an invite, with a search by name, the question whether to revoke an invite, and
-  the invites revoked; and what its forms do, as the note page's.
+- friends, Friends (the owner's alone): everyone with an invite, with a search by
+  name, the question whether to revoke an invite, and the invites revoked; and what
+  its forms do, as the note page's.
 - letters, Letters: every letter everyone may see.
 
 Each module's page is its function of the same name (details.details), imported

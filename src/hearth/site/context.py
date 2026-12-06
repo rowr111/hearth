@@ -58,8 +58,11 @@ class PageContext:
     logged in at the front door, makes the public view theirs: with the form to
     write on Letters, their own notes not yet shown to everyone, and a way to
     answer what is on the noticeboard. `friends` is how many notes and gifts a
-    friend may leave in a day (see config). `books` are the books on the den's
-    bookshelf, and `books_folder` where their texts are fetched to (see
+    friend may leave in a day (see config). `weather` says whether the town has real
+    weather (see config's location), and `weather_place` what the About page calls
+    the place it is from, if anything; `searching`, whether the resident can look
+    things up on the web, for the About page to say so. `books` are the books on the
+    den's bookshelf, and `books_folder` where their texts are fetched to (see
     reading.books); `book_wording` how each is named in every language, and
     `book_words` in the page's. `paintings_folder` is where the pictures of its
     paintings are kept (see making.works), served as they are. `able` says what the
@@ -89,6 +92,9 @@ class PageContext:
     door: bool = False
     friend: str | None = None
     friends: FriendLimits = field(default_factory=FriendLimits)
+    weather: bool = False
+    weather_place: str | None = None
+    searching: bool = False
 
     @property
     def words(self) -> Words:
@@ -120,6 +126,9 @@ def load_page_context(
     paintings_folder: Path | None = None,
     able: Able | None = None,
     friends: FriendLimits | None = None,
+    weather: bool = False,
+    weather_place: str | None = None,
+    searching: bool = False,
 ) -> PageContext:
     """Everything the pages need, the town's art and map and the pages' wording
     among them, checked as they load. The forms' secret token is new each run, and
@@ -127,8 +136,10 @@ def load_page_context(
     page_version). `look` is the file of the resident's look (see find_look); by
     default, the one hearth comes with for it. `books` and `books_folder` are the
     den's bookshelf, `paintings_folder` where its paintings' pictures are kept,
-    `able` what it has it in it to do, and `friends` how many notes and gifts a
-    friend may leave in a day, if not the defaults (see PageContext). Raises
+    `able` what it has it in it to do, `friends` how many notes and gifts a
+    friend may leave in a day, if not the defaults, `weather` and `weather_place`
+    whether the town has real weather and where from, and `searching` whether the
+    resident can look things up on the web (see PageContext). Raises
     IdentityError if the identity names the resident in a language the pages do not
     have."""
     others = sorted(set(LANGUAGES) - {ENGLISH})
@@ -170,6 +181,9 @@ def load_page_context(
         wording=wording,
         town_wording=town_wording,
         friends=friends or FriendLimits(),
+        weather=weather,
+        weather_place=weather_place,
+        searching=searching,
     )
 
 

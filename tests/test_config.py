@@ -99,6 +99,12 @@ def test_the_location_is_kept_only_roughly():
     assert config.location == (51.5, -0.1)
 
 
+def test_the_weather_s_place_is_named_only_if_given():
+    assert load_config({}).weather_place is None
+    assert load_config({"HEARTH_WEATHER_PLACE": "  "}).weather_place is None
+    assert load_config({"HEARTH_WEATHER_PLACE": " London "}).weather_place == "London"
+
+
 @pytest.mark.parametrize(
     ("latitude", "longitude", "problem"),
     [

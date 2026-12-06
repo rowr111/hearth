@@ -156,7 +156,8 @@ class FriendLimits:
 @dataclass(frozen=True, slots=True)
 class Config:
     """`location` is the rough latitude and longitude for the weather, or None to
-    have no weather. `pace` is how many times as fast as real time the town's time
+    have no weather, and `weather_place` what the About page calls the place it is
+    from, if anything. `pace` is how many times as fast as real time the town's time
     runs. `provider` is the provider the model mind thinks with (None if .env does
     not say, which the model mind does not go without), `provider_address`
     where it is reached in place of its own address, if given, and `writing_model`
@@ -170,6 +171,7 @@ class Config:
     paths: DataPaths
     daily_allowance_usd: float
     location: tuple[float, float] | None = None
+    weather_place: str | None = None
     pace: float = DEFAULT_PACE
     provider: str | None = None
     provider_address: str | None = None
@@ -192,6 +194,7 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
         paths=DataPaths(data_dir),
         daily_allowance_usd=allowance,
         location=location,
+        weather_place=_named(environ.get("HEARTH_WEATHER_PLACE")),
         pace=parse_pace(environ.get("HEARTH_PACE"), "HEARTH_PACE"),
         provider=_named(environ.get("HEARTH_PROVIDER")),
         provider_address=_named(environ.get("HEARTH_PROVIDER_ADDRESS")),

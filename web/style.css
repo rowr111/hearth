@@ -582,8 +582,7 @@ h3 {
   padding-bottom: 0;
 }
 
-.answer-text p,
-.answer-text ul {
+.answer-text p {
   margin: 0 0 0.5rem;
 }
 
@@ -1414,7 +1413,7 @@ header.with-me:has(.volume) {
   margin-inline: 0;
 }
 
-/* A page with a single card (Letters, About, or Friends with nothing held or revoked)
+/* A page with a single card (Letters, About, or Friends with nothing revoked or asked)
    shows it at the comfortable width, in the middle, as hearth's error page is, its
    foot under it. */
 #root main:has(> section:only-child),

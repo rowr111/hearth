@@ -11,23 +11,34 @@ const SHOWN: AboutPage = {
   questions: [
     {
       question: "Who is Juniper?",
-      answer: ["Juniper is a small raccoon.", "It is there day and night."],
-      pages: null,
+      answer: [["Juniper is a small raccoon."], ["It is there day and night."]],
       how: null,
     },
     {
-      question: "What is on each page?",
-      answer: ["The menu at the top goes to each of them:"],
-      pages: [
-        [{ link: { href: "/", text: "Town" } }, ": the town, live."],
-        [{ link: { href: "/letters", text: "Letters" } }, ": the notes."],
+      question: "Does Juniper change over time?",
+      answer: [
+        [
+          "Yes. ",
+          { link: { href: "/self", text: "Who Juniper is" } },
+          " shows who it is now.",
+        ],
+      ],
+      how: null,
+    },
+    {
+      question: "How can I interact with Juniper?",
+      answer: [
+        [
+          "Friends log in (see ",
+          { link: { href: "/logging-in", text: "How logging in works" } },
+          ").",
+        ],
       ],
       how: null,
     },
     {
       question: "What is kept about me?",
-      answer: ["Watching keeps nothing about you."],
-      pages: null,
+      answer: [["Watching keeps nothing about you."]],
       how: [
         "For friends who log in, ",
         { link: { href: "/logging-in", text: "How logging in works" } },
@@ -59,7 +70,7 @@ it("folds each answer under its question until the question is clicked", async (
   hearthSays({ name: null });
   inApp(<About />, "/about");
   await screen.findByRole("heading", { name: "Who is Juniper?" });
-  expect(document.querySelectorAll("details")).toHaveLength(3);
+  expect(document.querySelectorAll("details")).toHaveLength(4);
   expect(document.querySelectorAll("details[open]")).toHaveLength(0);
   const who = click("Who is Juniper?");
   expect(who?.open).toBe(true);
@@ -70,7 +81,7 @@ it("folds each answer under its question until the question is clicked", async (
   expect(click("Who is Juniper?")?.open).toBe(false);
 });
 
-it("shows each question with its answer, and the pages with what each shows", async () => {
+it("shows each question with its answer's paragraphs, a link in one", async () => {
   hearthSays({ name: null });
   inApp(<About />, "/about");
   const who = await screen.findByRole("heading", { name: "Who is Juniper?" });
@@ -79,11 +90,12 @@ it("shows each question with its answer, and the pages with what each shows", as
   expect(who.closest("summary")).not.toBeNull();
   click("Who is Juniper?");
   expect(screen.getByText("It is there day and night.").tagName).toBe("P");
-  click("What is on each page?");
-  const town = screen.getByRole("link", { name: "Town" });
-  expect(town.getAttribute("href")).toBe("/");
-  expect(town.closest("li")?.textContent).toBe("Town: the town, live.");
-  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  click("Does Juniper change over time?");
+  const self = screen.getByRole("link", { name: "Who Juniper is" });
+  expect(self.getAttribute("href")).toBe("/self");
+  expect(self.closest("p")?.textContent).toBe(
+    "Yes. Who Juniper is shows who it is now.",
+  );
   expect(screen.getByText(SHOWN.updated).tagName).toBe("FOOTER");
 });
 
@@ -96,16 +108,37 @@ it("leaves out how logging in works where there is no front door", async () => {
   );
   click("What is kept about me?");
   expect(screen.queryByText(/For friends who log in/)).toBeNull();
+  // In an answer, it is its words alone.
+  click("How can I interact with Juniper?");
+  expect(
+    screen.queryByRole("link", { name: "How logging in works" }),
+  ).toBeNull();
+  expect(
+    screen.getByText("Friends log in (see How logging in works).").tagName,
+  ).toBe("P");
 });
 
 it("points friends to how logging in works at the front door, logged in or not", async () => {
   hearthSays({ name: null, how: "How logging in works" });
   inApp(<About />, "/about");
   await screen.findByRole("heading", { name: "What is kept about me?" });
+  click("How can I interact with Juniper?");
   click("What is kept about me?");
-  const how = await screen.findByRole("link", { name: "How logging in works" });
-  expect(how.getAttribute("href")).toBe("/logging-in");
-  expect(how.closest("p")?.textContent).toBe(
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole("link", { name: "How logging in works" }),
+    ).toHaveLength(2),
+  );
+  const [interact, kept] = screen.getAllByRole("link", {
+    name: "How logging in works",
+  });
+  expect(kept?.getAttribute("href")).toBe("/logging-in");
+  expect(kept?.closest("p")?.textContent).toBe(
     "For friends who log in, How logging in works says what else is kept.",
+  );
+  // In an answer too.
+  expect(interact?.getAttribute("href")).toBe("/logging-in");
+  expect(interact?.closest("p")?.textContent).toBe(
+    "Friends log in (see How logging in works).",
   );
 });

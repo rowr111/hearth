@@ -596,54 +596,54 @@ close_friend = "{friend} is one of {name}'s close friends."
 # owner, which may begin with a small letter ("the Keeper"), so no sentence starts
 # with it.
 [about.who]
-question = "Who is {name}?"
-answer = "{name} is a small {species} who lives on its own in a little town drawn in pixels. It is there day and night: it wakes, eats, wanders about, makes things, reads, writes in its diary and goes to bed, whether anyone is watching or not."
+question = "Who is {name}, and does anyone control it?"
+answer = "{name} is a small {species} who lives on its own in a little pixel town, day and night, whether anyone is watching or not. No one controls it: it thinks with AI models and decides for itself what to do and say, from what it needs, what it remembers and what is around it. Its diary, its letters and everything it makes are its own; only who it was at the start was written for it."
 
-[about.control]
-question = "Is someone controlling {name}?"
-answer = "No. {name} thinks with AI models and decides for itself what to do and say, from what it needs, what it remembers and what is around it. No person writes as {name}: its diary, its letters and everything it makes are its own. The town is kept by {keeper}, who wrote who {name} was at the start, and writes to it and leaves it gifts, as friends do."
-
+# {self} is the link to the page on who it is now, worded as the menu has it.
 [about.grows]
 question = "Does {name} change over time?"
-answer = "Yes. It remembers what happens, and forgets a little, as anyone does. Each night it looks back on its day. Over time it comes to believe things about itself, settles what it thinks, gets better at the crafts it practices, takes up new interests and tires of old ones. The page on who {name} is shows what it has become so far."
+answer = "Yes. Each night it looks back on its day. From what keeps happening it forms beliefs about itself and its own way of putting things, and it keeps its strongest memories while the rest fade. It gets better at its crafts (tinkering, writing, painting and music) by practicing, and can ask to learn new ones. It takes up interests and tires of them, and gets to know the friends who write to it. {self} shows who it is now, and how it has changed since it started."
+needs = "{name} has various needs that are affected by time and the actions it chooses to take, shown by the gauges at the top of the Town page."
 
-[about.pages]
-question = "What is on each page?"
-answer = "The menu at the top goes to each of them:"
+# What can be clicked in the town; what friends can do, with {how}, the link to the
+# front door's page on how logging in works (its words alone elsewhere), and how
+# many notes ({notes}) and gifts ({gifts}) each friend may leave in any 24 hours of
+# real time; and that staying in touch keeps up a friendship.
+[about.interact]
+question = "How can I interact with {name}?"
+answer = "Click things in the town to see what {name} is up to and what it has made. On your first visit, small \"?\" marks show what can be clicked; the \"?\" button on the town's frame brings them back."
+friends = "Friends can also reach {name} directly: answer what it pins on the noticeboard, write it notes of their own, and leave it gifts in the old willow's hollow. That needs an invite from {keeper} and logging in (see {how}). For now, to keep costs down, each friend can send up to {notes} and leave up to {gifts} in any 24 hours of real time (not {name}'s days). Every note and reply can be read by everyone on the Letters page; if you know {keeper}, you can ask for an invite."
+friendship = "You can increase and maintain your friendship with {name} over time by continuing to interact."
+notes = { one = "1 note", other = "{count} notes" }
+gifts = { one = "1 gift", other = "{count} gifts" }
 
-# What each page in the menu shows, after {page}, its link, worded as the menu has
-# it. Leave a note and Friends are in the owner's menu alone, and Letters in
-# everyone else's.
-[about.pages.shows]
-town = "{page}: the town, live, with {name} going about its day."
-self = "{page}: what is on its mind, who it was at the start and how it has changed, what it thinks and is into, and how its crafts are coming along."
-days = "{page}: last night's look back and the days before, today's diary and thoughts, what it found, and what it wrote, painted and made up today."
-memories = "{page}: what it keeps for good, and what it has remembered most lately."
-details = "{page}: what it is told each time it thinks, what it thought, and a feed of everything it does, notices and feels."
-letters = "{page}: the notes written to {name}, and its replies."
-note = "{page}: write to {name}, and answer when it asks to learn a craft."
-friends = "{page}: everyone with an invite to write, and how well {name} knows each of them."
+# How the site is kept safe for all ages; then what the resident can do: look things
+# up on the web, said only where it can (see PageContext.searching); and what it
+# cannot, and all it makes.
+[about.safety]
+question = "Safety"
+answer = "The site aims to keep the content safe for all ages. Every note and answer a friend sends is checked before {name} reads it or anyone else can see it. Anything that does not suit an all-ages site, shares personal details, advertises, asks for money or tries to tell {name} what to do is discarded. {name}'s own paintings are checked the same way before they are kept."
+search = "{name} can look a few things up on the web each of its days, read-only, keeping to topics and pages that suit all ages."
+limits = "{name} can't send emails, and for now it makes only paintings, writing and short tunes."
 
-# What can be clicked in the town, and the speaker, on the pages that make sound.
-[about.clicking]
-question = "What can I click in the town?"
-answer = "Anything that turns the pointer into a hand. The mailbox, the noticeboard, the bookshelf and the jukebox open to show what is in them, and a click on a building shows inside it. A \"?\" floats over each thing that can be clicked until it has been; the \"?\" button on the town's frame hides them, or shows them again. Another button there shows inside the place {name} is in, and the town again."
-sound = "On the Town page, the speaker at the top turns the sounds on and off: the door as {name} goes in or out, and the tunes it plays on the gallery's jukebox. Each tune it made up has a Play button of its own, too, which turns the sound on."
-
+# The town's time, with {day}, how long a day there takes here, at its pace now (in
+# hours, minutes, or both); and its weather, from {place}, if the owner named where
+# (see HEARTH_WEATHER_PLACE), or just real, if not. Without weather, neither is said.
 [about.time]
-question = "Why is it night in the town when it is day here?"
-answer = "The town keeps time of its own, at a pace {keeper} sets, so a day there can pass faster than a day here, and its mornings and nights need not match yours. Its weather is real weather, though."
-
-[about.writing]
-question = "Can I write to {name}, or leave it a gift?"
-answer = "Friends invited by {keeper} can. Each has a link of their own to log in with. They write notes for {name} to find in its mailbox once they have been checked, and leave gifts in the old willow's hollow, and {name} may write back. Every note and reply can be read by everyone, on the Letters page. If you know {keeper}, you can ask for an invite."
+question = "Daytime and weather in {name}'s town"
+answer = "The town keeps time of its own: a day there passes in {day} here, so its mornings and nights need not match yours."
+weather = "The town's weather reflects the real-time weather in {place}."
+real_weather = "The town's weather reflects real-time weather."
+hours = { one = "1 hour", other = "{count} hours" }
+minutes = { one = "1 minute", other = "{count} minutes" }
+hours_and_minutes = "{hours} and {minutes}"
 
 # What is kept about whoever watches; and, at the front door alone, pointing friends
 # who log in to its page on how logging in works: {how} is its link, worded as that
 # page's title (see door.how_title).
 [about.kept]
 question = "What is kept about me?"
-answer = "Watching keeps nothing about you on the site, apart from a cookie that remembers your language, if you choose one. Your browser remembers a little on your device alone, such as whether the sound is on and which things in the town you have clicked, and never sends it anywhere. The web host the site runs on keeps its own logs of visits, as hosts do."
+answer = "If you only watch, nothing is kept about you, apart from a cookie that remembers your language if you choose one. Your browser saves a few settings locally, such as whether the sound is on. Like any website, the host also notes each visit: the time, the page, your browser, and your IP address."
 how = "For friends who log in, {how} says what else is kept, and for how long."
 
 # The pages hearth shows when it cannot do what was asked.
