@@ -37,6 +37,7 @@ const SENT_DATA = [
     '/api/town/state' => 'town-state',
     '/api/town/cards' => 'town-cards',
     '/api/letters' => 'letters',
+    '/api/about' => 'about',
 ];
 // The views hearth sends of who is watching, only while they are (see watching): the
 // owner's view's data, every page's, as the owner's own page has it, with the note

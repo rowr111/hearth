@@ -8,6 +8,7 @@ export const MEMORIES = "/memories";
 export const NOTE = "/note";
 export const FRIENDS = "/friends";
 export const LETTERS = "/letters";
+export const ABOUT = "/about";
 export const APP_PAGES: ReadonlySet<string> = new Set([
   TOWN,
   DETAILS,
@@ -17,4 +18,5 @@ export const APP_PAGES: ReadonlySet<string> = new Set([
   NOTE,
   FRIENDS,
   LETTERS,
+  ABOUT,
 ]);

@@ -10,6 +10,7 @@ from front_door import (
     COOKIE,
     FRIEND,
     NEEDS_PHP,
+    NO_ONE,
     SHELL,
     ask,
     at_front_door,
@@ -84,9 +85,9 @@ def test_logging_in_keeps_the_device_by_its_cookie_and_goes_to_the_town(
 
 
 def test_no_one_is_logged_in_without_a_device_s_cookie(front_door, tmp_path):
-    assert me(front_door) == {"name": None}
-    assert me(front_door, "0" * 64) == {"name": None}
-    assert me(front_door, "not a token") == {"name": None}
+    assert me(front_door) == NO_ONE
+    assert me(front_door, "0" * 64) == NO_ONE
+    assert me(front_door, "not a token") == NO_ONE
 
 
 def test_a_link_logs_in_on_so_many_devices_each_counted_for_good(front_door, tmp_path):
@@ -127,7 +128,7 @@ def test_a_revoked_link_stops_at_once_with_every_device_it_logged_in(
     other = invite(tmp_path, person="1" * 8 + FRIEND[8:], name="Bea")
     bea = device_of(log_in(front_door, other)[1])
     revoke(tmp_path, FRIEND)
-    assert me(front_door, device) == {"name": None}
+    assert me(front_door, device) == NO_ONE
     assert welcome(front_door, token)[0] == 404
     assert log_in(front_door, token)[0] == 404
     # Only theirs.
@@ -142,7 +143,7 @@ def test_logging_out_ends_the_device_and_forgets_its_cookie(front_door, tmp_path
     assert headers["Set-Cookie"] == (
         f"{COOKIE}=; Max-Age=0; Path=/; SameSite=Lax; HttpOnly"
     )
-    assert me(front_door, device) == {"name": None}
+    assert me(front_door, device) == NO_ONE
 
 
 @pytest.mark.parametrize("origin", ["https://elsewhere.example", None, "null"])
@@ -189,7 +190,7 @@ def test_the_owner_s_link_made_anew_stops_the_one_before(front_door, tmp_path):
     assert me(front_door, device)["name"] == "Kit"
     assert "Hello there, Kit." in welcome(front_door, first)[2]
     second = owner_link(tmp_path)
-    assert me(front_door, device) == {"name": None}
+    assert me(front_door, device) == NO_ONE
     assert welcome(front_door, first)[0] == 404
     # The owner's logs in on two.
     for _ in range(2):
@@ -288,7 +289,7 @@ def test_a_device_logged_in_a_year_ago_is_logged_out(front_door, tmp_path):
     with conn:
         conn.execute("UPDATE sessions SET made_at = made_at - 60000")
     # Its cookie copied elsewhere logs in no longer than it would have.
-    assert me(front_door, device) == {"name": None}
+    assert me(front_door, device) == NO_ONE
     (ended,) = conn.execute("SELECT ended_at FROM sessions").fetchone()
     conn.close()
     assert ended is not None
@@ -406,7 +407,7 @@ def test_logging_out_is_never_held_back_nor_counted(front_door, tmp_path):
     status, headers, _ = ask(front_door, "/logout", "POST", out)
     assert status == 303
     assert headers["Set-Cookie"].startswith(f"{COOKIE}=; Max-Age=0")
-    assert me(front_door, device) == {"name": None}
+    assert me(front_door, device) == NO_ONE
     # Nor does logging out, with a device or without, count toward anyone's tries.
     conn = sqlite3.connect(tmp_path / "store.sqlite3")
     with conn:

@@ -77,7 +77,7 @@ def menu_links(
     """The menu's pages, each by its path and its label: the owner's, whose Friends
     page says how many notes are `held` for them, if any; or a `visitor`'s, who
     reads the letters on the Letters page, and has neither the note page nor the
-    Friends page."""
+    Friends page. The About page is last, in both."""
     links = [
         ("/", words.say("menu.town")),
         ("/self", words.say("menu.self", name=name)),
@@ -94,4 +94,5 @@ def menu_links(
             else words.say("menu.friends")
         )
         links += [("/note", words.say("menu.note")), ("/friends", friends)]
+    links.append(("/about", words.say("menu.about")))
     return links

@@ -530,6 +530,68 @@ h3 {
   white-space: pre-wrap;
 }
 
+/* About: its questions one after another on its one card, a line between one and
+   the next, each in its words' own case: a row as wide as the card that opens to
+   its answer under it, and closes it again, with the language picker's small
+   triangle at its right (see there), in the question's color, the berry's under
+   the mouse. */
+
+.questions h2 {
+  margin: 0;
+  color: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.answered + .answered {
+  border-top: 1px solid var(--line);
+}
+
+.answered summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  color: var(--soft);
+  cursor: pointer;
+  list-style: none;
+}
+
+.answered:first-child summary {
+  padding-top: 0;
+}
+
+.answered:last-child:not([open]) summary {
+  padding-bottom: 0;
+}
+
+.answered summary::-webkit-details-marker {
+  display: none;
+}
+
+.answered summary:hover,
+.answered summary:focus-visible {
+  color: var(--accent);
+}
+
+.answer-text {
+  padding-bottom: 0.75rem;
+}
+
+.answered:last-child .answer-text {
+  padding-bottom: 0;
+}
+
+.answer-text p,
+.answer-text ul {
+  margin: 0 0 0.5rem;
+}
+
+.answer-text > :last-child {
+  margin-bottom: 0;
+}
+
 /* The town: drawn at whole-number scales by town.js, so the browser never smooths
    or stretches its pixels. It sits in its frame in the middle of the Town page, at
    the largest scale that fits there. */
@@ -1102,15 +1164,17 @@ header.with-me:has(.volume) {
 }
 
 /* Its arrow: a small triangle, pointing down while it is closed and up while it is
-   open. */
-.languages summary::after {
+   open. An About question has the same. */
+.languages summary::after,
+.answered summary::after {
   content: "";
   border-right: 0.25rem solid transparent;
   border-left: 0.25rem solid transparent;
   border-top: 0.3rem solid currentColor;
 }
 
-.languages[open] summary::after {
+.languages[open] summary::after,
+.answered[open] summary::after {
   border-top: 0;
   border-bottom: 0.3rem solid currentColor;
 }
@@ -1351,7 +1415,7 @@ header.with-me:has(.volume) {
   margin-inline: 0;
 }
 
-/* A page with a single card (Letters, or Friends with nothing held or revoked)
+/* A page with a single card (Letters, About, or Friends with nothing held or revoked)
    shows it at the comfortable width, in the middle, as hearth's error page is, its
    foot under it. */
 #root main:has(> section:only-child),

@@ -331,6 +331,11 @@ def device_of(headers):
     return found[1]
 
 
+# What the front door says of who is logged in when no one is: no one, with the
+# words to read how logging in works all the same.
+NO_ONE = {"name": None, "how": "How logging in works"}
+
+
 def me(port, device=None, headers=None):
     asked = {**(headers or {})}
     if device is not None:

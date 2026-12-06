@@ -472,16 +472,19 @@ function serve_how(array $config, bool $headersOnly): void
 
 /**
  * Who is logged in on this device, for the app's top right corner: their name, with
- * the words to log out and to read how logging in works; or no one.
+ * the words to log out and to read how logging in works; or no one, with the words
+ * to read how logging in works all the same, so the app knows the page is here (the
+ * About page points friends to it).
  */
 function serve_me(array $config, bool $headersOnly): void
 {
     $visitor = visitor($config);
+    $words = visitor_words($config);
     if ($visitor === null) {
-        respond(200, JSON, '{"name": null}', [], $headersOnly);
+        $me = ['name' => null, 'how' => $words['how_title']];
+        respond(200, JSON, json_encode($me, JSON_THROW_ON_ERROR), [], $headersOnly);
         return;
     }
-    $words = visitor_words($config);
     $me = [
         'name' => $visitor['name'] ?? $words['owner'],
         'logOut' => $words['log_out'],

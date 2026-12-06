@@ -19,6 +19,7 @@ from front_door import (
     COOKIE,
     FRIEND,
     NEEDS_PHP,
+    NO_ONE,
     SHELL,
     ask,
     device_of,
@@ -234,7 +235,7 @@ def test_revoking_a_friend_at_the_door_waits_for_hearth(
     assert me(front_door, friend)["name"] == "Mossy"
     assert [item["kind"] for item in queued(tmp_path)] == ["/api/revoke"]
     turn(front_door, revoked=[FRIEND])
-    assert me(front_door, friend) == {"name": None}
+    assert me(front_door, friend) == NO_ONE
 
 
 def test_pairing_the_owner_s_device_is_left_to_hearth(
@@ -255,7 +256,7 @@ def test_a_friend_revoked_at_home_is_logged_out_at_hearth_s_next_turn(
     turn(front_door)
     assert me(front_door, friend)["name"] == "Mossy"
     turn(front_door, revoked=[FRIEND])
-    assert me(front_door, friend) == {"name": None}
+    assert me(front_door, friend) == NO_ONE
 
 
 def test_the_owner_s_search_or_question_is_asked_of_hearth(
@@ -364,7 +365,7 @@ def test_a_new_link_can_log_out_the_devices_the_one_before_logged_in(
     # Logged out only once the new link is made, with it.
     assert me(front_door, device)["name"] == "Mossy"
     token = answer_to(front_door, owner, item)[1]["link"].split("invite=")[1]
-    assert me(front_door, device) == {"name": None}
+    assert me(front_door, device) == NO_ONE
     assert log_in(front_door, before)[0] == 404
     assert log_in(front_door, token)[0] == 303
 

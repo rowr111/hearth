@@ -8,6 +8,7 @@ import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import "../../web/style.css";
 import { Frame } from "./Frame";
+import { About } from "./pages/About";
 import { Days } from "./pages/Days";
 import { Details } from "./pages/Details";
 import { Friends } from "./pages/Friends";
@@ -17,6 +18,7 @@ import { Note } from "./pages/Note";
 import { Town } from "./pages/Town";
 import { WhoItIs } from "./pages/WhoItIs";
 import {
+  ABOUT,
   DAYS,
   DETAILS,
   FRIENDS,
@@ -39,6 +41,7 @@ const router = createBrowserRouter([
       { path: NOTE, Component: Note },
       { path: FRIENDS, Component: Friends },
       { path: LETTERS, Component: Letters },
+      { path: ABOUT, Component: About },
     ],
   },
 ]);

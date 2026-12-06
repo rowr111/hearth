@@ -2,7 +2,7 @@
 
 Every page is the app's (built from the project's app folder; see the README): the
 Town page, the home page, and Details, Who it is, Its days, Memories, the note page,
-Friends and Letters (APP_PAGES). Its page is served at their addresses, with the
+Friends, Letters and About (APP_PAGES). Its page is served at their addresses, with the
 files its build made, by those names alone, read when hearth starts (see
 load_built_app); and with them, the data it asks for (see api), the town's art and
 map among it, and what it asks hearth to do (APP_ACTIONS), which answers in JSON, as
@@ -61,6 +61,7 @@ from hearth.config import HOST, PROJECT_ROOT
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.letters import MAX_LETTER_CHARS
 from hearth.making.paintings import PICTURE_SUFFIX, PICTURE_TYPE, picture_file
+from hearth.site.api.about import about
 from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame, me
@@ -134,6 +135,7 @@ APP_PAGES = frozenset(
         "/note",
         "/friends",
         "/letters",
+        "/about",
     }
 )
 APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]] = {
@@ -163,6 +165,7 @@ APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]]
         revoking=query.get("revoke", [""])[0],
     ),
     "/api/letters": lambda context, _: letters(context),
+    "/api/about": lambda context, _: about(context),
 }
 
 
@@ -190,6 +193,7 @@ PUBLIC_DATA: Mapping[str, Callable[[PageContext], object]] = {
         "/api/town/state",
         "/api/town/cards",
         "/api/letters",
+        "/api/about",
     )
 }
 # The owner's view's data, as the front door is sent it while the owner is watching

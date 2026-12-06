@@ -14,7 +14,16 @@ from hearth.site.context import load_page_context, page_version
 
 # "Japanese", written in Japanese, as the picker shows it.
 JAPANESE = "".join(map(chr, (0x65E5, 0x672C, 0x8A9E)))
-OWNERS_MENU = ["/", "/self", "/days", "/memories", "/details", "/note", "/friends"]
+OWNERS_MENU = [
+    "/",
+    "/self",
+    "/days",
+    "/memories",
+    "/details",
+    "/note",
+    "/friends",
+    "/about",
+]
 
 
 def held_note(conn):
@@ -34,6 +43,7 @@ def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(town):
     assert shown["subtitle"] == "the raccoon, at home in hearth"
     assert [link["path"] for link in shown["menu"]] == OWNERS_MENU
     assert shown["menu"][1] == {"path": "/self", "label": "Who Juniper is"}
+    assert shown["menu"][-1] == {"path": "/about", "label": "About"}
 
 
 def test_the_owner_s_menu_counts_the_notes_held_for_them(town):
@@ -46,7 +56,7 @@ def test_the_public_frame_has_the_letters_and_none_of_the_owner_s_pages(town):
     conn, _, visitor = town
     held_note(conn)
     menu = frame(visitor)["menu"]
-    assert [link["path"] for link in menu] == [*OWNERS_MENU[:5], "/letters"]
+    assert [link["path"] for link in menu] == [*OWNERS_MENU[:5], "/letters", "/about"]
 
 
 def test_the_language_picker_s_choices_come_as_text_not_html(town):

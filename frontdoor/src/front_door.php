@@ -43,7 +43,7 @@ require_once __DIR__ . '/owner.php';
 // The public view's pages, all the app's, as hearth serves them, and the owner's
 // own, served to the owner alone; where the language picker's links go; and the
 // types of what is served.
-const PUBLIC_PAGES = ['/', '/details', '/self', '/days', '/memories', '/letters'];
+const PUBLIC_PAGES = ['/', '/details', '/self', '/days', '/memories', '/letters', '/about'];
 const OWNER_PAGES = ['/note', '/friends'];
 const PICKER_PATH = '/language';
 const HTML = 'text/html; charset=utf-8';
