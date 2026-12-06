@@ -6,8 +6,8 @@ languages that it is not already in, as JSON in a fixed shape. The instructions 
 a glossary (the town's words in Japanese, and how Juniper and the Keeper are named)
 are the same every time, so they are cached. Juniper's voice in Japanese is fixed
 here, so it never drifts: "watashi" for "I", plain endings in its thoughts, diary
-and notes, polite ones in its letters to the Keeper, whom it calls by name with
--san; anywhere else, the Keeper is just named.
+and notes, polite ones in its letters, to the Keeper or to a friend, whom it calls
+by name with -san; anywhere else, they are just named.
 
 The calls count toward translating's own share of the day's allowance, which keeps
 them from crowding out the resident's thinking (see budget).
@@ -159,11 +159,13 @@ def translator_system_prompt(glossary: Glossary) -> str:
             f'In Japanese, Juniper calls itself "{WATASHI}" (watashi).',
             (
                 "Its thoughts, diary, notes and memories use plain endings; its "
-                "letters to the Keeper use polite ones (desu, masu)."
+                "letters, to the Keeper or to a friend, use polite ones (desu, masu)."
             ),
             (
                 f"When Juniper itself speaks of or to the Keeper, it says "
-                f"{keeper}{SAN}; anywhere else, the Keeper is just {keeper}."
+                f"{keeper}{SAN}, and of or to a friend, their name with {SAN}; "
+                f"anywhere else, the Keeper is just {keeper}, and a friend just "
+                "their name."
             ),
             "",
             "Use these Japanese words for the town's places, activities and finds:",

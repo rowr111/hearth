@@ -102,8 +102,13 @@ def test_the_instructions_fix_juniper_s_voice_and_the_town_s_words():
     system = translator_system_prompt(GLOSSARY)
     assert "Juniper is Junipaa in Japanese, and the Keeper is Kiipaa." in system
     assert f'calls itself "{WATASHI}" (watashi)' in system
-    assert "letters to the Keeper use polite ones (desu, masu)" in system
-    assert f"it says Kiipaa{SAN}; anywhere else, the Keeper is just Kiipaa." in system
+    assert (
+        "letters, to the Keeper or to a friend, use polite ones (desu, masu)" in system
+    )
+    assert (
+        f"it says Kiipaa{SAN}, and of or to a friend, their name with {SAN}; "
+        "anywhere else, the Keeper is just Kiipaa, and a friend just their name."
+    ) in system
     assert "- the garden: niwa\n- a rusty key: kagi" in system
     assert system.isascii() is False  # the Japanese is written as itself
 

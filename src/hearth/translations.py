@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from hearth.languages import LANGUAGES
+from hearth.mail.people import KEEPER
 from hearth.remembering.diary import Diary
 from hearth.resident.crafts import Crafts, practice_activity
 from hearth.resident.identity import Identity
@@ -83,12 +84,23 @@ SOURCES = (
     # A note only once it has passed its check: one not checked yet goes nowhere.
     Source(
         "a letter from the Keeper to Juniper",
-        "SELECT at, text FROM letters "
-        "WHERE direction = 'to resident' AND screening = 'passed'",
+        "SELECT at, text FROM letters WHERE direction = 'to resident' "
+        f"AND person = '{KEEPER}' AND screening = 'passed'",
+    ),
+    Source(
+        "a letter from a friend to Juniper",
+        "SELECT at, text FROM letters WHERE direction = 'to resident' "
+        f"AND person != '{KEEPER}' AND screening = 'passed'",
     ),
     Source(
         "a letter from Juniper to the Keeper",
-        "SELECT at, text FROM letters WHERE direction = 'from resident'",
+        "SELECT at, text FROM letters "
+        f"WHERE direction = 'from resident' AND person = '{KEEPER}'",
+    ),
+    Source(
+        "a letter from Juniper to a friend",
+        "SELECT at, text FROM letters "
+        f"WHERE direction = 'from resident' AND person != '{KEEPER}'",
     ),
     Source("one of Juniper's memories", "SELECT last_at, text FROM memories"),
     Source(

@@ -147,6 +147,20 @@ def test_a_letter_s_kind_says_who_wrote_to_whom(conn):
     assert kinds["Dear Keeper, very well."] == "a letter from Juniper to the Keeper"
 
 
+def test_a_friend_s_letter_and_the_reply_are_said_to_be_a_friend_s(conn):
+    letters = Letters(conn)
+    note = letters.leave("mossy-id", at(1), "Do you like frogs?")
+    # Not until it has passed its check.
+    assert "Do you like frogs?" not in dict(Translations(conn).waiting(1000))
+    letters.screened(note, True, at(2))
+    [note] = letters.unread()
+    letters.mark_read([note], at(3))
+    letters.reply([note], at(4), "Dear Mossy, very much.")
+    kinds = dict(Translations(conn).waiting(1000))
+    assert kinds["Do you like frogs?"] == "a letter from a friend to Juniper"
+    assert kinds["Dear Mossy, very much."] == "a letter from Juniper to a friend"
+
+
 def test_a_night_s_notes_wait_one_by_one(conn):
     Nights(conn).record(
         NOW.date(), at(1), "A quiet day.", ("Water the herbs.", "Ask about the key.")
