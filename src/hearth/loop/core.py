@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 
+from hearth.backups import Backups
 from hearth.loop.bookshelf import Bookshelf
 from hearth.loop.crafts import Crafting
 from hearth.loop.desk import Desk
@@ -158,6 +159,7 @@ class Loop:
         revisiter: Revisiter | None = None,
         offerings: Offerings | None = None,
         offerer: Offerer | None = None,
+        backups: Backups | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
         fixation ceiling on what it keeps. `weather` is where the real weather comes
@@ -174,7 +176,7 @@ class Loop:
         `translations`, where what the mind is told each turn is kept too; without
         both, the pages stay in the language things were written in. `screener`
         checks friends' notes before the resident can find them; without one, each
-        waits for the owner. `works` keeps what it makes; without it, it is not
+        waits unchecked. `works` keeps what it makes; without it, it is not
         offered the desk to write at. `shelf` is the den's bookshelf, and `reader`
         reads from it; without both, or with no books fetched onto the shelf, it is
         not offered a book to read. `tidier` tidies the gallery's cabinet as it
@@ -191,7 +193,8 @@ class Loop:
         its bench, and takes it in, by simple rules if not given. `offerings`
         keeps the gifts offered each real day, to leave in the willow's hollow,
         and `offerer` makes them up or picks them; without both, nothing is
-        offered, and without `finds`, there is no hollow."""
+        offered, and without `finds`, there is no hollow. `backups` copies the data
+        once a real day, after the state is saved; without it, none is made."""
         self.mind = mind
         names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
@@ -251,6 +254,7 @@ class Loop:
             nights,
         )
         self.thoughts = Thoughts(conn)
+        self.backups = backups
         self.last_decision: Decision | None = None
         self._feeling = _strong_feeling(self.needs)
         # When the state was last saved, in real time.
@@ -338,6 +342,9 @@ class Loop:
         changed |= self.reflecting.reflect_if_due(clock.now())
         if changed or self._save_due():
             self.save()
+        # The backups go by real days, however fast the town runs.
+        if self.backups is not None:
+            self.backups.back_up_if_due(self.life.conn, real_clock(clock).now())
         self.translating.translate_if_due(real_clock(clock).now())
 
     def run(self, sleep: Callable[[float], None] = time.sleep) -> None:

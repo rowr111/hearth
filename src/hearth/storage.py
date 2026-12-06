@@ -10,7 +10,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -732,8 +732,10 @@ class StorageError(Exception):
     """The database cannot be opened or brought up to date."""
 
 
-def connect(path: Path) -> sqlite3.Connection:
+def connect(path: Path, backups: Path | None = None) -> sqlite3.Connection:
     """Open the database, creating it and bringing its schema up to date if needed.
+    Before a database that already has data is brought up to a new version, a copy
+    of it is kept in `backups`, if given (see _keep_before_upgrade).
 
     The connection is returned in autocommit mode: a read sees what is committed,
     and holds on to nothing once it is done, so it never goes stale. Use
@@ -745,7 +747,7 @@ def connect(path: Path) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 5000")
-        _migrate(conn)
+        _migrate(conn, backups)
         _check_tables(conn, path)
     except BaseException:
         conn.close()
@@ -874,13 +876,23 @@ def load_state_value(conn: sqlite3.Connection, name: str) -> Any | None:
     return json.loads(row[0]) if row is not None else None
 
 
-def _migrate(conn: sqlite3.Connection) -> None:
+def copy_database(conn: sqlite3.Connection, to: Path) -> None:
+    """Copy the database `conn` is open on to a file at `to`, whole and consistent
+    even while it is being written to, with SQLite's own backup (a plain copy of
+    the file may catch it halfway through a write)."""
+    with closing(sqlite3.connect(to)) as copy:
+        conn.backup(copy)
+
+
+def _migrate(conn: sqlite3.Connection, backups: Path | None = None) -> None:
     current = schema_version(conn)
     if current > SCHEMA_VERSION:
         raise StorageError(
             f"The database is at schema version {current}, but this version of hearth "
             f"only knows up to {SCHEMA_VERSION}. Update hearth before opening it."
         )
+    if backups is not None and 0 < current < SCHEMA_VERSION:
+        _keep_before_upgrade(conn, backups, current)
     for version in range(current + 1, SCHEMA_VERSION + 1):
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -893,3 +905,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
             raise StorageError(
                 f"Could not update the database to schema version {version}: {error}"
             ) from error
+
+
+def _keep_before_upgrade(conn: sqlite3.Connection, backups: Path, version: int) -> None:
+    """Keep a copy of the database at `version`, before it is upgraded, in
+    `backups`, named for the version and the day; never deleted (see backups).
+    Raises StorageError if it cannot be kept, so no upgrade goes ahead without one."""
+    day = datetime.now(UTC).astimezone().date().isoformat()
+    kept = backups / f"version-{version}-before-upgrade-{day}.sqlite3"
+    try:
+        backups.mkdir(parents=True, exist_ok=True)
+        copy_database(conn, kept)
+    except (OSError, sqlite3.Error) as error:
+        raise StorageError(
+            f"Could not keep a copy of the database before upgrading it: {error}"
+        ) from error

@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from hearth import storage
+from hearth.backups import Backups
 from hearth.config import (
     DEFAULT_PACE,
     HOST,
@@ -431,7 +432,9 @@ def _owner_devices() -> Iterator[Devices]:
     """The owner's devices at the front door, in the database, closed after."""
     config = load_config()
     config.paths.create()
-    with closing(storage.connect(config.paths.database)) as conn:
+    with closing(
+        storage.connect(config.paths.database, backups=config.paths.backups)
+    ) as conn:
         yield Devices(conn)
 
 
@@ -516,7 +519,7 @@ def _run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    conn = storage.connect(config.paths.database)
+    conn = storage.connect(config.paths.database, backups=config.paths.backups)
     try:
         log.info(
             "Data folder %s, schema version %d.",
@@ -643,6 +646,7 @@ def _run(args: argparse.Namespace) -> int:
             translations=records.translations,
             offerings=records.offerings,
             offerer=thinkers.offerer,
+            backups=Backups(config.paths),
         )
         log.info(
             "%s the %s is %s, with %d character lines and %d of its own. Mind: %s. "

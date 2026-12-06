@@ -1,7 +1,7 @@
 import sqlite3
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -209,6 +209,35 @@ def test_failed_migration_leaves_the_database_as_it_was(tmp_path, monkeypatch):
         assert "half_done" not in tables
     finally:
         raw.close()
+
+
+def test_a_copy_is_kept_before_an_upgrade(tmp_path, monkeypatch):
+    path = tmp_path / "hearth.sqlite3"
+    backups = tmp_path / "backups"
+    with closing(storage.connect(path, backups=backups)) as conn:
+        conn.execute("INSERT INTO meta (key, value) VALUES ('kept', 'yes')")
+    version_before = storage.SCHEMA_VERSION
+
+    added = "CREATE TABLE added (x INTEGER)"
+    monkeypatch.setattr(storage, "MIGRATIONS", (*storage.MIGRATIONS, added))
+    monkeypatch.setattr(storage, "SCHEMA_VERSION", version_before + 1)
+    storage.connect(path, backups=backups).close()
+
+    [kept] = backups.glob(f"version-{version_before}-before-upgrade-*.sqlite3")
+    with closing(sqlite3.connect(kept)) as copy:
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == version_before
+        tables = {row[0] for row in copy.execute("SELECT name FROM sqlite_master")}
+        assert "added" not in tables
+        row = copy.execute("SELECT value FROM meta WHERE key = 'kept'").fetchone()
+        assert row == ("yes",)
+
+
+def test_a_new_database_keeps_no_copy(tmp_path):
+    backups = tmp_path / "backups"
+
+    storage.connect(tmp_path / "hearth.sqlite3", backups=backups).close()
+
+    assert not backups.exists()
 
 
 def test_version_one_has_every_table(tmp_path):

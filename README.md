@@ -284,6 +284,12 @@ Everything your creature lives through is in the data folder (`data/` by default
 
 The town itself is in `content/`: `places.toml` holds the places, what can be done in each and how they connect, `finds.toml` the things it can come across, and `happenings.toml` the small things that can happen to it now and then. Those last two are what it finds, and what happens, when it runs on simple rules: with a model, the model makes them up as they come, from where it is, the time and the weather, and the lists fill in when the model cannot be asked. What it keeps goes into its collection, on the shelf in its home, which holds twelve things: to keep a thirteenth, it chooses one to put back. Now and then what it comes across is broken: it may put that on the shelf of half-mended things in its workshop, which holds five, and mend it at the workbench over a few goes, its note on each carrying into the next. It chooses which to work on next, and puts in storage what it gives up on, or what has to make room for something new. Once mended, a thing goes into its collection too. `gifts.toml` holds the gifts offered for the willow's hollow when the small model cannot make up the day's. Each file explains its fields at the top, and you can change them. The models it can think with, and their prices, are in `models/models.toml` (see Models and providers above).
 
+### Backups
+
+While it runs, hearth backs up the data folder once a day, at its first tick of the day, into `data/backups/`, in a folder for each day named for the day: the database, copied safely even while it is being written to, the diary, the identity and its works. The books, which can be fetched again, the logs, and what the front door here keeps, its secret too, are not copied. Only the newest seven days are kept. Before the database is brought up to a new version, hearth keeps a copy of it there too, named for the version it was and the day, and those are kept until you delete them.
+
+To restore a day, stop hearth, delete `hearth.sqlite3-wal` and `hearth.sqlite3-shm` from the data folder if they are there, copy that day's files and folders back into the data folder in place of the ones there, and start it again.
+
 ## Development
 
 ```shell

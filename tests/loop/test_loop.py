@@ -17,10 +17,13 @@ from loop_town import (
     feed,
     growth_loop,
     live,
+    local,
     make_loop,
 )
 
 from hearth import storage
+from hearth.backups import Backups
+from hearth.config import DataPaths
 from hearth.loop import Loop
 from hearth.loop.core import REMEMBER_A_DAY, REMEMBER_STRENGTH, SAVE_EVERY
 from hearth.mail.letters import Letters
@@ -136,6 +139,15 @@ def test_saving_now_and_then_keeps_to_real_time_however_fast_the_town(conn):
     real.advance(SAVE_EVERY)
     loop.step()
     assert saves == [1]
+
+
+def test_a_tick_backs_up_the_data_for_the_real_day_not_the_town_s(conn, tmp_path):
+    real = ManualClock(local(2026, 12, 7, 9))
+    clock = TownClock(real, [Pace(real.now(), AFTERNOON, 10.0)])
+    paths = DataPaths(tmp_path)
+    loop = Loop(conn, TOWN, clock, Prefer("take a nap"), backups=Backups(paths))
+    loop.step()
+    assert [folder.name for folder in paths.backups.iterdir()] == ["2026-12-07"]
 
 
 def test_ctrl_c_saves_and_stops(conn):
