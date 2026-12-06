@@ -116,21 +116,21 @@ from hearth.translations import Translations
 DEFAULT_PORT = 8765
 DEFAULT_PUBLIC_PORT = 8766
 
-# Seconds to wait for one try at an API call. Choosing a move is tried again once at
-# most (the SDK would try twice more), so the world waits at most about two minutes
+# Seconds to wait for one try at an API call. A call that runs out of time is not
+# tried again (see outbound for what is), so the world waits at most about a minute
 # for a choice, and then carries on by itself.
 API_TIMEOUT = 60.0
-API_RETRIES = 1
-# Writing takes the big model longer than choosing a move does. It is tried only once:
-# a missed diary entry, letter, pin or note waits for another time, and a night's look
-# back that could not be done is tried again later (see loop).
+# Writing takes the big model longer than choosing a move does. It is not tried again
+# when it runs out of time: a missed diary entry, letter, pin or note waits for
+# another time, and a night's look back that could not be done is tried again later
+# (see loop).
 WRITING_TIMEOUT = 180.0
-WRITING_RETRIES = 0
 # Painting takes the big model longer still: a whole painting, after thinking it
-# over. It is tried only once too: a painting that did not come waits for another go.
+# over. It is not tried again when it runs out of time either: a painting that did not
+# come waits for another go.
 PAINTING_TIMEOUT = 300.0
-# Making up a tune takes it a while too, if not as long as a painting: tried only
-# once as well.
+# Making up a tune takes it a while too, if not as long as a painting: not tried
+# again when it runs out of time, as well.
 COMPOSING_TIMEOUT = 240.0
 
 log = logging.getLogger("hearth")
@@ -903,8 +903,8 @@ def _model_thinkers(
     `finds` are the listed finds, for the translator's glossary, and `gifts` the
     listed gifts, for when the model cannot make up the day's."""
     character = records.character
-    quick = connect(chosen, API_TIMEOUT, API_RETRIES)
-    writing = connect(chosen, WRITING_TIMEOUT, WRITING_RETRIES)
+    quick = connect(chosen, API_TIMEOUT)
+    writing = connect(chosen, WRITING_TIMEOUT)
     # Searching and reading pages takes a while, so a look-up waits as long
     # as writing does. With no way to search, the old terminal is not
     # offered; with the scripted mind it is offered but stays quiet.
@@ -962,14 +962,14 @@ def _model_thinkers(
         # in, a picture included.
         revisiter=ModelRevisiter(writing, resident, budget, character=character),
         painter=ModelPainter(
-            connect(chosen, PAINTING_TIMEOUT, WRITING_RETRIES),
+            connect(chosen, PAINTING_TIMEOUT),
             resident,
             budget,
             character=character,
         ),
         picture_screener=screener,
         composer=ModelComposer(
-            connect(chosen, COMPOSING_TIMEOUT, WRITING_RETRIES),
+            connect(chosen, COMPOSING_TIMEOUT),
             resident,
             budget,
             character=character,

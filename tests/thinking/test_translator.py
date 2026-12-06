@@ -128,7 +128,8 @@ def test_a_model_that_cannot_be_reached_is_no_fault_of_the_texts(budget):
     down = anthropic.APIConnectionError(
         request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     )
-    translate = ModelTranslator(claude(FakeClient(down)), budget, GLOSSARY)
+    # Twice, as it is asked again.
+    translate = ModelTranslator(claude(FakeClient(down, down)), budget, GLOSSARY)
     assert translate.translate(TEXTS) is None
 
 

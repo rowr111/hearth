@@ -109,6 +109,7 @@ def test_an_answer_without_results_is_a_search_error(data):
 )
 def test_a_search_service_failing_is_a_search_error(requests, failure):
     _, replies = requests
-    replies.append(failure)
+    # Twice, for a failure that is asked again.
+    replies += [failure, failure]
     with pytest.raises(SearchError):
         SearXNG("http://localhost:8888").search("moss")

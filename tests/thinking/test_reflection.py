@@ -275,7 +275,8 @@ def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
     ],
 )
 def test_a_model_that_cannot_be_reached_means_try_again_later_at_no_cost(conn, failure):
-    reflector, budget = make(conn, FakeClient(failure))
+    # Twice, as it is asked again.
+    reflector, budget = make(conn, FakeClient(failure, failure))
     with pytest.raises(ReflectionUnavailable):
         reflector.reflect(CONTEXT)
     assert budget.calls_today() == 0

@@ -1,8 +1,15 @@
-"""Fixtures every test can use: a fresh database of its own."""
+"""Fixtures every test can use: a fresh database of its own. And in every test, a
+request tried again is tried again at once, so no test waits."""
 
 import pytest
 
-from hearth import storage
+from hearth import outbound, storage
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    """A request that may pass by itself is tried again without waiting."""
+    monkeypatch.setattr(outbound, "TRY_AGAIN_AFTER", 0)
 
 
 @pytest.fixture

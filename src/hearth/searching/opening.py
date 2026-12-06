@@ -17,7 +17,9 @@ from, whether a search came up with it or a note gave it:
   DEADLINE_SECONDS; at most MAX_BYTES of the page are kept;
 - only HTML or plain text, and only as it is (a compressed page is not unpacked).
 
-Anything else, or anything going wrong on the way, raises OpenError.
+Anything else, or anything going wrong on the way, raises OpenError. A host whose
+name could not be looked up, or that could not be connected to, is asked once more a
+moment later (see outbound), within the same DEADLINE_SECONDS.
 """
 
 import http.client
@@ -28,9 +30,10 @@ import time
 import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Protocol
 
-from hearth.outbound import USER_AGENT
+from hearth.outbound import USER_AGENT, try_again_once
 
 TIMEOUT_SECONDS = 10
 DEADLINE_SECONDS = 20
@@ -161,7 +164,9 @@ class PageOpener:
     def open(self, url: str) -> Fetched:
         deadline = self.clock() + DEADLINE_SECONDS
         for _ in range(1 + MAX_REDIRECTS):
-            status, location, fetched = self._get(url, deadline)
+            status, location, fetched = try_again_once(
+                partial(self._get, url, deadline), unreached, url
+            )
             if status not in REDIRECTS:
                 return fetched
             if not location:
@@ -247,3 +252,12 @@ def _parts(url: str) -> tuple[str, str, int, str]:
 
 def _empty(url: str) -> Fetched:
     return Fetched(url, "", None, b"")
+
+
+def unreached(error: Exception) -> bool:
+    """Whether a page could not be opened only because its host's name could not be
+    looked up or its host could not be connected to, which may pass by itself; not
+    a wait that ran out, a bad certificate or anything the page itself said."""
+    return isinstance(error, OpenError) and isinstance(
+        error.__cause__, (socket.gaierror, ConnectionError)
+    )

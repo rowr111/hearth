@@ -253,10 +253,40 @@ def test_a_model_the_server_names_otherwise_is_priced_as_the_one_asked_for(budge
     ],
 )
 def test_a_server_that_cannot_be_reached_raises_and_costs_nothing(budget, failure):
-    provider, _ = provider_of(failure)
+    provider, _ = provider_of(failure, failure)
     with pytest.raises(Unreachable):
         ask(provider, budget, request(), "write")
     assert budget.calls_today() == 0
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        openai.APIConnectionError(request=REQUEST),
+        status_error(openai.InternalServerError, 503),
+        status_error(openai.RateLimitError, 429),
+    ],
+)
+def test_what_may_pass_by_itself_is_asked_again_once_and_paid_for_once(budget, failure):
+    provider, client = provider_of(failure, reply("Hello there."))
+    assert ask(provider, budget, request(), "write") == "Hello there."
+    assert len(client.calls) == 2
+    assert budget.calls_today() == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        openai.APITimeoutError(request=REQUEST),
+        status_error(openai.BadRequestError, 400),
+        status_error(openai.AuthenticationError, 401),
+    ],
+)
+def test_what_will_not_pass_by_itself_is_not_asked_again(budget, failure):
+    provider, client = provider_of(failure, reply())
+    with pytest.raises(Unreachable):
+        ask(provider, budget, request(), "write")
+    assert len(client.calls) == 1
 
 
 def test_a_rejected_key_is_logged_as_an_error(budget, caplog):

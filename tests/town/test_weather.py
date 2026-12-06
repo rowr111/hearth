@@ -314,6 +314,7 @@ def test_open_meteo_is_asked_for_only_what_is_needed(requests):
 )
 def test_open_meteo_failing_is_a_weather_error(requests, failure):
     _, replies = requests
-    replies.append(failure)
+    # Twice, for a failure that is asked again.
+    replies += [failure, failure]
     with pytest.raises(WeatherError):
         open_meteo(51.5, -0.1)()

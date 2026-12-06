@@ -2,6 +2,7 @@
 tests never reach the network."""
 
 import http.client
+import socket
 import ssl
 
 import pytest
@@ -18,6 +19,7 @@ from hearth.searching.opening import (
     PageOpener,
     connect,
     is_public,
+    unreached,
 )
 
 PUBLIC = "93.184.215.14"
@@ -274,19 +276,62 @@ def test_a_page_too_slow_to_come_is_given_up():
 
 
 @pytest.mark.parametrize(
-    "failure",
+    ("failure", "tries"),
     [
-        ConnectionRefusedError("refused"),
-        TimeoutError("timed out"),
-        ssl.SSLCertVerificationError("bad certificate"),
-        http.client.RemoteDisconnected("gone"),
+        # Not connected, or the connection dropped: asked again, once.
+        (ConnectionRefusedError("refused"), 2),
+        (http.client.RemoteDisconnected("gone"), 2),
+        # Neither a wait that ran out nor a bad certificate is asked again.
+        (TimeoutError("timed out"), 1),
+        (ssl.SSLCertVerificationError("bad certificate"), 1),
     ],
 )
-def test_the_network_failing_is_an_open_error(failure):
+def test_the_network_failing_is_an_open_error(failure, tries):
     server = FakeServer(page(), failure=failure)
     with pytest.raises(OpenError):
         opener(server).open("https://example.org/")
-    assert server.connections[0].closed
+    assert len(server.connections) == tries
+    assert all(connection.closed for connection in server.connections)
+
+
+def test_a_name_not_looked_up_at_first_is_looked_up_once_more():
+    server = FakeServer(page())
+    looked_up = []
+
+    def resolve(host, port):
+        looked_up.append(host)
+        if len(looked_up) == 1:
+            no_network = socket.gaierror(11001, "getaddrinfo failed")
+            raise OpenError(f"could not look up {host}") from no_network
+        return server.resolve(host, port)
+
+    fetched = PageOpener(resolve, server.connect).open("https://example.org/")
+    assert fetched.body == b"<p>Moss.</p>"
+    assert looked_up == ["example.org", "example.org"]
+
+
+def open_error(cause=None):
+    """An OpenError, raised from `cause` if one is given."""
+    error = OpenError("could not open it")
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "passes"),
+    [
+        (open_error(socket.gaierror(11001, "getaddrinfo failed")), True),
+        (open_error(ConnectionResetError("reset")), True),
+        (open_error(TimeoutError("timed out")), False),
+        (open_error(ssl.SSLCertVerificationError("bad certificate")), False),
+        # What the page itself said, as a status or a kind it is not read in.
+        (open_error(), False),
+        # Not the opener's own error.
+        (ConnectionResetError("reset"), False),
+    ],
+)
+def test_only_a_host_not_reached_may_pass_by_itself(error, passes):
+    assert unreached(error) is passes
 
 
 # --- The connection itself --------------------------------------------------------

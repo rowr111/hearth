@@ -185,7 +185,8 @@ def test_carrying_on_uses_the_simple_rules_when_the_last_thing_is_not_on_offer(c
     ],
 )
 def test_api_failures_mean_autopilot_and_cost_nothing(conn, error):
-    mind, world, needs, budget = make(conn, FakeClient(error))
+    # Twice, for a failure that is asked again.
+    mind, world, needs, budget = make(conn, FakeClient(error, error))
     decision = mind.decide(world, needs)
     assert decision.consider == f"{FOGGY}."
     assert decision.made_by == "autopilot"

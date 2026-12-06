@@ -154,7 +154,8 @@ def test_an_entry_served_by_an_unknown_fallback_model_is_still_paid_for(conn):
     ],
 )
 def test_api_failures_mean_no_entry(conn, error):
-    writer, budget = make(conn, FakeClient(error))
+    # Twice, as it is asked again.
+    writer, budget = make(conn, FakeClient(error, error))
     assert writer.write_diary(CONTEXT) is None
     assert budget.calls_today() == 0
 

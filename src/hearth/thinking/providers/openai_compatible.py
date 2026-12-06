@@ -21,17 +21,21 @@ the text, up to a </think>; that is taken out, and so are the code fences small
 models often put around JSON. An answer that ran out of room was cut short; one the
 model refused, or the server's content filter stopped, was refused. It cannot search
 the web, so the old terminal stays quiet with it (see looking). If the model cannot
-be reached, or answers with an error, nothing is paid and Unreachable is raised.
+be reached, or answers with an error, nothing is paid and Unreachable is raised. One
+that may pass by itself, no connection or the server busy, is asked once more first
+(see outbound).
 """
 
 import base64
 import logging
 import re
 from collections.abc import Mapping
+from functools import partial
 from typing import Any
 
 import openai
 
+from hearth.outbound import busy, try_again_once
 from hearth.thinking.budget import Usage
 from hearth.thinking.providers.request import (
     Answer,
@@ -96,7 +100,11 @@ class OpenAICompatibleProvider:
 
     def _create(self, params: dict[str, Any], doing: str) -> Any:
         try:
-            return self.client.chat.completions.create(**params)
+            return try_again_once(
+                partial(self.client.chat.completions.create, **params),
+                may_pass,
+                "the server",
+            )
         except (
             openai.AuthenticationError,
             openai.PermissionDeniedError,
@@ -119,6 +127,16 @@ class OpenAICompatibleProvider:
         except openai.APIConnectionError as error:
             log.warning("Could not %s: could not reach the server: %s", doing, error)
             raise Unreachable from error
+
+
+def may_pass(error: Exception) -> bool:
+    """Whether the server failing so may pass by itself: no connection (but not a
+    wait that ran out), or the server busy for now."""
+    if isinstance(error, openai.APIStatusError):
+        return busy(error.status_code)
+    return isinstance(error, openai.APIConnectionError) and not isinstance(
+        error, openai.APITimeoutError
+    )
 
 
 def openai_request(

@@ -279,7 +279,9 @@ def test_an_empty_answer_gives_nothing(budget):
 
 
 def test_an_unreachable_model_gives_nothing(budget):
-    client = FakeClient(anthropic.APIConnectionError(request=REQUEST))
+    down = anthropic.APIConnectionError(request=REQUEST)
+    # Twice, as it is asked again.
+    client = FakeClient(down, down)
     assert look_up(client, budget) is None
 
 

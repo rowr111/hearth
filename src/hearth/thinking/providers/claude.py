@@ -9,17 +9,20 @@ long, the API pauses the turn, and it is carried on.
 
 Every attempt a response was billed for is told to the caller, at its own model's
 rates (see attempts). If the model cannot be reached, or answers with an error,
-nothing is paid and Unreachable is raised.
+nothing is paid and Unreachable is raised. One that may pass by itself, no
+connection or the API busy, is asked once more first (see outbound).
 """
 
 import base64
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 import anthropic
 
+from hearth.outbound import busy, try_again_once
 from hearth.thinking.budget import Usage
 from hearth.thinking.providers.request import (
     Answer,
@@ -110,14 +113,7 @@ class ClaudeProvider:
 
     def _create(self, params: dict[str, Any], doing: str) -> Any:
         try:
-            if params["model"] == self.writing_model:
-                # Anthropic's own fallback: a refused request is re-run on another
-                # model within the same call, with the same answer shape, instead of
-                # simply stopping.
-                return self.client.beta.messages.create(
-                    **params, betas=[FALLBACK_BETA], fallbacks="default"
-                )
-            return self.client.messages.create(**params)
+            return try_again_once(partial(self._post, params), may_pass, "the API")
         except (
             anthropic.AuthenticationError,
             anthropic.PermissionDeniedError,
@@ -140,6 +136,27 @@ class ClaudeProvider:
         except anthropic.APIConnectionError as error:
             log.warning("Could not %s: could not reach the API: %s", doing, error)
             raise Unreachable from error
+
+    def _post(self, params: dict[str, Any]) -> Any:
+        """One try at a call."""
+        if params["model"] == self.writing_model:
+            # Anthropic's own fallback: a refused request is re-run on another
+            # model within the same call, with the same answer shape, instead of
+            # simply stopping.
+            return self.client.beta.messages.create(
+                **params, betas=[FALLBACK_BETA], fallbacks="default"
+            )
+        return self.client.messages.create(**params)
+
+
+def may_pass(error: Exception) -> bool:
+    """Whether the API failing so may pass by itself: no connection (but not a wait
+    that ran out), or the API busy for now."""
+    if isinstance(error, anthropic.APIStatusError):
+        return busy(error.status_code)
+    return isinstance(error, anthropic.APIConnectionError) and not isinstance(
+        error, anthropic.APITimeoutError
+    )
 
 
 def anthropic_request(request: Request) -> dict[str, Any]:

@@ -14,18 +14,22 @@ from hearth.thinking.providers.request import Provider
 # The key sent to a server that wants none, as most on one's own machine do: the
 # openai client will not go without one.
 NO_KEY = "none"
+# The clients never try a call again themselves: hearth does, once, for what may
+# pass by itself (see outbound).
+NO_RETRIES = 0
 
 
-def connect(settings: ProviderSettings, timeout: float, retries: int) -> Provider:
+def connect(settings: ProviderSettings, timeout: float) -> Provider:
     """The provider `settings` describe, waiting up to `timeout` seconds for one try
-    at a call, and trying it again up to `retries` times."""
+    at a call; the client never tries it again itself, as hearth does (see
+    outbound)."""
     key = os.environ.get(settings.key) if settings.key else None
     if settings.api == "anthropic":
         client = anthropic.Anthropic(
             api_key=key,
             base_url=settings.address,
             timeout=timeout,
-            max_retries=retries,
+            max_retries=NO_RETRIES,
         )
         return ClaudeProvider(client, settings.writing, settings.routine)
     if settings.api == "openai":
@@ -33,7 +37,7 @@ def connect(settings: ProviderSettings, timeout: float, retries: int) -> Provide
             api_key=key or NO_KEY,
             base_url=settings.address,
             timeout=timeout,
-            max_retries=retries,
+            max_retries=NO_RETRIES,
         )
         return OpenAICompatibleProvider(
             client,

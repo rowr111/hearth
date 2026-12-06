@@ -250,10 +250,50 @@ def test_how_an_answer_ended_is_said_in_plain_terms(budget, stop_reason, stopped
     ],
 )
 def test_a_model_that_cannot_be_reached_raises_and_costs_nothing(budget, failure):
-    provider, _ = claude(failure)
+    provider, _ = claude(failure, failure)
     with pytest.raises(Unreachable):
         ask(provider, budget, request(), "write")
     assert budget.calls_today() == 0
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        anthropic.APIConnectionError(request=REQUEST),
+        status_error(anthropic.InternalServerError, 500),
+        status_error(anthropic.InternalServerError, 529),  # overloaded
+        status_error(anthropic.RateLimitError, 429),
+    ],
+)
+def test_what_may_pass_by_itself_is_asked_again_once_and_paid_for_once(budget, failure):
+    provider, client = claude(failure, reply("Hello there."))
+    assert ask(provider, budget, request(), "write") == "Hello there."
+    assert len(client.messages.calls) == 2
+    assert budget.calls_today() == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        anthropic.APITimeoutError(request=REQUEST),
+        status_error(anthropic.BadRequestError, 400),
+        status_error(anthropic.AuthenticationError, 401),
+    ],
+)
+def test_what_will_not_pass_by_itself_is_not_asked_again(budget, failure):
+    provider, client = claude(failure, reply())
+    with pytest.raises(Unreachable):
+        ask(provider, budget, request(), "write")
+    assert len(client.messages.calls) == 1
+
+
+def test_the_big_model_is_asked_again_with_its_fallback_too(budget):
+    connection = anthropic.APIConnectionError(request=REQUEST)
+    provider, client = claude(connection, reply(model=WRITING_MODEL))
+    ask(provider, budget, request(WRITING_MODEL), "write")
+    [first, second] = client.beta.messages.calls
+    assert first == second
+    assert second["betas"] == [FALLBACK_BETA]
 
 
 def test_a_rejected_key_is_logged_as_an_error(budget, caplog):
