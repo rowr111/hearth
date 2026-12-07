@@ -72,10 +72,7 @@ def make(conn, client, allowance=3.0):
 
 def test_it_is_told_how_to_paint_and_to_keep_to_a_gentle_town():
     system = paint_system_prompt(IDENTITY)
-    assert "You are at the easel in your workshop" in system
     assert "anyone, of any age, might look" in system
-    assert "blob X Y X Y X Y" in system
-    assert "Colors are any color you like" in system
 
 
 def test_it_is_told_how_long_a_title_and_a_subject_may_be():

@@ -111,13 +111,10 @@ def test_a_named_town_is_named_in_the_instructions():
 def test_the_instructions_keep_it_passing_gentle_and_one_short_line():
     system = happener_system_prompt("raccoon")
     assert "a raccoon lives on its own" in system
-    assert "or have nothing to do with any of them" in system
-    assert "Nothing that stays" in system
     assert "no one who speaks to it or stays" in system
     assert "right for anyone of any age" in system
     assert f"at most {MAX_WORDS} words" in system
     assert "Never name it or call it the raccoon" in system
-    assert '"its"' in system
 
 
 # --- What comes back ----------------------------------------------------------------

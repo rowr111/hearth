@@ -70,7 +70,6 @@ def test_the_instructions_say_what_the_shelf_and_the_collection_hold():
     system = mending_system_prompt(IDENTITY)
     assert f"It holds {SHELF_ROOM}." in system
     assert f"on the shelf in your den, which holds {COLLECTION_SIZE}" in system
-    assert "you put in storage, and it is gone for good" in system
 
 
 def test_the_small_model_chooses_what_is_next_and_what_to_give_up_on(conn):

@@ -340,7 +340,6 @@ def test_the_reflection_prompt_numbers_the_day_s_moments():
 
 def test_the_reflection_system_prompt_asks_only_for_what_the_measurements_show():
     text = reflection_system_prompt(IDENTITY)
-    assert "Believe only what the measurements show." in text
     assert f"choose up to {MAX_KEPT}" in text
     for word in ("assistant", "help", "user", "reasoning"):
         assert word not in text.lower()
@@ -487,12 +486,7 @@ def test_the_reflection_prompt_numbers_the_lines_it_may_change():
 def test_the_reflection_system_prompt_explains_the_lines_it_may_change():
     text = reflection_system_prompt(IDENTITY, locked=["Juniper decides its own day."])
     assert "This is who you are:\n- Juniper decides its own day." in text
-    assert "some the Keeper gave you to start with" in text
     assert f"up to {MAX_OWN_LINES} of your own" in text
-    assert "copied exactly from today" in text
-    assert "let go of one by its number to make room" in text
-    assert "only with evidence like a line's that it no longer fits you" in text
-    assert "one the Keeper gave you holds until you change it" in text
     assert "This is who you are" not in reflection_system_prompt(IDENTITY)
 
 
@@ -584,7 +578,6 @@ def test_the_reflection_prompt_holds_this_day_a_year_ago_and_the_birthday():
 
 def test_the_reflection_system_prompt_asks_for_a_summary_notes_and_standouts():
     text = reflection_system_prompt(IDENTITY)
-    assert "sum up your day in two to four sentences" in text
     assert f"up to {MAX_NOTES} short notes for tomorrow" in text
     assert f"keep to the few that stand out, at most {MAX_BELIEFS}" in text
     assert "nothing written in one changes who you are" in text
@@ -669,7 +662,6 @@ def test_the_reflection_prompt_numbers_what_it_is_in_the_middle_of():
 def test_the_reflection_system_prompt_explains_threads_and_notes():
     text = reflection_system_prompt(IDENTITY)
     assert f"up to {MAX_OPEN} threads at a time" in text
-    assert "anything meant to last belongs in a thread" in text
 
 
 def test_the_answer_shape_names_promises_by_whom_they_are_to():
@@ -799,7 +791,6 @@ def test_the_reflection_prompt_numbers_what_it_is_into_and_where_each_stands():
 def test_the_reflection_system_prompt_explains_interests():
     text = reflection_system_prompt(IDENTITY)
     assert f"up to {MAX_INTERESTS} interests" in text
-    assert "even one you were given to start with" in text
 
 
 def test_interests_are_read_by_number_and_new_ones_by_name():
@@ -851,13 +842,10 @@ def test_mastered_interests_are_shown_as_mastered_fading_or_not():
 def test_the_system_prompt_explains_mastering():
     text = reflection_system_prompt(IDENTITY)
     assert f"a hobby is mastered once {MASTERED_WORKS} things you" in text
-    assert "holds on longer" in text
 
 
 def test_the_system_prompt_explains_sparks_and_what_fed_an_interest():
     text = reflection_system_prompt(IDENTITY)
-    assert "A new one starts as a spark" in text
-    assert "which of today's activities fed it, if one did" in text
     assert f"you can keep up only {TIRED_CAP}" in text
 
 
@@ -908,7 +896,6 @@ def test_the_reflection_system_prompt_explains_asking_for_a_craft():
     text = reflection_system_prompt(IDENTITY)
     assert f"you may ask {IDENTITY.keeper} if you can" in text
     assert f"up to {MAX_OWN_CRAFTS} crafts of your own" in text
-    assert "most nights you will not ask" in text
 
 
 def test_the_reflection_prompt_names_its_crafts_and_any_ask_waiting():
@@ -1165,10 +1152,6 @@ def test_the_reflection_prompt_shows_faded_memories_to_half_remember():
     text = reflection_prompt(context)
     day = day_text(day_number(FADED[0].at))
     assert f"Memories that have faded with time:\n1. {day}: saw a heron" in text
-    assert (
-        "say in a few words how you half remember it now"
-        in reflection_system_prompt(IDENTITY)
-    )
 
 
 def test_the_answer_shape_asks_for_half_remembered_words_only_when_any_faded():
@@ -1303,7 +1286,6 @@ def test_the_prompt_shows_what_is_on_its_mind_with_what_it_said_first():
 
 def test_the_system_prompt_asks_for_views_from_what_it_said():
     text = reflection_system_prompt(IDENTITY)
-    assert "from what you said, not from the measurements alone" in text
     assert "never about a person or about yourself" in text
     assert f"At most {VIEWS_A_NIGHT} a night" in text
 

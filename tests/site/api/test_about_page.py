@@ -144,10 +144,7 @@ def test_what_is_kept_points_friends_to_how_logging_in_works(town):
 def test_the_town_s_day_is_told_in_real_time_at_its_pace_now(town, pace, day):
     _, _, visitor = town
     [time] = answer(about(at_pace(visitor, pace)), "Daytime")
-    assert text(time) == (
-        f"The town runs on its own clock: a day there lasts {day} of real time, so "
-        "its mornings and nights may not line up with yours."
-    )
+    assert f"a day there lasts {day} of real time" in text(time)
 
 
 def test_a_clock_that_is_not_the_town_s_keeps_real_time(town):

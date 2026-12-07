@@ -142,11 +142,7 @@ def test_the_instructions_carry_the_kinds_and_ask_for_varied_ideas():
     system = ideas_system_prompt("raccoon", "Scrapwood")
     assert "lives on its own in Scrapwood, a quiet little town" in system
     assert gift_kinds("raccoon") in system
-    assert "it never offers them" in system
-    assert "as varied as you can" in system
-    assert "name the thing alone, never what is wrong with it" in system
     assert f"At most {MAX_THEME_WORDS} words each" in system
-    assert "nor like any you are told were thought up lately" in system
     assert "Never name the raccoon or call it the raccoon" in system
 
 

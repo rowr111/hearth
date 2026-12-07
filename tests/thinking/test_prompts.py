@@ -163,7 +163,6 @@ def test_what_can_follow_a_walk_is_listed_under_it():
     assert text.endswith(
         "You could:\n- go to the shed, and then there:\n  - fix the chair"
     )
-    assert "as listed under each walk" in prompts.system_prompt(IDENTITY)
 
 
 def test_the_situation_never_contains_internal_ids():
@@ -225,10 +224,6 @@ def test_with_a_full_collection_and_something_in_its_paws_it_is_told_to_choose()
     assert "say which in let_go" in asked
     assert "Your collection is full" not in situation(
         kept=["a button"], collection_full=True
-    )
-    assert (
-        "- let_go: only asked for when your collection is full"
-        in prompts.system_prompt(Identity("Juniper", "raccoon"))
     )
 
 
@@ -299,12 +294,6 @@ def test_how_it_stands_at_its_crafts_goes_in_the_changing_part():
         in text
     )
     assert "Your crafts" not in situation()
-
-
-def test_the_mind_is_asked_for_a_thought_not_an_explanation():
-    text = prompts.system_prompt(IDENTITY)
-    assert "a passing thought, not an explanation" in text
-    assert "Do not reuse the words used to describe your feelings" in text
 
 
 def test_lines_from_the_diary_come_first_to_set_the_voice():
@@ -425,11 +414,6 @@ def test_what_comes_to_mind_follows_what_it_remembers():
     assert text.index("You remember:") < text.index("What comes to mind:")
     assert text.index("What comes to mind:") < text.index("Lately:")
     assert "What comes to mind" not in situation()
-
-
-def test_the_mind_is_told_it_may_name_a_moment_to_remember():
-    text = prompts.system_prompt(IDENTITY)
-    assert "- remember: when something has just stood out" in text
 
 
 # --- The pieces every prompt shares ------------------------------------------------

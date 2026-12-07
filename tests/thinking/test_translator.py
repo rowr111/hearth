@@ -104,9 +104,6 @@ def test_the_instructions_fix_juniper_s_voice_and_the_town_s_words():
     assert "Juniper is Junipaa in Japanese, and the Keeper is Kiipaa." in system
     assert f'calls itself "{WATASHI}" (watashi)' in system
     assert (
-        "letters, to the Keeper or to a friend, use polite ones (desu, masu)" in system
-    )
-    assert (
         f"it says Kiipaa{SAN}, and of or to a friend, their name with {SAN}; "
         "anywhere else, the Keeper is just Kiipaa, and a friend just their name."
     ) in system

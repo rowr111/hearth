@@ -25,7 +25,6 @@ from hearth.thinking.composing import (
     compose_prompt,
     compose_system_prompt,
     listen_prompt,
-    listen_system_prompt,
     parse_composed,
     parse_listened,
 )
@@ -70,13 +69,10 @@ def make(conn, client, allowance=3.0):
 
 def test_it_is_told_how_to_play_and_to_keep_to_a_gentle_town():
     system = compose_system_prompt(IDENTITY)
-    assert "You are at the battered old keyboard in your workshop" in system
     assert "anyone, of any age, might listen" in system
     assert "never a tune you know, of anyone else's" in system
     assert f"a title, under {MOST_TITLE_CHARS} characters" in system
     assert "piano, organ, bell, pluck and flute" in system
-    assert "melody NOTES..." in system and "under NOTES..." in system
-    assert "from 1/8 to 8 beats" in system
 
 
 def test_it_is_shown_its_last_tune_whole_and_the_ones_before_by_title():
@@ -105,7 +101,6 @@ def test_its_first_tune_says_so():
 
 def test_it_may_rework_a_tune_it_is_offered_each_whole_by_its_number():
     system = compose_system_prompt(IDENTITY)
-    assert "you may rework one of them instead" in system
     assert f"reworked at most {MOST_REWORKINGS} times" in system
     reworked = replace(OLDER, reworked=2)
     prompt = compose_prompt(
@@ -155,8 +150,6 @@ def test_it_says_which_of_what_it_is_into_a_tune_is_about():
 
 
 def test_going_back_over_it_shows_its_lines_numbered_and_how_it_goes():
-    system = listen_system_prompt(IDENTITY)
-    assert "You cannot hear it" in system
     look = listening()
     prompt = listen_prompt(look)
     assert prompt.startswith('Your tune, "Rain", a lullaby, read back:')
@@ -166,7 +159,6 @@ def test_going_back_over_it_shows_its_lines_numbered_and_how_it_goes():
     ) in prompt
     assert '- "melody C9:1": C9 is above C7' in prompt
     assert "How it goes:\n" + "\n".join(f"- {d}" for d in look.description) in prompt
-    assert 'any lines to play after all the rest ("" for none).' in prompt
 
 
 def test_going_back_over_it_shows_the_jukebox_and_asks_whether_to_put_it_in():

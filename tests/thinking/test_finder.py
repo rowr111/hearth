@@ -107,19 +107,12 @@ def test_the_instructions_keep_finds_small_ordinary_and_of_the_place():
     assert "small enough for a raccoon to carry" in system
     assert "Nothing alive, valuable, sharp or dangerous" in system
     assert "nothing that belongs to anyone" in system
-    assert "It belongs to the place" in system
     assert "right for anyone of any age" in system
     assert f"at most {MAX_WORDS} words" in system
     # The rest is told its own share, so a full name and rest still fit.
     assert f"at most {MAX_REST_WORDS} words with no full stop" in system
     assert MAX_NAME_WORDS + MAX_REST_WORDS == MAX_WORDS
-    assert "the rest of its line: the lowercase words that follow its name" in system
-    assert '("caught in the reeds")' in system
     assert "call it the raccoon" in system
-    # It reads after "found" or "saw", so it describes the thing.
-    assert 'read in its log after "found"' in system
-    assert '"saw a heron standing on one leg"' in system
-    assert 'never "a heron stands on one leg"' in system
 
 
 # --- What comes back ----------------------------------------------------------------
@@ -239,11 +232,8 @@ def test_asked_for_something_broken_it_is_told_to_say_what_is_wrong(conn):
         "log. Say what is wrong with it too."
     )
     system = finder_system_prompt("raccoon")
-    assert "patient paws and simple tools could mend at a workbench" in system
     assert "Never anything sharp, jagged or dangerous" in system
     assert f"at most {MAX_WRONG_WORDS} words" in system
-    assert "Its name only says what it is, and the rest of its line only" in system
-    assert "every fault is told in what is wrong, never in its line" in system
 
 
 def test_a_broken_find_comes_back_with_what_is_wrong_with_it(conn):

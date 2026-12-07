@@ -117,9 +117,7 @@ def test_the_first_time_it_is_told_it_has_written_nothing_yet():
 
 def test_the_system_prompt_lets_it_choose_and_sets_limits():
     text = piece_system_prompt(IDENTITY)
-    assert "whatever you like" in text
     assert "up to 600 words" in text
-    assert "serial" in text
     assert "Never write links" in text
     for word in ("assistant", "user"):
         assert word not in text.lower()

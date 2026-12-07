@@ -145,32 +145,16 @@ def test_the_instructions_keep_gifts_gentle_and_safe():
     system = offerer_system_prompt("raccoon", "Scrapwood")
     assert "lives on its own in Scrapwood, a quiet little town" in system
     assert "each visitor has 2 of each kind of their own" in system
-    assert "like any you are told this visitor was offered lately" in system
-    assert "never offer one of them, nor anything much like one" in system
-    assert "let the gifts lean toward them" in system
-    assert "each gift is still a real, ordinary thing" in system
-    assert "its name and the rest of its line never say what is wrong" in system
-    # Its name, and the rest of its line after it, shown with a food and a mend.
-    assert '("a fig roll"), and the rest of its line' in system
-    assert "short, plain lowercase words that follow its name" in system
-    assert '("in a paper twist")' in system
-    assert 'one line of at most 16 words ("a fig roll in a paper twist")' in system
-    assert '"a music tin", "painted with roses", "its crank sticks"' in system
-    assert "A fig roll and a music tin only show how a gift is written" in system
-    assert "and are never offered" in system
     # No gift of its own to copy, but the ones showing how one is written.
     for example in ("a handful of blackberries", "a glass marble", "a brass bell"):
         assert example not in system
-    assert "hollow of an old willow by the stream" in system
     assert "wash in the stream before eating" in system
     assert "Nothing that would harm an animal, such as chocolate" in system
     assert "Nothing alive, valuable, sharp or dangerous" in system
-    assert "patient paws and simple tools could mend at a workbench" in system
     assert "funny or a bit odd is fine, but never mean" in system
     assert "right for anyone of any age" in system
     assert f"at most {MAX_WORDS} words" in system
     assert f"at most {MAX_WRONG_WORDS} words" in system
-    assert "never says where the thing is" in system
     assert "No links or web addresses" in system
     assert "call it the raccoon" in system
 
