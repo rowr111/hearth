@@ -75,6 +75,7 @@ On a machine kept for your creature, hearth can start by itself whenever the mac
 5. Conditions: turn off "Start the task only if the computer is on AC power".
 6. Settings: turn off "Stop the task if it runs longer than", and keep "Do not start a new instance" for a task already running.
 7. Press OK, and give that user's password.
+8. Try it: right-click the task and choose Run. While hearth runs, its Status says Running. If it does not run, the user needs the "Log on as a batch job" right.
 
 To check it, restart the machine and, without logging in, wait a minute or two: the front door shows the town, and the data folder's `logs/` has the day's log. Its own pages are still at <http://127.0.0.1:8765/> on that machine. Set the machine never to sleep while it is plugged in, or hearth sleeps with it.
 
