@@ -308,6 +308,27 @@ def test_an_upgrade_can_rebuild_a_table_others_refer_to(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
 
 
+def test_an_upgrade_drops_the_triggers_made_at_a_start_first(tmp_path, monkeypatch):
+    path = tmp_path / "hearth.sqlite3"
+    made = f"{storage.MADE_TRIGGERS}wishes_insert"
+    with closing(storage.connect(path)) as conn:
+        conn.execute(
+            f"CREATE TRIGGER {made} AFTER INSERT ON wishes BEGIN SELECT NEW.text; END"
+        )
+    # SQLite will not drop a column a trigger reads.
+    dropping = "ALTER TABLE wishes DROP COLUMN text"
+    version_before = storage.SCHEMA_VERSION
+    monkeypatch.setattr(storage, "MIGRATIONS", (*storage.MIGRATIONS, dropping))
+    monkeypatch.setattr(storage, "SCHEMA_VERSION", version_before + 1)
+
+    with closing(storage.connect(path)) as conn:
+        assert storage.schema_version(conn) == version_before + 1
+        triggers = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+        ).fetchall()
+        assert triggers == []
+
+
 def test_an_upgrade_that_would_leave_a_row_referring_to_none_is_refused(
     tmp_path, monkeypatch
 ):
@@ -357,6 +378,13 @@ def test_a_time_that_may_be_missing_is_read_as_none_when_it_is():
     assert storage.parse_db_time_or_none(None) is None
     text = "2026-11-27T17:30:15+00:00"
     assert storage.parse_db_time_or_none(text) == storage.parse_db_time(text)
+
+
+def test_values_for_an_in_list_come_in_parts_each_without_repeats():
+    values = [*range(storage.IN_PART), 7, 7, storage.IN_PART]
+    parts = list(storage.in_parts(values))
+    assert parts == [list(range(storage.IN_PART)), [7, storage.IN_PART]]
+    assert list(storage.in_parts([])) == []
 
 
 def test_state_values_are_saved_and_replaced(tmp_path):

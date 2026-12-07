@@ -556,6 +556,8 @@ def _run(args: argparse.Namespace) -> int:
             log.info("Starting out with the %d lines of the lines file.", len(lines))
         for name in records.interests.seed(resident.interests, clock.now()):
             log.info('Starting out interested in "%s".', name)
+        waiting = records.translations.track()
+        log.info("Texts waiting to be translated: %d.", waiting)
         thinkers = _scripted_thinkers(happenings, records.finds, gifts_list)
         if chosen is not None:
             budget = Budget(

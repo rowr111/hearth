@@ -120,7 +120,6 @@ def test_the_committed_example_is_valid():
 
 
 def test_what_the_resident_calls_the_owner(tmp_path):
-    # Before the [[lines]] tables, so it is a top-level key, not part of a line.
     write(tmp_path, "juniper.toml", 'keeper = "the Lamplighter"\n' + VALID)
     assert load_resident(tmp_path).keeper == "the Lamplighter"
 

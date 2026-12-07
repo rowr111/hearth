@@ -16,13 +16,17 @@ from hearth.translations import Translations
 
 
 def translating_loop(conn, clock, translator):
+    """A loop that translates, its translations tracked as at a start (see
+    Translations.track)."""
+    translations = Translations(conn)
+    translations.track()
     return Loop(
         conn,
         TOWN,
         clock,
         ScriptedMind(random.Random(1)),
         translator=translator,
-        translations=Translations(conn),
+        translations=translations,
     )
 
 

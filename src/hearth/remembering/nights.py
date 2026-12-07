@@ -39,8 +39,10 @@ class Nights:
         with transaction(self.conn):
             self.conn.execute(
                 """
-                INSERT OR REPLACE INTO nights (day, at, summary, notes)
+                INSERT INTO nights (day, at, summary, notes)
                 VALUES (?, ?, ?, ?)
+                ON CONFLICT (day) DO UPDATE SET
+                    at = excluded.at, summary = excluded.summary, notes = excluded.notes
                 """,
                 (db_day(day), db_time(at), summary, json.dumps(list(notes))),
             )

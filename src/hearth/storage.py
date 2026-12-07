@@ -9,7 +9,7 @@ depends on them.
 import json
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -561,6 +561,18 @@ MIGRATIONS: tuple[str, ...] = (
         last_at TEXT NOT NULL
     ) STRICT;
 
+    -- What the pages show that waits to be translated (see translations.track): each
+    -- text, once for each kind of text it is shown as, with when it was last written.
+    -- Triggers hearth makes at each start keep it up to date as texts are written,
+    -- changed and deleted, so finding what waits never reads every table.
+    CREATE TABLE untranslated (
+        source TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        at TEXT NOT NULL,
+        PRIMARY KEY (source, kind)
+    ) STRICT;
+    CREATE INDEX untranslated_by_time ON untranslated (at);
+
     -- What came in at the front door that hearth has done (see frontdoor.queue):
     -- each item by the front door's own id for it, with hearth's answer (as JSON),
     -- when it was done, and when the front door took the answer (none while it is
@@ -731,6 +743,11 @@ MIGRATIONS: tuple[str, ...] = (
 
 SCHEMA_VERSION = len(MIGRATIONS)
 
+# What starts the names of the triggers hearth makes at each start, rather than in a
+# migration (see translations.track). They are dropped before an upgrade, so none
+# stands in the way of a table being rebuilt, and made again at the next start.
+MADE_TRIGGERS = "made_"
+
 # Every table the migrations create, to check a database really has them.
 TABLES = frozenset(
     name for script in MIGRATIONS for name in re.findall(r"CREATE TABLE (\w+)", script)
@@ -866,6 +883,17 @@ def marks(count: int) -> str:
     return ", ".join("?" * count)
 
 
+# The most values a query's IN list is given at once (see in_parts).
+IN_PART = 500
+
+
+def in_parts[T](values: Sequence[T]) -> Iterator[list[T]]:
+    """`values` in parts of at most IN_PART, each without repeats, for a query's IN
+    list each (see marks)."""
+    for start in range(0, len(values), IN_PART):
+        yield list(dict.fromkeys(values[start : start + IN_PART]))
+
+
 def save_state(conn: sqlite3.Connection, name: str, value: Any, at: datetime) -> None:
     """Save one named piece of the resident's state as JSON, replacing what was there.
 
@@ -910,6 +938,8 @@ def _migrate(conn: sqlite3.Connection, backups: Path | None = None) -> None:
         )
     if backups is not None and 0 < current < SCHEMA_VERSION:
         _keep_before_upgrade(conn, backups, current)
+    if 0 < current < SCHEMA_VERSION:
+        drop_made_triggers(conn)
     # A version may rebuild a table that others refer to, which SQLite allows only
     # with foreign keys off (with them on, dropping the old table fails, or empties
     # the tables that refer to it ON DELETE CASCADE), and they can be switched only
@@ -921,6 +951,17 @@ def _migrate(conn: sqlite3.Connection, backups: Path | None = None) -> None:
             _upgrade_to(conn, version)
     finally:
         conn.execute("PRAGMA foreign_keys = ON")
+
+
+def drop_made_triggers(conn: sqlite3.Connection) -> None:
+    """Drop every trigger hearth made at a start (see MADE_TRIGGERS)."""
+    made = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB ?",
+        (f"{MADE_TRIGGERS}*",),
+    ).fetchall()
+    with transaction(conn):
+        for (name,) in made:
+            conn.execute(f'DROP TRIGGER "{name}"')
 
 
 def _upgrade_to(conn: sqlite3.Connection, version: int) -> None:

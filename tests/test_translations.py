@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -46,20 +47,26 @@ SEEDED = (
 
 @pytest.fixture
 def conn(conn):
-    """A new database, the names of what its shelf of half-mended things starts with
-    and what is wrong with each translated already, so only what a test adds waits
-    (see test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with)."""
-    Translations(conn).keep({name: {"en": name, "ja": name} for name in SEEDED}, NOW)
+    """A new database, tracked as at a start (see Translations.track), the names of
+    what its shelf of half-mended things starts with and what is wrong with each
+    translated already, so only what a test adds waits (see
+    test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with)."""
+    translations = Translations(conn)
+    translations.track()
+    translations.keep({name: {"en": name, "ja": name} for name in SEEDED}, NOW)
     return conn
 
 
 def test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with(tmp_path):
     fresh = storage.connect(tmp_path / "fresh.sqlite3")
     try:
-        waiting = Translations(fresh).waiting(1000)
+        translations = Translations(fresh)
+        counted = translations.track()
+        waiting = translations.waiting(1000)
     finally:
         fresh.close()
     assert sorted(text for text, _ in waiting) == sorted(SEEDED)
+    assert counted == len(SEEDED)
 
 
 def at(minutes):
@@ -68,7 +75,8 @@ def at(minutes):
 
 def test_every_source_can_be_read_and_a_new_town_has_nothing_waiting(conn):
     for source in SOURCES:
-        conn.execute(source.query).fetchall()
+        conn.execute(source.query()).fetchall()
+    assert len({source.kind for source in SOURCES}) == len(SOURCES)
     assert Translations(conn).waiting(1000) == []
 
 
@@ -312,3 +320,105 @@ def test_as_many_as_fit_but_always_one(conn):
     translations = Translations(conn)
     assert [text for text, _ in translations.waiting(65)] == ["c" * 30, "b" * 30]
     assert [text for text, _ in translations.waiting(0)] == ["c" * 30]
+
+
+def queued(conn):
+    """What is in the queue of what waits to be translated, as (text, kind)."""
+    rows = conn.execute("SELECT source, kind FROM untranslated").fetchall()
+    return {(row[0], row[1]) for row in rows}
+
+
+def test_what_was_written_before_the_start_waits_once_it_is_tracked(tmp_path):
+    fresh = storage.connect(tmp_path / "fresh.sqlite3")
+    try:
+        Memory(fresh).add_feed(at(1), "did", "tidied the den")
+        translations = Translations(fresh)
+        assert ("tidied the den", FEED) not in translations.waiting(1000)
+        translations.track()
+        assert ("tidied the den", FEED) in translations.waiting(1000)
+    finally:
+        fresh.close()
+
+
+def test_a_text_leaves_the_queue_once_it_is_in_every_language(conn):
+    Memory(conn).add_feed(at(1), "did", "tidied the den")
+    translations = Translations(conn)
+    assert queued(conn) == {("tidied the den", FEED)}
+    translations.keep({"tidied the den": {"ja": "su o katazuketa"}}, NOW)
+    assert queued(conn) == {("tidied the den", FEED)}
+    translations.keep({"tidied the den": {"en": "tidied the den"}}, NOW)
+    assert queued(conn) == set()
+
+
+def test_a_line_reworded_before_it_was_translated_waits_only_as_it_is_now(conn):
+    character = Character(conn, Identity("Juniper", "raccoon"))
+    character.seed((CharacterLine("Juniper mends broken things."),), at(1))
+    [line] = character.owners_lines()
+    words = "Juniper mends broken clocks."
+    reworded = ProposedLine(words, "the lamp was lit early", line.id)
+    character.revise([reworded], [], ["The lamp was lit early."], at(2))
+    written = "a line the Keeper wrote about who Juniper is"
+    own = f"{written}, in Juniper's own words"
+    assert (words, own) in queued(conn)
+    assert ("Juniper mends broken things.", own) not in queued(conn)
+    assert ("Juniper mends broken things.", written) in queued(conn)
+
+
+def test_what_came_of_a_forgotten_letter_waits_no_more(conn):
+    note = Letters(conn).leave(KEEPER, at(1), "Mind the stove.")
+    memory = Memory(conn)
+    text = "read the Keeper's note about the stove"
+    memory.note(at(2), "noticed", text, "home", 0.5, letter=note.id)
+    assert {(text, FEED), (text, "one of Juniper's memories")} <= queued(conn)
+    memory.forget_letters([note.id])
+    assert text not in {source for source, _ in queued(conn)}
+
+
+def test_a_text_two_rows_hold_waits_until_neither_does(conn):
+    letters, memory = Letters(conn), Memory(conn)
+    first = letters.leave(KEEPER, at(1), "Hello!")
+    second = letters.leave(KEEPER, at(2), "Hello again!")
+    memory.add_feed(at(3), "did", "waved hello", letter=first.id)
+    memory.add_feed(at(4), "did", "waved hello", letter=second.id)
+    memory.forget_letters([first.id])
+    assert ("waved hello", FEED) in queued(conn)
+    memory.forget_letters([second.id])
+    assert ("waved hello", FEED) not in queued(conn)
+
+
+def test_a_note_dropped_from_a_night_waits_no_more(conn):
+    nights = Nights(conn)
+    notes = ("Water the herbs.", "Ask about the key.")
+    nights.record(NOW.date(), at(1), "A quiet day.", notes)
+    nights.record(NOW.date(), at(2), "A quiet day.", notes[:1])
+    waiting = {text for text, kind in queued(conn) if kind == NOTES_KIND}
+    assert waiting == {"Water the herbs."}
+
+
+def test_tracking_again_changes_nothing(conn):
+    Memory(conn).add_feed(at(1), "did", "tidied the den")
+    triggers = (
+        "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name"
+    )
+    before = (queued(conn), conn.execute(triggers).fetchall())
+    Translations(conn).track()
+    assert (queued(conn), conn.execute(triggers).fetchall()) == before
+
+
+def test_finding_what_waits_reads_no_table_the_texts_are_in(conn):
+    Memory(conn).add_feed(at(1), "did", "tidied the den")
+    statements = []
+    conn.set_trace_callback(statements.append)
+    try:
+        assert Translations(conn).waiting(1000) == [("tidied the den", FEED)]
+    finally:
+        conn.set_trace_callback(None)
+    tables = {source.table for source in SOURCES}
+    read = {
+        table
+        for statement in statements
+        for table in tables
+        if re.search(rf"\b{table}\b", statement)
+    }
+    assert statements
+    assert read == set()
