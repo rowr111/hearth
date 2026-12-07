@@ -87,6 +87,9 @@ MAX_BODY_BYTES = MAX_LETTER_CHARS * 6 + 4 * 1024
 MAX_DISCARD_BYTES = 1024 * 1024
 # The most fields a form may send.
 MAX_FIELDS = 5
+# How often, in seconds, a page server looks to see whether it has been told to stop,
+# so shutdown() returns within a twentieth of a second, not up to half a second.
+STOP_CHECK_SECONDS = 0.05
 
 # The owner's own pages and their data, never served in the public view (see
 # PageContext.visitor).
@@ -644,5 +647,10 @@ def start_page_server(
     """Start serving the page in the background, with the `app`, if it is built.
     Call shutdown() to stop it."""
     server = PageServer(context, port, app)
-    threading.Thread(target=server.serve_forever, name="page", daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever,
+        kwargs={"poll_interval": STOP_CHECK_SECONDS},
+        name="page",
+        daemon=True,
+    ).start()
     return server
