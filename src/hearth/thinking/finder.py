@@ -49,6 +49,8 @@ MAX_TOKENS = 1024
 MAX_NAME_WORDS = 8
 MAX_WORDS = 16
 MAX_CHARS = 120
+# The rest of its line is short enough that the whole line is, whatever its name.
+MAX_REST_WORDS = MAX_WORDS - MAX_NAME_WORDS
 # What is wrong with a broken one is a short clause.
 MAX_WRONG_WORDS = 10
 # What a name begins with, so "kept a blue feather" reads right.
@@ -178,9 +180,10 @@ def finder_system_prompt(species: str, town: str | None = None) -> str:
         "like any of the things you are told it already has or came across.\n\n"
         f'Give its name, a few words beginning with "a", "an" or "some" ("a blue '
         'feather"), and the rest of its line: the lowercase words that follow its '
-        'name to say where or how it was ("caught in the reeds"), with no full '
-        "stop, never the name again. Together they make one line of at most "
-        f'{MAX_WORDS} words ("a blue feather caught in the reeds"). The line is '
+        'name to say where or how it was ("caught in the reeds"), at most '
+        f"{MAX_REST_WORDS} words with no full stop, never the name again. "
+        f'Together they make one line of at most {MAX_WORDS} words ("a blue '
+        'feather caught in the reeds"). The line is '
         'read in its log after "found", for something picked up, or "saw", for a '
         "sight, so it describes the thing and is not a sentence of its own: what "
         'moves is told with -ing words ("saw a heron standing on one leg", "saw '
@@ -255,8 +258,11 @@ def made_up_thing(
         log.warning("The %s had no proper name: %r", what, name)
         return None
     # The rest may begin with the name again, as a whole line would.
-    if rest.lower() == lowered or rest.lower().startswith(f"{lowered} "):
-        rest = rest[len(name) :].strip()
+    # Or with "found" or "saw" before it, as its log reads it.
+    for start in (lowered, f"found {lowered}", f"saw {lowered}"):
+        if rest.lower() == start or rest.lower().startswith(f"{start} "):
+            rest = rest[len(start) :].strip()
+            break
     line = joined(name, rest)
     if multiline or len(line.split()) > MAX_WORDS or len(line) > MAX_CHARS:
         log.warning("The %s was not one short line: %r", what, line)

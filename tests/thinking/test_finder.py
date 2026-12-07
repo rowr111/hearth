@@ -14,6 +14,8 @@ from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.finder import (
     BROKEN_FIND_SCHEMA,
     FIND_SCHEMA,
+    MAX_NAME_WORDS,
+    MAX_REST_WORDS,
     MAX_WORDS,
     MAX_WRONG_WORDS,
     FindContext,
@@ -108,6 +110,9 @@ def test_the_instructions_keep_finds_small_ordinary_and_of_the_place():
     assert "It belongs to the place" in system
     assert "right for anyone of any age" in system
     assert f"at most {MAX_WORDS} words" in system
+    # The rest is told its own share, so a full name and rest still fit.
+    assert f"at most {MAX_REST_WORDS} words with no full stop" in system
+    assert MAX_NAME_WORDS + MAX_REST_WORDS == MAX_WORDS
     assert "the rest of its line: the lowercase words that follow its name" in system
     assert '("caught in the reeds")' in system
     assert "call it the raccoon" in system
@@ -162,6 +167,12 @@ def test_the_full_stop_and_spare_space_are_taken_off():
         ("a blue feather caught in the reeds", "a blue feather caught in the reeds"),
         ("A Blue Feather caught in the reeds", "a blue feather caught in the reeds"),
         ("a blue feather", "a blue feather"),
+        # Or as its log reads it.
+        (
+            "saw a blue feather caught in the reeds",
+            "a blue feather caught in the reeds",
+        ),
+        ("found a blue feather", "a blue feather"),
         ("", "a blue feather"),
         (", bent and grey", "a blue feather, bent and grey"),
         # Only the whole name: "a blue featherweight" is not it.
