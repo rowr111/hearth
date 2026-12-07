@@ -265,8 +265,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--host",
         action="store_true",
         help=(
-            "make it on the front door on its web host, over SSH, as .env's "
-            "HEARTH_FRONT_DOOR_* settings say (default: the one run here)"
+            "make it on the front door on its web host, over SSH, for the website's "
+            "address (HEARTH_FRONT_DOOR_ADDRESS), as .env's HEARTH_FRONT_DOOR_* "
+            "settings say (default: the one run here)"
         ),
     )
     owner_link.add_argument(
@@ -351,14 +352,15 @@ def _owner_link(args: argparse.Namespace) -> int:
     config = load_config()
     try:
         if args.host:
-            if config.front_door is None:
+            host = load_front_door_host()
+            if host.address is None:
                 print(
-                    "hearth: making your link on the host needs HEARTH_FRONT_DOOR_URL, "
-                    "the front door's own address.",
+                    "hearth: making your link on the host needs "
+                    "HEARTH_FRONT_DOOR_ADDRESS, the website's own address.",
                     file=sys.stderr,
                 )
                 return 1
-            link = owner_link_on_host(load_front_door_host(), config.front_door)
+            link = owner_link_on_host(host, host.address)
         else:
             php = _local_php()
             if php is None:

@@ -229,18 +229,20 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
 class FrontDoorHost:
     """Where the front door is deployed: the SSH `login` on its web host
     (user@host), its `web` folder and its own `folder` (both from the login's home
-    folder), and the host's `php` command."""
+    folder), the host's `php` command, and the website's own `address`, if given,
+    which the owner's link made there starts with."""
 
     login: str
     web: str
     folder: str
     php: str
+    address: str | None = None
 
 
 def load_front_door_host(environ: Mapping[str, str] = os.environ) -> FrontDoorHost:
     """Read where the front door is deployed. HEARTH_FRONT_DOOR_LOGIN and
     HEARTH_FRONT_DOOR_WEB are needed; the folder and the PHP command have
-    defaults."""
+    defaults, and HEARTH_FRONT_DOOR_ADDRESS may be left empty."""
     login = _named(environ.get("HEARTH_FRONT_DOOR_LOGIN"))
     if login is None or not _LOGIN.fullmatch(login):
         raise ConfigError(
@@ -257,6 +259,9 @@ def load_front_door_host(environ: Mapping[str, str] = os.environ) -> FrontDoorHo
         php=_host_path(
             environ.get("HEARTH_FRONT_DOOR_PHP") or DEFAULT_FRONT_DOOR_PHP,
             "HEARTH_FRONT_DOOR_PHP",
+        ),
+        address=parse_front_door(
+            environ.get("HEARTH_FRONT_DOOR_ADDRESS"), "HEARTH_FRONT_DOOR_ADDRESS"
         ),
     )
 

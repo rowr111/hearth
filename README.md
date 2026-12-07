@@ -64,6 +64,22 @@ What anyone watching will see, the public view, is at <http://127.0.0.1:8766/> (
 
 `--port` picks another port, `--public-port` another port for the public view, `--pace` sets how fast the town runs for one run, such as `--pace 144` for a town day every 10 minutes while testing, and `--search` how it looks things up for one run (see Looking things up below). `uv run hearth run --help` lists the options.
 
+### Starting it with the machine
+
+On a machine kept for your creature, hearth can start by itself whenever the machine does, before anyone logs in, and start again if it ever stops. On Windows, set it up in Task Scheduler, from an administrator's account:
+
+1. Choose Create Task (not Create Basic Task).
+2. General: name it `hearth`. Under "When running the task, use the following user account", choose the user hearth runs as, then choose "Run whether user is logged on or not", leaving "Do not store password" off.
+3. Triggers: a new trigger, "At startup", with "Repeat task every" 5 minutes "for a duration of" Indefinitely, so a hearth that stopped is started again.
+4. Actions: a new action, "Start a program". The program is uv's full path for that user (`where.exe uv` shows it, such as `C:\Users\hearth\.local\bin\uv.exe`), the arguments `run --env-file .env hearth run`, and "Start in" hearth's folder.
+5. Conditions: turn off "Start the task only if the computer is on AC power".
+6. Settings: turn off "Stop the task if it runs longer than", and keep "Do not start a new instance" for a task already running.
+7. Press OK, and give that user's password.
+
+To check it, restart the machine and, without logging in, wait a minute or two: the front door shows the town, and the data folder's `logs/` has the day's log. Its own pages are still at <http://127.0.0.1:8765/> on that machine. Set the machine never to sleep while it is plugged in, or hearth sleeps with it.
+
+To update hearth, as its user, in its folder: `git pull`, then build the app again (see Setup), then End the task in Task Scheduler and Run it; `uv run` brings the rest up to date as it starts. To stop hearth for a while, Disable the task first, then End it, or it starts again within 5 minutes.
+
 ## The pages
 
 The pages are served only to your own machine, and need no login. The public view shows the same pages as anyone watching will see them: you are named as your creature names you, and the note page becomes a Letters page with every letter that passed and no form, while the Friends page, what your creature is told on the Details page, what the day costs, and how strong each memory is (as a number; everyone sees it in a word) are yours alone.
@@ -191,7 +207,7 @@ The pages are served only to your own machine. For anyone else to visit, hearth 
 To set one up:
 
 1. On your host, make a website with HTTPS on, a shell user that can log in with SSH, and your SSH key added to that user (`ssh-keygen`, then add the `.pub` file to the host's `~/.ssh/authorized_keys`). `ssh user@host` should log in without a password.
-2. In `.env`, set `HEARTH_FRONT_DOOR_LOGIN` to that `user@host`, and `HEARTH_FRONT_DOOR_WEB` to the website's folder, from the user's home folder. `HEARTH_FRONT_DOOR_FOLDER` names the front door's own folder beside it (`frontdoor` if empty), and `HEARTH_FRONT_DOOR_PHP` the host's PHP command, if plain `php` is not the version the website runs (some hosts have one per version, such as `/usr/local/php86/bin/php`).
+2. In `.env`, set `HEARTH_FRONT_DOOR_LOGIN` to that `user@host`, and `HEARTH_FRONT_DOOR_WEB` to the website's folder, from the user's home folder. `HEARTH_FRONT_DOOR_FOLDER` names the front door's own folder beside it (`frontdoor` if empty), `HEARTH_FRONT_DOOR_PHP` the host's PHP command, if plain `php` is not the version the website runs (some hosts have one per version, such as `/usr/local/php86/bin/php`), and `HEARTH_FRONT_DOOR_ADDRESS` the website's own address, such as `https://example.org`, which your link to it starts with (see below).
 3. Deploy it:
 
    ```shell
@@ -234,7 +250,7 @@ To log in at the front door, make your own link to it:
 uv run --env-file .env hearth front-door owner-link
 ```
 
-It prints a link, shown only then, so keep it. Opening it shows a page with a button that logs you in on that device for a year; nothing happens until you press it, so a mail or chat app opening the link to show a preview changes nothing. Your link logs in on up to two devices (a phone and a computer, say) and a friend's on up to three, each counted for good, even after it logs out; making another link stops the one before and logs out every device it logged in. Whoever is logged in is named at the top right of every page, with a button to log out (your own page here names you too), and the front door's page at `/logging-in` tells visitors how it all works, in their language. `--host` makes your link on the front door on your web host, over SSH, once it is there.
+It prints a link, shown only then, so keep it. Opening it shows a page with a button that logs you in on that device for a year; nothing happens until you press it, so a mail or chat app opening the link to show a preview changes nothing. Your link logs in on up to two devices (a phone and a computer, say) and a friend's on up to three, each counted for good, even after it logs out; making another link stops the one before and logs out every device it logged in. Whoever is logged in is named at the top right of every page, with a button to log out (your own page here names you too), and the front door's page at `/logging-in` tells visitors how it all works, in their language. `--host` makes your link on the front door on your web host, over SSH, once it is there, starting with `HEARTH_FRONT_DOOR_ADDRESS`, so it can be made from any machine with your SSH key, not only the one hearth runs on.
 
 Logged in with your link, the front door shows you what your own page here does, the note page and Friends with it, and no one else sees them. hearth sends it your view only while you are looking. What you send there, or search for, goes to hearth, which does it within a second or two, and the page says how it went, as here; if hearth is off, the page says it could not be sent. Your forms there are taken only from a device you have paired (see Pairing your devices below). Revoking a friend, there or here, logs them out at hearth's next turn at the front door, a second or two later.
 

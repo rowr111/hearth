@@ -229,12 +229,14 @@ def test_where_the_front_door_is_deployed_is_read_with_defaults():
             "HEARTH_FRONT_DOOR_WEB": "sites/example.org",
             "HEARTH_FRONT_DOOR_FOLDER": "door",
             "HEARTH_FRONT_DOOR_PHP": "/usr/local/php86/bin/php",
+            "HEARTH_FRONT_DOOR_ADDRESS": "https://example.org/",
         }
     )
-    assert (host.web, host.folder, host.php) == (
+    assert (host.web, host.folder, host.php, host.address) == (
         "sites/example.org",
         "door",
         "/usr/local/php86/bin/php",
+        "https://example.org",
     )
 
 
@@ -258,6 +260,20 @@ def test_a_folder_that_is_not_a_plain_path_is_refused(web):
             {
                 "HEARTH_FRONT_DOOR_LOGIN": "keeper@shell.example.org",
                 "HEARTH_FRONT_DOOR_WEB": web,
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "address", ["example.org", "http://example.org", "https://example.org/door"]
+)
+def test_a_website_address_not_https_at_the_top_of_its_site_is_refused(address):
+    with pytest.raises(ConfigError, match="HEARTH_FRONT_DOOR_ADDRESS"):
+        load_front_door_host(
+            {
+                "HEARTH_FRONT_DOOR_LOGIN": "keeper@shell.example.org",
+                "HEARTH_FRONT_DOOR_WEB": "example.org",
+                "HEARTH_FRONT_DOOR_ADDRESS": address,
             }
         )
 

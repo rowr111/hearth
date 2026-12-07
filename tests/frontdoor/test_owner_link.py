@@ -68,7 +68,32 @@ def test_the_owner_s_link_is_made_here_unless_asked_for_on_the_host():
     assert build_parser().parse_args(["front-door", "owner-link", "--host"]).host
 
 
-def test_on_the_host_it_needs_the_front_door_s_address(monkeypatch, capsys):
-    monkeypatch.setenv("HEARTH_FRONT_DOOR_URL", "")
+@pytest.fixture
+def on_host(monkeypatch):
+    """.env's settings for the front door on its web host, all but the website's
+    address."""
+    monkeypatch.setenv("HEARTH_FRONT_DOOR_LOGIN", HOST.login)
+    monkeypatch.setenv("HEARTH_FRONT_DOOR_WEB", HOST.web)
+    return monkeypatch
+
+
+def test_on_the_host_it_needs_the_website_s_address(on_host, capsys):
+    on_host.setenv("HEARTH_FRONT_DOOR_ADDRESS", "")
     assert main(["front-door", "owner-link", "--host"]) == 1
-    assert "HEARTH_FRONT_DOOR_URL" in capsys.readouterr().err
+    assert "HEARTH_FRONT_DOOR_ADDRESS" in capsys.readouterr().err
+
+
+def test_on_the_host_the_link_starts_with_the_website_s_address(on_host, capsys):
+    # Not with the address hearth sends to, which can be a front door run here.
+    on_host.setenv("HEARTH_FRONT_DOOR_ADDRESS", "https://example.org")
+    on_host.setenv("HEARTH_FRONT_DOOR_URL", "http://127.0.0.1:8780")
+    asked = []
+
+    def made_on_host(host, address):
+        asked.append(address)
+        return f"{address}/welcome?invite=abc"
+
+    on_host.setattr("hearth.cli.owner_link_on_host", made_on_host)
+    assert main(["front-door", "owner-link", "--host"]) == 0
+    assert asked == ["https://example.org"]
+    assert "https://example.org/welcome?invite=abc" in capsys.readouterr().out
