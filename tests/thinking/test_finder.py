@@ -102,7 +102,7 @@ def test_a_named_town_is_named_in_the_instructions():
     assert "comes across in a quiet little town" in finder_system_prompt("raccoon")
 
 
-def test_the_instructions_keep_finds_small_ordinary_and_of_the_place():
+def test_the_instructions_keep_finds_small_safe_and_short():
     system = finder_system_prompt("raccoon")
     assert "small enough for a raccoon to carry" in system
     assert "Nothing alive, valuable, sharp or dangerous" in system

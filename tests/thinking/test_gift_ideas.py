@@ -138,7 +138,7 @@ def test_it_asks_the_big_model_once_with_the_ideas_of_the_days_before(conn):
     assert ideas_prompt([]).startswith("Think up today's ideas")
 
 
-def test_the_instructions_carry_the_kinds_and_ask_for_varied_ideas():
+def test_the_instructions_carry_the_town_the_kinds_and_the_limits():
     system = ideas_system_prompt("raccoon", "Scrapwood")
     assert "lives on its own in Scrapwood, a quiet little town" in system
     assert gift_kinds("raccoon") in system

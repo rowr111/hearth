@@ -70,7 +70,7 @@ def make(conn, client, allowance=3.0):
     return ModelPainter(claude(client), IDENTITY, budget), budget
 
 
-def test_it_is_told_how_to_paint_and_to_keep_to_a_gentle_town():
+def test_it_is_told_to_keep_to_a_gentle_town():
     system = paint_system_prompt(IDENTITY)
     assert "anyone, of any age, might look" in system
 
