@@ -21,7 +21,12 @@ from api_town import (
 from hearth.mail.people import People
 from hearth.remembering.nights import Nights
 from hearth.resident.beliefs import Beliefs, ProposedBelief
-from hearth.resident.character import UNSUPPORTED_FOR, Character, ProposedLine
+from hearth.resident.character import (
+    UNSUPPORTED_FOR,
+    Character,
+    LetGo,
+    ProposedLine,
+)
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.interests import (
@@ -52,8 +57,12 @@ def test_the_character_sheet_shows_yours_beside_its_own(world):
     sheet = who_it_is(context)["sheet"]
     assert sheet["count"] == "2 written, 1 added by Juniper"
     assert sheet["written"]["items"] == [
-        {"said": {"text": "Juniper mends broken things."}, "locked": "locked"},
-        {"said": {"text": "Juniper fears boredom."}, "locked": None},
+        {
+            "said": {"text": "Juniper mends broken things."},
+            "locked": "locked",
+            "first": None,
+        },
+        {"said": {"text": "Juniper fears boredom."}, "locked": None, "first": None},
     ]
     since = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
     assert sheet["own"]["items"] == [
@@ -74,6 +83,43 @@ def test_the_sheet_in_japanese_shows_translations_or_marks_english(world):
     ]
 
 
+def test_a_line_of_yours_it_reworded_shows_how_it_was_first_written(world):
+    conn, context = world
+    character = Character(conn, RESIDENT)
+    _, boredom = character.owners_lines()
+    words = "Juniper fears boredom, most of all on rainy days."
+    reworded = ProposedLine(words, "hummed the whole time", boredom.id)
+    character.revise([reworded], [], DAY, NOW)
+    [_, line] = who_it_is(context)["sheet"]["written"]["items"]
+    assert line == {
+        "said": {"text": words},
+        "locked": None,
+        "first": 'As you first wrote it: "Juniper fears boredom."',
+    }
+    [_, seen] = who_it_is(replace(context, visitor=True))["sheet"]["written"]["items"]
+    assert seen["first"] == 'As the Keeper first wrote it: "Juniper fears boredom."'
+
+
+def test_a_line_of_yours_it_let_go_of_shows_in_how_it_changed(world):
+    conn, context = world
+    character = Character(conn, RESIDENT)
+    _, boredom = character.owners_lines()
+    character.revise([], [LetGo(boredom.id, "a pale moth circling")], DAY, NOW)
+    shown = who_it_is(context)
+    [line] = shown["sheet"]["written"]["items"]
+    assert line["said"] == {"text": "Juniper mends broken things."}
+    # Only its letting go: writing the owner's lines in was no change of its.
+    [change] = shown["changes"]["items"]
+    assert (change["kind"], change["said"]) == (
+        "let go",
+        {"text": "Juniper fears boredom."},
+    )
+    why = 'which "a pale moth circling" showed no longer fit'
+    assert change["detail"] == f"a line you wrote, {why}"
+    [seen] = who_it_is(replace(context, visitor=True))["changes"]["items"]
+    assert seen["detail"] == f"a line the Keeper wrote, {why}"
+
+
 def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
     conn, context = world
     character = Character(conn, RESIDENT)
@@ -87,7 +133,7 @@ def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
         NOW - timedelta(days=40),
     )
     hum, moths = character.own_lines()
-    character.revise([], [hum.id], DAY, NOW - timedelta(days=38))  # let go of
+    character.revise([], [LetGo(hum.id)], DAY, NOW - timedelta(days=38))  # let go of
     assert character.drop_unsupported(NOW) == [moths]  # nothing bore it out
     growth = Growth(conn)
     nap = next(a for a in TOWN.places["home"].activities if a.label == "take a nap")

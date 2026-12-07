@@ -27,7 +27,7 @@ from hearth.resident.identity import Identity
 from hearth.thinking.answers import list_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_small_model
-from hearth.thinking.prompts import introduction, own_texts
+from hearth.thinking.prompts import held_texts, introduction
 from hearth.thinking.providers.request import Provider
 from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
@@ -142,7 +142,7 @@ class ModelTidier:
         text = ask_small_model(
             self.provider,
             self.budget,
-            tidy_system_prompt(self.identity, own_texts(self.character)),
+            tidy_system_prompt(self.identity, held_texts(self.character)),
             tidy_prompt(context),
             MAX_TOKENS,
             TIDY_SCHEMA,
@@ -152,11 +152,11 @@ class ModelTidier:
         return parse_tidy(text, len(context.pieces)) if text is not None else None
 
 
-def tidy_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def tidy_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     """The limits on folders are told as making.cabinet keeps them, so it can keep
     to them."""
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are in the gallery, looking over your writing in its wooden cabinet of "
         "drawers, where anyone who visits your town may read it. You keep it in "
         "folders you name and arrange yourself: up to "

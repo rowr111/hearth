@@ -8,7 +8,7 @@ from fakes import Given
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.crafts import PracticeNote
-from hearth.resident.identity import CharacterLine, Identity
+from hearth.resident.identity import Identity
 from hearth.thinking import prompts
 from hearth.thinking.composing import TuneContext
 from hearth.town.clock import ManualClock
@@ -17,14 +17,9 @@ from hearth.town.world import World, parse_town
 
 MORNING = datetime(2026, 11, 27, 9).astimezone()
 
-IDENTITY = Identity(
-    name="Juniper",
-    species="raccoon",
-    lines=(
-        CharacterLine("Juniper mends broken things.", locked=True),
-        CharacterLine("Juniper fears boredom."),
-    ),
-)
+IDENTITY = Identity(name="Juniper", species="raccoon")
+# The owner's lines, as its character gives them.
+LINES = ["Juniper mends broken things.", "Juniper fears boredom."]
 
 # Odd internal keys, to check they never reach the prompt.
 TOWN = parse_town(
@@ -80,7 +75,7 @@ def situation(**overrides):
 
 
 def test_the_system_prompt_says_who_the_resident_is():
-    text = prompts.system_prompt(IDENTITY)
+    text = prompts.system_prompt(IDENTITY, lines=LINES)
     assert text.startswith("You are Juniper, a raccoon who lives in a small town.")
     assert "- Juniper mends broken things." in text
     assert "- Juniper fears boredom." in text
@@ -109,7 +104,7 @@ def test_the_system_prompt_is_the_same_every_time_so_it_can_be_cached():
 
 
 def test_a_resident_without_lines_still_gets_a_prompt():
-    text = prompts.system_prompt(Identity("Juniper", "raccoon", ()))
+    text = prompts.system_prompt(Identity("Juniper", "raccoon"))
     assert "This is who you are" not in text
 
 
@@ -233,7 +228,7 @@ def test_with_a_full_collection_and_something_in_its_paws_it_is_told_to_choose()
     )
     assert (
         "- let_go: only asked for when your collection is full"
-        in prompts.system_prompt(Identity("Juniper", "raccoon", ()))
+        in prompts.system_prompt(Identity("Juniper", "raccoon"))
     )
 
 
@@ -325,15 +320,16 @@ def test_every_prompt_opens_with_the_same_introduction():
     assert prompts.system_prompt(IDENTITY).startswith(opening)
 
 
-def test_its_own_lines_follow_the_owner_s_under_who_it_is():
-    text = prompts.system_prompt(IDENTITY, own_lines=["I hum when I mend things."])
+def test_its_lines_come_under_who_it_is_in_their_order():
+    text = prompts.system_prompt(IDENTITY, lines=[*LINES, "I hum when I mend things."])
     assert (
         "This is who you are:\n- Juniper mends broken things.\n- Juniper fears "
         "boredom.\n- I hum when I mend things." in text
     )
-    alone = Identity(name="Juniper", species="raccoon", lines=())
-    assert "This is who you are:\n- I hum" in prompts.introduction(alone, ["I hum."])
-    assert "This is who you are" not in prompts.introduction(alone)
+    assert "This is who you are:\n- I hum" in prompts.introduction(IDENTITY, ["I hum."])
+    assert "This is who you are" not in prompts.introduction(IDENTITY)
+    # Without a character, it holds no lines.
+    assert prompts.held_texts(None) == []
 
 
 def test_last_night_s_look_back_and_notes_are_in_the_stable_prompt():

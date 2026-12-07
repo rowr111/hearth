@@ -277,6 +277,8 @@ none_written = "None written."
 still_you_wrote = "Nothing yet: {name} is still who you wrote."
 still_keeper_wrote = "Nothing yet: {name} is still who {keeper} wrote."
 locked = "locked"
+first_you_wrote = 'As you first wrote it: "{text}"'
+first_keeper_wrote = 'As {keeper} first wrote it: "{text}"'
 borne_out_on = { one = '"{evidence}": borne out on {count} night, since {day}', other = '"{evidence}": borne out on {count} nights, since {day}' }
 changed = "How it changed"
 no_changes = "No changes yet."
@@ -331,6 +333,8 @@ came_to_believe = "came to believe"
 stopped_believing = "stopped believing"
 borne_out_by = 'borne out by "{evidence}"'
 nothing_bore_it_out = { one = "nothing bore it out for {count} night", other = "nothing bore it out for {count} nights" }
+you_wrote = 'a line you wrote, which "{evidence}" showed no longer fit'
+keeper_wrote = 'a line {keeper} wrote, which "{evidence}" showed no longer fit'
 
 [self.interests]
 spark = "a spark"

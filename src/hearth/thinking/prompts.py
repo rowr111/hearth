@@ -55,12 +55,11 @@ class Answer:
     let_go: str | None = None
 
 
-def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
-    """Who the resident is, in the words that open every prompt it is given:
-    the owner's lines, then the lines it has written about itself."""
-    texts = [line.text for line in identity.lines] + list(own_lines)
-    lines = "\n".join(f"- {text}" for text in texts)
-    character = f"\n\nThis is who you are:\n{lines}" if lines else ""
+def introduction(identity: Identity, lines: Sequence[str] = ()) -> str:
+    """Who the resident is, in the words that open every prompt it is given: its
+    `lines`, the owner's and then those it has written about itself."""
+    listed = "\n".join(f"- {text}" for text in lines)
+    character = f"\n\nThis is who you are:\n{listed}" if listed else ""
     return (
         f"You are {identity.name}, a {identity.species} who lives in "
         f"{town_named(identity.town)}."
@@ -68,10 +67,10 @@ def introduction(identity: Identity, own_lines: Sequence[str] = ()) -> str:
     )
 
 
-def own_texts(character: Character | None) -> list[str]:
-    """The lines the resident has written about itself, for its introduction: none
-    without a `character`."""
-    return character.own_texts() if character else []
+def held_texts(character: Character | None) -> list[str]:
+    """Every line of who the resident is that it holds, the owner's and its own, for
+    its introduction: none without a `character`."""
+    return character.texts() if character else []
 
 
 def town_named(town: str | None, kind: str = "small town") -> str:
@@ -213,7 +212,7 @@ class Surroundings:
 def system_prompt(
     identity: Identity,
     beliefs: Sequence[str] = (),
-    own_lines: Sequence[str] = (),
+    lines: Sequence[str] = (),
     night: Night | None = None,
     now: datetime | None = None,
     threads: Sequence[str] = (),
@@ -221,7 +220,7 @@ def system_prompt(
 ) -> str:
     """The stable part of every prompt. The same identity and beliefs always give the
     same text, so it can be cached; beliefs change only overnight, and so do the
-    lines it has written about itself (`own_lines`), what its latest night made of
+    lines of who it is (`lines`, see introduction), what its latest night made of
     its day (`night`, told relative to `now`), the threads it is in the middle of
     (`threads`, each described), and what it is into (`interests`, each described).
     """
@@ -232,7 +231,7 @@ def system_prompt(
     into = f"\n\n{into_line(interests)}" if interests else ""
     looked_back = _looked_back(night, now) if night and now else ""
     return (
-        f"{introduction(identity, own_lines)}{learned}{middle}{into}{looked_back}\n\n"
+        f"{introduction(identity, lines)}{learned}{middle}{into}{looked_back}\n\n"
         "Your days are your own. Each time you finish what you were doing, you are "
         "told what is true right now: the time, where you are, how you feel, what you "
         "remember, what happened lately, and the moves you could make. Choose one to "

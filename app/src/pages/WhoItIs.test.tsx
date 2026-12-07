@@ -21,8 +21,16 @@ const SHOWN: WhoItIsData = {
     heading: "Character sheet",
     count: "2 written, 0 added by Juniper",
     written: listed("Written for Juniper", [
-      { said: { text: "Juniper mends broken things." }, locked: "locked" },
-      { said: { text: "Juniper fears boredom." }, locked: null },
+      {
+        said: { text: "Juniper mends broken things." },
+        locked: "locked",
+        first: null,
+      },
+      {
+        said: { text: "Juniper fears boredom, most of all on rainy days." },
+        locked: null,
+        first: 'As you first wrote it: "Juniper fears boredom."',
+      },
     ]),
     own: listed(
       "Added by Juniper",
@@ -126,6 +134,10 @@ it("shows who it is, as text, each part where the stylesheet expects it", async 
   );
   expect(screen.getByText("Oil the hinge.").tagName).toBe("LI");
   expect(screen.getByText("locked").className).toBe("status");
+  expect(
+    screen.getByText('As you first wrote it: "Juniper fears boredom."')
+      .className,
+  ).toBe("evidence");
   expect(
     screen.getByText("Nothing yet: Juniper is still who you wrote."),
   ).toBeTruthy();

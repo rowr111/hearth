@@ -25,7 +25,7 @@ from hearth.thinking.answers import json_object, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_small_model
 from hearth.thinking.composing import HOW_TO_PLAY
-from hearth.thinking.prompts import into_line, introduction, own_texts
+from hearth.thinking.prompts import held_texts, into_line, introduction
 from hearth.thinking.providers.request import Picture, Provider
 from hearth.thinking.workshop import MOST_IMPRESSION_CHARS
 from hearth.toml_files import is_whole
@@ -185,7 +185,7 @@ class ModelRevisiter:
             self.provider,
             self.budget,
             choice_system_prompt(
-                self.identity, context.on_show, own_texts(self.character)
+                self.identity, context.on_show, held_texts(self.character)
             ),
             choice_prompt(shown),
             CHOICE_MAX_TOKENS,
@@ -201,7 +201,7 @@ class ModelRevisiter:
             self.provider,
             self.budget,
             taking_in_system_prompt(
-                self.identity, context.on_show, own_texts(self.character)
+                self.identity, context.on_show, held_texts(self.character)
             ),
             taking_in_prompt(context),
             TAKING_IN_MAX_TOKENS,
@@ -214,10 +214,10 @@ class ModelRevisiter:
 
 
 def choice_system_prompt(
-    identity: Identity, on_show: OnShow, own_lines: Sequence[str] = ()
+    identity: Identity, on_show: OnShow, lines: Sequence[str] = ()
 ) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         f"You are sitting on the long velvet bench in your gallery, "
         f"{on_show.sitting}, choosing one to {on_show.choosing}. Choose whichever "
         "you like: one you made lately, or one from a while ago."
@@ -242,10 +242,10 @@ def choice_prompt(context: ChoosingContext) -> str:
 
 
 def taking_in_system_prompt(
-    identity: Identity, on_show: OnShow, own_lines: Sequence[str] = ()
+    identity: Identity, on_show: OnShow, lines: Sequence[str] = ()
 ) -> str:
     prompt = (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         f"You are sitting on the long velvet bench in your gallery, "
         f"{on_show.taking_in}. Take your time with it. Then say in a sentence or "
         "two, in English, in your own voice, what you notice in it now: something "

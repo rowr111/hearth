@@ -4,18 +4,21 @@ import pytest
 
 from hearth.config import CONTENT_DIR
 from hearth.resident.identity import (
+    LINES_FILE,
     CharacterLine,
     Identity,
     IdentityError,
     Names,
     load_identity,
+    load_lines,
     load_resident,
 )
 
 VALID = """
 name = "Juniper"
 species = "raccoon"
-
+"""
+LINES = """
 [[lines]]
 text = "  Mends broken things.  "
 locked = true
@@ -36,15 +39,48 @@ def test_loads_the_resident(tmp_path):
     identity = load_resident(tmp_path)
     assert identity.name == "Juniper"
     assert identity.species == "raccoon"
-    assert identity.lines == (
+
+
+def test_the_owner_s_lines_are_in_the_lines_file_beside_it(tmp_path):
+    write(tmp_path, "juniper.toml", VALID)
+    write(tmp_path, LINES_FILE, LINES)
+    # The lines file is not a second resident.
+    assert load_resident(tmp_path).name == "Juniper"
+    assert load_lines(tmp_path) == (
         CharacterLine("Mends broken things.", locked=True),
         CharacterLine("Fears boredom."),
     )
 
 
-def test_lines_are_optional(tmp_path):
-    write(tmp_path, "juniper.toml", 'name = "Juniper"\nspecies = "raccoon"\n')
-    assert load_resident(tmp_path).lines == ()
+def test_the_lines_file_may_give_no_lines(tmp_path):
+    write(tmp_path, LINES_FILE, "")
+    assert load_lines(tmp_path) == ()
+
+
+def test_a_missing_lines_file_says_what_to_do(tmp_path):
+    with pytest.raises(IdentityError, match="lines.example.toml"):
+        load_lines(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ('lines = "mends things"', "'lines'"),
+        ('lines = ["mends things"]', "'text'"),
+        ("[[lines]]\nlocked = true", "'text'"),
+        ('[[lines]]\ntext = "x"\nlocked = "yes"', "'locked'"),
+    ],
+)
+def test_bad_lines_are_reported(tmp_path, text, problem):
+    write(tmp_path, LINES_FILE, text)
+    with pytest.raises(IdentityError, match=re.escape(problem)):
+        load_lines(tmp_path)
+
+
+def test_the_committed_lines_example_is_valid(tmp_path):
+    example = (CONTENT_DIR / "lines.example.toml").read_text(encoding="utf-8")
+    write(tmp_path, LINES_FILE, example)
+    assert load_lines(tmp_path)
 
 
 def test_missing_identity_says_what_to_do(tmp_path):
@@ -70,13 +106,6 @@ def test_bad_toml_is_reported(tmp_path):
     [
         ('species = "raccoon"', "'name'"),
         ('name = "Juniper"\nspecies = "  "', "'species'"),
-        ('name = "J"\nspecies = "r"\nlines = "mends things"', "'lines'"),
-        ('name = "J"\nspecies = "r"\nlines = ["mends things"]', "'text'"),
-        ('name = "J"\nspecies = "r"\n[[lines]]\nlocked = true', "'text'"),
-        (
-            'name = "J"\nspecies = "r"\n[[lines]]\ntext = "x"\nlocked = "yes"',
-            "'locked'",
-        ),
     ],
 )
 def test_bad_values_are_reported(tmp_path, text, problem):
@@ -87,7 +116,7 @@ def test_bad_values_are_reported(tmp_path, text, problem):
 
 def test_the_committed_example_is_valid():
     identity = load_identity(CONTENT_DIR / "identity.example.toml")
-    assert identity.lines
+    assert identity.name
 
 
 def test_what_the_resident_calls_the_owner(tmp_path):
@@ -213,7 +242,6 @@ def test_no_one_may_take_the_resident_s_name_or_the_owner_s_in_any_language():
     named = Identity(
         "Juniper",
         "raccoon",
-        (),
         keeper="Kit",
         names={"ja": {"name": "June", "keeper": "Kitty"}, "fr": {"name": "Juni"}},
     )

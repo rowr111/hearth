@@ -11,9 +11,8 @@ is translated once.
 SOURCES is the one list of where those texts are, each with when it was written, so
 the newest are translated first, and what kind of text it is, which the translator
 is told, since Juniper's voice depends on it (a letter to the Keeper is polite);
-with them, the diary's entries, the lines the owner wrote in the identity file, and
-the activities of the crafts the resident took up, which are not in the database
-as such. A text the translator has failed at MAX_TRIES times is let be: it stays in
+with them, the diary's entries and the activities of the crafts the resident took up,
+which are not in the database as such. A text the translator has failed at MAX_TRIES times is let be: it stays in
 its own language.
 """
 
@@ -21,13 +20,12 @@ import json
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from hearth.languages import LANGUAGES
 from hearth.mail.people import KEEPER
 from hearth.remembering.diary import Diary
 from hearth.resident.crafts import Crafts, practice_activity
-from hearth.resident.identity import Identity
 from hearth.storage import (
     db_time,
     load_state_value,
@@ -41,9 +39,6 @@ from hearth.storage import (
 MAX_TRIES = 2
 # Where the loop keeps what it told the mind at its latest turn.
 TOLD = "told"
-# When something with no time of its own was written, for ordering: after anything
-# with a time, so it is translated first.
-SOON = datetime.max.replace(tzinfo=UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +131,15 @@ SOURCES = (
     ),
     Source(
         "a line Juniper added to its own character sheet",
-        "SELECT formed_at, text FROM character_lines",
+        "SELECT formed_at, text FROM character_lines WHERE given IS NULL",
+    ),
+    Source(
+        "a line the Keeper wrote about who Juniper is",
+        "SELECT formed_at, given FROM character_lines WHERE given IS NOT NULL",
+    ),
+    Source(
+        "a line the Keeper wrote about who Juniper is, in Juniper's own words",
+        "SELECT formed_at, text FROM character_lines WHERE given IS NOT NULL",
     ),
     Source(
         "what bore out a line of Juniper's character",
@@ -205,12 +208,11 @@ SOURCES = (
     ),
 )
 # The kinds of the texts kept elsewhere: as JSON or in the state, in the diary's
-# files, in the identity file, and in what a craft of its own adds.
+# files, and in what a craft of its own adds.
 NOTES_KIND = "a note Juniper left itself for tomorrow"
 TOLD_KIND = "a line of what Juniper is told about where it is and what it can do"
 FEELINGS_KIND = "how Juniper feels, as it is told"
 DIARY_KIND = "an entry in Juniper's diary"
-OWNER_LINE_KIND = "a line the Keeper wrote about who Juniper is"
 PRACTICE_KIND = "something Juniper can do: practice a craft of its own"
 PRACTICING_KIND = "what Juniper is doing while it practices a craft of its own"
 
@@ -219,20 +221,17 @@ type Written = tuple[datetime, str, str]
 
 
 class Translations:
-    """The translations of what the pages show: what is in `conn`, and in `diary`,
-    the lines of `identity`, and the activities of the resident's own `crafts`,
-    whichever are given."""
+    """The translations of what the pages show: what is in `conn`, and in `diary`
+    and the activities of the resident's own `crafts`, whichever are given."""
 
     def __init__(
         self,
         conn: sqlite3.Connection,
         diary: Diary | None = None,
-        identity: Identity | None = None,
         crafts: Crafts | None = None,
     ) -> None:
         self.conn = conn
         self.diary = diary
-        self.identity = identity
         self.crafts = crafts
 
     def waiting(self, limit: int) -> list[tuple[str, str]]:
@@ -336,10 +335,6 @@ class Translations:
             for day in self.diary.days():
                 for entry in self.diary.entries_on(day):
                     yield entry.at, entry.text, DIARY_KIND
-        if self.identity is not None:
-            # The owner's lines have no time of their own: they come first.
-            for line in self.identity.lines:
-                yield SOON, line.text, OWNER_LINE_KIND
         if self.crafts is not None:
             for craft in self.crafts.own():
                 activity = practice_activity(craft)

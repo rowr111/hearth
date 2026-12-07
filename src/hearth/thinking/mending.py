@@ -29,7 +29,7 @@ from hearth.resident.identity import Identity
 from hearth.thinking.answers import json_object, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_small_model
-from hearth.thinking.prompts import introduction, own_texts
+from hearth.thinking.prompts import held_texts, introduction
 from hearth.thinking.providers.request import Provider
 from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
@@ -143,7 +143,7 @@ class ModelMender:
         text = ask_small_model(
             self.provider,
             self.budget,
-            mending_system_prompt(self.identity, own_texts(self.character)),
+            mending_system_prompt(self.identity, held_texts(self.character)),
             prompt,
             MAX_TOKENS,
             schema,
@@ -163,9 +163,9 @@ def _number(value: object, count: int) -> int | None:
     return None
 
 
-def mending_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def mending_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "In your workshop is your shelf of half-mended things: broken things you "
         "found and brought there to mend at the workbench, a go at a time. It holds "
         f"{SHELF_ROOM}. What you mend goes into your collection, on the shelf in "

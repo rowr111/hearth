@@ -101,9 +101,9 @@ class PieceText:
     about: str | None = None
 
 
-def piece_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def piece_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are at the desk in your den, writing something of your own: whatever "
         "you like, in whatever form you like (a poem, a little fiction, an essay, a "
         "list, a letter to no one, anything). It is yours: no one asked for it, and "

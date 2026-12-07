@@ -58,7 +58,7 @@ from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_big_model, can_ask_big_model
-from hearth.thinking.prompts import bulleted, day_lines, introduction, own_texts
+from hearth.thinking.prompts import bulleted, day_lines, held_texts, introduction
 from hearth.thinking.providers.request import Provider
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
@@ -278,7 +278,7 @@ class ModelComposer:
         text = ask_big_model(
             self.provider,
             self.budget,
-            compose_system_prompt(self.identity, own_texts(self.character)),
+            compose_system_prompt(self.identity, held_texts(self.character)),
             compose_prompt(context),
             COMPOSE_MAX_TOKENS,
             COMPOSE_SCHEMA,
@@ -291,7 +291,7 @@ class ModelComposer:
         text = ask_big_model(
             self.provider,
             self.budget,
-            listen_system_prompt(self.identity, own_texts(self.character)),
+            listen_system_prompt(self.identity, held_texts(self.character)),
             listen_prompt(context),
             LISTEN_MAX_TOKENS,
             LISTEN_SCHEMA,
@@ -301,9 +301,9 @@ class ModelComposer:
         return parse_listened(text) if text is not None else None
 
 
-def compose_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def compose_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are at the battered old keyboard in your workshop, making up a tune of "
         "your own: whatever you like, however you like. It is yours: no one asked "
         "for it, and anyone who visits your town may hear it, so keep it to what "
@@ -374,9 +374,9 @@ def _offered(work: Work, numbers: dict[int, int]) -> str:
     return f"{numbers[work.id]}. {named} (you may rework it{reworked})"
 
 
-def listen_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def listen_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are at the battered old keyboard in your workshop, going back over the "
         "tune you have just made up. You cannot hear it, so you take it in as its "
         "notes, read back, and as a plain description of how it goes. You may leave "

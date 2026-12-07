@@ -186,21 +186,28 @@ MIGRATIONS: tuple[str, ...] = (
         dropped_at TEXT
     ) STRICT;
 
-    -- Lines the resident has written about itself in nightly reflection, beside the
-    -- owner's lines in its identity file. A line is borne out on a night when the
-    -- resident quotes something from that day that shows it: `evidence` is the
-    -- latest quote, `borne_out_at` when that was, and `nights` how many nights in
-    -- all. Lines it lets go of, or that go too long without being borne out, get a
-    -- `dropped_at` and are never deleted.
+    -- The lines of who the resident is: the owner's, written in once from the lines
+    -- file when the database is new, and those the resident has written about itself
+    -- in nightly reflection. `given` is the owner's words as they gave a line (NULL
+    -- for one of the resident's own), and a `locked` line of theirs is never changed.
+    -- A line is borne out on a night when the resident quotes something from that day
+    -- that shows it: `evidence` is the latest quote (empty for an owner's line it has
+    -- never reworded, and for one it let go of, the quote that showed it no longer
+    -- fit), `borne_out_at` when that was, and `nights` how many nights in all. Lines
+    -- it lets go of, or that go too long without being borne out, get a `dropped_at`
+    -- and are never deleted.
     CREATE TABLE character_lines (
         id INTEGER PRIMARY KEY,
         text TEXT NOT NULL,
         evidence TEXT NOT NULL,
+        given TEXT,
+        locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1)),
         formed_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         borne_out_at TEXT NOT NULL,
         nights INTEGER NOT NULL DEFAULT 1,
-        dropped_at TEXT
+        dropped_at TEXT,
+        CHECK (locked = 0 OR given IS NOT NULL)
     ) STRICT;
 
     -- What each night's reflection made of its day: `day` is the reflection day

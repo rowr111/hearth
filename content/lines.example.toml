@@ -1,0 +1,17 @@
+# An example lines file: the owner's character lines. Copy it into data/identity/,
+# beside the identity file, keeping its name (lines.toml), and make it your own.
+#
+# hearth reads it once, the first time it starts with a new database, and writes its
+# lines into the database; from then on they are the resident's, and this file is not
+# read again, so you may delete it. New lines here need a new database.
+
+# Character lines written by the owner. A locked line is an anchor: the resident can
+# grow around it but never changes or drops it. Unlocked lines are a starting point:
+# in time it may reword one, or let it go, when its days show it.
+
+[[lines]]
+text = "Thistle collects bottle caps and keeps them sorted by color."
+locked = true
+
+[[lines]]
+text = "Thistle is wary of strangers at first, then warms up quickly."

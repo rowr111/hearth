@@ -1,10 +1,15 @@
 """The resident's identity: written by the owner in TOML, only ever read by the program.
 
-The identity folder holds one TOML file for the resident. Its name, species and the
-owner's character lines live there as data, not in code, and so do the name of the
-town it lives in, if the owner gives one, how it, the owner and the town are named in
-the pages' other languages ([names.ja]), if the owner says, and the look it is drawn
-with, if the owner chooses one other than its species' (see site.art.find_look).
+The identity folder holds one TOML file for the resident. Its name and species live
+there as data, not in code, and so do the name of the town it lives in, if the owner
+gives one, how it, the owner and the town are named in the pages' other languages
+([names.ja]), if the owner says, and the look it is drawn with, if the owner chooses
+one other than its species' (see site.art.find_look).
+
+Beside it, the lines file (LINES_FILE) holds the owner's character lines. It is read
+once, when the database is new, and its lines written into it (see
+resident.character); from then on they are the database's, and the file is never read
+again.
 """
 
 import re
@@ -22,10 +27,15 @@ class IdentityError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class CharacterLine:
+    """A line the owner wrote about who the resident is, as the lines file gives it.
+    A `locked` line the resident never changes."""
+
     text: str
     locked: bool = False
 
 
+# The file of the owner's character lines, beside the identity file.
+LINES_FILE = "lines.toml"
 # What the resident calls the owner, if the identity file does not say.
 DEFAULT_KEEPER = "the Keeper"
 # What the identity file can say of each other language: the resident's name and
@@ -56,7 +66,6 @@ class Identity:
 
     name: str
     species: str
-    lines: tuple[CharacterLine, ...]
     keeper: str = DEFAULT_KEEPER
     interests: tuple[str, ...] = ()
     names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
@@ -86,11 +95,13 @@ class Identity:
 
 def load_resident(identity_dir: Path) -> Identity:
     """Load the one resident's identity from the identity folder."""
-    files = sorted(identity_dir.glob("*.toml"))
+    files = sorted(
+        path for path in identity_dir.glob("*.toml") if path.name != LINES_FILE
+    )
     if not files:
         raise IdentityError(
             f"No identity file in {identity_dir}. Copy content/identity.example.toml "
-            "there, give it the resident's name, and write its lines."
+            "there, and give it the resident's name."
         )
     if len(files) > 1:
         names = ", ".join(file.name for file in files)
@@ -101,6 +112,26 @@ def load_resident(identity_dir: Path) -> Identity:
     return load_identity(files[0])
 
 
+def load_lines(identity_dir: Path) -> tuple[CharacterLine, ...]:
+    """The owner's character lines, from the lines file in the identity folder."""
+    path = identity_dir / LINES_FILE
+    data = load_toml(
+        path,
+        IdentityError,
+        missing=(
+            f"No lines file at {path}. Copy content/lines.example.toml there and "
+            "write the resident's lines: hearth reads them once, when its database "
+            "is new."
+        ),
+    )
+    return tuple(
+        _parse_line(raw, f"{LINES_FILE}, line entry {number}")
+        for number, raw in enumerate(
+            entry_list(data, "lines", IdentityError, LINES_FILE), start=1
+        )
+    )
+
+
 def load_identity(path: Path) -> Identity:
     data = load_toml(path, IdentityError, missing=f"No identity file at {path}.")
     return _parse(data, path.name)
@@ -109,11 +140,6 @@ def load_identity(path: Path) -> Identity:
 def _parse(data: dict[str, Any], source: str) -> Identity:
     name = text(data, "name", source, IdentityError)
     species = text(data, "species", source, IdentityError)
-    raw_lines = entry_list(data, "lines", IdentityError, source)
-    lines = tuple(
-        _parse_line(raw, f"{source}, line entry {number}")
-        for number, raw in enumerate(raw_lines, start=1)
-    )
     keeper = optional_text(data, "keeper", source, IdentityError) or DEFAULT_KEEPER
     interests = data.get("interests", [])
     if not isinstance(interests, list) or not all(
@@ -126,7 +152,6 @@ def _parse(data: dict[str, Any], source: str) -> Identity:
     return Identity(
         name=name,
         species=species,
-        lines=lines,
         keeper=keeper,
         interests=tuple(interest.strip() for interest in interests),
         names=_parse_names(data.get("names"), source),

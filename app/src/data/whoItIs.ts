@@ -24,7 +24,11 @@ export type WhoItIs = {
   sheet: {
     heading: string;
     count: string;
-    written: Listed<{ said: Said; locked: string | null }>;
+    written: Listed<{
+      said: Said;
+      locked: string | null;
+      first: string | null;
+    }>;
     own: Listed<{ said: Said; evidence: string }>;
   };
   changes: Listed<{

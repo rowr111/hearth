@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from fakes import RESIDENT as IDENTITY
+from fakes import RESIDENT_LINES
 
 from hearth import storage
 from hearth.resident.character import (
@@ -9,9 +10,12 @@ from hearth.resident.character import (
     MAX_OWN_LINES,
     UNSUPPORTED_FOR,
     Character,
+    LetGo,
     ProposedLine,
+    how_it_ended,
 )
 from hearth.resident.evidence import borne_out_by
+from hearth.resident.identity import CharacterLine
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
 DAY = [
@@ -22,10 +26,18 @@ DAY = [
 
 
 @pytest.fixture
-def character(tmp_path):
+def unseeded(tmp_path):
+    """Its character before the owner's lines are written in."""
     conn = storage.connect(tmp_path / "hearth.sqlite3")
     yield Character(conn, IDENTITY)
     conn.close()
+
+
+@pytest.fixture
+def character(unseeded):
+    """Its character, with the owner's lines written in a day before NIGHT."""
+    unseeded.seed(RESIDENT_LINES, NIGHT - timedelta(days=1))
+    return unseeded
 
 
 def new(text, evidence="hummed the whole time"):
@@ -81,7 +93,7 @@ def test_a_line_borne_out_by_its_day_is_added(character):
         "hummed the whole time",
         1,
     )
-    assert character.own_texts() == ["I hum when I am busy."]
+    assert character.texts() == ["Juniper mends things.", "I hum when I am busy."]
 
 
 def test_a_line_without_evidence_from_its_day_is_not_added(character):
@@ -127,8 +139,9 @@ def test_letting_one_go_makes_room_for_another(character):
     character.revise(lines, [], DAY, NIGHT)
     oldest = character.own_lines()[0]
     tomorrow = NIGHT + timedelta(days=1)
+    # A line of its own is let go of without evidence.
     revision = character.revise(
-        [new("Moths fascinate me.")], [oldest.id], DAY, tomorrow
+        [new("Moths fascinate me.")], [LetGo(oldest.id)], DAY, tomorrow
     )
     assert revision.let_go == (oldest,)
     assert [line.text for line in revision.added] == ["Moths fascinate me."]
@@ -168,8 +181,105 @@ def test_a_line_let_go_of_cannot_be_borne_out_the_same_night(character):
     character.revise([new("I hum when I am busy.")], [], DAY, NIGHT)
     [line] = character.own_lines()
     again = ProposedLine(line.text, "hummed the whole time", line.id)
-    character.revise([again], [line.id], DAY, NIGHT + timedelta(days=1))
+    character.revise([again], [LetGo(line.id)], DAY, NIGHT + timedelta(days=1))
     assert character.own_lines() == []
+
+
+# --- The owner's lines ------------------------------------------------------------
+
+OWNERS = (
+    CharacterLine("Juniper decides its own day.", locked=True),
+    CharacterLine("Juniper loves books."),
+)
+
+
+def test_the_owner_s_lines_are_written_in_once_in_their_order(unseeded):
+    assert not unseeded.seeded()
+    unseeded.seed(OWNERS, NIGHT)
+    assert unseeded.seeded()
+    assert unseeded.texts() == ["Juniper decides its own day.", "Juniper loves books."]
+    locked, books = unseeded.owners_lines()
+    assert (locked.given, locked.locked, locked.evidence) == (locked.text, True, "")
+    assert (books.given, books.locked, books.nights) == (books.text, False, 0)
+    assert unseeded.own_lines() == []
+    assert unseeded.changeable() == [books]
+    assert unseeded.locked_texts() == ["Juniper decides its own day."]
+
+
+def test_written_in_stays_so_even_once_every_line_is_let_go(unseeded):
+    unseeded.seed(OWNERS[1:], NIGHT)
+    [books] = unseeded.owners_lines()
+    unseeded.revise([], [LetGo(books.id, "the rain on the roof")], DAY, NIGHT)
+    assert unseeded.held() == []
+    assert unseeded.seeded()
+
+
+def test_an_owner_s_unlocked_line_may_be_reworded_and_stays_theirs(unseeded):
+    unseeded.seed(OWNERS, NIGHT)
+    _, books = unseeded.owners_lines()
+    words = "Juniper loves books about how machines work."
+    reworded = ProposedLine(words, "fixed the lamp", books.id)
+    unseeded.revise([reworded], [], DAY, NIGHT + timedelta(days=1))
+    _, after = unseeded.owners_lines()
+    assert (after.id, after.text, after.given, after.evidence) == (
+        books.id,
+        words,
+        "Juniper loves books.",
+        "fixed the lamp",
+    )
+    assert unseeded.own_lines() == []
+
+
+def test_rewording_an_owner_s_line_needs_evidence_too(unseeded):
+    unseeded.seed(OWNERS, NIGHT)
+    _, books = unseeded.owners_lines()
+    reworded = ProposedLine("Juniper hates books.", "fought a bear", books.id)
+    unseeded.revise([reworded], [], DAY, NIGHT + timedelta(days=1))
+    assert unseeded.owners_lines()[1] == books
+
+
+def test_a_locked_line_is_never_reworded_or_let_go(unseeded):
+    unseeded.seed(OWNERS, NIGHT)
+    locked, _ = unseeded.owners_lines()
+    quote = "hummed the whole time"
+    reworded = ProposedLine("Juniper does as it is told.", quote, locked.id)
+    revision = unseeded.revise(
+        [reworded], [LetGo(locked.id, quote)], DAY, NIGHT + timedelta(days=1)
+    )
+    assert revision.let_go == ()
+    assert unseeded.owners_lines()[0] == locked
+
+
+def test_letting_go_of_an_owner_s_line_needs_evidence_and_keeps_it(unseeded):
+    unseeded.seed(OWNERS, NIGHT)
+    _, books = unseeded.owners_lines()
+    tomorrow = NIGHT + timedelta(days=1)
+    assert unseeded.revise([], [LetGo(books.id)], DAY, tomorrow).let_go == ()
+    unproven = LetGo(books.id, "fought a bear")
+    assert unseeded.revise([], [unproven], DAY, tomorrow).let_go == ()
+    proven = LetGo(books.id, "the rain on the roof")
+    assert unseeded.revise([], [proven], DAY, tomorrow).let_go == (books,)
+    assert unseeded.texts() == ["Juniper decides its own day."]
+    [gone] = [line for line in unseeded.history() if line.dropped_at is not None]
+    assert gone.evidence == "the rain on the roof"
+    assert how_it_ended(gone) == "let go"
+
+
+def test_the_owner_s_lines_never_fade_nor_count_toward_the_cap(unseeded):
+    unseeded.seed(OWNERS, NIGHT)
+    much_later = NIGHT + UNSUPPORTED_FOR * 2
+    assert unseeded.drop_unsupported(much_later) == []
+    revision = unseeded.revise([new(text) for text in DIFFERENT], [], DAY, much_later)
+    assert len(revision.added) == MAX_OWN_LINES
+    assert len(unseeded.held()) == len(OWNERS) + MAX_OWN_LINES
+
+
+@pytest.mark.parametrize(
+    "text", ["Juniper decides its own day.", "juniper  DECIDES its own day."]
+)
+def test_a_new_line_that_copies_a_locked_one_is_not_taken(unseeded, text):
+    unseeded.seed(OWNERS, NIGHT)
+    assert unseeded.revise([new(text)], [], DAY, NIGHT).added == ()
 
 
 # --- Fading -----------------------------------------------------------------------
@@ -181,7 +291,9 @@ def test_a_line_nothing_bears_out_for_too_long_fades_but_is_kept_on_record(chara
     [faded] = character.drop_unsupported(NIGHT + UNSUPPORTED_FOR + timedelta(hours=1))
     assert faded.text == "I hum when I am busy."
     assert character.own_lines() == []
-    [row] = character.conn.execute("SELECT dropped_at FROM character_lines")
+    [row] = character.conn.execute(
+        "SELECT dropped_at FROM character_lines WHERE given IS NULL"
+    )
     assert row["dropped_at"] is not None
 
 

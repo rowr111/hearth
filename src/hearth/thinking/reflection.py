@@ -39,7 +39,7 @@ from hearth.resident.beliefs import (
     ProposedBelief,
     effect_borne_out,
 )
-from hearth.resident.character import MAX_OWN_LINES, UNSUPPORTED_FOR, OwnLine
+from hearth.resident.character import MAX_OWN_LINES, UNSUPPORTED_FOR, Line
 from hearth.resident.crafts import MAX_OWN_CRAFTS, SET_ASIDE_AFTER, Craft, PracticeNote
 from hearth.resident.evidence import MIN_EVIDENCE_WORDS
 from hearth.resident.growth import ActivityStats
@@ -157,7 +157,9 @@ class ReflectionContext:
     interests on its mind lately that it may form a view of, or change its mind
     about. `done` are the labels of the activities it finished today, any of which
     may be what fed an interest. `year_ago` is its look back on this day a year ago,
-    if there was one.
+    if there was one. `lines` are the lines of who it is that it may change (the
+    owner's not locked, and its own), shown by number, and `locked` what the owner's
+    locked lines say, which open its prompt.
     """
 
     day: date
@@ -166,7 +168,8 @@ class ReflectionContext:
     beliefs: Sequence[Belief]
     practice: Mapping[str, str]
     memories: Sequence[StoredMemory] = ()
-    own_lines: Sequence[OwnLine] = ()
+    lines: Sequence[Line] = ()
+    locked: Sequence[str] = ()
     earlier_nights: Sequence[Night] = ()
     threads: Sequence[Thread] = ()
     people: Mapping[str, str] = field(default_factory=dict)
@@ -281,7 +284,9 @@ class ModelReflector:
 
         request = Request(
             model=model,
-            system=reflection_system_prompt(self.identity, beliefs=bool(activities)),
+            system=reflection_system_prompt(
+                self.identity, beliefs=bool(activities), locked=context.locked
+            ),
             prompt=reflection_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="medium",
@@ -307,7 +312,7 @@ class ModelReflector:
             text,
             activities,
             context.memories,
-            context.own_lines,
+            context.lines,
             threads=context.threads,
             people=context.people,
             crafts=context.crafts,
@@ -321,9 +326,12 @@ class ModelReflector:
         )
 
 
-def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
+def reflection_system_prompt(
+    identity: Identity, beliefs: bool = True, locked: Sequence[str] = ()
+) -> str:
     """`beliefs` is False when no activity has been measured often enough to form a
-    belief about, so none are asked for."""
+    belief about, so none are asked for. `locked` are the owner's locked lines, which
+    open it as who it is: the lines it may change it is shown by number instead."""
     believing = (
         "\n\nSay what you now believe about your activities: keep beliefs that still "
         "hold, reword them if you like, let go of ones that no longer fit, and add new "
@@ -336,7 +344,7 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         else ""
     )
     return (
-        f"{introduction(identity)}\n\n"
+        f"{introduction(identity, locked)}\n\n"
         "It is night, and you are drifting off to sleep, looking back over your day. "
         "You are given your diary entries from today, the moments you remember from "
         "it, how your activities have tended to leave you (measured, not guessed), and "
@@ -347,18 +355,23 @@ def reflection_system_prompt(identity: Identity, beliefs: bool = True) -> str:
         "you want to remember for a long time, by number. You may put each in your "
         "own words, in one short sentence about what happened; leave the words empty "
         "to remember it as it is. If nothing today stood out, choose none.\n\n"
-        f"Beside the lines of who you are, you may hold up to {MAX_OWN_LINES} lines of "
-        "your own about what you have come to see in yourself, each one short "
-        "sentence in your own voice. Every line you give tonight needs evidence: at "
+        "Besides who you are, you hold lines about yourself that you may change, "
+        f"shown by number: some {identity.keeper} gave you to start with, and some "
+        "are your own, about what you have come to see in yourself, each one short "
+        f"sentence in your own voice. You may hold up to {MAX_OWN_LINES} of your own. "
+        "Every line you give tonight needs evidence: at "
         f"least {MIN_EVIDENCE_WORDS} words copied exactly from today's diary or "
-        "moments that show it. To keep a line of your own alive, give it again by its "
-        "number with tonight's evidence, in new words if you like; give a new line "
-        f"the number 0. You can only add a line while you hold fewer than "
-        f"{MAX_OWN_LINES}, so let go of one by its number to make room. A line of your "
-        f"own that nothing bears out for {UNSUPPORTED_FOR.days} nights fades away, "
-        "and a line about much the same thing as lines you already hold is not taken. "
-        "Write only what today really shows; if it shows nothing new, give no lines."
-        "\n\n"
+        "moments that show it. To keep a line of your own alive, or to reword any "
+        "line as you come to see yourself differently, give it again by its number "
+        "with tonight's evidence, in new words if you like; give a new line the "
+        f"number 0. You can only add a line while you hold fewer than {MAX_OWN_LINES} "
+        "of your own, so let go of one by its number to make room. You may let go of "
+        f"one {identity.keeper} gave you too, but only with evidence like a line's "
+        "that it no longer fits you. A line of your own that nothing bears out for "
+        f"{UNSUPPORTED_FOR.days} nights fades away, while one {identity.keeper} gave "
+        "you holds until you change it, and a line about much the same thing as "
+        "lines you already hold is not taken. Write only what today really shows; if "
+        "it shows nothing new, give no lines.\n\n"
         f"Keep track of what you are in the middle of, up to {MAX_OPEN} threads at a "
         "time: a project you are making or mending, a question you wonder about, or a "
         "promise you have made, to someone or to yourself. Give a new thread the "
@@ -486,16 +499,12 @@ def reflection_prompt(context: ReflectionContext) -> str:
     else:
         parts.append("- nothing yet")
     parts.append("")
-    if context.own_lines:
-        parts.append("Lines of your own about who you are:")
-        for number, line in enumerate(context.own_lines, start=1):
-            nights_ago = (context.day - reflection_day(line.borne_out_at)).days
-            parts.append(
-                f"{number}. {line.text} (borne out {times(line.nights)}, the last "
-                f"time {_nights_ago(nights_ago)})"
-            )
+    if context.lines:
+        parts.append("Lines about who you are that you may change:")
+        for number, line in enumerate(context.lines, start=1):
+            parts.append(f"{number}. {line.text} ({_line_status(line, context.day)})")
     else:
-        parts.append("You have no lines of your own about who you are yet.")
+        parts.append("You hold no lines about who you are that you may change yet.")
     parts.append("")
     if context.settled:
         parts.append("What you have said about yourself before:")
@@ -603,6 +612,18 @@ def reflection_prompt(context: ReflectionContext) -> str:
 
 def _nights_ago(nights: int) -> str:
     return "last night" if nights <= 1 else f"{nights} nights ago"
+
+
+def _line_status(line: Line, day: date) -> str:
+    """Where a line it may change stands, as reflection is shown it: one of the
+    owner's as given to it (in its own words, if it reworded it), or one of its own
+    with how often its days have borne it out."""
+    if line.from_owner:
+        if line.text == line.given:
+            return "given to you to start with"
+        return "given to you to start with, now in your own words"
+    nights_ago = (day - reflection_day(line.borne_out_at)).days
+    return f"borne out {times(line.nights)}, the last time {_nights_ago(nights_ago)}"
 
 
 def _interest_now(interest: Interest, day: date) -> str:

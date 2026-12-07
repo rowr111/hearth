@@ -39,10 +39,10 @@ from hearth.thinking.pieces import (
 from hearth.thinking.prompts import (
     bulleted,
     days_in_brief,
+    held_texts,
     into_line,
     introduction,
     last_notes,
-    own_texts,
     today_so_far,
     year_ago,
 )
@@ -259,11 +259,11 @@ class ModelWriter:
     character: Character | None = None
 
     def write_diary(self, context: DiaryContext) -> str | None:
-        system = diary_system_prompt(self.identity, own_texts(self.character))
+        system = diary_system_prompt(self.identity, held_texts(self.character))
         return self._write(system, diary_prompt(context))
 
     def write_letter(self, context: LetterContext) -> str | None:
-        system = letter_system_prompt(self.identity, own_texts(self.character))
+        system = letter_system_prompt(self.identity, held_texts(self.character))
         return self._write(system, letter_prompt(context))
 
     def write_pin(self, context: PinContext) -> PinText | None:
@@ -271,7 +271,9 @@ class ModelWriter:
         text = ask_small_model(
             self.provider,
             self.budget,
-            pin_system_prompt(self.identity, context.keeper, own_texts(self.character)),
+            pin_system_prompt(
+                self.identity, context.keeper, held_texts(self.character)
+            ),
             pin_prompt(context),
             PIN_MAX_TOKENS,
             PIN_SCHEMA,
@@ -286,7 +288,7 @@ class ModelWriter:
         text = ask_small_model(
             self.provider,
             self.budget,
-            practice_system_prompt(self.identity, own_texts(self.character)),
+            practice_system_prompt(self.identity, held_texts(self.character)),
             practice_prompt(context),
             NOTE_MAX_TOKENS,
             None,
@@ -297,7 +299,7 @@ class ModelWriter:
 
     def write_piece(self, context: PieceContext) -> PieceText | None:
         text = self._write(
-            piece_system_prompt(self.identity, own_texts(self.character)),
+            piece_system_prompt(self.identity, held_texts(self.character)),
             piece_prompt(context),
             "write something of its own",
             PIECE_SCHEMA,
@@ -331,9 +333,9 @@ class ModelWriter:
         return (text or "").strip() or None
 
 
-def diary_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def diary_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You keep a diary. Write today's entry in your own voice, in the first person: "
         "what you did, what you noticed, how you feel, and whatever is on your mind. "
         "Write only about what really happened, as given to you; never make up events. "
@@ -384,9 +386,9 @@ def diary_prompt(context: DiaryContext) -> str:
     return "\n".join(parts)
 
 
-def practice_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def practice_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You have just finished a go at one of your crafts. Write yourself a short note "
         f"about how it went: one or two sentences, at most {NOTE_WORDS} words, in the "
         "first person, about something "
@@ -431,9 +433,9 @@ def practice_prompt(context: PracticeContext) -> str:
     return "\n".join(parts)
 
 
-def letter_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def letter_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "Someone has written to you, and you are writing back, in your own voice and as "
         "yourself. Answer what they wrote if you want to, and tell them whatever is on "
         "your mind. Write only about things that really happened, as given to you; "
@@ -466,10 +468,10 @@ def letter_prompt(context: LetterContext) -> str:
 
 
 def pin_system_prompt(
-    identity: Identity, keeper: str, own_lines: Sequence[str] = ()
+    identity: Identity, keeper: str, lines: Sequence[str] = ()
 ) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "On the stone wall in your garden there is a noticeboard, where anyone who "
         "visits can read what you pin. Pin one short thing, in your own voice: either "
         f"a wish for {keeper} (something you would love in your town or your days) or "

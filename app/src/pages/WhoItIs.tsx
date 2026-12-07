@@ -91,6 +91,7 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
                     <>
                       <SaidText said={line.said} />
                       <Status text={line.locked} />
+                      {line.first && <p className="evidence">{line.first}</p>}
                     </>
                   )}
                 />

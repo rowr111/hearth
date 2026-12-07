@@ -20,7 +20,7 @@ from hearth.remembering.nights import (
     Night,
 )
 from hearth.resident.beliefs import MAX_BELIEFS, Belief
-from hearth.resident.character import MAX_OWN_LINES, OwnLine, ProposedLine
+from hearth.resident.character import MAX_OWN_LINES, LetGo, Line, ProposedLine
 from hearth.resident.crafts import (
     MAX_OWN_CRAFTS,
     SET_ASIDE_AFTER,
@@ -422,10 +422,31 @@ def test_the_answer_shape_limits_activities_and_effects():
     assert schema["properties"]["keep"]["items"]["additionalProperties"] is False
 
 
-# --- Lines of its own -------------------------------------------------------------
+# --- Lines of who it is -----------------------------------------------------------
 
-OWN_LINES = [
-    OwnLine(
+GIVEN_AT = NIGHT - timedelta(days=30)
+# The lines it may change: two of the owner's, one as they gave it and one it has
+# reworded, and two of its own.
+LINES = [
+    Line(
+        19,
+        "Juniper loves books.",
+        "",
+        GIVEN_AT,
+        GIVEN_AT,
+        0,
+        given="Juniper loves books.",
+    ),
+    Line(
+        20,
+        "Juniper tinkers with old clocks.",
+        "the clock",
+        GIVEN_AT,
+        NIGHT - timedelta(days=2),
+        1,
+        given="Juniper is a tinkerer.",
+    ),
+    Line(
         21,
         "I hum when I mend things.",
         "hummed",
@@ -433,7 +454,7 @@ OWN_LINES = [
         NIGHT - timedelta(days=1),
         4,
     ),
-    OwnLine(
+    Line(
         22,
         "I like the rain.",
         "the rain",
@@ -444,23 +465,35 @@ OWN_LINES = [
 ]
 
 
-def test_the_reflection_prompt_numbers_its_own_lines_with_how_they_have_held():
-    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, own_lines=OWN_LINES)
+def test_the_reflection_prompt_numbers_the_lines_it_may_change():
+    context = ReflectionContext(CONTEXT.day, [], STATS, [], {}, lines=LINES)
     text = reflection_prompt(context)
-    assert "Lines of your own about who you are:" in text
+    assert "Lines about who you are that you may change:" in text
+    assert "1. Juniper loves books. (given to you to start with)" in text
     assert (
-        "1. I hum when I mend things. (borne out 4 times, the last time last night)"
+        "2. Juniper tinkers with old clocks. (given to you to start with, now in your "
+        "own words)" in text
+    )
+    assert (
+        "3. I hum when I mend things. (borne out 4 times, the last time last night)"
         in text
     )
-    assert "2. I like the rain. (borne out 2 times, the last time 5 nights ago)" in text
-    assert "You have no lines of your own" in reflection_prompt(CONTEXT)
+    assert "4. I like the rain. (borne out 2 times, the last time 5 nights ago)" in text
+    assert "You hold no lines about who you are that you may change" in (
+        reflection_prompt(CONTEXT)
+    )
 
 
-def test_the_reflection_system_prompt_explains_lines_of_its_own():
-    text = reflection_system_prompt(IDENTITY)
-    assert f"up to {MAX_OWN_LINES} lines of your own" in text
+def test_the_reflection_system_prompt_explains_the_lines_it_may_change():
+    text = reflection_system_prompt(IDENTITY, locked=["Juniper decides its own day."])
+    assert "This is who you are:\n- Juniper decides its own day." in text
+    assert "some the Keeper gave you to start with" in text
+    assert f"up to {MAX_OWN_LINES} of your own" in text
     assert "copied exactly from today" in text
     assert "let go of one by its number to make room" in text
+    assert "only with evidence like a line's that it no longer fits you" in text
+    assert "one the Keeper gave you holds until you change it" in text
+    assert "This is who you are" not in reflection_system_prompt(IDENTITY)
 
 
 def test_lines_are_read_by_number_and_let_go_of_by_number():
@@ -469,20 +502,29 @@ def test_lines_are_read_by_number_and_let_go_of_by_number():
             "keep": [],
             "character": [
                 {"line": 0, "text": " I am braver than I was. ", "evidence": "x y z"},
-                {"line": 2, "text": "I love the rain.", "evidence": "a b c"},
-                {"line": 3, "text": "Out of range.", "evidence": "a b c"},
+                {"line": 4, "text": "I love the rain.", "evidence": "a b c"},
+                {"line": 5, "text": "Out of range.", "evidence": "a b c"},
                 {"line": 0, "text": "   ", "evidence": "a b c"},
                 {"line": False, "text": "Not a number.", "evidence": "a b c"},
             ],
-            "let_go": [1, 1, 7, True],
+            "let_go": [
+                {"line": 1, "evidence": " the rain on the roof "},
+                {"line": 1, "evidence": "the rain on the roof"},
+                {"line": 3},
+                {"line": 7, "evidence": ""},
+                {"line": True, "evidence": ""},
+                {"line": 2, "evidence": 4},
+                2,
+            ],
         }
     )
-    reflection = parse_reflection(answer, [], [], OWN_LINES)
+    reflection = parse_reflection(answer, [], [], LINES)
     assert reflection.character == (
         ProposedLine("I am braver than I was.", "x y z"),
         ProposedLine("I love the rain.", "a b c", 22),
     )
-    assert reflection.let_go == (21,)
+    # Whether a line needs its evidence is its character's to check.
+    assert reflection.let_go == (LetGo(19, "the rain on the roof"), LetGo(21))
 
 
 def test_what_evidence_may_quote_is_the_day_it_was_shown():

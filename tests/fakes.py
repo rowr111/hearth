@@ -253,5 +253,7 @@ def built_app(folder: Path) -> BuiltApp:
 # and its thinking use, and what the public view's pages, and what hearth sends the
 # front door, are made from.
 TOWN = load_town()
-RESIDENT = Identity("Juniper", "raccoon", (CharacterLine("Juniper mends things."),))
+RESIDENT = Identity("Juniper", "raccoon")
+# The owner's lines the tests of its character and its thinking give it.
+RESIDENT_LINES = (CharacterLine("Juniper mends things."),)
 NOW = datetime(2026, 11, 30, 15).astimezone()

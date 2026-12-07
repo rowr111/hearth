@@ -23,7 +23,7 @@ from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
 from hearth.town.world import Underway, WorldState, load_town
 
 TOWN = load_town()
-RESIDENT = Identity("Juniper", "raccoon", ())
+RESIDENT = Identity("Juniper", "raccoon")
 AFTERNOON = datetime(2026, 11, 27, 14).astimezone()
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
 

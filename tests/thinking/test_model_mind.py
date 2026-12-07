@@ -21,7 +21,7 @@ from hearth.remembering.nights import Nights
 from hearth.resident.beliefs import Beliefs, ProposedBelief
 from hearth.resident.character import Character, ProposedLine
 from hearth.resident.growth import Growth, Snapshot
-from hearth.resident.identity import Identity
+from hearth.resident.identity import CharacterLine, Identity
 from hearth.resident.interests import Interests
 from hearth.resident.needs import Needs
 from hearth.resident.practice import Practice
@@ -58,7 +58,7 @@ def status_error(cls, status):
 def make(conn, client, allowance=3.0, rng=None):
     clock = ManualClock(AFTERNOON)
     budget = Budget(conn, clock, allowance, PRICES)
-    identity = Identity("Juniper", "raccoon", ())
+    identity = Identity("Juniper", "raccoon")
     mind = ModelMind(claude(client), identity, Memory(conn), budget, rng=rng)
     world = World(TOWN, clock)
     needs = Needs(levels=dict.fromkeys(NEEDS, 0.3), updated_at=AFTERNOON)
@@ -255,8 +255,10 @@ def test_lines_from_its_diary_reach_the_prompt(conn, tmp_path):
     assert '- "I found a blue feather today."' in content
 
 
-def test_its_own_lines_reach_the_stable_prompt(conn):
-    character = Character(conn, Identity("Juniper", "raccoon", ()))
+def test_its_lines_reach_the_stable_prompt(conn):
+    character = Character(conn, Identity("Juniper", "raccoon"))
+    given = (CharacterLine("Juniper decides its own day.", locked=True),)
+    character.seed(given, AFTERNOON - timedelta(days=1))
     line = ProposedLine("I hum when I mend things.", "hummed all day long")
     character.revise([line], [], ["I hummed all day long."], AFTERNOON)
     client = FakeClient(good_reply("take a nap"))
@@ -265,7 +267,8 @@ def test_its_own_lines_reach_the_stable_prompt(conn):
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert (
-        "This is who you are:\n- I hum when I mend things." in call["system"][0]["text"]
+        "This is who you are:\n- Juniper decides its own day.\n- I hum when I mend "
+        "things." in call["system"][0]["text"]
     )
 
 

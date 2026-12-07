@@ -34,7 +34,7 @@ from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
 
 TOWN = load_town()
-RESIDENT = Identity(name="Juniper", species="raccoon", lines=())
+RESIDENT = Identity(name="Juniper", species="raccoon")
 MORNING = datetime(2026, 11, 27, 9).astimezone()
 
 

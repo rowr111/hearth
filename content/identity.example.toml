@@ -1,5 +1,6 @@
 # An example identity file. Copy it into data/identity/, name it after the resident
-# (for example thistle.toml), and make it your own. Keep one file there.
+# (for example thistle.toml), and make it your own. Keep one identity file there:
+# the lines file (see lines.example.toml) goes beside it.
 #
 # Only the owner edits this file; hearth only reads it.
 
@@ -21,16 +22,6 @@ look = "raccoon"
 # Optional: a few things the resident is into from the start, in a word or two each.
 # It finds interests of its own too, and can let these fade like any other.
 interests = ["bottle caps", "the moon"]
-
-# Character lines written by the owner. A locked line is an anchor: the resident can
-# grow around it but never changes or drops it. Unlocked lines are a starting point.
-
-[[lines]]
-text = "Thistle collects bottle caps and keeps them sorted by color."
-locked = true
-
-[[lines]]
-text = "Thistle is wary of strangers at first, then warms up quickly."
 
 # Optional: how the resident, the owner and the town are named on the pages in
 # another of their languages (here Japanese), written in that language. Each falls

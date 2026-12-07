@@ -53,7 +53,7 @@ from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_big_model, can_ask_big_model
-from hearth.thinking.prompts import bulleted, day_lines, introduction, own_texts
+from hearth.thinking.prompts import bulleted, day_lines, held_texts, introduction
 from hearth.thinking.providers.request import Picture, Provider
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
@@ -280,7 +280,7 @@ class ModelPainter:
         text = ask_big_model(
             self.provider,
             self.budget,
-            paint_system_prompt(self.identity, own_texts(self.character)),
+            paint_system_prompt(self.identity, held_texts(self.character)),
             paint_prompt(context),
             PAINT_MAX_TOKENS,
             PAINT_SCHEMA,
@@ -293,7 +293,7 @@ class ModelPainter:
         text = ask_big_model(
             self.provider,
             self.budget,
-            look_system_prompt(self.identity, own_texts(self.character)),
+            look_system_prompt(self.identity, held_texts(self.character)),
             look_prompt(context),
             LOOK_MAX_TOKENS,
             LOOK_SCHEMA,
@@ -304,9 +304,9 @@ class ModelPainter:
         return parse_looked(text) if text is not None else None
 
 
-def paint_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def paint_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are at the easel in your workshop, painting something of your own: "
         "whatever you like, however you like. It is yours: no one asked for it, and "
         "anyone who visits your town may see it, so keep it to what suits a gentle "
@@ -350,9 +350,9 @@ def paint_prompt(context: PaintingContext) -> str:
     return "\n".join(parts)
 
 
-def look_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def look_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are at the easel in your workshop, stepping back to look at what you "
         "have just painted, on the canvas. You may leave it as it is, or mend "
         "it: change a line where it is, by its number, so it stays in its place "

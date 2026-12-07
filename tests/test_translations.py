@@ -13,6 +13,7 @@ from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
+from hearth.resident.character import Character, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.town.finds import Find, Finds
@@ -23,7 +24,6 @@ from hearth.translations import (
     FEELINGS_KIND,
     MAX_TRIES,
     NOTES_KIND,
-    OWNER_LINE_KIND,
     PRACTICE_KIND,
     SOURCES,
     TOLD_KIND,
@@ -229,12 +229,9 @@ def test_the_day_s_gifts_wait_made_up_or_listed(conn):
     )
 
 
-def test_the_diary_the_owner_s_lines_and_its_crafts_wait_too(conn, tmp_path):
+def test_the_diary_and_its_crafts_wait_too(conn, tmp_path):
     diary = Diary(tmp_path / "diary")
     diary.write(at(1), "The lamp was lit early.")
-    identity = Identity(
-        "Juniper", "raccoon", (CharacterLine("Juniper mends broken things."),)
-    )
     crafts = Crafts(conn, TOWN)
     asked = crafts.ask(
         ProposedCraft(
@@ -245,14 +242,23 @@ def test_the_diary_the_owner_s_lines_and_its_crafts_wait_too(conn, tmp_path):
     )
     assert asked is not None
     crafts.answer(asked.id, True, at(3))
-    waiting = Translations(conn, diary=diary, identity=identity, crafts=crafts).waiting(
-        1000
-    )
-    # The owner's lines have no time of their own, so they come first.
-    assert waiting[0] == ("Juniper mends broken things.", OWNER_LINE_KIND)
+    waiting = Translations(conn, diary=diary, crafts=crafts).waiting(1000)
     assert ("The lamp was lit early.", DIARY_KIND) in waiting
     assert ("practice whittling", PRACTICE_KIND) in waiting
     assert ("whittling", "a craft Juniper asked to learn") in waiting
+
+
+def test_the_owner_s_lines_wait_as_they_wrote_them_and_as_reworded(conn):
+    character = Character(conn, Identity("Juniper", "raccoon"))
+    character.seed((CharacterLine("Juniper mends broken things."),), at(1))
+    [line] = character.owners_lines()
+    words = "Juniper mends broken clocks."
+    reworded = ProposedLine(words, "the lamp was lit early", line.id)
+    character.revise([reworded], [], ["The lamp was lit early."], at(2))
+    waiting = dict(Translations(conn).waiting(1000))
+    written = "a line the Keeper wrote about who Juniper is"
+    assert waiting["Juniper mends broken things."] == written
+    assert waiting[words] == f"{written}, in Juniper's own words"
 
 
 def test_a_text_in_both_languages_waits_no_more(conn):

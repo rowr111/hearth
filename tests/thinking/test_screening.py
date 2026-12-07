@@ -25,7 +25,7 @@ from hearth.thinking.screening import (
 from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 30, 18).astimezone()
-IDENTITY = Identity("Juniper", "raccoon", ())
+IDENTITY = Identity("Juniper", "raccoon")
 USED = Usage(800, 40)
 
 

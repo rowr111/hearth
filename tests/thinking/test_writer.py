@@ -6,7 +6,14 @@ from datetime import date, datetime, timedelta
 import anthropic
 import httpx2
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeClient, claude
+from fakes import (
+    PRICES,
+    RESIDENT_LINES,
+    ROUTINE_MODEL,
+    WRITING_MODEL,
+    FakeClient,
+    claude,
+)
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
@@ -181,7 +188,7 @@ def test_the_diary_prompt_holds_the_real_day():
 
 
 def test_the_diary_system_prompt_asks_for_the_truth_in_its_own_voice():
-    text = diary_system_prompt(IDENTITY)
+    text = diary_system_prompt(IDENTITY, ["Juniper mends things."])
     assert text.startswith("You are Juniper, a raccoon")
     assert "- Juniper mends things." in text
     assert "never make up events" in text
@@ -341,8 +348,9 @@ def test_the_pin_system_prompt_sets_limits():
         assert word not in text.lower()
 
 
-def test_its_own_lines_reach_everything_it_writes(conn):
+def test_its_lines_reach_everything_it_writes(conn):
     character = Character(conn, IDENTITY)
+    character.seed(RESIDENT_LINES, EVENING - timedelta(days=1))
     line = ProposedLine("I hum when I am busy.", "hummed all day long")
     character.revise([line], [], ["I hummed all day long."], EVENING)
     client = FakeClient(

@@ -219,7 +219,7 @@ class ModelMind:
         labels = list(observation.labels)
         now = world.clock.now()
         beliefs = self.beliefs.texts() if self.beliefs else []
-        own_lines = prompts.own_texts(self.character)
+        lines = prompts.held_texts(self.character)
         night = self.nights.latest() if self.nights else None
         people = (
             self.people.known(self.identity.keeper)
@@ -237,7 +237,7 @@ class ModelMind:
             else []
         )
         system = prompts.system_prompt(
-            self.identity, beliefs, own_lines, night, now, threads, interests
+            self.identity, beliefs, lines, night, now, threads, interests
         )
         recent = self.memory.recent_feed(RECENT_FEED)
         held = self.finds.held() if self.finds else None

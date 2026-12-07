@@ -34,7 +34,7 @@ from hearth.remembering.nights import Nights
 from hearth.resident.beliefs import Beliefs, ProposedBelief
 from hearth.resident.character import Character, ProposedLine
 from hearth.resident.growth import Growth, Snapshot
-from hearth.resident.identity import Identity
+from hearth.resident.identity import CharacterLine, Identity
 from hearth.resident.interests import HOBBY_NIGHTS, TIRED_CAP, ProposedInterest
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread
@@ -182,7 +182,7 @@ def test_a_line_its_day_bears_out_is_learned_and_can_be_let_go_of(conn):
             ProposedLine("I am secretly a dragon.", "breathed fire all day"),
         ]
     )
-    character = Character(conn, Identity("Juniper", "raccoon", ()))
+    character = Character(conn, Identity("Juniper", "raccoon"))
     loop = Loop(
         conn,
         TOWN,
@@ -196,18 +196,53 @@ def test_a_line_its_day_bears_out_is_learned_and_can_be_let_go_of(conn):
     assert 'learned about itself: "I notice small bright things."' in feed(
         conn, "noticed"
     )
-    assert character.own_texts() == ["I notice small bright things."]
+    assert character.texts() == ["I notice small bright things."]
 
     reflector.lines, reflector.let_go_all = [], True
     clock.advance(timedelta(days=1))
     loop.step()
-    assert [line.text for line in reflector.contexts[-1].own_lines] == [
+    assert [line.text for line in reflector.contexts[-1].lines] == [
         "I notice small bright things."
     ]
     assert 'changed its mind about itself: "I notice small bright things."' in feed(
         conn, "noticed"
     )
-    assert character.own_texts() == []
+    assert character.texts() == []
+
+
+def test_reflection_is_shown_the_owner_s_lines_and_may_let_an_unlocked_one_go(conn):
+    clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
+    yesterday = datetime(2026, 11, 26, 15).astimezone()
+    Memory(conn).remember(
+        yesterday, "garden", "found a blue feather by the stream", 0.6
+    )
+    character = Character(conn, Identity("Juniper", "raccoon"))
+    character.seed(
+        (
+            CharacterLine("Juniper decides its own day.", locked=True),
+            CharacterLine("Juniper fears the stream."),
+        ),
+        yesterday - timedelta(days=1),
+    )
+    reflector = FakeReflector()
+    reflector.let_go_all, reflector.let_go_evidence = True, "found a blue feather"
+    Loop(
+        conn,
+        TOWN,
+        clock,
+        Prefer("tidy the den"),
+        growth=Growth(conn),
+        reflector=reflector,
+        character=character,
+    ).step()
+    [context] = reflector.contexts
+    # The locked line opens its prompt; the other it is shown by number.
+    assert context.locked == ["Juniper decides its own day."]
+    assert [line.text for line in context.lines] == ["Juniper fears the stream."]
+    assert 'changed its mind about itself: "Juniper fears the stream."' in feed(
+        conn, "noticed"
+    )
+    assert character.texts() == ["Juniper decides its own day."]
 
 
 def test_each_night_s_summary_and_notes_are_kept_and_carried_forward(conn, tmp_path):

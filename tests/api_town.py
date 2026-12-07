@@ -24,13 +24,11 @@ NOW = datetime(2026, 11, 27, 15).astimezone()
 # A model with prices of its own, for the spending the pages show.
 SMALL = "small-model"
 PRICES = Prices({SMALL: Rates(input=0.10, output=0.50)})
-RESIDENT = Identity(
-    "Juniper",
-    "raccoon",
-    (
-        CharacterLine("Juniper mends broken things.", locked=True),
-        CharacterLine("Juniper fears boredom."),
-    ),
+RESIDENT = Identity("Juniper", "raccoon")
+# The owner's lines, written into the towns' databases as hearth does at its start.
+RESIDENT_LINES = (
+    CharacterLine("Juniper mends broken things.", locked=True),
+    CharacterLine("Juniper fears boredom."),
 )
 DAY = ["I hummed the whole time I fixed the lamp.", "a pale moth circling the lamp"]
 # Juniper in katakana, as the identity file can name it in Japanese.

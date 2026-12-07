@@ -51,7 +51,7 @@ from hearth.resident.beliefs import Beliefs
 from hearth.resident.character import Character
 from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
-from hearth.resident.identity import Identity, IdentityError, load_resident
+from hearth.resident.identity import Identity, IdentityError, load_lines, load_resident
 from hearth.resident.interests import Interests
 from hearth.resident.knowhow import KnowHow
 from hearth.resident.practice import Practice
@@ -549,6 +549,11 @@ def _run(args: argparse.Namespace) -> int:
         records = _open_records(
             conn, config.paths, town, resident, clock, finds_list, books
         )
+        # The owner's lines are read once, into a new database, and are its from then.
+        if not records.character.seeded():
+            lines = load_lines(config.paths.identity)
+            records.character.seed(lines, clock.now())
+            log.info("Starting out with the %d lines of the lines file.", len(lines))
         for name in records.interests.seed(resident.interests, clock.now()):
             log.info('Starting out interested in "%s".', name)
         thinkers = _scripted_thinkers(happenings, records.finds, gifts_list)
@@ -654,7 +659,7 @@ def _run(args: argparse.Namespace) -> int:
             resident.name,
             resident.species,
             loop.world.place.where,
-            len(resident.lines),
+            len(records.character.owners_lines()),
             len(records.character.own_lines()),
             args.mind,
             pace,
@@ -818,7 +823,7 @@ def _open_records(
         works=Works(conn),
         shelf=Shelf(conn, books, paths.books),
         diary=diary,
-        translations=Translations(conn, diary=diary, identity=resident, crafts=crafts),
+        translations=Translations(conn, diary=diary, crafts=crafts),
         knowledge=Knowledge(
             town,
             resident.keeper,

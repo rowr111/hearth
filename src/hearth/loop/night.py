@@ -188,7 +188,8 @@ class Reflecting:
             beliefs=beliefs.held(),
             practice=practice.described(at) if practice else {},
             memories=memorable(memory.memories_between(start, end, at)),
-            own_lines=self.character.own_lines() if self.character else (),
+            lines=self.character.changeable() if self.character else (),
+            locked=self.character.locked_texts() if self.character else (),
             earlier_nights=(
                 nights.recent(EARLIER_NIGHTS, before=day) if nights else ()
             ),

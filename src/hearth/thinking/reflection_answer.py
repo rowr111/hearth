@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from hearth.remembering.memory import StoredMemory
 from hearth.remembering.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS
 from hearth.resident.beliefs import EFFECTS, ProposedBelief
-from hearth.resident.character import OwnLine, ProposedLine
+from hearth.resident.character import LetGo, Line, ProposedLine
 from hearth.resident.crafts import ProposedCraft
 from hearth.resident.interests import Interest, ProposedInterest
 from hearth.resident.knowhow import ProposedTip, Tip
@@ -47,7 +47,8 @@ class Keep:
 @dataclass(frozen=True, slots=True)
 class Reflection:
     """What came of a night's reflection. `beliefs` is None to leave them as they
-    are. `let_go` holds the internal ids of its own lines it let go of. `summary` is
+    are. `let_go` holds the lines it let go of, by internal id, each with the
+    evidence it gave. `summary` is
     the day in its own words, if it gave one, and `notes` what it leaves itself for
     tomorrow. `threads` are the threads it opened, moved on or closed. `interests`
     are the interests the day fed, and `let_go_interests` the internal ids of those
@@ -61,7 +62,7 @@ class Reflection:
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
     character: tuple[ProposedLine, ...] = ()
-    let_go: tuple[int, ...] = ()
+    let_go: tuple[LetGo, ...] = ()
     summary: str | None = None
     notes: tuple[str, ...] = ()
     threads: tuple[ProposedThread, ...] = ()
@@ -105,7 +106,7 @@ def reflection_schema(
 ) -> dict[str, Any]:
     """The shape of a reflection's answer: the day summed up first, then beliefs about
     the activities measured often enough (if any), each lifting or lowering mood, the
-    moments to keep, by number, its own lines given and let go of, its threads, its
+    moments to keep, by number, its lines given and let go of, its threads, its
     interests, a craft it asks to learn (at one of `places`, by name), its views of
     what is on its mind (when anything is), what it settles about itself, and last
     its notes for tomorrow. The numbers are checked when the answer is read."""
@@ -128,7 +129,9 @@ def reflection_schema(
             "evidence": {"type": "string"},
         }
     )
-    properties["let_go"] = {"type": "array", "items": {"type": "integer"}}
+    properties["let_go"] = list_of(
+        {"line": {"type": "integer"}, "evidence": {"type": "string"}}
+    )
     properties["threads"] = list_of(
         {
             "thread": {"type": "integer"},
@@ -197,7 +200,7 @@ def parse_reflection(
     text: str,
     activities: Sequence[str],
     memories: Sequence[StoredMemory],
-    own_lines: Sequence[OwnLine] = (),
+    lines: Sequence[Line] = (),
     threads: Sequence[Thread] = (),
     people: Mapping[str, str] | None = None,
     crafts: Sequence[str] = (),
@@ -227,8 +230,8 @@ def parse_reflection(
         keep=_keeps(data.get("keep"), memories),
         summary=_summary(data.get("summary")),
         notes=_notes(data.get("notes")),
-        character=_lines(data.get("character"), own_lines),
-        let_go=_by_number(data.get("let_go"), own_lines),
+        character=_lines(data.get("character"), lines),
+        let_go=_let_go(data.get("let_go"), lines),
         threads=_threads(data.get("threads"), threads, people or {}, crafts),
         interests=_interests(data.get("interests"), interests, done),
         let_go_interests=_by_number(data.get("let_go_interests"), interests),
@@ -398,9 +401,9 @@ def _interests(
     return tuple(proposed)
 
 
-def _by_number(items: object, held: Sequence[Interest | OwnLine]) -> tuple[int, ...]:
-    """The internal ids of what is `held` (the interests it holds, or its own
-    lines) that it lets go of, named by number, each once."""
+def _by_number(items: object, held: Sequence[Interest]) -> tuple[int, ...]:
+    """The internal ids of the interests `held` that it lets go of, named by number,
+    each once."""
     if not isinstance(items, list):
         return ()
     ids = [
@@ -483,8 +486,9 @@ def _notes(items: object) -> tuple[str, ...]:
     return tuple(dict.fromkeys(notes))[:MAX_NOTES]
 
 
-def _lines(items: object, own_lines: Sequence[OwnLine]) -> tuple[ProposedLine, ...]:
-    """The lines given, each new (number 0) or one of its own lines by number."""
+def _lines(items: object, lines: Sequence[Line]) -> tuple[ProposedLine, ...]:
+    """The lines given, each new (number 0) or one of the `lines` it may change, by
+    number."""
     proposed = []
     for item in _dicts(items):
         number, words, evidence = (
@@ -494,15 +498,26 @@ def _lines(items: object, own_lines: Sequence[OwnLine]) -> tuple[ProposedLine, .
         )
         if not (
             is_whole(number)
-            and 0 <= number <= len(own_lines)
+            and 0 <= number <= len(lines)
             and isinstance(words, str)
             and words.strip()
             and isinstance(evidence, str)
         ):
             continue
-        line_id = own_lines[number - 1].id if number else None
+        line_id = lines[number - 1].id if number else None
         proposed.append(ProposedLine(words.strip(), evidence.strip(), line_id))
     return tuple(proposed)
+
+
+def _let_go(items: object, lines: Sequence[Line]) -> tuple[LetGo, ...]:
+    """The `lines` it lets go of, by number, each with the evidence it gave (which
+    only one of the owner's needs), each once."""
+    going = []
+    for item in _dicts(items):
+        number, evidence = item.get("line"), item.get("evidence", "")
+        if is_whole(number) and 1 <= number <= len(lines) and isinstance(evidence, str):
+            going.append(LetGo(lines[number - 1].id, evidence.strip()))
+    return tuple(dict.fromkeys(going))
 
 
 def _keeps(items: object, memories: Sequence[StoredMemory]) -> tuple[Keep, ...]:

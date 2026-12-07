@@ -42,7 +42,7 @@ from hearth.searching.page_text import page_text
 from hearth.searching.searxng import Result, Search, SearchError
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import allowed, call_or_none
-from hearth.thinking.prompts import bulleted, introduction, own_texts
+from hearth.thinking.prompts import bulleted, held_texts, introduction
 from hearth.thinking.providers.request import Answer, LookUp, Provider, Request
 from hearth.words import cut, one_line, shorten
 
@@ -165,10 +165,10 @@ class ModelLooker:
         model = self.provider.routine_model
         if not allowed(self.budget, model, "look anything up"):
             return None
-        own_lines = own_texts(self.character)
+        lines = held_texts(self.character)
         request = Request(
             model=model,
-            system=lookup_system_prompt(self.identity, own_lines),
+            system=lookup_system_prompt(self.identity, lines),
             prompt=lookup_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="low",
@@ -199,8 +199,8 @@ class SearchingLooker:
         model = self.provider.routine_model
         if not allowed(self.budget, model, "look anything up"):
             return None
-        own_lines = own_texts(self.character)
-        asked = self._search_words(context, own_lines)
+        lines = held_texts(self.character)
+        asked = self._search_words(context, lines)
         if asked is None:
             return None
         words = _typed(asked.text)
@@ -224,7 +224,7 @@ class SearchingLooker:
             return None
         request = Request(
             model=model,
-            system=reading_system_prompt(self.identity, own_lines),
+            system=reading_system_prompt(self.identity, lines),
             prompt=reading_prompt(context, words, pages, results),
             max_tokens=MAX_TOKENS,
             effort="low",
@@ -241,13 +241,13 @@ class SearchingLooker:
         )
 
     def _search_words(
-        self, context: LookupContext, own_lines: Sequence[str]
+        self, context: LookupContext, lines: Sequence[str]
     ) -> Answer | None:
         """The answer to what it types into the search box, or None if the model
         cannot be reached or its answer was cut short (see calls.call_or_none)."""
         request = Request(
             model=self.provider.routine_model,
-            system=search_words_system_prompt(self.identity, own_lines),
+            system=search_words_system_prompt(self.identity, lines),
             prompt=search_words_prompt(context),
             max_tokens=MAX_WORDS_TOKENS,
             effort="low",
@@ -340,9 +340,9 @@ def read_sources(
     return tuple(by_url.values())[:MAX_SOURCES]
 
 
-def lookup_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def lookup_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are sitting at the old terminal in the workshop, a salvaged screen that "
         "can search the web and open pages; nothing can be posted or sent from it. "
         "Look up the one thing you are given, then say in your own words what you "
@@ -353,12 +353,10 @@ def lookup_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> s
     )
 
 
-def search_words_system_prompt(
-    identity: Identity, own_lines: Sequence[str] = ()
-) -> str:
+def search_words_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     """For the first call through a search service: what it types into the box."""
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are sitting at the old terminal in the workshop, a salvaged screen with "
         "a box for searching the web; nothing can be posted or sent from it. You are "
         "given one thing to look up: say what you type into the search box to find "
@@ -369,10 +367,10 @@ def search_words_system_prompt(
     )
 
 
-def reading_system_prompt(identity: Identity, own_lines: Sequence[str] = ()) -> str:
+def reading_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
     """For the second call through a search service: what it found."""
     return (
-        f"{introduction(identity, own_lines)}\n\n"
+        f"{introduction(identity, lines)}\n\n"
         "You are sitting at the old terminal in the workshop, a salvaged screen that "
         "searches the web and opens pages; nothing can be posted or sent from it. It "
         "shows you what it found about the one thing you are looking up: read it, "

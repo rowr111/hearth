@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from hearth.mail.people import People
 from hearth.remembering.nights import Nights
 from hearth.resident.beliefs import Beliefs
-from hearth.resident.character import UNSUPPORTED_FOR, Character, how_it_ended
+from hearth.resident.character import UNSUPPORTED_FOR, Character, Line, how_it_ended
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import HOBBY_WITHIN, FormerInterest, Interest, Interests
 from hearth.resident.knowhow import KnowHow
@@ -46,7 +46,7 @@ def _who_it_is(
     name, keeper = names.name, names.keeper
     day = reflection_day(now)
     character = Character(conn, context.resident)
-    owner, own = context.resident.lines, character.own_lines()
+    owner, own = character.owners_lines(), character.own_lines()
     open_threads = Threads(conn).open_threads()
     interests = Interests(conn)
     active = interests.active(day)
@@ -58,6 +58,8 @@ def _who_it_is(
         still_wrote = words.say("self.still_keeper_wrote", name=name, keeper=keeper)
     else:
         still_wrote = words.say("self.still_you_wrote", name=name)
+    # Who wrote the owner's lines, as the one looking is told: "you", or the owner.
+    wrote = "keeper_wrote" if context.visitor else "you_wrote"
     return {
         "mind": listed(
             words.say("self.on_mind", name=name),
@@ -85,6 +87,7 @@ def _who_it_is(
                     {
                         "said": written(said, line.text),
                         "locked": words.say("self.locked") if line.locked else None,
+                        "first": _first_wrote(words, said, line, keeper, wrote),
                     }
                     for line in owner
                 ],
@@ -109,7 +112,7 @@ def _who_it_is(
         },
         "changes": listed(
             words.say("self.changed"),
-            _changes(words, said, character, believed),
+            _changes(words, said, character, believed, keeper, wrote),
             words.say("self.no_changes"),
         ),
         "decided": listed(
@@ -199,12 +202,39 @@ def _thread(
     return words.say("self.threads.item", text=said.text(thread.text), kind=kind)
 
 
+def _first_wrote(
+    words: Words, said: Translated, line: Line, keeper: str, wrote: str
+) -> str | None:
+    """What the owner first wrote, for one of their lines the resident has reworded:
+    `wrote` says who wrote it, as the one looking is told ("you_wrote" or
+    "keeper_wrote")."""
+    if line.given is None or line.text == line.given:
+        return None
+    return words.say(f"self.first_{wrote}", keeper=keeper, text=said.text(line.given))
+
+
 def _changes(
-    words: Words, said: Translated, character: Character, beliefs: Beliefs
+    words: Words,
+    said: Translated,
+    character: Character,
+    beliefs: Beliefs,
+    keeper: str,
+    wrote: str,
 ) -> list[object]:
-    """Every change to its own lines and its beliefs, newest first."""
+    """Every change to its lines and its beliefs, newest first: the lines of its own
+    it added, and those that faded, and every line it let go of, the owner's too
+    (`wrote` as for _first_wrote)."""
     events: list[tuple[datetime, str, str, str]] = []
     for line in character.history():
+        if line.from_owner:
+            if line.dropped_at is not None:
+                detail = words.say(
+                    f"self.changes.{wrote}",
+                    keeper=keeper,
+                    evidence=said.text(line.evidence),
+                )
+                events.append((line.dropped_at, "let_go", line.text, detail))
+            continue
         evidence = said.text(line.evidence)
         borne_out = words.say("self.changes.borne_out_by", evidence=evidence)
         events.append((line.formed_at, "added", line.text, borne_out))

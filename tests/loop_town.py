@@ -12,6 +12,7 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
+from hearth.resident.character import LetGo
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth
 from hearth.resident.interests import Interests
@@ -171,6 +172,8 @@ class FakeReflector:
         self.keep_first = keep_first
         self.lines = list(lines)
         self.let_go_all = False
+        # The evidence it lets each line go with, which only the owner's need.
+        self.let_go_evidence = ""
         self.take_up = None
         self.know_how = []
         self.half_remembered = []
@@ -189,7 +192,11 @@ class FakeReflector:
         keep = ()
         if self.keep_first and context.memories:
             keep = (Keep(context.memories[0].id, "I'll remember this one."),)
-        let_go = tuple(line.id for line in context.own_lines) if self.let_go_all else ()
+        let_go = (
+            tuple(LetGo(line.id, self.let_go_evidence) for line in context.lines)
+            if self.let_go_all
+            else ()
+        )
         return Reflection(
             beliefs=list(self.proposed),
             keep=keep,
