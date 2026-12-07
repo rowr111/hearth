@@ -49,8 +49,8 @@ painting always comes out the same, and the picture the resident looks at is the
 one kept.
 
 Some limits are on painting itself, also kept here: at most MOST_A_DAY goes at the
-easel in a real day (not a town day; see making.works' room_to_paint), kept or
-not, as each costs, and, so one subject does not take over, a word of a subject may
+easel in a real day, and one in a town day (see making.works' room_to_paint), kept
+or not, as each costs, and, so one subject does not take over, a word of a subject may
 be in at most SUBJECT_LIMIT of the last SUBJECTS_COMPARED paintings' subjects (see
 resting): past that, the word rests until older paintings make room for it again.
 """

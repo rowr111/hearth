@@ -19,7 +19,7 @@ from loop_town import (
 )
 
 from hearth.loop import Loop
-from hearth.making.works import LET_GO_AFTER, MOST_A_DAY, WRITING, Works
+from hearth.making.works import LET_GO_AFTER, MOST_A_TOWN_DAY, WRITING, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts
@@ -134,6 +134,9 @@ def desk_loop(conn, writer, **more):
         practice=Practice(conn),
         **more,
     )
+    # It sits at the desk, whatever it was doing when a loop before this stopped.
+    loop.world.state.location = "home"
+    loop.world.state.underway = None
     return loop, clock
 
 
@@ -252,8 +255,9 @@ def test_a_serial_begun_put_down_and_finished_at_the_desk(conn):
         'began a little fiction, "The Lantern Keeper", with its first part, '
         '"The Lamp"' in did
     )
-    clock.advance(timedelta(hours=3))
-    sit_at_the_desk(loop, clock)
+    loop2, clock2 = desk_loop(conn, writer)
+    clock2.advance(timedelta(days=1))
+    sit_at_the_desk(loop2, clock2)
     assert 'finished "The Lantern Keeper" with its last part, "The End"' in feed(
         conn, "did"
     )
@@ -276,7 +280,7 @@ def test_when_nothing_it_writes_can_be_kept_the_feed_says_so(conn):
 
 def test_the_desk_is_not_offered_once_it_has_had_its_goes_today(conn):
     works = Works(conn)
-    for number in range(MOST_A_DAY):
+    for number in range(MOST_A_TOWN_DAY):
         works.went(WRITING, MORNING + timedelta(minutes=number))
     loop, _ = desk_loop(conn, DeskWriter())
     offered = [move.label for move in loop.world.offered_moves()]

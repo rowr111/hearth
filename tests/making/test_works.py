@@ -17,7 +17,7 @@ from hearth.making.works import (
     FRAMES,
     LET_GO,
     LET_GO_AFTER,
-    MOST_A_DAY,
+    MOST_A_TOWN_DAY,
     MOST_FORM_CHARS,
     MOST_OPEN,
     MOST_PARTS,
@@ -91,7 +91,7 @@ def test_a_title_used_lately_is_not_used_again(conn):
 
 def test_it_has_so_many_goes_at_the_desk_a_town_day_kept_or_not(conn):
     works = Works(conn)
-    for number in range(MOST_A_DAY):
+    for number in range(MOST_A_TOWN_DAY):
         assert works.room_today(NOW)
         works.went(WRITING, NOW + timedelta(minutes=number))
     assert not works.room_today(NOW)
@@ -254,23 +254,40 @@ def test_its_writing_and_its_paintings_are_kept_apart(conn):
     assert works.painted_on(NOW.date()) == [painted]
     # Goes at the easel never count against how much it may write in a day, nor
     # goes at the desk against how much it may paint.
-    for minute in range(MOST_A_DAY):
+    for minute in range(MOST_A_TOWN_DAY):
         works.went(PAINTING, NOW + timedelta(minutes=minute))
     assert works.room_today(NOW)
-    for minute in range(MOST_A_DAY):
+    for minute in range(MOST_A_TOWN_DAY):
         works.went(WRITING, NOW + timedelta(hours=1, minutes=minute))
     assert not works.room_today(NOW)
     assert not works.room_to_paint(NOW + timedelta(hours=2), lambda moment: moment)
 
 
+def eight_times_as_fast(town: datetime) -> datetime:
+    """The real time at `town`, for a town running at eight times the real pace from
+    NOW: a town day goes by in three real hours."""
+    return NOW + (town - NOW) / 8
+
+
+def test_it_has_so_many_goes_at_the_easel_a_town_day_kept_or_not(conn):
+    works = Works(conn)
+    for minute in range(MOST_A_TOWN_DAY):
+        assert works.room_to_paint(NOW + timedelta(minutes=minute), eight_times_as_fast)
+        works.went(PAINTING, NOW + timedelta(minutes=minute))
+    assert not works.room_to_paint(NOW + timedelta(hours=1), eight_times_as_fast)
+    assert works.room_to_paint(NOW + timedelta(days=1), eight_times_as_fast)
+
+
 def test_it_has_so_many_goes_at_the_easel_a_real_day_kept_or_not(conn):
     works = Works(conn)
-    for hour in range(MOST_PAINTED_A_DAY):
-        assert works.room_to_paint(NOW + timedelta(hours=hour), lambda moment: moment)
-        works.went(PAINTING, NOW + timedelta(hours=hour))
-    later = NOW + timedelta(hours=MOST_PAINTED_A_DAY)
-    assert not works.room_to_paint(later, lambda moment: moment)
-    assert works.room_to_paint(later + timedelta(days=1), lambda moment: moment)
+    for day in range(MOST_PAINTED_A_DAY):
+        assert works.room_to_paint(NOW + timedelta(days=day), eight_times_as_fast)
+        works.went(PAINTING, NOW + timedelta(days=day))
+    # A new town day, but still the same real day.
+    later = NOW + timedelta(days=MOST_PAINTED_A_DAY)
+    assert not works.room_to_paint(later, eight_times_as_fast)
+    # Eight town days on is the next real day.
+    assert works.room_to_paint(NOW + timedelta(days=8), eight_times_as_fast)
     # What it kept does not count of itself: its goes do.
     assert works.paintings(5) == []
 
@@ -416,16 +433,30 @@ def test_it_may_rework_any_tune_but_one_reworked_on_its_last_go(conn):
     assert latest not in works.to_rework()
 
 
+def test_it_has_so_many_goes_at_the_keyboard_a_town_day_kept_or_not(conn):
+    works = Works(conn)
+    for minute in range(MOST_A_TOWN_DAY):
+        assert works.room_to_play(NOW + timedelta(minutes=minute), eight_times_as_fast)
+        works.went(MUSIC, NOW + timedelta(minutes=minute))
+    assert not works.room_to_play(NOW + timedelta(hours=1), eight_times_as_fast)
+    assert works.room_to_play(NOW + timedelta(days=1), eight_times_as_fast)
+    # Goes at the keyboard leave the easel's and the desk's alone.
+    assert works.room_to_paint(NOW + timedelta(hours=1), eight_times_as_fast)
+    assert works.room_today(NOW + timedelta(hours=1))
+
+
 def test_it_has_so_many_goes_at_the_keyboard_a_real_day_kept_or_not(conn):
     works = Works(conn)
-    for hour in range(MOST_PLAYED_A_DAY):
-        assert works.room_to_play(NOW + timedelta(hours=hour), lambda moment: moment)
-        works.went(MUSIC, NOW + timedelta(hours=hour))
-    later = NOW + timedelta(hours=MOST_PLAYED_A_DAY)
-    assert not works.room_to_play(later, lambda moment: moment)
-    assert works.room_to_play(later + timedelta(days=1), lambda moment: moment)
+    for day in range(MOST_PLAYED_A_DAY):
+        assert works.room_to_play(NOW + timedelta(days=day), eight_times_as_fast)
+        works.went(MUSIC, NOW + timedelta(days=day))
+    # A new town day, but still the same real day.
+    later = NOW + timedelta(days=MOST_PLAYED_A_DAY)
+    assert not works.room_to_play(later, eight_times_as_fast)
+    # Eight town days on is the next real day.
+    assert works.room_to_play(NOW + timedelta(days=8), eight_times_as_fast)
     # Goes at the keyboard leave the easel's and the desk's alone.
-    assert works.room_to_paint(later, lambda moment: moment)
+    assert works.room_to_paint(later, eight_times_as_fast)
     assert works.room_today(later)
     assert works.tunes(5) == []
 

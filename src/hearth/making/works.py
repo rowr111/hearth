@@ -27,15 +27,17 @@ that interest (see gone_out_about, and resident.interests).
 Every go at the desk, the easel or the keyboard is kept as it begins (see went),
 kept or not, as each costs: the limits a day count goes, not what was kept.
 
-Some limits are kept here, in code, whatever the writer says: at most MOST_A_DAY
-goes at the desk in a town day (see room_today), each piece asked to be up to
-MOST_WORDS words and kept up to WORDS_KEPT, so one that runs a little long is not
-thrown away; at most MOST_OPEN serials open at once, and MOST_PARTS parts to one,
-the last of which ends it; a title the same as one of the last TITLES_COMPARED (see
-same_title) is not taken, for a piece or a serial, since a part's own title may well
-be "Part one" again, nor for a painting or a tune the title of one of the last
-TITLES_COMPARED of its kind (a tune reworked may keep its own). A serial not written for LET_GO_AFTER is let go, its
-parts still kept.
+Some limits are kept here, in code, whatever the writer says: at most
+MOST_A_TOWN_DAY goes at the desk, the easel and the keyboard each in a town day
+(see room_today, room_to_paint and room_to_play), and at the easel and the keyboard
+no more than their own most in a real day either, as they cost the most; each piece
+asked to be up to MOST_WORDS words and kept up to WORDS_KEPT, so one that runs a
+little long is not thrown away; at most MOST_OPEN serials open at once, and
+MOST_PARTS parts to one, the last of which ends it; a title the same as one of the
+last TITLES_COMPARED (see same_title) is not taken, for a piece or a serial, since a
+part's own title may well be "Part one" again, nor for a painting or a tune the
+title of one of the last TITLES_COMPARED of its kind (a tune reworked may keep its
+own). A serial not written for LET_GO_AFTER is let go, its parts still kept.
 
 Everything it writes is kept in the cabinet at the gallery (see making.cabinet).
 """
@@ -66,7 +68,9 @@ FINISHED: Ending = "finished"
 PUT_DOWN: Ending = "put down"
 LET_GO: Ending = "let go"
 
-MOST_A_DAY = 3
+# The most goes at each of the desk, the easel and the keyboard in a town day, so
+# what it makes comes a little at a time through the real day.
+MOST_A_TOWN_DAY = 1
 # How many frames hang on the gallery's walls, each a painting at most.
 FRAMES = 6
 # How many slots each kind shown at the gallery has: a painting's frames, a tune's
@@ -258,10 +262,13 @@ class Works:
     def room_to_paint(
         self, now: datetime, real_time: Callable[[datetime], datetime]
     ) -> bool:
-        """Whether it may paint again at `now`: fewer than making.paintings'
-        MOST_A_DAY goes at the easel in the real day it is now (see
-        room_in_a_real_day). `real_time` is the real moment of a town moment."""
-        return self._room_in_a_real_day(PAINTING, MOST_PAINTED_A_DAY, now, real_time)
+        """Whether it may paint again at `now`: fewer than MOST_A_TOWN_DAY goes at
+        the easel in the town day `now` is in, and fewer than making.paintings'
+        MOST_A_DAY in the real day it is now (see room_in_a_real_day). `real_time`
+        is the real moment of a town moment."""
+        return self._room_in_a_town_day(PAINTING, now) and self._room_in_a_real_day(
+            PAINTING, MOST_PAINTED_A_DAY, now, real_time
+        )
 
     def tune(
         self,
@@ -373,10 +380,13 @@ class Works:
     def room_to_play(
         self, now: datetime, real_time: Callable[[datetime], datetime]
     ) -> bool:
-        """Whether it may make up a tune again at `now`: fewer than making.tunes'
-        MOST_A_DAY goes at the keyboard in the real day it is now (see
+        """Whether it may make up a tune again at `now`: fewer than MOST_A_TOWN_DAY
+        goes at the keyboard in the town day `now` is in, and fewer than
+        making.tunes' MOST_A_DAY in the real day it is now (see
         room_in_a_real_day). `real_time` is the real moment of a town moment."""
-        return self._room_in_a_real_day(MUSIC, MOST_PLAYED_A_DAY, now, real_time)
+        return self._room_in_a_town_day(MUSIC, now) and self._room_in_a_real_day(
+            MUSIC, MOST_PLAYED_A_DAY, now, real_time
+        )
 
     def went(self, kind: Kind, at: datetime) -> None:
         """Keep a go at making something of `kind` (WRITING, at the desk,
@@ -511,14 +521,9 @@ class Works:
         return self._made_on(WRITING, day)
 
     def room_today(self, now: datetime) -> bool:
-        """Whether it may write more today: it has had fewer than MOST_A_DAY goes
-        at the desk in the town day `now` is in, kept or not."""
-        start, end = today_span(now)
-        [goes] = self.conn.execute(
-            "SELECT COUNT(*) FROM making_goes WHERE kind = ? AND at >= ? AND at < ?",
-            (WRITING, db_time(start), db_time(end)),
-        ).fetchone()
-        return goes < MOST_A_DAY
+        """Whether it may write more today: it has had fewer than MOST_A_TOWN_DAY
+        goes at the desk in the town day `now` is in, kept or not."""
+        return self._room_in_a_town_day(WRITING, now)
 
     def latest(self, limit: int) -> list[Work]:
         """The last `limit` things it wrote, newest first."""
@@ -615,6 +620,16 @@ class Works:
         )
         folded = fold(title)
         return any(fold(row["title"]) == folded for row in rows)
+
+    def _room_in_a_town_day(self, kind: Kind, now: datetime) -> bool:
+        """Whether it has had fewer than MOST_A_TOWN_DAY goes at making something
+        of `kind` in the town day `now` is in, kept or not."""
+        start, end = today_span(now)
+        [goes] = self.conn.execute(
+            "SELECT COUNT(*) FROM making_goes WHERE kind = ? AND at >= ? AND at < ?",
+            (kind, db_time(start), db_time(end)),
+        ).fetchone()
+        return goes < MOST_A_TOWN_DAY
 
     def _room_in_a_real_day(
         self,

@@ -58,6 +58,8 @@ def keyboard_loop(conn, composer, **more):
         **more,
     )
     loop.world.state.location = "workshop"
+    # It sits at the keyboard, whatever it was doing when a loop before this stopped.
+    loop.world.state.underway = None
     return loop, clock
 
 
@@ -278,8 +280,9 @@ def test_what_it_leaves_out_or_has_no_room_for_goes_in_the_record_crate(conn):
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
     composer.listened = Listened("Quiet.", "", jukebox=False)
-    clock.advance(timedelta(hours=1))
-    play_at_the_keyboard(loop, clock)
+    loop2, clock2 = keyboard_loop(conn, composer)
+    clock2.advance(timedelta(days=1))
+    play_at_the_keyboard(loop2, clock2)
     assert [work.title for work in works.put_away(MUSIC)] == ["Turns", "Steps"]
     assert not [line for line in feed(conn, "did") if line.startswith("put")]
 
@@ -321,7 +324,7 @@ def test_when_nothing_comes_at_the_keyboard_the_feed_says_so(conn):
     # Nor from a tune without a melody it could read.
     composer = KeyboardComposer(Composed("a march", "High", "melody C9:1"))
     loop2, clock2 = keyboard_loop(conn, composer)
-    clock2.advance(timedelta(hours=1))
+    clock2.advance(timedelta(days=1))
     play_at_the_keyboard(loop2, clock2)
     assert Works(conn).tunes(5) == []
     assert composer.listens == []

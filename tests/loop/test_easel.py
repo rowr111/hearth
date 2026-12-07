@@ -61,6 +61,8 @@ def easel_loop(conn, tmp_path, painter, screener=None, **more):
         **more,
     )
     loop.world.state.location = "workshop"
+    # It stands at the easel, whatever it was doing when a loop before this stopped.
+    loop.world.state.underway = None
     return loop, clock
 
 
@@ -181,10 +183,12 @@ def test_a_painting_that_does_not_pass_its_check_is_not_kept(conn, tmp_path):
     assert goes_at_the_easel(conn) == 1
     # Nor is one that could not be checked.
     screener.verdict = None
-    clock.advance(timedelta(hours=1))
+    loop2, clock2 = easel_loop(conn, tmp_path, painter, screener)
+    clock2.advance(timedelta(days=1))
     painter.paintings.append(Painted("a sketch", "Noon", "the sun", SUN))
-    paint_at_the_easel(loop, clock)
+    paint_at_the_easel(loop2, clock2)
     assert Works(conn).paintings(5) == []
+    assert goes_at_the_easel(conn) == 2
 
 
 def test_when_nothing_comes_at_the_easel_the_feed_says_so(conn, tmp_path):
@@ -196,7 +200,7 @@ def test_when_nothing_comes_at_the_easel_the_feed_says_so(conn, tmp_path):
         tmp_path,
         EaselPainter(Painted("a sketch", "Nothing", "nothing", "star 1 2")),
     )
-    clock2.advance(timedelta(hours=1))
+    clock2.advance(timedelta(days=1))
     paint_at_the_easel(loop2, clock2)
     assert Works(conn).paintings(5) == []
     # Each go counted all the same.
@@ -292,8 +296,9 @@ def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path
     loop, clock = easel_loop(conn, tmp_path, painter)
     paint_at_the_easel(loop, clock)
     painter.looked = Looked("Quiet.", "Dusk", hang=False)
-    clock.advance(timedelta(hours=1))
-    paint_at_the_easel(loop, clock)
+    loop2, clock2 = easel_loop(conn, tmp_path, painter)
+    clock2.advance(timedelta(days=1))
+    paint_at_the_easel(loop2, clock2)
     assert "Noon" not in hung(conn).values() and "Dusk" not in hung(conn).values()
     assert [work.title for work in works.put_away(PAINTING)] == ["Dusk", "Noon"]
     assert not [line for line in feed(conn, "did") if line.startswith("hung")]
