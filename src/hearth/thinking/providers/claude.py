@@ -3,9 +3,11 @@
 A request goes out as Anthropic's own: a system prompt that comes again unchanged is
 kept in Anthropic's cache for an hour, the effort and any JSON schema go in its
 output settings, a look-up gets its web search and web fetch tools, with their
-limits, and a picture goes before the prompt, as an image. A request to the big model that it refuses is re-run on Anthropic's own
-fallback model within the same call, instead of simply stopping. When searching runs
-long, the API pauses the turn, and it is carried on.
+limits, and a picture goes before the prompt, as an image. The models think before
+answering when they choose to, so the answer's room is THINKING_ROOM more than the
+request asks for. A request to the big model that it refuses is re-run on
+Anthropic's own fallback model within the same call, instead of simply stopping.
+When searching runs long, the API pauses the turn, and it is carried on.
 
 Every attempt a response was billed for is told to the caller, at its own model's
 rates (see attempts). If the model cannot be reached, or answers with an error,
@@ -25,6 +27,7 @@ import anthropic
 from hearth.outbound import busy, try_again_once
 from hearth.thinking.budget import Usage
 from hearth.thinking.providers.request import (
+    THINKING_ROOM,
     Answer,
     Bill,
     LookUp,
@@ -183,7 +186,7 @@ def anthropic_request(request: Request) -> dict[str, Any]:
         ]
     params: dict[str, Any] = {
         "model": request.model,
-        "max_tokens": request.max_tokens,
+        "max_tokens": request.max_tokens + THINKING_ROOM,
         "system": system,
         "messages": [{"role": "user", "content": content}],
         "output_config": output,

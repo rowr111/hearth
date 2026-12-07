@@ -8,18 +8,20 @@ which kind, and makes up one thing that could be there, though it may be a surpr
 an object small, ordinary and lying about, that it could carry, and nothing alive,
 valuable, sharp or dangerous, no money or messages, nothing that belongs to anyone,
 nothing magical; a sight only seen. Gentle, and right for anyone of any age. It gives
-its name ("a blue feather") and how coming across it reads, after "found" or "saw"
-("a blue feather caught in the reeds"). When plain code asks for a broken object (see
-finds' broken_to_find), it says what is wrong with it too, something patient paws
-could mend at a workbench ("two of its ribs are bent").
+its name ("a blue feather") and the rest of how coming across it reads, after "found"
+or "saw" ("caught in the reeds"), which are joined into one line that always begins
+with the name. When plain code asks for a broken object (see finds' broken_to_find),
+it says what is wrong with it too, something patient paws could mend at a workbench
+("two of its ribs are bent").
 
-What it says is checked: a short name with "a", "an" or "some", one short line that
-begins with it, not like anything in its collection, on the shelf of half-mended
-things, found lately or listed, what is wrong with a broken one short too, and never
-calling it by its kind (see made_up_thing, which checks the gifts the model makes
-up too: see offering). When the model cannot be asked (the day's allowance, a model
-that cannot be reached, an answer that stopped early or does not hold up), something
-listed is come across instead, as it always is with simple rules, and it is whole.
+What it says is checked: a short name with "a", "an" or "some", one short line once
+joined, not like anything in its collection, on the shelf of half-mended things,
+found lately or listed, what is wrong with a broken one short too and not said in
+its line as well, and never calling it by its kind (see made_up_thing, which checks
+the gifts the model makes up too: see offering). When the model cannot be asked (the
+day's allowance, a model that cannot be reached, an answer that stopped early or
+does not hold up), something listed is come across instead, as it always is with
+simple rules, and it is whole.
 """
 
 import json
@@ -30,6 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
+from hearth.remembering.fixation import content_words
 from hearth.thinking.answers import object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_or_none
@@ -50,8 +53,14 @@ MAX_CHARS = 120
 MAX_WRONG_WORDS = 10
 # What a name begins with, so "kept a blue feather" reads right.
 ARTICLES = ("a ", "an ", "some ")
+# A broken one's line says what is wrong with it, which only what is wrong may say,
+# when the rest of it shares this many of the main words of what is wrong (or all
+# of them, when there are fewer).
+SAID_WRONG_WORDS = 2
 
-FIND_SCHEMA = object_schema({"name": {"type": "string"}, "text": {"type": "string"}})
+# Its name, and the rest of how coming across it reads, after the name: the two are
+# joined into one line, so it always begins with its name.
+FIND_SCHEMA = object_schema({"name": {"type": "string"}, "rest": {"type": "string"}})
 # A broken one says what is wrong with it too.
 BROKEN_FIND_SCHEMA = object_schema(
     {**FIND_SCHEMA["properties"], "wrong": {"type": "string"}}
@@ -160,16 +169,18 @@ def finder_system_prompt(species: str, town: str | None = None) -> str:
         "anything sharp, jagged or dangerous, such as broken glass. Say what is "
         f"wrong with it in a short lowercase clause of at most {MAX_WRONG_WORDS} "
         'words that reads on its own, with no full stop ("two of its ribs are '
-        'bent", "it plays three notes and stops").\n\n'
+        'bent", "it plays three notes and stops"); the rest of its line never says '
+        "what is wrong with it.\n\n"
         "A sight is only seen, never taken: a heron standing on one leg, frost on "
         "a spider's web, a rainbow over the stream. It may be passing or still.\n\n"
         "It belongs to the place: something that could be there, though it may be "
         "a surprise. Keep it gentle and right for anyone of any age. It must not be "
         "like any of the things you are told it already has or came across.\n\n"
         f'Give its name, a few words beginning with "a", "an" or "some" ("a blue '
-        'feather"), and how coming across it reads: one lowercase line of at most '
-        f"{MAX_WORDS} words that begins with its name and says where or how it was "
-        '("a blue feather caught in the reeds"), with no full stop. The line is '
+        'feather"), and the rest of its line: the lowercase words that follow its '
+        'name to say where or how it was ("caught in the reeds"), with no full '
+        "stop, never the name again. Together they make one line of at most "
+        f'{MAX_WORDS} words ("a blue feather caught in the reeds"). The line is '
         'read in its log after "found", for something picked up, or "saw", for a '
         "sight, so it describes the thing and is not a sentence of its own: what "
         'moves is told with -ing words ("saw a heron standing on one leg", "saw '
@@ -224,34 +235,39 @@ def made_up_thing(
     data: Any, broken: bool, avoid: Sequence[str], species: str, what: str
 ) -> tuple[str, str, str | None] | None:
     """A thing the model made up, from the object it answered with (`data`): its
-    name, how coming across it reads, and what is wrong with it if it is `broken`,
-    each tidied; or None, logged as the `what` ("find made up"), if it does not hold
-    up: a name that is not a few words with "a", "an" or "some", a line that is not
-    one short line beginning with the name, what is wrong with a broken one missing
-    or not one short clause, calling the resident by its kind, or too like what it
-    must not be like (`avoid`)."""
+    name, how coming across it reads (its name and the rest of its line, joined),
+    and what is wrong with it if it is `broken`, each tidied; or None, logged as the
+    `what` ("find made up"), if it does not hold up: a name that is not a few words
+    with "a", "an" or "some", a line that is not one short line, what is wrong with
+    a broken one missing or not one short clause, or said in its line too (see
+    SAID_WRONG_WORDS), calling the resident by its kind, or too like what it must
+    not be like (`avoid`)."""
     try:
         name = one_line(data["name"]).strip().rstrip(".").strip()
-        line = one_line(data["text"]).strip().rstrip(".").strip()
-        multiline = "\n" in str(data["text"]).strip()
+        rest = one_line(data["rest"]).strip().rstrip(".").strip()
+        multiline = "\n" in str(data["rest"]).strip()
         wrong = one_line(data["wrong"]).strip().rstrip(".").strip() if broken else None
     except (KeyError, TypeError) as error:
         log.warning("The %s could not be used: %s", what, error)
         return None
-    lowered, said = name.lower(), line.lower()
+    lowered = name.lower()
     if not lowered.startswith(ARTICLES) or len(name.split()) > MAX_NAME_WORDS:
         log.warning("The %s had no proper name: %r", what, name)
         return None
+    # The rest may begin with the name again, as a whole line would.
+    if rest.lower() == lowered or rest.lower().startswith(f"{lowered} "):
+        rest = rest[len(name) :].strip()
+    line = joined(name, rest)
     if multiline or len(line.split()) > MAX_WORDS or len(line) > MAX_CHARS:
         log.warning("The %s was not one short line: %r", what, line)
-        return None
-    if not said.startswith(lowered):
-        log.warning("The %s did not begin with its name: %r", what, line)
         return None
     if wrong is not None and (
         not wrong or len(wrong.split()) > MAX_WRONG_WORDS or len(wrong) > MAX_CHARS
     ):
         log.warning("What is wrong with the %s was not short: %r", what, wrong)
+        return None
+    if wrong is not None and says_wrong(rest, wrong):
+        log.warning("The %s said what is wrong with it in its line: %r", what, line)
         return None
     if species and any(
         f"the {species.lower()}" in words.lower() for words in (line, wrong or "")
@@ -262,3 +278,20 @@ def made_up_thing(
         log.info("The %s was too like one it has: %r", what, name)
         return None
     return name, line, wrong
+
+
+def joined(name: str, rest: str) -> str:
+    """A made-up thing's line: its name, and the rest of the line after it, if any
+    (with no space before a comma or semicolon it begins with)."""
+    if not rest:
+        return name
+    return f"{name}{rest}" if rest.startswith((",", ";")) else f"{name} {rest}"
+
+
+def says_wrong(rest: str, wrong: str) -> bool:
+    """Whether the rest of a broken thing's line says what is wrong with it: it
+    shares SAID_WRONG_WORDS of the main words of what is wrong, or all of them when
+    there are fewer ("with a bent tip", for "its tip is bent")."""
+    faults = content_words(wrong)
+    shared = content_words(rest) & faults
+    return bool(faults) and len(shared) >= min(SAID_WRONG_WORDS, len(faults))

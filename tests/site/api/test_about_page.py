@@ -145,8 +145,8 @@ def test_the_town_s_day_is_told_in_real_time_at_its_pace_now(town, pace, day):
     _, _, visitor = town
     [time] = answer(about(at_pace(visitor, pace)), "Daytime")
     assert text(time) == (
-        f"The town keeps time of its own: a day there passes in {day} here, so its "
-        "mornings and nights need not match yours."
+        f"The town runs on its own clock: a day there lasts {day} of real time, so "
+        "its mornings and nights may not line up with yours."
     )
 
 
@@ -154,7 +154,7 @@ def test_a_clock_that_is_not_the_town_s_keeps_real_time(town):
     _, _, visitor = town
     assert isinstance(visitor.clock, ManualClock)
     [time] = answer(about(visitor), "Daytime")
-    assert "a day there passes in 24 hours here" in text(time)
+    assert "a day there lasts 24 hours of real time" in text(time)
 
 
 @pytest.mark.parametrize(

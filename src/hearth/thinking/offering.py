@@ -7,15 +7,16 @@ like, and makes up EACH_KIND gifts of each kind for them in one answer: food the
 resident would wash in the stream and eat, a small trinket it could keep, and
 something with a small fault it could mend at a workbench. Warm, kind or
 plain, funny or a bit odd, never mean, and right for anyone of any age. Each has a
-name ("a honey cake") and how coming across it reads, after "found" ("a honey cake
-wrapped in a fig leaf"); something to mend says what is wrong with it too ("its key
-will not turn").
+name ("a fig roll") and the rest of how coming across it reads, after "found" ("in a
+paper twist"), joined into one line; something to mend says what is wrong with it
+apart ("its crank sticks").
 
 So that no two sets are made alike, each call is shown EXAMPLES_SHOWN examples of
-each kind and THEMES_SHOWN themes to lean toward, drawn at random from the day's
-ideas (see gift_ideas); with none, examples drawn from the list, and no themes. The
-examples only show what a kind can be: none of them is ever offered, nor one much
-like it, nor the gift the instructions name to show how one is written (WRITTEN).
+each kind and THEMES_SHOWN themes to lean toward, dealt out in turn from the day's
+ideas (see gift_ideas, and GiftIdeas.dealt); with none, examples drawn at random
+from the list, and no themes. The examples only show what a kind can be: none of
+them is ever offered, nor one much like it, nor the gifts the instructions show to
+say how one is written (WRITTEN).
 
 What it says is checked as a find made up is (see finder's made_up_thing), with no
 link in it, and none like another of the day's. Any that does not hold up, or all of
@@ -50,14 +51,16 @@ from hearth.words import has_link
 
 log = logging.getLogger(__name__)
 
-# Room for the answer after any thinking the small model does first, which can
-# take most of a thousand tokens.
-MAX_TOKENS = 4096
+MAX_TOKENS = 1024
 # What the call is for, in the log, and what the resident is too tired to do when
 # the day's allowance does not allow it.
 DOING = "make up the day's gifts"
-# The gift the instructions name to show how one is written, never offered.
-WRITTEN = "a honey cake"
+# The gifts the instructions show to say how one is written, food and something to
+# mend: never offered, and none of the list's, so the list may still offer its own.
+WRITTEN = (
+    Gift("food", "a fig roll", "a fig roll in a paper twist"),
+    Gift("mend", "a music tin", "a music tin painted with roses", "its crank sticks"),
+)
 # Each kind as the prompts name many of them.
 KINDS_NAMED: Mapping[GiftKind, str] = {
     "food": "food",
@@ -65,7 +68,8 @@ KINDS_NAMED: Mapping[GiftKind, str] = {
     "mend": "things to mend",
 }
 
-GIFT = {"name": {"type": "string"}, "text": {"type": "string"}}
+# Its name, and the rest of how coming across it reads (see finder's FIND_SCHEMA).
+GIFT = {"name": {"type": "string"}, "rest": {"type": "string"}}
 OFFERINGS_SCHEMA = object_schema(
     {
         "food": list_of(GIFT),
@@ -162,7 +166,7 @@ class ModelOfferer:
         )
         # Nothing like what they were offered lately, nor like an example shown.
         never = [*avoid, *(name for names in examples.values() for name in names)]
-        never.append(WRITTEN)
+        never += [gift.name for gift in WRITTEN]
         made = parse_offerings(text, never, self.species) if text is not None else []
         return self.scripted.fill(made, never, rng)
 
@@ -170,9 +174,9 @@ class ModelOfferer:
 def drawn(
     ideas: GiftIdeas | None, listed: Sequence[Gift], rng: random.Random
 ) -> tuple[dict[GiftKind, list[str]], list[str]]:
-    """EXAMPLES_SHOWN examples of each kind and THEMES_SHOWN themes, drawn at random
-    from the day's `ideas`; with none, examples drawn from the `listed` gifts, and
-    no themes."""
+    """EXAMPLES_SHOWN examples of each kind and THEMES_SHOWN themes from the
+    `ideas` dealt to this set (see GiftIdeas.dealt), in a random order; with none,
+    examples drawn at random from the `listed` gifts, and no themes."""
     if ideas is None:
         names = {
             kind: [g.name for g in listed if g.kind == kind] for kind in GIFT_KINDS
@@ -208,6 +212,7 @@ def gift_kinds(species: str) -> str:
 
 
 def offerer_system_prompt(species: str, town: str | None = None) -> str:
+    food, mend = WRITTEN
     return (
         f"You make up the gifts visitors may leave for a {species} that lives on its "
         f"own in {town_named(town, 'quiet little town')}. Each day each visitor has "
@@ -224,17 +229,26 @@ def offerer_system_prompt(species: str, town: str | None = None) -> str:
         "offered lately.\n\n"
         "Say what is wrong with something to mend in a short lowercase clause of "
         f"at most {MAX_WRONG_WORDS} words that reads on its own, with no full stop "
-        '("two of its ribs are bent", "its key will not turn"); its name and line '
-        "never say what is wrong with it.\n\n"
+        '("two of its ribs are bent", "its key will not turn"); its name and the '
+        "rest of its line never say what is wrong with it.\n\n"
         'Give each its name, a few words beginning with "a", "an" or "some" '
-        f'("{WRITTEN}"), and how it looks: one short, plain lowercase line of at '
-        f'most {MAX_WORDS} words that begins with its name ("{WRITTEN} wrapped in a '
-        f'fig leaf"), with no full stop. {WRITTEN.capitalize()} only shows how a '
-        "gift is written, and is never offered. The line is read in its log after "
-        '"found", so it describes the thing and is not a sentence of its own, and '
-        "it never says where the thing is, as that is always the hollow. No links "
-        f"or web addresses. Never name the {species} or call it the {species}."
+        f'("{food.name}"), and the rest of its line: the short, plain lowercase '
+        "words that follow its name to say how it looks "
+        f'("{rest_of(food)}"), with no full stop, never the name again. Together '
+        f'they make one line of at most {MAX_WORDS} words ("{food.text}"), read '
+        'in its log after "found", so it describes the thing and is not a '
+        "sentence of its own, and it never says where the thing is, as that is "
+        "always the hollow. Something to mend is written the same way, with what "
+        f'is wrong with it said apart: "{mend.name}", "{rest_of(mend)}", '
+        f'"{mend.wrong}". {food.name.capitalize()} and {mend.name} only show how a '
+        "gift is written, and are never offered. No links or web addresses. Never "
+        f"name the {species} or call it the {species}."
     )
+
+
+def rest_of(gift: Gift) -> str:
+    """The rest of a gift's line, after its name."""
+    return gift.text.removeprefix(gift.name).strip()
 
 
 def offer_prompt(

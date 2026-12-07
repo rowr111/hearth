@@ -2,7 +2,8 @@
 
 A job builds a Request: the model, the system prompt (and whether it comes again
 unchanged call after call, so a provider that can keep it between calls should), the
-one prompt, how long the answer may be, how much effort to spend on it, and, when
+one prompt, how long the answer may be (the provider adds THINKING_ROOM for any
+thinking first), how much effort to spend on it, and, when
 the job needs them, a JSON schema the answer must follow, limits for looking things
 up on the web while answering, and a picture to look at, with its kind, which goes
 before the prompt (a model that cannot see one answers with an error, as Unreachable
@@ -30,6 +31,9 @@ type Effort = Literal["low", "medium", "high"]
 type Stopped = Literal["done", "refused", "cut short"]
 # Told each attempt a call was billed for: the model that made it, and what it used.
 type Bill = Callable[[str, Usage], None]
+# A model may think before it answers, and its thinking counts toward how long the
+# answer may be, so a provider gives it this much more room than the job asks for.
+THINKING_ROOM = 4096
 
 
 class Unreachable(Exception):

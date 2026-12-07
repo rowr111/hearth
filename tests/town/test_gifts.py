@@ -2,15 +2,17 @@ import random
 from datetime import date, datetime, timedelta
 
 import pytest
-from gifting import BELL, CAKE, FROG, ideas
+from gifting import BELL, CAKE, FROG, ideas, many_ideas
 
 from hearth.mail.people import KEEPER
 from hearth.town.gifts import (
     EACH_KIND,
+    EXAMPLES_SHOWN,
     GIFT_KINDS,
     GIFTS_FILE,
     IDEAS_WITHIN,
     OFFERED_WITHIN,
+    THEMES_SHOWN,
     Gift,
     GiftsError,
     Offerings,
@@ -195,3 +197,49 @@ def test_the_latest_ideas_and_those_of_the_days_before_not_to_repeat(conn):
     offerings.keep_ideas(ideas(DAY), NOW)
     assert offerings.latest_ideas() == ideas(DAY)
     assert len(offerings.ideas_lately(DAY)) == 3
+
+
+def test_each_set_of_the_day_is_dealt_the_next_share_of_its_ideas():
+    many = many_ideas(DAY)
+    dealt = [many.dealt(turn) for turn in range(8)]
+    for share in dealt:
+        assert share.day == DAY
+        assert all(len(share.examples[kind]) == EXAMPLES_SHOWN for kind in GIFT_KINDS)
+        assert len(share.themes) == THEMES_SHOWN
+    assert dealt[0].themes == ("theme 0", "theme 1", "theme 2")
+    assert dealt[1].examples["food"] == ("a food idea 2", "a food idea 3")
+    # The day's first sets share none: 5 sets' examples and 6 sets' themes.
+    for kind in GIFT_KINDS:
+        firsts = [name for share in dealt[:5] for name in share.examples[kind]]
+        assert len(set(firsts)) == len(firsts)
+    themes = [theme for share in dealt[:6] for theme in share.themes]
+    assert len(set(themes)) == len(themes)
+    # Then round again from the start, the themes not as they were.
+    assert dealt[6].themes == ("theme 18", "theme 19", "theme 0")
+    assert dealt[5].examples == dealt[0].examples
+    assert len({share.themes for share in dealt}) == len(dealt)
+
+
+def test_ideas_no_more_than_a_set_is_shown_are_all_dealt_to_each():
+    few = ideas(DAY)
+    assert few.dealt(0) == few.dealt(3) == few
+
+
+def test_shuffled_ideas_are_the_same_ideas_in_another_order():
+    many = many_ideas(DAY)
+    shuffled = many.shuffled(random.Random(1))
+    assert shuffled.day == DAY
+    assert shuffled.themes != many.themes
+    assert sorted(shuffled.themes) == sorted(many.themes)
+    for kind in GIFT_KINDS:
+        assert sorted(shuffled.examples[kind]) == sorted(many.examples[kind])
+
+
+def test_how_many_givers_were_offered_gifts_on_a_day(conn):
+    offerings = Offerings(conn)
+    assert offerings.givers_on(DAY) == 0
+    offerings.offer(KEEPER, DAY, offered(CAKE, BELL), NOW)
+    offerings.offer(MOSSY, DAY, offered(FROG), NOW)
+    offerings.offer(MOSSY, DAY - timedelta(days=1), offered(CAKE), NOW)
+    assert offerings.givers_on(DAY) == 2
+    assert offerings.givers_on(DAY - timedelta(days=1)) == 1

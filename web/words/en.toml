@@ -601,7 +601,7 @@ close_friend = "{friend} is one of {name}'s close friends."
 # with it.
 [about.who]
 question = "Who is {name}, and does anyone control it?"
-answer = "{name} is a small {species} who lives on its own in a little pixel town, day and night, whether anyone is watching or not. No one controls it: it thinks with AI models and decides for itself what to do and say, from what it needs, what it remembers and what is around it. Its diary, its letters and everything it makes are its own; only who it was at the start was written for it."
+answer = "{name} is a small {species} who lives on its own in a little pixel town, day and night, whether anyone is watching or not. No one controls it: it thinks with AI models and decides for itself what to do and say, from what it needs, what it remembers and what is around it. Its diary, its letters and everything it makes are its own; it was only given an initial character sheet, which it can also edit."
 
 # {self} is the link to the page on who it is now, worded as the menu has it.
 [about.grows]
@@ -634,7 +634,7 @@ limits = "{name} can't send emails, and for now it makes only paintings, writing
 # (see HEARTH_WEATHER_PLACE), or just real, if not. Without weather, neither is said.
 [about.time]
 question = "Daytime and weather in {name}'s town"
-answer = "The town keeps time of its own: a day there passes in {day} here, so its mornings and nights need not match yours."
+answer = "The town runs on its own clock: a day there lasts {day} of real time, so its mornings and nights may not line up with yours."
 weather = "The town's weather reflects the real-time weather in {place}."
 real_weather = "The town's weather reflects real-time weather."
 hours = { one = "1 hour", other = "{count} hours" }

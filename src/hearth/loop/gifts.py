@@ -9,7 +9,9 @@ the first time hearth sees them watching at the front door that day (see
 Sender.watching), one friend a tick at most, as each may be a call to the model;
 until then, they are offered the last they had. Each set is made with the day's
 ideas (see thinking.gift_ideas), which the big model thinks up once a real day,
-before the day's first set: if it cannot, the latest ideas kept are used.
+before the day's first set: if it cannot, the latest ideas kept are used. They are
+kept in a random order, and each set that day is dealt the next share of them, in
+turn (see GiftIdeas.dealt).
 
 Taking a gift out eases its need for company a little (GIFT_COMPANY), whoever left
 it, as someone thought of it; food eases its rest a little more, as the activity of
@@ -101,7 +103,10 @@ class Gifting:
             return False
         avoid = self.offerings.offered_lately(giver, today)
         ideas = self._ideas(self.offerings, today, now)
-        offered = self.offerer.offer(avoid, self.life.rng, ideas)
+        # Each set that day is dealt the next share of the ideas, in turn.
+        turn = self.offerings.givers_on(today)
+        dealt = ideas.dealt(turn) if ideas is not None else None
+        offered = self.offerer.offer(avoid, self.life.rng, dealt)
         self.offerings.offer(giver, today, offered, now)
         log.info(
             "Today's gifts for %s: %s.",
@@ -123,7 +128,7 @@ class Gifting:
             self._ideas_asked_on = today
             ideas = self.idea_maker.ideas(today, offerings.ideas_lately(today))
             if ideas is not None:
-                kept = offerings.keep_ideas(ideas, now)
+                kept = offerings.keep_ideas(ideas.shuffled(self.life.rng), now)
                 log.info(
                     "Today's gift ideas: %d examples and %d themes.",
                     sum(len(names) for names in kept.examples.values()),

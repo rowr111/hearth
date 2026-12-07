@@ -16,6 +16,9 @@ every request, as models/models.toml lists them. Nothing is cached on request: a
 server that keeps a repeated start of a prompt does so itself, and says how much of
 it was read back, which is billed at the cache price.
 
+A model's thinking counts toward how long its answer may be, so the answer's room
+is THINKING_ROOM more than the request asks for.
+
 Reading the answer: a model that thinks before answering may leave its thinking in
 the text, up to a </think>; that is taken out, and so are the code fences small
 models often put around JSON. An answer that ran out of room was cut short; one the
@@ -38,6 +41,7 @@ import openai
 from hearth.outbound import busy, try_again_once
 from hearth.thinking.budget import Usage
 from hearth.thinking.providers.request import (
+    THINKING_ROOM,
     Answer,
     Bill,
     Request,
@@ -157,7 +161,7 @@ def openai_request(
             {"role": "system", "content": request.system},
             {"role": "user", "content": content},
         ],
-        length: request.max_tokens,
+        length: request.max_tokens + THINKING_ROOM,
     }
     if effort:
         params["reasoning_effort"] = request.effort

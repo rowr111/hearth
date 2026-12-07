@@ -8,7 +8,7 @@ thinking.offering), or picked from content/gifts.toml when it cannot be asked, n
 like what they were offered within OFFERED_WITHIN when that can be helped. So that
 no two sets are made alike, the big model thinks up the day's ideas once a real day
 (see thinking.gift_ideas and GiftIdeas): example gifts of each kind and themes, of
-which each set is shown a few, drawn at random. Leaving
+which each set is shown a few, dealt out in turn (see GiftIdeas.dealt). Leaving
 one of their latest day's offerings, by name or anonymously, makes a gift in finds
 (see Finds.leave_gift): it waits in the hollow until the resident takes it out, and
 is held as anything it finds is. Each giver leaves each of theirs once: who left
@@ -110,6 +110,43 @@ class GiftIdeas:
     day: date
     examples: Mapping[GiftKind, tuple[str, ...]]
     themes: tuple[str, ...]
+
+    def dealt(self, turn: int) -> GiftIdeas:
+        """The share of these ideas the day's set number `turn` (from 0) is shown:
+        EXAMPLES_SHOWN of each kind's examples and THEMES_SHOWN themes, each taken
+        in turn from where the set before stopped, and round again from the start
+        once each list runs out. So the day's first sets share none, and later
+        ones not quite the same."""
+        return GiftIdeas(
+            day=self.day,
+            examples={
+                kind: _dealt(names, turn, EXAMPLES_SHOWN)
+                for kind, names in self.examples.items()
+            },
+            themes=_dealt(self.themes, turn, THEMES_SHOWN),
+        )
+
+    def shuffled(self, rng: random.Random) -> GiftIdeas:
+        """These ideas in a random order, so ideas thought up side by side, which
+        are often alike, are not dealt to the same set."""
+        return GiftIdeas(
+            day=self.day,
+            examples={
+                kind: tuple(rng.sample(names, len(names)))
+                for kind, names in self.examples.items()
+            },
+            themes=tuple(rng.sample(self.themes, len(self.themes))),
+        )
+
+
+def _dealt(items: Sequence[str], turn: int, each: int) -> tuple[str, ...]:
+    """The `each` of `items` dealt to set number `turn`, taken in turn from where
+    the set before stopped, round again from the start once they run out; all of
+    them, if there are no more than `each`."""
+    if len(items) <= each:
+        return tuple(items)
+    start = turn * each
+    return tuple(items[(start + step) % len(items)] for step in range(each))
 
 
 def load_gifts(path: Path) -> tuple[Gift, ...]:
@@ -237,6 +274,14 @@ class Offerings:
         """The gifts offered to `giver` on a real `day`, in the order they were
         offered."""
         return self._select("giver = ? AND day = ?", (giver, db_day(day)))
+
+    def givers_on(self, day: date) -> int:
+        """How many givers were offered gifts on a real `day`."""
+        [(count,)] = self.conn.execute(
+            "SELECT COUNT(DISTINCT giver) FROM offerings WHERE day = ?",
+            (db_day(day),),
+        ).fetchall()
+        return count
 
     def latest(self, giver: str) -> list[Offering]:
         """`giver`'s latest day's offerings, the ones they may leave: today's once

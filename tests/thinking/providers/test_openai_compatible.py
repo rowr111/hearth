@@ -21,7 +21,13 @@ from hearth.thinking.providers.openai_compatible import (
     openai_request,
     usage_of,
 )
-from hearth.thinking.providers.request import LookUp, Picture, Request, Unreachable
+from hearth.thinking.providers.request import (
+    THINKING_ROOM,
+    LookUp,
+    Picture,
+    Request,
+    Unreachable,
+)
 from hearth.thinking.translator import Glossary, ModelTranslator
 from hearth.town.clock import ManualClock
 
@@ -103,7 +109,8 @@ def test_a_request_goes_out_as_chat_messages_with_its_length_and_effort():
             {"role": "system", "content": "Be brief."},
             {"role": "user", "content": "Say hello."},
         ],
-        "max_completion_tokens": 100,
+        # The answer's room, with room to think first.
+        "max_completion_tokens": 100 + THINKING_ROOM,
         "reasoning_effort": "low",
     }
 
@@ -126,7 +133,7 @@ def test_a_picture_goes_before_the_prompt_as_a_data_url_of_its_kind():
 
 def test_a_server_may_call_the_length_otherwise_and_take_no_effort():
     sent = openai_request(request(), False, "max_tokens", {})
-    assert sent["max_tokens"] == 100
+    assert sent["max_tokens"] == 100 + THINKING_ROOM
     assert "max_completion_tokens" not in sent
     assert "reasoning_effort" not in sent
 

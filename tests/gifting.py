@@ -3,7 +3,7 @@ might be, and another trinket; and a day's gift ideas."""
 
 from datetime import date
 
-from hearth.town.gifts import Gift, GiftIdeas
+from hearth.town.gifts import GIFT_KINDS, IDEA_THEMES, IDEAS_EACH_KIND, Gift, GiftIdeas
 
 # Something to eat, a trinket, and something to mend, with what is wrong with it.
 CAKE = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
@@ -24,4 +24,17 @@ def ideas(day: date, theme: str = "the seaside") -> GiftIdeas:
             "mend": ("a cuckoo clock", "a pair of spectacles"),
         },
         themes=(theme, "wool", "something round"),
+    )
+
+
+def many_ideas(day: date) -> GiftIdeas:
+    """A day's gift ideas, as many as the big model thinks up, more than a set is
+    shown: each example and theme named by its kind and number."""
+    return GiftIdeas(
+        day=day,
+        examples={
+            kind: tuple(f"a {kind} idea {number}" for number in range(IDEAS_EACH_KIND))
+            for kind in GIFT_KINDS
+        },
+        themes=tuple(f"theme {number}" for number in range(IDEA_THEMES)),
     )

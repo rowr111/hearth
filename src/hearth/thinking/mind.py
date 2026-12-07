@@ -153,9 +153,10 @@ class ScriptedMind:
 
 
 # The model mind: routine moves use the small model, at low effort to keep its thinking
-# short. The answer is a few dozen words, so MAX_TOKENS mostly leaves room to think.
+# short. The answer is a few dozen words; the provider adds room to think (see
+# THINKING_ROOM).
 EFFORT = "low"
-MAX_TOKENS = 2048
+MAX_TOKENS = 1024
 RECENT_FEED = 8
 # How many of its own recent diary entries lend a line each, so its thoughts sound
 # like it.

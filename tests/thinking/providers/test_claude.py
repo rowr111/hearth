@@ -27,6 +27,7 @@ from hearth.thinking.providers.claude import (
     usage_of,
 )
 from hearth.thinking.providers.request import (
+    THINKING_ROOM,
     LookUp,
     Page,
     Picture,
@@ -85,9 +86,11 @@ def budget(tmp_path):
 
 
 def test_a_request_goes_out_as_anthropic_s_own():
+    # The answer's room, with room to think first.
+    assert THINKING_ROOM == 4096
     assert anthropic_request(request()) == {
         "model": ROUTINE_MODEL,
-        "max_tokens": 100,
+        "max_tokens": 100 + THINKING_ROOM,
         "system": "Be brief.",
         "messages": [{"role": "user", "content": "Say hello."}],
         "output_config": {"effort": "low"},

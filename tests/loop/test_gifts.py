@@ -7,7 +7,7 @@ held at bedtime eaten."""
 import logging
 from datetime import timedelta
 
-from gifting import BELL, CAKE, FROG, ideas
+from gifting import BELL, CAKE, FROG, ideas, many_ideas
 from loop_town import AFTERNOON, TOWN, Prefer, feed, local
 
 from hearth.loop import Loop
@@ -39,17 +39,30 @@ class Offerer:
 
 class IdeaMaker:
     """Thinks up the day's ideas (see gifting), with the theme given for each day it
-    is asked, in turn, or none for None; keeping the day it was asked for and what it
-    was told were thought up lately."""
+    is asked, in turn, or none for None, or as many as the big model does with
+    `many`; keeping the day it was asked for and the days of the ideas it was told
+    were thought up lately."""
 
-    def __init__(self, *themes):
+    def __init__(self, *themes, many=False):
         self.themes = list(themes)
+        self.many = many
         self.asked = []
 
     def ideas(self, day, lately):
-        self.asked.append((day, [before.themes[0] for before in lately]))
+        self.asked.append((day, [before.day for before in lately]))
         theme = self.themes.pop(0)
-        return ideas(day, theme) if theme is not None else None
+        if theme is None:
+            return None
+        return many_ideas(day) if self.many else ideas(day, theme)
+
+
+def unordered(day_s):
+    """A day's ideas as what they hold, in any order, as they are kept shuffled."""
+    return (
+        day_s.day,
+        {kind: sorted(names) for kind, names in day_s.examples.items()},
+        sorted(day_s.themes),
+    )
 
 
 def hollow_loop(conn, mind, clock=None, place="stream", watching=None, idea_maker=None):
@@ -194,19 +207,46 @@ def test_the_day_s_ideas_are_thought_up_once_before_its_first_gifts(conn, caplog
     today = AFTERNOON.date()
     loop.step()
     assert making.asked == [(today, [])]
-    assert offerings.ideas_on(today) == ideas(today, "the seaside")
+    kept = offerings.ideas_on(today)
+    assert unordered(kept) == unordered(ideas(today, "the seaside"))
     assert "Today's gift ideas: 6 examples and 3 themes." in caplog.messages
-    # A friend's gifts that day are made with the same, without asking again.
+    # A friend's gifts that day are made with the same, without asking again: as
+    # few as a set is shown, each set is shown them all.
     watching.append(mossy.id)
     loop.step()
-    assert loop.gifting.offerer.given == [ideas(today, "the seaside")] * 2
+    assert loop.gifting.offerer.given == [kept, kept]
     assert len(making.asked) == 1
     # The next real day, new ones are thought up, told the last day's.
     clock.advance(timedelta(days=1))
     loop.step()
     tomorrow = today + timedelta(days=1)
-    assert making.asked[1] == (tomorrow, ["the seaside"])
-    assert loop.gifting.offerer.given[-1] == ideas(tomorrow, "autumn")
+    assert making.asked[1] == (tomorrow, [today])
+    assert unordered(loop.gifting.offerer.given[-1]) == unordered(
+        ideas(tomorrow, "autumn")
+    )
+
+
+def test_the_day_s_ideas_are_kept_in_a_random_order(conn):
+    making = IdeaMaker("the seaside", many=True)
+    loop, _, _, offerings = hollow_loop(conn, Prefer("skip stones"), idea_maker=making)
+    loop.step()
+    kept = offerings.ideas_on(AFTERNOON.date())
+    thought_up = many_ideas(AFTERNOON.date())
+    assert unordered(kept) == unordered(thought_up)
+    assert kept.themes != thought_up.themes
+
+
+def test_each_set_of_the_day_is_dealt_the_next_share_of_the_day_s_ideas(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON)
+    watching = []
+    loop, _, _, offerings = hollow_loop(conn, Prefer("skip stones"), watching=watching)
+    day_s = offerings.keep_ideas(many_ideas(AFTERNOON.date()), AFTERNOON)
+    loop.step()
+    watching.append(mossy.id)
+    loop.step()
+    # The owner's first, then the friend's, each its own share.
+    assert loop.gifting.offerer.given == [day_s.dealt(0), day_s.dealt(1)]
+    assert not set(day_s.dealt(0).themes) & set(day_s.dealt(1).themes)
 
 
 def test_the_day_s_ideas_kept_already_are_used_without_asking_again(conn):

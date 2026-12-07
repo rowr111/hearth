@@ -5,7 +5,7 @@ Once a real day, before the day's first set of gifts is made (see loop.gifts), t
 big model is told the ideas of the days within IDEAS_WITHIN, which none may be like,
 and thinks up IDEAS_EACH_KIND example gifts of each kind, by name, and IDEA_THEMES
 themes, in one answer. Each set of gifts made that day is shown a few of each,
-drawn at random (see offering's drawn), so no two sets are made from quite the
+dealt out in turn (see GiftIdeas.dealt), so no two sets are made from quite the
 same: the examples only show the small model what a kind can be, and are never
 offered, and the themes are for it to lean toward. None of it is ever shown.
 
@@ -99,7 +99,7 @@ def ideas_system_prompt(species: str, town: str | None = None) -> str:
         "of their own to choose from, made up by another model, and a gift chosen "
         "is left in the hollow of an old willow by the stream, for the "
         f"{species} to find. So that no two visitors' gifts are alike, that model "
-        "is shown a few of the day's ideas, drawn at random: a few examples of each "
+        "is shown a few of the day's ideas, dealt out in turn: a few examples of each "
         "kind of gift, which show it what a kind can be (it never offers them), and "
         "a few themes to lean toward. The ideas are never shown to anyone else.\n\n"
         f"{gift_kinds(species)}\n\n"
