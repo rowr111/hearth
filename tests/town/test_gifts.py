@@ -1,14 +1,15 @@
 import random
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
-from gifting import BELL, CAKE, FROG
+from gifting import BELL, CAKE, FROG, ideas
 
 from hearth.mail.people import KEEPER
 from hearth.town.gifts import (
     EACH_KIND,
     GIFT_KINDS,
     GIFTS_FILE,
+    IDEAS_WITHIN,
     OFFERED_WITHIN,
     Gift,
     GiftsError,
@@ -167,3 +168,30 @@ def test_each_giver_leaves_each_of_their_latest_day_s_offerings_once(conn):
     assert offerings.left_by(KEEPER) == frozenset()
     offerings.mark_left(pear, KEEPER, NOW)
     assert offerings.left_by(KEEPER) == {pear.id}
+
+
+# --- The day's ideas --------------------------------------------------------------
+
+
+def test_a_day_s_ideas_are_kept_once(conn):
+    offerings = Offerings(conn)
+    assert offerings.ideas_on(DAY) is None
+    assert offerings.latest_ideas() is None
+    first = ideas(DAY, "the seaside")
+    assert offerings.keep_ideas(first, NOW) == first
+    # Thought up again that day, the first stay.
+    assert offerings.keep_ideas(ideas(DAY, "autumn"), NOW) == first
+    assert offerings.ideas_on(DAY) == offerings.latest_ideas() == first
+
+
+def test_the_latest_ideas_and_those_of_the_days_before_not_to_repeat(conn):
+    offerings = Offerings(conn)
+    for days_ago in (IDEAS_WITHIN.days + 1, IDEAS_WITHIN.days, 3, 1):
+        offerings.keep_ideas(ideas(DAY - timedelta(days=days_ago), f"{days_ago}"), NOW)
+    assert offerings.ideas_on(DAY) is None
+    assert offerings.latest_ideas() == ideas(DAY - timedelta(days=1), "1")
+    assert [day.themes[0] for day in offerings.ideas_lately(DAY)] == ["1", "3", "7"]
+    # The day's own are not among those before it.
+    offerings.keep_ideas(ideas(DAY), NOW)
+    assert offerings.latest_ideas() == ideas(DAY)
+    assert len(offerings.ideas_lately(DAY)) == 3

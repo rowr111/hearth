@@ -7,7 +7,9 @@ mend may go to the workshop's shelf (see loop.finds and loop.workbench).
 The owner's gifts are offered at the real day's first tick. A friend's are offered
 the first time hearth sees them watching at the front door that day (see
 Sender.watching), one friend a tick at most, as each may be a call to the model;
-until then, they are offered the last they had.
+until then, they are offered the last they had. Each set is made with the day's
+ideas (see thinking.gift_ideas), which the big model thinks up once a real day,
+before the day's first set: if it cannot, the latest ideas kept are used.
 
 Taking a gift out eases its need for company a little (GIFT_COMPANY), whoever left
 it, as someone thought of it; food eases its rest a little more, as the activity of
@@ -21,9 +23,10 @@ from hearth.loop.finds import Finding
 from hearth.loop.life import Life
 from hearth.mail.people import KEEPER
 from hearth.storage import transaction
+from hearth.thinking.gift_ideas import IdeaMaker
 from hearth.thinking.offering import Offerer
 from hearth.town.clock import real_clock, to_local
-from hearth.town.gifts import Offerings, from_whom
+from hearth.town.gifts import GiftIdeas, Offerings, from_whom
 
 # How much taking a gift out eases its need for company.
 GIFT_COMPANY = 0.1
@@ -41,22 +44,26 @@ class Gifting:
         finding: Finding,
         offerings: Offerings | None = None,
         offerer: Offerer | None = None,
+        idea_maker: IdeaMaker | None = None,
         watching: Callable[[], Collection[str]] | None = None,
     ) -> None:
         """`finding` keeps what it finds, gifts among them; without its finds there
         is no hollow. `offerings` keeps the gifts offered each real day, and
         `offerer` makes them up or picks them; without both, nothing is offered.
-        `watching` says who is watching at the front door now (the owner, as hearth
-        names them, and friends, by id); without it, only the owner is offered
-        gifts."""
+        `idea_maker` thinks up the day's ideas they are made with; without it, the
+        latest kept are used, if any. `watching` says who is watching at the front
+        door now (the owner, as hearth names them, and friends, by id); without it,
+        only the owner is offered gifts."""
         self.life = life
         self.finding = finding
         self.offerings = offerings
         self.offerer = offerer
+        self.idea_maker = idea_maker
         self.watching = watching
         # The real day each giver's gifts were last seen to be offered for, by
-        # their internal key.
+        # their internal key; and the real day the day's ideas were last asked for.
         self._offered_on: dict[str, date] = {}
+        self._ideas_asked_on: date | None = None
 
     def offer_today(self, now: datetime) -> bool:
         """Offer the owner the gifts of the real day it is, once a day, at its first
@@ -81,9 +88,9 @@ class Gifting:
 
     def _offer(self, giver: str, whose: str, now: datetime) -> bool:
         """Offer `giver` (an internal key, `whose` in the log) the gifts of the real
-        day it is, unless theirs are offered already: made up, or picked from the
-        list, none like what they were offered lately (see offering). Returns True
-        if it offered them now."""
+        day it is, unless theirs are offered already: made up with the day's ideas
+        (see _ideas), or picked from the list, none like what they were offered
+        lately (see offering). Returns True if it offered them now."""
         if self.offerings is None or self.offerer is None:
             return False
         today = self._today()
@@ -93,7 +100,8 @@ class Gifting:
         if self.offerings.on(giver, today):
             return False
         avoid = self.offerings.offered_lately(giver, today)
-        offered = self.offerer.offer(avoid, self.life.rng)
+        ideas = self._ideas(self.offerings, today, now)
+        offered = self.offerer.offer(avoid, self.life.rng, ideas)
         self.offerings.offer(giver, today, offered, now)
         log.info(
             "Today's gifts for %s: %s.",
@@ -101,6 +109,28 @@ class Gifting:
             "; ".join(gift.name for gift, _ in offered),
         )
         return True
+
+    def _ideas(
+        self, offerings: Offerings, today: date, now: datetime
+    ) -> GiftIdeas | None:
+        """The ideas to make the gifts of the real day it is (`today`) with: those
+        kept for it; or, once a real day, those the idea maker thinks up now, kept
+        at `now`; or, if it cannot, the latest kept, if any."""
+        kept = offerings.ideas_on(today)
+        if kept is not None:
+            return kept
+        if self.idea_maker is not None and self._ideas_asked_on != today:
+            self._ideas_asked_on = today
+            ideas = self.idea_maker.ideas(today, offerings.ideas_lately(today))
+            if ideas is not None:
+                kept = offerings.keep_ideas(ideas, now)
+                log.info(
+                    "Today's gift ideas: %d examples and %d themes.",
+                    sum(len(names) for names in kept.examples.values()),
+                    len(kept.themes),
+                )
+                return kept
+        return offerings.latest_ideas()
 
     def _today(self) -> date:
         """The real day it is, where hearth runs."""

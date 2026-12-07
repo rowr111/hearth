@@ -3,27 +3,51 @@
 import json
 import random
 from datetime import datetime
+from random import Random
 
 import pytest
 from fakes import PRICES, ROUTINE_MODEL, FakeProvider
+from gifting import ideas
 
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.finder import MAX_WORDS, MAX_WRONG_WORDS
 from hearth.thinking.offering import (
     OFFERINGS_SCHEMA,
+    WRITTEN,
     ModelOfferer,
     ScriptedOfferer,
+    drawn,
     offer_prompt,
     offerer_system_prompt,
     parse_offerings,
 )
 from hearth.thinking.providers.request import Answer, Unreachable
 from hearth.town.clock import ManualClock
-from hearth.town.gifts import EACH_KIND, GIFT_KINDS, GIFTS_FILE, Gift, load_gifts
+from hearth.town.gifts import (
+    EACH_KIND,
+    EXAMPLES_SHOWN,
+    GIFT_KINDS,
+    GIFTS_FILE,
+    THEMES_SHOWN,
+    Gift,
+    GiftIdeas,
+    load_gifts,
+)
 
 NOW = datetime(2026, 12, 5, 9).astimezone()
 LISTED = load_gifts(GIFTS_FILE)
 LATELY = ("a honey cake", "a brass bell")
+# The day's ideas, as many of each as a set is shown, so every one of them is.
+SHOWN = ideas(NOW.date())
+# And a day's with more than a set is shown, to draw from.
+MANY = GiftIdeas(
+    day=NOW.date(),
+    examples={
+        kind: tuple(f"a {kind} idea {number}" for number in range(10))
+        for kind in GIFT_KINDS
+    },
+    themes=tuple(f"theme {number}" for number in range(20)),
+)
 
 
 def made(food=None, trinket=None, mend=None):
@@ -79,17 +103,49 @@ EVERY_KIND = [kind for kind in GIFT_KINDS for _ in range(EACH_KIND)]
 
 def test_it_asks_the_small_model_once_for_two_of_each_kind(conn):
     offering, provider = offerer(conn, answer(made()))
-    offering.offer(LATELY, random.Random(1))
+    offering.offer(LATELY, random.Random(1), SHOWN)
     [request] = provider.requests
     assert request.model == ROUTINE_MODEL
     assert request.schema == OFFERINGS_SCHEMA
     assert OFFERINGS_SCHEMA["required"] == ["food", "trinket", "mend"]
     assert request.system == offerer_system_prompt("raccoon")
-    assert request.prompt == (
+    assert request.prompt == offer_prompt(LATELY, *drawn(SHOWN, LISTED, Random(1)))
+    assert offer_prompt([]).startswith("Make up today's gifts")
+
+
+def test_it_is_told_the_examples_never_to_offer_and_the_themes_to_lean_toward():
+    examples, themes = drawn(SHOWN, LISTED, Random(1))
+    assert sorted(themes) == sorted(SHOWN.themes)
+    assert offer_prompt(LATELY, {"food": ["a wedge of cheese"]}, ["wool"]) == (
         "Offered lately, not to be repeated:\n- a honey cake\n- a brass bell\n\n"
+        "Examples of food, never to be offered:\n- a wedge of cheese\n\n"
+        "Themes to lean toward:\n- wool\n\n"
         "Make up today's gifts: 2 of each kind, food, trinkets and things to mend."
     )
-    assert offer_prompt([]).startswith("Make up today's gifts")
+    prompt = offer_prompt([], examples, themes)
+    assert "Examples of trinkets, never to be offered:" in prompt
+    assert "Examples of things to mend, never to be offered:" in prompt
+    assert all(f"- {name}" in prompt for names in examples.values() for name in names)
+
+
+def test_a_few_of_the_day_s_ideas_are_drawn_at_random_for_each_set():
+    draws = [drawn(MANY, LISTED, Random(seed)) for seed in range(3)]
+    for examples, themes in draws:
+        for kind in GIFT_KINDS:
+            assert len(examples[kind]) == EXAMPLES_SHOWN
+            assert set(examples[kind]) <= set(MANY.examples[kind])
+        assert len(themes) == THEMES_SHOWN and set(themes) <= set(MANY.themes)
+    # Not the same for every set.
+    assert len({tuple(themes) for _, themes in draws}) > 1
+
+
+def test_with_no_ideas_the_examples_are_listed_ones_and_there_are_no_themes():
+    examples, themes = drawn(None, LISTED, Random(1))
+    listed = {(gift.kind, gift.name) for gift in LISTED}
+    for kind in GIFT_KINDS:
+        assert len(examples[kind]) == EXAMPLES_SHOWN
+        assert all((kind, name) in listed for name in examples[kind])
+    assert themes == []
 
 
 def test_the_instructions_keep_gifts_gentle_and_safe():
@@ -97,6 +153,17 @@ def test_the_instructions_keep_gifts_gentle_and_safe():
     assert "lives on its own in Scrapwood, a quiet little town" in system
     assert "each visitor has 2 of each kind of their own" in system
     assert "like any you are told this visitor was offered lately" in system
+    assert "never offer one of them, nor anything much like one" in system
+    assert "let the gifts lean toward them" in system
+    assert "each gift is still a real, ordinary thing" in system
+    assert "its name and line never say what is wrong with it" in system
+    assert "one short, plain lowercase line of at most 16 words" in system
+    assert "A honey cake only shows how a gift is written, and is never offered" in (
+        system
+    )
+    # No gift of its own to copy, but the one showing how one is written.
+    for example in ("a handful of blackberries", "a glass marble", "a brass bell"):
+        assert example not in system
     assert "hollow of an old willow by the stream" in system
     assert "wash in the stream before eating" in system
     assert "Nothing that would harm an animal, such as chocolate" in system
@@ -147,6 +214,33 @@ def test_a_gift_that_does_not_hold_up_is_left_out_and_one_listed_given(conn, bad
     (cherries, made_up), (listed, listed_made_up) = offered[:2]
     assert (cherries.name, made_up, listed_made_up) == ("some cherries", True, False)
     assert listed in LISTED and listed.name not in LATELY
+
+
+@pytest.mark.parametrize(
+    "copied",
+    [
+        {"name": "a wedge of cheese", "text": "a wedge of cheese in wax paper"},
+        {"name": "a wedge of blue cheese", "text": "a wedge of blue cheese"},
+        {"name": WRITTEN, "text": f"{WRITTEN} wrapped in a fig leaf"},
+    ],
+)
+def test_a_gift_like_an_example_shown_is_left_out_and_one_listed_given(conn, copied):
+    good = {"name": "some cherries", "text": "some cherries on a leaf"}
+    offering, _ = offerer(conn, answer(made(food=[good, copied])))
+    offered = offering.offer(LATELY, random.Random(1), SHOWN)
+    (cherries, made_up), (listed, listed_made_up) = offered[:2]
+    assert (cherries.name, made_up, listed_made_up) == ("some cherries", True, False)
+    assert listed in LISTED and listed.name != WRITTEN
+
+
+def test_listed_ones_given_in_place_are_unlike_the_examples_shown(conn):
+    examples, _ = drawn(None, LISTED, Random(1))
+    shown = {name for names in examples.values() for name in names}
+    offering, _ = offerer(conn, Unreachable())
+    offered = offering.offer([], random.Random(1))
+    assert kinds(offered) == EVERY_KIND
+    names = {gift.name for gift, _ in offered}
+    assert not names & (shown | {WRITTEN})
 
 
 def test_something_to_mend_must_say_what_is_wrong(conn):

@@ -5,7 +5,10 @@ Each real day, each giver is offered EACH_KIND of each kind of their own (the ow
 at the day's first tick, and a friend the first time they are seen watching at the
 front door that day; see loop.gifts): made up by the small model (see
 thinking.offering), or picked from content/gifts.toml when it cannot be asked, none
-like what they were offered within OFFERED_WITHIN when that can be helped. Leaving
+like what they were offered within OFFERED_WITHIN when that can be helped. So that
+no two sets are made alike, the big model thinks up the day's ideas once a real day
+(see thinking.gift_ideas and GiftIdeas): example gifts of each kind and themes, of
+which each set is shown a few, drawn at random. Leaving
 one of their latest day's offerings, by name or anonymously, makes a gift in finds
 (see Finds.leave_gift): it waits in the hollow until the resident takes it out, and
 is held as anything it finds is. Each giver leaves each of theirs once: who left
@@ -18,6 +21,7 @@ A gift is only a gift: nothing written goes with it, so the resident knows only 
 left it, or that it was left anonymously.
 """
 
+import json
 import random
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
@@ -43,6 +47,14 @@ EACH_KIND = 2
 HOLLOW_PLACE = "stream"
 # How long an offering is not offered again, nor one much like it.
 OFFERED_WITHIN = timedelta(days=14)
+# How many example gifts of each kind, and how many themes, the big model thinks up
+# each real day; how many of each kind, and how many themes, each set is shown; and
+# how long the ideas are not thought up again, nor ones much like them.
+IDEAS_EACH_KIND = 10
+IDEA_THEMES = 20
+EXAMPLES_SHOWN = 2
+THEMES_SHOWN = 3
+IDEAS_WITHIN = timedelta(days=7)
 # Who left a gift left anonymously, as the resident knows it.
 ANONYMOUS = "someone who didn't say"
 
@@ -87,6 +99,17 @@ class Offering:
     text: str
     wrong: str | None
     made_up: bool
+
+
+@dataclass(frozen=True, slots=True)
+class GiftIdeas:
+    """What the big model thought up on a real `day` for the gifts made that day:
+    `examples` of each kind, by name, to show the small model what a kind can be
+    (never to offer), and `themes` for it to lean toward. Never shown."""
+
+    day: date
+    examples: Mapping[GiftKind, tuple[str, ...]]
+    themes: tuple[str, ...]
 
 
 def load_gifts(path: Path) -> tuple[Gift, ...]:
@@ -267,3 +290,58 @@ class Offerings:
             values,
         ).fetchall()
         return [_offering_from(row) for row in rows]
+
+    def keep_ideas(self, ideas: GiftIdeas, at: datetime) -> GiftIdeas:
+        """Keep the ideas thought up at `at` for their day, unless that day's are
+        kept already. The day's ideas, either way."""
+        examples = {kind: list(ideas.examples.get(kind, ())) for kind in GIFT_KINDS}
+        with transaction(self.conn):
+            self.conn.execute(
+                """
+                INSERT INTO gift_ideas (day, examples, themes, at) VALUES (?, ?, ?, ?)
+                ON CONFLICT (day) DO NOTHING
+                """,
+                (
+                    db_day(ideas.day),
+                    json.dumps(examples),
+                    json.dumps(list(ideas.themes)),
+                    db_time(at),
+                ),
+            )
+        kept = self.ideas_on(ideas.day)
+        return kept if kept is not None else ideas
+
+    def ideas_on(self, day: date) -> GiftIdeas | None:
+        """The ideas kept for a real `day`, if any."""
+        kept = self._ideas("day = ?", (db_day(day),))
+        return kept[0] if kept else None
+
+    def latest_ideas(self) -> GiftIdeas | None:
+        """The ideas of the latest day any were kept for, if any."""
+        kept = self._ideas("day = (SELECT MAX(day) FROM gift_ideas)")
+        return kept[0] if kept else None
+
+    def ideas_lately(self, day: date) -> list[GiftIdeas]:
+        """The ideas kept for the days within IDEAS_WITHIN before a real `day`,
+        newest first, not to be thought up again."""
+        since = day - IDEAS_WITHIN
+        return self._ideas("day >= ? AND day < ?", (db_day(since), db_day(day)))
+
+    def _ideas(self, where: str, values: Sequence[Any] = ()) -> list[GiftIdeas]:
+        rows = self.conn.execute(
+            f"""
+            SELECT day, examples, themes FROM gift_ideas WHERE {where}
+            ORDER BY day DESC
+            """,
+            values,
+        ).fetchall()
+        return [_ideas_from(row) for row in rows]
+
+
+def _ideas_from(row: sqlite3.Row) -> GiftIdeas:
+    examples = json.loads(row["examples"])
+    return GiftIdeas(
+        day=parse_db_day(row["day"]),
+        examples={kind: tuple(examples.get(kind, ())) for kind in GIFT_KINDS},
+        themes=tuple(json.loads(row["themes"])),
+    )

@@ -336,6 +336,17 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (offering, giver)
     ) STRICT;
 
+    -- The ideas the big model thinks up once a real day (see gifts), from which
+    -- each giver's gifts that day are made: a few of its `examples` (a JSON object
+    -- of names by kind) and `themes` (a JSON list) are drawn for each set, so no
+    -- two sets are made from quite the same. Made at `at`; never shown.
+    CREATE TABLE gift_ideas (
+        day TEXT PRIMARY KEY,
+        examples TEXT NOT NULL,
+        themes TEXT NOT NULL,
+        at TEXT NOT NULL
+    ) STRICT;
+
     -- What the resident is in the middle of: projects, questions and promises, opened
     -- in nightly reflection. `person` is the internal key of whom a promise is to
     -- ('keeper', or a person's id, see people; NULL for a promise to itself, and

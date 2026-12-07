@@ -1,12 +1,13 @@
 """Gifts in the loop (see loop.gifts): the day's gifts offered once a real day, to
-the owner and to each friend seen watching at the front door, taking a gift out of
-the willow's hollow, keeping it, turning it down, or washing food in the stream and
-eating it, and food still held at bedtime eaten."""
+the owner and to each friend seen watching at the front door, made with the day's
+ideas, thought up once a real day; taking a gift out of the willow's hollow, keeping
+it, turning it down, or washing food in the stream and eating it, and food still
+held at bedtime eaten."""
 
 import logging
 from datetime import timedelta
 
-from gifting import BELL, CAKE, FROG
+from gifting import BELL, CAKE, FROG, ideas
 from loop_town import AFTERNOON, TOWN, Prefer, feed, local
 
 from hearth.loop import Loop
@@ -23,20 +24,38 @@ PUT_BACK = "put back what you found"
 
 
 class Offerer:
-    """Offers the same three gifts every day, keeping what it was told to avoid."""
+    """Offers the same three gifts every day, keeping what it was told to avoid and
+    the ideas it was given."""
 
     def __init__(self):
         self.avoided = []
+        self.given = []
 
-    def offer(self, avoid, rng):
+    def offer(self, avoid, rng, ideas=None):
         self.avoided.append(list(avoid))
+        self.given.append(ideas)
         return [(CAKE, True), (BELL, False), (FROG, True)]
 
 
-def hollow_loop(conn, mind, clock=None, place="stream", watching=None):
+class IdeaMaker:
+    """Thinks up the day's ideas (see gifting), with the theme given for each day it
+    is asked, in turn, or none for None; keeping the day it was asked for and what it
+    was told were thought up lately."""
+
+    def __init__(self, *themes):
+        self.themes = list(themes)
+        self.asked = []
+
+    def ideas(self, day, lately):
+        self.asked.append((day, [before.themes[0] for before in lately]))
+        theme = self.themes.pop(0)
+        return ideas(day, theme) if theme is not None else None
+
+
+def hollow_loop(conn, mind, clock=None, place="stream", watching=None, idea_maker=None):
     """A loop at `place`, by the stream unless said, whose day's gifts are the three
     above; who is watching at the front door is whoever is in `watching`, a list, if
-    it is given."""
+    it is given, and the day's ideas are thought up by `idea_maker`, if any."""
     clock = clock if clock is not None else ManualClock(AFTERNOON)
     finds = Finds(conn, [])
     offerings = Offerings(conn)
@@ -48,6 +67,7 @@ def hollow_loop(conn, mind, clock=None, place="stream", watching=None):
         finds=finds,
         offerings=offerings,
         offerer=Offerer(),
+        idea_maker=idea_maker,
         watching=(lambda: frozenset(watching)) if watching is not None else None,
     )
     loop.world.state.location = place
@@ -158,6 +178,70 @@ def test_no_gifts_are_offered_to_a_friend_whose_invite_is_revoked(conn):
     loop.step()
     assert len(loop.gifting.offerer.avoided) == 1
     assert offerings.latest(mossy.id) == offerings.latest("nobody") == []
+
+
+# --- The day's ideas --------------------------------------------------------------
+
+
+def test_the_day_s_ideas_are_thought_up_once_before_its_first_gifts(conn, caplog):
+    caplog.set_level(logging.INFO, logger="hearth.loop.gifts")
+    mossy = People(conn).add("Mossy", AFTERNOON)
+    watching = []
+    making = IdeaMaker("the seaside", "autumn")
+    loop, clock, _, offerings = hollow_loop(
+        conn, Prefer("skip stones"), watching=watching, idea_maker=making
+    )
+    today = AFTERNOON.date()
+    loop.step()
+    assert making.asked == [(today, [])]
+    assert offerings.ideas_on(today) == ideas(today, "the seaside")
+    assert "Today's gift ideas: 6 examples and 3 themes." in caplog.messages
+    # A friend's gifts that day are made with the same, without asking again.
+    watching.append(mossy.id)
+    loop.step()
+    assert loop.gifting.offerer.given == [ideas(today, "the seaside")] * 2
+    assert len(making.asked) == 1
+    # The next real day, new ones are thought up, told the last day's.
+    clock.advance(timedelta(days=1))
+    loop.step()
+    tomorrow = today + timedelta(days=1)
+    assert making.asked[1] == (tomorrow, ["the seaside"])
+    assert loop.gifting.offerer.given[-1] == ideas(tomorrow, "autumn")
+
+
+def test_the_day_s_ideas_kept_already_are_used_without_asking_again(conn):
+    # As after hearth is restarted, the day's ideas thought up before it was.
+    making = IdeaMaker()
+    loop, _, _, offerings = hollow_loop(conn, Prefer("skip stones"), idea_maker=making)
+    offerings.keep_ideas(ideas(AFTERNOON.date(), "wool"), AFTERNOON)
+    loop.step()
+    assert making.asked == []
+    assert loop.gifting.offerer.given == [ideas(AFTERNOON.date(), "wool")]
+
+
+def test_when_no_ideas_are_thought_up_the_latest_kept_are_used(conn):
+    mossy = People(conn).add("Mossy", AFTERNOON)
+    watching = []
+    making = IdeaMaker(None)
+    loop, _, _, offerings = hollow_loop(
+        conn, Prefer("skip stones"), watching=watching, idea_maker=making
+    )
+    yesterday = ideas(AFTERNOON.date() - timedelta(days=1), "autumn")
+    offerings.keep_ideas(yesterday, AFTERNOON)
+    loop.step()
+    # Asked once that day, even for a friend's gifts after.
+    watching.append(mossy.id)
+    loop.step()
+    assert len(making.asked) == 1
+    assert loop.gifting.offerer.given == [yesterday, yesterday]
+    assert offerings.ideas_on(AFTERNOON.date()) is None
+
+
+def test_with_no_ideas_ever_thought_up_the_gifts_are_made_without(conn):
+    loop, _, _, offerings = hollow_loop(conn, Prefer("skip stones"))
+    loop.step()
+    assert loop.gifting.offerer.given == [None]
+    assert len(offerings.latest(KEEPER)) == 3
 
 
 # --- Taking a gift out ------------------------------------------------------------

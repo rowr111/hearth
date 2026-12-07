@@ -64,6 +64,7 @@ from hearth.state import (
 from hearth.storage import load_state_value, save_state, transaction
 from hearth.thinking.composing import Composer
 from hearth.thinking.finder import Finder
+from hearth.thinking.gift_ideas import IdeaMaker
 from hearth.thinking.happener import Happener
 from hearth.thinking.looking import Looker
 from hearth.thinking.mending import Mender
@@ -159,6 +160,7 @@ class Loop:
         revisiter: Revisiter | None = None,
         offerings: Offerings | None = None,
         offerer: Offerer | None = None,
+        idea_maker: IdeaMaker | None = None,
         watching: Callable[[], Collection[str]] | None = None,
         backups: Backups | None = None,
     ) -> None:
@@ -194,11 +196,12 @@ class Loop:
         its bench, and takes it in, by simple rules if not given. `offerings`
         keeps the gifts offered each real day, to leave in the willow's hollow,
         and `offerer` makes them up or picks them; without both, nothing is
-        offered, and without `finds`, there is no hollow. `watching` says who is
-        watching at the front door now, so each friend there is offered gifts of
-        their own (see Gifting); without it, only the owner is. `backups` copies the
-        data once a real day, after the state is saved; without it, none is
-        made."""
+        offered, and without `finds`, there is no hollow. `idea_maker` thinks up the
+        ideas each day's gifts are made with, once a real day (see Gifting); without
+        it, the latest kept are used, if any. `watching` says who is watching at the
+        front door now, so each friend there is offered gifts of their own (see
+        Gifting); without it, only the owner is. `backups` copies the data once a
+        real day, after the state is saved; without it, none is made."""
         self.mind = mind
         names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
@@ -270,7 +273,14 @@ class Loop:
         self.outdoors = Outdoors(life, weather, happener, chores)
         self.finding = Finding(life, finds, finder)
         self.workbench = Workbench(life, self.finding, mender)
-        self.gifting = Gifting(life, self.finding, offerings, offerer, watching)
+        self.gifting = Gifting(
+            life,
+            self.finding,
+            offerings,
+            offerer,
+            idea_maker=idea_maker,
+            watching=watching,
+        )
         self.mail = Mail(life, letters, board, writer, screener)
         self.bookshelf = Bookshelf(life, shelf, reader)
         self.terminal = Terminal(life, looker, lookups)

@@ -70,6 +70,7 @@ from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.composing import Composer, ModelComposer, ScriptedComposer
 from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
+from hearth.thinking.gift_ideas import IdeaMaker, ModelIdeaMaker
 from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
 from hearth.thinking.looking import (
     Looker,
@@ -657,6 +658,7 @@ def _run(args: argparse.Namespace) -> int:
             translations=records.translations,
             offerings=records.offerings,
             offerer=thinkers.offerer,
+            idea_maker=thinkers.idea_maker,
             watching=lambda: sender.watching() if sender is not None else frozenset(),
             backups=Backups(config.paths),
         )
@@ -851,7 +853,8 @@ def _open_records(
 class Thinkers:
     """What the resident thinks with: by simple rules (see _scripted_thinkers), or
     with the models (see _model_thinkers). Without a `looker`, the old terminal is
-    not offered; without a `translator`, the pages stay in the language things were
+    not offered; without an `idea_maker`, the day's gifts are made without the day's
+    ideas; without a `translator`, the pages stay in the language things were
     written in; and without a `screener`, friends' notes wait unchecked."""
 
     mind: Mind
@@ -868,6 +871,7 @@ class Thinkers:
     happener: Happener
     finder: Finder
     offerer: Offerer
+    idea_maker: IdeaMaker | None
     translator: Translator | None
     screener: Screener | None
 
@@ -894,8 +898,9 @@ def _scripted_thinkers(
         # the lists.
         happener=ScriptedHappener(happenings),
         finder=ScriptedFinder(finds),
-        # So do the gifts visitors may leave.
+        # So do the gifts visitors may leave, with no ideas to make them with.
         offerer=ScriptedOfferer(gifts),
+        idea_maker=None,
         # With the scripted mind, nothing is translated: the pages stay in the
         # language things were written in.
         translator=None,
@@ -1003,6 +1008,8 @@ def _model_thinkers(
         # And the day's gifts, once a real day for the owner and each friend who
         # visits.
         offerer=ModelOfferer(quick, resident.species, budget, gifts, resident.town),
+        # The big model thinks up the ideas they are made with, once a real day.
+        idea_maker=ModelIdeaMaker(writing, resident.species, budget, resident.town),
         # So is a choice at the shelf of half-mended things, as a go finishes.
         mender=ModelMender(quick, resident, budget, character=character),
         translator=ModelTranslator(writing, budget, _glossary(resident, town, finds)),

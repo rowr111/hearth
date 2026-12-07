@@ -11,16 +11,23 @@ name ("a honey cake") and how coming across it reads, after "found" ("a honey ca
 wrapped in a fig leaf"); something to mend says what is wrong with it too ("its key
 will not turn").
 
+So that no two sets are made alike, each call is shown EXAMPLES_SHOWN examples of
+each kind and THEMES_SHOWN themes to lean toward, drawn at random from the day's
+ideas (see gift_ideas); with none, examples drawn from the list, and no themes. The
+examples only show what a kind can be: none of them is ever offered, nor one much
+like it, nor the gift the instructions name to show how one is written (WRITTEN).
+
 What it says is checked as a find made up is (see finder's made_up_thing), with no
 link in it, and none like another of the day's. Any that does not hold up, or all of
 them when the model cannot be asked (the day's allowance, a model that cannot be
 reached, an answer that stopped early), is picked from the list instead, as it
-always is with simple rules, so there are always EACH_KIND of each kind.
+always is with simple rules, so there are always EACH_KIND of each kind; none like
+an example shown, when that can be helped.
 """
 
 import logging
 import random
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from hearth.thinking.answers import json_object, list_of, object_schema
@@ -29,15 +36,34 @@ from hearth.thinking.calls import ask_small_model
 from hearth.thinking.finder import MAX_WORDS, MAX_WRONG_WORDS, made_up_thing
 from hearth.thinking.prompts import bulleted, town_named
 from hearth.thinking.providers.request import Provider
-from hearth.town.gifts import EACH_KIND, GIFT_KINDS, Gift, pick_listed
+from hearth.town.gifts import (
+    EACH_KIND,
+    EXAMPLES_SHOWN,
+    GIFT_KINDS,
+    THEMES_SHOWN,
+    Gift,
+    GiftIdeas,
+    GiftKind,
+    pick_listed,
+)
 from hearth.words import has_link
 
 log = logging.getLogger(__name__)
 
-MAX_TOKENS = 1024
+# Room for the answer after any thinking the small model does first, which can
+# take most of a thousand tokens.
+MAX_TOKENS = 4096
 # What the call is for, in the log, and what the resident is too tired to do when
 # the day's allowance does not allow it.
 DOING = "make up the day's gifts"
+# The gift the instructions name to show how one is written, never offered.
+WRITTEN = "a honey cake"
+# Each kind as the prompts name many of them.
+KINDS_NAMED: Mapping[GiftKind, str] = {
+    "food": "food",
+    "trinket": "trinkets",
+    "mend": "things to mend",
+}
 
 GIFT = {"name": {"type": "string"}, "text": {"type": "string"}}
 OFFERINGS_SCHEMA = object_schema(
@@ -51,22 +77,30 @@ OFFERINGS_SCHEMA = object_schema(
 
 class Offerer(Protocol):
     def offer(
-        self, avoid: Sequence[str], rng: random.Random
+        self,
+        avoid: Sequence[str],
+        rng: random.Random,
+        ideas: GiftIdeas | None = None,
     ) -> list[tuple[Gift, bool]]:
         """The gifts to offer one giver on a real day, EACH_KIND of each kind in
         GIFT_KINDS order, none like the names to `avoid` (what they were offered
-        lately) when that can be helped, each with whether it was made up."""
+        lately) when that can be helped, each with whether it was made up; made
+        with the day's `ideas` (see gift_ideas), if there are any."""
         ...
 
 
 class ScriptedOfferer:
-    """With simple rules: EACH_KIND of each kind from the list."""
+    """With simple rules: EACH_KIND of each kind from the list, the day's ideas
+    aside."""
 
     def __init__(self, gifts: Sequence[Gift]) -> None:
         self.gifts = tuple(gifts)
 
     def offer(
-        self, avoid: Sequence[str], rng: random.Random
+        self,
+        avoid: Sequence[str],
+        rng: random.Random,
+        ideas: GiftIdeas | None = None,
     ) -> list[tuple[Gift, bool]]:
         return self.fill([], avoid, rng)
 
@@ -92,8 +126,8 @@ class ScriptedOfferer:
 
 
 class ModelOfferer:
-    """The small model makes up the day's gifts; any it cannot, or that do not hold
-    up, are listed ones instead."""
+    """The small model makes up the day's gifts, shown a few of the day's ideas; any
+    it cannot, or that do not hold up, are listed ones instead."""
 
     def __init__(
         self,
@@ -110,20 +144,67 @@ class ModelOfferer:
         self.town = town
 
     def offer(
-        self, avoid: Sequence[str], rng: random.Random
+        self,
+        avoid: Sequence[str],
+        rng: random.Random,
+        ideas: GiftIdeas | None = None,
     ) -> list[tuple[Gift, bool]]:
+        examples, themes = drawn(ideas, self.scripted.gifts, rng)
         text = ask_small_model(
             self.provider,
             self.budget,
             offerer_system_prompt(self.species, self.town),
-            offer_prompt(avoid),
+            offer_prompt(avoid, examples, themes),
             MAX_TOKENS,
             OFFERINGS_SCHEMA,
             DOING,
             DOING,
         )
-        made = parse_offerings(text, avoid, self.species) if text is not None else []
-        return self.scripted.fill(made, avoid, rng)
+        # Nothing like what they were offered lately, nor like an example shown.
+        never = [*avoid, *(name for names in examples.values() for name in names)]
+        never.append(WRITTEN)
+        made = parse_offerings(text, never, self.species) if text is not None else []
+        return self.scripted.fill(made, never, rng)
+
+
+def drawn(
+    ideas: GiftIdeas | None, listed: Sequence[Gift], rng: random.Random
+) -> tuple[dict[GiftKind, list[str]], list[str]]:
+    """EXAMPLES_SHOWN examples of each kind and THEMES_SHOWN themes, drawn at random
+    from the day's `ideas`; with none, examples drawn from the `listed` gifts, and
+    no themes."""
+    if ideas is None:
+        names = {
+            kind: [g.name for g in listed if g.kind == kind] for kind in GIFT_KINDS
+        }
+        themes: Sequence[str] = ()
+    else:
+        names = {kind: list(ideas.examples.get(kind, ())) for kind in GIFT_KINDS}
+        themes = ideas.themes
+    examples = {
+        kind: rng.sample(names[kind], min(EXAMPLES_SHOWN, len(names[kind])))
+        for kind in GIFT_KINDS
+    }
+    return examples, rng.sample(list(themes), min(THEMES_SHOWN, len(themes)))
+
+
+def gift_kinds(species: str) -> str:
+    """What each kind of gift is, and what no gift may be, as both the instructions
+    for the day's gifts and those for the day's ideas (see gift_ideas) say it."""
+    return (
+        f"Food is something small to eat that a {species} would enjoy, and wash in "
+        "the stream before eating. Nothing that would harm an animal, such as "
+        "chocolate, and nothing with alcohol in it.\n\n"
+        "A trinket is something small and ordinary to keep on a shelf, small "
+        f"enough for a {species} to carry in its paws. Nothing alive, valuable, "
+        "sharp or dangerous; no money, letters or messages; nothing magical.\n\n"
+        "Something to mend is a trinket like that with a small, everyday fault that "
+        "patient paws and simple tools could mend at a workbench: a hinge come "
+        "loose, a button missing, a cog that slips. Never anything sharp, jagged or "
+        "dangerous, such as broken glass.\n\n"
+        "Gifts may be warm, kind or simply plain; funny or a bit odd is fine, but "
+        "never mean. Keep them gentle and right for anyone of any age."
+    )
 
 
 def offerer_system_prompt(species: str, town: str | None = None) -> str:
@@ -133,40 +214,47 @@ def offerer_system_prompt(species: str, town: str | None = None) -> str:
         f"{EACH_KIND} of each kind of their own to choose from, and a gift chosen is "
         "left in the hollow of an old willow by the stream, for the "
         f"{species} to find.\n\n"
-        f"Food is something small to eat that a {species} would enjoy, and wash in "
-        "the stream before eating: a honey cake, a handful of blackberries, a boiled "
-        "egg. Nothing that would harm an animal, such as chocolate, and nothing "
-        "with alcohol in it.\n\n"
-        "A trinket is something small and ordinary to keep on a shelf: a glass "
-        f"marble, a brass bell, a paper crane. It is small enough for a {species} to "
-        "carry in its paws. Nothing alive, valuable, sharp or dangerous; no money, "
-        "letters or messages; nothing magical.\n\n"
-        "Something to mend is a trinket like that with a small, everyday fault that "
-        "patient paws and simple tools could mend at a workbench: a hinge come "
-        "loose, a button missing, a cog that slips. Never anything sharp, jagged or "
-        "dangerous, such as broken glass. Say what is wrong with it in a short "
-        f"lowercase clause of at most {MAX_WRONG_WORDS} words that reads on its "
-        'own, with no full stop ("two of its ribs are bent", "its key will not '
-        'turn").\n\n'
-        "Gifts may be warm, kind or simply plain; funny or a bit odd is fine, but "
-        "never mean. Keep them gentle and right for anyone of any age. No two may "
-        "be alike, nor like any you are told this visitor was offered lately.\n\n"
-        'Give each its name, a few words beginning with "a", "an" or "some" ("a '
-        'honey cake"), and how it looks: one lowercase line of at most '
-        f'{MAX_WORDS} words that begins with its name ("a honey cake wrapped in a '
-        'fig leaf"), with no full stop. The line is read in its log after "found", '
-        "so it describes the thing and is not a sentence of its own, and it never "
-        "says where the thing is, as that is always the hollow. No links or web "
-        f"addresses. Never name the {species} or call it the {species}."
+        f"{gift_kinds(species)}\n\n"
+        "You are shown a few examples of each kind. They only show what a kind can "
+        "be: never offer one of them, nor anything much like one. When you are "
+        "given themes, let the gifts lean toward them, each toward one or another "
+        "as it fits; not every gift needs one. A theme is only a direction: each "
+        "gift is still a real, ordinary thing, and needs none of a theme's words. "
+        "No two gifts may be alike, nor like any you are told this visitor was "
+        "offered lately.\n\n"
+        "Say what is wrong with something to mend in a short lowercase clause of "
+        f"at most {MAX_WRONG_WORDS} words that reads on its own, with no full stop "
+        '("two of its ribs are bent", "its key will not turn"); its name and line '
+        "never say what is wrong with it.\n\n"
+        'Give each its name, a few words beginning with "a", "an" or "some" '
+        f'("{WRITTEN}"), and how it looks: one short, plain lowercase line of at '
+        f'most {MAX_WORDS} words that begins with its name ("{WRITTEN} wrapped in a '
+        f'fig leaf"), with no full stop. {WRITTEN.capitalize()} only shows how a '
+        "gift is written, and is never offered. The line is read in its log after "
+        '"found", so it describes the thing and is not a sentence of its own, and '
+        "it never says where the thing is, as that is always the hollow. No links "
+        f"or web addresses. Never name the {species} or call it the {species}."
     )
 
 
-def offer_prompt(avoid: Sequence[str]) -> str:
+def offer_prompt(
+    avoid: Sequence[str],
+    examples: Mapping[GiftKind, Sequence[str]] | None = None,
+    themes: Sequence[str] = (),
+) -> str:
+    """What the small model is asked for one giver's gifts: what they were offered
+    lately (`avoid`), the `examples` of each kind it is shown, and the `themes` to
+    lean toward."""
+    shown = examples or {}
     ask = (
         f"Make up today's gifts: {EACH_KIND} of each kind, food, trinkets and "
         "things to mend."
     )
-    parts = [*bulleted("Offered lately, not to be repeated:", avoid), "", ask]
+    parts = [*bulleted("Offered lately, not to be repeated:", avoid)]
+    for kind in GIFT_KINDS:
+        heading = f"Examples of {KINDS_NAMED[kind]}, never to be offered:"
+        parts += bulleted(heading, shown.get(kind, ()))
+    parts += [*bulleted("Themes to lean toward:", themes), "", ask]
     return "\n".join(parts).strip()
 
 
