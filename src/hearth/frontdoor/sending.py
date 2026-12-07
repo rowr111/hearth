@@ -47,8 +47,9 @@ sent again.
 Its body goes packed (see packed): compressed, then written in letters, digits, "-"
 and "_" alone. A host's web firewall may read every request as a form and turn away
 what looks to it like an attack, as code such as the app's always does; packed,
-there is nothing in it to match. The signature is over the packed body, so the
-front door unpacks nothing it did not check came from hearth.
+there is nothing in it to match. It goes as a form too (see PACKED_TYPE), a type
+such a firewall knows. The signature is over the packed body, so the front door
+unpacks nothing it did not check came from hearth.
 """
 
 import base64
@@ -120,6 +121,10 @@ MAX_ANSWER_BYTES = 1024 * 1024
 # revoked, the rest going at the turns after. Packed (see packed), a request can be
 # up to a third bigger, which still keeps it under the 4 MB.
 MOST_PUSH_BYTES = 5 * 1024 * 1024 // 2
+# What a packed request says it is (see packed): a form, one of the types a host's
+# web firewall lets by, where another it would log, or turn away. As a form, its
+# body is one long name, with nothing in it to match.
+PACKED_TYPE = "application/x-www-form-urlencoded"
 
 log = logging.getLogger(__name__)
 
@@ -407,7 +412,7 @@ class Sender:
         self._signed_at = signed_at
         sent = packed(body)
         headers = {
-            "Content-Type": "text/plain",
+            "Content-Type": PACKED_TYPE,
             "X-Hearth-Time": str(signed_at),
             "X-Hearth-Signature": sign(self._secret, signed_at, path, sent),
         }

@@ -43,7 +43,7 @@ from hearth.frontdoor.devices import (
     signed_text,
 )
 from hearth.frontdoor.local import find_php, sqlite_options
-from hearth.frontdoor.sending import packed
+from hearth.frontdoor.sending import PACKED_TYPE, packed
 from hearth.storage import db_time
 
 FRONT_DOOR = PROJECT_ROOT / "frontdoor"
@@ -159,7 +159,7 @@ def push(port, path, sent, at=None, secret=SECRET, body=None):
     signed = f"{at}\n{path}\n".encode() + raw
     signature = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
     headers = {
-        "Content-Type": "text/plain",
+        "Content-Type": PACKED_TYPE,
         "X-Hearth-Time": str(at),
         "X-Hearth-Signature": signature,
     }

@@ -29,6 +29,7 @@ from hearth.frontdoor.sending import (
     DATA_PATH,
     MOST_PAINTINGS_A_ROUND,
     MOST_TURNS,
+    PACKED_TYPE,
     PAINTING_PATH,
     QUEUE_PATH,
     RESEND_AFTER,
@@ -99,7 +100,7 @@ class FakeFrontDoor:
         signed = f"{at}\n{path}\n".encode() + body
         expected = hmac.new(SECRET.encode(), signed, hashlib.sha256).hexdigest()
         assert headers["X-Hearth-Signature"] == expected
-        assert headers["Content-Type"] == "text/plain"
+        assert headers["Content-Type"] == PACKED_TYPE
         assert at > self.last_at
         self.last_at = at
         if self.refusing is not None:
