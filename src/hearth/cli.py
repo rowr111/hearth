@@ -17,6 +17,7 @@ from hearth.config import (
     DEFAULT_PACE,
     HOST,
     SEARCH_WAYS,
+    Config,
     ConfigError,
     DataPaths,
     choose_search,
@@ -58,6 +59,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads
 from hearth.resident.views import Views
+from hearth.run_lock import RunLockError, hold_run_lock
 from hearth.searching.opening import PageOpener
 from hearth.searching.searxng import SearXNG
 from hearth.site.art import ArtError, find_look
@@ -153,6 +155,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         IdentityError,
         MapError,
         ModelsError,
+        RunLockError,
         StorageError,
         WorldError,
     ) as error:
@@ -490,8 +493,14 @@ def _serve_front_door(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    """Run hearth, as the only one on its data folder (see run_lock)."""
     config = load_config()
     config.paths.create()
+    with hold_run_lock(config.paths.run_lock):
+        return _run_alone(args, config)
+
+
+def _run_alone(args: argparse.Namespace, config: Config) -> int:
     setup_logging(config.paths.logs)
     resident = load_resident(config.paths.identity)
     # Its look: one the owner drew beside the identity file, or one hearth has.

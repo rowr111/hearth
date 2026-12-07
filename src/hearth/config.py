@@ -74,6 +74,12 @@ class DataPaths:
         return self.root / "hearth.sqlite3"
 
     @property
+    def run_lock(self) -> Path:
+        """Held while hearth runs, so no second one runs on this folder (see
+        run_lock)."""
+        return self.root / "hearth.lock"
+
+    @property
     def identity(self) -> Path:
         return self.root / "identity"
 

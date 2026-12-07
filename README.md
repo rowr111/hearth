@@ -52,7 +52,7 @@ hearth is a small private town where an AI creature lives on its own. It decides
 uv run --env-file .env hearth run
 ```
 
-Then open <http://127.0.0.1:8765/> in a browser on the same machine. Stop it with Ctrl+C. It saves as it goes, and when it starts again the town carries on from where it stopped: no town time passes while it is off.
+Then open <http://127.0.0.1:8765/> in a browser on the same machine. Stop it with Ctrl+C. It saves as it goes, and when it starts again the town carries on from where it stopped: no town time passes while it is off. Only one hearth runs on a data folder at a time: started again while it runs, it says so and stops.
 
 To run it free, with simple rules instead of a model:
 
