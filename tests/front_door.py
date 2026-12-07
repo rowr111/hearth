@@ -43,6 +43,7 @@ from hearth.frontdoor.devices import (
     signed_text,
 )
 from hearth.frontdoor.local import find_php, sqlite_options
+from hearth.frontdoor.sending import packed
 from hearth.storage import db_time
 
 FRONT_DOOR = PROJECT_ROOT / "frontdoor"
@@ -148,17 +149,17 @@ _last_push = [0]
 
 
 def push(port, path, sent, at=None, secret=SECRET, body=None):
-    """Send the front door `sent` (or the bytes `body`), to `path`, signed as hearth
-    signs it, at `at` (milliseconds since 1970; by default now, and later than any
-    push before): its status and answer."""
-    raw = body if body is not None else json.dumps(sent).encode()
+    """Send the front door `sent`, packed (or the bytes `body`, as they are), to
+    `path`, signed as hearth signs it, at `at` (milliseconds since 1970; by default
+    now, and later than any push before): its status and answer."""
+    raw = body if body is not None else packed(json.dumps(sent).encode())
     if at is None:
         at = max(int(time.time() * 1000), _last_push[0] + 1)
         _last_push[0] = at
     signed = f"{at}\n{path}\n".encode() + raw
     signature = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
     headers = {
-        "Content-Type": "application/json",
+        "Content-Type": "text/plain",
         "X-Hearth-Time": str(at),
         "X-Hearth-Signature": signature,
     }

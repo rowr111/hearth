@@ -1,6 +1,6 @@
 """What the front door refuses: a push not signed just now by hearth, one sent
-again, one too big or not JSON, what hearth may not send, and everything while
-it has no secret."""
+again, one too big, not packed or not JSON, what hearth may not send, and
+everything while it has no secret."""
 
 import hashlib
 import hmac
@@ -17,6 +17,8 @@ from front_door import (
     push,
     running_front_door,
 )
+
+from hearth.frontdoor.sending import packed
 
 pytestmark = NEEDS_PHP
 
@@ -69,7 +71,15 @@ def test_what_hearth_may_not_send_is_refused(front_door, tmp_path, path, sent):
 
 
 def test_a_push_that_is_not_json_is_refused(front_door):
-    assert push(front_door, "/from-hearth/data", None, body=b"not json")[0] == 400
+    not_json = push(front_door, "/from-hearth/data", None, body=packed(b"not json"))
+    assert not_json == (400, {"refused": "not JSON"})
+
+
+def test_a_push_that_is_not_packed_is_refused(front_door):
+    raw = json.dumps(DATA).encode()
+    for body in (raw, packed(raw) + b"=", b"x" + packed(raw)):
+        not_packed = push(front_door, "/from-hearth/data", None, body=body)
+        assert not_packed == (400, {"refused": "not packed"})
 
 
 def test_a_push_too_big_is_refused(front_door):

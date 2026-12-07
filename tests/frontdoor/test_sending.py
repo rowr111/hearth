@@ -2,6 +2,7 @@
 faked here, which checks every request as the real one does."""
 
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -35,6 +36,7 @@ from hearth.frontdoor.sending import (
     TOWN_STATE,
     Sender,
     door_words,
+    packed,
     shell,
 )
 from hearth.languages import LANGUAGES
@@ -97,12 +99,12 @@ class FakeFrontDoor:
         signed = f"{at}\n{path}\n".encode() + body
         expected = hmac.new(SECRET.encode(), signed, hashlib.sha256).hexdigest()
         assert headers["X-Hearth-Signature"] == expected
-        assert headers["Content-Type"] == "application/json"
+        assert headers["Content-Type"] == "text/plain"
         assert at > self.last_at
         self.last_at = at
         if self.refusing is not None:
             return self.refusing, b'{"refused": "not signed"}'
-        sent = json.loads(body)
+        sent = json.loads(unpacked(body))
         if path == QUEUE_PATH:
             self.turns.append(sent["answers"])
             self.revoked = sent["revoked"]
@@ -130,6 +132,19 @@ class FakeFrontDoor:
         path, sent = self.sent[-1]
         assert path == DATA_PATH
         return {(lang, at) for lang, paths in sent["data"].items() for at in paths}
+
+
+def unpacked(body):
+    """What hearth packed into `body` (see sending.packed), as the front door
+    unpacks it."""
+    return gzip.decompress(base64.urlsafe_b64decode(body + b"=" * (-len(body) % 4)))
+
+
+def test_what_is_sent_is_packed_in_letters_and_digits_alone():
+    body = json.dumps({"page": "<script>select 1; ${x}</script>"}).encode()
+    sent = packed(body)
+    assert re.fullmatch(rb"[A-Za-z0-9_-]+", sent)
+    assert unpacked(sent) == body
 
 
 class Ticking:

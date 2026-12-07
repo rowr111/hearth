@@ -15,7 +15,9 @@ declare(strict_types=1);
  * body, compared in constant time), so no one else can send one; within
  * PUSH_WINDOW_MS of the front door's clock, and later than the last push taken, so
  * none can be sent again. Until the front door has a secret, it takes nothing.
- * Pushes are taken one at a time.
+ * Pushes are taken one at a time. A push comes packed, as letters, digits, "-" and
+ * "_" alone, so a host's web firewall finds nothing in it to turn away, and is
+ * unpacked only once its signature shows it is hearth's (see unpacked).
  */
 
 namespace FrontDoor;
@@ -23,6 +25,9 @@ namespace FrontDoor;
 const MAX_PUSH_BYTES = 4 * 1024 * 1024;
 const PUSH_WINDOW_MS = 5 * 60 * 1000;
 const PUSH_PATHS = ['/from-hearth/shell', '/from-hearth/data', '/from-hearth/queue', '/from-hearth/painting'];
+// What a packed push is written in: base64url's letters, without its "=" (see
+// unpacked).
+const PACKED_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /**
  * Take a push to `$path` (one of PUSH_PATHS): its status, and what to answer, which
@@ -55,7 +60,11 @@ function take_push(array $config, string $path): array
     if (abs(now_ms() - $sentAt) > PUSH_WINDOW_MS) {
         return [403, ['refused' => 'not now']];
     }
-    $sent = json_decode($body, true);
+    $json = unpacked($body);
+    if ($json === null) {
+        return [400, ['refused' => 'not packed']];
+    }
+    $sent = json_decode($json, true);
     if (!is_array($sent)) {
         return [400, ['refused' => 'not JSON']];
     }
@@ -68,7 +77,7 @@ function take_push(array $config, string $path): array
     if ($problem !== null) {
         return [400, ['refused' => $problem]];
     }
-    return one_at_a_time($config, function () use ($config, $path, $sent, $sentAt, $body): array {
+    return one_at_a_time($config, function () use ($config, $path, $sent, $sentAt, $json): array {
         $last = $config['data'] . '/last-push.txt';
         if (is_file($last) && $sentAt <= (int) file_get_contents($last)) {
             return [409, ['refused' => 'sent before']];
@@ -78,7 +87,7 @@ function take_push(array $config, string $path): array
             if ($path === '/from-hearth/queue') {
                 // Its answers kept as hearth sent them, so an empty object in one
                 // stays one.
-                $answers = json_decode($body)->answers;
+                $answers = json_decode($json)->answers;
                 $answer = exchange($config, [...$sent, 'answers' => $answers]);
             } else {
                 match ($path) {
@@ -97,6 +106,24 @@ function take_push(array $config, string $path): array
         }
         return [200, $answer];
     });
+}
+
+/**
+ * What hearth packed into a push's `$body` (see hearth's sending.packed): its
+ * letters, digits, "-" and "_" read as base64url, then decompressed with gzip, to
+ * no more than MAX_PUSH_BYTES; or null if it is not that.
+ */
+function unpacked(string $body): ?string
+{
+    if (strspn($body, PACKED_LETTERS) !== strlen($body)) {
+        return null;
+    }
+    $compressed = base64_decode(strtr($body, '-_', '+/'), true);
+    if ($compressed === false) {
+        return null;
+    }
+    $json = @gzdecode($compressed, MAX_PUSH_BYTES);
+    return is_string($json) ? $json : null;
 }
 
 /**

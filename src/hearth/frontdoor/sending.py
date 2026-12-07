@@ -43,9 +43,16 @@ Every request is signed with the secret only hearth and the front door share (se
 secret): HMAC-SHA256 over its time, in milliseconds, its path and its body. Each
 one's time is later than the last one's, as the front door asks, so none can be
 sent again.
+
+Its body goes packed (see packed): compressed, then written in letters, digits, "-"
+and "_" alone. A host's web firewall may read every request as a form and turn away
+what looks to it like an attack, as code such as the app's always does; packed,
+there is nothing in it to match. The signature is over the packed body, so the
+front door unpacks nothing it did not check came from hearth.
 """
 
 import base64
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -110,8 +117,9 @@ MAX_ANSWER_BYTES = 1024 * 1024
 # The most a request to the front door may hold, in bytes, well under what it takes
 # (its MAX_PUSH_BYTES, 4 MB): the data due goes in as many requests as keep each to
 # this; and the answers a turn brings, to half of it, leaving room for the friends
-# revoked, the rest going at the turns after.
-MOST_PUSH_BYTES = 3 * 1024 * 1024
+# revoked, the rest going at the turns after. Packed (see packed), a request can be
+# up to a third bigger, which still keeps it under the 4 MB.
+MOST_PUSH_BYTES = 5 * 1024 * 1024 // 2
 
 log = logging.getLogger(__name__)
 
@@ -393,17 +401,18 @@ class Sender:
         self._watching = frozenset(now)
 
     def _push(self, path: str, body: bytes) -> dict[str, object]:
-        """Send `body` to `path` at the front door, signed: what it answers. Raises
-        NotTaken."""
+        """Send `body` to `path` at the front door, packed and signed: what it
+        answers. Raises NotTaken."""
         signed_at = max(time.time_ns() // 1_000_000, self._signed_at + 1)
         self._signed_at = signed_at
+        sent = packed(body)
         headers = {
-            "Content-Type": "application/json",
+            "Content-Type": "text/plain",
             "X-Hearth-Time": str(signed_at),
-            "X-Hearth-Signature": sign(self._secret, signed_at, path, body),
+            "X-Hearth-Signature": sign(self._secret, signed_at, path, sent),
         }
         try:
-            status, answer = self._post(path, body, headers)
+            status, answer = self._post(path, sent, headers)
         except (OSError, http.client.HTTPException) as error:
             raise NotTaken(f"it cannot be reached ({error})") from error
         said = _answer(answer)
@@ -483,6 +492,12 @@ def sign(secret: bytes, signed_at: int, path: str, body: bytes) -> str:
     """The signature of a request to the front door (see the module), in hex."""
     signed = f"{signed_at}\n{path}\n".encode() + body
     return hmac.new(secret, signed, hashlib.sha256).hexdigest()
+
+
+def packed(body: bytes) -> bytes:
+    """`body` as a request to the front door carries it (see the module): compressed
+    with gzip, then written in base64url, without the "=" at its end."""
+    return base64.urlsafe_b64encode(gzip.compress(body, mtime=0)).rstrip(b"=")
 
 
 def post_to(
