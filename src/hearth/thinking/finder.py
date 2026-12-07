@@ -171,8 +171,9 @@ def finder_system_prompt(species: str, town: str | None = None) -> str:
         "anything sharp, jagged or dangerous, such as broken glass. Say what is "
         f"wrong with it in a short lowercase clause of at most {MAX_WRONG_WORDS} "
         'words that reads on its own, with no full stop ("two of its ribs are '
-        'bent", "it plays three notes and stops"); the rest of its line never says '
-        "what is wrong with it.\n\n"
+        'bent", "it plays three notes and stops"). Its name only says what it '
+        'is, and the rest of its line only where it lies ("in the reeds"): every '
+        "fault is told in what is wrong, never in its line.\n\n"
         "A sight is only seen, never taken: a heron standing on one leg, frost on "
         "a spider's web, a rainbow over the stream. It may be passing or still.\n\n"
         "It belongs to the place: something that could be there, though it may be "

@@ -242,7 +242,8 @@ def test_asked_for_something_broken_it_is_told_to_say_what_is_wrong(conn):
     assert "patient paws and simple tools could mend at a workbench" in system
     assert "Never anything sharp, jagged or dangerous" in system
     assert f"at most {MAX_WRONG_WORDS} words" in system
-    assert "the rest of its line never says what is wrong with it" in system
+    assert "Its name only says what it is, and the rest of its line only" in system
+    assert "every fault is told in what is wrong, never in its line" in system
 
 
 def test_a_broken_find_comes_back_with_what_is_wrong_with_it(conn):
