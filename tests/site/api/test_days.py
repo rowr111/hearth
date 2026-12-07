@@ -86,7 +86,9 @@ def test_what_it_mended_is_found_and_kept_from_the_day_it_was_mended(world):
 def test_a_gift_it_kept_says_who_gave_it(world):
     conn, context = world
     mossy = People(conn).add("Mossy", NOW)
-    offered = Offerings(conn).offer(NOW.date(), [(BELL, False), (SHELL, True)], NOW)
+    offered = Offerings(conn).offer(
+        KEEPER, NOW.date(), [(BELL, False), (SHELL, True)], NOW
+    )
     finds = Finds(conn, ())
     for hours, offering, by in zip((2, 1), offered, (mossy.id, None), strict=True):
         finds.leave_gift(offering, by, NOW - timedelta(hours=hours))

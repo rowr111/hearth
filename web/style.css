@@ -1212,22 +1212,28 @@ header.with-me:has(.volume) {
   font-weight: bold;
 }
 
-/* The Town page, the home page: the day and the weather along the top; the town in
-   its frame, with how it is (its needs and mood) in a row above it and what it is
-   doing under it, both as wide as the town; its newest thought, and the newest lines
-   of its feed, in a column on the right. It takes the whole window, and on a narrow
-   one the column drops below the town. Its colors, as every page's, are the town's
-   palette. */
+/* The Town page, the home page: the town in its frame, with how it is (its needs
+   and mood) in a row above it and what it is doing under it, both as wide as the
+   town; the day and the weather, and under them its newest thought and the newest
+   lines of its feed, in a column on the right, which ends with when hearth made the
+   page (in place of the page's foot), so the town has the whole height of the
+   window. It takes the whole window, and on a narrow one the day and the weather go
+   along the top and the column drops below the town. Its colors, as every page's,
+   are the town's palette. */
 
 .town-page {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
   grid-template-areas:
-    "when when"
+    "town when"
     "town right";
   gap: 1rem;
   align-items: start;
+}
+
+.town-page .right footer {
+  margin: 0;
 }
 
 .when-bar {
@@ -1267,9 +1273,27 @@ header.with-me:has(.volume) {
   min-width: 100%;
 }
 
+/* Its needs go along the top of the town as part of it, with no card around them:
+   all in one row while the town is wide enough, and sized in the town's pixels
+   (--town-pixel, set as the town is fitted to the window; see draw), so they grow
+   and shrink with it, but their words never smaller than 0.75rem. */
+
 .stage section.gauges {
-  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
-  margin-bottom: 0.75rem;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(4rem, calc(var(--town-pixel, 1px) * 64)), 1fr)
+  );
+  gap: calc(var(--town-pixel, 1px) * 2) calc(var(--town-pixel, 1px) * 6);
+  margin-bottom: calc(var(--town-pixel, 1px) * 4);
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+.stage .gauge {
+  gap: calc(var(--town-pixel, 1px) * 2);
+  font-size: max(0.75rem, calc(var(--town-pixel, 1px) * 8));
+  line-height: 1.2;
 }
 
 /* The gauges in the pixel style, as the bar under the town is: square, edged in
@@ -1278,10 +1302,10 @@ header.with-me:has(.volume) {
    each rule names one). */
 
 .town-page .gauge meter {
-  height: 12px;
+  height: max(8px, calc(var(--town-pixel, 1px) * 5));
   appearance: none;
   background: #d9c9a8; /* cream */
-  border: 2px solid #2f2a35; /* ink */
+  border: var(--town-pixel, 1px) solid #2f2a35; /* ink */
   border-radius: 0;
 }
 
@@ -1338,28 +1362,37 @@ header.with-me:has(.volume) {
   font-size: 0.9em;
 }
 
+/* What it is doing, under the town: the sentence, when it began and ends, and the
+   bar, in one row, wrapping only where the town is too narrow for them, so the town
+   can be as big as the window lets it (see draw). */
+
 .town .under {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0 0.75rem;
+  margin-top: 0.5rem;
   text-align: center;
 }
 
-.town .under .doing {
-  margin: 0.75rem 0 0;
+.town .under p {
+  margin: 0;
 }
 
 /* How far along what it is doing is: a bar in the pixel style, square and edged in
    ink, moss filling cream. */
 
 .town .under .along {
-  margin: 0.1rem 0 0.4rem;
   color: var(--soft);
   font-size: 0.9em;
 }
 
 .town .under progress {
   display: block;
-  width: min(12rem, 100%);
+  width: min(8rem, 100%);
   height: 12px;
-  margin: 0 auto;
+  margin: 0;
   appearance: none;
   background: #d9c9a8; /* cream */
   border: 2px solid #2f2a35; /* ink */
@@ -1388,9 +1421,10 @@ header.with-me:has(.volume) {
   }
 }
 
-/* On a wide window, the Town page is as tall as the window (see below): the day and
-   the weather along its top, and the town and the column on its right sharing the
-   rest. That column is one of the page's columns of cards, as every page's are. */
+/* On a wide window, the Town page is as tall as the window (see below): the town
+   down its whole height, and beside it the day and the weather, and under them the
+   column on its right, sharing the rest. That column is one of the page's columns of
+   cards, as every page's are. */
 
 @media (min-width: 64.0625rem) {
   .town-page {

@@ -1,8 +1,8 @@
 """The old willow's hollow on the Town page (see api.hollow): its card, how many
 gifts wait in the hollow, and to a friend how well the resident knows them; for the
-owner, and for a friend at the front door, the form to leave one of the day's gifts
-there, which the panels carry; and what the form does, leave one, from the owner or
-a friend, or anonymously, as someone the front door does not name."""
+owner, and for a friend at the front door, the form to leave one of their own day's
+gifts there, which the panels carry; and what the form does, leave one, from the
+owner or a friend, or anonymously, as someone the front door does not name."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -21,9 +21,11 @@ from hearth.town.gifts import Offerings
 TODAY = NOW.date()
 
 
-def offer(conn, day=TODAY):
-    """The day's gifts: a cake, a bell and a frog to mend, in that order."""
-    return Offerings(conn).offer(day, [(CAKE, True), (BELL, False), (FROG, True)], NOW)
+def offer(conn, day=TODAY, giver=KEEPER):
+    """The day's gifts for `giver`, the owner unless said: a cake, a bell and a frog
+    to mend, in that order."""
+    offered = [(CAKE, True), (BELL, False), (FROG, True)]
+    return Offerings(conn).offer(giver, day, offered, NOW)
 
 
 def said(text):
@@ -165,12 +167,29 @@ def test_the_form_is_the_owner_s_and_friends_under_the_thought_and_the_feed(worl
     assert panels(at_the_door(owner, mossy))["right"]["gift"] is None
 
 
+def test_a_friend_is_offered_their_own_gifts_not_the_owner_s(town):
+    conn, _, visitor = town
+    people = People(conn)
+    mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
+    offer(conn)
+    theirs = at_the_door(visitor, mossy)
+    # Before theirs are offered, there is nothing for them to leave.
+    assert form_for(theirs, conn)["kinds"] == []
+    [cake, _, _] = offer(conn, giver=mossy.id)
+    offer(conn, giver=bea.id)
+    [food, _, _] = form_for(theirs, conn)["kinds"]
+    assert food["gifts"] == [
+        {"id": cake.id, "said": [said("a honey cake")], "left": False}
+    ]
+
+
 def test_a_friend_s_form_marks_none_left_as_the_front_door_marks_theirs(town):
     conn, owner, visitor = town
-    [cake, _, _] = offer(conn)
     mossy = People(conn).add("Mossy", NOW)
-    leave_gift(owner, conn, {"offering": str(cake.id)})
+    [cake, _, _] = offer(conn, giver=mossy.id)
+    leave_gift(owner, conn, {"offering": str(offer(conn)[0].id)})
     theirs = at_the_door(visitor, mossy)
+    leave_gift(theirs, conn, {"offering": str(cake.id), "from": mossy.id})
     form = form_for(theirs, fresh(conn))
     left = [gift["left"] for kind in form["kinds"] for gift in kind["gifts"]]
     assert left == [False, False, False]
@@ -266,8 +285,8 @@ def test_a_gift_no_longer_on_offer_is_refused(town):
 
 def test_a_friend_leaves_a_gift_by_name_counted_at_the_front_door_not_here(town):
     conn, owner, _ = town
-    [_, bell, _] = offer(conn)
     mossy = People(conn).add("Mossy", NOW)
+    [_, bell, _] = offer(conn, giver=mossy.id)
     theirs = at_the_door(owner, mossy)
     fields = {"offering": str(bell.id), "from": mossy.id}
     done = leave_gift(theirs, conn, fields)
@@ -276,28 +295,67 @@ def test_a_friend_leaves_a_gift_by_name_counted_at_the_front_door_not_here(town)
     }
     [waiting] = Finds(fresh(conn), ()).waiting()
     assert (waiting.name, waiting.given_by) == ("a brass bell", mossy.id)
-    # Which of the day's a friend left, the front door keeps; and the owner's own
-    # are still the owner's to leave.
+    # Which of theirs a friend left, the front door keeps; and the owner's own are
+    # still the owner's to leave.
     assert Offerings(fresh(conn)).left_by(mossy.id) == frozenset()
-    leave_gift(owner, conn, {"offering": str(bell.id)})
+    [_, owners_bell, _] = offer(conn)
+    leave_gift(owner, conn, {"offering": str(owners_bell.id)})
     assert len(Finds(fresh(conn), ()).waiting()) == 2
 
 
 def test_someone_the_front_door_does_not_name_leaves_one_only_anonymously(town):
     conn, _, visitor = town
-    [cake, bell, _] = offer(conn)
+    people = People(conn)
+    mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
+    [cake, _, _] = offer(conn, giver=mossy.id)
+    [_, bell, _] = offer(conn, giver=bea.id)
     fields = {"offering": str(cake.id), "from": SOMEONE, "anonymous": ANONYMOUS}
     leave_gift(visitor, conn, fields)
     [waiting] = Finds(fresh(conn), ()).waiting()
     assert (waiting.name, waiting.given_by) == ("a honey cake", None)
     # Named, it is no one's to leave; nor a friend's whose invite is revoked, nor
     # anyone's the resident does not know.
-    mossy = People(conn).add("Mossy", NOW)
-    People(conn).revoke(mossy.id, NOW)
-    for sender in (SOMEONE, mossy.id, "nobody"):
+    people.revoke(bea.id, NOW)
+    for sender in (SOMEONE, bea.id, "nobody"):
         fields = {"offering": str(bell.id), "from": sender}
         assert refused(leave_gift, visitor, fields)[0] == HTTPStatus.BAD_REQUEST
     assert len(Finds(fresh(conn), ()).waiting()) == 1
+
+
+def test_a_gift_is_left_only_from_the_sender_s_own(town):
+    conn, owner, visitor = town
+    people = People(conn)
+    mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
+    [owners, _, _] = offer(conn)
+    [mossys, _, _] = offer(conn, giver=mossy.id)
+    [beas, _, _] = offer(conn, giver=bea.id)
+    gone = (
+        HTTPStatus.CONFLICT,
+        ["That gift is no longer on offer; there are new ones today."],
+    )
+    theirs = at_the_door(visitor, mossy)
+    for context, fields in (
+        # The owner, a friend's.
+        (owner, {"offering": str(mossys.id)}),
+        # A friend, the owner's, or another friend's, named or not.
+        (theirs, {"offering": str(owners.id), "from": mossy.id}),
+        (theirs, {"offering": str(beas.id), "from": mossy.id}),
+        (
+            theirs,
+            {"offering": str(beas.id), "from": mossy.id, "anonymous": ANONYMOUS},
+        ),
+        # Someone the front door does not name, the owner's; or, once that friend's
+        # invite is revoked, theirs.
+        (
+            visitor,
+            {"offering": str(owners.id), "from": SOMEONE, "anonymous": ANONYMOUS},
+        ),
+    ):
+        assert refused(leave_gift, context, fields) == gone
+    people.revoke(bea.id, NOW)
+    fields = {"offering": str(beas.id), "from": SOMEONE, "anonymous": ANONYMOUS}
+    assert refused(leave_gift, visitor, fields) == gone
+    assert Finds(fresh(conn), ()).waiting() == []
 
 
 def test_the_refusal_is_in_the_page_s_language(town):

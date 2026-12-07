@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from gifting import BELL, CAKE, FROG
 
+from hearth.mail.people import KEEPER
 from hearth.town.finds import (
     BROKEN_SHARE,
     COLLECTION_SIZE,
@@ -340,7 +341,8 @@ def test_the_kept_find_looked_over_longest_ago_comes_next(conn):
 def offered(conn, *gifts):
     """The day's offerings, by name: the three gifts above, and any of `gifts`."""
     day = [(gift, True) for gift in (CAKE, BELL, FROG, *gifts)]
-    return {o.name: o for o in Offerings(conn).offer(MORNING.date(), day, MORNING)}
+    offerings = Offerings(conn).offer(KEEPER, MORNING.date(), day, MORNING)
+    return {o.name: o for o in offerings}
 
 
 def test_a_gift_left_waits_in_the_hollow_saying_who_gave_it(conn):

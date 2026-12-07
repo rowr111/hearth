@@ -603,6 +603,21 @@ def test_no_view_is_sent_for_anyone_hearth_does_not_know_as_a_friend(sending):
     assert all("views" not in sent for path, sent in sending.door.sent)
 
 
+def test_who_is_watching_is_kept_for_the_loop_to_ask(sending):
+    people = People(sending.conn)
+    mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
+    people.revoke(bea.id, NOW)
+    assert sending.sender.watching() == frozenset()
+    sending.door.watching = [KEEPER, mossy.id, bea.id, "nobody"]
+    sending.sender.send_round()
+    # The owner and friends whose invites are not revoked.
+    assert sending.sender.watching() == {KEEPER, mossy.id}
+    sending.door.watching = []
+    sending.tick()
+    sending.sender.send_round()
+    assert sending.sender.watching() == frozenset()
+
+
 # --- Where it is sent ----------------------------------------------------------------
 
 

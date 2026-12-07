@@ -1,15 +1,16 @@
 """The old willow's hollow on the Town page: its card, which says how many gifts wait
 there, and to a friend at the front door how well the resident knows them; for the
 owner, and for a friend logged in at the front door, the form to
-leave one of the day's gifts in it (see town.gifts), which the panels carry beside
-its newest thought and the feed, to open in a popup; and what the form does, leave
-one. The form is sent with the token its data carries, as the note page's are (see
-web for how the requests are checked).
+leave one of their own day's gifts in it (see town.gifts), which the panels carry
+beside its newest thought and the feed, to open in a popup; and what the form does,
+leave one. The form is sent with the token its data carries, as the note page's are
+(see web for how the requests are checked).
 
-Each of the day's gifts may be left once by each giver. hearth notes which the owner
-left (see Offerings.mark_left); the front door notes which a friend left, and marks
-them in their form, as it alone knows who left a gift anonymously: it gives hearth
-such a gift as from someone it does not name (SOMEONE; see frontdoor.queue)."""
+Each giver has gifts of their own each day, and may leave each once. hearth notes
+which the owner left (see Offerings.mark_left); the front door notes which a friend
+left, and marks them in their form, as it alone knows who left a gift anonymously:
+it gives hearth such a gift as from someone it does not name (SOMEONE; see
+frontdoor.queue), which may be any friend's."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -56,17 +57,21 @@ def gift_form(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data | None:
     """For the owner, or a friend logged in at the front door (see
-    PageContext.friend) whose invite is not revoked, the form to leave a gift: the
-    latest day's gifts by kind, each by its name (and, for something to mend, what
-    is wrong with it), as the translations have them, and whether the owner left it
-    already, as each may be left once (none, for a friend: the front door marks
-    theirs); whom it says it is from, and the choice to leave it anonymously. None
-    for anyone else."""
-    if context.visitor and not _may_give(conn, context.friend):
+    PageContext.friend) whose invite is not revoked, the form to leave a gift: their
+    own latest day's gifts by kind, each by its name (and, for something to mend,
+    what is wrong with it), as the translations have them, and whether the owner
+    left it already, as each may be left once (none, for a friend: the front door
+    marks theirs); whom it says it is from, and the choice to leave it anonymously.
+    None for anyone else."""
+    if not context.visitor:
+        giver = KEEPER
+    elif context.friend is not None and _may_give(conn, context.friend):
+        giver = context.friend
+    else:
         return None
     words, name = context.words, context.names.name
     offerings = Offerings(conn)
-    offered = offerings.latest()
+    offered = offerings.latest(giver)
     left = frozenset() if context.visitor else offerings.left_by(KEEPER)
     kinds = [
         {
@@ -127,15 +132,16 @@ def _may_give(conn: sqlite3.Connection, person: str | None) -> bool:
 def leave_gift(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Leave one of the latest day's gifts (`offering`, its id) in the willow's
-    hollow, from `from` (the owner, by default; a friend by their id, whose invite
-    is not revoked; or SOMEONE, for a friend's left anonymously, as the front door
-    gives it), or anonymously if `anonymous` is ANONYMOUS, as someone's always is,
-    through `conn`, and say it is there, by its name as the translations have it;
-    raises Refused if that gift may no longer be left (a new day's are offered), or
-    if the owner left it already, by name or anonymously: each of the day's gifts
-    once (a friend's the front door counts). Noting who left it and leaving it go in
-    together, or not at all."""
+    """Leave one of the sender's latest day's gifts (`offering`, its id) in the
+    willow's hollow, from `from` (the owner, by default; a friend by their id, whose
+    invite is not revoked; or SOMEONE, for a friend's left anonymously, as the front
+    door gives it), or anonymously if `anonymous` is ANONYMOUS, as someone's always
+    is, through `conn`, and say it is there, by its name as the translations have
+    it; raises Refused if that gift may no longer be left (a new day's are offered)
+    or is not the sender's (from SOMEONE, any friend's whose invite is not revoked,
+    as the front door does not say whose), or if the owner left it already, by name
+    or anonymously: each of their day's gifts once (a friend's the front door
+    counts). Noting who left it and leaving it go in together, or not at all."""
     sender = fields.get("from", KEEPER)
     anonymous = fields.get("anonymous") == ANONYMOUS
     if sender == SOMEONE:
@@ -148,7 +154,7 @@ def leave_gift(
     offerings = Offerings(conn)
     chosen = form_id(fields.get("offering", ""))
     offering = offerings.to_leave(chosen) if chosen is not None else None
-    if offering is None:
+    if offering is None or not _offered_to(conn, offering, sender):
         raise refusal(context.words, HTTPStatus.CONFLICT, "gift_gone")
     now = context.clock.now()
     with transaction(conn):
@@ -158,3 +164,11 @@ def leave_gift(
     gift = Translated(conn, context.language).text(offering.name)
     said = context.words.say("gift.left", gift=gift, name=context.names.name)
     return {"said": said}
+
+
+def _offered_to(conn: sqlite3.Connection, offering: Offering, sender: str) -> bool:
+    """Whether `offering` is one of `sender`'s gifts: for SOMEONE, whom the front
+    door does not name, any friend's whose invite is not revoked."""
+    if sender == SOMEONE:
+        return offering.giver != KEEPER and _may_give(conn, offering.giver)
+    return offering.giver == sender

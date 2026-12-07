@@ -100,12 +100,20 @@ def open_thread(conn, text, kind):
     Threads(conn).revise([proposed], [f"At last {evidence} again."], NOW)
 
 
-def span(start, end, same_day=True):
-    """When something under way began and ends, as the line under the town says it:
-    in town time, the end only as a time of day when it ends the day it began."""
+def span(start, end, now=None):
+    """When something under way began and ends, as the line under the town says it
+    `now` (by default, as it begins): in town time, each only as a time of day when
+    it is on the town's day now."""
     clock = ManualClock(start)
-    began = {"time": town_moment(ENGLISH, start, clock)}
-    ends = {"time": town_moment(ENGLISH, end, clock, time_only=same_day)}
+    today = day_number(now or start)
+    began, ends = (
+        {
+            "time": town_moment(
+                ENGLISH, moment, clock, time_only=day_number(moment) == today
+            )
+        }
+        for moment in (start, end)
+    )
     return ENGLISH.parts("under.span", start=began, end=ends)
 
 
@@ -439,10 +447,24 @@ def test_what_lasts_until_dawn_says_until_when_in_full_since_it_is_the_next_day(
     dawn = datetime(2026, 11, 28, 7).astimezone()
     under = stepped(database, "sleep", at=night, later=timedelta(hours=2))["under"]
     assert under["doing"] == "Juniper is sleeping, at home."
-    assert under["along"]["span"] == span(night, dawn, same_day=False)
-    [_, _, end] = under["along"]["span"]
+    assert under["along"]["span"] == span(night, dawn)
+    [start, _, end] = under["along"]["span"]
+    assert not start["time"]["shown"].startswith("Year")
     assert end["time"]["shown"].startswith(day_label(ENGLISH, day_number(dawn)))
     assert under["along"]["value"] == 0.25
+
+
+def test_what_began_on_an_earlier_day_says_when_in_full_and_today_s_end_as_a_time(
+    database,
+):
+    night = datetime(2026, 11, 27, 23).astimezone()
+    dawn = datetime(2026, 11, 28, 7).astimezone()
+    later = timedelta(hours=6)
+    under = stepped(database, "sleep", at=night, later=later)["under"]
+    assert under["along"]["span"] == span(night, dawn, now=night + later)
+    [start, _, end] = under["along"]["span"]
+    assert start["time"]["shown"].startswith(day_label(ENGLISH, day_number(night)))
+    assert not end["time"]["shown"].startswith("Year")
 
 
 def test_with_nothing_under_way_there_is_no_bar(database):
@@ -1310,7 +1332,7 @@ def test_a_gift_on_the_shelf_says_who_gave_it_or_that_they_did_not_say(database)
     _, conn = database
     mossy = People(conn).add("Mossy", NOW)
     offered = Offerings(conn).offer(
-        NOW.date(), [(BELL, False), (SHELL, True), (FROG, True)], NOW
+        KEEPER, NOW.date(), [(BELL, False), (SHELL, True), (FROG, True)], NOW
     )
     finds, mending = Finds(conn, ()), Mending(conn)
     for days, offering, by in zip(

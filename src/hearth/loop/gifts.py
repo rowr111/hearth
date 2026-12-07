@@ -1,18 +1,25 @@
 """Gifts from visitors (see town.gifts and thinking.offering): the gifts offered each
-real day, taking a gift out of the willow's hollow, and washing food in the stream
-and eating it. Once in its paws, a gift is kept or put back (turned down) as
-anything it finds is, and something to mend may go to the workshop's shelf (see
-loop.finds and loop.workbench).
+real day, to the owner and to each friend who visits, taking a gift out of the
+willow's hollow, and washing food in the stream and eating it. Once in its paws, a
+gift is kept or put back (turned down) as anything it finds is, and something to
+mend may go to the workshop's shelf (see loop.finds and loop.workbench).
+
+The owner's gifts are offered at the real day's first tick. A friend's are offered
+the first time hearth sees them watching at the front door that day (see
+Sender.watching), one friend a tick at most, as each may be a call to the model;
+until then, they are offered the last they had.
 
 Taking a gift out eases its need for company a little (GIFT_COMPANY), whoever left
 it, as someone thought of it; food eases its rest a little more, as the activity of
 eating it says (see places.toml)."""
 
 import logging
+from collections.abc import Callable, Collection
 from datetime import date, datetime
 
 from hearth.loop.finds import Finding
 from hearth.loop.life import Life
+from hearth.mail.people import KEEPER
 from hearth.storage import transaction
 from hearth.thinking.offering import Offerer
 from hearth.town.clock import real_clock, to_local
@@ -34,34 +41,70 @@ class Gifting:
         finding: Finding,
         offerings: Offerings | None = None,
         offerer: Offerer | None = None,
+        watching: Callable[[], Collection[str]] | None = None,
     ) -> None:
         """`finding` keeps what it finds, gifts among them; without its finds there
         is no hollow. `offerings` keeps the gifts offered each real day, and
-        `offerer` makes them up or picks them; without both, nothing is offered."""
+        `offerer` makes them up or picks them; without both, nothing is offered.
+        `watching` says who is watching at the front door now (the owner, as hearth
+        names them, and friends, by id); without it, only the owner is offered
+        gifts."""
         self.life = life
         self.finding = finding
         self.offerings = offerings
         self.offerer = offerer
-        # The real day the gifts were last seen to be offered for.
-        self._offered_on: date | None = None
+        self.watching = watching
+        # The real day each giver's gifts were last seen to be offered for, by
+        # their internal key.
+        self._offered_on: dict[str, date] = {}
 
     def offer_today(self, now: datetime) -> bool:
-        """Offer the gifts of the real day it is, once a day, at its first tick:
-        made up, or picked from the list, none like what was offered lately (see
-        offering). Returns True if it offered them now."""
+        """Offer the owner the gifts of the real day it is, once a day, at its first
+        tick (see _offer). Returns True if it offered them now."""
+        return self._offer(KEEPER, "the owner", now)
+
+    def offer_to_a_friend(self, now: datetime) -> bool:
+        """Offer the gifts of the real day it is to a friend watching at the front
+        door whose invite is not revoked, the first time they are seen watching that
+        day (see _offer): one friend at most, as each may be a call to the model.
+        Returns True if it offered them now."""
+        if self.watching is None or self.offerings is None or self.offerer is None:
+            return False
+        today = self._today()
+        for person in sorted(set(self.watching()) - {KEEPER}):
+            if self._offered_on.get(person) == today:
+                continue
+            friend = self.life.people.friend(person)
+            if friend is not None and self._offer(person, friend.username, now):
+                return True
+        return False
+
+    def _offer(self, giver: str, whose: str, now: datetime) -> bool:
+        """Offer `giver` (an internal key, `whose` in the log) the gifts of the real
+        day it is, unless theirs are offered already: made up, or picked from the
+        list, none like what they were offered lately (see offering). Returns True
+        if it offered them now."""
         if self.offerings is None or self.offerer is None:
             return False
-        today = to_local(real_clock(self.life.clock).now()).date()
-        if self._offered_on == today:
+        today = self._today()
+        if self._offered_on.get(giver) == today:
             return False
-        self._offered_on = today
-        if self.offerings.on(today):
+        self._offered_on[giver] = today
+        if self.offerings.on(giver, today):
             return False
-        avoid = self.offerings.offered_lately(today)
+        avoid = self.offerings.offered_lately(giver, today)
         offered = self.offerer.offer(avoid, self.life.rng)
-        self.offerings.offer(today, offered, now)
-        log.info("Today's gifts: %s.", "; ".join(gift.name for gift, _ in offered))
+        self.offerings.offer(giver, today, offered, now)
+        log.info(
+            "Today's gifts for %s: %s.",
+            whose,
+            "; ".join(gift.name for gift, _ in offered),
+        )
         return True
+
+    def _today(self) -> date:
+        """The real day it is, where hearth runs."""
+        return to_local(real_clock(self.life.clock).now()).date()
 
     def look_in_hollow(self, at: datetime, place: str) -> None:
         """Take the gift that has waited longest out of the willow's hollow, into

@@ -609,6 +609,10 @@ def _run(args: argparse.Namespace) -> int:
             look.stem,
             "the owner's own" if look.parent == config.paths.identity else "hearth's",
         )
+        # What sends the front door what visitors see, if it has one, made below, as
+        # it needs the page context, which needs the loop; the loop asks it who is
+        # watching there, so each friend is offered gifts of their own.
+        sender: Sender | None = None
         loop = Loop(
             conn,
             town,
@@ -653,6 +657,7 @@ def _run(args: argparse.Namespace) -> int:
             translations=records.translations,
             offerings=records.offerings,
             offerer=thinkers.offerer,
+            watching=lambda: sender.watching() if sender is not None else frozenset(),
             backups=Backups(config.paths),
         )
         log.info(
@@ -695,7 +700,6 @@ def _run(args: argparse.Namespace) -> int:
             log.info("The app is built, and shows %s.", ", ".join(sorted(APP_PAGES)))
         # The front door, if it has one, is sent what visitors see, the app with it.
         front_door = args.front_door or config.front_door
-        sender = None
         if front_door is not None:
             if app is None:
                 log.warning(
@@ -996,7 +1000,8 @@ def _model_thinkers(
         finder=ModelFinder(
             quick, resident.species, budget, records.finds, resident.town
         ),
-        # And the day's gifts, once a real day.
+        # And the day's gifts, once a real day for the owner and each friend who
+        # visits.
         offerer=ModelOfferer(quick, resident.species, budget, gifts, resident.town),
         # So is a choice at the shelf of half-mended things, as a go finishes.
         mender=ModelMender(quick, resident, budget, character=character),

@@ -224,7 +224,7 @@ def test_what_is_wrong_with_a_broken_find_waits(conn):
 
 
 def test_the_day_s_gifts_wait_made_up_or_listed(conn):
-    Offerings(conn).offer(NOW.date(), [(CAKE, False), (FROG, True)], at(1))
+    Offerings(conn).offer(KEEPER, NOW.date(), [(CAKE, False), (FROG, True)], at(1))
     waiting = dict(Translations(conn).waiting(1000))
     assert (
         waiting["a honey cake"] == "the name of a gift visitors may leave for Juniper"

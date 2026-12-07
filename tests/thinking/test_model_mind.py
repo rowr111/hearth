@@ -339,7 +339,9 @@ def test_holding_a_gift_it_is_told_who_left_it_and_food_never_asks_room(conn):
         at = AFTERNOON - timedelta(days=1, minutes=-n)
         finds.record(Find(f"a pebble {n}", "stream", "object", f"pebble {n}"), at)
         finds.keep_held(at)
-    [offering] = Offerings(conn).offer(AFTERNOON.date(), [(CAKE, True)], AFTERNOON)
+    [offering] = Offerings(conn).offer(
+        KEEPER, AFTERNOON.date(), [(CAKE, True)], AFTERNOON
+    )
     finds.leave_gift(offering, KEEPER, AFTERNOON - timedelta(minutes=5))
     finds.take_waiting()
     client = FakeClient(good_reply("take a nap"))

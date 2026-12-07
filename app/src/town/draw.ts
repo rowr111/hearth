@@ -11,7 +11,8 @@
 // more softly, and a lit lamp glows when it is low.
 //
 // Pixels are drawn at the largest whole-number scale that fits the town's place on
-// the page, inside its frame, and lets all of it, from the top of the page to the bar
+// the page, inside its frame, and lets all of it, from the top of the page through
+// its needs along the top of the town (which grow and shrink with it) to the bar
 // under the town, fit in the window, with smoothing off, so they stay crisp squares.
 // The scale is counted in the screen's own pixels, so on a screen that scales the
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
@@ -34,12 +35,12 @@ import { block, drawFlash, drawWeather } from "./weather";
 
 type Pen = CanvasRenderingContext2D;
 
-// How much room the frame takes around the town, across and down, in the page's
-// pixels; and the room kept under it for the line saying what the resident is doing
-// and the bar for how far along it is, at their tallest, so the town keeps its size
-// as the bar comes and goes.
+// How much room the frame takes around the town, across, in the page's pixels.
 const FRAME_ROOM = 24;
-const UNDER_ROOM = 96;
+// The size of one of the town's pixels in the page's pixels, as the town was last
+// fitted to the window, set on its stage for what grows and shrinks with it (its
+// needs along the top; see the stylesheet).
+const TOWN_PIXEL = "--town-pixel";
 // The weather moves on in steps this long, as blocky in time as it is in space.
 const WEATHER_STEP_MS = 100;
 // How long the thought bubble shows after a choice, and how far right of the
@@ -77,6 +78,26 @@ export type Shown = {
 // it (see clickableAt).
 export type Drawn = { view: TownMap; scale: number; ratio: number };
 
+// The largest whole-number scale, at least 1, at which a picture `width` by `height`
+// of its pixels fits `room`, in the page's pixels (`ratio` of the screen's to each
+// of them, the scale counted in the screen's): across, it alone; down, with what
+// goes `around` it at that scale, in the page's pixels, as that may grow with it.
+export function largestFit(
+  width: number,
+  height: number,
+  ratio: number,
+  room: { across: number; down: number },
+  around: (scale: number) => number,
+): number {
+  const widest = Math.floor((room.across * ratio) / width);
+  for (let scale = widest; scale > 1; scale--) {
+    if ((height * scale) / ratio + around(scale) <= room.down) {
+      return scale;
+    }
+  }
+  return 1;
+}
+
 export class TownDrawing {
   private readonly pen: Pen;
   private ground: HTMLCanvasElement | null = null;
@@ -92,6 +113,12 @@ export class TownDrawing {
   private fadeUntil = 0;
   private facing = 1;
   drawn: Drawn | null = null;
+  // The scale the town was last fitted at, and what it was fitted to (see
+  // scaleToFit).
+  private fitted = { key: "", scale: 1 };
+  // What the frame stands in, with what goes around the town above and under it:
+  // the stage, on the Town page; the frame itself, anywhere else.
+  private readonly stage: HTMLElement;
 
   // `canvas` is drawn on; `frame` is the frame it sits in, and `area` the town's
   // part of the page, which the frame sits in.
@@ -103,18 +130,57 @@ export class TownDrawing {
     private readonly town: Pictures,
   ) {
     this.pen = pen;
+    this.stage = frame.closest<HTMLElement>(".stage") ?? frame;
   }
 
   // The largest whole-number scale at which the town, in its frame, fits its place
   // on the page, and fits in the window with everything above it on the page (the
-  // header, the day and the weather, its needs) and the room kept under it; at least
-  // 1. It is counted in the screen's own pixels (`ratio` of them to each of the
-  // page's).
+  // header, the day and the weather) and around it on its stage (its needs along
+  // the top, which grow and shrink with it, and the line under it saying what the
+  // resident is doing); at least 1. It is counted in the screen's own pixels
+  // (`ratio` of them to each of the page's). The stage is measured at each scale
+  // tried, at its width at that scale, which makes the browser lay the page out, so
+  // it is fitted again only once the window, the page or what the stage says has
+  // changed.
   private scaleToFit(width: number, height: number, ratio: number): number {
-    const room = (this.area.clientWidth - FRAME_ROOM) * ratio;
-    const above = this.frame.getBoundingClientRect().top + window.scrollY;
-    const tall = (window.innerHeight - above - UNDER_ROOM - FRAME_ROOM) * ratio;
-    return Math.max(1, Math.floor(Math.min(room / width, tall / height)));
+    const { area, canvas, frame, stage } = this;
+    const top = stage.getBoundingClientRect().top + window.scrollY;
+    // The town ends where the page's main part does, above its foot, when the page
+    // is no taller than the window, as on a wide one; or else at the window's end.
+    const main = area.closest("main");
+    const ends = main
+      ? main.getBoundingClientRect().bottom +
+        window.scrollY -
+        Number.parseFloat(getComputedStyle(main).paddingBottom)
+      : window.innerHeight;
+    const bottom = Math.min(window.innerHeight, ends);
+    const key = [
+      window.innerWidth,
+      window.innerHeight,
+      ratio,
+      area.clientWidth,
+      top,
+      bottom,
+      width,
+      height,
+      stage.textContent,
+    ].join(" ");
+    if (key !== this.fitted.key) {
+      const framing = frame.offsetWidth - canvas.offsetWidth;
+      const room = {
+        across: area.clientWidth - FRAME_ROOM,
+        down: bottom - top,
+      };
+      const scale = largestFit(width, height, ratio, room, (tried) => {
+        stage.style.width = `${(width * tried) / ratio + framing}px`;
+        stage.style.setProperty(TOWN_PIXEL, `${tried / ratio}px`);
+        return stage.offsetHeight - canvas.offsetHeight;
+      });
+      stage.style.width = "";
+      stage.style.setProperty(TOWN_PIXEL, `${scale / ratio}px`);
+      this.fitted = { key, scale };
+    }
+    return this.fitted.scale;
   }
 
   // The town, or one of its rooms (`view`), without the resident, drawn once at

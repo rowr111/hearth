@@ -95,6 +95,8 @@ def test_it_asks_the_small_model_once_for_two_of_each_kind(conn):
 def test_the_instructions_keep_gifts_gentle_and_safe():
     system = offerer_system_prompt("raccoon", "Scrapwood")
     assert "lives on its own in Scrapwood, a quiet little town" in system
+    assert "each visitor has 2 of each kind of their own" in system
+    assert "like any you are told this visitor was offered lately" in system
     assert "hollow of an old willow by the stream" in system
     assert "wash in the stream before eating" in system
     assert "Nothing that would harm an animal, such as chocolate" in system

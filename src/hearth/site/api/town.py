@@ -296,10 +296,11 @@ def _under(
     context: PageContext, said: Translated, world_state: WorldState, now: datetime
 ) -> Data:
     """What it is doing, and where, in words; and while something is under way,
-    when it began and when it ends, in town time (the end only as a time of day if
-    it ends the day it began), and how far along it is, from 0 to 1. What it is
-    doing is in the town's words, or, for what it named itself (practicing a craft
-    of its own), as the translations have it (`said`)."""
+    when it began and when it ends, in town time (each only as a time of day if it
+    is on the town's day now, which the day line above the town already says), and
+    how far along it is, from 0 to 1. What it is doing is in the town's words, or,
+    for what it named itself (practicing a craft of its own), as the translations
+    have it (`said`)."""
     words, name = context.words, context.names.name
     town_words = context.town_words
     place = context.town.places.get(world_state.location)
@@ -317,11 +318,15 @@ def _under(
         text = words.say("under.doing", name=name, doing=doing)
     else:
         text = words.say("under.doing_at", name=name, doing=doing, where=where)
-    same_day = day_number(underway.started_at) == day_number(underway.ends_at)
-    start = {"time": town_moment(words, underway.started_at, context.clock)}
-    end = {
-        "time": town_moment(words, underway.ends_at, context.clock, time_only=same_day)
-    }
+    today = day_number(now)
+    start, end = (
+        {
+            "time": town_moment(
+                words, moment, context.clock, time_only=day_number(moment) == today
+            )
+        }
+        for moment in (underway.started_at, underway.ends_at)
+    )
     span = (underway.ends_at - underway.started_at).total_seconds()
     gone = (now - underway.started_at).total_seconds()
     along = min(1.0, max(0.0, gone / span)) if span > 0 else 1.0

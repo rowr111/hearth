@@ -1,7 +1,9 @@
-"""Gifts in the loop (see loop.gifts): the day's gifts offered once a real day,
-taking a gift out of the willow's hollow, keeping it, turning it down, or washing
-food in the stream and eating it, and food still held at bedtime eaten."""
+"""Gifts in the loop (see loop.gifts): the day's gifts offered once a real day, to
+the owner and to each friend seen watching at the front door, taking a gift out of
+the willow's hollow, keeping it, turning it down, or washing food in the stream and
+eating it, and food still held at bedtime eaten."""
 
+import logging
 from datetime import timedelta
 
 from gifting import BELL, CAKE, FROG
@@ -9,7 +11,7 @@ from loop_town import AFTERNOON, TOWN, Prefer, feed, local
 
 from hearth.loop import Loop
 from hearth.loop.gifts import GIFT_COMPANY
-from hearth.mail.people import KEEPER
+from hearth.mail.people import KEEPER, People
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
@@ -31,9 +33,10 @@ class Offerer:
         return [(CAKE, True), (BELL, False), (FROG, True)]
 
 
-def hollow_loop(conn, mind, clock=None, place="stream"):
+def hollow_loop(conn, mind, clock=None, place="stream", watching=None):
     """A loop at `place`, by the stream unless said, whose day's gifts are the three
-    above."""
+    above; who is watching at the front door is whoever is in `watching`, a list, if
+    it is given."""
     clock = clock if clock is not None else ManualClock(AFTERNOON)
     finds = Finds(conn, [])
     offerings = Offerings(conn)
@@ -45,16 +48,17 @@ def hollow_loop(conn, mind, clock=None, place="stream"):
         finds=finds,
         offerings=offerings,
         offerer=Offerer(),
+        watching=(lambda: frozenset(watching)) if watching is not None else None,
     )
     loop.world.state.location = place
     return loop, clock, finds, offerings
 
 
 def leave(loop, finds, name, by=KEEPER):
-    """Leave one of today's gifts, by name, in the hollow, today's offered first if
-    they are not yet, without the loop choosing anything."""
+    """Leave one of the owner's gifts today, by name, in the hollow, today's offered
+    first if they are not yet, without the loop choosing anything."""
     loop.gifting.offer_today(loop.life.clock.now())
-    [offering] = [o for o in loop.gifting.offerings.latest() if o.name == name]
+    [offering] = [o for o in loop.gifting.offerings.latest(KEEPER) if o.name == name]
     return finds.leave_gift(offering, by, AFTERNOON - timedelta(minutes=30))
 
 
@@ -68,10 +72,11 @@ def go(loop, clock, minutes):
 # --- The day's gifts --------------------------------------------------------------
 
 
-def test_the_day_s_gifts_are_offered_once_at_its_first_tick(conn):
+def test_the_owner_s_gifts_are_offered_once_at_the_day_s_first_tick(conn, caplog):
+    caplog.set_level(logging.INFO, logger="hearth.loop.gifts")
     loop, clock, _, offerings = hollow_loop(conn, Prefer("skip stones"))
     loop.step()
-    offered = offerings.latest()
+    offered = offerings.latest(KEEPER)
     assert [o.name for o in offered] == [
         "a honey cake",
         "a brass bell",
@@ -79,6 +84,10 @@ def test_the_day_s_gifts_are_offered_once_at_its_first_tick(conn):
     ]
     assert [o.made_up for o in offered] == [True, False, True]
     assert offered[0].day == AFTERNOON.date()
+    assert (
+        "Today's gifts for the owner: a honey cake; a brass bell; a wind-up frog."
+        in caplog.messages
+    )
     clock.advance(timedelta(hours=3))
     loop.step()
     assert loop.gifting.offerer.avoided == [[]]
@@ -90,7 +99,65 @@ def test_the_day_s_gifts_are_offered_once_at_its_first_tick(conn):
         "a brass bell",
         "a wind-up frog",
     ]
-    assert offerings.latest()[0].day == AFTERNOON.date() + timedelta(days=1)
+    assert offerings.latest(KEEPER)[0].day == AFTERNOON.date() + timedelta(days=1)
+
+
+def test_a_friend_s_gifts_are_offered_once_a_day_when_first_seen_watching(conn, caplog):
+    caplog.set_level(logging.INFO, logger="hearth.loop.gifts")
+    people = People(conn)
+    mossy, bea = people.add("Mossy", AFTERNOON), people.add("Bea", AFTERNOON)
+    watching = []
+    loop, clock, _, offerings = hollow_loop(
+        conn, Prefer("skip stones"), watching=watching
+    )
+    loop.step()
+    # No one is watching at the front door: the owner's alone.
+    assert loop.gifting.offerer.avoided == [[]]
+    assert offerings.latest(mossy.id) == []
+    # The owner watching there changes nothing; two friends come, and each has
+    # theirs, one a tick, as each may be a call to the model.
+    watching += [KEEPER, mossy.id, bea.id]
+    loop.step()
+    assert len(loop.gifting.offerer.avoided) == 2
+    loop.step()
+    assert len(loop.gifting.offerer.avoided) == 3
+    for friend in (mossy, bea):
+        [cake, _, _] = offerings.latest(friend.id)
+        assert (cake.giver, cake.day) == (friend.id, AFTERNOON.date())
+        assert (
+            f"Today's gifts for {friend.username}: a honey cake; a brass bell; a "
+            "wind-up frog." in caplog.messages
+        )
+    # Only once a day, however long they watch.
+    clock.advance(timedelta(hours=3))
+    loop.step()
+    assert len(loop.gifting.offerer.avoided) == 3
+    # The next real day, Bea alone is watching: theirs are offered, told what they
+    # were offered lately; Mossy keeps the last day's until they come back.
+    watching.remove(mossy.id)
+    clock.advance(timedelta(days=1))
+    loop.step()
+    loop.step()
+    assert loop.gifting.offerer.avoided[-1] == [
+        "a honey cake",
+        "a brass bell",
+        "a wind-up frog",
+    ]
+    assert offerings.latest(bea.id)[0].day == AFTERNOON.date() + timedelta(days=1)
+    assert offerings.latest(mossy.id)[0].day == AFTERNOON.date()
+
+
+def test_no_gifts_are_offered_to_a_friend_whose_invite_is_revoked(conn):
+    people = People(conn)
+    mossy = people.add("Mossy", AFTERNOON)
+    people.revoke(mossy.id, AFTERNOON)
+    loop, _, _, offerings = hollow_loop(
+        conn, Prefer("skip stones"), watching=[mossy.id, "nobody"]
+    )
+    loop.step()
+    loop.step()
+    assert len(loop.gifting.offerer.avoided) == 1
+    assert offerings.latest(mossy.id) == offerings.latest("nobody") == []
 
 
 # --- Taking a gift out ------------------------------------------------------------
@@ -165,7 +232,7 @@ def test_food_still_held_at_bedtime_is_eaten(conn):
     loop, _, finds, offerings = hollow_loop(
         conn, Prefer("sleep"), ManualClock(night), place="home"
     )
-    [cake] = offerings.offer(night.date(), [(CAKE, True)], night)
+    [cake] = offerings.offer(KEEPER, night.date(), [(CAKE, True)], night)
     finds.leave_gift(cake, KEEPER, night - timedelta(hours=2))
     finds.take_waiting()
     loop.step()  # goes to sleep with the cake in its paws

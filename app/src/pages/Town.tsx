@@ -1,8 +1,10 @@
 // The Town page, the home page: the town, drawn in pixels (see TownView), with its
-// panels around it: the day and the weather above, how its needs are met, its
+// panels around it: the day and the weather above (on a wide window, above the
+// column beside it, so the town has the window's height), how its needs are met, its
 // newest thought and what has happened just now beside it (with, for the owner and a
-// friend at the front door, a way to leave it a gift under them), and what it is
-// doing under it. The panels are asked for every few seconds and only what changed is
+// friend at the front door, a way to leave it a gift under them, and when hearth made
+// the page at the column's end, in place of the page's foot), and what it is doing
+// under it. The panels are asked for every few seconds and only what changed is
 // redrawn, so the town itself is never interrupted. Its speaker goes in the header's
 // corner (see Speaker).
 
@@ -21,7 +23,7 @@ export function Town() {
   // Until the resident has a state, all but the top say it is waking up.
   const waking = shown?.waking && <p>{shown.waking}</p>;
   return (
-    <Page updated={shown?.updated}>
+    <Page updated={shown?.updated} footed={false}>
       <div className="town-page">
         <div className="when-bar" id="panel-top">
           {shown && <Top top={shown.top} />}
@@ -39,6 +41,7 @@ export function Town() {
         </section>
         <aside className="right column" id="panel-right">
           {shown?.right ? <Right right={shown.right} /> : waking}
+          <footer>{shown?.updated}</footer>
         </aside>
       </div>
     </Page>

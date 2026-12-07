@@ -1,16 +1,18 @@
 """Gifts from visitors: food, a trinket or something to mend, left in the hollow of
 the old willow by the stream.
 
-Each real day, EACH_KIND of each kind are offered, the same for everyone: made up by
-the small model (see thinking.offering), or picked from content/gifts.toml when it
-cannot be asked, none like what was offered within OFFERED_WITHIN when that can be
-helped. Leaving one of the latest day's offerings, by name or anonymously, makes a
-gift in finds (see Finds.leave_gift): it waits in the hollow until the resident
-takes it out, and is held as anything it finds is. Each giver leaves each offering
-once: who left which is kept apart from the gift (see Offerings.mark_left), so a
-gift left anonymously still says no one. Food is washed in the stream and eaten, or
-turned down; a trinket is kept in its collection, or turned down; and something to
-mend may go to the workshop's shelf of half-mended things too.
+Each real day, each giver is offered EACH_KIND of each kind of their own (the owner
+at the day's first tick, and a friend the first time they are seen watching at the
+front door that day; see loop.gifts): made up by the small model (see
+thinking.offering), or picked from content/gifts.toml when it cannot be asked, none
+like what they were offered within OFFERED_WITHIN when that can be helped. Leaving
+one of their latest day's offerings, by name or anonymously, makes a gift in finds
+(see Finds.leave_gift): it waits in the hollow until the resident takes it out, and
+is held as anything it finds is. Each giver leaves each of theirs once: who left
+which is kept apart from the gift (see Offerings.mark_left), so a gift left
+anonymously still says no one. Food is washed in the stream and eaten, or turned
+down; a trinket is kept in its collection, or turned down; and something to mend
+may go to the workshop's shelf of half-mended things too.
 
 A gift is only a gift: nothing written goes with it, so the resident knows only who
 left it, or that it was left anonymously.
@@ -73,10 +75,12 @@ class Gift:
 
 @dataclass(frozen=True, slots=True)
 class Offering:
-    """A gift offered on a real `day`, and whether the model `made_up` it (else it
-    is listed). `id` is internal and never shown."""
+    """A gift offered to `giver` (an internal key, 'keeper' or a person's id) on a
+    real `day`, and whether the model `made_up` it (else it is listed). `id` and
+    `giver` are internal and never shown."""
 
     id: int
+    giver: str
     day: date
     kind: GiftKind
     name: str
@@ -145,12 +149,19 @@ def pick_listed(
 
 
 # An offering's columns, as _offering_from reads them.
-OFFERING_COLUMNS = "id, day, kind, name, text, wrong, made_up"
+OFFERING_COLUMNS = "id, giver, day, kind, name, text, wrong, made_up"
+# Whether an offering is one of its giver's latest day's, the only ones that may be
+# left, as a condition on the offerings table.
+LATEST = (
+    "day = (SELECT MAX(theirs.day) FROM offerings AS theirs "
+    "WHERE theirs.giver = offerings.giver)"
+)
 
 
 def _offering_from(row: sqlite3.Row) -> Offering:
     return Offering(
         id=row["id"],
+        giver=row["giver"],
         day=parse_db_day(row["day"]),
         kind=row["kind"],
         name=row["name"],
@@ -165,19 +176,27 @@ class Offerings:
         self.conn = conn
 
     def offer(
-        self, day: date, offered: Sequence[tuple[Gift, bool]], at: datetime
+        self,
+        giver: str,
+        day: date,
+        offered: Sequence[tuple[Gift, bool]],
+        at: datetime,
     ) -> list[Offering]:
-        """Offer gifts on a real `day`, each with whether it was made up, unless
-        that day's are offered already. The day's offerings, either way."""
+        """Offer `giver` (an internal key) gifts on a real `day`, each with whether
+        it was made up, unless theirs for that day are offered already. Their
+        offerings for the day, either way."""
         with transaction(self.conn):
-            if not self.on(day):
+            if not self.on(giver, day):
                 self.conn.executemany(
                     """
-                    INSERT INTO offerings (day, kind, name, text, wrong, made_up, at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO offerings (
+                        giver, day, kind, name, text, wrong, made_up, at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     [
                         (
+                            giver,
                             db_day(day),
                             gift.kind,
                             gift.name,
@@ -189,36 +208,34 @@ class Offerings:
                         for gift, made_up in offered
                     ],
                 )
-        return self.on(day)
+        return self.on(giver, day)
 
-    def on(self, day: date) -> list[Offering]:
-        """The gifts offered on a real `day`, in the order they were offered."""
-        return self._select("day = ?", (db_day(day),))
+    def on(self, giver: str, day: date) -> list[Offering]:
+        """The gifts offered to `giver` on a real `day`, in the order they were
+        offered."""
+        return self._select("giver = ? AND day = ?", (giver, db_day(day)))
 
-    def latest(self) -> list[Offering]:
-        """The latest day's offerings, the ones that may be left: today's once they
-        are offered, else the day before's."""
-        return self._select("day = (SELECT MAX(day) FROM offerings)")
+    def latest(self, giver: str) -> list[Offering]:
+        """`giver`'s latest day's offerings, the ones they may leave: today's once
+        they are offered, else those of the last day they were offered any."""
+        return self._select(f"giver = ? AND {LATEST}", (giver,))
 
     def to_leave(self, offering_id: int) -> Offering | None:
-        """The offering with this id, if it is one of the latest day's, the only
-        ones that may be left."""
-        chosen = [o for o in self.latest() if o.id == offering_id]
+        """The offering with this id, if it is one of its giver's latest day's, the
+        only ones that may be left; whose it is says who may leave it."""
+        chosen = self._select(f"id = ? AND {LATEST}", (offering_id,))
         return chosen[0] if chosen else None
 
     def left_by(self, giver: str) -> frozenset[int]:
-        """The ids of the latest day's offerings `giver` (an internal key) has left,
-        named or anonymously."""
+        """The ids of `giver`'s (an internal key) latest day's offerings they have
+        left, named or anonymously."""
         rows = self.conn.execute(
-            """
+            f"""
             SELECT offering FROM offerings_left
             WHERE giver = ?
-              AND offering IN (
-                  SELECT id FROM offerings
-                  WHERE day = (SELECT MAX(day) FROM offerings)
-              )
+              AND offering IN (SELECT id FROM offerings WHERE giver = ? AND {LATEST})
             """,
-            (giver,),
+            (giver, giver),
         ).fetchall()
         return frozenset(row["offering"] for row in rows)
 
@@ -235,11 +252,13 @@ class Offerings:
             )
         return cursor.rowcount == 1
 
-    def offered_lately(self, day: date) -> list[str]:
-        """The names of what was offered within OFFERED_WITHIN before a real `day`,
-        not to be offered again."""
+    def offered_lately(self, giver: str, day: date) -> list[str]:
+        """The names of what `giver` was offered within OFFERED_WITHIN before a real
+        `day`, not to be offered them again."""
         since = day - OFFERED_WITHIN
-        offered = self._select("day >= ? AND day < ?", (db_day(since), db_day(day)))
+        offered = self._select(
+            "giver = ? AND day >= ? AND day < ?", (giver, db_day(since), db_day(day))
+        )
         return list(dict.fromkeys(offering.name for offering in offered))
 
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[Offering]:

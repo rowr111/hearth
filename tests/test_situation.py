@@ -4,6 +4,7 @@ the loop's world and the Details page's alike."""
 from fakes import NOW, TOWN
 from gifting import BELL, CAKE
 
+from hearth.mail.people import KEEPER
 from hearth.making.works import Works
 from hearth.situation import AbleToAll, Situation, Tables, place_notices
 from hearth.town.clock import ManualClock
@@ -36,7 +37,7 @@ def test_what_it_has_it_in_it_to_do_decides_the_room_to_paint_and_play(conn):
 def left(conn, *gifts):
     """Finds with `gifts` left in the willow's hollow, anonymously, in that order."""
     finds = Finds(conn, [])
-    offered = Offerings(conn).offer(NOW.date(), [(g, True) for g in gifts], NOW)
+    offered = Offerings(conn).offer(KEEPER, NOW.date(), [(g, True) for g in gifts], NOW)
     for offering in offered:
         finds.leave_gift(offering, None, NOW)
     return finds

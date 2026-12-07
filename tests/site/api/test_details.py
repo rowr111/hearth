@@ -125,7 +125,7 @@ def test_what_it_is_holding_is_shown(world):
 
 def test_a_gift_it_is_holding_says_who_gave_it(world):
     conn, context = world
-    [offered] = Offerings(conn).offer(NOW.date(), [(CAKE, False)], NOW)
+    [offered] = Offerings(conn).offer(KEEPER, NOW.date(), [(CAKE, False)], NOW)
     finds = Finds(conn, ())
     finds.leave_gift(offered, KEEPER, NOW)
     finds.take_waiting()

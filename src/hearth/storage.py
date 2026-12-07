@@ -305,14 +305,16 @@ MIGRATIONS: tuple[str, ...] = (
         SELECT id, CASE name WHEN 'an umbrella' THEN 2 ELSE 3 END, at
         FROM finds WHERE status = 'mending';
 
-    -- The gifts offered on each real day (see gifts), the same for everyone, to
-    -- leave in the willow's hollow: two of each kind, made up by the model
-    -- (`made_up`) or listed in content/gifts.toml, at `at`. `day` is the real day
-    -- they are offered on; `name`, `text` and `wrong` are as a find's, and only
-    -- something to mend, and every one, says what is wrong with it. Leaving one
-    -- makes a gift in finds.
+    -- The gifts offered on each real day (see gifts), to leave in the willow's
+    -- hollow: each giver's own, two of each kind, made up by the model (`made_up`)
+    -- or listed in content/gifts.toml, at `at`. `giver` is the internal key of whom
+    -- they are offered to ('keeper', or a person's id, see people), never shown;
+    -- `day` is the real day they are offered on; `name`, `text` and `wrong` are as a
+    -- find's, and only something to mend, and every one, says what is wrong with
+    -- it. Leaving one makes a gift in finds.
     CREATE TABLE offerings (
         id INTEGER PRIMARY KEY,
+        giver TEXT NOT NULL,
         day TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('food', 'trinket', 'mend')),
         name TEXT NOT NULL,
@@ -320,11 +322,11 @@ MIGRATIONS: tuple[str, ...] = (
         wrong TEXT CHECK ((kind = 'mend') = (wrong IS NOT NULL)),
         made_up INTEGER NOT NULL CHECK (made_up IN (0, 1)),
         at TEXT NOT NULL,
-        UNIQUE (day, name)
+        UNIQUE (giver, day, name)
     ) STRICT;
 
     -- Who left which offering, and when (see gifts), so each giver leaves each of
-    -- a day's offerings once. `giver` is an internal key ('keeper', see people),
+    -- their day's offerings once. `giver` is an internal key ('keeper', see people),
     -- never shown. Kept apart from the gift in finds, which says no one when it was
     -- left anonymously, so an anonymous gift stays anonymous.
     CREATE TABLE offerings_left (

@@ -406,14 +406,18 @@ export function Write({
 }
 
 // A page's own part, under the frame: what it shows, and when hearth made it, at
-// its foot. Until hearth has answered, empty. Once it has, a place on the page that
-// the address names ("#feed") is scrolled to, once for each address.
+// its foot (unless `footed` is false, for a page that says it in a place of its
+// own, as the Town page does). Until hearth has answered, empty. Once it has, a
+// place on the page that the address names ("#feed") is scrolled to, once for each
+// address.
 export function Page({
   updated,
   children,
+  footed = true,
 }: {
   updated?: string;
   children?: ReactNode;
+  footed?: boolean;
 }) {
   const scrolledFor = useRef<string | null>(null);
   useEffect(() => {
@@ -429,7 +433,7 @@ export function Page({
   return (
     <>
       <main>{children}</main>
-      <footer>{updated}</footer>
+      {footed && <footer>{updated}</footer>}
     </>
   );
 }

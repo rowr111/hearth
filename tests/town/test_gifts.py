@@ -20,6 +20,8 @@ from hearth.town.gifts import (
 
 DAY = date(2026, 12, 5)
 NOW = datetime(2026, 12, 5, 9).astimezone()
+# A friend, by the internal key a person's id would be.
+MOSSY = "mossy"
 
 # With the shared cake, bell and frog (see gifting), two of each kind.
 PEAR = Gift("food", "a pear", "a pear with a long curly stem")
@@ -96,49 +98,72 @@ def test_the_list_gives_ones_unlike_what_to_avoid_when_it_can():
 
 def test_a_day_s_offerings_are_kept_once_in_their_order(conn):
     offerings = Offerings(conn)
-    assert offerings.latest() == []
-    first = offerings.offer(DAY, offered(*SIX, made_up=True), NOW)
+    assert offerings.latest(KEEPER) == []
+    first = offerings.offer(KEEPER, DAY, offered(*SIX, made_up=True), NOW)
     assert [o.name for o in first] == [gift.name for gift in SIX]
     assert first[4].wrong == "its key will not turn"
-    assert all(o.made_up and o.day == DAY for o in first)
+    assert all(o.made_up and o.day == DAY and o.giver == KEEPER for o in first)
     # Offered again that day, the first stay.
-    again = offerings.offer(DAY, offered(PEAR, CAKE), NOW)
-    assert again == first == offerings.on(DAY) == offerings.latest()
+    again = offerings.offer(KEEPER, DAY, offered(PEAR, CAKE), NOW)
+    assert again == first == offerings.on(KEEPER, DAY) == offerings.latest(KEEPER)
 
 
-def test_the_latest_day_s_offerings_are_the_ones_that_may_be_left(conn):
+def test_each_giver_is_offered_gifts_of_their_own(conn):
     offerings = Offerings(conn)
-    yesterday = offerings.offer(date(2026, 12, 4), offered(CAKE, BELL), NOW)
+    owners = offerings.offer(KEEPER, DAY, offered(CAKE, BELL), NOW)
+    # The same gift may be offered to two givers the same day.
+    theirs = offerings.offer(MOSSY, DAY, offered(CAKE, CRANE), NOW)
+    assert [o.giver for o in theirs] == [MOSSY, MOSSY]
+    assert offerings.on(KEEPER, DAY) == offerings.latest(KEEPER) == owners
+    assert offerings.on(MOSSY, DAY) == offerings.latest(MOSSY) == theirs
+    assert theirs[0].id != owners[0].id
+    assert offerings.latest("bea") == []
+
+
+def test_each_giver_s_latest_day_s_offerings_are_the_ones_that_may_be_left(conn):
+    offerings = Offerings(conn)
+    yesterday = offerings.offer(KEEPER, date(2026, 12, 4), offered(CAKE, BELL), NOW)
+    theirs = offerings.offer(MOSSY, date(2026, 12, 3), offered(FROG), NOW)
     assert offerings.to_leave(yesterday[0].id) == yesterday[0]
-    today = offerings.offer(DAY, offered(PEAR, CRANE), NOW)
-    assert [o.name for o in offerings.latest()] == ["a pear", "a paper crane"]
+    today = offerings.offer(KEEPER, DAY, offered(PEAR, CRANE), NOW)
+    assert [o.name for o in offerings.latest(KEEPER)] == ["a pear", "a paper crane"]
     assert offerings.to_leave(yesterday[0].id) is None
     assert offerings.to_leave(today[1].id) == today[1]
     assert offerings.to_leave(999) is None
+    # A giver's last day's stay theirs to leave, however lately others had theirs.
+    assert offerings.latest(MOSSY) == theirs
+    assert offerings.to_leave(theirs[0].id) == theirs[0]
 
 
-def test_what_was_offered_lately_is_not_offered_again(conn):
+def test_what_a_giver_was_offered_lately_is_not_offered_them_again(conn):
     offerings = Offerings(conn)
-    offerings.offer(DAY - OFFERED_WITHIN - OFFERED_WITHIN, offered(FROG), NOW)
-    offerings.offer(DAY - OFFERED_WITHIN, offered(CAKE, BELL), NOW)
-    offerings.offer(date(2026, 12, 4), offered(PEAR, CAKE), NOW)
-    offerings.offer(DAY, offered(KITE), NOW)
-    assert offerings.offered_lately(DAY) == ["a honey cake", "a brass bell", "a pear"]
+    offerings.offer(KEEPER, DAY - OFFERED_WITHIN - OFFERED_WITHIN, offered(FROG), NOW)
+    offerings.offer(KEEPER, DAY - OFFERED_WITHIN, offered(CAKE, BELL), NOW)
+    offerings.offer(KEEPER, date(2026, 12, 4), offered(PEAR, CAKE), NOW)
+    offerings.offer(KEEPER, DAY, offered(KITE), NOW)
+    # What others were offered is theirs.
+    offerings.offer(MOSSY, date(2026, 12, 4), offered(CRANE), NOW)
+    lately = ["a honey cake", "a brass bell", "a pear"]
+    assert offerings.offered_lately(KEEPER, DAY) == lately
+    assert offerings.offered_lately(MOSSY, DAY) == ["a paper crane"]
 
 
-def test_each_giver_leaves_each_of_the_latest_day_s_offerings_once(conn):
+def test_each_giver_leaves_each_of_their_latest_day_s_offerings_once(conn):
     offerings = Offerings(conn)
-    [cake, bell] = offerings.offer(date(2026, 12, 4), offered(CAKE, BELL), NOW)
+    [cake, bell] = offerings.offer(KEEPER, date(2026, 12, 4), offered(CAKE, BELL), NOW)
     assert offerings.left_by(KEEPER) == frozenset()
     assert offerings.mark_left(cake, KEEPER, NOW) is True
     assert offerings.mark_left(cake, KEEPER, NOW) is False
     # Another giver leaves theirs apart.
-    assert offerings.mark_left(cake, "mossy", NOW) is True
+    assert offerings.mark_left(cake, MOSSY, NOW) is True
     assert offerings.left_by(KEEPER) == {cake.id}
     assert offerings.mark_left(bell, KEEPER, NOW) is True
     assert offerings.left_by(KEEPER) == {cake.id, bell.id}
-    # Once a new day's are offered, those are the ones that count.
-    [pear, _] = offerings.offer(DAY, offered(PEAR, CRANE), NOW)
+    # Another giver's new day's change nothing of the owner's.
+    offerings.offer(MOSSY, DAY, offered(KITE), NOW)
+    assert offerings.left_by(KEEPER) == {cake.id, bell.id}
+    # Once a new day's are offered them, those are the ones that count.
+    [pear, _] = offerings.offer(KEEPER, DAY, offered(PEAR, CRANE), NOW)
     assert offerings.left_by(KEEPER) == frozenset()
     offerings.mark_left(pear, KEEPER, NOW)
     assert offerings.left_by(KEEPER) == {pear.id}

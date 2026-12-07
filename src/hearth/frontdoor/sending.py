@@ -35,7 +35,9 @@ same way: the owner's (OWNER_DATA, every page as the owner's own page makes it,
 without the form token hearth's own page has), or a friend's (FRIEND_DATA, what of
 the public view is theirs alone: see PageContext.friend). All of it goes in the
 round after they come, so their pages wait as little as can be; once they are not
-watching, it stops, and all of it goes again when they come back.
+watching, it stops, and all of it goes again when they come back. Who is watching
+is kept for the loop to ask too, so each friend there is offered gifts of their own
+(see watching, and loop.gifts).
 
 Every request is signed with the secret only hearth and the front door share (see
 secret): HMAC-SHA256 over its time, in milliseconds, its path and its body. Each
@@ -170,6 +172,9 @@ class Sender:
         self._sent: Sent = {}
         self._sent_views: dict[str, Sent] = {}
         self._came: set[str] = set()
+        # Who of them were watching at hearth's last turn there, for another thread
+        # to ask (see watching): replaced whole at each turn, never changed.
+        self._watching: frozenset[str] = frozenset()
         # The version of the shell the front door said it has, or None while that
         # is not known, or it has none; and the numbers of the paintings it has, as
         # it said when it took the shell, and those sent it since, or None while
@@ -197,6 +202,12 @@ class Sender:
         self._stopping.set()
         if self._thread is not None:
             self._thread.join(timeout=2 * TIMEOUT + ROUND_SECONDS)
+
+    def watching(self) -> frozenset[str]:
+        """Who was watching at the front door at hearth's last turn there (see
+        _watched): the owner, as hearth names them, and friends whose invites are
+        not revoked, by id. Safe to ask from another thread, such as the loop's."""
+        return self._watching
 
     def send_round(self) -> None:
         """One round: the town's state, and, every REST_EVERY rounds, the rest of the
@@ -379,6 +390,7 @@ class Sender:
         for person in now - set(self._sent_views):
             self._sent_views[person] = {}
             self._came.add(person)
+        self._watching = frozenset(now)
 
     def _push(self, path: str, body: bytes) -> dict[str, object]:
         """Send `body` to `path` at the front door, signed: what it answers. Raises

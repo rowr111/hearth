@@ -140,3 +140,13 @@ it("scrolls to the place the address names, once its page has its data", () => {
   expect(scrolled).toHaveBeenCalledTimes(1);
   expect(screen.getByText("Updated later.").tagName).toBe("FOOTER");
 });
+
+it("leaves out its foot for a page that says when it was made itself", () => {
+  render(
+    <Page updated="Updated now." footed={false}>
+      <section>The town</section>
+    </Page>,
+  );
+  expect(document.querySelector("footer")).toBeNull();
+  expect(screen.queryByText("Updated now.")).toBeNull();
+});

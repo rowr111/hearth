@@ -32,7 +32,7 @@ def wrote(conn, person, at, cleared=True, read=True):
 
 def gave(conn, person, at):
     """A gift left in the hollow at `at`, by `person` (None: anonymously)."""
-    [offering] = Offerings(conn).offer(at.date(), [(BELL, False)], at)
+    [offering] = Offerings(conn).offer(KEEPER, at.date(), [(BELL, False)], at)
     return Finds(conn, ()).leave_gift(offering, person, at)
 
 

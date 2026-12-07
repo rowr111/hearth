@@ -81,9 +81,11 @@ def friend_added(conn):
     return {"person": People(conn).add("Mossy", NOW).id}
 
 
-def gift_offered(conn):
-    """The day's gifts offered, and the bell among them chosen to leave."""
-    _, bell = Offerings(conn).offer(NOW.date(), [(CAKE, False), (BELL, False)], NOW)
+def gift_offered(conn, giver=KEEPER):
+    """The day's gifts offered to `giver`, the owner unless said, and the bell among
+    them chosen to leave."""
+    offered = [(CAKE, False), (BELL, False)]
+    _, bell = Offerings(conn).offer(giver, NOW.date(), offered, NOW)
     return {"offering": str(bell.id)}
 
 
@@ -159,7 +161,7 @@ def test_a_friend_leaves_a_gift_as_themselves(town):
     conn, owner = town
     mossy = People(conn).add("Mossy", NOW)
     bea = People(conn).add("Bea", NOW)
-    fields = {**gift_offered(conn), "from": bea.id}
+    fields = {**gift_offered(conn, mossy.id), "from": bea.id}
     given = item(fields, kind="/api/gift", person=mossy.id)
     do_item(owner, conn, given)
     said = "You left a brass bell in the willow's hollow for Juniper to find."
@@ -172,7 +174,8 @@ def test_someone_the_front_door_does_not_name_may_only_leave_a_gift_anonymously(
     town,
 ):
     conn, owner = town
-    chosen = gift_offered(conn)
+    mossy = People(conn).add("Mossy", NOW)
+    chosen = gift_offered(conn, mossy.id)
     given = item({**chosen, "anonymous": "1"}, kind="/api/gift", person=SOMEONE)
     do_item(owner, conn, given)
     assert answered(conn, given)["status"] == 200

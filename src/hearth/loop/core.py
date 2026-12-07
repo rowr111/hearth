@@ -7,7 +7,7 @@ import logging
 import random
 import sqlite3
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -159,6 +159,7 @@ class Loop:
         revisiter: Revisiter | None = None,
         offerings: Offerings | None = None,
         offerer: Offerer | None = None,
+        watching: Callable[[], Collection[str]] | None = None,
         backups: Backups | None = None,
     ) -> None:
         """`resident_name` and `keeper` are names, which never count toward the
@@ -193,8 +194,11 @@ class Loop:
         its bench, and takes it in, by simple rules if not given. `offerings`
         keeps the gifts offered each real day, to leave in the willow's hollow,
         and `offerer` makes them up or picks them; without both, nothing is
-        offered, and without `finds`, there is no hollow. `backups` copies the data
-        once a real day, after the state is saved; without it, none is made."""
+        offered, and without `finds`, there is no hollow. `watching` says who is
+        watching at the front door now, so each friend there is offered gifts of
+        their own (see Gifting); without it, only the owner is. `backups` copies the
+        data once a real day, after the state is saved; without it, none is
+        made."""
         self.mind = mind
         names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
@@ -266,7 +270,7 @@ class Loop:
         self.outdoors = Outdoors(life, weather, happener, chores)
         self.finding = Finding(life, finds, finder)
         self.workbench = Workbench(life, self.finding, mender)
-        self.gifting = Gifting(life, self.finding, offerings, offerer)
+        self.gifting = Gifting(life, self.finding, offerings, offerer, watching)
         self.mail = Mail(life, letters, board, writer, screener)
         self.bookshelf = Bookshelf(life, shelf, reader)
         self.terminal = Terminal(life, looker, lookups)
@@ -331,6 +335,7 @@ class Loop:
         changed |= self._catch_up()
         changed |= self.finding.keep_what_is_still_held(clock.now())
         changed |= self.gifting.offer_today(clock.now())
+        changed |= self.gifting.offer_to_a_friend(clock.now())
         changed |= self.crafting.hear_answers(clock.now())
         changed |= self.outdoors.wake_in_a_wild_night(clock.now())
         changed |= self.outdoors.happen(clock.now())

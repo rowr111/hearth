@@ -131,7 +131,13 @@ it("shows the day, the weather, the needs, its thinking, the feed and what it is
   const bar = document.querySelector("progress");
   expect(bar?.getAttribute("value")).toBe("0.25");
   expect(bar?.getAttribute("aria-label")).toBe("How far along");
-  expect(screen.getByText(PANELS.updated).tagName).toBe("FOOTER");
+  // When hearth made the page ends the column beside the town, in place of the
+  // page's foot, so the town has the window's whole height.
+  const updated = screen.getByText(PANELS.updated);
+  expect(updated.tagName).toBe("FOOTER");
+  expect(updated.parentElement?.lastElementChild).toBe(updated);
+  expect(updated.parentElement?.id).toBe("panel-right");
+  expect(document.querySelectorAll("footer")).toHaveLength(1);
 });
 
 it("draws the town in its frame, said in words for whoever cannot see it", async () => {

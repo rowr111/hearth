@@ -1,10 +1,11 @@
 """The gifts offered each real day: made up by the small model, or picked from the
 list (see town.gifts).
 
-Once a real day, the model is told what was offered lately, which none may be like,
-and makes up EACH_KIND gifts of each kind in one answer, the same for everyone who
-visits: food the resident would wash in the stream and eat, a small trinket it could
-keep, and something with a small fault it could mend at a workbench. Warm, kind or
+Once a real day for each giver (the owner, and each friend who visits; see
+loop.gifts), the model is told what they were offered lately, which none may be
+like, and makes up EACH_KIND gifts of each kind for them in one answer: food the
+resident would wash in the stream and eat, a small trinket it could keep, and
+something with a small fault it could mend at a workbench. Warm, kind or
 plain, funny or a bit odd, never mean, and right for anyone of any age. Each has a
 name ("a honey cake") and how coming across it reads, after "found" ("a honey cake
 wrapped in a fig leaf"); something to mend says what is wrong with it too ("its key
@@ -52,9 +53,9 @@ class Offerer(Protocol):
     def offer(
         self, avoid: Sequence[str], rng: random.Random
     ) -> list[tuple[Gift, bool]]:
-        """The gifts to offer on a real day, EACH_KIND of each kind in GIFT_KINDS
-        order, none like the names to `avoid` when that can be helped, each with
-        whether it was made up."""
+        """The gifts to offer one giver on a real day, EACH_KIND of each kind in
+        GIFT_KINDS order, none like the names to `avoid` (what they were offered
+        lately) when that can be helped, each with whether it was made up."""
         ...
 
 
@@ -128,9 +129,9 @@ class ModelOfferer:
 def offerer_system_prompt(species: str, town: str | None = None) -> str:
     return (
         f"You make up the gifts visitors may leave for a {species} that lives on its "
-        f"own in {town_named(town, 'quiet little town')}. Each day there are "
-        f"{EACH_KIND} of each kind to choose from, the same for everyone, and a gift "
-        "chosen is left in the hollow of an old willow by the stream, for the "
+        f"own in {town_named(town, 'quiet little town')}. Each day each visitor has "
+        f"{EACH_KIND} of each kind of their own to choose from, and a gift chosen is "
+        "left in the hollow of an old willow by the stream, for the "
         f"{species} to find.\n\n"
         f"Food is something small to eat that a {species} would enjoy, and wash in "
         "the stream before eating: a honey cake, a handful of blackberries, a boiled "
@@ -149,7 +150,7 @@ def offerer_system_prompt(species: str, town: str | None = None) -> str:
         'turn").\n\n'
         "Gifts may be warm, kind or simply plain; funny or a bit odd is fine, but "
         "never mean. Keep them gentle and right for anyone of any age. No two may "
-        "be alike, nor like any you are told were offered lately.\n\n"
+        "be alike, nor like any you are told this visitor was offered lately.\n\n"
         'Give each its name, a few words beginning with "a", "an" or "some" ("a '
         'honey cake"), and how it looks: one lowercase line of at most '
         f'{MAX_WORDS} words that begins with its name ("a honey cake wrapped in a '
