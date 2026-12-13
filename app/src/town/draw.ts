@@ -18,7 +18,13 @@
 // page (125%, 150%) every town pixel is still the same size. The town is drawn again
 // only when something it shows has changed (the resident's frame or spot, the
 // light, the weather's next step).
+//
+// On a phone-sized screen the town is seen through a camera instead (see camera):
+// drawn at the camera's zoom, the canvas is its window onto the town, and all of
+// it, the weather and light too, is drawn shifted by where that window starts, so
+// it all moves together as the town is dragged.
 
+import { Camera, NARROW, type Point, type Size, WINDOW_DOWN } from "./camera";
 import { drawGlow, drawLight, drawLitWindows, INSIDE_LIGHT } from "./light";
 import { type Pictures, SHADE_ALPHA, SHADE_COLOR } from "./pictures";
 import {
@@ -74,9 +80,15 @@ export type Shown = {
   still: boolean;
 };
 
-// The view last drawn, its scale and the screen's ratio, so a click can be found on
-// it (see clickableAt).
-export type Drawn = { view: TownMap; scale: number; ratio: number };
+// The view last drawn, its scale and the screen's ratio, and where the canvas starts
+// on it, in the screen's pixels (none but through the camera), so a click can be
+// found on it (see clickableAt).
+export type Drawn = {
+  view: TownMap;
+  scale: number;
+  ratio: number;
+  offset: Point;
+};
 
 // The largest whole-number scale, at least 1, at which a picture `width` by `height`
 // of its pixels fits `room`, in the page's pixels (`ratio` of the screen's to each
@@ -119,6 +131,10 @@ export class TownDrawing {
   // What the frame stands in, with what goes around the town above and under it:
   // the stage, on the Town page; the frame itself, anywhere else.
   private readonly stage: HTMLElement;
+  // The camera the town is seen through on a phone-sized screen, and whether the
+  // screen is one.
+  readonly camera = new Camera();
+  private readonly phone: MediaQueryList | null;
 
   // `canvas` is drawn on; `frame` is the frame it sits in, and `area` the town's
   // part of the page, which the frame sits in.
@@ -131,6 +147,7 @@ export class TownDrawing {
   ) {
     this.pen = pen;
     this.stage = frame.closest<HTMLElement>(".stage") ?? frame;
+    this.phone = window.matchMedia?.(NARROW) ?? null;
   }
 
   // The largest whole-number scale at which the town, in its frame, fits its place
@@ -181,6 +198,27 @@ export class TownDrawing {
       this.fitted = { key, scale };
     }
     return this.fitted.scale;
+  }
+
+  // The scale through the camera: its zoom, fitted to the screen, the view `wide`
+  // town pixels across, and the town's place on the page (see camera's zooms).
+  private zoomed(wide: number, ratio: number): number {
+    this.camera.fit(ratio, wide, this.area.clientWidth - FRAME_ROOM);
+    return this.camera.zoom;
+  }
+
+  // The camera's window onto the view drawn as `ground`, in the screen's pixels: as
+  // wide as the town's place on the page, in its frame, and at most WINDOW_DOWN of
+  // the window's height, but never bigger than the view.
+  private lens(ground: HTMLCanvasElement, ratio: number): Size {
+    const across = Math.floor((this.area.clientWidth - FRAME_ROOM) * ratio);
+    const down = Math.floor(
+      document.documentElement.clientHeight * WINDOW_DOWN * ratio,
+    );
+    return {
+      width: Math.min(ground.width, across),
+      height: Math.min(ground.height, down),
+    };
   }
 
   // The town, or one of its rooms (`view`), without the resident, drawn once at
@@ -284,17 +322,19 @@ export class TownDrawing {
   }
 
   // The sky through a room's windows: the hour's light, the weather and a storm's
-  // lightning, each kept to the windows' glass.
+  // lightning, each kept to the windows' glass. `width` and `height` are the whole
+  // room's, as drawn.
   private drawWindows(
     room: TownMap,
     state: TownState,
     time: number,
     scale: number,
+    width: number,
+    height: number,
   ) {
     const pen = this.pen;
     const size = this.town.size;
     const [left, top, right, bottom] = GLASS;
-    const { width, height } = this.canvas;
     pen.save();
     pen.beginPath();
     room.rows.forEach((row, y) => {
@@ -343,8 +383,14 @@ export class TownDrawing {
     }
     this.shownView = viewName;
     const ratio = window.devicePixelRatio || 1;
-    const scale = this.scaleToFit(view.width * size, view.height * size, ratio);
-    this.drawn = { view, scale, ratio };
+    const wide = view.width * size;
+    const high = view.height * size;
+    // Seen through the camera on a phone-sized screen; fitted to the window
+    // anywhere else.
+    const through = this.phone?.matches ?? false;
+    const scale = through
+      ? this.zoomed(wide, ratio)
+      : this.scaleToFit(wide, high, ratio);
     const standsIn = shownAs(town, state, room, view, time);
     const hung = framesOf(view).map((_, i) => {
       const address = state.frames?.[i];
@@ -356,11 +402,18 @@ export class TownDrawing {
     if (key !== this.groundKey || this.ground === null) {
       this.ground = this.background(view, scale, standsIn, hung);
       this.groundKey = key;
-      canvas.width = this.ground.width;
-      canvas.height = this.ground.height;
+    }
+    const ground = this.ground;
+    // The canvas: all of the view, or, through the camera, its window onto it.
+    const seen = through
+      ? this.lens(ground, ratio)
+      : { width: ground.width, height: ground.height };
+    if (canvas.width !== seen.width || canvas.height !== seen.height) {
+      canvas.width = seen.width;
+      canvas.height = seen.height;
       // Shown at the page's size: `ratio` of the screen's pixels to each of its own.
-      canvas.style.width = `${this.ground.width / ratio}px`;
-      canvas.style.height = `${this.ground.height / ratio}px`;
+      canvas.style.width = `${seen.width / ratio}px`;
+      canvas.style.height = `${seen.height / ratio}px`;
     }
     // Shown the town while it is inside, it is not drawn standing out there; asleep,
     // its z's still show over its place. Shown a room it is not in, it is not drawn.
@@ -379,6 +432,19 @@ export class TownDrawing {
       indoors && town.inside && spot
         ? { x: spot[0] * size, y: (spot[1] - 2) * size - bob }
         : null;
+    // What the camera follows: the resident, or the face over the place it is in,
+    // or, in a room it is not in, the room's middle. Where the canvas starts on the
+    // view follows from it: nowhere but through the camera.
+    const target =
+      figure !== null
+        ? { x: figure.x + size / 2, y: figure.y + size / 2 }
+        : marker !== null
+          ? { x: marker.x + size / 2, y: marker.y + size / 2 }
+          : { x: wide / 2, y: high / 2 };
+    const offset = through
+      ? this.camera.look(time, target, { width: wide, height: high }, seen)
+      : { x: 0, y: 0 };
+    this.drawn = { view, scale, ratio, offset };
     // On the town, a "!" bobs over the noticeboard while something pinned is new.
     const board = room
       ? undefined
@@ -417,13 +483,17 @@ export class TownDrawing {
       state.hour.toFixed(2),
       moving ? weatherTime : "",
       fading ? time : "",
+      `${canvas.width}x${canvas.height} at ${offset.x},${offset.y}`,
     ].join("|");
     if (shows === this.drawnKey) {
       return;
     }
     this.drawnKey = shows;
     pen.imageSmoothingEnabled = false;
-    pen.drawImage(this.ground, 0, 0);
+    // All of it shifted by where the canvas starts on the view.
+    pen.save();
+    pen.translate(-offset.x, -offset.y);
+    pen.drawImage(ground, 0, 0);
     const step = size * scale;
     if (figure?.image) {
       if (figure.grounded) {
@@ -464,22 +534,30 @@ export class TownDrawing {
     if (room) {
       // Inside, the weather shows only through the windows, the hour's light is
       // softer, and a lit lamp glows when it is low.
-      this.drawWindows(room, state, weatherTime, scale);
-      drawLight(pen, state.hour, canvas.width, canvas.height, INSIDE_LIGHT);
+      this.drawWindows(
+        room,
+        state,
+        weatherTime,
+        scale,
+        ground.width,
+        ground.height,
+      );
+      drawLight(pen, state.hour, ground.width, ground.height, INSIDE_LIGHT);
       drawGlow(pen, town, room, state, scale);
     } else {
       drawWeather(
         pen,
         weather,
         weatherTime,
-        canvas.width,
-        canvas.height,
+        ground.width,
+        ground.height,
         scale,
       );
-      drawLight(pen, state.hour, canvas.width, canvas.height);
+      drawLight(pen, state.hour, ground.width, ground.height);
       drawLitWindows(pen, town, view, standsIn, scale);
-      drawFlash(pen, weather, weatherTime, canvas.width, canvas.height);
+      drawFlash(pen, weather, weatherTime, ground.width, ground.height);
     }
+    pen.restore();
     if (fading && this.fadeFrom) {
       pen.globalAlpha = (this.fadeUntil - time) / FADE_MS;
       pen.drawImage(this.fadeFrom, 0, 0, canvas.width, canvas.height);

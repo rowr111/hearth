@@ -6,6 +6,8 @@
 // Whoever is logged in on this device is named at the top right of every page, with
 // a way to log out at the front door. Until the frame has come, the page is covered
 // by a few blinking dots (see Loading), while it asks for its own data under them.
+// On a phone-sized screen the menu folds behind a button (see the stylesheet), which
+// opens it as a list; going to a page, a click elsewhere, or Escape closes it again.
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -115,15 +117,63 @@ function Header({
   speaker: boolean;
   me: Me | undefined;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const { pathname } = useLocation();
+
+  // Going to another page, by the menu or not, closes the menu.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on each change of page
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  // A click anywhere but the menu and its button, or Escape, closes it.
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    function away(event: MouseEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("click", away);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("click", away);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
+
   return (
     <header className={me?.name ? "with-me" : undefined}>
       <h1>{frame.name}</h1>
       <p className="subtitle">{frame.subtitle}</p>
-      <nav className="menu">
-        {frame.menu.map((link) => (
-          <MenuItem key={link.path} link={link} />
-        ))}
-      </nav>
+      <div className="menus" ref={menuRef}>
+        <button
+          type="button"
+          className="menu-toggle"
+          aria-expanded={menuOpen}
+          aria-controls="menu"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {frame.menuLabel}
+        </button>
+        <nav className={menuOpen ? "menu open" : "menu"} id="menu">
+          {frame.menu.map((link) => (
+            <MenuItem
+              key={link.path}
+              link={link}
+              onChoose={() => setMenuOpen(false)}
+            />
+          ))}
+        </nav>
+      </div>
       <div className="corner">
         {me?.name && <LoggedIn name={me.name} me={me} />}
         <Languages frame={frame} />
@@ -153,16 +203,27 @@ function LoggedIn({ name, me }: { name: string; me: Me }) {
 
 // A page in the menu: one of the app's own is shown without loading anything, and
 // marked while it is the page shown (only that page: the Town page's "/" is not
-// marked on every other); any other is hearth's, and loads as a page.
-function MenuItem({ link }: { link: MenuLink }) {
+// marked on every other); any other is hearth's, and loads as a page. Choosing one,
+// the page shown too, calls `onChoose`.
+function MenuItem({
+  link,
+  onChoose,
+}: {
+  link: MenuLink;
+  onChoose: () => void;
+}) {
   if (APP_PAGES.has(link.path)) {
     return (
-      <NavLink to={link.path} end>
+      <NavLink to={link.path} end onClick={onChoose}>
         {link.label}
       </NavLink>
     );
   }
-  return <a href={link.path}>{link.label}</a>;
+  return (
+    <a href={link.path} onClick={onChoose}>
+      {link.label}
+    </a>
+  );
 }
 
 // The language picker: a small dropdown, showing the language the page is in, that

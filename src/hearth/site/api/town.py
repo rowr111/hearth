@@ -174,9 +174,10 @@ def _words(context: PageContext) -> Data:
     for whoever cannot see it (the town by its name, when the identity file gives it
     one); the button on the frame that shows inside or out (the speaker in the
     header's corner is the frame's; see frame); the title of the "?" button
-    that shows or hides the hints for newcomers; and the names of what can be
-    clicked, shown by the pointer on hover: a thing with a card by its card's
-    title, a building by its place's name."""
+    that shows or hides the hints for newcomers; the button that, on a phone-sized
+    screen, takes the town's camera back to the resident; and the names of what
+    can be clicked, shown by the pointer on hover: a thing with a card by its
+    card's title, a building by its place's name."""
     words, names = context.words, context.names
     if names.town:
         canvas = words.say("town.canvas_town", name=names.name, town=names.town)
@@ -189,6 +190,7 @@ def _words(context: PageContext) -> Data:
         "showTown": words.say("town.show_town"),
         "showInside": words.say("town.show_inside"),
         "hints": {"show": words.say("town.hints_show")},
+        "follow": words.say("town.follow", name=names.name),
         "names": {
             "cards": {card: words.say(f"cards.{card}.title") for card in CARDS},
             "places": {

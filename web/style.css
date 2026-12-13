@@ -67,7 +67,10 @@ footer {
 
 /* On every page the header is one slim line, the name with the subtitle small
    beside it, then the menu, so the town has the window's height to itself. On a
-   narrow window it wraps, and keeps clear of the corner on its right. */
+   narrow window it wraps, and keeps clear of the corner on its right; on a
+   phone-sized one it goes in three short rows instead, its menu folded behind a
+   button (see the end). The menu and its button are one part of it, laid out as
+   if they were straight in the header, but on a phone-sized screen. */
 
 header {
   display: flex;
@@ -81,6 +84,10 @@ header {
 header h1 {
   margin: 0;
   color: var(--accent);
+}
+
+.menus {
+  display: contents;
 }
 
 .subtitle {
@@ -676,6 +683,44 @@ h3 {
   }
 }
 
+/* The small buttons in the pixel style, wherever they are (the header's corner and
+   its menu's button, the frame's own): square, warm white edged in ink, as the
+   frame's pixels are, and cream under the pointer or the keyboard's focus, or while
+   what they turn on is on. Each has its own size and place. */
+
+.me button,
+.sound-toggle,
+.languages summary,
+.menu-toggle,
+.view-toggle,
+.hint-toggle,
+.follow-toggle {
+  color: #2f2a35; /* ink */
+  background: #efe6d2; /* warm white */
+  border: 2px solid #2f2a35; /* ink */
+  border-radius: 0;
+}
+
+.me button:hover,
+.me button:focus-visible,
+.sound-toggle:hover,
+.sound-toggle:focus-visible,
+.languages summary:hover,
+.languages summary:focus-visible,
+.menu-toggle:hover,
+.menu-toggle:focus-visible,
+.menu-toggle[aria-expanded="true"],
+.view-toggle:hover,
+.view-toggle:focus-visible,
+.hint-toggle:hover,
+.hint-toggle:focus-visible,
+.hint-toggle[aria-pressed="true"],
+.follow-toggle:hover,
+.follow-toggle:focus-visible {
+  background: #d9c9a8; /* cream */
+  border-color: #2f2a35; /* ink */
+}
+
 /* The button over the frame's top right corner that, while it is inside, shows the
    town instead of the room, or the room again: small, square, warm white edged in
    ink, as the frame's pixels are. (No display of its own, so "hidden" hides it.)
@@ -689,10 +734,6 @@ h3 {
   top: 14px;
   padding: 0.1rem 0.5rem;
   font-size: 0.8rem;
-  color: #2f2a35; /* ink */
-  background: #efe6d2; /* warm white */
-  border: 2px solid #2f2a35; /* ink */
-  border-radius: 0;
 }
 
 .view-toggle {
@@ -701,15 +742,6 @@ h3 {
 
 .hint-toggle {
   left: 14px;
-}
-
-.view-toggle:hover,
-.view-toggle:focus-visible,
-.hint-toggle:hover,
-.hint-toggle:focus-visible,
-.hint-toggle[aria-pressed="true"] {
-  background: #d9c9a8; /* cream */
-  border-color: #2f2a35; /* ink */
 }
 
 /* The name of the thing the mouse is over, by the pointer, over the frame: warm
@@ -1087,31 +1119,13 @@ header.with-me {
 .me button {
   padding: 0.3rem 0.35rem;
   font: inherit;
-  color: #2f2a35; /* ink */
-  background: #efe6d2; /* warm white */
-  border: 2px solid #2f2a35; /* ink */
-  border-radius: 0;
   cursor: pointer;
-}
-
-.me button:hover,
-.me button:focus-visible {
-  background: #d9c9a8; /* cream */
 }
 
 .sound-toggle {
   padding: 0.15rem 0.35rem;
   font-size: 1.1rem;
   line-height: 1;
-  background: #efe6d2; /* warm white */
-  border: 2px solid #2f2a35; /* ink */
-  border-radius: 0;
-}
-
-.sound-toggle:hover,
-.sound-toggle:focus-visible {
-  background: #d9c9a8; /* cream */
-  border-color: #2f2a35; /* ink */
 }
 
 .sound-toggle.waiting {
@@ -1150,9 +1164,6 @@ header.with-me:has(.volume) {
   align-items: center;
   gap: 0.25rem;
   padding: 0.3rem 0.35rem;
-  color: #2f2a35; /* ink */
-  background: #efe6d2; /* warm white */
-  border: 2px solid #2f2a35; /* ink */
   cursor: pointer;
   list-style: none;
 }
@@ -1162,9 +1173,11 @@ header.with-me:has(.volume) {
 }
 
 /* Its arrow: a small triangle, pointing down while it is closed and up while it is
-   open. An About question has the same. */
+   open. An About question has the same, and so does the button the menu folds
+   behind on a phone-sized screen. */
 .languages summary::after,
-.answered summary::after {
+.answered summary::after,
+.menu-toggle::after {
   content: "";
   border-right: 0.25rem solid transparent;
   border-left: 0.25rem solid transparent;
@@ -1172,14 +1185,10 @@ header.with-me:has(.volume) {
 }
 
 .languages[open] summary::after,
-.answered[open] summary::after {
+.answered[open] summary::after,
+.menu-toggle[aria-expanded="true"]::after {
   border-top: 0;
   border-bottom: 0.3rem solid currentColor;
-}
-
-.languages summary:hover,
-.languages summary:focus-visible {
-  background: #d9c9a8; /* cream */
 }
 
 .languages ul {
@@ -1276,7 +1285,9 @@ header.with-me:has(.volume) {
 /* Its needs go along the top of the town as part of it, with no card around them:
    all in one row while the town is wide enough, and sized in the town's pixels
    (--town-pixel, set as the town is fitted to the window; see draw), so they grow
-   and shrink with it, but their words never smaller than 0.75rem. */
+   and shrink with it, but their words never smaller than 0.75rem. (On a
+   phone-sized screen, where the town is seen through its camera, a size of their
+   own: see the end.) */
 
 .stage section.gauges {
   grid-template-columns: repeat(
@@ -1524,5 +1535,137 @@ header.with-me:has(.volume) {
   #root main > section > h2 + p,
   .column > section > h2 + p {
     margin-top: 0.5rem;
+  }
+}
+
+/* On a phone-sized screen (40rem wide or less; the town's camera asks the same, see
+   NARROW in town/camera), a little less room at the sides, and the header in three
+   short rows: its corner along the top on its own (without the volume, as a phone
+   has its own), then the name with the button the menu folds behind, then the
+   subtitle. While it is open, the menu is a list hanging from its button, boxed as
+   the language picker's is. On a wider screen that button is not shown. */
+
+.menu-toggle {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding-inline: 0.75rem;
+  }
+
+  header,
+  header.with-me,
+  header:has(.volume),
+  header.with-me:has(.volume) {
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding-right: 0;
+  }
+
+  header h1 {
+    flex: 1;
+    font-size: 1.7rem;
+  }
+
+  .corner {
+    position: static;
+    order: -1;
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .volume {
+    display: none;
+  }
+
+  .subtitle {
+    order: 1;
+    width: 100%;
+    font-size: 0.85em;
+  }
+
+  .menus {
+    display: block;
+    position: relative;
+  }
+
+  .menu-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.9rem;
+  }
+
+  .menu {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    z-index: 10;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0;
+    min-width: 13rem;
+    background: #efe6d2; /* warm white */
+    border: 2px solid #2f2a35; /* ink */
+  }
+
+  .menu:not(.open) {
+    display: none;
+  }
+
+  .menu a {
+    display: block;
+    padding: 0.55rem 0.9rem;
+    color: #2f2a35; /* ink */
+  }
+
+  .menu a[aria-current="page"] {
+    border-bottom: none;
+    background: #d9c9a8; /* cream */
+  }
+}
+
+/* The town on a phone-sized screen is seen through a camera (see town/camera): a
+   window onto it as wide as the page, which it can be dragged around in and pinched
+   closer to or further from, so a touch on it moves the town, not the page. Its
+   needs along the top have a size of their own, four to a row, as the town's pixels
+   there are the camera's. In the frame's bottom right corner, once the town has
+   been dragged away from the resident, the button that shows it again and follows
+   it, small and square as the frame's other buttons are. (No display of its own,
+   so "hidden" hides it.) */
+
+.follow-toggle {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 40rem) {
+  .stage {
+    width: auto;
+  }
+
+  .frame canvas {
+    touch-action: none;
+  }
+
+  .stage section.gauges {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px 6px;
+    margin-bottom: 4px;
+  }
+
+  .stage .gauge {
+    gap: 2px;
+    font-size: 0.75rem;
+  }
+
+  .town-page .gauge meter {
+    height: 8px;
+    border-width: 1px;
   }
 }

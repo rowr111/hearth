@@ -22,6 +22,7 @@ note = "手紙を書く"
 friends = "友だち"
 letters = "手紙"
 about = "このサイトについて"
+button = "メニュー"
 
 [picker]
 label = "言語"
@@ -41,6 +42,7 @@ outside = "外"
 show_town = "町を見る"
 show_inside = "中を見る"
 hints_show = "クリックできるものを見る"
+follow = "{name}のところへ"
 
 [panels]
 when = "{when}（{part}）"

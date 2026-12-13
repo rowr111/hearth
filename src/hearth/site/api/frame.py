@@ -23,13 +23,13 @@ from hearth.site.words import Words
 
 def frame(context: PageContext) -> Data:
     """What every page has around it: the language it is in, its title, the
-    resident's name and what it is, the menu for this view (see menu_links), the
-    language picker's label and choices, and the speaker's words, for the pages
-    that show it (its name; on, off, or waiting to be heard; and its volume's
-    name). `version` is that of what hearth
-    serves (see page_version, and PageServer for the app's part): a page given
-    another one than it was first given loads itself again, as after a restart
-    with new files or a new build of the app."""
+    resident's name and what it is, the menu for this view (see menu_links) and
+    the button it folds behind on a phone-sized screen, the language picker's label
+    and choices, and the speaker's words, for the pages that show it (its name; on,
+    off, or waiting to be heard; and its volume's name). `version` is that of what
+    hearth serves (see page_version, and PageServer for the app's part): a page
+    given another one than it was first given loads itself again, as after a
+    restart with new files or a new build of the app."""
     words, names = context.words, context.names
     return {
         "version": context.version,
@@ -41,6 +41,7 @@ def frame(context: PageContext) -> Data:
             {"path": path, "label": label}
             for path, label in menu_links(words, names.name, context.visitor)
         ],
+        "menuLabel": words.say("menu.button"),
         "languages": {
             "label": words.say("picker.label"),
             "choices": [

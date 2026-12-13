@@ -106,6 +106,21 @@ it("shows a newcomer what can be clicked until they turn it off, and remembers",
   expect(again.getAttribute("aria-pressed")).toBe("true");
 });
 
+it("shows no way back to the resident while the camera follows it", async () => {
+  // A phone-sized screen, where the town is seen through the camera.
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  town();
+  render(<TownView words={TOWN_WORDS} />);
+  await screen.findByRole("button", { name: "Show what can be clicked" });
+  const follow = document.getElementById("follow-toggle") as HTMLButtonElement;
+  expect(follow.hidden).toBe(true);
+});
+
 it("shows no hints until there is a town to show them on", () => {
   fakeHearth(() => undefined);
   render(<TownView words={TOWN_WORDS} />);

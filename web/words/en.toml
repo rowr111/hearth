@@ -28,6 +28,8 @@ letters = "Letters"
 # What anyone may want to know about the town and the resident, last for everyone
 # (see [about]).
 about = "About"
+# On a phone-sized screen, the button the menu folds behind.
+button = "Menu"
 
 [picker]
 label = "Language"
@@ -49,6 +51,9 @@ show_inside = "Show inside"
 # The hints for newcomers, a "?" over each thing that can be clicked: the "?"
 # button on the frame that shows them, or hides them.
 hints_show = "Show what can be clicked"
+# On a phone-sized screen, where the town can be dragged around: the button on the
+# frame that shows the resident again, and follows it.
+follow = "Back to {name}"
 
 [panels]
 # The town's day and time, and the part of the day, along the top; and, on the first

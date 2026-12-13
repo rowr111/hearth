@@ -91,6 +91,8 @@ def test_the_frame_in_japanese_is_worded_in_japanese(town):
     assert shown["name"] == JUNIPER_IN_JAPANESE
     assert shown["languages"]["label"] == words.say("picker.label")
     assert shown["menu"][0]["label"] == words.say("menu.town")
+    assert shown["menuLabel"] == words.say("menu.button")
+    assert shown["menuLabel"] != english.say("menu.button")
     for key in ("off", "waiting", "volume"):
         assert shown["speaker"][key] == words.say(f"speaker.{key}")
         assert shown["speaker"][key] != english.say(f"speaker.{key}")

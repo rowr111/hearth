@@ -45,14 +45,24 @@
 // the frame turns them off, they are done, and this browser remembers it has seen
 // them. That button shows them all again, too. On a computer, with the mouse over a
 // clickable thing, its name shows by the pointer.
+//
+// On a phone-sized screen the town is seen through a camera (see camera), which
+// follows the resident. A finger (or the mouse) dragged on the town moves it, and
+// two pinched together or apart zoom it; neither counts as a click on what is under
+// them, and either closes the card. Dragged, the camera stops following, and a
+// button on the frame takes it back to the resident, to follow it again, as a
+// change of view does. While a card is open, the camera holds still, so the card
+// stays beside its thing.
 
 import {
   type MouseEvent,
+  type PointerEvent,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useAsked, useLoaded } from "../data/asking";
 import type { TownCards, TownWords } from "../data/town";
@@ -69,6 +79,7 @@ import {
   TownCard,
   WritingPopup,
 } from "./Cards";
+import { NARROW, type Point, pinched } from "./camera";
 import { BUBBLE_MS, type Drawn, TownDrawing } from "./draw";
 import {
   clickedHints,
@@ -99,6 +110,9 @@ const RETRY_MS = 2000;
 // How far below and to the right of the pointer a thing's name shows, in pixels,
 // clear of the pointer itself.
 const BY_POINTER = { left: 14, top: 20 };
+// How far a finger (or the mouse) goes on the town, in the page's pixels, before it
+// drags the town rather than clicking what is under it.
+const DRAGS_FROM = 6;
 
 type Card = { placed: Placed; name: CardName; cards: TownCards };
 
@@ -136,6 +150,17 @@ export function TownView({ words }: { words?: TownWords }) {
   const [found, setFound] = useState(clickedHints);
   // The clickable thing the mouse is over, if any.
   const [hovered, setHovered] = useState<Placed | null>(null);
+  // Whether the town is seen through the camera (a phone-sized screen), and whether
+  // the camera follows the resident.
+  const narrow = useNarrow();
+  const [following, setFollowing] = useState(true);
+  // The fingers (or the mouse) down on the town, each where it last moved the town
+  // from, in the page's pixels; whether they have dragged or pinched it since the
+  // first went down; and, while two pinch, how far apart they began, and the zoom
+  // then.
+  const touches = useRef(new Map<number, Point>());
+  const dragged = useRef(false);
+  const pinch = useRef<{ apart: number; zoom: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -268,12 +293,22 @@ export function TownView({ words }: { words?: TownWords }) {
     };
   }, [town]);
 
-  // A change of view closes the card, and forgets what the mouse was over.
+  // A change of view closes the card, forgets what the mouse was over, and has the
+  // camera follow the resident again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on each change of view
   useEffect(() => {
     setCard(null);
     setHovered(null);
+    drawing.current?.camera.follow();
+    setFollowing(true);
   }, [chosen]);
+
+  // While a card is open, the camera holds still, so the card stays by its thing.
+  useEffect(() => {
+    if (drawing.current) {
+      drawing.current.camera.held = card !== null;
+    }
+  }, [card]);
 
   // A click anywhere else, or Escape, closes the card.
   useEffect(() => {
@@ -356,7 +391,8 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }
 
-  // The clickable thing under the pointer, if any.
+  // The clickable thing under the pointer, if any: where it is on the canvas, and
+  // so on the view, from where the canvas starts on it.
   function hit(event: MouseEvent<HTMLCanvasElement>): Placed | null {
     const drawn = drawing.current?.drawn;
     if (!town || !drawn) {
@@ -368,9 +404,86 @@ export function TownView({ words }: { words?: TownWords }) {
       drawn.view,
       drawn.scale,
       drawn.ratio,
-      offsetX,
-      offsetY,
+      offsetX + drawn.offset.x / drawn.ratio,
+      offsetY + drawn.offset.y / drawn.ratio,
     );
+  }
+
+  // A finger (or the mouse) down on the town, seen through the camera: it may go on
+  // to drag the town, or, with another, pinch it.
+  function pressed(event: PointerEvent<HTMLCanvasElement>) {
+    const camera = drawing.current?.camera;
+    if (!narrow || !camera) {
+      return;
+    }
+    if (touches.current.size === 0) {
+      dragged.current = false;
+    }
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    touches.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+    });
+    if (touches.current.size === 2) {
+      pinch.current = { apart: apart(touches.current), zoom: camera.zoom };
+    }
+  }
+
+  // A finger (or the mouse) down on the town, moved: alone, once it has gone far
+  // enough, it drags the town, and the camera stops following; with another, the
+  // two zoom it, about the point between them.
+  function dragging(event: PointerEvent<HTMLCanvasElement>) {
+    const camera = drawing.current?.camera;
+    const from = touches.current.get(event.pointerId);
+    if (!camera || !from) {
+      return;
+    }
+    const to = { x: event.clientX, y: event.clientY };
+    if (touches.current.size === 1) {
+      if (
+        !dragged.current &&
+        Math.hypot(to.x - from.x, to.y - from.y) < DRAGS_FROM
+      ) {
+        return;
+      }
+      touches.current.set(event.pointerId, to);
+      camera.panBy(to.x - from.x, to.y - from.y);
+      setFollowing(false);
+    } else {
+      touches.current.set(event.pointerId, to);
+      const began = pinch.current;
+      const [one, two] = [...touches.current.values()];
+      if (!began?.apart || !one || !two) {
+        return;
+      }
+      const box = event.currentTarget.getBoundingClientRect();
+      const level = pinched(
+        camera.zoomLevels,
+        began.zoom,
+        began.apart,
+        apart(touches.current),
+      );
+      camera.zoomAbout(level, {
+        x: (one.x + two.x) / 2 - box.left,
+        y: (one.y + two.y) / 2 - box.top,
+      });
+    }
+    dragged.current = true;
+    setCard(null);
+  }
+
+  // A finger (or the mouse) let go of the town.
+  function released(event: PointerEvent<HTMLCanvasElement>) {
+    touches.current.delete(event.pointerId);
+    if (touches.current.size < 2) {
+      pinch.current = null;
+    }
+  }
+
+  // Back to the resident, and following it again.
+  function followAgain() {
+    drawing.current?.camera.follow();
+    setFollowing(true);
   }
 
   // Ask hearth for the cards, fresh, and show the one a clicked thing shows.
@@ -393,6 +506,11 @@ export function TownView({ words }: { words?: TownWords }) {
   }
 
   function clicked(event: MouseEvent<HTMLCanvasElement>) {
+    // The end of a drag or a pinch is not a click on what is under it.
+    if (dragged.current) {
+      dragged.current = false;
+      return;
+    }
     const placed = hit(event);
     // Something marked, clicked: its "?" goes, the rest stay.
     if (placed && hinting) {
@@ -442,7 +560,11 @@ export function TownView({ words }: { words?: TownWords }) {
         height={32}
         ref={canvasRef}
         onClick={clicked}
+        onPointerDown={pressed}
+        onPointerUp={released}
+        onPointerCancel={released}
         onPointerMove={(event) => {
+          dragging(event);
           const placed = hit(event);
           event.currentTarget.style.cursor = placed ? "pointer" : "";
           // Its name, for a mouse alone: a touch has nothing to hover with.
@@ -481,6 +603,15 @@ export function TownView({ words }: { words?: TownWords }) {
         onClick={toggleView}
       >
         {room ? words?.outside : words?.inside}
+      </button>
+      <button
+        type="button"
+        className="follow-toggle"
+        id="follow-toggle"
+        hidden={!words || !drawable || !narrow || following}
+        onClick={followAgain}
+      >
+        {words?.follow}
       </button>
       {name && (
         <div className="town-name" aria-hidden="true" ref={nameRef}>
@@ -557,11 +688,16 @@ function placeBeside(
     return;
   }
   const tile = (town.size * drawn.scale) / drawn.ratio;
+  // Where the view would start in the frame: the canvas, less where it starts on
+  // the view.
   const at = cardPlace(
     placed,
     image.width / town.size,
     tile,
-    { left: canvas.offsetLeft, top: canvas.offsetTop },
+    {
+      left: canvas.offsetLeft - drawn.offset.x / drawn.ratio,
+      top: canvas.offsetTop - drawn.offset.y / drawn.ratio,
+    },
     element.offsetWidth,
     frame.clientWidth,
   );
@@ -584,4 +720,25 @@ function placeByPointer(
   const left = Math.max(0, Math.min(pointer.left + BY_POINTER.left, most));
   element.style.left = `${left}px`;
   element.style.top = `${pointer.top + BY_POINTER.top}px`;
+}
+
+// How far apart the first two fingers down are, in the page's pixels (none with
+// fewer).
+function apart(touches: Map<number, Point>): number {
+  const [one, two] = [...touches.values()];
+  return one && two ? Math.hypot(two.x - one.x, two.y - one.y) : 0;
+}
+
+// Whether the screen is phone-sized (see camera's NARROW), kept up to date as the
+// window changes; never, where the browser cannot say.
+function useNarrow(): boolean {
+  return useSyncExternalStore(watchNarrow, () =>
+    Boolean(window.matchMedia?.(NARROW).matches),
+  );
+}
+
+function watchNarrow(changed: () => void): () => void {
+  const query = window.matchMedia?.(NARROW);
+  query?.addEventListener("change", changed);
+  return () => query?.removeEventListener("change", changed);
 }

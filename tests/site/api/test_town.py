@@ -234,6 +234,7 @@ def test_the_town_s_own_parts_say_what_they_are(database):
         "showTown": "Show the town",
         "showInside": "Show inside",
         "hints": {"show": "Show what can be clicked"},
+        "follow": "Back to Juniper",
         "names": {
             "cards": {
                 "mail": "The mailbox",
@@ -296,6 +297,7 @@ def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
         assert shown == words.say(key)
         assert shown != english.say(key)
     assert said["canvas"] == words.say("town.canvas", name=JUNIPER_IN_JAPANESE)
+    assert said["follow"] == words.say("town.follow", name=JUNIPER_IN_JAPANESE)
     # A building by its place's name in Japanese, as its name is, with no capital.
     assert (
         said["names"]["places"]["workshop"]

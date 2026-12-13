@@ -37,6 +37,7 @@ export const TOWN_WORDS: TownWords = {
   showTown: "Show the town",
   showInside: "Show inside",
   hints: { show: "Show what can be clicked" },
+  follow: "Back to Juniper",
   names: {
     cards: { mail: "The mailbox", board: "The noticeboard" },
     places: { home: "Home", workshop: "The workshop" },

@@ -17,7 +17,8 @@ export type SpeakerWords = {
   volume: string;
 };
 
-// What every page has around it, and the version of what hearth serves.
+// What every page has around it, and the version of what hearth serves. On a
+// phone-sized screen the menu folds behind a button, named `menuLabel`.
 export type Frame = {
   version: string;
   lang: string;
@@ -25,6 +26,7 @@ export type Frame = {
   name: string;
   subtitle: string;
   menu: MenuLink[];
+  menuLabel: string;
   languages: { label: string; choices: LanguageChoice[] };
   speaker: SpeakerWords;
 };

@@ -17,9 +17,10 @@ import type {
 
 // What the town's own parts say: what the drawing is, for whoever cannot see it; the
 // button on the frame that shows inside or out; the title of the "?"
-// button that shows or hides the hints for newcomers; and the names of what can be
-// clicked, shown by the pointer on hover: a thing with a card by its card, a
-// building by its place.
+// button that shows or hides the hints for newcomers; the button that, on a
+// phone-sized screen, takes the camera back to the resident to follow it; and the
+// names of what can be clicked, shown by the pointer on hover: a thing with a card
+// by its card, a building by its place.
 export type TownWords = {
   canvas: string;
   inside: string;
@@ -27,6 +28,7 @@ export type TownWords = {
   showTown: string;
   showInside: string;
   hints: { show: string };
+  follow: string;
   names: { cards: Record<string, string>; places: Record<string, string> };
 };
 

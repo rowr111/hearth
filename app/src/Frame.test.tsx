@@ -35,6 +35,7 @@ const FRAME: FrameData = {
     { path: "/self", label: "Who Juniper is" },
     { path: "/friends", label: "Friends" },
   ],
+  menuLabel: "Menu",
   languages: {
     label: "Language",
     choices: [
@@ -100,6 +101,31 @@ it("marks the page shown in the menu, and links to hearth's other pages", async 
   expect(town.getAttribute("aria-current")).toBeNull();
   const friends = screen.getByRole("link", { name: "Friends" });
   expect(friends.getAttribute("href")).toBe("/friends");
+});
+
+it("opens the menu from its button, and closes it on a page, elsewhere or Escape", async () => {
+  showAt("/details");
+  const button = await screen.findByRole("button", { name: "Menu" });
+  const menu = document.getElementById("menu");
+  expect(button.getAttribute("aria-controls")).toBe("menu");
+  const open = () => button.getAttribute("aria-expanded") === "true";
+  expect(open()).toBe(false);
+  fireEvent.click(button);
+  expect(open()).toBe(true);
+  expect(menu?.classList.contains("open")).toBe(true);
+  // A click elsewhere closes it.
+  fireEvent.click(screen.getByText("The page"));
+  expect(open()).toBe(false);
+  expect(menu?.classList.contains("open")).toBe(false);
+  // So does Escape.
+  fireEvent.click(button);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(open()).toBe(false);
+  // And so does choosing a page, which shows it.
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("link", { name: "Who Juniper is" }));
+  expect(await screen.findByText("Who it is")).toBeTruthy();
+  expect(open()).toBe(false);
 });
 
 it("offers each language, coming back to the page it is on", async () => {
