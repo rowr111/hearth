@@ -58,6 +58,7 @@ const PANELS: TownPanels = {
       nothing: "Nothing yet.",
       more: { href: "/details#feed", text: "Everything that has happened" },
     },
+    note: { href: "/note", text: "Leave a note for Juniper" },
     gift: null,
   },
   under: {
@@ -157,14 +158,18 @@ it("draws the town in its frame, said in words for whoever cannot see it", async
   );
 });
 
-it("offers the owner, under the feed, a link to leave a gift", async () => {
+it("offers anyone, under the feed, a link to leave a note, and the owner one to leave a gift under it", async () => {
   const right = PANELS.right;
   if (right === null) {
     throw new Error("The panels have a right column.");
   }
   showTown(PANELS);
-  await screen.findByText("Rain, 6 degrees");
-  expect(document.querySelector(".gift")).toBeNull();
+  const note = await screen.findByRole("link", {
+    name: "Leave a note for Juniper",
+  });
+  expect(note.getAttribute("href")).toBe("/note");
+  expect(note.closest("section")?.className).toBe("leave");
+  expect(document.querySelector(".gift-link")).toBeNull();
   cleanup();
   const gift = {
     token: "the-token",
@@ -187,9 +192,16 @@ it("offers the owner, under the feed, a link to leave a gift", async () => {
   expect(sections.map((section) => section.className)).toEqual([
     "thinking",
     "lately",
-    "gift",
+    "leave",
   ]);
-  expect(link.closest("section")?.className).toBe("gift");
+  // In the note's box, under its link.
+  const box = link.closest("section");
+  expect(box?.className).toBe("leave");
+  const links = box?.querySelectorAll(":scope > p > *") ?? [];
+  expect([...links].map((shown) => shown.textContent)).toEqual([
+    "Leave a note for Juniper",
+    "Leave a gift for Juniper",
+  ]);
 });
 
 it("says it is waking up until it has a state", async () => {

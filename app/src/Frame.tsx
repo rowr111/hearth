@@ -8,9 +8,13 @@
 // by a few blinking dots (see Loading), while it asks for its own data under them.
 // On a phone-sized screen the menu folds behind a button (see the stylesheet), which
 // opens it as a list; going to a page, a click elsewhere, or Escape closes it again.
+// Some of its links are only there, folded (where to leave a note, and the form to
+// leave a gift, which a wider screen has in the Town page's column), and some only
+// for someone logged in (the gift's): see MenuLink.
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Link,
   NavLink,
   Outlet,
   ScrollRestoration,
@@ -165,13 +169,17 @@ function Header({
           {frame.menuLabel}
         </button>
         <nav className={menuOpen ? "menu open" : "menu"} id="menu">
-          {frame.menu.map((link) => (
-            <MenuItem
-              key={link.path}
-              link={link}
-              onChoose={() => setMenuOpen(false)}
-            />
-          ))}
+          {frame.menu
+            .filter((link) => !link.loggedIn || me?.name)
+            .map((link) => (
+              // Two may go to one page: Letters, and where anyone but the owner
+              // leaves a note.
+              <MenuItem
+                key={`${link.path} ${link.label}`}
+                link={link}
+                onChoose={() => setMenuOpen(false)}
+              />
+            ))}
         </nav>
       </div>
       <div className="corner">
@@ -203,8 +211,11 @@ function LoggedIn({ name, me }: { name: string; me: Me }) {
 
 // A page in the menu: one of the app's own is shown without loading anything, and
 // marked while it is the page shown (only that page: the Town page's "/" is not
-// marked on every other); any other is hearth's, and loads as a page. Choosing one,
-// the page shown too, calls `onChoose`.
+// marked on every other), unless it asks for something on it ("/?gift=1", the Town
+// page with the form to leave a gift open), which is never marked, as the page
+// itself is; any other is hearth's, and loads as a page. One only for a folded
+// menu (`phone`) is marked so for the stylesheet. Choosing one, the page shown too,
+// calls `onChoose`.
 function MenuItem({
   link,
   onChoose,
@@ -212,15 +223,23 @@ function MenuItem({
   link: MenuLink;
   onChoose: () => void;
 }) {
+  const className = link.phone ? "phone" : undefined;
   if (APP_PAGES.has(link.path)) {
     return (
-      <NavLink to={link.path} end onClick={onChoose}>
+      <NavLink to={link.path} end onClick={onChoose} className={className}>
         {link.label}
       </NavLink>
     );
   }
+  if (APP_PAGES.has(link.path.split(/[?#]/)[0] ?? "")) {
+    return (
+      <Link to={link.path} onClick={onChoose} className={className}>
+        {link.label}
+      </Link>
+    );
+  }
   return (
-    <a href={link.path} onClick={onChoose}>
+    <a href={link.path} onClick={onChoose} className={className}>
       {link.label}
     </a>
   );

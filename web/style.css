@@ -1455,12 +1455,21 @@ header.with-me:has(.volume) {
 }
 
 /* The two boxes on the right: its newest thought, and the newest lines of its feed,
-   each ending in a quiet link to the whole of it on the Details page. Under them,
-   for the owner, a box holding only the link that opens the gift popup. */
+   each ending in a quiet link to the whole of it on the Details page. Under them, a
+   box holding the link to where a note is left and, for the owner and a friend, the
+   link under it that opens the gift popup. */
 
 .town-page .more {
   margin: 0.5rem 0 0;
   font-size: 0.9em;
+}
+
+.town-page .leave p {
+  margin: 0;
+}
+
+.town-page .leave p + p {
+  margin-top: 0.5rem;
 }
 
 /* What it is doing, under the town: the sentence, when it began and ends, and the
@@ -1633,9 +1642,11 @@ header.with-me:has(.volume) {
    short rows: its corner along the top on its own (without the volume, as a phone
    has its own), then the name with the button the menu folds behind, then the
    subtitle. While it is open, the menu is a list hanging from its button, boxed as
-   the language picker's is. On a wider screen that button is not shown. */
+   the language picker's is. On a wider screen that button is not shown, nor are the
+   menu's links that are only for a phone (see MenuLink). */
 
-.menu-toggle {
+.menu-toggle,
+.menu .phone {
   display: none;
 }
 
@@ -1705,7 +1716,8 @@ header.with-me:has(.volume) {
     display: none;
   }
 
-  .menu a {
+  .menu a,
+  .menu .phone {
     display: block;
     padding: 0.55rem 0.9rem;
     color: #2f2a35; /* ink */

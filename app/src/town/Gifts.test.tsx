@@ -70,13 +70,13 @@ function opened(form: GiftForm = FORM) {
   expect(dialog()?.hasAttribute("open")).toBe(true);
 }
 
-it("is a link in a box of its own that opens the form in a popup", () => {
-  inApp(<LeaveGift form={FORM} />);
+it("is a link that opens the form in a popup, as the page's address says", () => {
+  const router = inApp(<LeaveGift form={FORM} />);
   const link = screen.getByRole("button", { name: "Leave a gift for Juniper" });
   expect(link.className).toBe("gift-link");
-  expect(link.closest("section")?.className).toBe("gift");
   fireEvent.click(link);
   expect(dialog()?.hasAttribute("open")).toBe(true);
+  expect(router.state.location.search).toBe("?gift=1");
   expect(
     screen.getByRole("heading", { name: "Leave a gift for Juniper" }).tagName,
   ).toBe("H2");
@@ -89,6 +89,14 @@ it("is a link in a box of its own that opens the form in a popup", () => {
       "Juniper will know it is from you, as will anyone watching.",
     ).className,
   ).toBe("status");
+});
+
+it("is open while the page's address says so, which closing it takes away", () => {
+  const router = inApp(<LeaveGift form={FORM} />, "/?gift=1");
+  expect(dialog()?.hasAttribute("open")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(dialog()?.hasAttribute("open")).toBe(false);
+  expect(router.state.location.search).toBe("");
 });
 
 it("leaves the gift chosen, anonymously if asked, and says so in the form's place", async () => {

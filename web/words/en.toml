@@ -21,7 +21,12 @@ self = "Who {name} is"
 days = "{name}'s days"
 memories = "Memories"
 details = "Details"
+# Where a note is left (the owner's note page, or Letters for anyone else), and the
+# Town page with the form to leave a gift open (for the owner and friends): in the
+# menu only on a phone-sized screen, as on a wider one the Town page's column has
+# them (see [panels]).
 note = "Leave a note"
+gift = "Leave a gift"
 friends = "Friends"
 # Where anyone watching reads the letters (see [letters]).
 letters = "Letters"
@@ -77,6 +82,10 @@ days = "{name}'s days and diary"
 lately = "Just now"
 all_thoughts = "All of {name}'s thoughts"
 whole_feed = "Everything that has happened"
+# Under those boxes, for anyone, a link to where a note is left (the owner's note
+# page, or Letters for anyone else), just above the link to leave a gift (see
+# [gift]).
+leave_note = "Leave a note for {name}"
 
 [under]
 at = "{name} is {where}."

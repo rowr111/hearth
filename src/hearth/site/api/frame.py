@@ -12,11 +12,12 @@ from hearth.site.paths import (
     DAYS,
     DETAILS,
     FRIENDS,
+    GIFT_OPEN,
     LETTERS,
     MEMORIES,
-    NOTE,
     TOWN,
     WHO_IT_IS,
+    note_page,
 )
 from hearth.site.words import Words
 
@@ -37,10 +38,7 @@ def frame(context: PageContext) -> Data:
         "title": words.say("layout.title", name=names.name),
         "name": names.name,
         "subtitle": subtitle(context),
-        "menu": [
-            {"path": path, "label": label}
-            for path, label in menu_links(words, names.name, context.visitor)
-        ],
+        "menu": menu_links(words, names.name, context.visitor),
         "menuLabel": words.say("menu.button"),
         "languages": {
             "label": words.say("picker.label"),
@@ -72,23 +70,34 @@ def subtitle(context: PageContext) -> str:
     return words.say("layout.subtitle", species=names.species)
 
 
-def menu_links(words: Words, name: str, visitor: bool = False) -> list[tuple[str, str]]:
+def menu_links(words: Words, name: str, visitor: bool = False) -> list[Data]:
     """The menu's pages, each by its path and its label: the owner's; or a
     `visitor`'s, who reads the letters on the Letters page, and has neither the note
-    page nor the Friends page. The About page is last, in both."""
-    links = [
-        (TOWN, words.say("menu.town")),
-        (WHO_IT_IS, words.say("menu.self", name=name)),
-        (DAYS, words.say("menu.days", name=name)),
-        (MEMORIES, words.say("menu.memories")),
-        (DETAILS, words.say("menu.details")),
+    page nor the Friends page. The About page is last, in both. Where to leave a
+    note (see note_page), and the Town page with the form to leave a gift open, are
+    in the menu only while it is folded behind its button on a phone-sized screen
+    (`phone`), as on a wider one the Town page's column has them; the gift's only
+    for someone logged in (`loggedIn`: the owner, or a friend at the front door),
+    as no one else may leave one."""
+    links: list[Data] = [
+        {"path": TOWN, "label": words.say("menu.town")},
+        {"path": WHO_IT_IS, "label": words.say("menu.self", name=name)},
+        {"path": DAYS, "label": words.say("menu.days", name=name)},
+        {"path": MEMORIES, "label": words.say("menu.memories")},
+        {"path": DETAILS, "label": words.say("menu.details")},
     ]
     if visitor:
-        links.append((LETTERS, words.say("menu.letters")))
-    else:
-        links += [
-            (NOTE, words.say("menu.note")),
-            (FRIENDS, words.say("menu.friends")),
-        ]
-    links.append((ABOUT, words.say("menu.about")))
+        links.append({"path": LETTERS, "label": words.say("menu.letters")})
+    links += [
+        {"path": note_page(visitor), "label": words.say("menu.note"), "phone": True},
+        {
+            "path": GIFT_OPEN,
+            "label": words.say("menu.gift"),
+            "phone": True,
+            "loggedIn": True,
+        },
+    ]
+    if not visitor:
+        links.append({"path": FRIENDS, "label": words.say("menu.friends")})
+    links.append({"path": ABOUT, "label": words.say("menu.about")})
     return links

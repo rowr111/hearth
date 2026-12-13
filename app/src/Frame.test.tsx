@@ -34,6 +34,8 @@ const FRAME: FrameData = {
     { path: "/details", label: "Details" },
     { path: "/self", label: "Who Juniper is" },
     { path: "/friends", label: "Friends" },
+    { path: "/note", label: "Leave a note", phone: true },
+    { path: "/?gift=1", label: "Leave a gift", phone: true, loggedIn: true },
   ],
   menuLabel: "Menu",
   languages: {
@@ -169,6 +171,29 @@ it("marks only the page shown, the Town page's address too", async () => {
   expect(town.getAttribute("aria-current")).toBe("page");
   const details = screen.getByRole("link", { name: "Details" });
   expect(details.getAttribute("aria-current")).toBeNull();
+});
+
+it("marks the links only for a phone, the gift's only for someone logged in", async () => {
+  showAt("/", { name: "Kit" });
+  await screen.findByText("Kit");
+  const gift = screen.getByRole("link", { name: "Leave a gift" });
+  expect(gift.getAttribute("href")).toBe("/?gift=1");
+  expect(gift.classList.contains("phone")).toBe(true);
+  // Not marked as the page shown, though it goes to the Town page.
+  expect(gift.getAttribute("aria-current")).toBeNull();
+  const note = screen.getByRole("link", { name: "Leave a note" });
+  expect(note.classList.contains("phone")).toBe(true);
+  const details = screen.getByRole("link", { name: "Details" });
+  expect(details.classList.contains("phone")).toBe(false);
+});
+
+it("gives no link to leave a gift while no one is logged in", async () => {
+  showAt("/details");
+  await screen.findByRole("link", { name: "Leave a note" });
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(ME_DATA, expect.anything()),
+  );
+  expect(screen.queryByRole("link", { name: "Leave a gift" })).toBeNull();
 });
 
 it("covers the page with dots until the frame has come, asking under them", async () => {

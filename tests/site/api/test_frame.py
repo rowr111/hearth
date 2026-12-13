@@ -21,6 +21,7 @@ OWNERS_MENU = [
     "/memories",
     "/details",
     "/note",
+    "/?gift=1",
     "/friends",
     "/about",
 ]
@@ -54,7 +55,22 @@ def test_the_public_frame_has_the_letters_and_none_of_the_owner_s_pages(town):
     conn, _, visitor = town
     unchecked_note(conn)
     menu = frame(visitor)["menu"]
-    assert [link["path"] for link in menu] == [*OWNERS_MENU[:5], "/letters", "/about"]
+    assert [link["path"] for link in menu] == [
+        *OWNERS_MENU[:5],
+        "/letters",
+        "/letters",
+        "/?gift=1",
+        "/about",
+    ]
+
+
+@pytest.mark.parametrize(("who", "note"), [(1, "/note"), (2, "/letters")])
+def test_where_a_note_and_a_gift_are_left_are_in_the_menu_only_on_a_phone(
+    town, who, note
+):
+    menu = frame(town[who])["menu"]
+    assert [link["path"] for link in menu if link.get("phone")] == [note, "/?gift=1"]
+    assert [link["path"] for link in menu if link.get("loggedIn")] == ["/?gift=1"]
 
 
 def test_the_language_picker_s_choices_come_as_text_not_html(town):

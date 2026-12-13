@@ -1,9 +1,10 @@
 // The Town page, the home page: the town, drawn in pixels (see TownView), with its
 // panels around it: the day and the weather above (on a wide window, above the
 // column beside it, so the town has the window's height), how its needs are met, its
-// newest thought and what has happened just now beside it (with, for the owner and a
-// friend at the front door, a way to leave it a gift under them, and when hearth made
-// the page at the column's end, in place of the page's foot), and what it is doing
+// newest thought and what has happened just now beside it (with a way to where a
+// note is left under them, and, for the owner and a friend at the front door, a way
+// to leave it a gift, and when hearth made the page at the column's end, in place of
+// the page's foot), and what it is doing
 // under it. The panels are asked for every few seconds and only what changed is
 // redrawn, so the town itself is never interrupted. Its speaker goes in the header's
 // corner (see Speaker).
@@ -93,11 +94,12 @@ function Needs({ needs }: { needs: NonNullable<TownPanels["needs"]> }) {
 }
 
 // Its newest thought, and what has happened just now, each with a link to the whole
-// of it on the Details page; and under them, for the owner and a friend at the
-// front door, the link that opens the form to leave a gift in the willow's hollow
-// (see LeaveGift).
+// of it on the Details page; and under them, in a box of their own, the link to
+// where a note is left (the owner's note page, or Letters for anyone else), and
+// under it, for the owner and a friend at the front door, the link that opens the
+// form to leave a gift in the willow's hollow (see LeaveGift).
 function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
-  const { thinking, lately, gift } = right;
+  const { thinking, lately, note, gift } = right;
   return (
     <>
       <section className="thinking">
@@ -126,7 +128,12 @@ function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
           <ToPage link={lately.more} />
         </p>
       </section>
-      {gift && <LeaveGift form={gift} />}
+      <section className="leave">
+        <p>
+          <ToPage link={note} />
+        </p>
+        {gift && <LeaveGift form={gift} />}
+      </section>
     </>
   );
 }

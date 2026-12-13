@@ -1,6 +1,8 @@
 // The owner's way, and a friend's at the front door, to leave a gift in the old
-// willow's hollow (see hearth's api/hollow.py), in a box of its own under its newest
-// thought and the feed beside the town: a link that opens the form in a popup. The
+// willow's hollow (see hearth's api/hollow.py), in a box under its newest thought
+// and the feed beside the town, under where a note is left: a link that opens the
+// form in a popup, which is open while the page's address says so (as the phone
+// menu's link to it does: see hearth's paths.py), so closing it takes that away. The
 // day's gifts are offered by kind, each kind a group of choices as the note form's
 // pins are (see Write), one chosen at a time, with whom it says a gift is from and
 // the choice to leave it anonymously; each may be left once, so one left already
@@ -10,6 +12,7 @@
 // form.
 
 import { type FormEvent, useState } from "react";
+import { useSearchParams } from "react-router";
 import { type PageData, useForms } from "../data/asking";
 import type { GiftForm } from "../data/town";
 import { Popup } from "../Popup";
@@ -21,20 +24,45 @@ const PANELS_DATA: PageData = { path: "/api/town", passes: [] };
 // What the form sends to leave a gift anonymously (as hearth's api/hollow.py reads
 // it).
 const ANONYMOUS = "1";
+// What in the page's address says the popup is open (as hearth's paths.py
+// GIFT_OPEN has it).
+const OPEN = "gift";
 
 export function LeaveGift({ form }: { form: GiftForm }) {
-  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useSearchParams();
+  const open = search.has(OPEN);
+  // Open or close the popup, in the address, in place of the address it had, so
+  // going back leaves the page rather than the popup. The popup says it closed
+  // once more as the browser closes it, which changes nothing.
+  function opening(shown: boolean) {
+    if (search.has(OPEN) === shown) {
+      return;
+    }
+    const next = new URLSearchParams(search);
+    if (shown) {
+      next.set(OPEN, "1");
+    } else {
+      next.delete(OPEN);
+    }
+    setSearch(next, { replace: true });
+  }
   // The popup makes what it shows afresh each time it opens (see Popup), so the
   // form starts again from nothing chosen.
   return (
-    <section className="gift">
-      <button type="button" className="gift-link" onClick={() => setOpen(true)}>
-        {form.heading}
-      </button>
-      <Popup open={open} onClose={() => setOpen(false)} close={form.close}>
+    <>
+      <p>
+        <button
+          type="button"
+          className="gift-link"
+          onClick={() => opening(true)}
+        >
+          {form.heading}
+        </button>
+      </p>
+      <Popup open={open} onClose={() => opening(false)} close={form.close}>
         <GiftChoices form={form} />
       </Popup>
-    </section>
+    </>
   );
 }
 

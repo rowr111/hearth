@@ -645,7 +645,8 @@ def waiting(setup):
 
 def test_the_note_page_is_a_tab_of_the_menu(setup):
     _, _, context = setup
-    assert {"path": "/note", "label": "Leave a note"} in frame(context)["menu"]
+    note = {"path": "/note", "label": "Leave a note", "phone": True}
+    assert note in frame(context)["menu"]
 
 
 def test_the_note_page_s_data_carries_the_token_for_its_forms(server, setup):

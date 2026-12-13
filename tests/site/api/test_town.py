@@ -702,6 +702,20 @@ def test_a_friend_answers_the_noticeboard_and_leaves_notes_on_letters(database):
     assert item["answer"]["href"] == f"/letters#conversation-{theirs.conversation}"
 
 
+def test_the_right_leads_everyone_to_where_a_note_is_left(database):
+    path, conn = database
+    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    mossy = People(conn).add("Mossy", NOW)
+    context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
+    text = ENGLISH.say("panels.leave_note", name="Juniper")
+    for who, href in [
+        (context, "/note"),
+        (replace(context, visitor=True, friend=mossy.id), "/letters"),
+        (replace(context, visitor=True), "/letters"),
+    ]:
+        assert panels(who)["right"]["note"] == {"href": href, "text": text}
+
+
 def test_the_shelf_card_shows_what_it_kept_newest_first(database):
     _, conn = database
     finds = Finds(

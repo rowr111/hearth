@@ -4,7 +4,14 @@
 // Where hearth says what every page has around it.
 export const FRAME_DATA = "/api/frame";
 
-export type MenuLink = { path: string; label: string };
+// A page in the menu: shown only while the menu is folded behind its button on a
+// phone-sized screen, if `phone`; and only for someone logged in, if `loggedIn`.
+export type MenuLink = {
+  path: string;
+  label: string;
+  phone?: boolean;
+  loggedIn?: boolean;
+};
 export type LanguageChoice = { code: string; label: string; name: string };
 
 // The speaker's words, for the pages that show it (see town/Speaker): its name; its

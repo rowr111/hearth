@@ -59,7 +59,7 @@ from hearth.site.api.shared import (
     written_work,
 )
 from hearth.site.context import PageContext
-from hearth.site.paths import DAYS, DETAILS, LETTERS, NOTE
+from hearth.site.paths import DAYS, DETAILS, LETTERS, note_page
 from hearth.site.townmap import CARDS
 from hearth.site.translated import Translated
 from hearth.site.when import part_words, real_month
@@ -265,8 +265,10 @@ def _right(
 ) -> Data:
     """Its newest thought, and the newest few lines of its feed but for the start of
     what it is doing now (the line under the town says that), newest first; each
-    with a link to the whole of it on the Details page. Under them, for the owner,
-    the form to leave a gift in the willow's hollow (see hollow.gift_form)."""
+    with a link to the whole of it on the Details page. Under them, for anyone, the
+    link to where a note is left (see note_page: where anyone but the owner or a
+    friend reads the letters), and under it, for the owner or a friend, the form to
+    leave a gift in the willow's hollow (see hollow.gift_form)."""
     words, name = context.words, context.names.name
     latest = Thoughts(conn).latest(1)
     underway = world_state.underway
@@ -290,6 +292,10 @@ def _right(
                 "href": f"{DETAILS}#feed",
                 "text": words.say("panels.whole_feed", name=name),
             },
+        },
+        "note": {
+            "href": note_page(context.visitor),
+            "text": words.say("panels.leave_note", name=name),
         },
         "gift": gift_form(context, conn, said),
     }
@@ -392,13 +398,14 @@ def _mail_card(
             }
         )
     # The owner leaves a note; a visitor reads the letters.
-    if context.friend is not None:
+    if context.friend is not None or not context.visitor:
         # A friend leaves their notes on Letters.
-        link = {"href": LETTERS, "text": words.say("cards.mail.leave_note")}
-    elif context.visitor:
-        link = {"href": LETTERS, "text": words.say("cards.mail.read_letters")}
+        link = {
+            "href": note_page(context.visitor),
+            "text": words.say("cards.mail.leave_note"),
+        }
     else:
-        link = {"href": NOTE, "text": words.say("cards.mail.leave_note")}
+        link = {"href": LETTERS, "text": words.say("cards.mail.read_letters")}
     return {
         "title": words.say("cards.mail.title"),
         "waiting": many,
@@ -418,7 +425,7 @@ def _board_card(
     # resident has read it yet.
     answered = letters.answered_pins()
     # Where a note is left: the owner's on the note page, a friend's on Letters.
-    form = LETTERS if context.friend is not None else NOTE
+    form = note_page(context.visitor)
     # Answering is by note, which a visitor cannot leave, but a friend can.
     writer = context.friend or (None if context.visitor else KEEPER)
     yours = {} if writer is None else letters.pin_conversations(writer)

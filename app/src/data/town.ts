@@ -64,6 +64,9 @@ export type TownPanels = {
       nothing: string;
       more: PageLink;
     };
+    // For anyone, where a note is left: the owner's note page, or Letters, where a
+    // friend writes and anyone else reads the letters.
+    note: PageLink;
     // For the owner, and a friend at the front door, the form to leave a gift in
     // the willow's hollow.
     gift: GiftForm | null;
