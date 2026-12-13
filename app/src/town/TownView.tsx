@@ -51,8 +51,9 @@
 // two pinched together or apart zoom it; neither counts as a click on what is under
 // them, and either closes the card. Dragged, the camera stops following, and a
 // button on the frame takes it back to the resident, to follow it again, as a
-// change of view does. While a card is open, the camera holds still, so the card
-// stays beside its thing.
+// change of view does. In a room the resident is not in, that button shows too, and
+// goes to where it is: its room, or the town. While a card is open, the camera holds
+// still, so the card stays beside its thing.
 
 import {
   type MouseEvent,
@@ -480,8 +481,12 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }
 
-  // Back to the resident, and following it again.
+  // Back to the resident, and following it again: from a room it is not in, to the
+  // view that shows where it is.
   function followAgain() {
+    if (away && state && town) {
+      setChosen(viewOf(town.map, state));
+    }
     drawing.current?.camera.follow();
     setFollowing(true);
   }
@@ -544,6 +549,8 @@ export function TownView({ words }: { words?: TownWords }) {
   const room = town && chosen !== null ? roomOf(town.map, chosen) : null;
   const inRoom =
     town && state?.inside ? (town.map.rooms[state.inside] ?? null) : null;
+  // A room the resident is not in, shown: on a phone, the way back to it shows.
+  const away = room !== null && chosen !== state?.inside;
   // The frame shows once there is a town to draw in it (its art, its map, and where
   // the resident is): until then, it would be a small empty square.
   const drawable = town !== null && chosen !== null;
@@ -608,7 +615,7 @@ export function TownView({ words }: { words?: TownWords }) {
         type="button"
         className="follow-toggle"
         id="follow-toggle"
-        hidden={!words || !drawable || !narrow || following}
+        hidden={!words || !drawable || !narrow || (following && !away)}
         onClick={followAgain}
       >
         {words?.follow}
