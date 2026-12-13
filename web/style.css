@@ -1285,9 +1285,10 @@ header.with-me:has(.volume) {
 /* Its needs go along the top of the town as part of it, with no card around them:
    all in one row while the town is wide enough, and sized in the town's pixels
    (--town-pixel, set as the town is fitted to the window; see draw), so they grow
-   and shrink with it, but their words never smaller than 0.75rem. (On a
-   phone-sized screen, where the town is seen through its camera, a size of their
-   own: see the end.) */
+   and shrink with it, but their words never smaller than 0.75rem. Below them, room
+   for the frame's ink edge, which is drawn outside it (see .frame), and two of the
+   town's pixels more, so the last row never touches it. (On a phone-sized screen,
+   where the town is seen through its camera, a size of their own: see the end.) */
 
 .stage section.gauges {
   grid-template-columns: repeat(
@@ -1295,7 +1296,7 @@ header.with-me:has(.volume) {
     minmax(max(4rem, calc(var(--town-pixel, 1px) * 64)), 1fr)
   );
   gap: calc(var(--town-pixel, 1px) * 2) calc(var(--town-pixel, 1px) * 6);
-  margin-bottom: calc(var(--town-pixel, 1px) * 4);
+  margin-bottom: calc(var(--town-pixel, 1px) * 2 + 4px);
   padding: 0;
   background: none;
   border: none;
@@ -1631,10 +1632,10 @@ header.with-me:has(.volume) {
    window onto it as wide as the page, which it can be dragged around in and pinched
    closer to or further from, so a touch on it moves the town, not the page. Its
    needs along the top have a size of their own, four to a row, as the town's pixels
-   there are the camera's. In the frame's bottom right corner, once the town has
-   been dragged away from the resident, the button that shows it again and follows
-   it, small and square as the frame's other buttons are. (No display of its own,
-   so "hidden" hides it.) */
+   there are the camera's, with room below them past the frame's ink edge. In the
+   frame's bottom right corner, once the town has been dragged away from the
+   resident, the button that shows it again and follows it, small and square as the
+   frame's other buttons are. (No display of its own, so "hidden" hides it.) */
 
 .follow-toggle {
   position: absolute;
@@ -1656,7 +1657,7 @@ header.with-me:has(.volume) {
   .stage section.gauges {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 2px 6px;
-    margin-bottom: 4px;
+    margin-bottom: 8px;
   }
 
   .stage .gauge {
