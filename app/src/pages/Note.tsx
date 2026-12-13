@@ -3,11 +3,16 @@
 // ("?hide=3"); the resident's ask to learn a craft, if one is waiting; and the form
 // to leave it a note, from the owner or, so friends' notes can be tried here, from a
 // friend, answering a pin on the noticeboard if the address names one ("?about=3",
-// as the noticeboard's card links here). In the other, the letters between it and
-// everyone, newest first, each with a link to take it down. It is asked for every
-// few seconds, as every page is, and what is being written stays as it is. What
-// hearth says to a form, that it is done or why it would not, is said on the form's
-// card, under its heading.
+// as the noticeboard's card links here). In the other, the owner's own
+// conversations with it, latest first, each with the form to write back in it, and
+// everyone else's folded away under them (here on the owner's own machine, each
+// with the form to write back in it as the friend whose it is, so that can be
+// tried); each letter with a link to take it down. The noticeboard's card links to
+// a conversation of the owner's ("#conversation-3"), which the page scrolls to. It
+// is asked for every few seconds, as every page is, and what is being written stays
+// as it is. What hearth says to a form, that it is done or why it would not, is said
+// on the form's card, under its heading (the ask's and the question's on the card
+// of the form to leave a note), or above the form to write back in a conversation.
 
 import { useSearchParams } from "react-router";
 import { type Act, dataPath, type PageData, useForms } from "../data/asking";
@@ -15,10 +20,10 @@ import type { NotePage } from "../data/note";
 import { NOTE } from "../paths";
 import {
   AskedPage,
-  LetterLine,
-  ListedSection,
+  Conversations,
   Question,
   SaidText,
+  useLetterForms,
   Write,
 } from "../shown";
 
@@ -39,29 +44,30 @@ export function Note() {
 function NoteCards({ shown }: { shown: NotePage }) {
   const [search] = useSearchParams();
   const { outcome, sending, act } = useForms(DATA, shown);
-  const { hiding: question, ask, write, letters } = shown;
+  const { hiding: question, ask, write, yours, letters, hide } = shown;
+  const forms = useLetterForms(outcome, act, sending, [
+    ...yours.items,
+    ...letters.items,
+  ]);
+  // The ask and the question are answered on the card of the form to leave a note.
+  const answer = forms.actFrom(null);
   return (
     <>
       <div className="column">
         {question && (
-          <HideQuestion question={question} act={act} sending={sending} />
+          <HideQuestion question={question} act={answer} sending={sending} />
         )}
-        {ask && <Ask ask={ask} act={act} sending={sending} />}
-        <Write
-          write={write}
-          outcome={outcome}
-          asked={search.get("about")}
-          act={act}
-          sending={sending}
-        />
+        {ask && <Ask ask={ask} act={answer} sending={sending} />}
+        <Write write={write} asked={search.get("about")} forms={forms} />
       </div>
-      <ListedSection
-        className="notes"
-        listed={letters}
-        each={(letter) => (
-          <LetterLine key={letter.id} letter={letter} hide={letters.hide} />
-        )}
-      />
+      <section className="notes">
+        <h2>{yours.heading}</h2>
+        <Conversations listed={yours} hide={hide} forms={forms} />
+        <details className="others">
+          <summary>{letters.heading}</summary>
+          <Conversations listed={letters} hide={hide} forms={forms} />
+        </details>
+      </section>
     </>
   );
 }

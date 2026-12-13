@@ -105,6 +105,9 @@ title = "The noticeboard"
 nothing = "Nothing pinned."
 answered = "answered"
 answer = "Answer this"
+# In place of "Answer this", for someone who has answered it: their answer began a
+# conversation of their own with the resident.
+yours = "Your conversation about this"
 
 [cards.board.kinds]
 wish = "wish"
@@ -498,6 +501,8 @@ just_a_note = "No, just a note"
 pin_option = "({kind}) {text}"
 # After a choice already answered, so another note adds to the answer.
 pin_answered = "(answered)"
+# After a choice the writer answered themselves, which they cannot choose again.
+pin_yours = "(you answered this: write more in your conversation about it)"
 wrote_back = "{name} wrote back"
 wrote_back_to = "{name} wrote back to {friend}"
 # A friend's note, and what became of it ("answered", "in the mailbox").
@@ -534,6 +539,31 @@ will_find = "{name} will find your note in the mailbox by the round door once it
 # In place of a friend's form once they have left the day's notes: {when} is how long
 # until they can write again ("in about 4 hours").
 again = "You have written as many notes as a friend can for now. You can write again {when}."
+
+# The letters between the resident and one person, on the note page and Letters.
+[conversations]
+# Who a conversation is between: the resident and a friend, or the one reading.
+with = "{name} and {friend}"
+with_you = "{name} and you"
+# The reader's own conversations, which come first, and everyone else's.
+yours = "Your letters with {name}"
+none_yours = "You have not written to {name} yet."
+others = "Everyone else's letters"
+none_others = "No one else has written yet."
+# The earlier letters of a long conversation, folded away.
+earlier = { one = "{count} earlier letter", other = "{count} earlier letters" }
+# Who wrote a note not checked yet ("from you"), seen by its writer alone.
+waiting = "{who}, waiting to be checked"
+# Where a conversation stands, when its latest letter is a note to the resident: {when}
+# is a real moment.
+in_the_mailbox = "In the mailbox, waiting for {name} to find it."
+read = "Read by {name} on {when}."
+resting = "{name} read it and let the conversation rest."
+# The form to write back in your own conversation, and, once you have left the
+# day's notes, in place of it: {when} is how long until you can ("in about 4
+# hours").
+write_back = "Write back"
+again = "You can write back {when}."
 
 [friends]
 title = "Friends"
@@ -679,6 +709,8 @@ empty = "A letter needs some words in it."
 too_long = "A letter can be at most {max} characters."
 link = "Notes can't include links. Take out the link and send it again."
 unpinned = "That is no longer on the noticeboard."
+answered_already = "That has been answered from here already. Write more in the conversation the answer began."
+not_yours = "That conversation can't be written in from here."
 no_friend = "That friend's invite is revoked, so they can't leave a note."
 # {when} is the real moment the friend can write again: a day after the oldest of
 # the notes that count.

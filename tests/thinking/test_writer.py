@@ -31,6 +31,7 @@ from hearth.thinking.writer import (
     NOTE_WORDS,
     DiaryContext,
     LetterContext,
+    LetterText,
     ModelWriter,
     PinContext,
     PinText,
@@ -40,6 +41,7 @@ from hearth.thinking.writer import (
     diary_system_prompt,
     letter_prompt,
     letter_system_prompt,
+    parse_letter,
     parse_pin,
     pin_prompt,
     pin_system_prompt,
@@ -221,19 +223,55 @@ LETTER_CONTEXT = LetterContext(
 
 
 def test_the_scripted_writer_writes_a_short_thank_you():
-    assert ScriptedWriter().write_letter(LETTER_CONTEXT) == (
+    assert ScriptedWriter().write_letter(LETTER_CONTEXT) == LetterText(
         "Thank you for your note. I read every word by the round door."
     )
 
 
 def test_opus_writes_letters_too(conn):
-    client = FakeClient(reply("Dear Keeper, the thyme smells of summer. Juniper"))
+    client = FakeClient(
+        reply('{"write_back": true, "text": "Dear Keeper, the thyme. Juniper"}')
+    )
     writer, budget = make(conn, client)
-    assert writer.write_letter(LETTER_CONTEXT).startswith("Dear Keeper")
+    assert writer.write_letter(LETTER_CONTEXT) == LetterText(
+        "Dear Keeper, the thyme. Juniper"
+    )
     [call] = client.beta.messages.calls
     assert call["model"] == WRITING_MODEL
     assert "I planted some thyme for you." in call["messages"][0]["content"]
     assert budget.calls_today() == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "read"),
+    [
+        ('{"write_back": true, "text": " Dear Keeper. "}', LetterText("Dear Keeper.")),
+        ('{"write_back": false, "text": ""}', LetterText(None)),
+        ('{"write_back": true, "text": "  "}', None),
+        ('{"write_back": "yes", "text": "Hi."}', None),
+        ("Dear Keeper.", None),
+    ],
+)
+def test_a_letter_is_written_back_or_let_rest_as_it_answers(answer, read):
+    assert parse_letter(answer) == read
+
+
+def test_the_letter_prompt_holds_the_conversation_so_far_and_its_pin():
+    earlier = [
+        replace(LETTER, id=1, text="Do you like ponds?"),
+        replace(LETTER, id=2, direction="from resident", text="I love them."),
+    ]
+    pin = Pin(
+        1, EVENING - timedelta(days=1), "question", "Ponds or streams?", None, None
+    )
+    context = replace(
+        LETTER_CONTEXT, earlier=earlier, pin=pin, letters=[replace(LETTER, id=3)]
+    )
+    text = letter_prompt(context)
+    assert "(question) Ponds or streams?" in text
+    assert text.index("Do you like ponds?") < text.index("I love them.")
+    assert text.index("I love them.") < text.index("I planted some thyme for you.")
+    assert "Ponds or streams?" not in letter_prompt(LETTER_CONTEXT)
 
 
 def test_the_letter_prompt_marks_where_the_letters_begin_and_end():
@@ -347,7 +385,7 @@ def test_its_lines_reach_everything_it_writes(conn):
     character.revise([line], [], ["I hummed all day long."], EVENING)
     client = FakeClient(
         reply("An entry."),
-        reply("A letter."),
+        reply('{"write_back": true, "text": "A letter."}'),
         reply('{"kind": "wish", "text": "I wish for a pond."}', model=ROUTINE_MODEL),
     )
     budget = Budget(conn, ManualClock(EVENING), 3.0, PRICES)

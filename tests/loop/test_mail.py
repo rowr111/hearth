@@ -29,7 +29,7 @@ from hearth.mail.people import KEEPER, People
 from hearth.remembering.memory import Memory
 from hearth.resident.threads import ProposedThread
 from hearth.thinking.screening import Verdict
-from hearth.thinking.writer import PinText
+from hearth.thinking.writer import LetterText, PinText
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Find, Finds
 
@@ -78,14 +78,20 @@ def test_with_no_mail_the_mailbox_is_not_on_offer(conn):
 
 
 class LetterWriter(FakeWriter):
-    def __init__(self, text="Thank you, Keeper."):
+    """Writes back `text` to every letter; with none, writes nothing; or, if
+    `rests`, lets every one rest."""
+
+    def __init__(self, text="Thank you, Keeper.", rests=False):
         super().__init__()
         self.letter_text = text
+        self.rests = rests
         self.letter_contexts = []
 
     def write_letter(self, context):
         self.letter_contexts.append(context)
-        return self.letter_text
+        if self.rests:
+            return LetterText(None)
+        return None if self.letter_text is None else LetterText(self.letter_text)
 
 
 def test_juniper_reads_the_note_and_writes_back(conn):
@@ -592,20 +598,23 @@ def board_loop(conn, writer, *favorites):
     return loop, clock, board, letters
 
 
-def test_at_the_noticeboard_it_sees_what_is_pinned_and_whether_it_was_answered(conn):
-    loop, _, board, _ = board_loop(conn, PinWriter(), "tidy the den")
+def test_at_the_noticeboard_it_sees_what_is_pinned_and_how_many_answered(conn):
+    loop, _, board, letters = board_loop(conn, PinWriter(), "tidy the den")
     question = board.pin(
         AFTERNOON - timedelta(days=1), "question", "Why is moss green?"
     )
     board.pin(AFTERNOON - timedelta(hours=1), "wish", "I wish for a pond.")
-    board.answered(question.id, AFTERNOON - timedelta(hours=2))
+    # Two answers from one person count once; one not read yet does not count.
+    answers = [
+        letters.leave(KEEPER, AFTERNOON - timedelta(hours=3), text, question.id)
+        for text in ("It likes the rain.", "Or the shade.")
+    ]
+    letters.mark_read(answers, AFTERNOON - timedelta(hours=2))
+    letters.leave("friend", AFTERNOON - timedelta(hours=2), "Hm.", question.id)
     loop.world.state.location = "garden"
     [notice] = loop.world.observe().notices
-    assert notice == (
-        'On the noticeboard: your question "Why is moss green?" (pinned yesterday, '
-        'answered); your wish "I wish for a pond." (pinned earlier today, no answer '
-        "read yet)."
-    )
+    assert "(pinned yesterday, answered by one person)" in notice
+    assert "(pinned earlier today, no answer read yet)" in notice
     loop.world.state.location = "home"
     assert not [n for n in loop.world.observe().notices if "noticeboard" in n]
 
@@ -787,3 +796,54 @@ def test_a_note_left_through_another_connection_is_seen_on_the_next_tick(
     loop.world.state.underway = None  # free to choose again right away
     loop.step()
     assert loop.world.state.underway.move.label == "check the mailbox"
+
+
+# --- Conversations ----------------------------------------------------------------
+
+
+def test_each_conversation_is_answered_alone_with_what_came_before_it(conn):
+    writer = LetterWriter()
+    loop, _, board, letters = board_loop(conn, writer, "tidy the den")
+    pin = board.pin(AFTERNOON - timedelta(days=1), "wish", "I wish for a pond.")
+    began = letters.leave(KEEPER, AFTERNOON - timedelta(hours=5), "Dig one!", pin.id)
+    letters.mark_read([began], AFTERNOON - timedelta(hours=4))
+    answered = letters.reply([began], AFTERNOON - timedelta(hours=3), "I will!")
+    more = letters.leave(
+        KEEPER, AFTERNOON - timedelta(hours=2), "How deep?", conversation=began.id
+    )
+    other = letters.leave(KEEPER, AFTERNOON - timedelta(hours=1), "Something else.")
+    letters.mark_read([more, other], AFTERNOON)
+
+    loop.mail.write_letter(AFTERNOON, "home")
+    [context] = writer.letter_contexts
+    assert [letter.id for letter in context.letters] == [more.id]
+    assert [letter.id for letter in context.earlier] == [began.id, answered.id]
+    assert context.pin.id == pin.id
+    # The other conversation waits for its own reply.
+    assert [letter.id for letter in letters.unanswered()] == [other.id]
+    [reply] = letters.conversation(began.id)[-1:]
+    assert (reply.direction, reply.in_reply_to) == ("from resident", more.id)
+
+
+def test_juniper_can_let_a_conversation_rest(conn):
+    loop, _, _, letters = board_loop(conn, LetterWriter(rests=True), "tidy the den")
+    note = letters.leave(KEEPER, AFTERNOON, "Thank you for the drawing!")
+    letters.mark_read([note], AFTERNOON)
+    loop.mail.write_letter(AFTERNOON, "home")
+    assert letters.unanswered() == []
+    assert letters.conversation(note.conversation) == [letters.get(note.id)]
+    assert "let the Keeper's letter rest, as it needed no answer" in feed(conn, "did")
+
+
+def test_a_pin_comes_down_two_real_days_after_its_first_answer(conn):
+    loop, clock, board, _ = board_loop(conn, PinWriter(), "tidy the den")
+    long_ago = board.pin(AFTERNOON, "wish", "I wish for a pond.")
+    lately = board.pin(AFTERNOON, "question", "Why is moss green?")
+    board.answered(long_ago.id, AFTERNOON)
+    board.answered(lately.id, AFTERNOON + timedelta(days=1))
+    clock.advance(timedelta(days=2))
+    loop.step()
+    assert [pin.id for pin in board.pinned()] == [lately.id]
+    assert 'took "I wish for a pond." down from the noticeboard, answered' in feed(
+        conn, "did"
+    )

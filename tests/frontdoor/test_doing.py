@@ -157,6 +157,24 @@ def test_a_friend_may_leave_a_note_only_as_themselves(town):
     assert letters(conn) == [(mossy.id, "Hi Juniper!")]
 
 
+def test_a_friend_writes_back_only_in_their_own_conversation(town):
+    conn, owner = town
+    people, store = People(conn), Letters(conn)
+    mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
+    theirs = store.leave(mossy.id, NOW, "Hi Juniper!")
+    beas = store.leave(bea.id, NOW, "Hello!")
+    for conversation in (theirs.conversation, beas.conversation):
+        fields = {"note": "Me again.", "conversation": str(conversation)}
+        do_item(owner, conn, item(fields, person=mossy.id))
+    first = {theirs.id, beas.id}
+    again = [
+        (letter.person, letter.conversation)
+        for letter in Letters(conn).waiting_to_screen()
+        if letter.id not in first
+    ]
+    assert again == [(mossy.id, theirs.conversation)]
+
+
 def test_a_friend_leaves_a_gift_as_themselves(town):
     conn, owner = town
     mossy = People(conn).add("Mossy", NOW)

@@ -340,6 +340,8 @@ class Loop:
         # Friends' notes are checked first, so nothing that follows finds one that
         # has not passed.
         self.mail.screen_waiting(real_clock(clock).now())
+        # A pin it has had an answer to for a while comes down, if it is still up.
+        self.mail.take_down_long_answered(clock.now(), real_clock(clock).now())
         # The weather is asked for by real time, however fast the town runs.
         changed = self.outdoors.check_weather(real_clock(clock).now())
         changed |= self._catch_up()

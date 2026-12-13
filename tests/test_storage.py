@@ -363,6 +363,53 @@ def test_version_one_has_every_table(tmp_path):
         conn.close()
 
 
+def test_version_two_puts_the_letters_from_before_in_conversations(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "hearth.sqlite3"
+    at = "2026-11-27T09:00:00+00:00"
+    # Each letter: who, which way, the note it answered, and the pin it answered.
+    letters = [
+        (KEEPER, "to resident", None, None),  # 1, answered with 2 by 3
+        (KEEPER, "to resident", None, None),  # 2
+        (KEEPER, "from resident", 2, None),  # 3
+        ("friend", "to resident", None, 1),  # 4, a pin's answer, not answered yet
+        ("friend", "to resident", None, None),  # 5, not answered yet
+        ("friend", "to resident", None, None),  # 6, not answered yet
+        (KEEPER, "to resident", None, None),  # 7, answered by 8
+        (KEEPER, "from resident", 7, None),  # 8
+    ]
+    with monkeypatch.context() as before:
+        before.setattr(storage, "MIGRATIONS", storage.MIGRATIONS[:1])
+        before.setattr(storage, "SCHEMA_VERSION", 1)
+        with closing(storage.connect(path)) as conn:
+            conn.execute(
+                "INSERT INTO wishes (at, kind, text) VALUES (?, 'wish', 'a pond')",
+                (at,),
+            )
+            for person, direction, in_reply_to, about_wish in letters:
+                conn.execute(
+                    "INSERT INTO letters (at, person, direction, text, in_reply_to, "
+                    "about_wish, screening) VALUES (?, ?, ?, 'Hi.', ?, ?, ?)",
+                    (
+                        at,
+                        person,
+                        direction,
+                        in_reply_to,
+                        about_wish,
+                        "passed" if direction == "to resident" else None,
+                    ),
+                )
+            conn.executemany(
+                "UPDATE letters SET answered_by = ? WHERE id = ?",
+                [(3, 1), (3, 2), (8, 7)],
+            )
+
+    with closing(storage.connect(path)) as conn:
+        rows = conn.execute("SELECT id, conversation FROM letters ORDER BY id")
+        assert [row["conversation"] for row in rows] == [1, 1, 1, 4, 5, 5, 7, 7]
+
+
 def test_times_are_stored_in_one_sortable_format():
     moment = datetime(
         2026, 11, 27, 9, 30, 15, 123456, tzinfo=timezone(timedelta(hours=-8))

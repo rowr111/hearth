@@ -123,7 +123,8 @@ export type WorksWords = {
 
 // A choice in a form: what it sends, and what it shows. One of whom a note is from
 // may not be `able` to be chosen just now; one of the noticeboard's pins may say it
-// is `answered` already.
+// is `answered` already, and is not `able` to be chosen by the one who answered it
+// (the page's own writer), who carries on in the conversation their answer began.
 export type Choice = { value: string; label: string };
 
 // The form to leave a note, on the note page, or on Letters for a friend at the
@@ -136,7 +137,7 @@ export type WriteCard = {
   from: { label: string; options: (Choice & { able: boolean })[] } | null;
   about: {
     legend: string;
-    choices: (Choice & { answered: string | null })[];
+    choices: (Choice & { answered: string | null; able: boolean })[];
   } | null;
   label: string;
   send: string;
@@ -144,11 +145,11 @@ export type WriteCard = {
   again: string | null;
 };
 
-// A letter on the note page or Letters: when it was written, in real time; a reply
-// of the resident's, or a note to it; what is said of it ("from Mossy, answered");
-// whether it is a note waiting to be checked, or one discarded by the check, as the
-// friend who wrote it alone sees them; what it answered on the noticeboard, if
-// anything; and what it says (for one discarded, that it was not passed on).
+// A letter in a conversation on the note page or Letters: when it was written, in
+// real time; a reply of the resident's, or a note to it; who wrote it ("from
+// Mossy"), saying so of a note waiting to be checked; whether it is a note waiting
+// to be checked, or one discarded by the check, as the person who wrote it alone
+// sees them; and what it says (for one discarded, that it was not passed on).
 export type LetterItem = {
   id: number;
   at: Time;
@@ -156,6 +157,34 @@ export type LetterItem = {
   status: string;
   waiting: boolean;
   discarded: boolean;
-  answering: string | null;
   said: Said;
+};
+
+// The form to write back in a conversation: whom it is from, on the owner's own
+// machine alone, where they can try a friend's (null for the one writing); what its
+// box and button say; how long a note may be; and, once its writer cannot write
+// again for now, when they can, shown in place of it.
+export type WriteBack = {
+  from: string | null;
+  label: string;
+  send: string;
+  max: number;
+  again: string | null;
+};
+
+// A conversation between the resident and one person, on the note page or Letters:
+// its id, which the noticeboard's link to it goes to ("#conversation-3"); who it is
+// between; what it began by answering on the noticeboard, if anything; its earlier
+// letters, folded away, with how many there are, once there are more than it shows;
+// its latest letters, oldest first; where it stands (in the mailbox, read, or let
+// rest), when its latest letter is a note to the resident; and the form to write
+// back in it, for the person whose it is.
+export type Conversation = {
+  id: number;
+  heading: string;
+  answering: string | null;
+  earlier: { summary: string; items: LetterItem[] } | null;
+  items: LetterItem[];
+  stands: string | null;
+  write: WriteBack | null;
 };

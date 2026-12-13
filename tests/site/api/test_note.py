@@ -26,7 +26,7 @@ from hearth.mail.people import KEEPER, People
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.site.api.note import answer_craft, hide, leave_note, note
-from hearth.site.api.shared import real_moment
+from hearth.site.api.shared import real_moment, write_back
 from hearth.site.context import load_page_context
 from hearth.site.when import real_when
 from hearth.town.clock import ManualClock, TownClock
@@ -35,10 +35,12 @@ from hearth.town.clock import ManualClock, TownClock
 KEEPER_IN_JAPANESE = "".join(map(chr, (0x30AD, 0x30FC, 0x30D1, 0x30FC)))
 
 
-def statuses(shown):
-    """Each letter's text and what is said of it, newest first."""
+def statuses(listed):
+    """Each conversation's letters, latest conversation first, as each letter's
+    text and who is said to have written it, oldest first."""
     return [
-        (item["said"]["text"], item["status"]) for item in shown["letters"]["items"]
+        [(item["said"]["text"], item["status"]) for item in conversation["items"]]
+        for conversation in listed["items"]
     ]
 
 
@@ -93,14 +95,13 @@ def test_the_page_carries_the_token_and_the_form_to_leave_a_note(town):
     # nothing to answer; and no ask, letters or question.
     assert (write["from"], write["about"]) == (None, None)
     assert (shown["ask"], shown["hiding"]) == (None, None)
-    letters = shown["letters"]
-    assert (letters["heading"], letters["items"]) == ("Letters to and from Juniper", [])
-    assert (letters["nothing"], letters["hide"]) == ("No notes yet.", "Hide")
+    assert (shown["yours"]["items"], shown["letters"]["items"]) == ([], [])
+    assert shown["hide"] == "Hide"
 
 
-def test_letters_come_newest_first_saying_what_became_of_each(town):
+def test_the_owner_s_conversations_come_latest_first_saying_where_each_stands(town):
     conn, owner, _ = town
-    letters = Letters(conn)
+    words, letters = owner.words, Letters(conn)
     first = letters.leave(KEEPER, NOW - timedelta(hours=3), "How is the moss?")
     letters.mark_read([first], NOW - timedelta(hours=2))
     letters.reply([first], NOW - timedelta(hours=1), "Dear Keeper, the moss is soft.")
@@ -108,17 +109,25 @@ def test_letters_come_newest_first_saying_what_became_of_each(town):
     letters.mark_read([second], NOW - timedelta(minutes=20))
     letters.leave(KEEPER, NOW, "Good night & sleep well.")
     shown = note(owner)
-    read = real_when(owner.words, NOW - timedelta(minutes=20))
-    assert statuses(shown) == [
-        ("Good night & sleep well.", "in the mailbox"),
-        ("And the <lamp>?", f"read {read}"),
-        ("Dear Keeper, the moss is soft.", "Juniper wrote back"),
-        ("How is the moss?", "answered"),
+    you = words.say("cards.mail.from_you")
+    wrote = words.say("cards.mail.from_resident", name="Juniper")
+    assert statuses(shown["yours"]) == [
+        [("Good night & sleep well.", you)],
+        [("And the <lamp>?", you)],
+        [("How is the moss?", you), ("Dear Keeper, the moss is soft.", wrote)],
     ]
-    newest, _, reply, _ = shown["letters"]["items"]
-    assert (newest["reply"], reply["reply"]) == (False, True)
-    assert newest["id"] > reply["id"]
+    read = real_when(words, NOW - timedelta(minutes=20))
+    newest, _, answered = shown["yours"]["items"]
+    assert [conversation["stands"] for conversation in shown["yours"]["items"]] == [
+        words.say("conversations.in_the_mailbox", name="Juniper"),
+        words.say("conversations.read", name="Juniper", when=read),
+        None,
+    ]
+    [note_, reply] = answered["items"]
+    assert (note_["reply"], reply["reply"]) == (False, True)
     assert newest["answering"] is None
+    # Each can be written back in.
+    assert newest["write"] == write_back(words)
 
 
 def test_letters_show_at_the_real_time_they_were_written(tmp_path):
@@ -130,14 +139,15 @@ def test_letters_show_at_the_real_time_they_were_written(tmp_path):
     Letters(conn).leave(KEEPER, clock.now(), "Hello from the real world.")
     conn.close()
     context = load_page_context(path, TOWN, RESIDENT, clock)
-    [item] = note(context)["letters"]["items"]
+    [conversation] = note(context)["yours"]["items"]
+    [item] = conversation["items"]
     # In full, as the browser would write it, at the real moment, not the town's.
     assert item["at"] == real_moment(context.words, real.now())
 
 
 def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
     conn, owner, _ = town
-    people, letters = People(conn), Letters(conn)
+    words, people, letters = owner.words, People(conn), Letters(conn)
     mossy, bea, wren = (people.add(name, NOW) for name in ("Mossy", "Bea", "Wren"))
     letters.leave(mossy.id, NOW, "Not checked yet.")
     discarded = letters.leave(bea.id, NOW, "Call me on 555-0100!")
@@ -145,13 +155,31 @@ def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
     passed = letters.leave(wren.id, NOW, "Herons!")
     letters.screened(passed, True, NOW)
     # Only the one that passed: the owner never sees one before it has.
-    assert statuses(note(owner)) == [("Herons!", "from Wren, in the mailbox")]
+    wrens = words.say("cards.mail.from_friend", friend="Wren")
+    shown = note(owner)
+    assert statuses(shown["letters"]) == [[("Herons!", wrens)]]
+    assert shown["yours"]["items"] == []
     letters.mark_read([letters.get(passed.id)], NOW)
     letters.reply([letters.get(passed.id)], NOW, "Herons are tall, Wren.")
-    assert statuses(note(owner)) == [
-        ("Herons are tall, Wren.", "Juniper wrote back to Wren"),
-        ("Herons!", "from Wren, answered"),
+    wrote = words.say("cards.mail.from_resident", name="Juniper")
+    assert statuses(note(owner)["letters"]) == [
+        [("Herons!", wrens), ("Herons are tall, Wren.", wrote)]
     ]
+
+
+def test_the_owner_can_write_back_as_a_friend_on_this_machine_alone(town):
+    conn, owner, _ = town
+    people, letters = People(conn), Letters(conn)
+    wren, bea = people.add("Wren", NOW), people.add("Bea", NOW)
+    for friend in (wren, bea):
+        sent = letters.leave(friend.id, NOW, "Herons!")
+        letters.screened(sent, True, NOW)
+    people.revoke(bea.id, NOW)
+    beas, wrens = note(owner)["letters"]["items"]
+    assert (wrens["write"]["from"], beas["write"]) == (wren.id, None)
+    # At the front door, the owner writes only as themselves.
+    at_the_door_ = replace(owner, door=True)
+    assert [c["write"] for c in note(at_the_door_)["letters"]["items"]] == [None, None]
 
 
 def test_the_owner_can_write_as_a_friend_whose_invite_is_not_revoked(town):
@@ -195,30 +223,35 @@ def test_a_friend_who_has_written_the_day_s_notes_can_be_chosen_again_a_day_on(
 
 def test_the_form_offers_what_is_pinned_and_says_which_are_answered(town):
     conn, owner, _ = town
-    board = Board(conn)
+    words, board, letters = owner.words, Board(conn), Letters(conn)
     moon = board.pin(NOW, "question", "Why is the moon <round>?")
     pond = board.pin(NOW, "wish", "I wish for a pond.")
+    stars = board.pin(NOW, "wish", "I wish for more stars.")
     # Answered as soon as a note about it is sent, before Juniper reads it.
-    Letters(conn).leave(KEEPER, NOW, "Let us dig one.", pond.id)
+    letters.leave(KEEPER, NOW, "Let us dig one.", pond.id)
+    mossy = People(conn).add("Mossy", NOW)
+    theirs = letters.leave(mossy.id, NOW, "Look up tonight.", stars.id)
+    letters.screened(theirs, True, NOW)
     shown = note(owner)
-    assert shown["write"]["about"] == {
-        "legend": "Answering something on the noticeboard?",
-        "choices": [
-            {"value": "", "label": "No, just a note", "answered": None},
-            {
-                "value": str(moon.id),
-                "label": "(question) Why is the moon <round>?",
-                "answered": None,
-            },
-            {
-                "value": str(pond.id),
-                "label": "(wish) I wish for a pond.",
-                "answered": "(answered)",
-            },
-        ],
-    }
-    [sent] = shown["letters"]["items"]
-    assert sent["answering"] == "Answering: I wish for a pond."
+    about = shown["write"]["about"]
+    assert about["legend"] == words.say("note.about")
+    assert [choice["label"] for choice in about["choices"]][:2] == [
+        words.say("note.just_a_note"),
+        "(question) Why is the moon <round>?",
+    ]
+    # One the owner answered cannot be chosen again: they carry on in their
+    # conversation; one someone else answered can be.
+    assert [
+        (choice["value"], choice["answered"], choice["able"])
+        for choice in about["choices"]
+    ] == [
+        ("", None, True),
+        (str(moon.id), None, True),
+        (str(pond.id), words.say("note.pin_yours"), False),
+        (str(stars.id), words.say("note.pin_answered"), True),
+    ]
+    [sent] = shown["yours"]["items"]
+    assert sent["answering"] == words.say("note.answering", pin="I wish for a pond.")
 
 
 def test_the_page_asks_whether_to_take_a_letter_down_when_asked(town):
@@ -300,7 +333,8 @@ def test_the_letters_in_japanese_are_translated_or_marked_english(town):
     letters.mark_read([first], NOW)
     letters.reply([first], NOW, "Dear Keeper, the moss is soft.")
     translate(conn, "Dear Keeper, the moss is soft.", ja="koke wa yawarakai")
-    reply, sent = note(in_japanese(owner))["letters"]["items"]
+    [conversation] = note(in_japanese(owner))["yours"]["items"]
+    sent, reply = conversation["items"]
     assert reply["said"] == {"text": "koke wa yawarakai"}
     # Not yet translated: as it was written, marked as English.
     assert sent["said"] == {"text": "How is the moss?", "lang": "en"}
@@ -388,6 +422,35 @@ def test_a_note_can_answer_a_pin(town):
     leave_note(owner, conn, {"note": "Digging tomorrow!", "about": str(pin.id)})
     [sent] = Letters(fresh(conn)).unread()
     assert sent.about_wish == pin.id
+    # Once: after that, its writer carries on in the conversation it began.
+    status, said = refused(
+        leave_note, owner, {"note": "And the day after.", "about": str(pin.id)}
+    )
+    assert (status, said) == (
+        HTTPStatus.BAD_REQUEST,
+        [owner.words.say("errors.letter.answered_already")],
+    )
+
+
+def test_a_note_carries_on_its_writer_s_own_conversation(town):
+    conn, owner, _ = town
+    mossy = People(conn).add("Mossy", NOW)
+    letters = Letters(conn)
+    first = letters.leave(KEEPER, NOW, "How is the moss?")
+    theirs = letters.leave(mossy.id, NOW, "Hello!")
+    fields = {"note": "And the ferns?", "conversation": str(first.id)}
+    leave_note(owner, conn, fields)
+    later = Letters(fresh(conn)).unread()[-1]
+    assert (later.text, later.conversation) == ("And the ferns?", first.conversation)
+    # Not someone else's, nor one that is not an id at all.
+    not_yours = owner.words.say("errors.letter.not_yours")
+    for conversation, said in ((theirs.id, not_yours), ("first", None)):
+        fields = {"note": "Hi.", "conversation": str(conversation)}
+        status, refusal = refused(leave_note, owner, fields)
+        assert status == HTTPStatus.BAD_REQUEST
+        if said is not None:
+            assert refusal == [said]
+    assert len(Letters(fresh(conn)).unread()) == 2
 
 
 @pytest.mark.parametrize("revoke", [True, False])

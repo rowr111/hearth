@@ -303,6 +303,52 @@ option:disabled {
   font-size: 0.85em;
 }
 
+/* The conversations on the note page and Letters: each set apart from the next by
+   a heavier line, its heading over its letters, and where it stands and the form
+   to write back in it under them. One the address names is scrolled to with room
+   above it for the card's heading, kept in place over it. */
+.conversations > li {
+  padding: 0.5rem 0 0.75rem;
+  border-bottom-width: 2px;
+  scroll-margin-top: 2.5rem;
+}
+
+.conversation h3 {
+  margin-top: 0;
+}
+
+.conversation > .status {
+  margin: 0.25rem 0 0;
+}
+
+/* The form to write back in a conversation, folded away behind its words, in the
+   accent's color, until it is opened. */
+.write-back {
+  margin-top: 0.4rem;
+}
+
+.write-back summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.write-back form {
+  margin-top: 0.4rem;
+}
+
+/* Everyone else's conversations, folded away under the reader's own behind a
+   heading like the card's own. */
+.others {
+  margin-top: 0.75rem;
+}
+
+.others > summary {
+  color: var(--soft);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
 /* The question whether to take something down (a letter, or a friend's invite),
    as wide as the page. */
 .confirm {
@@ -856,7 +902,8 @@ h3 {
 }
 
 /* The earlier versions of a tune it reworked, folded away under it behind how many
-   there are: a little smaller, set in, and opening with a pointer. */
+   there are: a little smaller, set in, and opening with a pointer. The earlier
+   letters of a long conversation are folded away the same way. */
 
 .earlier {
   margin-top: 0.2rem;
@@ -1634,8 +1681,9 @@ header.with-me:has(.volume) {
    needs along the top have a size of their own, four to a row, as the town's pixels
    there are the camera's, with room below them past the frame's ink edge. In the
    frame's bottom right corner, once the town has been dragged away from the
-   resident, the button that shows it again and follows it, small and square as the
-   frame's other buttons are. (No display of its own, so "hidden" hides it.) */
+   resident, or in a room it is not in, the button that shows it again and follows
+   it, small and square as the frame's other buttons are. (No display of its own, so
+   "hidden" hides it.) */
 
 .follow-toggle {
   position: absolute;

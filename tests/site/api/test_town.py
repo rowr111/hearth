@@ -584,8 +584,13 @@ def test_the_noticeboard_card_offers_a_way_to_answer_each_pin(database):
     board = Board(conn)
     asked = board.pin(NOW - timedelta(hours=2), "question", "Who hums at night?")
     wished = board.pin(NOW - timedelta(hours=1), "wish", "a new spring")
+    hummed = board.pin(NOW - timedelta(hours=1), "question", "Who hums by day?")
     # Answered as soon as a note about it is sent, before Juniper reads it.
-    Letters(conn).leave(KEEPER, NOW, "Here is a spring.", wished.id)
+    letters = Letters(conn)
+    yours = letters.leave(KEEPER, NOW, "Here is a spring.", wished.id)
+    mossy = People(conn).add("Mossy", NOW)
+    theirs = letters.leave(mossy.id, NOW, "The bees.", hummed.id)
+    letters.screened(theirs, True, NOW)
     card = shown_cards(database)["board"]
     assert card["title"] == "The noticeboard"
     pins = {pin["said"]["text"]: pin for pin in card["items"]}
@@ -595,10 +600,13 @@ def test_the_noticeboard_card_offers_a_way_to_answer_each_pin(database):
     }
     assert pins["Who hums at night?"]["answered"] is None
     assert pins["a new spring"]["answered"] == "answered"
-    # Answered, it may still be answered by another note.
+    # Answered by someone else, it may still be answered by another person's note.
+    assert pins["Who hums by day?"]["answered"] == "answered"
+    assert pins["Who hums by day?"]["answer"]["href"] == f"/note?about={hummed.id}"
+    # Answered by the owner, it leads to the conversation their answer began.
     assert pins["a new spring"]["answer"] == {
-        "href": f"/note?about={wished.id}",
-        "text": "Answer this",
+        "href": f"/note#conversation-{yours.conversation}",
+        "text": "Your conversation about this",
     }
 
 
@@ -688,6 +696,10 @@ def test_a_friend_answers_the_noticeboard_and_leaves_notes_on_letters(database):
     [item] = friends["board"]["items"]
     assert item["answer"] == {"href": f"/letters?about={pin.id}", "text": "Answer this"}
     assert friends["mail"]["link"] == {"href": "/letters", "text": "Leave a note"}
+    # Once they have answered it, it leads to their conversation on Letters.
+    theirs = Letters(conn).leave(mossy.id, NOW, "A paper one.", pin.id)
+    [item] = cards(replace(context, visitor=True, friend=mossy.id))["board"]["items"]
+    assert item["answer"]["href"] == f"/letters#conversation-{theirs.conversation}"
 
 
 def test_the_shelf_card_shows_what_it_kept_newest_first(database):

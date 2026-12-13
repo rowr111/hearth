@@ -6,12 +6,12 @@ page shows: a thought (Details, Its days, the Town page), a line of the feed
 (Details, the Town page), today's diary (Its days, the Town page's diary card),
 something it wrote of its own, with the words of the popup it opens in (Its days,
 the gallery's cabinet on the Town page), something it painted or made up at the
-keyboard (Its days, and the gallery on the Town page for a painting) and a letter
-(the note page, Letters),
+keyboard (Its days, and the gallery on the Town page for a painting) and the
+conversations of letters (the note page, Letters),
 with what they are made of: the weather it last
 heard, a find's name and where it was found, what is in its collection, what went
 in latest first (the Town page's den shelf, Its days), a thought's choice in words, the
-feed's newest lines, and what letters answered on the noticeboard. And what the
+feed's newest lines, and each letter of a conversation. And what the
 forms to leave a note share (the note page, and Letters for a friend): the choice
 of what on the noticeboard a note answers, and when a friend who has left a day's
 notes, counted over the last day, may write again. And how well the resident knows
@@ -57,8 +57,12 @@ from hearth.town.weather import Weather, still_counts, weather_from_json
 
 # How many of the newest lines of its feed a page shows, unless it says.
 FEED_LIMIT = 40
-# How many of the newest letters the note page and Letters show.
-NOTES_SHOWN = 10
+# How many of the latest conversations each list of them on the note page and
+# Letters shows.
+CONVERSATIONS_SHOWN = 10
+# How many of a conversation's latest letters show; the earlier ones are folded
+# away.
+LETTERS_UNFOLDED = 4
 # How long a friend's notes count toward the notes they may leave in a day (see
 # config's FriendLimits), in real time.
 NOTES_COUNTED_FOR = timedelta(days=1)
@@ -392,41 +396,154 @@ def _part_of(
     return words.say("works.part", part=work.part, serial=said.text(serial.title))
 
 
-def letter_line(
-    words: Words,
+def conversation_items(
+    context: PageContext,
+    conn: sqlite3.Connection,
     said: Translated,
-    letter: Letter,
-    status: str,
-    pins: Mapping[int, Pin | None],
-    clock: Clock,
+    conversations: Sequence[Sequence[Letter]],
+    you: str | None = None,
+    write: Mapping[str, Data] | None = None,
+) -> list[Data]:
+    """Conversations (see Letters.conversations), as the note page and Letters
+    show them: who each is between, the one with the person `you` names, if
+    anyone, being the reader's own; what it began by answering on the noticeboard,
+    if anything; its latest letters (see LETTERS_UNFOLDED), with the earlier ones
+    folded away; where it stands (see _stands); and the form to write back in it,
+    for the person whose it is, if `write` gives them one (by internal key: see
+    write_back)."""
+    known = People(conn).known(context.names.keeper)
+    board, write = Board(conn), write or {}
+    return [
+        _conversation(context, said, letters, board, known, you, write)
+        for letters in conversations
+    ]
+
+
+def _conversation(
+    context: PageContext,
+    said: Translated,
+    letters: Sequence[Letter],
+    board: Board,
+    known: Mapping[str, str],
+    you: str | None,
+    write: Mapping[str, Data],
 ) -> Data:
-    """A letter, as the note page and Letters show it: at the real time it was
-    written, not the town's (the reader lives in real time); a reply of the
-    resident's, or a note to it; what is said of it (`status`, "from Mossy,
-    answered"); whether it is a note waiting to be checked, or one discarded, as the
-    friend who wrote it alone sees them (see Letters.latest); what it answered on
-    the noticeboard, if anything (`pins`, by id: see answering); and what it says,
-    in the page's language as far as the translations go, or for one discarded,
-    whose text is gone, that it was not passed on."""
-    pin = pins.get(letter.about_wish) if letter.about_wish is not None else None
-    discarded = letter.screening == "discarded"
+    """A conversation, as conversation_items says, from its letters, oldest first."""
+    words, name = context.words, context.names.name
+    person = letters[0].person
+    yours = person == you
+    if yours:
+        heading = words.say("conversations.with_you", name=name)
+    else:
+        friend = name_of(person, known)
+        heading = words.say("conversations.with", name=name, friend=friend)
+    began = next(
+        (letter.about_wish for letter in letters if letter.about_wish is not None),
+        None,
+    )
+    pin = None if began is None else board.get(began)
+    earlier, latest = letters[:-LETTERS_UNFOLDED], letters[-LETTERS_UNFOLDED:]
+
+    def lines(shown: Sequence[Letter]) -> list[Data]:
+        return [_letter_line(context, said, letter, yours, known) for letter in shown]
+
     return {
-        "id": letter.id,
-        "at": real_moment_of(words, clock, letter.at),
-        "reply": letter.direction == "from resident",
-        "status": status,
-        "waiting": letter.screening == "waiting",
-        "discarded": discarded,
+        # Its first letter's, which the noticeboard's link to it goes to, for the
+        # person who began it by answering a pin ("#conversation-3").
+        "id": letters[0].conversation,
+        "heading": heading,
         "answering": (
             None
             if pin is None
             else words.say("note.answering", pin=said.text(pin.text))
         ),
+        "earlier": (
+            {
+                "summary": words.say("conversations.earlier", count=len(earlier)),
+                "items": lines(earlier),
+            }
+            if earlier
+            else None
+        ),
+        "items": lines(latest),
+        "stands": _stands(context, latest[-1]),
+        "write": write.get(person),
+    }
+
+
+def _letter_line(
+    context: PageContext,
+    said: Translated,
+    letter: Letter,
+    yours: bool,
+    known: Mapping[str, str],
+) -> Data:
+    """A letter in a conversation: at the real time it was written, not the town's
+    (the reader lives in real time); a reply of the resident's, or a note to it;
+    who wrote it, the reader themselves if the conversation is `yours`; whether it
+    is a note waiting to be checked, saying so, or one discarded, as the person who
+    wrote it alone sees them (see Letters.conversations); and what it says, in the
+    page's language as far as the translations go, or for one discarded, whose text
+    is gone, that it was not passed on."""
+    words = context.words
+    reply = letter.direction == "from resident"
+    if reply:
+        who = words.say("cards.mail.from_resident", name=context.names.name)
+    elif yours:
+        who = words.say("cards.mail.from_you")
+    else:
+        who = words.say("cards.mail.from_friend", friend=name_of(letter.person, known))
+    waiting = letter.screening == "waiting"
+    discarded = letter.screening == "discarded"
+    return {
+        "id": letter.id,
+        "at": real_moment_of(words, context.clock, letter.at),
+        "reply": reply,
+        "status": words.say("conversations.waiting", who=who) if waiting else who,
+        "waiting": waiting,
+        "discarded": discarded,
         "said": (
             {"text": words.say("note.discarded")}
             if discarded
             else written(said, letter.text)
         ),
+    }
+
+
+def _stands(context: PageContext, latest: Letter) -> str | None:
+    """Where a conversation stands, by its latest letter, if that is a note to the
+    resident that passed its check: in the mailbox, read (when, in real time), or
+    let rest. None once the resident has written back, as its reply shows, or while
+    the note is not checked yet, or if it was not passed on, as the note says so
+    itself."""
+    words, name = context.words, context.names.name
+    if latest.direction == "from resident" or latest.screening != "passed":
+        return None
+    if latest.answered_at is not None:
+        # Answered with no reply: let rest. One whose reply was taken down says
+        # nothing.
+        if latest.answered_by is None:
+            return words.say("conversations.resting", name=name)
+        return None
+    if latest.read_at is not None:
+        when = real_when(words, real_time(context.clock, latest.read_at))
+        return words.say("conversations.read", name=name, when=when)
+    return words.say("conversations.in_the_mailbox", name=name)
+
+
+def write_back(
+    words: Words, sender: str | None = None, again: str | None = None
+) -> Data:
+    """The form to write back in a conversation: whom it is from, on this machine
+    alone, where the owner can try a friend's (`sender`, their id; None for the one
+    writing), and, once its writer cannot write again for now, when they can
+    (`again`), to show in place of it."""
+    return {
+        "from": sender,
+        "label": words.say("conversations.write_back"),
+        "send": words.say("note.send"),
+        "max": MAX_LETTER_CHARS,
+        "again": again,
     }
 
 
@@ -550,41 +667,47 @@ def pin_item(words: Words, said: Translated, pin: Pin, answered: set[int]) -> Da
     }
 
 
-def answering(
-    conn: sqlite3.Connection, letters: Sequence[Letter]
-) -> dict[int, Pin | None]:
-    """The pins on the noticeboard that `letters` answered, by id (None for one
-    since gone)."""
-    board = Board(conn)
-    return {
-        letter.about_wish: board.get(letter.about_wish)
-        for letter in letters
-        if letter.about_wish is not None
-    }
-
-
 def about_choice(
-    words: Words, said: Translated, pinned: list[Pin], answered: set[int]
+    words: Words,
+    said: Translated,
+    pinned: list[Pin],
+    answered: set[int],
+    yours: Mapping[int, int],
 ) -> Data | None:
     """A choice of which pin on the noticeboard a note answers, if anything is
     pinned, or else just a note (the first choice), one already answered saying so
-    (`answered`, the ids of those a note has been sent about, read yet or not)."""
+    (`answered`, the ids of those a note has been sent about, read yet or not). One
+    the writer answered themselves (`yours`, by the pin's id: see
+    Letters.pin_conversations) says so, and cannot be chosen: they carry on in the
+    conversation their answer began."""
     if not pinned:
         return None
-    marked = words.say("note.pin_answered")
-    choices = [{"value": "", "label": words.say("note.just_a_note"), "answered": None}]
-    choices += [
+    marked, theirs = words.say("note.pin_answered"), words.say("note.pin_yours")
+    choices = [
         {
-            "value": str(pin.id),
-            "label": words.say(
-                "note.pin_option",
-                kind=words.say(f"cards.board.kinds.{pin.kind}"),
-                text=said.text(pin.text),
-            ),
-            "answered": marked if pin.id in answered else None,
+            "value": "",
+            "label": words.say("note.just_a_note"),
+            "answered": None,
+            "able": True,
         }
-        for pin in pinned
     ]
+    for pin in pinned:
+        answered_by = theirs if pin.id in yours else None
+        if answered_by is None and pin.id in answered:
+            answered_by = marked
+        label = words.say(
+            "note.pin_option",
+            kind=words.say(f"cards.board.kinds.{pin.kind}"),
+            text=said.text(pin.text),
+        )
+        choices.append(
+            {
+                "value": str(pin.id),
+                "label": label,
+                "answered": answered_by,
+                "able": pin.id not in yours,
+            }
+        )
     return {"legend": words.say("note.about"), "choices": choices}
 
 
@@ -593,22 +716,28 @@ def note_form(
     conn: sqlite3.Connection,
     said: Translated,
     will_find: str,
+    writer: str,
     sender: Data | None = None,
     again: str | None = None,
 ) -> Data:
     """The form to leave the resident a note, as the note page and the Letters
     page show it: what it says the note does (`will_find`, who finds it, before the
     words on links), whom it is from (`sender`, a choice, or None for only the one
-    writing), which pin on the noticeboard it answers, if any (see about_choice),
-    and, once the writer cannot write again for now, when they can (`again`), to
-    show in place of it."""
-    words = context.words
+    writing), which pin on the noticeboard it answers, if any (see about_choice:
+    the pins `writer`, the one writing, by internal key, answered already cannot be
+    chosen), and, once the writer cannot write again for now, when they can
+    (`again`), to show in place of it."""
+    words, letters = context.words, Letters(conn)
     return {
         "heading": words.say("note.title", name=context.names.name),
         "status": f"{will_find} {words.say('note.no_links')}",
         "from": sender,
         "about": about_choice(
-            words, said, Board(conn).pinned(), Letters(conn).answered_pins()
+            words,
+            said,
+            Board(conn).pinned(),
+            letters.answered_pins(),
+            letters.pin_conversations(writer),
         ),
         "label": words.say("note.your_note"),
         "send": words.say("note.send"),

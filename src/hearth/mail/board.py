@@ -1,8 +1,10 @@
 """The noticeboard: wishes and questions the resident pins up for others to read.
 
 It holds only a few at a time, so the resident has to choose what matters. Answers
-come by letter. When something is taken down, an answered pin goes first, then the
-oldest. Pins that come down are kept, with when they came down.
+come by letter, as many as people send while a pin is up, each beginning that
+person's own conversation with the resident (see letters). When something is taken
+down, an answered pin goes first, then the oldest; or the one asked for. Pins that
+come down are kept, with when they came down.
 """
 
 import sqlite3
@@ -82,9 +84,12 @@ class Board:
                 (db_time(at), pin_id),
             )
 
-    def take_down(self, at: datetime) -> Pin | None:
-        """Take one pin down: an answered one if there is one, otherwise the oldest."""
+    def take_down(self, at: datetime, pin_id: int | None = None) -> Pin | None:
+        """Take one pin down: the one `pin_id` names, if it is up; or else an
+        answered one if there is one, otherwise the oldest."""
         pinned = self.pinned()
+        if pin_id is not None:
+            pinned = [pin for pin in pinned if pin.id == pin_id]
         if not pinned:
             return None
         answered = [pin for pin in pinned if pin.answered_at is not None]

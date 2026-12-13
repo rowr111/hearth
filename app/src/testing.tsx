@@ -1,13 +1,14 @@
 // What the app's tests share: moments as hearth sends them; a list as hearth sends
-// it; the town's own words; popups the test browser can open; hearth, as a page
-// sees it, answering what the page asks for and what it sends; what a page sent; a
-// page shown at its address in the app, under a frame; and a page's cards, column
-// by column.
+// it; a letter and a conversation as hearth sends them; the town's own words;
+// popups the test browser can open; hearth, as a page sees it, answering what the
+// page asks for and what it sends; what a page sent; a page shown at its address in
+// the app, under a frame; and a page's cards, column by column.
 
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { vi } from "vitest";
+import type { Conversation, LetterItem } from "./data/shared";
 import type { TownWords } from "./data/town";
 import type { FrameSlots } from "./Frame";
 
@@ -65,6 +66,40 @@ export function listed<T>(
   nothing = "Nothing yet.",
 ) {
   return { heading, items, nothing };
+}
+
+// A letter as hearth sends it: a note from Mossy, written in the evening and
+// passed by its check, but for what `letter` says.
+export function letterItem(
+  letter: Pick<LetterItem, "id" | "said"> & Partial<LetterItem>,
+): LetterItem {
+  return {
+    at: EVENING,
+    reply: false,
+    status: "from Mossy",
+    waiting: false,
+    discarded: false,
+    ...letter,
+  };
+}
+
+// A conversation of `items` as hearth sends it: between Juniper and Mossy, short,
+// answering nothing on the noticeboard and with no form, but for what `more` says.
+export function conversationOf(
+  id: number,
+  items: LetterItem[],
+  more: Partial<Conversation> = {},
+): Conversation {
+  return {
+    id,
+    heading: "Juniper and Mossy",
+    answering: null,
+    earlier: null,
+    items,
+    stands: null,
+    write: null,
+    ...more,
+  };
 }
 
 // What hearth says to what a page sends it: its status, and what it says.

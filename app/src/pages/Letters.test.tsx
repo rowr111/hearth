@@ -4,40 +4,49 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { askAgain, forgetAnswers } from "../data/asking";
 import type { LettersPage } from "../data/letters";
-import type { LetterItem, WriteCard } from "../data/shared";
-import { columns, EVENING, fakeHearth, inApp, sent } from "../testing";
+import type {
+  Conversation,
+  Listed,
+  WriteBack,
+  WriteCard,
+} from "../data/shared";
+import {
+  columns,
+  conversationOf,
+  fakeHearth,
+  inApp,
+  letterItem,
+  sent,
+} from "../testing";
 import { Letters } from "./Letters";
+
+// A note from Mossy, and Juniper's reply.
+const MOSSYS = letterItem({
+  id: 7,
+  said: { text: "Hello from Mossy.", lang: "en" },
+});
+const REPLY = letterItem({
+  id: 8,
+  reply: true,
+  status: "from Juniper",
+  said: { text: "Hello, Mossy." },
+});
 
 const SHOWN: LettersPage = {
   updated: "Updated Tue, Dec 1, 2026, 7:20:05 PM.",
   heading: "Letters to and from Juniper",
   about:
     "Everyone who visits can read these. Writing to Juniper needs an invite.",
+  yours: null,
   items: [
-    {
-      id: 8,
-      at: EVENING,
-      reply: true,
-      status: "Juniper wrote back to Mossy",
-      waiting: false,
-      discarded: false,
-      answering: null,
-      said: { text: "Hello, Mossy." },
-    },
-    {
-      id: 7,
-      at: EVENING,
-      reply: false,
-      status: "from Mossy",
-      waiting: false,
-      discarded: false,
+    conversationOf(7, [MOSSYS, REPLY], {
       answering: "Answering: I wish for a pond.",
-      said: { text: "Hello from Mossy.", lang: "en" },
-    },
+    }),
   ],
   nothing: "No notes yet.",
 };
@@ -54,23 +63,47 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows every letter everyone may see, newest first, on one card", async () => {
+it("shows every conversation everyone may see, on one card", async () => {
   showLetters(SHOWN);
   expect(await screen.findByText("Hello, Mossy.")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith("/api/letters", expect.anything());
   const cards = [...document.querySelectorAll("main > *")];
   expect(cards.map((card) => card.className)).toEqual(["notes letters"]);
   expect(screen.getByText(SHOWN.about).className).toBe("status");
-  const [reply, note] = document.querySelectorAll(".letters li");
-  expect(reply?.className).toBe("reply");
-  expect(note?.querySelector(".status")?.textContent).toBe("from Mossy");
-  expect(note?.querySelector(".about")?.textContent).toBe(
+  // Under an anchor the noticeboard can link to, with what it began by answering.
+  const conversation = document.querySelector(".conversation");
+  expect(conversation?.id).toBe("conversation-7");
+  expect(conversation?.querySelector(".about")?.textContent).toBe(
     "Answering: I wish for a pond.",
   );
+  const [note, reply] = document.querySelectorAll(".conversation li");
+  expect(reply?.className).toBe("reply");
+  expect(note?.querySelector(".status")?.textContent).toBe("from Mossy");
   expect(screen.getByText("Hello from Mossy.").getAttribute("lang")).toBe("en");
-  // Nothing here is for taking anything down.
+  // Nothing here is for taking anything down, or writing back.
   expect(document.querySelector("a.hide")).toBeNull();
+  expect(document.querySelector(".write-back")).toBeNull();
   expect(screen.getByText(SHOWN.updated).tagName).toBe("FOOTER");
+});
+
+it("folds a long conversation's earlier letters away and says where it stands", async () => {
+  const stands = "Read by Juniper on Tue, Dec 1, 2026, 7:30 PM.";
+  showLetters({
+    ...SHOWN,
+    items: [
+      conversationOf(7, [letterItem({ id: 9, said: { text: "Latest." } })], {
+        earlier: { summary: "2 earlier letters", items: [MOSSYS, REPLY] },
+        stands,
+      }),
+    ],
+  });
+  const fold = (await screen.findByText("2 earlier letters")).closest(
+    "details",
+  );
+  expect(fold?.className).toBe("earlier");
+  expect(fold?.open).toBe(false);
+  expect(fold?.textContent).toContain("Hello from Mossy.");
+  expect(screen.getByText(stands).className).toBe("status");
 });
 
 it("says when there are no letters yet", async () => {
@@ -86,8 +119,13 @@ const WRITE: WriteCard = {
   about: {
     legend: "Answering something on the noticeboard?",
     choices: [
-      { value: "", label: "No, just a note", answered: null },
-      { value: "4", label: "(question) Why is moss green?", answered: null },
+      { value: "", label: "No, just a note", answered: null, able: true },
+      {
+        value: "4",
+        label: "(question) Why is moss green?",
+        answered: null,
+        able: true,
+      },
     ],
   },
   label: "Your note",
@@ -96,24 +134,43 @@ const WRITE: WriteCard = {
   again: null,
 };
 
+// The form to write back in a friend's own conversation.
+const WRITE_BACK: WriteBack = {
+  from: null,
+  label: "Write back",
+  send: "Send",
+  max: 2000,
+  again: null,
+};
+
+// A friend's own conversation, their note in it not yet shown to everyone.
+const THEIRS: Conversation = conversationOf(
+  9,
+  [
+    letterItem({
+      id: 9,
+      status: "from you, waiting to be checked",
+      waiting: true,
+      said: { text: "Not checked yet." },
+    }),
+  ],
+  { heading: "Juniper and you", write: WRITE_BACK },
+);
+
+const YOURS: Listed<Conversation> = {
+  heading: "Your letters with Juniper",
+  items: [THEIRS],
+  nothing: "You have not written to Juniper yet.",
+};
+
 // Letters as a friend at the front door sees it: the form to write beside the
-// letters, their own note not yet shown to everyone among them.
+// letters, their own conversations first and everyone else's after.
 const FRIENDS: LettersPage = {
   ...SHOWN,
   about: "Everyone who visits can read these, once they have been checked.",
-  items: [
-    {
-      id: 9,
-      at: EVENING,
-      reply: false,
-      status: "from Mossy, waiting to be checked",
-      waiting: true,
-      discarded: false,
-      answering: null,
-      said: { text: "Not checked yet." },
-    },
-    ...SHOWN.items,
-  ],
+  yours: YOURS,
+  heading: "Everyone else's letters",
+  nothing: "No one else has written yet.",
   friendship: "Juniper knows you.",
   token: "",
   trouble: "Try again in a moment.",
@@ -124,13 +181,19 @@ it("shows a friend the form in one column and the letters in the other", async (
   showLetters(FRIENDS);
   expect(await screen.findByText("A note for Juniper")).toBeTruthy();
   expect(columns()).toEqual([["write"], "notes letters"]);
-  expect(screen.getByText("from Mossy, waiting to be checked")).toBeTruthy();
+  expect(screen.getByText("from you, waiting to be checked")).toBeTruthy();
   // They write only as themselves: no choice of whom.
   expect(screen.queryByLabelText("From")).toBeNull();
   // And they are told how well the resident knows them, under the letters' heading.
   const friendship = screen.getByText("Juniper knows you.");
   expect(friendship.className).toBe("status");
   expect(friendship.closest("section")?.className).toBe("notes letters");
+  // Everyone else's conversations are folded away under their own.
+  const others = screen.getByText("Everyone else's letters").closest("details");
+  expect(others?.className).toBe("others");
+  expect(others?.open).toBe(false);
+  expect(others?.textContent).toContain("Hello from Mossy.");
+  expect(others?.querySelector(".write-back")).toBeNull();
 });
 
 it("comes with the pin the address names chosen, as the noticeboard links here", async () => {
@@ -142,6 +205,28 @@ it("comes with the pin the address names chosen, as the noticeboard links here",
   expect(moss.checked).toBe(true);
   // The pin is the form's alone: the page's data is asked for as it always is.
   expect(fetch).toHaveBeenCalledWith("/api/letters", expect.anything());
+});
+
+it("does not let a friend choose a pin they answered already", async () => {
+  const [note, moss] = WRITE.about?.choices ?? [];
+  const about = {
+    legend: "Answering something on the noticeboard?",
+    choices: [
+      note,
+      { ...moss, answered: "(you answered this)", able: false },
+    ].filter((choice) => choice !== undefined),
+  };
+  fakeHearth(() => ({ ...FRIENDS, write: { ...WRITE, about } }));
+  inApp(<Letters />, "/letters?about=4");
+  const answered = (await screen.findByLabelText(
+    "(question) Why is moss green? (you answered this)",
+  )) as HTMLInputElement;
+  expect(answered.disabled).toBe(true);
+  expect(answered.checked).toBe(false);
+  const justANote = screen.getByLabelText(
+    "No, just a note",
+  ) as HTMLInputElement;
+  expect(justANote.checked).toBe(true);
 });
 
 it("leaves a friend's note, without whom it is from, and says so", async () => {
@@ -168,12 +253,42 @@ it("leaves a friend's note, without whom it is from, and says so", async () => {
   expect(box.value).toBe("");
 });
 
+it("writes back in a friend's own conversation and says so there", async () => {
+  const said = "Your note will be in the mailbox once it has been checked.";
+  const asked = fakeHearth(() => FRIENDS, { status: 200, body: { said } });
+  inApp(<Letters />, "/letters");
+  // Folded away until it is opened.
+  const fold = (await screen.findByText("Write back")).closest("details");
+  expect(fold?.open).toBe(false);
+  fireEvent.click(screen.getByText("Write back"));
+  const box = screen.getByLabelText("Write back") as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: "Me again." } });
+  fireEvent.click(screen.getByText("Send"));
+  const answer = await screen.findByText(said);
+  expect(answer.closest(".conversation")?.id).toBe("conversation-9");
+  expect(document.querySelector(".write .sent")).toBeNull();
+  expect(sent(asked)).toEqual([
+    ["/api/note", { token: "", note: "Me again.", conversation: "9" }],
+  ]);
+  expect(box.value).toBe("");
+});
+
 it("tells a friend who has left the day's notes when they can write again", async () => {
   const again = "You can write again in about 4 hours.";
-  showLetters({ ...FRIENDS, write: { ...WRITE, again } });
+  const back = "You can write back in about 4 hours.";
+  showLetters({
+    ...FRIENDS,
+    yours: {
+      ...YOURS,
+      items: [{ ...THEIRS, write: { ...WRITE_BACK, again: back } }],
+    },
+    write: { ...WRITE, again },
+  });
   expect((await screen.findByText(again)).className).toBe("status");
+  expect(screen.getByText(back).className).toBe("status");
   expect(screen.queryByLabelText("Your note")).toBeNull();
   expect(screen.queryByText("Leave it in the mailbox")).toBeNull();
+  expect(screen.queryByText("Write back")).toBeNull();
 });
 
 it("says a friend's note has been checked once it has, and not before", async () => {
@@ -191,17 +306,17 @@ it("says a friend's note has been checked once it has, and not before", async ()
   fireEvent.change(await screen.findByLabelText("Your note"), {
     target: { value: "Hello, Juniper!" },
   });
-  const sentNote: LetterItem = {
+  const sentNote = letterItem({
     id: 10,
-    at: EVENING,
-    reply: false,
-    status: "from Mossy, waiting to be checked",
+    status: "from you, waiting to be checked",
     waiting: true,
-    discarded: false,
-    answering: null,
     said: { text: "Hello, Juniper!" },
-  };
-  page = { ...FRIENDS, items: [sentNote, ...FRIENDS.items] };
+  });
+  const withNote = (note: typeof sentNote): LettersPage => ({
+    ...FRIENDS,
+    yours: { ...YOURS, items: [conversationOf(10, [note]), THEIRS] },
+  });
+  page = withNote(sentNote);
   fireEvent.click(screen.getByText("Leave it in the mailbox"));
   const waiting = "Your note will be in the mailbox once it has been checked.";
   expect(await screen.findByText(waiting)).toBeTruthy();
@@ -213,13 +328,7 @@ it("says a friend's note has been checked once it has, and not before", async ()
   );
   expect(screen.getByText(waiting)).toBeTruthy();
   // Checked: it says so.
-  page = {
-    ...page,
-    items: [
-      { ...sentNote, status: "from Mossy", waiting: false },
-      ...FRIENDS.items,
-    ],
-  };
+  page = withNote({ ...sentNote, status: "from you", waiting: false });
   await act(async () => {
     askAgain("/api/letters");
   });
@@ -249,27 +358,22 @@ it("says a friend's note was not passed on once the check discards it", async ()
   expect(await screen.findByText(waiting)).toBeTruthy();
   // Discarded, its text gone: the list and the form both say it was not passed on.
   const notPassed = "Not passed on: it was rejected by the filter.";
+  const discarded = letterItem({
+    id: 10,
+    status: "from you",
+    discarded: true,
+    said: { text: notPassed },
+  });
   page = {
     ...FRIENDS,
-    items: [
-      {
-        id: 10,
-        at: EVENING,
-        reply: false,
-        status: "from Mossy",
-        waiting: false,
-        discarded: true,
-        answering: null,
-        said: { text: notPassed },
-      },
-      ...FRIENDS.items,
-    ],
+    yours: { ...YOURS, items: [conversationOf(10, [discarded]), THEIRS] },
   };
   await act(async () => {
     askAgain("/api/letters");
   });
   await waitFor(() => expect(screen.getAllByText(notPassed)).toHaveLength(2));
-  expect(document.querySelector(".write .sent")?.textContent).toBe(notPassed);
+  const form = document.querySelector(".write") as HTMLElement;
+  expect(within(form).getByText(notPassed).className).toBe("sent");
   expect(screen.queryByText(waiting)).toBeNull();
   expect(
     screen.queryByText("Your note has been checked and is in the mailbox."),

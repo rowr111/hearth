@@ -1,33 +1,34 @@
-"""The Letters page, for anyone watching: every letter everyone may see (the notes
-that passed, and the resident's replies), newest first, each with who wrote it, or
-whom the resident wrote back to, each by name (the owner too), when, in real time,
-and what it answered on the noticeboard, if anything. It says that writing needs an
-invite, and has no form.
+"""The Letters page, for anyone watching: the conversations between the resident
+and each person who writes to it, latest first, each of the letters everyone may
+see (the notes that passed, and the resident's replies), each with who wrote it,
+by name (the owner too), when, in real time, and what the conversation began by
+answering on the noticeboard, if anything (see conversation_items). It says that
+writing needs an invite, and has no form.
 
 For a friend logged in at the front door (see PageContext.friend), it is theirs:
-it has the form to leave a note, as the note page does, and lists their own notes
-not shown to everyone too: each waiting to be checked, or, discarded by the check,
-saying it was not passed on (see letter_line). Once they have left the
-day's notes, it says when they can write again, in hours, in place of the form. And
-it says how well the resident knows them, in words (see friendship), once they
-have been in touch."""
+their own conversations come first, with their own notes not shown to everyone
+too: each waiting to be checked, or, discarded by the check, saying it was not
+passed on; and each with the form to write back in it. Everyone else's
+conversations come after. It has the form to leave a note, beginning a
+conversation, as the note page does. Once they have left the day's notes, it says
+when they can write again, in hours, in place of the forms. And it says how well
+the resident knows them, in words (see friendship), once they have been in
+touch."""
 
 import sqlite3
-from collections.abc import Mapping
 from datetime import datetime
 
-from hearth.mail.board import Pin
-from hearth.mail.letters import Letter, Letters
-from hearth.mail.people import People, Person, name_of
+from hearth.mail.letters import Letters
+from hearth.mail.people import People, Person
 from hearth.site.api.shared import (
-    NOTES_SHOWN,
+    CONVERSATIONS_SHOWN,
     Data,
-    answering,
-    letter_line,
+    conversation_items,
     listed,
     note_form,
     notes_again,
     page,
+    write_back,
     your_friendship,
 )
 from hearth.site.context import PageContext
@@ -45,25 +46,42 @@ def _letters(
     context: PageContext, conn: sqlite3.Connection, said: Translated, _: datetime
 ) -> Data:
     words, name = context.words, context.names.name
-    people = People(conn)
-    friend = None if context.friend is None else people.friend(context.friend)
-    shown = Letters(conn).latest(NOTES_SHOWN, own=None if friend is None else friend.id)
-    known = people.known(context.names.keeper)
-    pins = answering(conn, shown)
-    letters_page = {
-        "about": words.say(
-            "letters.about" if friend is None else "letters.about_friend", name=name
+    friend = None if context.friend is None else People(conn).friend(context.friend)
+    letters = Letters(conn)
+    if friend is None:
+        return {
+            "about": words.say("letters.about", name=name),
+            "yours": None,
+            **listed(
+                words.say("note.between", name=name),
+                conversation_items(
+                    context, conn, said, letters.conversations(CONVERSATIONS_SHOWN)
+                ),
+                words.say("note.no_notes"),
+            ),
+        }
+    own = letters.conversations(CONVERSATIONS_SHOWN, person=friend.id, own=friend.id)
+    others = letters.conversations(CONVERSATIONS_SHOWN, besides=friend.id)
+    again = _again(context, conn, friend, "conversations.again")
+    return {
+        "about": words.say("letters.about_friend", name=name),
+        "yours": listed(
+            words.say("conversations.yours", name=name),
+            conversation_items(
+                context,
+                conn,
+                said,
+                own,
+                you=friend.id,
+                write={friend.id: write_back(words, again=again)},
+            ),
+            words.say("conversations.none_yours", name=name),
         ),
         **listed(
-            words.say("note.between", name=name),
-            [_letter(context, said, letter, pins, known) for letter in reversed(shown)],
-            words.say("note.no_notes"),
+            words.say("conversations.others"),
+            conversation_items(context, conn, said, others),
+            words.say("conversations.none_others"),
         ),
-    }
-    if friend is None:
-        return letters_page
-    return {
-        **letters_page,
         "friendship": your_friendship(context, conn),
         # What the form is sent with (none: the front door checks its own forms),
         # and what it says when the note cannot be sent.
@@ -77,35 +95,24 @@ def _write(
     context: PageContext, conn: sqlite3.Connection, said: Translated, friend: Person
 ) -> Data:
     """The form for `friend` to leave a note, as the note page's, but from no one
-    else, and answering a pin on the noticeboard if they choose one; with, once they
-    have left the day's notes, when they can write again, in hours (they may live in
-    another time zone), to show in place of it."""
+    else, and answering a pin on the noticeboard if they choose one (one they have
+    not answered yet); with, once they have left the day's notes, when they can
+    write again, in hours (they may live in another time zone), to show in place
+    of it."""
     words, name = context.words, context.names.name
-    again = None
-    moment = notes_again(context, conn, friend.id)
-    if moment is not None:
-        now = real_clock(context.clock).now()
-        again = words.say("letters.again", when=real_in(words, moment, now))
+    again = _again(context, conn, friend, "letters.again")
     will_find = words.say("letters.will_find", name=name)
-    return note_form(context, conn, said, will_find, again=again)
+    return note_form(context, conn, said, will_find, friend.id, again=again)
 
 
-def _letter(
-    context: PageContext,
-    said: Translated,
-    letter: Letter,
-    pins: Mapping[int, Pin | None],
-    known: Mapping[str, str],
-) -> Data:
-    """A letter (see letter_line), with who wrote it, or whom the resident wrote
-    back to; and, for a friend's own note not checked yet, that it is waiting to be
-    checked."""
-    words, who = context.words, name_of(letter.person, known)
-    if letter.direction == "from resident":
-        status = words.say("note.wrote_back_to", name=context.names.name, friend=who)
-    elif letter.screening == "waiting":
-        waiting = words.say("note.waiting")
-        status = words.say("note.from_friend", friend=who, status=waiting)
-    else:
-        status = words.say("cards.mail.from_friend", friend=who)
-    return letter_line(words, said, letter, status, pins, context.clock)
+def _again(
+    context: PageContext, conn: sqlite3.Connection, friend: Person, key: str
+) -> str | None:
+    """Once `friend` has left the day's notes, when they can write again, in hours
+    (they may live in another time zone), as the words `key` names say it; None
+    while they can write (see notes_again)."""
+    moment = notes_again(context, conn, friend.id)
+    if moment is None:
+        return None
+    now = real_clock(context.clock).now()
+    return context.words.say(key, when=real_in(context.words, moment, now))

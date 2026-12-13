@@ -133,9 +133,13 @@ def test_only_a_note_that_passed_answers_a_pin(letters):
 
 
 def read_and_answered(letters, *texts, person="friend"):
-    """Notes from `person`, read and answered in one reply; the notes and the
-    reply."""
-    notes = [letters.leave(person, MORNING, text) for text in texts]
+    """Notes from `person` in one conversation, read and answered in one reply; the
+    notes and the reply."""
+    first = letters.leave(person, MORNING, texts[0])
+    notes = [first] + [
+        letters.leave(person, MORNING, text, conversation=first.conversation)
+        for text in texts[1:]
+    ]
     for note in notes:
         letters.screened(note, True, MORNING)
     letters.mark_read(notes, MORNING + timedelta(hours=1))
@@ -278,7 +282,12 @@ def test_every_kind_of_space_is_kept_as_it_was_typed():
 
 def test_a_read_letter_waits_for_an_answer_until_the_reply(letters):
     first = letters.leave(KEEPER, MORNING, "How was the rain?")
-    second = letters.leave(KEEPER, MORNING + timedelta(minutes=1), "And the thyme?")
+    second = letters.leave(
+        KEEPER,
+        MORNING + timedelta(minutes=1),
+        "And the thyme?",
+        conversation=first.conversation,
+    )
     assert letters.unanswered() == []  # not read yet
 
     letters.mark_read([first, second], MORNING + timedelta(hours=1))
@@ -301,13 +310,15 @@ def test_a_read_letter_waits_for_an_answer_until_the_reply(letters):
     ]
 
 
-def test_a_reply_needs_one_person_s_letters(letters):
+def test_a_reply_needs_the_letters_of_one_conversation(letters):
     with pytest.raises(LetterError, match="a letter to answer"):
         letters.reply([], MORNING, "Hello?")
     mine = letters.leave(KEEPER, MORNING, "hi")
     theirs = letters.leave("friend", MORNING, "hello")
-    with pytest.raises(LetterError, match="one person"):
-        letters.reply([mine, theirs], MORNING, "Hello both!")
+    also_mine = letters.leave(KEEPER, MORNING, "and another thing")
+    for answering in ([mine, theirs], [mine, also_mine]):
+        with pytest.raises(LetterError, match="one conversation"):
+            letters.reply(answering, MORNING, "Hello both!")
 
 
 def test_a_note_can_answer_something_on_the_noticeboard(letters):
@@ -335,7 +346,12 @@ def test_a_pin_counts_as_answered_once_a_note_about_it_is_sent(letters):
 
 def test_only_notes_it_has_read_from_that_person_can_be_reread(letters):
     first = letters.leave(KEEPER, MORNING, "The moths are back.")
-    second = letters.leave(KEEPER, MORNING + timedelta(hours=1), "Sleep well.")
+    second = letters.leave(
+        KEEPER,
+        MORNING + timedelta(hours=1),
+        "Sleep well.",
+        conversation=first.conversation,
+    )
     letters.leave("friend", MORNING, "Hello from a friend.")
     unread = letters.leave(KEEPER, MORNING + timedelta(hours=2), "Not yet read.")
     letters.mark_read([first, second], MORNING + timedelta(hours=3))
@@ -346,3 +362,85 @@ def test_only_notes_it_has_read_from_that_person_can_be_reread(letters):
     ]
     assert unread not in letters.read_from(KEEPER)
     assert letters.read_from("friend") == []
+
+
+def ids(conversations):
+    """The ids of the letters in each conversation."""
+    return [[letter.id for letter in conversation] for conversation in conversations]
+
+
+def test_a_note_begins_a_conversation_or_adds_to_one_of_its_writer_s_own(letters):
+    first = letters.leave("friend", MORNING, "Hello!")
+    assert (first.conversation, first.in_reply_to) == (first.id, None)
+    letters.screened(first, True, MORNING)
+    letters.mark_read([first], MORNING)
+    reply = letters.reply([first], MORNING + timedelta(hours=1), "Hello back!")
+    assert reply.conversation == first.id
+    more = letters.leave(
+        "friend", MORNING + timedelta(hours=2), "How are you?", conversation=first.id
+    )
+    assert (more.conversation, more.in_reply_to) == (first.id, reply.id)
+
+    # Nobody else may write in it, nor anyone once it is taken down, and a note in
+    # one cannot answer a pin.
+    with pytest.raises(LetterError) as error:
+        letters.leave(KEEPER, MORNING, "Me too!", conversation=first.id)
+    assert error.value.reason == "not_yours"
+    with pytest.raises(LetterError):
+        letters.leave("friend", MORNING, "And?", about_wish=1, conversation=first.id)
+    letters.hide_from("friend", MORNING)
+    with pytest.raises(LetterError) as error:
+        letters.leave("friend", MORNING, "Hello?", conversation=first.id)
+    assert error.value.reason == "not_yours"
+
+
+def test_the_resident_can_let_a_conversation_rest(letters):
+    note = letters.leave(KEEPER, MORNING, "Thank you!")
+    letters.mark_read([note], MORNING)
+    letters.rest([note], MORNING + timedelta(hours=1))
+    assert letters.unanswered() == []
+    rested = letters.get(note.id)
+    assert (rested.answered_at, rested.answered_by) == (
+        MORNING + timedelta(hours=1),
+        None,
+    )
+
+
+def test_conversations_come_newest_first_each_in_order(letters):
+    old = letters.leave(KEEPER, MORNING, "An old one.")
+    theirs = letters.leave("friend", MORNING + timedelta(hours=1), "Hi from me.")
+    letters.screened(theirs, True, MORNING)
+    waiting = letters.leave("other", MORNING + timedelta(hours=2), "Not checked yet.")
+    later = letters.leave(
+        KEEPER, MORNING + timedelta(hours=3), "Back to it.", conversation=old.id
+    )
+
+    assert ids(letters.conversations(10)) == [[old.id, later.id], [theirs.id]]
+    assert ids(letters.conversations(1)) == [[old.id, later.id]]
+    assert ids(letters.conversations(10, person="friend")) == [[theirs.id]]
+    assert ids(letters.conversations(10, besides=KEEPER, own="other")) == [
+        [waiting.id],
+        [theirs.id],
+    ]
+    # The resident reads only what passed.
+    assert ids([letters.conversation(old.id)]) == [[old.id, later.id]]
+    assert letters.conversation(waiting.id) == []
+
+
+def test_each_person_who_answers_a_pin_has_a_conversation_of_their_own(letters):
+    pin = Board(letters.conn).pin(MORNING, "question", "Which tree do you like?")
+    mine = letters.leave(KEEPER, MORNING, "The willow.", about_wish=pin.id)
+    theirs = letters.leave("friend", MORNING, "An oak.", about_wish=pin.id)
+    discarded = letters.leave("other", MORNING, "Something else.", about_wish=pin.id)
+    letters.screened(discarded, False, MORNING)
+    assert mine.conversation != theirs.conversation
+    assert letters.pin_conversations(KEEPER) == {pin.id: mine.conversation}
+    # One waiting to be checked counts; a discarded one does not.
+    assert letters.pin_conversations("friend") == {pin.id: theirs.conversation}
+    assert letters.pin_conversations("other") == {}
+
+    # Only the answers the resident has read count, once for each person.
+    assert letters.pin_answers() == {}
+    letters.screened(theirs, True, MORNING)
+    letters.mark_read([mine, theirs], MORNING)
+    assert letters.pin_answers() == {pin.id: 2}

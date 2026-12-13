@@ -752,6 +752,41 @@ MIGRATIONS: tuple[str, ...] = (
         reading INTEGER NOT NULL REFERENCES readings (id)
     ) STRICT;
     """,
+    # Version 2: letters go in conversations, each between the resident and one
+    # person (see mail.letters).
+    """
+    -- `conversation` is the first letter of the conversation a letter is in.
+    ALTER TABLE letters ADD COLUMN conversation INTEGER REFERENCES letters (id);
+
+    -- The letters from before: each reply, with the notes it answered, is one
+    -- conversation.
+    UPDATE letters SET conversation = (
+        SELECT MIN(note.id) FROM letters AS note WHERE note.answered_by = letters.id
+    )
+    WHERE direction = 'from resident';
+    UPDATE letters SET conversation = (
+        SELECT MIN(note.id) FROM letters AS note
+        WHERE note.answered_by = letters.answered_by
+    )
+    WHERE direction = 'to resident' AND answered_by IS NOT NULL;
+    -- A note not answered yet answering a pin begins one of its own; a person's
+    -- other notes not answered yet are one together.
+    UPDATE letters SET conversation = id
+    WHERE direction = 'to resident' AND answered_by IS NULL
+        AND about_wish IS NOT NULL;
+    UPDATE letters SET conversation = (
+        SELECT MIN(note.id) FROM letters AS note
+        WHERE note.person = letters.person AND note.direction = 'to resident'
+            AND note.answered_by IS NULL AND note.about_wish IS NULL
+    )
+    WHERE direction = 'to resident' AND answered_by IS NULL
+        AND about_wish IS NULL;
+    -- Anything left: a reply with none of its notes, with the note it answered.
+    UPDATE letters SET conversation = coalesce(in_reply_to, id)
+    WHERE conversation IS NULL;
+
+    CREATE INDEX letters_by_conversation ON letters (conversation, at);
+    """,
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)

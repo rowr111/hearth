@@ -410,18 +410,26 @@ def _board_card(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> Data:
     """What is pinned on the noticeboard, each with whether a note answers it, and,
-    for the owner or a friend, a way to answer it (another note may answer it too)."""
-    words = context.words
+    for the owner or a friend, a way to answer it (another person's note may answer
+    it too), or, once they have, a way to their conversation it began."""
+    words, letters = context.words, Letters(conn)
     # Answered once anyone has sent a note about it, whether or not the
     # resident has read it yet.
-    answered = Letters(conn).answered_pins()
+    answered = letters.answered_pins()
     # Where a note is left: the owner's on the note page, a friend's on Letters.
     form = LETTERS if context.friend is not None else NOTE
+    # Answering is by note, which a visitor cannot leave, but a friend can.
+    writer = context.friend or (None if context.visitor else KEEPER)
+    yours = {} if writer is None else letters.pin_conversations(writer)
     items = []
     for pin in Board(conn).pinned():
         answer = None
-        # Answering is by note, which a visitor cannot leave, but a friend can.
-        if not context.visitor or context.friend is not None:
+        if pin.id in yours:
+            answer = {
+                "href": f"{form}#conversation-{yours[pin.id]}",
+                "text": words.say("cards.board.yours"),
+            }
+        elif writer is not None:
             answer = {
                 "href": f"{form}?about={pin.id}",
                 "text": words.say("cards.board.answer"),

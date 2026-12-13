@@ -1,9 +1,11 @@
 """The note page, the owner's alone (hearth leaves it out of the public view): the
 resident's ask to learn a craft, if one is waiting; the form to leave it a note,
 from the owner or, so friends' notes can be tried on this machine, from a friend,
-and answering something on the noticeboard if the note says so; the letters
-between it and everyone, newest first; and, when the page asks, the question
-whether to take a letter down.
+and answering something on the noticeboard if the note says so; the owner's own
+conversations with it, latest first, each with the form to write back in it, and
+then everyone else's (which, on this machine, can be written back in as the friend
+whose they are, so that can be tried too: see conversation_items); and, when the
+page asks, the question whether to take a letter down.
 
 And what its forms do: leave a note in the mailbox, answer the ask, and take a
 letter down (see hiding). The page asks with the token its data carries (see web
@@ -14,31 +16,31 @@ from collections.abc import Mapping
 from datetime import datetime
 from http import HTTPStatus
 
-from hearth.mail.board import Board, Pin
+from hearth.mail.board import Board
 from hearth.mail.hiding import hide_letter
 from hearth.mail.letters import MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
 from hearth.site.api.shared import (
-    NOTES_SHOWN,
+    CONVERSATIONS_SHOWN,
     Data,
     Refused,
-    answering,
+    conversation_items,
     form_id,
-    letter_line,
     listed,
     note_form,
     notes_again,
     page,
     real_moment,
     refusal,
+    write_back,
     written,
 )
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.site.when import real_in, real_when
 from hearth.site.words import Words
-from hearth.town.clock import Clock, real_clock, real_time
+from hearth.town.clock import real_clock
 
 # The answers the owner can give an ask to learn a craft.
 ANSWERS = {"yes": True, "no": False}
@@ -59,16 +61,23 @@ def note(context: PageContext, hiding: str = "") -> Data:
 def _note_page(
     context: PageContext, conn: sqlite3.Connection, said: Translated, hiding: str
 ) -> Data:
-    words, names, clock = context.words, context.names, context.clock
+    words, names = context.words, context.names
     letters = Letters(conn)
-    notes = letters.latest(NOTES_SHOWN)
     hiding_id = form_id(hiding)
     to_hide = letters.get(hiding_id) if hiding_id is not None else None
     people = People(conn)
     known = people.known(names.keeper)
     friends = [p for p in people.everyone() if p.revoked_at is None]
-    pins = answering(conn, notes)
     will_find = words.say("note.will_find", name=names.name)
+    yours = letters.conversations(CONVERSATIONS_SHOWN, person=KEEPER)
+    others = letters.conversations(CONVERSATIONS_SHOWN, besides=KEEPER)
+    # Written back in as the friend whose it is, on this machine alone, as their
+    # notes can be tried here (see _sender_choice).
+    as_friends = (
+        {}
+        if context.door
+        else {friend.id: write_back(words, sender=friend.id) for friend in friends}
+    )
     return {
         # What the page's forms are sent with (see web).
         "token": context.token,
@@ -86,6 +95,7 @@ def _note_page(
             conn,
             said,
             will_find,
+            KEEPER,
             # Whom it is from, on this machine alone: at the front door, the owner
             # writes only as themselves (see frontdoor.queue).
             sender=None
@@ -104,18 +114,25 @@ def _note_page(
             # owner (see letters, for a friend's).
             again=None,
         ),
-        "letters": {
-            **listed(
-                words.say("note.between", name=names.name),
-                [
-                    _letter(words, said, letter, names.name, pins, clock, known)
-                    for letter in reversed(notes)
-                ],
-                words.say("note.no_notes"),
+        "yours": listed(
+            words.say("conversations.yours", name=names.name),
+            conversation_items(
+                context,
+                conn,
+                said,
+                yours,
+                you=KEEPER,
+                write={KEEPER: write_back(words)},
             ),
-            # Each letter's link to take it down (see _hide_question).
-            "hide": words.say("note.hide"),
-        },
+            words.say("conversations.none_yours", name=names.name),
+        ),
+        "letters": listed(
+            words.say("conversations.others"),
+            conversation_items(context, conn, said, others, write=as_friends),
+            words.say("conversations.none_others"),
+        ),
+        # Each letter's link to take it down (see _hide_question).
+        "hide": words.say("note.hide"),
     }
 
 
@@ -195,41 +212,6 @@ def _sender_choice(
     return {"label": words.say("note.from"), "options": options}
 
 
-def _letter(
-    words: Words,
-    said: Translated,
-    letter: Letter,
-    name: str,
-    pins: Mapping[int, Pin | None],
-    clock: Clock,
-    known: Mapping[str, str],
-) -> Data:
-    """A note or reply (see letter_line), with what became of it. A friend's note,
-    or a reply to one, names them (`known`, everyone by internal key)."""
-    friend = None if letter.person == KEEPER else name_of(letter.person, known)
-    if letter.direction == "from resident":
-        if friend is None:
-            status = words.say("note.wrote_back", name=name)
-        else:
-            status = words.say("note.wrote_back_to", name=name, friend=friend)
-    else:
-        status = _status(words, letter, clock)
-        if friend is not None:
-            status = words.say("note.from_friend", friend=friend, status=status)
-    return letter_line(words, said, letter, status, pins, clock)
-
-
-def _status(words: Words, letter: Letter, clock: Clock) -> str:
-    """What became of a note to the resident (one that passed its check, as the page
-    shows no other): answered, read or in the mailbox."""
-    if letter.answered_at:
-        return words.say("note.answered")
-    if letter.read_at:
-        read = real_when(words, real_time(clock, letter.read_at))
-        return words.say("note.read", when=read)
-    return words.say("note.in_the_mailbox")
-
-
 # --- What its forms do --------------------------------------------------------------
 
 
@@ -237,9 +219,12 @@ def leave_note(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
     """Leave a note (`note`) in the mailbox from `from` (the Keeper, by default, or
-    a friend by their id), answering a pin on the noticeboard if `about` names one.
-    A friend's invite must not be revoked, and a friend may leave so many notes in
-    any real day (see notes_again). Says it is in the mailbox, or, for a
+    a friend by their id): in the conversation of theirs `conversation` names, by
+    its id, if it names one, or else beginning one, answering a pin on the
+    noticeboard if `about` names one they have not answered already (see
+    Letters.leave). A friend's invite must not be revoked, and a friend may leave
+    so many notes in any real day (see notes_again). Says it is in the mailbox, or,
+    for a
     friend's, that it will be once it is checked, to the friend themselves if it is
     theirs at the front door (see PageContext.friend), with the note's id, and what
     to say once it has been checked, so their page can say so when it is; raises
@@ -248,7 +233,12 @@ def leave_note(
     words = context.words
     try:
         left = _leave(
-            context, conn, fields.get("note", ""), fields.get("about", ""), sender
+            context,
+            conn,
+            fields.get("note", ""),
+            fields.get("about", ""),
+            fields.get("conversation", ""),
+            sender,
         )
     except LetterError as error:
         raise _refused(context, conn, error, sender) from error
@@ -271,11 +261,13 @@ def _leave(
     conn: sqlite3.Connection,
     text: str,
     about: str,
+    conversation: str,
     sender: str,
 ) -> Letter:
     """Leave the note, as leave_note says. Raises LetterError if it cannot."""
     if sender != KEEPER:
         _may_write(context, conn, sender)
+    letters = Letters(conn)
     about_wish = None
     if about:
         pinned = {str(pin.id): pin.id for pin in Board(conn).pinned()}
@@ -284,7 +276,16 @@ def _leave(
                 "That is no longer on the noticeboard.", reason="unpinned"
             )
         about_wish = pinned[about]
-    return Letters(conn).leave(sender, context.clock.now(), text, about_wish)
+        if about_wish in letters.pin_conversations(sender):
+            raise LetterError(
+                "The writer has answered that already.", reason="answered_already"
+            )
+    within = None
+    if conversation:
+        within = form_id(conversation)
+        if within is None:
+            raise LetterError("That is not a conversation.")
+    return letters.leave(sender, context.clock.now(), text, about_wish, within)
 
 
 def _may_write(context: PageContext, conn: sqlite3.Connection, sender: str) -> None:

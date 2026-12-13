@@ -1,12 +1,21 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { NotePage } from "../data/note";
+import type { WriteBack } from "../data/shared";
 import {
   columns,
-  EVENING,
+  conversationOf,
   fakeHearth,
   inApp,
+  letterItem,
+  listed,
   MIDNIGHT,
   type Posted,
   sent,
@@ -27,17 +36,38 @@ const WRITE: NotePage["write"] = {
   about: {
     legend: "Answering something on the noticeboard?",
     choices: [
-      { value: "", label: "No, just a note", answered: null },
+      { value: "", label: "No, just a note", answered: null, able: true },
       {
         value: "3",
         label: "(wish) I wish for a pond.",
         answered: "(answered)",
+        able: true,
       },
-      { value: "4", label: "(question) Why is moss green?", answered: null },
+      {
+        value: "4",
+        label: "(question) Why is moss green?",
+        answered: null,
+        able: true,
+      },
+      {
+        value: "5",
+        label: "(wish) I wish for snow.",
+        answered: "(you answered this)",
+        able: false,
+      },
     ],
   },
   label: "Your note",
   send: "Leave it in the mailbox",
+  max: 2000,
+  again: null,
+};
+
+// The form to write back in a conversation: the owner's own.
+const WRITE_BACK: WriteBack = {
+  from: null,
+  label: "Write back",
+  send: "Send",
   max: 2000,
   again: null,
 };
@@ -50,33 +80,51 @@ const SHOWN: NotePage = {
   hiding: null,
   ask: null,
   write: WRITE,
-  letters: {
-    heading: "Letters to and from Juniper",
-    items: [
-      {
-        id: 8,
-        at: EVENING,
-        reply: true,
-        status: "Juniper wrote back to Wren",
-        waiting: false,
-        discarded: false,
-        answering: null,
-        said: { text: "Herons are tall, Wren." },
-      },
-      {
-        id: 7,
-        at: EVENING,
-        reply: false,
-        status: "from Wren, answered",
-        waiting: false,
-        discarded: false,
-        answering: "Answering: I wish for a pond.",
-        said: { text: "Herons!", lang: "en" },
-      },
+  yours: listed(
+    "Your letters with Juniper",
+    [
+      conversationOf(
+        5,
+        [letterItem({ id: 5, status: "from you", said: { text: "Hello." } })],
+        {
+          heading: "Juniper and you",
+          stands: "In the mailbox, waiting for Juniper to find it.",
+          write: WRITE_BACK,
+        },
+      ),
     ],
-    nothing: "No notes yet.",
-    hide: "Hide",
-  },
+    "You have not written to Juniper yet.",
+  ),
+  // A friend's, which here, on the owner's own machine, can be written back in as
+  // them.
+  letters: listed(
+    "Everyone else's letters",
+    [
+      conversationOf(
+        7,
+        [
+          letterItem({
+            id: 7,
+            status: "from Wren",
+            said: { text: "Herons!", lang: "en" },
+          }),
+          letterItem({
+            id: 8,
+            reply: true,
+            status: "from Juniper",
+            said: { text: "Herons are tall, Wren." },
+          }),
+        ],
+        {
+          heading: "Juniper and Wren",
+          answering: "Answering: I wish for a pond.",
+          write: { ...WRITE_BACK, from: "wren-id" },
+        },
+      ),
+    ],
+    "No one else has written yet.",
+  ),
+  hide: "Hide",
 };
 
 const ASKING: NotePage = {
@@ -126,25 +174,76 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows the form in one column and the letters, newest first, in the other", async () => {
+it("shows the form in one column and the conversations in the other", async () => {
   hearth();
   showAt("/note");
   expect(await screen.findByText("A note for Juniper")).toBeTruthy();
   expect(columns()).toEqual([["write"], "notes"]);
-  const [reply, note] = document.querySelectorAll(".notes li");
-  expect(reply?.className).toBe("reply");
-  expect(note?.className).toBe("");
-  expect(note?.querySelector(".status")?.textContent).toBe(
-    "from Wren, answered",
-  );
-  expect(note?.querySelector(".about")?.textContent).toBe(
+  // The owner's own first, saying where it stands; everyone else's folded away.
+  const yours = document.getElementById("conversation-5") as HTMLElement;
+  expect(
+    within(yours).getByText("In the mailbox, waiting for Juniper to find it.")
+      .className,
+  ).toBe("status");
+  const others = screen.getByText("Everyone else's letters").closest("details");
+  expect(others?.className).toBe("others");
+  expect(others?.open).toBe(false);
+  const wrens = document.getElementById("conversation-7");
+  expect(wrens?.closest("details")).toBe(others);
+  expect(wrens?.querySelector(".about")?.textContent).toBe(
     "Answering: I wish for a pond.",
   );
+  const [note, reply] = wrens?.querySelectorAll("li") ?? [];
+  expect(reply?.className).toBe("reply");
+  expect(note?.className).toBe("");
+  expect(note?.querySelector(".status")?.textContent).toBe("from Wren");
   expect(screen.getByText("Herons!").getAttribute("lang")).toBe("en");
   // Each letter's link to take it down stays in the app, on this page.
   const hide = note?.querySelector("a.hide");
   expect(hide?.getAttribute("href")).toBe("/note?hide=7");
   expect(screen.getByText(SHOWN.updated).tagName).toBe("FOOTER");
+});
+
+it("writes back in a friend's conversation as them, and says so there", async () => {
+  const asked = hearth({ status: 200, body: { said: "Wren's note waits." } });
+  showAt("/note");
+  const wrens = (await screen.findByText("Juniper and Wren")).closest(
+    "li",
+  ) as HTMLElement;
+  fireEvent.click(within(wrens).getByText("Write back"));
+  fireEvent.change(within(wrens).getByLabelText("Write back"), {
+    target: { value: "More herons." },
+  });
+  fireEvent.click(within(wrens).getByText("Send"));
+  expect((await within(wrens).findByText("Wren's note waits.")).className).toBe(
+    "sent",
+  );
+  expect(document.querySelector(".write .sent")).toBeNull();
+  expect(sent(asked)).toEqual([
+    [
+      "/api/note",
+      {
+        token: "the-token",
+        note: "More herons.",
+        conversation: "7",
+        from: "wren-id",
+      },
+    ],
+  ]);
+});
+
+it("does not let the owner answer again a pin they answered, but lets a friend", async () => {
+  hearth();
+  showAt("/note?about=5");
+  const snow = (await screen.findByLabelText(
+    "(wish) I wish for snow. (you answered this)",
+  )) as HTMLInputElement;
+  expect(snow.disabled).toBe(true);
+  expect(snow.checked).toBe(false);
+  fireEvent.change(screen.getByLabelText("From"), {
+    target: { value: "mossy-id" },
+  });
+  expect(snow.disabled).toBe(false);
 });
 
 it("offers whom a note is from, a friend written out for today not chosen", async () => {
@@ -289,7 +388,9 @@ it("answers the resident's ask to learn a craft", async () => {
   });
   showAt("/note?hide=7");
   fireEvent.click(await screen.findByText("Not now"));
-  expect(await screen.findByText("Your answer is given.")).toBeTruthy();
+  // Said on the card of the form to leave a note.
+  const given = await screen.findByText("Your answer is given.");
+  expect(given.closest("section")?.className).toBe("write");
   expect(sent(asked)).toEqual([
     ["/api/craft", { token: "the-token", craft: "2", answer: "no" }],
   ]);

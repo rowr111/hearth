@@ -201,9 +201,11 @@ def place_notices(
         if not pinned:
             notices.append("The noticeboard is empty.")
         else:
+            # How many people answered each, so it can tell when it has heard enough.
+            answers = letters.pin_answers() if letters is not None else {}
             items = [
                 f'your {pin.kind} "{pin.text}" (pinned {when_text(pin.at, now)}, '
-                f"{'answered' if pin.answered_at else 'no answer read yet'})"
+                f"{_answered_by(answers.get(pin.id, 0))})"
                 for pin in pinned
             ]
             notices.append(f"On the noticeboard: {'; '.join(items)}.")
@@ -229,6 +231,15 @@ def place_notices(
                 for key in _in_sight(town, place, "hollow")
             )
     return notices
+
+
+def _answered_by(people: int) -> str:
+    """How many people's answers to a pin it has read, as it is told it."""
+    if people == 0:
+        return "no answer read yet"
+    if people == 1:
+        return "answered by one person"
+    return f"answered by {people} people"
 
 
 def _reads_at(town: Town, place: str, reads: str) -> bool:

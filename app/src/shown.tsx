@@ -1,8 +1,9 @@
 // How the app shows hearth's values (see data/): what was written, times, sentences
 // with something in them, links to hearth's pages, lists, thoughts, lines of the
-// feed, diary entries, letters, the question whether to do something that cannot
-// be undone, what hearth said to a form, the form to leave a note, and a page's
-// body under the frame, made from what hearth says.
+// feed, diary entries, conversations of letters with the form to write back in
+// each, the question whether to do something that cannot be undone, what hearth
+// said to a form, the form to leave a note, and a page's body under the frame, made
+// from what hearth says.
 
 import {
   type FormEvent,
@@ -15,6 +16,7 @@ import {
 import { Link } from "react-router";
 import { type Act, ASK_EVERY_MS, type Outcome, useAsked } from "./data/asking";
 import type {
+  Conversation,
   DiaryEntry,
   FeedLine,
   LetterItem,
@@ -24,6 +26,7 @@ import type {
   Said,
   Thought,
   Time,
+  WriteBack,
   WriteCard,
 } from "./data/shared";
 import { APP_PAGES } from "./paths";
@@ -184,17 +187,10 @@ export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
   );
 }
 
-// A letter, as the note page and Letters show it: when, what is said of it, and,
-// given `hide` (the note page's word for it), a link to take it down; what it
-// answered on the noticeboard, if anything; and what it says. The resident's
+// A letter in a conversation: when, who wrote it, and, given `hide` (the note
+// page's word for it), a link to take it down; and what it says. The resident's
 // replies are set apart.
-export function LetterLine({
-  letter,
-  hide,
-}: {
-  letter: LetterItem;
-  hide?: string;
-}) {
+function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
   return (
     <li className={letter.reply ? "reply" : undefined}>
       <When time={letter.at} /> <span className="status">{letter.status}</span>
@@ -206,11 +202,181 @@ export function LetterLine({
           </Link>
         </>
       )}
-      {letter.answering && <p className="about">{letter.answering}</p>}
       <p className="entry">
         <SaidText said={letter.said} />
       </p>
     </li>
+  );
+}
+
+// The forms on a page of letters (the note page, and Letters for a friend), which
+// share what hearth said to the one sent last (see useForms), said on that one
+// alone: the form to leave a note (null), or the one to write back in a
+// conversation (its id). `actFrom` is a form's own way to send, `saidTo` what
+// hearth said to it, if it was the one sent last; with whether one is being sent,
+// and the page's conversations, to say how a friend's note sent went once it has
+// been checked (see checkedYet).
+export type LetterForms = {
+  actFrom: (form: number | null) => Act;
+  saidTo: (form: number | null) => Outcome | null;
+  sending: boolean;
+  conversations: Conversation[];
+};
+
+// The forms on a page of letters (see LetterForms), from what the page's forms
+// share (see useForms) and its conversations.
+export function useLetterForms(
+  outcome: Outcome | null,
+  act: Act,
+  sending: boolean,
+  conversations: Conversation[],
+): LetterForms {
+  const [sentFrom, setSentFrom] = useState<number | null>(null);
+  return {
+    actFrom: (form) => (path, fields, then) => {
+      setSentFrom(form);
+      return act(path, fields, then);
+    },
+    saidTo: (form) => (form === sentFrom ? outcome : null),
+    sending,
+    conversations,
+  };
+}
+
+// Conversations, as the note page and Letters list them (see ConversationItem), or
+// what the list says with none.
+export function Conversations({
+  listed,
+  hide,
+  forms,
+}: {
+  listed: Listed<Conversation>;
+  hide?: string;
+  forms?: LetterForms;
+}) {
+  return (
+    <ul className="conversations">
+      <Items
+        items={listed.items}
+        nothing={listed.nothing}
+        each={(conversation) => (
+          <ConversationItem
+            key={conversation.id}
+            conversation={conversation}
+            hide={hide}
+            forms={forms}
+          />
+        )}
+      />
+    </ul>
+  );
+}
+
+// A conversation: who it is between, where the noticeboard's link to it goes
+// ("#conversation-3"); what it began by answering on the noticeboard, if anything;
+// its earlier letters, folded away behind how many there are; its latest letters
+// (each with a link to take it down, given `hide`); where it stands; and, for the
+// person whose it is, the form to write back in it.
+function ConversationItem({
+  conversation,
+  hide,
+  forms,
+}: {
+  conversation: Conversation;
+  hide?: string;
+  forms?: LetterForms;
+}) {
+  const { earlier, write } = conversation;
+  return (
+    <li className="conversation" id={`conversation-${conversation.id}`}>
+      <h3>{conversation.heading}</h3>
+      {conversation.answering && (
+        <p className="about">{conversation.answering}</p>
+      )}
+      {earlier && (
+        <details className="earlier">
+          <summary>{earlier.summary}</summary>
+          <ul>
+            {earlier.items.map((letter) => (
+              <LetterLine key={letter.id} letter={letter} hide={hide} />
+            ))}
+          </ul>
+        </details>
+      )}
+      <ul>
+        {conversation.items.map((letter) => (
+          <LetterLine key={letter.id} letter={letter} hide={hide} />
+        ))}
+      </ul>
+      {conversation.stands && <p className="status">{conversation.stands}</p>}
+      {write && forms && (
+        <WriteBackForm
+          conversation={conversation.id}
+          write={write}
+          forms={forms}
+        />
+      )}
+    </li>
+  );
+}
+
+// The form to write back in a conversation, folded away behind what it says until
+// it is opened; or, once its writer cannot write again for now, when they can, in
+// its place. What hearth said to it is said above it; once a note is left, the box
+// is emptied.
+function WriteBackForm({
+  conversation,
+  write,
+  forms,
+}: {
+  conversation: number;
+  write: WriteBack;
+  forms: LetterForms;
+}) {
+  const [draft, setDraft] = useState("");
+  const outcome = forms.saidTo(conversation);
+
+  async function leave(event: FormEvent) {
+    event.preventDefault();
+    const fields: Record<string, string> = {
+      note: draft,
+      conversation: String(conversation),
+    };
+    // Whom it is from goes only when it is not the one writing.
+    if (write.from !== null) {
+      fields.from = write.from;
+    }
+    if (await forms.actFrom(conversation)("/api/note", fields)) {
+      setDraft("");
+    }
+  }
+
+  return (
+    <>
+      {outcome && (
+        <FormOutcome outcome={checkedYet(outcome, forms.conversations)} />
+      )}
+      {write.again !== null ? (
+        <p className="status">{write.again}</p>
+      ) : (
+        <details className="write-back">
+          <summary>{write.label}</summary>
+          <form onSubmit={leave}>
+            <textarea
+              aria-label={write.label}
+              rows={4}
+              maxLength={write.max}
+              required
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <button type="submit" disabled={forms.sending}>
+              {write.send}
+            </button>
+          </form>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -266,14 +432,19 @@ export function FormOutcome({ outcome }: { outcome: Outcome }) {
 const KEEPER = "keeper";
 
 // What to say of a note just sent (`outcome`): what hearth said once it has been
-// checked, if hearth said what that would be and the note is in `letters` and no
-// longer waiting; that it was not passed on, if the check discarded it; or else
-// what hearth said.
-function checkedYet(outcome: Outcome, letters?: LetterItem[]): Outcome {
+// checked, if hearth said what that would be and the note is in `conversations`
+// and no longer waiting; that it was not passed on, if the check discarded it; or
+// else what hearth said.
+function checkedYet(outcome: Outcome, conversations: Conversation[]): Outcome {
   if (!("said" in outcome) || outcome.checked === undefined) {
     return outcome;
   }
-  const sent = letters?.find((letter) => letter.id === outcome.letter);
+  const sent = conversations
+    .flatMap((conversation) => [
+      ...(conversation.earlier?.items ?? []),
+      ...conversation.items,
+    ])
+    .find((letter) => letter.id === outcome.letter);
   if (sent?.discarded) {
     return { said: sent.said.text };
   }
@@ -282,34 +453,29 @@ function checkedYet(outcome: Outcome, letters?: LetterItem[]): Outcome {
 
 // The form to leave a note: whom it is from, if a friend could write, what it
 // answers on the noticeboard, if anything is pinned (the pin the address names, if
-// it is still pinned, until another is chosen), and the note itself. Once it is
-// left, the box is emptied and it is just a note again; the friend chosen stays, so
-// another is easy. One refused keeps what was written. A friend who has left the
-// day's notes is told when they can write again, in place of it. It is the note
-// page's, and Letters' for a friend at the front door, who writes only as
-// themselves. Given the page's `letters`, what hearth said of a friend's note (that
-// it will be in the mailbox once it has been checked) changes once it has been:
-// once the note is in the list and no longer waiting, to say it is in the mailbox,
-// or that it was not passed on. While it waits, or is not in the list at all, what
-// was said stays.
+// it is still pinned and can be chosen, until another is chosen), and the note
+// itself. Once it is left, the box is emptied and it is just a note again; the
+// friend chosen stays, so another is easy. One refused keeps what was written. A
+// friend who has left the day's notes is told when they can write again, in place
+// of it. It is the note page's, and Letters' for a friend at the front door, who
+// writes only as themselves. What hearth said of a friend's note (that it will be
+// in the mailbox once it has been checked) changes once it has been: once the note
+// is among the page's conversations and no longer waiting, to say it is in the
+// mailbox, or that it was not passed on. While it waits, or is not among them at
+// all, what was said stays.
 export function Write({
   write,
-  outcome,
   asked,
-  act,
-  sending,
-  letters,
+  forms,
 }: {
   write: WriteCard;
-  outcome: Outcome | null;
   asked: string | null;
-  act: Act;
-  sending: boolean;
-  letters?: LetterItem[];
+  forms: LetterForms;
 }) {
   const [draft, setDraft] = useState("");
   const [sender, setSender] = useState(KEEPER);
   const [about, setAbout] = useState<string | null>(null);
+  const outcome = forms.saidTo(null);
   // A friend who can no longer be chosen (one who has left today's notes) gives
   // way to the owner, and a pin taken down to just a note.
   const from = write.from?.options.some(
@@ -317,7 +483,16 @@ export function Write({
   )
     ? sender
     : KEEPER;
-  const pins = new Set(write.about?.choices.map((choice) => choice.value));
+  // A pin the page's own writer answered already (the owner, or on Letters the
+  // friend, who writes only as themselves) cannot be chosen by them; the owner
+  // writing as a friend here may choose it.
+  const choosable = (choice: { able: boolean }) =>
+    choice.able || from !== KEEPER;
+  const pins = new Set(
+    write.about?.choices
+      .filter((choice) => choosable(choice))
+      .map((choice) => choice.value),
+  );
   const wanted = about ?? asked ?? "";
   const pin = pins.has(wanted) ? wanted : "";
 
@@ -328,7 +503,7 @@ export function Write({
     if (write.from) {
       fields.from = from;
     }
-    if (await act("/api/note", fields)) {
+    if (await forms.actFrom(null)("/api/note", fields)) {
       setDraft("");
       setAbout("");
     }
@@ -338,7 +513,9 @@ export function Write({
     <section className="write">
       <h2>{write.heading}</h2>
       <p className="status">{write.again ?? write.status}</p>
-      {outcome && <FormOutcome outcome={checkedYet(outcome, letters)} />}
+      {outcome && (
+        <FormOutcome outcome={checkedYet(outcome, forms.conversations)} />
+      )}
       {write.again === null && (
         <form onSubmit={leave}>
           {write.from && (
@@ -371,6 +548,7 @@ export function Write({
                     name="about"
                     value={choice.value}
                     checked={pin === choice.value}
+                    disabled={!choosable(choice)}
                     onChange={() => setAbout(choice.value)}
                   />{" "}
                   <span>
@@ -396,7 +574,7 @@ export function Write({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
-          <button type="submit" disabled={sending}>
+          <button type="submit" disabled={forms.sending}>
             {write.send}
           </button>
         </form>
