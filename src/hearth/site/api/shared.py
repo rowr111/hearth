@@ -7,7 +7,8 @@ page shows: a thought (Details, Its days, the Town page), a line of the feed
 something it wrote of its own, with the words of the popup it opens in (Its days,
 the gallery's cabinet on the Town page), something it painted or made up at the
 keyboard (Its days, and the gallery on the Town page for a painting) and the
-conversations of letters (the note page, Letters),
+conversations of letters, the ones before the latest by year and month (the note
+page, Letters),
 with what they are made of: the weather it last
 heard, a find's name and where it was found, what is in its collection, what went
 in latest first (the Town page's den shelf, Its days), a thought's choice in words, the
@@ -40,7 +41,13 @@ from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
 from hearth.site.context import PageContext, read_only
 from hearth.site.translated import Translated
-from hearth.site.when import real_when, town_clock, town_when
+from hearth.site.when import (
+    real_month_name,
+    real_when,
+    real_year,
+    town_clock,
+    town_when,
+)
 from hearth.site.words import Words
 from hearth.storage import load_state_value
 from hearth.town.clock import (
@@ -58,7 +65,7 @@ from hearth.town.weather import Weather, still_counts, weather_from_json
 # How many of the newest lines of its feed a page shows, unless it says.
 FEED_LIMIT = 40
 # How many of the latest conversations each list of them on the note page and
-# Letters shows.
+# Letters shows; the ones before them go by year and month (see conversation_list).
 CONVERSATIONS_SHOWN = 10
 # How many of a conversation's latest letters show; the earlier ones are folded
 # away.
@@ -394,6 +401,97 @@ def _part_of(
     if serial is None or work.part is None:
         return None
     return words.say("works.part", part=work.part, serial=said.text(serial.title))
+
+
+def conversation_list(
+    context: PageContext,
+    conn: sqlite3.Connection,
+    said: Translated,
+    heading: str,
+    nothing: str,
+    *,
+    month: str = "",
+    person: str | None = None,
+    besides: str | None = None,
+    own: str | None = None,
+    you: str | None = None,
+    write: Mapping[str, Data] | None = None,
+) -> Data:
+    """A list of conversations, as the note page and Letters show them: under
+    `heading`, the latest (CONVERSATIONS_SHOWN) of those Letters.conversations gives
+    with `person`, `besides` and `own`, or `nothing` if there are none (see listed);
+    and the ones before them, by year and month (see _earlier), with the
+    conversations of the month `month` names open. Each as conversation_items
+    shows them, with `you` and `write`."""
+    letters = Letters(conn)
+    latest = letters.conversations(CONVERSATIONS_SHOWN, person, besides, own)
+    earlier = letters.earlier_conversations(CONVERSATIONS_SHOWN, person, besides, own)
+
+    def items(conversations: Sequence[Sequence[Letter]]) -> list[Data]:
+        return conversation_items(context, conn, said, conversations, you, write)
+
+    def opened(chosen: list[int]) -> list[Data]:
+        return items(letters.these_conversations(chosen, own))
+
+    return {
+        **listed(heading, items(latest), nothing),
+        "earlier": _earlier(context, earlier, month, opened),
+    }
+
+
+def _earlier(
+    context: PageContext,
+    earlier: Sequence[tuple[int, datetime]],
+    month: str,
+    opened: Callable[[list[int]], list[Data]],
+) -> Data | None:
+    """The conversations before a list's latest (`earlier`, each by its first
+    letter's id with when its latest letter was written: see
+    Letters.earlier_conversations), by the real year and month its latest letter
+    was written in, newest first: each year with how many it has, open if it is
+    the newest or has the open month in it; and each month in it by name, with how
+    many it has, by how the page's address names it ("2026-11"), and, if `month`
+    names it, its conversations (`opened` makes them from their ids). None if there
+    are none."""
+    if not earlier:
+        return None
+    words = context.words
+    # Each month's conversations, and a real moment in it, to name it by; newest
+    # first, as `earlier` is.
+    months: dict[str, list[int]] = {}
+    named_by: dict[str, datetime] = {}
+    for conversation, latest in earlier:
+        moment = real_time(context.clock, latest)
+        key = f"{to_local(moment):%Y-%m}"
+        months.setdefault(key, []).append(conversation)
+        named_by.setdefault(key, moment)
+    years: dict[str, list[str]] = {}
+    for key in months:
+        years.setdefault(key[:4], []).append(key)
+
+    def counted(conversations: int) -> str:
+        return words.say("conversations.count", count=conversations)
+
+    return {
+        "heading": words.say("conversations.archive"),
+        "years": [
+            {
+                "year": real_year(words, named_by[keys[0]]),
+                "count": counted(sum(len(months[key]) for key in keys)),
+                "open": index == 0 or month in keys,
+                "months": [
+                    {
+                        "month": key,
+                        "name": real_month_name(words, named_by[key]),
+                        "count": counted(len(months[key])),
+                        "items": opened(months[key]) if key == month else None,
+                    }
+                    for key in keys
+                ],
+            }
+            for index, keys in enumerate(years.values())
+        ],
+    }
 
 
 def conversation_items(

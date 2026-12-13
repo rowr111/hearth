@@ -1,5 +1,6 @@
 // What the app's tests share: moments as hearth sends them; a list as hearth sends
-// it; a letter and a conversation as hearth sends them; the town's own words;
+// it; a letter, a conversation, and a list of them with the ones before its latest,
+// as hearth sends them; the town's own words;
 // popups the test browser can open; hearth, as a page sees it, answering what the
 // page asks for and what it sends; what a page sent; a page shown at its address in
 // the app, under a frame; and a page's cards, column by column.
@@ -8,7 +9,12 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { vi } from "vitest";
-import type { Conversation, LetterItem } from "./data/shared";
+import type {
+  Conversation,
+  ConversationList,
+  EarlierLetters,
+  LetterItem,
+} from "./data/shared";
 import type { TownWords } from "./data/town";
 import type { FrameSlots } from "./Frame";
 
@@ -100,6 +106,56 @@ export function conversationOf(
     stands: null,
     write: null,
     ...more,
+  };
+}
+
+// A list of conversations as hearth sends it: under `heading`, or `nothing` with
+// none, and none before them but for what `earlier` says.
+export function conversationList(
+  heading: string,
+  items: Conversation[],
+  nothing: string,
+  earlier: EarlierLetters | null = null,
+): ConversationList {
+  return { ...listed(heading, items, nothing), earlier };
+}
+
+// The conversations before a list's latest as hearth sends them: 2026, open, with
+// November in it, and its `items` if the page has it open; and 2025, folded away,
+// with December in it.
+export function earlierLetters(
+  items: Conversation[] | null = null,
+): EarlierLetters {
+  return {
+    heading: "Earlier letters",
+    years: [
+      {
+        year: "2026",
+        count: "2 conversations",
+        open: true,
+        months: [
+          {
+            month: "2026-11",
+            name: "November",
+            count: "2 conversations",
+            items,
+          },
+        ],
+      },
+      {
+        year: "2025",
+        count: "1 conversation",
+        open: false,
+        months: [
+          {
+            month: "2025-12",
+            name: "December",
+            count: "1 conversation",
+            items: null,
+          },
+        ],
+      },
+    ],
   };
 }
 

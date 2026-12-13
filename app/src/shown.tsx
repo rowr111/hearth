@@ -1,7 +1,8 @@
 // How the app shows hearth's values (see data/): what was written, times, sentences
 // with something in them, links to hearth's pages, lists, thoughts, lines of the
 // feed, diary entries, conversations of letters with the form to write back in
-// each, the question whether to do something that cannot be undone, what hearth
+// each, and the ones before the latest by year and month, the question whether to
+// do something that cannot be undone, what hearth
 // said to a form, the form to leave a note, and a page's body under the frame, made
 // from what hearth says.
 
@@ -13,11 +14,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { type Act, ASK_EVERY_MS, type Outcome, useAsked } from "./data/asking";
 import type {
   Conversation,
+  ConversationList,
   DiaryEntry,
+  EarlierLetters,
   FeedLine,
   LetterItem,
   Listed,
@@ -250,22 +253,63 @@ export function useLetterForms(
   };
 }
 
+// Every conversation a list shows: its latest, and those of the month open among
+// the ones before them, if any (for LetterForms).
+export function shownConversations(
+  listed: ConversationList | null,
+): Conversation[] {
+  const months = listed?.earlier?.years.flatMap((year) => year.months) ?? [];
+  return [
+    ...(listed?.items ?? []),
+    ...months.flatMap((month) => month.items ?? []),
+  ];
+}
+
 // Conversations, as the note page and Letters list them (see ConversationItem), or
-// what the list says with none.
+// what the list says with none; and the ones before them, by year and month (see
+// Earlier), if there are any.
 export function Conversations({
   listed,
   hide,
   forms,
 }: {
-  listed: Listed<Conversation>;
+  listed: ConversationList;
+  hide?: string;
+  forms?: LetterForms;
+}) {
+  return (
+    <>
+      <ConversationItems
+        conversations={listed.items}
+        nothing={listed.nothing}
+        hide={hide}
+        forms={forms}
+      />
+      {listed.earlier && (
+        <Earlier earlier={listed.earlier} hide={hide} forms={forms} />
+      )}
+    </>
+  );
+}
+
+// Conversations in a list (see ConversationItem), or `nothing`, if given, with
+// none.
+function ConversationItems({
+  conversations,
+  nothing,
+  hide,
+  forms,
+}: {
+  conversations: Conversation[];
+  nothing?: string;
   hide?: string;
   forms?: LetterForms;
 }) {
   return (
     <ul className="conversations">
       <Items
-        items={listed.items}
-        nothing={listed.nothing}
+        items={conversations}
+        nothing={nothing}
         each={(conversation) => (
           <ConversationItem
             key={conversation.id}
@@ -276,6 +320,65 @@ export function Conversations({
         )}
       />
     </ul>
+  );
+}
+
+// The conversations before a list's latest, under their heading, by year and month
+// (see EarlierLetters): each year folded away behind its name and how many it has,
+// unless it starts open; and each month in it a link, with how many it has, that
+// opens its conversations under it, or, once they are open, closes them again,
+// keeping the rest of the page's address and where the page is.
+function Earlier({
+  earlier,
+  hide,
+  forms,
+}: {
+  earlier: EarlierLetters;
+  hide?: string;
+  forms?: LetterForms;
+}) {
+  const [search] = useSearchParams();
+  // The page's address with the month `month` names open, or none if null.
+  function opening(month: string | null) {
+    const next = new URLSearchParams(search);
+    if (month === null) {
+      next.delete("month");
+    } else {
+      next.set("month", month);
+    }
+    return { search: next.size ? `?${next}` : "" };
+  }
+  return (
+    <div className="archive">
+      <h3>{earlier.heading}</h3>
+      {earlier.years.map((year) => (
+        <details key={year.year} className="year" open={year.open}>
+          <summary>
+            {year.year} <span className="status">{year.count}</span>
+          </summary>
+          <ul className="months">
+            {year.months.map((month) => (
+              <li key={month.month}>
+                <Link
+                  to={opening(month.items ? null : month.month)}
+                  preventScrollReset
+                >
+                  {month.name}
+                </Link>{" "}
+                <span className="status">{month.count}</span>
+                {month.items && (
+                  <ConversationItems
+                    conversations={month.items}
+                    hide={hide}
+                    forms={forms}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </div>
   );
 }
 

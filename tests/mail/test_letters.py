@@ -427,6 +427,40 @@ def test_conversations_come_newest_first_each_in_order(letters):
     assert letters.conversation(waiting.id) == []
 
 
+def test_the_conversations_before_the_latest_are_found_and_then_their_letters(
+    letters,
+):
+    first, second, third = (
+        letters.leave(KEEPER, MORNING + timedelta(hours=hours), text)
+        for hours, text in ((0, "One."), (1, "Two."), (2, "Three."))
+    )
+    more = letters.leave(
+        KEEPER, MORNING + timedelta(hours=3), "Two again.", conversation=second.id
+    )
+    waiting = letters.leave("friend", MORNING + timedelta(hours=4), "Not checked.")
+
+    # Past the latest, newest first by their latest letters, each with when that was.
+    assert letters.earlier_conversations(1) == [
+        (third.id, third.at),
+        (first.id, first.at),
+    ]
+    assert letters.earlier_conversations(3) == []
+    # As the latest are found: only someone's, and their own not checked yet too.
+    assert letters.earlier_conversations(0, person="friend", own="friend") == [
+        (waiting.id, waiting.at)
+    ]
+    assert letters.earlier_conversations(0, person="friend") == []
+    # Their letters, in the order asked for.
+    assert ids(letters.these_conversations([first.id, second.id])) == [
+        [first.id],
+        [second.id, more.id],
+    ]
+    assert ids(letters.these_conversations([waiting.id], own="friend")) == [
+        [waiting.id]
+    ]
+    assert ids(letters.these_conversations([waiting.id])) == [[]]
+
+
 def test_each_person_who_answers_a_pin_has_a_conversation_of_their_own(letters):
     pin = Board(letters.conn).pin(MORNING, "question", "Which tree do you like?")
     mine = letters.leave(KEEPER, MORNING, "The willow.", about_wish=pin.id)

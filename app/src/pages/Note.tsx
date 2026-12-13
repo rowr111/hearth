@@ -7,7 +7,9 @@
 // conversations with it, latest first, each with the form to write back in it; and
 // everyone else's on a card of their own after that (here on the owner's own
 // machine, each with the form to write back in it as the friend whose it is, so
-// that can be tried); each letter with a link to take it down. The noticeboard's
+// that can be tried); each letter with a link to take it down. Under each list, the
+// conversations before its latest go by year and month, a month's opening under it
+// when the address names it ("?month=2026-11"). The noticeboard's
 // card links to a conversation of the owner's ("#conversation-3"), which the page
 // scrolls to. It is asked for every few seconds, as every page is, and what is
 // being written stays as it is. What hearth says to a form, that it is done or why
@@ -24,13 +26,14 @@ import {
   Conversations,
   Question,
   SaidText,
+  shownConversations,
   useLetterForms,
   Write,
 } from "../shown";
 
 // The page's data, with the question whether to take a letter down, if its address
-// asks it.
-const DATA: PageData = { path: "/api/note", passes: ["hide"] };
+// asks it, and the month of earlier conversations open, if it names one.
+const DATA: PageData = { path: "/api/note", passes: ["hide", "month"] };
 
 export function Note() {
   const [search] = useSearchParams();
@@ -47,8 +50,8 @@ function NoteCards({ shown }: { shown: NotePage }) {
   const { outcome, sending, act } = useForms(DATA, shown);
   const { hiding: question, ask, write, yours, letters, hide } = shown;
   const forms = useLetterForms(outcome, act, sending, [
-    ...yours.items,
-    ...letters.items,
+    ...shownConversations(yours),
+    ...shownConversations(letters),
   ]);
   // The ask and the question are answered on the card of the form to leave a note.
   const answer = forms.actFrom(null);

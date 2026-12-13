@@ -190,3 +190,30 @@ export type Conversation = {
   stands: string | null;
   write: WriteBack | null;
 };
+
+// The conversations before a list's latest, by the real year and month of each
+// one's latest letter, newest first: each year by name ("2026") with how many it
+// has, and whether it starts open (the newest, or the one with the open month); and
+// each month in it by name ("November") with how many it has, by how the page's
+// address names it ("2026-11"), with its conversations when the address has it
+// open.
+export type EarlierLetters = {
+  heading: string;
+  years: {
+    year: string;
+    count: string;
+    open: boolean;
+    months: {
+      month: string;
+      name: string;
+      count: string;
+      items: Conversation[] | null;
+    }[];
+  }[];
+};
+
+// A list of conversations on the note page or Letters: the latest, and the ones
+// before them, if there are any.
+export type ConversationList = Listed<Conversation> & {
+  earlier: EarlierLetters | null;
+};

@@ -133,6 +133,21 @@ def _seen(own: str | None) -> tuple[str, tuple]:
     )
 
 
+def _among(
+    own: str | None, person: str | None, besides: str | None
+) -> tuple[str, tuple]:
+    """In SQL, with what it asks: the letters `own` sees (see _seen), only
+    `person`'s, if given, and not `besides`'s, if given."""
+    where, params = _seen(own)
+    if person is not None:
+        where += " AND person = ?"
+        params = (*params, person)
+    if besides is not None:
+        where += " AND person != ?"
+        params = (*params, besides)
+    return where, params
+
+
 class Letters:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -464,21 +479,51 @@ class Letters:
         letters oldest first, as everyone may see them (see latest), with `own`'s
         notes not checked yet or discarded, as they alone see them: only `person`'s,
         if given, and not `besides`'s, if given."""
-        where, params = _seen(own)
-        if person is not None:
-            where += " AND person = ?"
-            params = (*params, person)
-        if besides is not None:
-            where += " AND person != ?"
-            params = (*params, besides)
+        where, params = _among(own, person, besides)
+        newest = self._newest(where, params, limit)
+        return self._letters_of([conversation for conversation, _ in newest], own)
+
+    def earlier_conversations(
+        self,
+        after: int,
+        person: str | None = None,
+        besides: str | None = None,
+        own: str | None = None,
+    ) -> list[tuple[int, datetime]]:
+        """Every conversation past the latest `after` that conversations gives with
+        the same `person`, `besides` and `own`, newest first by its latest letter:
+        each by its first letter's id, with when its latest letter was written."""
+        where, params = _among(own, person, besides)
+        return self._newest(where, params, -1, after)
+
+    def these_conversations(
+        self, chosen: list[int], own: str | None = None
+    ) -> list[list[Letter]]:
+        """The conversations `chosen`, by their first letters' ids, in that order,
+        each its letters oldest first, as everyone may see them (see latest), with
+        `own`'s notes not checked yet or discarded, as they alone see them."""
+        return self._letters_of(chosen, own)
+
+    def _newest(
+        self, where: str, params: tuple, limit: int, skip: int = 0
+    ) -> list[tuple[int, datetime]]:
+        """The conversations of the letters `where` says, newest first by their
+        latest letter, `limit` at most (-1 for every one), past the first `skip`:
+        each by its first letter's id, with when its latest letter was written."""
         rows = self.conn.execute(
-            f"SELECT conversation FROM letters WHERE hidden_at IS NULL AND {where} "
-            "GROUP BY conversation ORDER BY MAX(at) DESC, MAX(id) DESC LIMIT ?",
-            (*params, limit),
+            "SELECT conversation, MAX(at) AS latest FROM letters "
+            f"WHERE hidden_at IS NULL AND {where} GROUP BY conversation "
+            "ORDER BY MAX(at) DESC, MAX(id) DESC LIMIT ? OFFSET ?",
+            (*params, limit, skip),
         ).fetchall()
-        chosen = [row["conversation"] for row in rows]
+        return [(row["conversation"], parse_db_time(row["latest"])) for row in rows]
+
+    def _letters_of(self, chosen: list[int], own: str | None) -> list[list[Letter]]:
+        """The letters of the conversations `chosen`, in that order, each its
+        letters oldest first, as `own` sees them (see _seen)."""
         if not chosen:
             return []
+        where, params = _seen(own)
         marks = ", ".join("?" for _ in chosen)
         found: dict[int, list[Letter]] = {conversation: [] for conversation in chosen}
         for letter in self._select(

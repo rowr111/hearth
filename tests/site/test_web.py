@@ -669,6 +669,22 @@ def test_the_note_page_s_data_asks_whether_to_take_a_letter_down_when_asked(
     assert json.loads(body)["hiding"] is None
 
 
+def test_letters_and_the_note_page_open_the_month_their_address_names(server, setup):
+    conn, _, context = setup
+    for hours in range(11, 0, -1):
+        Letters(conn).leave(KEEPER, context.clock.now() - timedelta(hours=hours), "Hi")
+    for path in ("/api/letters", "/api/note"):
+        _, _, body = get(server, path)
+        listed = json.loads(body)
+        earlier = (listed["yours"] if path == "/api/note" else listed)["earlier"]
+        [month] = earlier["years"][0]["months"]
+        assert month["items"] is None
+        _, _, body = get(server, f"{path}?month={month['month']}")
+        listed = json.loads(body)
+        earlier = (listed["yours"] if path == "/api/note" else listed)["earlier"]
+        assert len(earlier["years"][0]["months"][0]["items"]) == 1
+
+
 def test_a_good_note_lands_in_the_mailbox_and_says_so(server, setup):
     _, _, context = setup
     status, headers, body = post(

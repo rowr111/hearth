@@ -552,6 +552,10 @@ others = "Everyone else's letters"
 none_others = "No one else has written yet."
 # The earlier letters of a long conversation, folded away.
 earlier = { one = "{count} earlier letter", other = "{count} earlier letters" }
+# The conversations before a list's latest, by year and month, each year and month
+# with how many it has.
+archive = "Earlier letters"
+count = { one = "{count} conversation", other = "{count} conversations" }
 # Who wrote a letter, at its front, when it is the one reading: everyone else is
 # named.
 you = "You"

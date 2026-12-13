@@ -4,8 +4,10 @@ from the owner or, so friends' notes can be tried on this machine, from a friend
 and answering something on the noticeboard if the note says so; the owner's own
 conversations with it, latest first, each with the form to write back in it, and
 then everyone else's (which, on this machine, can be written back in as the friend
-whose they are, so that can be tried too: see conversation_items); and, when the
-page asks, the question whether to take a letter down.
+whose they are, so that can be tried too: see conversation_items), the ones before
+the latest in each by year and month, a month's shown when the page's address names
+it (see conversation_list); and, when the page asks, the question whether to take a
+letter down.
 
 And what its forms do: leave a note in the mailbox, answer the ask, and take a
 letter down (see hiding). The page asks with the token its data carries (see web
@@ -22,12 +24,10 @@ from hearth.mail.letters import MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
 from hearth.site.api.shared import (
-    CONVERSATIONS_SHOWN,
     Data,
     Refused,
-    conversation_items,
+    conversation_list,
     form_id,
-    listed,
     note_form,
     notes_again,
     page,
@@ -46,20 +46,25 @@ from hearth.town.clock import real_clock
 ANSWERS = {"yes": True, "no": False}
 
 
-def note(context: PageContext, hiding: str = "") -> Data:
+def note(context: PageContext, hiding: str = "", month: str = "") -> Data:
     """The note page's data. `hiding` is the id of a letter to ask whether to take
-    down, if it is still shown."""
+    down, if it is still shown; `month` names the month ("2026-11") whose
+    conversations are open in each list's earlier ones (see conversation_list)."""
 
     def make(
         context: PageContext, conn: sqlite3.Connection, said: Translated, _: datetime
     ) -> Data:
-        return _note_page(context, conn, said, hiding)
+        return _note_page(context, conn, said, hiding, month)
 
     return page(context, make)
 
 
 def _note_page(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, hiding: str
+    context: PageContext,
+    conn: sqlite3.Connection,
+    said: Translated,
+    hiding: str,
+    month: str,
 ) -> Data:
     words, names = context.words, context.names
     letters = Letters(conn)
@@ -69,8 +74,6 @@ def _note_page(
     known = people.known(names.keeper)
     friends = [p for p in people.everyone() if p.revoked_at is None]
     will_find = words.say("note.will_find", name=names.name)
-    yours = letters.conversations(CONVERSATIONS_SHOWN, person=KEEPER)
-    others = letters.conversations(CONVERSATIONS_SHOWN, besides=KEEPER)
     # Written back in as the friend whose it is, on this machine alone, as their
     # notes can be tried here (see _sender_choice).
     as_friends = (
@@ -114,22 +117,26 @@ def _note_page(
             # owner (see letters, for a friend's).
             again=None,
         ),
-        "yours": listed(
+        "yours": conversation_list(
+            context,
+            conn,
+            said,
             words.say("conversations.yours", name=names.name),
-            conversation_items(
-                context,
-                conn,
-                said,
-                yours,
-                you=KEEPER,
-                write={KEEPER: write_back(words)},
-            ),
             words.say("conversations.none_yours", name=names.name),
+            month=month,
+            person=KEEPER,
+            you=KEEPER,
+            write={KEEPER: write_back(words)},
         ),
-        "letters": listed(
+        "letters": conversation_list(
+            context,
+            conn,
+            said,
             words.say("conversations.others"),
-            conversation_items(context, conn, said, others, write=as_friends),
             words.say("conversations.none_others"),
+            month=month,
+            besides=KEEPER,
+            write=as_friends,
         ),
         # Each letter's link to take it down (see _hide_question).
         "hide": words.say("note.hide"),

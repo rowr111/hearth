@@ -3,7 +3,9 @@ and each person who writes to it, latest first, each of the letters everyone may
 see (the notes that passed, and the resident's replies), each with who wrote it,
 by name (the owner too), when, in real time, and what the conversation began by
 answering on the noticeboard, if anything (see conversation_items). It says that
-writing needs an invite, and has no form.
+writing needs an invite, and has no form. The conversations before the latest go by
+year and month, a month's shown when the page's address names it (see
+conversation_list).
 
 For a friend logged in at the front door (see PageContext.friend), it is theirs:
 their own conversations come first, with their own notes not shown to everyone
@@ -18,13 +20,10 @@ touch."""
 import sqlite3
 from datetime import datetime
 
-from hearth.mail.letters import Letters
 from hearth.mail.people import People, Person
 from hearth.site.api.shared import (
-    CONVERSATIONS_SHOWN,
     Data,
-    conversation_items,
-    listed,
+    conversation_list,
     note_form,
     notes_again,
     page,
@@ -37,50 +36,59 @@ from hearth.site.when import real_in
 from hearth.town.clock import real_clock
 
 
-def letters(context: PageContext) -> Data:
-    """The Letters page's data."""
-    return page(context, _letters)
+def letters(context: PageContext, month: str = "") -> Data:
+    """The Letters page's data, with the conversations of the month `month` names
+    ("2026-11") open in each list's earlier ones (see conversation_list)."""
+
+    def make(
+        context: PageContext, conn: sqlite3.Connection, said: Translated, _: datetime
+    ) -> Data:
+        return _letters(context, conn, said, month)
+
+    return page(context, make)
 
 
 def _letters(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, _: datetime
+    context: PageContext, conn: sqlite3.Connection, said: Translated, month: str
 ) -> Data:
     words, name = context.words, context.names.name
     friend = None if context.friend is None else People(conn).friend(context.friend)
-    letters = Letters(conn)
     if friend is None:
         return {
             "about": words.say("letters.about", name=name),
             "yours": None,
-            **listed(
-                words.say("note.between", name=name),
-                conversation_items(
-                    context, conn, said, letters.conversations(CONVERSATIONS_SHOWN)
-                ),
-                words.say("note.no_notes"),
-            ),
-        }
-    own = letters.conversations(CONVERSATIONS_SHOWN, person=friend.id, own=friend.id)
-    others = letters.conversations(CONVERSATIONS_SHOWN, besides=friend.id)
-    again = _again(context, conn, friend, "conversations.again")
-    return {
-        "about": words.say("letters.about_friend", name=name),
-        "yours": listed(
-            words.say("conversations.yours", name=name),
-            conversation_items(
+            **conversation_list(
                 context,
                 conn,
                 said,
-                own,
-                you=friend.id,
-                write={friend.id: write_back(words, again=again)},
+                words.say("note.between", name=name),
+                words.say("note.no_notes"),
+                month=month,
             ),
+        }
+    again = _again(context, conn, friend, "conversations.again")
+    return {
+        "about": words.say("letters.about_friend", name=name),
+        "yours": conversation_list(
+            context,
+            conn,
+            said,
+            words.say("conversations.yours", name=name),
             words.say("conversations.none_yours", name=name),
+            month=month,
+            person=friend.id,
+            own=friend.id,
+            you=friend.id,
+            write={friend.id: write_back(words, again=again)},
         ),
-        **listed(
+        **conversation_list(
+            context,
+            conn,
+            said,
             words.say("conversations.others"),
-            conversation_items(context, conn, said, others),
             words.say("conversations.none_others"),
+            month=month,
+            besides=friend.id,
         ),
         "friendship": your_friendship(context, conn),
         # What the form is sent with (none: the front door checks its own forms),

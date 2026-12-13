@@ -164,6 +164,31 @@ def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
     ]
 
 
+def test_the_earlier_conversations_of_both_lists_open_by_month(town):
+    conn, owner, _ = town
+    people, letters = People(conn), Letters(conn)
+    wren = people.add("Wren", NOW - timedelta(days=90))
+    september = datetime(2026, 9, 15, 12).astimezone()
+    mine = letters.leave(KEEPER, september, "Mine, long ago.")
+    theirs = letters.leave(wren.id, september, "Wren's, long ago.")
+    letters.screened(theirs, True, september)
+    for hours in range(1, 11):
+        letters.leave(KEEPER, NOW - timedelta(hours=hours), "Lately.")
+        sent = letters.leave(wren.id, NOW - timedelta(hours=hours), "Lately.")
+        letters.screened(sent, True, NOW)
+    shown = note(owner, month="2026-09")
+    opened = {}
+    for key in ("yours", "letters"):
+        [year] = shown[key]["earlier"]["years"]
+        [[opened[key]]] = [month["items"] for month in year["months"]]
+    assert (opened["yours"]["id"], opened["letters"]["id"]) == (
+        mine.conversation,
+        theirs.conversation,
+    )
+    # Wren's can be written back in as Wren, on this machine, as their latest can.
+    assert opened["letters"]["write"] == write_back(owner.words, sender=wren.id)
+
+
 def test_the_owner_can_write_back_as_a_friend_on_this_machine_alone(town):
     conn, owner, _ = town
     people, letters = People(conn), Letters(conn)

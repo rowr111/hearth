@@ -7,7 +7,7 @@ write back, then everyone else's; the form to write, and when they can write
 again."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from api_town import NOW, at_the_door, in_japanese, strings, translate
 
@@ -205,6 +205,64 @@ def test_a_long_conversation_folds_its_earlier_letters_and_says_where_it_stands(
     assert conversation["earlier"]["summary"] == words.say(
         "conversations.earlier", count=3
     )
+
+
+def test_the_conversations_before_the_latest_go_by_year_and_month(town):
+    conn, _, visitor = town
+    words, store = visitor.words, Letters(conn)
+    for hours in range(1, 11):
+        store.leave(KEEPER, NOW - timedelta(hours=hours), "Lately.")
+    for month, day in ((10, 20), (10, 10), (9, 15)):
+        store.leave(KEEPER, datetime(2026, month, day, 12).astimezone(), "This year.")
+    december = store.leave(KEEPER, datetime(2025, 12, 15, 12).astimezone(), "Before.")
+    shown = letters(visitor)
+    assert len(shown["items"]) == 10
+
+    def count(conversations):
+        return words.say("conversations.count", count=conversations)
+
+    # Newest first, by the month of each one's latest letter, with how many in each
+    # year and month; the newest year open, and no month.
+    earlier = shown["earlier"]
+    assert [(y["year"], y["count"], y["open"]) for y in earlier["years"]] == [
+        ("2026", count(3), True),
+        ("2025", count(1), False),
+    ]
+    assert [
+        [(m["month"], m["name"], m["count"], m["items"]) for m in year["months"]]
+        for year in earlier["years"]
+    ] == [
+        [
+            ("2026-10", "October", count(2), None),
+            ("2026-09", "September", count(1), None),
+        ],
+        [("2025-12", "December", count(1), None)],
+    ]
+    # The month the address names opens, its year too.
+    opened = letters(visitor, month="2025-12")["earlier"]
+    assert [year["open"] for year in opened["years"]] == [True, True]
+    [last_year] = opened["years"][1]["months"]
+    assert [c["id"] for c in last_year["items"]] == [december.conversation]
+    # Nothing opens for a month with none before the latest, or no month at all.
+    for month in ("2026-11", "2026-13", "december"):
+        assert letters(visitor, month=month)["earlier"] == earlier
+
+
+def test_a_friend_s_own_earlier_conversations_can_be_written_back_in(town):
+    conn, _, visitor = town
+    store = Letters(conn)
+    mossy = People(conn).add("Mossy", NOW - timedelta(days=90))
+    oldest = store.leave(mossy.id, datetime(2026, 9, 15, 12).astimezone(), "Long ago.")
+    for hours in range(1, 11):
+        store.leave(mossy.id, NOW - timedelta(hours=hours), "Lately.")
+    shown = letters(at_the_door(visitor, mossy), month="2026-09")
+    # Their own, not checked yet, as their latest are, with the same form.
+    [year] = shown["yours"]["earlier"]["years"]
+    [[conversation]] = [month["items"] for month in year["months"]]
+    assert conversation["id"] == oldest.conversation
+    assert conversation["write"] == shown["yours"]["items"][0]["write"]
+    # No one else has any.
+    assert shown["earlier"] is None
 
 
 def test_a_friend_s_letters_say_how_well_the_resident_knows_them(town):

@@ -15,19 +15,29 @@
 // What hearth says to a form is said on it, as on the note page, and once a note
 // they sent has been checked, it says how that went. And it says how well the
 // resident knows them, once they have been in touch.
+//
+// Under each list, the conversations before its latest go by year and month, a
+// month's opening under it when the address names it ("?month=2026-11").
 
 import { useSearchParams } from "react-router";
-import { type PageData, useForms } from "../data/asking";
+import { dataPath, type PageData, useForms } from "../data/asking";
 import type { LettersPage } from "../data/letters";
-import { AskedPage, Conversations, useLetterForms, Write } from "../shown";
+import {
+  AskedPage,
+  Conversations,
+  shownConversations,
+  useLetterForms,
+  Write,
+} from "../shown";
 
-// The page's data, the same whatever the address asks: the pin to answer is the
-// form's alone.
-const DATA: PageData = { path: "/api/letters", passes: [] };
+// The page's data, with the month of earlier conversations open, if its address
+// names one ("?month=2026-11"): the pin to answer is the form's alone.
+const DATA: PageData = { path: "/api/letters", passes: ["month"] };
 
 export function Letters() {
+  const [search] = useSearchParams();
   return (
-    <AskedPage<LettersPage> path={DATA.path}>
+    <AskedPage<LettersPage> path={dataPath(DATA, search)}>
       {(shown) => <LettersCards shown={shown} />}
     </AskedPage>
   );
@@ -45,8 +55,8 @@ function LettersCards({ shown }: { shown: LettersPage }) {
       : undefined,
   );
   const forms = useLetterForms(outcome, act, sending, [
-    ...(yours?.items ?? []),
-    ...shown.items,
+    ...shownConversations(yours),
+    ...shownConversations(shown),
   ]);
   if (!write || !yours) {
     return (

@@ -11,11 +11,12 @@ import type { NotePage } from "../data/note";
 import type { WriteBack } from "../data/shared";
 import {
   columns,
+  conversationList,
   conversationOf,
+  earlierLetters,
   fakeHearth,
   inApp,
   letterItem,
-  listed,
   MIDNIGHT,
   type Posted,
   sent,
@@ -80,7 +81,7 @@ const SHOWN: NotePage = {
   hiding: null,
   ask: null,
   write: WRITE,
-  yours: listed(
+  yours: conversationList(
     "Your letters with Juniper",
     [
       conversationOf(
@@ -97,7 +98,7 @@ const SHOWN: NotePage = {
   ),
   // A friend's, which here, on the owner's own machine, can be written back in as
   // them.
-  letters: listed(
+  letters: conversationList(
     "Everyone else's letters",
     [
       conversationOf(
@@ -201,6 +202,59 @@ it("shows the form, the owner's conversations and everyone else's, each on its o
   const hide = note?.querySelector("a.hide");
   expect(hide?.getAttribute("href")).toBe("/note?hide=7");
   expect(screen.getByText(SHOWN.updated).tagName).toBe("FOOTER");
+});
+
+it("opens a month of earlier conversations in both lists, keeping the rest of the address", async () => {
+  const opened = (id: number) =>
+    earlierLetters([
+      conversationOf(
+        id,
+        [letterItem({ id, said: { text: `Letter ${id}.` } })],
+        {
+          write: WRITE_BACK,
+        },
+      ),
+    ]);
+  const asked = fakeHearth(
+    (path) =>
+      path.includes("month=2026-11")
+        ? {
+            ...SHOWN,
+            yours: { ...SHOWN.yours, earlier: opened(30) },
+            letters: { ...SHOWN.letters, earlier: opened(31) },
+          }
+        : { ...SHOWN, yours: { ...SHOWN.yours, earlier: earlierLetters() } },
+    { status: 200, body: { said: "Your note is in the mailbox." } },
+  );
+  showAt("/note?about=4");
+  const month = await screen.findByText("November");
+  expect(month.getAttribute("href")).toBe("/note?about=4&month=2026-11");
+  fireEvent.click(month);
+  const mine = (await screen.findByText("Letter 30.")).closest(
+    ".conversation",
+  ) as HTMLElement;
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/note?month=2026-11",
+    expect.anything(),
+  );
+  expect(screen.getByText("Letter 31.").closest("section")?.className).toBe(
+    "notes others",
+  );
+  // Written back in there, it says so there.
+  fireEvent.click(within(mine).getByText("Write back"));
+  fireEvent.change(within(mine).getByLabelText("Write back"), {
+    target: { value: "Still here." },
+  });
+  fireEvent.click(within(mine).getByText("Send"));
+  expect(
+    await within(mine).findByText("Your note is in the mailbox."),
+  ).toBeTruthy();
+  expect(sent(asked)).toEqual([
+    [
+      "/api/note",
+      { token: "the-token", note: "Still here.", conversation: "30" },
+    ],
+  ]);
 });
 
 it("writes back in a friend's conversation as them, and says so there", async () => {

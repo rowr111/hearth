@@ -346,6 +346,33 @@ option:disabled {
   margin-top: 0.4rem;
 }
 
+/* The conversations before a list's latest, under its last one, set apart by a
+   heavier line: each year folded away behind its name, opening with a pointer, and
+   its months set in under it, each a link with how many it has, an open month's
+   conversations under it. */
+.archive {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 2px solid var(--line);
+}
+
+.archive h3 {
+  margin: 0 0 0.25rem;
+}
+
+.archive .year summary {
+  cursor: pointer;
+}
+
+.archive .months {
+  margin: 0.2rem 0 0.4rem;
+  padding-left: 1rem;
+}
+
+.archive .months .conversations {
+  margin-top: 0.25rem;
+}
+
 /* The question whether to take something down (a letter, or a friend's invite),
    as wide as the page. */
 .confirm {

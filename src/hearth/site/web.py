@@ -143,9 +143,10 @@ APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]]
     "/api/town": lambda context, _: panels(context),
     "/api/town/state": lambda context, _: town_state(context),
     "/api/town/cards": lambda context, _: cards(context),
-    # The note page, with the question whether to take a letter down, if it asks.
+    # The note page, with the question whether to take a letter down, if it asks,
+    # and the month of earlier conversations it has open, if any.
     "/api/note": lambda context, query: note(
-        context, hiding=query.get("hide", [""])[0]
+        context, hiding=query.get("hide", [""])[0], month=query.get("month", [""])[0]
     ),
     # The Friends page, with its search, and the question whether to revoke an
     # invite, if it asks.
@@ -154,7 +155,10 @@ APP_DATA: Mapping[str, Callable[[PageContext, Mapping[str, list[str]]], object]]
         search=query.get("q", [""])[0],
         revoking=query.get("revoke", [""])[0],
     ),
-    "/api/letters": lambda context, _: letters(context),
+    # Letters, with the month of earlier conversations it has open, if any.
+    "/api/letters": lambda context, query: letters(
+        context, month=query.get("month", [""])[0]
+    ),
     "/api/about": lambda context, _: about(context),
 }
 

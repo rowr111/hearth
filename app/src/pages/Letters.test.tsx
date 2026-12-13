@@ -11,13 +11,15 @@ import { askAgain, forgetAnswers } from "../data/asking";
 import type { LettersPage } from "../data/letters";
 import type {
   Conversation,
-  Listed,
+  ConversationList,
   WriteBack,
   WriteCard,
 } from "../data/shared";
 import {
   columns,
+  conversationList,
   conversationOf,
+  earlierLetters,
   fakeHearth,
   inApp,
   letterItem,
@@ -49,6 +51,7 @@ const SHOWN: LettersPage = {
     }),
   ],
   nothing: "No notes yet.",
+  earlier: null,
 };
 
 // The page at its address, hearth answering with `shown`.
@@ -109,6 +112,38 @@ it("folds a long conversation's earlier letters away and says where it stands", 
   expect(screen.getByText(stands).className).toBe("status");
 });
 
+it("lists the conversations before the latest by year and month, and opens a month", async () => {
+  const november = conversationOf(3, [
+    letterItem({ id: 3, said: { text: "From November." } }),
+  ]);
+  fakeHearth((path) => ({
+    ...SHOWN,
+    earlier: earlierLetters(path.includes("month=2026-11") ? [november] : null),
+  }));
+  inApp(<Letters />, "/letters");
+  const archive = (await screen.findByText("Earlier letters")).closest(
+    ".archive",
+  ) as HTMLElement;
+  // The newest year open, the one before folded away, each with how many it has.
+  const years = [...archive.querySelectorAll("details")];
+  expect(years.map((year) => year.open)).toEqual([true, false]);
+  expect(years[1]?.querySelector("summary")?.textContent).toBe(
+    "2025 1 conversation",
+  );
+  // A month opens by the page's address, and closes again the same way.
+  const month = within(archive).getByText("November");
+  expect(month.getAttribute("href")).toBe("/letters?month=2026-11");
+  fireEvent.click(month);
+  expect(await within(archive).findByText("From November.")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/letters?month=2026-11",
+    expect.anything(),
+  );
+  expect(within(archive).getByText("November").getAttribute("href")).toBe(
+    "/letters",
+  );
+});
+
 it("says when there are no letters yet", async () => {
   showLetters({ ...SHOWN, items: [] });
   expect((await screen.findByText("No notes yet.")).tagName).toBe("LI");
@@ -161,11 +196,11 @@ const THEIRS: Conversation = conversationOf(
   { heading: "Juniper and you", write: WRITE_BACK },
 );
 
-const YOURS: Listed<Conversation> = {
-  heading: "Your letters with Juniper",
-  items: [THEIRS],
-  nothing: "You have not written to Juniper yet.",
-};
+const YOURS: ConversationList = conversationList(
+  "Your letters with Juniper",
+  [THEIRS],
+  "You have not written to Juniper yet.",
+);
 
 // Letters as a friend at the front door sees it: the form to write beside the
 // letters, their own conversations first and everyone else's after.

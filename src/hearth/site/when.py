@@ -20,17 +20,21 @@ always agree; only their words come from the wording files.
 import math
 from datetime import datetime, timedelta
 
-from babel.dates import format_skeleton, format_time, get_datetime_format
+from babel.dates import format_date, format_skeleton, format_time, get_datetime_format
 
 from hearth.languages import LANGUAGES
 from hearth.site.words import Words
 from hearth.town.clock import day_number, part_of_day, to_local, year_and_day
 
 # A date in full, as Unicode's locale data names the pattern: the year, the month
-# shortened, the weekday shortened, and the day ("Sun, Nov 29, 2026"); and a month
-# of a year, the month in full ("November 2026").
+# shortened, the weekday shortened, and the day ("Sun, Nov 29, 2026"); a month of a
+# year, the month in full ("November 2026"); and a year alone ("2026").
 DATE_IN_FULL = "yMMMEd"
 MONTH_OF_YEAR = "yMMMM"
+YEAR = "y"
+# A month's name in full, standing alone, as a pattern ("November"): the locale data
+# has no pattern by that name to ask for.
+MONTH_NAME = "LLLL"
 
 
 def real_when(words: Words, moment: datetime, seconds: bool = False) -> str:
@@ -47,6 +51,18 @@ def real_month(words: Words, moment: datetime) -> str:
     """The real month a real moment was in, with its year, as a browser would write
     it in the page's language ("November 2026")."""
     return format_skeleton(MONTH_OF_YEAR, to_local(moment), locale=_locale(words))
+
+
+def real_year(words: Words, moment: datetime) -> str:
+    """The real year a real moment was in, as a browser would write it in the page's
+    language ("2026")."""
+    return format_skeleton(YEAR, to_local(moment), locale=_locale(words))
+
+
+def real_month_name(words: Words, moment: datetime) -> str:
+    """The real month a real moment was in, by name alone, as a browser would write
+    it in the page's language ("November")."""
+    return format_date(to_local(moment), MONTH_NAME, locale=_locale(words))
 
 
 def real_in(words: Words, moment: datetime, now: datetime) -> str:
