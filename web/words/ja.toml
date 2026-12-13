@@ -159,7 +159,7 @@ earlier = "これまでの月"
 [cards.books]
 title = "本棚"
 by = "{author}"
-from = "『{book}』より、{when}"
+lines = "書き写し{count}件"
 reading = "いま読んでいる本"
 nothing_reading = "いまは何も読んでいません。"
 how_far = "{percent}%まで読みました"

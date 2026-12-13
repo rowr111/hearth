@@ -89,8 +89,9 @@ LETTER_CHARS = 140
 LOOKUPS_SHOWN = 5
 # How many of the things it mended lately the shelf of half-mended things shows.
 MENDED_SHOWN = 5
-# How many of the newest lines of its notebook the bookshelf shows.
-NOTEBOOK_SHOWN = 30
+# How many of the newest lines of its notebook the bookshelf shows, from each book
+# (with how many it copied from that book in all).
+NOTEBOOK_SHOWN = 10
 # Where the weather comes from, credited wherever it is shown.
 OPEN_METEO = "https://open-meteo.com/"
 # Each need as a gauge, named for what fills it: a full gauge means the need is well
@@ -736,9 +737,10 @@ def _books_card(context: PageContext, conn: sqlite3.Connection) -> Data:
     """The den's bookshelf (see reading.books): the book it is reading, by its title
     and who it is by in the page's language, with how far along it is; those it
     has finished, the one it read last first, with how many times, past once; and
-    the newest NOTEBOOK_SHOWN lines of its notebook, each as it was copied out,
-    marked with its book's language where that is not the page's, with which book
-    it is from and when, in a sentence."""
+    its notebook, by book, the one it copied from last first and open, each with
+    how many lines it copied from it and the newest NOTEBOOK_SHOWN of them, each as
+    it was copied out, marked with its book's language where that is not the
+    page's, with when."""
     words, name = context.words, context.names.name
     reading, finished, notebook = None, [], []
     if context.books_folder is not None:
@@ -762,19 +764,24 @@ def _books_card(context: PageContext, conn: sqlite3.Connection) -> Data:
                     ),
                 }
             )
-        for copied in shelf.notebook(NOTEBOOK_SHOWN):
-            line: dict[str, str] = {"text": copied.line}
-            if copied.book.language != context.language:
-                line["lang"] = copied.book.language
-            when = {"time": town_moment(words, copied.at, context.clock)}
+        for n, copied_from in enumerate(shelf.notebook(NOTEBOOK_SHOWN)):
+            lines = []
+            for copied in copied_from.newest:
+                line: dict[str, str] = {"text": copied.line}
+                if copied.book.language != context.language:
+                    line["lang"] = copied.book.language
+                lines.append(
+                    {
+                        "said": line,
+                        "when": town_moment(words, copied.at, context.clock),
+                    }
+                )
             notebook.append(
                 {
-                    "said": line,
-                    "from": words.parts(
-                        "cards.books.from",
-                        book=_named(context, copied.book)["title"],
-                        when=when,
-                    ),
+                    "title": _named(context, copied_from.book)["title"],
+                    "count": words.say("cards.books.lines", count=copied_from.count),
+                    "open": n == 0,
+                    "lines": lines,
                 }
             )
     return {

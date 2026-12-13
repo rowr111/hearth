@@ -18,6 +18,7 @@ import { PaintedPreviews, PaintingShown } from "../Painting";
 import { Popup } from "../Popup";
 import {
   DiaryArticle,
+  Fold,
   Items,
   SaidText,
   Sentence,
@@ -594,8 +595,10 @@ function DiaryCard({ card }: { card: TownCards["diary"] }) {
 
 // The den's bookshelf, while `card` is given: a popup with the book it is reading
 // now and how far along, the books it has finished, and its notebook of lines it
-// loved, newest first, each with which book it is from and when. Closing it tells
-// `onClose`.
+// loved, each book a fold with how many lines it copied from it, the one it copied
+// from last open, its lines newest first, each with when. It keeps one size (see
+// .bookshelf in style.css), so opening or closing a book never changes it. Closing
+// it tells `onClose`.
 export function BookshelfPopup({
   card,
   onClose,
@@ -606,7 +609,7 @@ export function BookshelfPopup({
   return (
     <Popup open={card !== null} onClose={onClose} close={card?.close ?? ""}>
       {card && (
-        <>
+        <div className="bookshelf">
           <h2>{card.title}</h2>
           <h3>{card.readingHeading}</h3>
           {card.reading ? (
@@ -635,23 +638,34 @@ export function BookshelfPopup({
           )}
           <h3>{card.notebookHeading}</h3>
           {card.notebook.length ? (
-            <ul className="notebook">
-              {card.notebook.map((copied, n) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: newest first, as sent
-                <li key={n}>
-                  <blockquote className="copied">
-                    <SaidText said={copied.said} />
-                  </blockquote>
-                  <span className="status">
-                    <Sentence parts={copied.from} />
-                  </span>
-                </li>
+            <div className="notebook">
+              {card.notebook.map((book) => (
+                <Fold
+                  key={book.title}
+                  heading={<span className="book-title">{book.title}</span>}
+                  count={book.count}
+                  open={book.open}
+                >
+                  <ul>
+                    {book.lines.map((copied, n) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: newest first, as sent
+                      <li key={n}>
+                        <blockquote className="copied">
+                          <SaidText said={copied.said} />
+                        </blockquote>
+                        <span className="status">
+                          <When time={copied.when} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Fold>
               ))}
-            </ul>
+            </div>
           ) : (
             <p>{card.nothingCopied}</p>
           )}
-        </>
+        </div>
       )}
     </Popup>
   );

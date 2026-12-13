@@ -192,11 +192,12 @@ earlier = "Earlier months"
 
 # The den's bookshelf, which opens in a popup: the book it is reading now and how
 # far along it is, the books it has finished (and how many times, past once), and
-# its notebook of lines it loved, each with its book and when it copied it out.
+# its notebook of lines it loved, by book, each book with how many lines it copied
+# from it, and each line with when it copied it out.
 [cards.books]
 title = "The bookshelf"
 by = "by {author}"
-from = "from {book}, {when}"
+lines = { one = "{count} line", other = "{count} lines" }
 reading = "Reading now"
 nothing_reading = "Not reading anything just now."
 how_far = "{percent}% of the way through"

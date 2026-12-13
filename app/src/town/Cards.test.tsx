@@ -300,12 +300,21 @@ const CARDS: TownCards = {
     notebookHeading: "Juniper's notebook",
     notebook: [
       {
-        said: { text: "I went to the woods." },
-        from: ["from Walden, ", { time: MORNING }],
+        title: "Walden",
+        count: "2 lines",
+        open: true,
+        lines: [
+          { said: { text: "I went to the woods." }, when: MORNING },
+          { said: { text: "Simplify, simplify." }, when: MORNING },
+        ],
       },
       {
-        said: { text: "Ichi, ni, san.", lang: "ja" },
-        from: ["from Buying Mittens, ", { time: MORNING }],
+        title: "Buying Mittens",
+        count: "1 line",
+        open: false,
+        lines: [
+          { said: { text: "Ichi, ni, san.", lang: "ja" }, when: MORNING },
+        ],
       },
     ],
     nothingCopied: "Nothing copied out yet.",
@@ -642,21 +651,28 @@ it("opens the bookshelf in a popup: reading now, finished, and the notebook", ()
   inApp(<BookshelfPopup card={CARDS.books} onClose={closed} />);
   const dialog = screen.getByText("The bookshelf").closest("dialog");
   expect(dialog?.hasAttribute("open")).toBe(true);
-  expect(screen.getByText("Walden").closest("p")?.textContent).toBe(
+  const reading = screen.getByText("40% of the way through").closest("p");
+  expect(reading?.textContent).toBe(
     "Walden by Henry David Thoreau40% of the way through",
   );
   expect(screen.getByText("Winnie-the-Pooh").closest("li")?.textContent).toBe(
     "Winnie-the-Pooh by A. A. Milne read 2 times",
   );
-  // Each line as it was copied out, in its book's own language, with where from.
-  const line = screen.getByText("Ichi, ni, san.");
-  expect(line.getAttribute("lang")).toBe("ja");
-  expect(line.closest("li")?.textContent).toBe(
-    `Ichi, ni, san.from Buying Mittens, ${MORNING.shown}`,
+  // The notebook by book, each with how many lines, the newest book open; each
+  // line as it was copied out, in its book's own language, with when.
+  const walden = screen.getByText("I went to the woods.");
+  expect(walden.closest("blockquote")).toBeTruthy();
+  expect(walden.closest("li")?.textContent).toBe(
+    `I went to the woods.${MORNING.shown}`,
   );
-  expect(
-    screen.getByText("I went to the woods.").closest("blockquote"),
-  ).toBeTruthy();
+  expect(walden.closest("details")?.hasAttribute("open")).toBe(true);
+  const mittens = screen.getByText("Ichi, ni, san.");
+  expect(mittens.getAttribute("lang")).toBe("ja");
+  const folded = mittens.closest("details");
+  expect(folded?.hasAttribute("open")).toBe(false);
+  expect(folded?.querySelector("summary")?.textContent).toBe(
+    "Buying Mittens 1 line",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(closed).toHaveBeenCalledOnce();
 });

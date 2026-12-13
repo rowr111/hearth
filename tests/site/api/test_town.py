@@ -1207,14 +1207,23 @@ def test_the_bookshelf_shows_what_it_reads_has_finished_and_copied_out(
     assert card["finished"] == [
         {"title": "Buying Mittens", "by": "by Niimi Nankichi", "times": None}
     ]
-    # Newest first, each as copied, in its own language, with where from and when.
+    # By book, the one it copied from last first and open, each with how many lines
+    # it copied from it; each line as copied, in its own language, with when.
     newest, older = card["notebook"]
-    assert newest["said"] == {"text": line, "lang": "ja"}
-    assert newest["from"] == [
-        "from Buying Mittens, ",
-        {"time": town_moment(ENGLISH, NOW - timedelta(hours=1), ManualClock(NOW))},
+    assert [(book["title"], book["open"]) for book in (newest, older)] == [
+        ("Buying Mittens", True),
+        ("Walden", False),
     ]
-    assert older["said"] == {"text": "I went to the woods."}
+    assert newest["count"] == ENGLISH.say("cards.books.lines", count=1)
+    assert newest["lines"] == [
+        {
+            "said": {"text": line, "lang": "ja"},
+            "when": town_moment(ENGLISH, NOW - timedelta(hours=1), ManualClock(NOW)),
+        }
+    ]
+    assert [copied["said"] for copied in older["lines"]] == [
+        {"text": "I went to the woods."}
+    ]
     assert card["notebookHeading"] == "Juniper's notebook"
 
 
@@ -1224,8 +1233,11 @@ def test_the_bookshelf_in_japanese_names_the_books_in_japanese(database, tmp_pat
     assert card["title"] == words.say("cards.books.title")
     assert card["reading"]["title"] == context.book_words[walden.key].title
     assert card["finished"][0]["title"] == context.book_words[mittens.key].title
-    # A line from a book in English is marked so on a Japanese page.
-    assert card["notebook"][1]["said"] == {"text": "I went to the woods.", "lang": "en"}
+    # A book in the notebook by its Japanese title, and a line from a book in
+    # English marked so on a Japanese page.
+    older = card["notebook"][1]
+    assert older["title"] == context.book_words[walden.key].title
+    assert older["lines"][0]["said"] == {"text": "I went to the woods.", "lang": "en"}
 
 
 def test_the_bookshelf_says_when_it_has_nothing_to_show(database):

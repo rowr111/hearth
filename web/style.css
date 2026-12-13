@@ -346,6 +346,11 @@ option:disabled {
   margin-top: 0.4rem;
 }
 
+/* A fold (see Fold in shown.tsx), opened by its heading, with a pointer. */
+.fold > summary {
+  cursor: pointer;
+}
+
 /* The conversations before a list's latest, under its last one, set apart by a
    heavier line: each year folded away behind its name, opening with a pointer, and
    its months set in under it, each a link with how many it has, an open month's
@@ -358,10 +363,6 @@ option:disabled {
 
 .archive h3 {
   margin: 0 0 0.25rem;
-}
-
-.archive .year summary {
-  cursor: pointer;
 }
 
 .archive .months {
@@ -1090,7 +1091,15 @@ h3 {
 
 /* The den's bookshelf, in a popup: a book by its title, a little bolder (not in
    italics, which Japanese does not use), and a line from its notebook set off as a
-   quotation, its line breaks kept. */
+   quotation, its line breaks kept; the notebook's books each a fold, its lines set
+   in under it. The popup is as wide and as tall as a popup may be, whatever is
+   open in it, so opening or closing a book never changes its size; what does not
+   fit scrolls inside it. */
+
+.popup:has(.bookshelf) {
+  width: min(40rem, 92vw);
+  height: 85vh;
+}
 
 .book-title {
   font-weight: 600;
@@ -1101,6 +1110,15 @@ h3 {
   padding-left: 0.6rem;
   white-space: pre-wrap;
   border-left: 3px solid var(--accent);
+}
+
+.notebook .fold + .fold {
+  margin-top: 0.3rem;
+}
+
+.notebook .fold ul {
+  margin: 0.2rem 0 0.4rem;
+  padding-left: 1rem;
 }
 
 /* A letter on the mailbox's card: folded to who, when and its start, opening to the

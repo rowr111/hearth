@@ -153,8 +153,9 @@ export type TownCards = {
   };
   crate: ByMonth<PlayedWork> & { play: string; stop: string };
   // The den's bookshelf, which opens in a popup too: the book it is reading now,
-  // those it has finished, and its notebook of lines it loved, each with which book
-  // it is from and when (`from`, a sentence).
+  // those it has finished, and its notebook of lines it loved, by book, the one it
+  // copied from last first and open, each with how many lines it copied from it
+  // and the newest of them, each with when.
   books: {
     title: string;
     readingHeading: string;
@@ -164,7 +165,12 @@ export type TownCards = {
     finished: { title: string; by: string; times: string | null }[];
     nothingFinished: string;
     notebookHeading: string;
-    notebook: { said: Said; from: Part[] }[];
+    notebook: {
+      title: string;
+      count: string;
+      open: boolean;
+      lines: { said: Said; when: Time }[];
+    }[];
     nothingCopied: string;
     close: string;
   };

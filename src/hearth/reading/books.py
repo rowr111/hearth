@@ -155,6 +155,16 @@ class Copied:
 
 
 @dataclass(frozen=True, slots=True)
+class CopiedFrom:
+    """The lines in the resident's notebook from one book (see Shelf.notebook): the
+    book, how many it copied from it in all, and the last of them, newest first."""
+
+    book: Book
+    count: int
+    newest: tuple[Copied, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class BookWords:
     """How a book is named in a language: its title, its author (and translator,
     if it has one), and the line about it."""
@@ -348,20 +358,32 @@ class Shelf:
             if row["book"] in self._by_key
         ]
 
-    def notebook(self, most: int) -> list[Copied]:
-        """The last `most` lines it copied into its notebook, newest first, from
-        books still on the list."""
+    def notebook(self, most: int) -> list[CopiedFrom]:
+        """Its notebook, by the book each line is from, of the books still on the
+        list: the one it copied from last first, each with how many lines it copied
+        from it in all, and the last `most` of them, newest first."""
         rows = self.conn.execute(
-            "SELECT book, line, copied_at FROM notebook"
-            " ORDER BY copied_at DESC, id DESC LIMIT ?",
+            "SELECT book, line, copied_at, copied FROM ("
+            " SELECT id, book, line, copied_at,"
+            " ROW_NUMBER() OVER ("
+            "  PARTITION BY book ORDER BY copied_at DESC, id DESC) AS nth,"
+            " COUNT(*) OVER (PARTITION BY book) AS copied"
+            " FROM notebook)"
+            " WHERE nth <= ? ORDER BY copied_at DESC, id DESC",
             (most,),
         )
+        # Newest first, so each book comes first with its newest line, and the
+        # books in the order it last copied from them.
+        by_book: dict[str, tuple[int, list[Copied]]] = {}
+        for row in rows:
+            book = self._by_key.get(row["book"])
+            if book is None:
+                continue
+            _, lines = by_book.setdefault(book.key, (row["copied"], []))
+            lines.append(Copied(book, row["line"], parse_db_time(row["copied_at"])))
         return [
-            Copied(
-                self._by_key[row["book"]], row["line"], parse_db_time(row["copied_at"])
-            )
-            for row in rows
-            if row["book"] in self._by_key
+            CopiedFrom(self._by_key[key], count, tuple(lines))
+            for key, (count, lines) in by_book.items()
         ]
 
     def room_today(self, now: datetime) -> bool:

@@ -1,6 +1,6 @@
 // How the app shows hearth's values (see data/): what was written, times, sentences
-// with something in them, links to hearth's pages, lists, thoughts, lines of the
-// feed, diary entries, conversations of letters with the form to write back in
+// with something in them, links to hearth's pages, folds, lists, thoughts, lines of
+// the feed, diary entries, conversations of letters with the form to write back in
 // each, and the ones before the latest by year and month, the question whether to
 // do something that cannot be undone, what hearth
 // said to a form, the form to leave a note, and a page's body under the frame, made
@@ -91,6 +91,31 @@ export function Status({ text }: { text: string | null }) {
       {" "}
       <span className="status">{text}</span>
     </>
+  );
+}
+
+// A fold: its `heading`, with how many things it holds (`count`), quieter, opening
+// to them (`children`); open from the start if `open`, as the newest of several
+// is. A year of earlier letters is one, and a book in the notebook.
+export function Fold({
+  heading,
+  count,
+  open,
+  children,
+}: {
+  heading: ReactNode;
+  count: string;
+  open: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details className="fold" open={open}>
+      <summary>
+        {heading}
+        <Status text={count} />
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -352,10 +377,12 @@ function Earlier({
     <div className="archive">
       <h3>{earlier.heading}</h3>
       {earlier.years.map((year) => (
-        <details key={year.year} className="year" open={year.open}>
-          <summary>
-            {year.year} <span className="status">{year.count}</span>
-          </summary>
+        <Fold
+          key={year.year}
+          heading={year.year}
+          count={year.count}
+          open={year.open}
+        >
           <ul className="months">
             {year.months.map((month) => (
               <li key={month.month}>
@@ -376,7 +403,7 @@ function Earlier({
               </li>
             ))}
           </ul>
-        </details>
+        </Fold>
       ))}
     </div>
   );

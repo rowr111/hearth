@@ -280,21 +280,28 @@ def test_a_line_matches_whatever_its_quotation_marks_and_spaces():
     assert in_pages(None, curly) is None
 
 
-def test_the_notebook_and_the_books_finished_come_newest_first(conn, tmp_path):
-    shelf = shelf_with(
-        conn, tmp_path, {WALDEN.key: "Simplify, simplify.", MITTENS.key: "Snow."}
-    )
-    later = NOW + timedelta(hours=1)
+def test_the_notebook_by_book_and_the_books_finished_come_newest_first(conn, tmp_path):
+    walden = "Simplify, simplify. Live deliberately."
+    shelf = shelf_with(conn, tmp_path, {WALDEN.key: walden, MITTENS.key: "Snow."})
+    hour = timedelta(hours=1)
     shelf.read(shelf.next_pages(WALDEN), NOW, "Plain.", "Simplify, simplify.", True)
-    shelf.read(shelf.next_pages(MITTENS), later, "Cold.", "Snow.", True)
-    assert [(c.book, c.line, c.at) for c in shelf.notebook(5)] == [
-        (MITTENS, "Snow.", later),
-        (WALDEN, "Simplify, simplify.", NOW),
+    shelf.read(shelf.next_pages(MITTENS), NOW + hour, "Cold.", "Snow.", True)
+    shelf.read(shelf.next_pages(WALDEN), NOW + 2 * hour, "Again.", walden[20:], True)
+    # The book it copied from last first, each with how many lines it copied from
+    # it in all, and the last of them, newest first.
+    by_book = shelf.notebook(5)
+    assert [(c.book, c.count) for c in by_book] == [(WALDEN, 2), (MITTENS, 1)]
+    assert [(c.line, c.at) for c in by_book[0].newest] == [
+        ("Live deliberately.", NOW + 2 * hour),
+        ("Simplify, simplify.", NOW),
     ]
-    assert [c.line for c in shelf.notebook(1)] == ["Snow."]
+    assert [(c.count, [line.line for line in c.newest]) for c in shelf.notebook(1)] == [
+        (2, ["Live deliberately."]),
+        (1, ["Snow."]),
+    ]
     assert [(book, standing.finished) for book, standing in shelf.finished_books()] == [
+        (WALDEN, 2),
         (MITTENS, 1),
-        (WALDEN, 1),
     ]
 
 
