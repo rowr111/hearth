@@ -14,7 +14,7 @@ from datetime import timedelta
 
 import pytest
 from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, NOW, RESIDENT, TOWN, built_app
-from front_door import SECRET, item, paired_device
+from front_door import NEEDS_PHP, SECRET, door_constant, item, paired_device
 
 from hearth import storage
 from hearth.cli import build_parser
@@ -26,9 +26,11 @@ from hearth.config import (
 )
 from hearth.frontdoor import sending as sending_module
 from hearth.frontdoor.sending import (
+    ANYONE,
     DATA_PATH,
     MOST_PAINTINGS_A_ROUND,
     MOST_TURNS,
+    MOST_WANTED,
     PACKED_TYPE,
     PAINTING_PATH,
     QUEUE_PATH,
@@ -47,6 +49,7 @@ from hearth.making.works import Works
 from hearth.site.context import PageContext, load_page_context
 from hearth.site.web import (
     FRIEND_DATA,
+    MONTH_PATHS,
     OWNER_DATA,
     PUBLIC_DATA,
     BuiltApp,
@@ -69,7 +72,8 @@ class FakeFrontDoor:
     turn's answers in `turns`, and the friends it named as revoked in `revoked`), it
     keeps each answer once (in `answers`), unless it is `forgetful`, gives what in
     its `queue` has no answer yet, and says who is `watching` (the owner, as hearth
-    names them, and friends by id).
+    names them, and friends by id), and which months of earlier letters are
+    `wanted` (each by whom, and its path).
 
     It keeps the numbers of the paintings it is sent, in `paintings`, and says
     which it has when it takes the shell; unless `paintings` is None, as a front
@@ -89,6 +93,7 @@ class FakeFrontDoor:
         self.revoked: list[str] = []
         self.forgetful = False
         self.watching: list[str] = []
+        self.wanted: list[object] = []
 
     def __call__(self, path, body, headers):
         if self.up_for is not None:
@@ -113,7 +118,11 @@ class FakeFrontDoor:
                 for item_id, answer in sent["answers"].items():
                     self.answers.setdefault(item_id, answer)
             waiting = [item for item in self.queue if item["id"] not in self.answers]
-            said = {"waiting": waiting, "watching": self.watching}
+            said = {
+                "waiting": waiting,
+                "watching": self.watching,
+                "wanted": self.wanted,
+            }
             return 200, json.dumps(said).encode()
         self.sent.append((path, sent))
         said: dict[str, object] = {}
@@ -632,6 +641,103 @@ def test_who_is_watching_is_kept_for_the_loop_to_ask(sending):
     sending.tick()
     sending.sender.send_round()
     assert sending.sender.watching() == frozenset()
+
+
+# --- Months of earlier letters -------------------------------------------------------
+
+MONTH = "/api/letters?month=2026-11"
+NOTE_MONTH = "/api/note?month=2026-11"
+
+
+def public_sent(door):
+    """Each language and path of the public view in each push of data, in turn."""
+    return [
+        {(lang, at) for lang, paths in sent.get("data", {}).items() for at in paths}
+        for path, sent in door.sent
+        if path == DATA_PATH
+    ]
+
+
+def rounds(sending, count=3, seconds=1.0):
+    """Send `count` rounds, `seconds` apart."""
+    for _ in range(count):
+        sending.tick(seconds)
+        sending.sender.send_round()
+
+
+def test_a_month_is_sent_only_while_it_is_wanted(sending):
+    month = {(language, MONTH) for language in LANGUAGES}
+    note_month = {(language, NOTE_MONTH) for language in LANGUAGES}
+    sending.sender.send_round()
+    # The front door says what is wanted at the end of a round's turn: here, in the
+    # public view, and in the owner's while they are watching.
+    sending.door.watching = [KEEPER]
+    sending.door.wanted = [
+        {"person": ANYONE, "path": MONTH},
+        {"person": KEEPER, "path": NOTE_MONTH},
+    ]
+    rounds(sending)
+    assert month <= set().union(*public_sent(sending.door))
+    assert note_month <= set().union(*views_sent(sending.door))
+    # Once it is not, as the front door says at the end of the next round's turn, it
+    # stops, though the rest goes again.
+    sending.door.wanted = []
+    rounds(sending, count=1)
+    before = len(public_sent(sending.door))
+    rounds(sending, seconds=RESEND_AFTER)
+    later = set().union(*public_sent(sending.door)[before:])
+    assert EVERYTHING <= later
+    assert not month & later
+    assert not note_month & set().union(*views_sent(sending.door)[before:])
+    # And all of it goes again once it is wanted again.
+    sending.door.wanted = [{"person": ANYONE, "path": MONTH}]
+    before = len(public_sent(sending.door))
+    rounds(sending)
+    assert month <= set().union(*public_sent(sending.door)[before:])
+
+
+def test_no_month_is_made_but_one_its_view_may_have(sending):
+    mossy = People(sending.conn).add("Mossy", NOW)
+    sending.door.watching = [mossy.id]
+    sending.door.wanted = [
+        # The owner's note page, not the public view's or a friend's.
+        {"person": ANYONE, "path": NOTE_MONTH},
+        {"person": mossy.id, "path": NOTE_MONTH},
+        # For someone not watching.
+        {"person": KEEPER, "path": MONTH},
+        # Not a month of earlier letters.
+        {"person": ANYONE, "path": "/api/letters?month=2026-13"},
+        {"person": ANYONE, "path": "/api/frame?month=2026-11"},
+        {"person": ANYONE, "path": "/api/letters"},
+        # Not as the front door names them.
+        {"person": 7, "path": MONTH},
+        {"who": ANYONE, "path": MONTH},
+        [ANYONE, MONTH],
+        "everything",
+    ]
+    rounds(sending)
+    public = {path for _, path in set().union(*public_sent(sending.door))}
+    assert public == set(PUBLIC_DATA)
+    theirs = {path for _, path in set().union(*views_sent(sending.door, mossy.id))}
+    assert theirs == set(FRIEND_DATA)
+    assert set().union(*views_sent(sending.door)) == set()
+
+
+def test_no_more_months_are_made_in_a_view_than_the_front_door_may_want(sending):
+    sending.door.wanted = [
+        {"person": ANYONE, "path": f"/api/letters?month=2026-{month:02}"}
+        for month in range(1, 13)
+    ]
+    rounds(sending)
+    public = {path for _, path in set().union(*public_sent(sending.door))}
+    assert len(public - set(PUBLIC_DATA)) == MOST_WANTED
+
+
+@NEEDS_PHP
+def test_months_are_named_and_counted_as_the_front_door_does():
+    assert door_constant("store.php", "ANYONE") == ANYONE
+    assert door_constant("store.php", "MOST_WANTED") == MOST_WANTED
+    assert set(door_constant("sent.php", "MONTH_PATHS")) == MONTH_PATHS
 
 
 # --- Where it is sent ----------------------------------------------------------------

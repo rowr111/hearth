@@ -48,7 +48,7 @@ def test_hearth_s_first_turn_makes_the_queue(front_door, tmp_path):
     assert not (tmp_path / "store.sqlite3").exists()
     assert push(front_door, QUEUE, {"answers": {}}) == (
         200,
-        {"waiting": [], "watching": []},
+        {"waiting": [], "watching": [], "wanted": []},
     )
     assert queued(tmp_path) == []
     assert push(front_door, QUEUE, {"answers": {}}, secret="a guess")[0] == 403

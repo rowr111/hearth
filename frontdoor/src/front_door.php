@@ -189,8 +189,8 @@ function serve_asked(array $config, string $method, string $path): void
         $path === HOW_PATH => serve_how($config, $headersOnly),
         $path === ME_PATH => serve_me($config, $headersOnly),
         $path === ANSWER_PATH => serve_answer($config, $visitor, $headersOnly),
-        array_key_exists($data, SENT_DATA)
-            || ($visitor !== null && array_key_exists($data, view_data($visitor['person'])))
+        kept_as(SENT_DATA, $data) !== null
+            || ($visitor !== null && kept_as(view_data($visitor['person']), $data) !== null)
             => serve_data($config, $data, $visitor, $headersOnly),
         preg_match(PAINTING_PATH, $path, $painting) === 1
             => serve_painting($config, $painting[1], $headersOnly),
@@ -235,12 +235,19 @@ function serve_app_page(array $config, bool $headersOnly): void
 
 /**
  * The path the data asked for at `$path` is sent and kept by (see SENT_DATA): Its
- * days with today's thoughts open, when it asks for them, or else the path itself.
+ * days with today's thoughts open, when it asks for them; one of MONTH_PATHS with a
+ * month of earlier letters open, when it names one (see is_month); or else the path
+ * itself.
  */
 function data_path(string $path): string
 {
     $thoughts = $_GET['thoughts'] ?? null;
-    return $path === '/api/days' && $thoughts === '1' ? '/api/days?thoughts=1' : $path;
+    if ($path === '/api/days' && $thoughts === '1') {
+        return '/api/days?thoughts=1';
+    }
+    $month = $_GET['month'] ?? null;
+    $asked = is_string($month) ? $path . '?month=' . $month : '';
+    return is_month($asked) ? $asked : $path;
 }
 
 /**
@@ -249,15 +256,21 @@ function data_path(string $path): string
  * on this device (`$visitor`), their own view of it, if their view has it (see
  * view_data), a friend's Town page panels with their gift form marked (see
  * their_gift_form); and for the owner, their pages' data asked with a search or a
- * question queued for hearth (see take_owners_read).
+ * question queued for hearth (see take_owners_read). A month of earlier letters (see
+ * is_month) is marked as wanted in the view it is asked in, so hearth makes and sends
+ * it while it is (see want).
  */
 function serve_data(array $config, string $path, ?array $visitor, bool $headersOnly): void
 {
     $language = request_language();
-    if ($visitor !== null && $visitor['owner'] && take_owners_read($config, $path, $language, $visitor, $headersOnly)) {
+    $page = explode('?', $path)[0];
+    if ($visitor !== null && $visitor['owner'] && take_owners_read($config, $page, $language, $visitor, $headersOnly)) {
         return;
     }
-    $theirs = $visitor !== null && array_key_exists($path, view_data($visitor['person']));
+    $theirs = $visitor !== null && kept_as(view_data($visitor['person']), $path) !== null;
+    if (is_month($path)) {
+        want(open_store($config), $theirs ? $visitor['person'] : ANYONE, $path);
+    }
     $sent = sent_data($config, $language, $path, $theirs ? $visitor['person'] : null);
     if ($sent === null) {
         respond(503, JSON, '{"refused": ["Nothing here yet."]}', [], $headersOnly);

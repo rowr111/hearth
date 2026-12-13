@@ -207,6 +207,26 @@ FRIEND_DATA: Mapping[str, Callable[[PageContext], object]] = {
     asked: PUBLIC_DATA[asked]
     for asked in ("/api/town", "/api/town/cards", "/api/letters")
 }
+# The data the app asks for with a month of earlier letters open
+# ("/api/letters?month=2026-11"), of these paths, in any view that has them: as the
+# front door is sent it only while someone is looking at it (see frontdoor.sending,
+# and the front door's MONTH_PATHS, the same as these).
+MONTH_PATHS = frozenset({"/api/letters", "/api/note"})
+MONTH_ASKED = re.compile(r"(/api/[a-z]+)\?month=[0-9]{4}-(?:0[1-9]|1[0-2])")
+
+
+def month_data(
+    asked: str, data: Mapping[str, Callable[[PageContext], object]]
+) -> Callable[[PageContext], object] | None:
+    """How the data asked for at `asked` is made, if it is one of MONTH_PATHS with a
+    month of earlier letters open, in a view whose data is `data` (PUBLIC_DATA,
+    OWNER_DATA or FRIEND_DATA) and has that path; else None."""
+    found = MONTH_ASKED.fullmatch(asked)
+    if found is None or found[1] not in MONTH_PATHS or found[1] not in data:
+        return None
+    return _made_at(asked)
+
+
 # What the app asks hearth to do, by path, each with what it is, for the log, if
 # it cannot be saved: the note page's forms, the Friends page's, and the Town page's
 # gift popup's.

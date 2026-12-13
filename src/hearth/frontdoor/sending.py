@@ -26,9 +26,10 @@ yet, those it does not have go, a few a round (see _send_paintings).
 And every round, after sending, hearth takes its turn at the front door's queue of
 what came in at the door (see queue): it brings the answers the front door does not
 have yet, and every friend whose invite is revoked, whose links the front door then
-stops; and is given what is waiting, which is done here, and who is watching at the
-front door, the owner or friends. When something was given, another turn follows
-at once, to bring its answers.
+stops; and is given what is waiting, which is done here, who is watching at the
+front door, the owner or friends, and which months of earlier letters are wanted
+there. When something was given, another turn follows at once, to bring its
+answers.
 
 While someone is watching, their view is made and sent beside the public view, the
 same way: the owner's (OWNER_DATA, every page as the owner's own page makes it,
@@ -38,6 +39,12 @@ round after they come, so their pages wait as little as can be; once they are no
 watching, it stops, and all of it goes again when they come back. Who is watching
 is kept for the loop to ask too, so each friend there is offered gifts of their own
 (see watching, and loop.gifts).
+
+A month of earlier letters (see MONTH_PATHS), which only a page with it open asks
+for, is made only while the front door says someone is looking at it, in the public
+view or in the view of someone watching, and sent with that view the same way, all
+of it in the round after it is first wanted; once it is not, it stops, and all of it
+goes again if it is wanted again.
 
 Every request is signed with the secret only hearth and the front door share (see
 secret): HMAC-SHA256 over its time, in milliseconds, its path and its body. Each
@@ -80,6 +87,7 @@ from hearth.site.web import (
     OWNER_DATA,
     PUBLIC_DATA,
     BuiltApp,
+    month_data,
     served_version,
 )
 from hearth.toml_files import is_whole
@@ -100,6 +108,11 @@ MOST_TURNS = 5
 # The most items the front door gives at a turn, as it gives them (its
 # MOST_WAITING): a turn giving more is not taken.
 MOST_ITEMS = 20
+# Whom the front door says a month of earlier letters is wanted for when it is
+# wanted in the public view, as it names them (its ANYONE); and the most months one
+# view may have wanted at once (its MOST_WANTED): any more it names are not made.
+ANYONE = ""
+MOST_WANTED = 6
 # Where the front door's own words are in the wording.
 DOOR_WORDS = "door."
 # The town's state is made every round, ROUND_SECONDS apart, and the rest of the
@@ -188,6 +201,10 @@ class Sender:
         # Who of them were watching at hearth's last turn there, for another thread
         # to ask (see watching): replaced whole at each turn, never changed.
         self._watching: frozenset[str] = frozenset()
+        # The months of earlier letters wanted at the front door at hearth's last
+        # turn there, in each view, by whom it is for (ANYONE for the public view's),
+        # each with how it is made, by its path (see _wants).
+        self._wanted: dict[str, ViewData] = {}
         # The version of the shell the front door said it has, or None while that
         # is not known, or it has none; and the numbers of the paintings it has, as
         # it said when it took the shell, and those sent it since, or None while
@@ -224,14 +241,19 @@ class Sender:
 
     def send_round(self) -> None:
         """One round: the town's state, and, every REST_EVERY rounds, the rest of the
-        data, each sent if it changed or is due again, the view of each who is
-        watching too; the shell first, if the front door does not have this one,
-        and, with the rest of the data, before it, the paintings it does not have
-        (see _send_paintings); then hearth's turn at the queue."""
+        data, with the months wanted (see _wants), each sent if it changed or is due
+        again, the view of each who is watching too; the shell first, if the front
+        door does not have this one, and, with the rest of the data, before it, the
+        paintings it does not have (see _send_paintings); then hearth's turn at the
+        queue."""
         everything = self._rounds % REST_EVERY == 0
         self._rounds += 1
         try:
-            made = self._make(self._context, PUBLIC_DATA, everything)
+            made = self._make(
+                self._context,
+                self._data_for(ANYONE),
+                everything or ANYONE in self._came,
+            )
             views = {
                 person: self._make(
                     *self._view_of(person), everything or person in self._came
@@ -292,12 +314,17 @@ class Sender:
 
     def _view_of(self, person: str) -> tuple[PageContext, ViewData]:
         """The view of `person`, watching at the front door: the context it is made
-        from, and its data. The owner's, as the owner's own page makes it; a
-        friend's, as the public view makes it for them, without hearth's own page's
-        form token, as for the owner's."""
+        from, and its data, with the months wanted in it. The owner's, as the
+        owner's own page makes it; a friend's, as the public view makes it for them,
+        without hearth's own page's form token, as for the owner's."""
         if person == KEEPER:
-            return self._owner, OWNER_DATA
-        return replace(self._context, friend=person), FRIEND_DATA
+            return self._owner, self._data_for(person)
+        return replace(self._context, friend=person), self._data_for(person)
+
+    def _data_for(self, who: str) -> ViewData:
+        """The data of the view of `who` (see _data_of), with the months wanted in
+        it at the front door (see _wants)."""
+        return {**_data_of(who), **self._wanted.get(who, {})}
 
     def _make(self, context: PageContext, data: ViewData, everything: bool) -> Made:
         """The data at each path in `data` (or only the town's state, if it has it,
@@ -353,8 +380,9 @@ class Sender:
     def _take_turns(self) -> None:
         """hearth's turns at the queue (see queue): with each, the answers the front
         door does not have yet, as many as fit (see _fitting), and every friend whose
-        invite is revoked; for each, what is waiting, done here, and who is watching.
-        While something is given, or answers are left to bring, another turn
+        invite is revoked; for each, what is waiting, done here, who is watching,
+        and which months are wanted. While something is given, or answers are left
+        to bring, another turn
         follows, MOST_TURNS at most. Raises NotTaken, or sqlite3.Error or
         StorageError if the database cannot be written just now."""
         with closing(storage.connect(self._owner.database)) as conn:
@@ -371,6 +399,7 @@ class Sender:
                 said = self._push(QUEUE_PATH, json.dumps(turn).encode("utf-8"))
                 answers.delivered(sending, real_clock(self._owner.clock).now())
                 self._watched(said.get("watching"), friends)
+                self._wants(said.get("wanted"))
                 waiting = said.get("waiting")
                 if not isinstance(waiting, list):
                     raise NotTaken("its answer could not be read")
@@ -404,6 +433,37 @@ class Sender:
             self._sent_views[person] = {}
             self._came.add(person)
         self._watching = frozenset(now)
+
+    def _wants(self, wanted: object) -> None:
+        """Which months of earlier letters are `wanted` at the front door, as it
+        says: each by whom it is wanted for, ANYONE for the public view, or someone
+        watching (see _watched), and its path with the month open, of the data of
+        that view (see month_data); MOST_WANTED in a view at most. While one is, it
+        is made and sent with its view, all of it in the round after it is first
+        wanted; once it is not, what was sent of it is forgotten, so all of it goes
+        again if it is wanted again. Anything else named is left out."""
+        named = wanted if isinstance(wanted, list) else []
+        now: dict[str, dict[str, Callable[[PageContext], object]]] = {}
+        for entry in named:
+            who = entry.get("person") if isinstance(entry, dict) else None
+            asked = entry.get("path") if isinstance(entry, dict) else None
+            if not isinstance(who, str) or not isinstance(asked, str):
+                continue
+            if who != ANYONE and who not in self._sent_views:
+                continue
+            make = month_data(asked, _data_of(who))
+            view = now.setdefault(who, {})
+            if make is not None and len(view) < MOST_WANTED:
+                view[asked] = make
+        for who, view in now.items():
+            if set(view) - set(self._wanted.get(who, {})):
+                self._came.add(who)
+        for who, view in self._wanted.items():
+            sent = self._sent if who == ANYONE else self._sent_views.get(who, {})
+            for asked in set(view) - set(now.get(who, {})):
+                for language in LANGUAGES:
+                    sent.pop((language, asked), None)
+        self._wanted = {who: view for who, view in now.items() if view}
 
     def _push(self, path: str, body: bytes) -> dict[str, object]:
         """Send `body` to `path` at the front door, packed and signed: what it
@@ -573,6 +633,14 @@ def _fitting(answers: Mapping[str, dict[str, object]]) -> dict[str, dict[str, ob
             break
         fitting[item_id] = answer
     return fitting
+
+
+def _data_of(who: str) -> ViewData:
+    """The data of the view of `who`, as the front door names them: the public
+    view's, for ANYONE; the owner's, as hearth names them; or a friend's."""
+    if who == ANYONE:
+        return PUBLIC_DATA
+    return OWNER_DATA if who == KEEPER else FRIEND_DATA
 
 
 def _shell_of(said: Mapping[str, object]) -> str | None:

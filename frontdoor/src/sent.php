@@ -14,7 +14,9 @@ declare(strict_types=1);
  * Nothing here takes a file name from what it is sent: data is
  * kept only for the paths in SENT_DATA, each in a file named there, and a view's
  * only for those in its view_data, in a folder named by whom it is for, the owner or
- * a friend's id, each checked first; the app's
+ * a friend's id, each checked first (and for a month of earlier letters asked for
+ * with one of them, in a file named there with the month, checked to be one: see
+ * kept_as); the app's
  * files are listed under names the front door gives them; and a painting's picture
  * is named by its number alone, checked to be one first. Every file is written
  * whole, beside the one it replaces and renamed over it, so a visitor never reads
@@ -54,6 +56,14 @@ const FRIEND_DATA = [
 ];
 const VIEW_FRESH_FOR = 90;
 const VIEW_KEPT_FOR = 2 * VIEW_FRESH_FOR;
+// The data the app asks for with a month of earlier letters open ("?month=2026-11"),
+// of these paths, in any view that has them (Letters, and the owner's note page).
+// Hearth makes and sends a month only while someone is looking at it (see want), so
+// each is kept in a file of its own, named for its path's and the month
+// ("letters-2026-11", see kept_as), given only while fresh, as a view's pieces are,
+// and deleted as they are (see forget_old_views).
+const MONTH_PATHS = ['/api/letters', '/api/note'];
+const MONTH_PATH = '~^(/api/[a-z]+)\?month=([0-9]{4}-(?:0[1-9]|1[0-2]))$~D';
 
 // The types of the app's files that are kept, by extension, as hearth serves them;
 // what an app's file may be called (in its build's assets folder, of one of those
@@ -139,7 +149,7 @@ function data_problem(array $sent): ?string
                 return 'not a language here';
             }
             foreach ($paths as $path => $text) {
-                if (!array_key_exists($path, $kept)) {
+                if (!is_string($path) || kept_as($kept, $path) === null) {
                     return 'not a path here';
                 }
                 if (!is_string($text) || !json_validate($text)) {
@@ -174,16 +184,19 @@ function keep_data(array $config, array $sent): void
 }
 
 /**
- * Delete every piece of a view not sent for VIEW_KEPT_FOR, and the folders that
- * leaves empty. It is no longer given by then (see sent_data), and so nothing someone
- * was shown, such as a note of theirs waiting to be checked that was then discarded,
- * stays here for long once they stop watching, or may no longer watch.
+ * Delete every piece of a view, and every month of the public view's (see
+ * MONTH_PATHS), not sent for VIEW_KEPT_FOR, and the folders that leaves empty. It is
+ * no longer given by then (see sent_data), and so nothing someone was shown, such
+ * as a note of theirs waiting to be checked that was then discarded, stays here for
+ * long once they stop watching, or may no longer watch; nor a month, with a letter
+ * taken down since, once no one is looking at it.
  */
 function forget_old_views(array $config): void
 {
     $views = $config['data'] . '/sent-views';
+    $months = $config['data'] . '/sent/*/*-[0-9][0-9][0-9][0-9]-[0-9][0-9].json';
     $old = time() - VIEW_KEPT_FOR;
-    foreach (glob($views . '/*/*/*.json') ?: [] as $file) {
+    foreach ([...(glob($views . '/*/*/*.json') ?: []), ...(glob($months) ?: [])] as $file) {
         if (filemtime($file) < $old) {
             unlink($file);
         }
@@ -201,21 +214,49 @@ function forget_old_views(array $config): void
 /**
  * The data last sent for `$path` in `$language`, as JSON text, in the view of
  * `$person` (the owner, or a friend by id) if one is given, else the public view; or
- * null if none has been. A view is sent only while its person is watching, and its
- * every piece at least once a minute then, so a piece sent longer ago than
- * VIEW_FRESH_FOR is not given, but asked again until hearth sends it anew.
+ * null if none has been. A view is sent only while its person is watching, and a
+ * month (see MONTH_PATHS) only while someone is looking at it, and their every
+ * piece at least once a minute then, so a piece sent longer ago than VIEW_FRESH_FOR
+ * is not given, but asked again until hearth sends it anew.
  */
 function sent_data(array $config, string $language, string $path, ?string $person = null): ?string
 {
     $kept = $person === null ? SENT_DATA : view_data($person);
-    if (!in_array($language, LANGUAGES, true) || !array_key_exists($path, $kept)) {
+    if (!in_array($language, LANGUAGES, true) || kept_as($kept, $path) === null) {
         return null;
     }
     $file = data_file($config, $language, $path, $person);
-    if (!is_file($file) || ($person !== null && filemtime($file) < time() - VIEW_FRESH_FOR)) {
+    $whileWatched = $person !== null || is_month($path);
+    if (!is_file($file) || ($whileWatched && filemtime($file) < time() - VIEW_FRESH_FOR)) {
         return null;
     }
     return (string) file_get_contents($file);
+}
+
+/**
+ * The name of the file the data at `$path` is kept in, in a view whose data is
+ * `$data` (SENT_DATA, or a view's: see view_data): the name `$data` gives it, or, for
+ * one of MONTH_PATHS `$data` has, asked with a month open, that name with the month
+ * ("letters-2026-11"); or null if the view has no such data.
+ */
+function kept_as(array $data, string $path): ?string
+{
+    if (array_key_exists($path, $data)) {
+        return $data[$path];
+    }
+    if (!is_month($path, $month) || !array_key_exists($month[1], $data)) {
+        return null;
+    }
+    return $data[$month[1]] . '-' . $month[2];
+}
+
+/**
+ * Whether `$path` is one of MONTH_PATHS asked with a month open; if so, `$month`
+ * is given the path and the month.
+ */
+function is_month(string $path, ?array &$month = null): bool
+{
+    return preg_match(MONTH_PATH, $path, $month) === 1 && in_array($month[1], MONTH_PATHS, true);
 }
 
 /**
@@ -240,10 +281,11 @@ function view_data(string $person): array
  */
 function data_file(array $config, string $language, string $path, ?string $person = null): string
 {
+    $name = kept_as($person === null ? SENT_DATA : view_data($person), $path)
+        ?? throw new \InvalidArgumentException('not a path here');
     if ($person === null) {
-        return $config['data'] . '/sent/' . $language . '/' . SENT_DATA[$path] . '.json';
+        return $config['data'] . '/sent/' . $language . '/' . $name . '.json';
     }
-    $name = view_data($person)[$path];
     return $config['data'] . '/sent-views/' . $person . '/' . $language . '/' . $name . '.json';
 }
 

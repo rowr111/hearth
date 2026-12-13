@@ -8,8 +8,9 @@ declare(strict_types=1);
  * it does not have; the public view's data, to /from-hearth/data; each painting's
  * picture, once, to /from-hearth/painting; and hearth's turn at the queue
  * (see store), at /from-hearth/queue, which brings the answers to what it did and
- * the friends it has revoked, and is answered with what is waiting for it, and
- * who is watching, the owner or friends. Each push is checked before
+ * the friends it has revoked, and is answered with what is waiting for it, who is
+ * watching, the owner or friends, and which months of earlier letters are wanted,
+ * and in whose view. Each push is checked before
  * anything is taken from it: no bigger than MAX_PUSH_BYTES; signed with the secret
  * only hearth and the front door share (HMAC-SHA256 over its time, its path and its
  * body, compared in constant time), so no one else can send one; within
@@ -32,7 +33,8 @@ const PACKED_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 /**
  * Take a push to `$path` (one of PUSH_PATHS): its status, and what to answer, which
  * on success is the version of the shell the front door now serves, or, for hearth's
- * turn at the queue, what is waiting for it there, and who is watching.
+ * turn at the queue, what is waiting for it there, who is watching, and which months
+ * are wanted.
  */
 function take_push(array $config, string $path): array
 {

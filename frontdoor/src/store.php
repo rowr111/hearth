@@ -17,7 +17,9 @@ declare(strict_types=1);
  * leave once (see gifts_left_lately). A gift a friend leaves anonymously is given to
  * hearth as from someone it does not name, so only the front door knows who left it,
  * for that day. And, for ten minutes each, the tries each network address makes at
- * what is limited, the address kept only scrambled (see tried).
+ * what is limited, the address kept only scrambled (see tried); and, while someone
+ * is looking at one, each month of earlier letters asked for, in whose view (see
+ * want), so hearth makes and sends it then and only then.
  *
  * It keeps SQLite's own journal, not a write-ahead log, which needs every reader
  * on the one machine; a web host's storage may be shared between machines.
@@ -100,6 +102,17 @@ const LEFT_LATELY = "method = 'POST' AND person = ? AND asked_at > ? "
 // try is forgotten that long after it.
 const MOST_TRIES = 10;
 const TRIES_COUNTED_FOR_MS = 10 * 60 * 1000;
+// Whom a month of earlier letters asked for in the public view is wanted for (see
+// want): anyone, as it names no one (hearth's sending.py has the same); a month in
+// the owner's or a friend's view is wanted for them. How long a month is wanted
+// after it was last asked for, in milliseconds, as long as a device counts as
+// watching (WATCHING_FOR_MS), as the app asks for its page's data every few seconds
+// while it is open, and marked again at most every SEEN_EVERY_MS; and the most
+// months one view may have wanted at once (hearth's sending.py has the same), so no
+// one can have hearth make more than a few.
+const ANYONE = '';
+const WANTED_FOR_MS = 90 * 1000;
+const MOST_WANTED = 6;
 
 const STORE_SCHEMA = <<<'SQL'
     CREATE TABLE IF NOT EXISTS queue (
@@ -141,6 +154,12 @@ const STORE_SCHEMA = <<<'SQL'
         at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS tries_by_who ON tries (who, at);
+    CREATE TABLE IF NOT EXISTS wanted (
+        person TEXT NOT NULL,
+        path TEXT NOT NULL,
+        asked_at INTEGER NOT NULL,
+        PRIMARY KEY (person, path)
+    );
     SQL;
 
 /**
@@ -450,8 +469,9 @@ function gifts_left_lately(\PDO $store, string $person): array
 /**
  * Hearth's turn at the queue (`$turn`, see turn_problem): keep the answers it sent
  * (see take_answers), let go of old ones, stop the links of every friend it names as
- * revoked (see revoke_person), and say what is waiting for it, and who is watching
- * (see watching), so it sends each their view; all in one transaction.
+ * revoked (see revoke_person), and say what is waiting for it, who is watching
+ * (see watching), so it sends each their view, and which months of earlier letters
+ * are wanted (see wanted), so it sends those with them; all in one transaction.
  */
 function exchange(array $config, array $turn): array
 {
@@ -462,8 +482,52 @@ function exchange(array $config, array $turn): array
         foreach ($turn['revoked'] ?? [] as $person) {
             revoke_person($store, $person);
         }
-        return ['waiting' => waiting($store), 'watching' => watching($store)];
+        return [
+            'waiting' => waiting($store),
+            'watching' => watching($store),
+            'wanted' => wanted($store),
+        ];
     });
+}
+
+/**
+ * Mark the month of earlier letters at `$path` (see is_month) as wanted in the view
+ * of `$person` (ANYONE for the public view's, else OWNER or a friend's id), at most
+ * every SEEN_EVERY_MS while it is: not a month more than MOST_WANTED in one view,
+ * which waits until one of those is no longer wanted.
+ */
+function want(\PDO $store, string $person, string $path): void
+{
+    whole($store, function () use ($store, $person, $path): void {
+        $now = now_ms();
+        $asked = $store->prepare('SELECT asked_at FROM wanted WHERE person = ? AND path = ?');
+        $asked->execute([$person, $path]);
+        $at = $asked->fetchColumn();
+        $still = $at !== false && (int) $at > $now - WANTED_FOR_MS;
+        if ($still && $now - (int) $at < SEEN_EVERY_MS) {
+            return;
+        }
+        if (!$still) {
+            $others = $store->prepare('SELECT COUNT(*) FROM wanted WHERE person = ? AND asked_at > ?');
+            $others->execute([$person, $now - WANTED_FOR_MS]);
+            if ((int) $others->fetchColumn() >= MOST_WANTED) {
+                return;
+            }
+        }
+        $store->prepare('INSERT OR REPLACE INTO wanted (person, path, asked_at) VALUES (?, ?, ?)')
+            ->execute([$person, $path, $now]);
+    });
+}
+
+/**
+ * The months of earlier letters wanted now (see want), each as {"person", "path"},
+ * at most MOST_WANTED in a view; those asked for longer ago than WANTED_FOR_MS are
+ * let go first.
+ */
+function wanted(\PDO $store): array
+{
+    $store->prepare('DELETE FROM wanted WHERE asked_at <= ?')->execute([now_ms() - WANTED_FOR_MS]);
+    return $store->query('SELECT person, path FROM wanted ORDER BY person, path')->fetchAll();
 }
 
 /**

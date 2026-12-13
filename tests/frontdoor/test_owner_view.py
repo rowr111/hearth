@@ -5,7 +5,9 @@ logged out once hearth says so.
 And a friend's view, as the owner's is sent and served, theirs alone (see its
 sent.php); and a friend's notes and gifts, queued as theirs and counted there, each
 of the day's gifts left once, with their gift form marked to match (see its
-forms.php)."""
+forms.php). And a month of earlier letters, wanted in the view it is asked in, for
+hearth to send while it is, and given only while fresh (see its sent.php and
+store.php)."""
 
 import copy
 import hashlib
@@ -464,6 +466,95 @@ def test_a_friend_s_view_is_not_given_once_it_is_old(front_door, tmp_path, frien
     assert ask(front_door, "/api/letters", headers=on(friend))[0] == 503
     push(front_door, DATA, {"views": {FRIEND: MOSSYS}})
     assert ask(front_door, "/api/letters", headers=on(friend))[0] == 200
+
+
+# --- A month of earlier letters -----------------------------------------------------
+
+MONTH = "/api/letters?month=2026-11"
+NOTE_MONTH = "/api/note?month=2026-11"
+
+
+def asked_ago(folder, milliseconds):
+    """Make every month wanted at the front door kept in `folder` asked for
+    `milliseconds` earlier."""
+    conn = sqlite3.connect(folder / "store.sqlite3")
+    with conn:
+        conn.execute("UPDATE wanted SET asked_at = asked_at - ?", (milliseconds,))
+    conn.close()
+
+
+def test_a_month_is_given_once_hearth_sends_it_while_it_is_wanted(front_door, tmp_path):
+    assert turn(front_door)["wanted"] == []
+    # Not here until hearth sends it, which it does once it is wanted.
+    assert ask(front_door, MONTH)[0] == 503
+    assert turn(front_door)["wanted"] == [{"person": "", "path": MONTH}]
+    push(front_door, DATA, {"data": {"en": {MONTH: '{"page": "November"}'}}})
+    assert ask(front_door, MONTH)[2] == '{"page": "November"}'
+    # Not given once it is old, as a view's pieces are not.
+    kept = tmp_path / "sent" / "en" / "letters-2026-11.json"
+    long_ago = time.time() - 91
+    os.utime(kept, (long_ago, long_ago))
+    assert ask(front_door, MONTH)[0] == 503
+    # No longer wanted once no one has asked for it for a while.
+    asked_ago(tmp_path, 120 * 1000)
+    assert turn(front_door)["wanted"] == []
+
+
+def test_a_month_is_wanted_in_the_view_it_is_asked_in(
+    front_door, tmp_path, owner, friend
+):
+    for device, month in ((owner, MONTH), (owner, NOTE_MONTH), (friend, MONTH)):
+        ask(front_door, month, headers=on(device))
+    # The owner's note page's month is not here for anyone else.
+    for someone in (friend, None):
+        assert ask(front_door, NOTE_MONTH, headers=on(someone))[0] == 404
+    # Nor is a month that is not one: that is the page without it.
+    ask(front_door, "/api/letters?month=2026-13")
+    assert turn(front_door)["wanted"] == [
+        {"person": FRIEND, "path": MONTH},
+        {"person": "keeper", "path": MONTH},
+        {"person": "keeper", "path": NOTE_MONTH},
+    ]
+    # Each is given from that view alone.
+    push(front_door, DATA, {"views": {FRIEND: {"en": {MONTH: '{"for": "Mossy"}'}}}})
+    assert ask(front_door, MONTH, headers=on(friend))[2] == '{"for": "Mossy"}'
+    assert ask(front_door, MONTH)[0] == 503
+
+
+def test_a_month_may_be_sent_only_in_a_view_with_its_page(front_door):
+    for sent in (
+        {"data": {"en": {MONTH: "{}"}}},
+        {"views": {"keeper": {"en": {NOTE_MONTH: "{}"}}}},
+    ):
+        assert push(front_door, DATA, sent)[0] == 200
+    for sent in (
+        {"data": {"en": {NOTE_MONTH: "{}"}}},
+        {"views": {FRIEND: {"en": {NOTE_MONTH: "{}"}}}},
+        {"data": {"en": {"/api/frame?month=2026-11": "{}"}}},
+        {"data": {"en": {"/api/letters?month=2026-13": "{}"}}},
+        {"data": {"en": {"/api/letters?month=../2026-11": "{}"}}},
+    ):
+        assert push(front_door, DATA, sent)[0] == 400
+
+
+def test_no_more_months_are_wanted_in_a_view_than_a_few(front_door):
+    most = door_constant("store.php", "MOST_WANTED")
+    months = [f"/api/letters?month=2026-{month:02}" for month in range(1, most + 2)]
+    for month in months:
+        ask(front_door, month)
+    assert [wanted["path"] for wanted in turn(front_door)["wanted"]] == months[:most]
+
+
+def test_a_month_not_sent_for_a_while_is_deleted(front_door, tmp_path):
+    push(front_door, DATA, {"data": {"en": {**EVERYONE["en"], MONTH: "{}"}}})
+    kept = tmp_path / "sent" / "en"
+    long_ago = time.time() - 10 * 60
+    for name in ("letters.json", "letters-2026-11.json"):
+        os.utime(kept / name, (long_ago, long_ago))
+    push(front_door, DATA, {"data": PUBLIC_VIEW})
+    assert not (kept / "letters-2026-11.json").exists()
+    # The public view's own data is kept, however old.
+    assert (kept / "letters.json").is_file()
 
 
 # --- A friend's note ----------------------------------------------------------------
