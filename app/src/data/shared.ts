@@ -145,16 +145,18 @@ export type WriteCard = {
   again: string | null;
 };
 
-// A letter in a conversation on the note page or Letters: when it was written, in
-// real time; a reply of the resident's, or a note to it; who wrote it ("from
-// Mossy"), saying so of a note waiting to be checked; whether it is a note waiting
-// to be checked, or one discarded by the check, as the person who wrote it alone
-// sees them; and what it says (for one discarded, that it was not passed on).
+// A letter in a conversation on the note page or Letters: who wrote it, by name
+// alone ("Juniper", "Mossy", or "You" for the one reading); when it was written,
+// in real time; a reply of the resident's, or a note to it; what is said of it, of
+// a note waiting to be checked alone; whether it is a note waiting to be checked,
+// or one discarded by the check, as the person who wrote it alone sees them; and
+// what it says (for one discarded, that it was not passed on).
 export type LetterItem = {
   id: number;
+  who: string;
   at: Time;
   reply: boolean;
-  status: string;
+  status: string | null;
   waiting: boolean;
   discarded: boolean;
   said: Said;

@@ -552,8 +552,9 @@ others = "Everyone else's letters"
 none_others = "No one else has written yet."
 # The earlier letters of a long conversation, folded away.
 earlier = { one = "{count} earlier letter", other = "{count} earlier letters" }
-# Who wrote a note not checked yet ("from you"), seen by its writer alone.
-waiting = "{who}, waiting to be checked"
+# Who wrote a letter, at its front, when it is the one reading: everyone else is
+# named.
+you = "You"
 # Where a conversation stands, when its latest letter is a note to the resident: {when}
 # is a real moment.
 in_the_mailbox = "In the mailbox, waiting for {name} to find it."

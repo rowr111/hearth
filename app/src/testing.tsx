@@ -74,9 +74,10 @@ export function letterItem(
   letter: Pick<LetterItem, "id" | "said"> & Partial<LetterItem>,
 ): LetterItem {
   return {
+    who: "Mossy",
     at: EVENING,
     reply: false,
-    status: "from Mossy",
+    status: null,
     waiting: false,
     discarded: false,
     ...letter,

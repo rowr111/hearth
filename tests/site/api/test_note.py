@@ -35,11 +35,11 @@ from hearth.town.clock import ManualClock, TownClock
 KEEPER_IN_JAPANESE = "".join(map(chr, (0x30AD, 0x30FC, 0x30D1, 0x30FC)))
 
 
-def statuses(listed):
+def written_by(listed):
     """Each conversation's letters, latest conversation first, as each letter's
     text and who is said to have written it, oldest first."""
     return [
-        [(item["said"]["text"], item["status"]) for item in conversation["items"]]
+        [(item["said"]["text"], item["who"]) for item in conversation["items"]]
         for conversation in listed["items"]
     ]
 
@@ -109,12 +109,11 @@ def test_the_owner_s_conversations_come_latest_first_saying_where_each_stands(to
     letters.mark_read([second], NOW - timedelta(minutes=20))
     letters.leave(KEEPER, NOW, "Good night & sleep well.")
     shown = note(owner)
-    you = words.say("cards.mail.from_you")
-    wrote = words.say("cards.mail.from_resident", name="Juniper")
-    assert statuses(shown["yours"]) == [
+    you = words.say("conversations.you")
+    assert written_by(shown["yours"]) == [
         [("Good night & sleep well.", you)],
         [("And the <lamp>?", you)],
-        [("How is the moss?", you), ("Dear Keeper, the moss is soft.", wrote)],
+        [("How is the moss?", you), ("Dear Keeper, the moss is soft.", "Juniper")],
     ]
     read = real_when(words, NOW - timedelta(minutes=20))
     newest, _, answered = shown["yours"]["items"]
@@ -147,7 +146,7 @@ def test_letters_show_at_the_real_time_they_were_written(tmp_path):
 
 def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
     conn, owner, _ = town
-    words, people, letters = owner.words, People(conn), Letters(conn)
+    people, letters = People(conn), Letters(conn)
     mossy, bea, wren = (people.add(name, NOW) for name in ("Mossy", "Bea", "Wren"))
     letters.leave(mossy.id, NOW, "Not checked yet.")
     discarded = letters.leave(bea.id, NOW, "Call me on 555-0100!")
@@ -155,15 +154,13 @@ def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
     passed = letters.leave(wren.id, NOW, "Herons!")
     letters.screened(passed, True, NOW)
     # Only the one that passed: the owner never sees one before it has.
-    wrens = words.say("cards.mail.from_friend", friend="Wren")
     shown = note(owner)
-    assert statuses(shown["letters"]) == [[("Herons!", wrens)]]
+    assert written_by(shown["letters"]) == [[("Herons!", "Wren")]]
     assert shown["yours"]["items"] == []
     letters.mark_read([letters.get(passed.id)], NOW)
     letters.reply([letters.get(passed.id)], NOW, "Herons are tall, Wren.")
-    wrote = words.say("cards.mail.from_resident", name="Juniper")
-    assert statuses(note(owner)["letters"]) == [
-        [("Herons!", wrens), ("Herons are tall, Wren.", wrote)]
+    assert written_by(note(owner)["letters"]) == [
+        [("Herons!", "Wren"), ("Herons are tall, Wren.", "Juniper")]
     ]
 
 

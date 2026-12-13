@@ -478,28 +478,30 @@ def _letter_line(
     yours: bool,
     known: Mapping[str, str],
 ) -> Data:
-    """A letter in a conversation: at the real time it was written, not the town's
-    (the reader lives in real time); a reply of the resident's, or a note to it;
-    who wrote it, the reader themselves if the conversation is `yours`; whether it
-    is a note waiting to be checked, saying so, or one discarded, as the person who
-    wrote it alone sees them (see Letters.conversations); and what it says, in the
-    page's language as far as the translations go, or for one discarded, whose text
-    is gone, that it was not passed on."""
+    """A letter in a conversation: who wrote it, by name alone ("Juniper",
+    "Mossy"), or the reader themselves if the conversation is `yours`; at the real
+    time it was written, not the town's (the reader lives in real time); a reply of
+    the resident's, or a note to it; whether it is a note waiting to be checked,
+    saying so, or one discarded, as the person who wrote it alone sees them (see
+    Letters.conversations); and what it says, in the page's language as far as the
+    translations go, or for one discarded, whose text is gone, that it was not
+    passed on."""
     words = context.words
     reply = letter.direction == "from resident"
     if reply:
-        who = words.say("cards.mail.from_resident", name=context.names.name)
+        who = context.names.name
     elif yours:
-        who = words.say("cards.mail.from_you")
+        who = words.say("conversations.you")
     else:
-        who = words.say("cards.mail.from_friend", friend=name_of(letter.person, known))
+        who = name_of(letter.person, known)
     waiting = letter.screening == "waiting"
     discarded = letter.screening == "discarded"
     return {
         "id": letter.id,
+        "who": who,
         "at": real_moment_of(words, context.clock, letter.at),
         "reply": reply,
-        "status": words.say("conversations.waiting", who=who) if waiting else who,
+        "status": words.say("note.waiting") if waiting else None,
         "waiting": waiting,
         "discarded": discarded,
         "said": (

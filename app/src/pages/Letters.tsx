@@ -7,10 +7,10 @@
 //
 // For a friend logged in at the front door, it is theirs: the form to leave a note
 // in one column, answering a pin on the noticeboard if the address names one
-// ("?about=3", as the noticeboard's card links here for them), and the letters in
-// the other: their own conversations first, their own notes not shown to everyone
-// among them (waiting to be checked, or not passed on), each with the form to write
-// back in it, and everyone else's folded away under them. The noticeboard's card
+// ("?about=3", as the noticeboard's card links here for them); their own
+// conversations on the next card, their own notes not shown to everyone among them
+// (waiting to be checked, or not passed on), each with the form to write back in
+// it; and everyone else's on a card of its own after that. The noticeboard's card
 // links to a conversation of theirs ("#conversation-3"), which the page scrolls to.
 // What hearth says to a form is said on it, as on the note page, and once a note
 // they sent has been checked, it says how that went. And it says how well the
@@ -33,7 +33,8 @@ export function Letters() {
   );
 }
 
-// The letters, and, for a friend, the form beside them, with what it needs.
+// The letters, and, for a friend, the form beside them, with what it needs, and
+// their own conversations apart from everyone else's.
 function LettersCards({ shown }: { shown: LettersPage }) {
   const [search] = useSearchParams();
   const { token, trouble, write, yours } = shown;
@@ -66,10 +67,10 @@ function LettersCards({ shown }: { shown: LettersPage }) {
         <p className="status">{shown.about}</p>
         {shown.friendship && <p className="status">{shown.friendship}</p>}
         <Conversations listed={yours} forms={forms} />
-        <details className="others">
-          <summary>{shown.heading}</summary>
-          <Conversations listed={shown} />
-        </details>
+      </section>
+      <section className="notes others">
+        <h2>{shown.heading}</h2>
+        <Conversations listed={shown} />
       </section>
     </>
   );

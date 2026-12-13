@@ -187,13 +187,20 @@ export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
   );
 }
 
-// A letter in a conversation: when, who wrote it, and, given `hide` (the note
-// page's word for it), a link to take it down; and what it says. The resident's
-// replies are set apart.
+// A letter in a conversation: who wrote it, at its front, so it is clear who is
+// talking; when; what is said of it (that it is waiting to be checked), if
+// anything; and, given `hide` (the note page's word for it), a link to take it
+// down; and what it says. The resident's replies are set apart.
 function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
   return (
     <li className={letter.reply ? "reply" : undefined}>
-      <When time={letter.at} /> <span className="status">{letter.status}</span>
+      <strong className="who">{letter.who}</strong> <When time={letter.at} />
+      {letter.status && (
+        <>
+          {" "}
+          <span className="status">{letter.status}</span>
+        </>
+      )}
       {hide && (
         <>
           {" "}

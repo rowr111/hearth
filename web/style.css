@@ -298,6 +298,16 @@ option:disabled {
   border-left: 3px solid var(--accent);
 }
 
+/* Who wrote a letter, at its front, so it is clear who is talking: in bold, in ink,
+   and the resident's in the color of the line its replies are set apart by. */
+.notes .who {
+  color: var(--ink);
+}
+
+.notes .reply .who {
+  color: var(--accent);
+}
+
 /* The link to take a letter down: small, beside what is said of it. */
 .notes .hide {
   font-size: 0.85em;
@@ -334,19 +344,6 @@ option:disabled {
 
 .write-back form {
   margin-top: 0.4rem;
-}
-
-/* Everyone else's conversations, folded away under the reader's own behind a
-   heading like the card's own. */
-.others {
-  margin-top: 0.75rem;
-}
-
-.others > summary {
-  color: var(--soft);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  cursor: pointer;
 }
 
 /* The question whether to take something down (a letter, or a friend's invite),

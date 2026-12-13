@@ -18,18 +18,18 @@ from hearth.site.api.letters import letters
 from hearth.site.api.shared import real_moment, write_back
 
 
-def statuses(listed):
+def written_by(listed):
     """Each conversation's letters, latest conversation first, as each letter's
     text and who is said to have written it, oldest first."""
     return [
-        [(item["said"]["text"], item["status"]) for item in conversation["items"]]
+        [(item["said"]["text"], item["who"]) for item in conversation["items"]]
         for conversation in listed["items"]
     ]
 
 
 def test_the_letters_show_only_what_everyone_may_see(town):
     conn, _, visitor = town
-    words, store = visitor.words, Letters(conn)
+    store = Letters(conn)
     mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
     mine = store.leave(KEEPER, NOW - timedelta(hours=4), "Hello from the Keeper.")
     theirs = store.leave(mossy.id, NOW - timedelta(hours=3), "Hello from Mossy.")
@@ -40,18 +40,13 @@ def test_the_letters_show_only_what_everyone_may_see(town):
     store.mark_read([mine, theirs], NOW)
     store.reply([theirs], NOW, "Hello, Mossy.")
     shown = letters(visitor)
-    assert statuses(shown) == [
-        [
-            ("Hello from Mossy.", words.say("cards.mail.from_friend", friend="Mossy")),
-            ("Hello, Mossy.", words.say("cards.mail.from_resident", name="Juniper")),
-        ],
-        [
-            (
-                "Hello from the Keeper.",
-                words.say("cards.mail.from_friend", friend="the Keeper"),
-            )
-        ],
+    # Each by name, at its front, and nothing said of any.
+    assert written_by(shown) == [
+        [("Hello from Mossy.", "Mossy"), ("Hello, Mossy.", "Juniper")],
+        [("Hello from the Keeper.", "the Keeper")],
     ]
+    items = [item for conversation in shown["items"] for item in conversation["items"]]
+    assert {item["status"] for item in items} == {None}
     [_, reply] = shown["items"][0]["items"]
     assert reply["reply"] is True
     # Nothing on it is for sending anything, and nothing is anyone's own.
@@ -113,10 +108,10 @@ def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
     )
     # Their own notes not shown to everyone are, to them, waiting to be checked, or
     # not passed on, its text gone; no one else's are listed.
-    you = words.say("cards.mail.from_you")
+    you = words.say("conversations.you")
     yours = shown["yours"]
-    assert statuses(yours) == [
-        [("Not checked yet.", words.say("conversations.waiting", who=you))],
+    assert written_by(yours) == [
+        [("Not checked yet.", you)],
         [(words.say("note.discarded"), you)],
         [("Hello from Mossy.", you)],
     ]
@@ -124,6 +119,7 @@ def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
     items = [item for conversation in yours["items"] for item in conversation["items"]]
     assert [item["waiting"] for item in items] == [True, False, False]
     assert [item["discarded"] for item in items] == [False, True, False]
+    assert [item["status"] for item in items] == [words.say("note.waiting"), None, None]
     assert "555-0100" not in strings(shown)
     # Each of theirs can be written back in; no one else's are below.
     assert [conversation["write"] for conversation in yours["items"]] == [
@@ -146,8 +142,7 @@ def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
         "again": None,
     }
     # Everyone else sees none of their notes not yet shown.
-    mossys = words.say("cards.mail.from_friend", friend="Mossy")
-    assert statuses(letters(visitor)) == [[("Hello from Mossy.", mossys)]]
+    assert written_by(letters(visitor)) == [[("Hello from Mossy.", "Mossy")]]
 
 
 def test_a_friend_s_own_conversations_come_first_and_everyone_else_s_after(town):

@@ -3,14 +3,15 @@
 // ("?hide=3"); the resident's ask to learn a craft, if one is waiting; and the form
 // to leave it a note, from the owner or, so friends' notes can be tried here, from a
 // friend, answering a pin on the noticeboard if the address names one ("?about=3",
-// as the noticeboard's card links here). In the other, the owner's own
-// conversations with it, latest first, each with the form to write back in it, and
-// everyone else's folded away under them (here on the owner's own machine, each
-// with the form to write back in it as the friend whose it is, so that can be
-// tried); each letter with a link to take it down. The noticeboard's card links to
-// a conversation of the owner's ("#conversation-3"), which the page scrolls to. It
-// is asked for every few seconds, as every page is, and what is being written stays
-// as it is. What hearth says to a form, that it is done or why it would not, is said
+// as the noticeboard's card links here). On the next card, the owner's own
+// conversations with it, latest first, each with the form to write back in it; and
+// everyone else's on a card of their own after that (here on the owner's own
+// machine, each with the form to write back in it as the friend whose it is, so
+// that can be tried); each letter with a link to take it down. The noticeboard's
+// card links to a conversation of the owner's ("#conversation-3"), which the page
+// scrolls to. It is asked for every few seconds, as every page is, and what is
+// being written stays as it is. What hearth says to a form, that it is done or why
+// it would not, is said
 // on the form's card, under its heading (the ask's and the question's on the card
 // of the form to leave a note), or above the form to write back in a conversation.
 
@@ -40,7 +41,7 @@ export function Note() {
   );
 }
 
-// The page's cards, in its two columns, with what its forms need.
+// The page's cards, in its three columns, with what its forms need.
 function NoteCards({ shown }: { shown: NotePage }) {
   const [search] = useSearchParams();
   const { outcome, sending, act } = useForms(DATA, shown);
@@ -63,10 +64,10 @@ function NoteCards({ shown }: { shown: NotePage }) {
       <section className="notes">
         <h2>{yours.heading}</h2>
         <Conversations listed={yours} hide={hide} forms={forms} />
-        <details className="others">
-          <summary>{letters.heading}</summary>
-          <Conversations listed={letters} hide={hide} forms={forms} />
-        </details>
+      </section>
+      <section className="notes others">
+        <h2>{letters.heading}</h2>
+        <Conversations listed={letters} hide={hide} forms={forms} />
       </section>
     </>
   );

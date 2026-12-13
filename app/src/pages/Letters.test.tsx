@@ -33,7 +33,7 @@ const MOSSYS = letterItem({
 const REPLY = letterItem({
   id: 8,
   reply: true,
-  status: "from Juniper",
+  who: "Juniper",
   said: { text: "Hello, Mossy." },
 });
 
@@ -78,7 +78,10 @@ it("shows every conversation everyone may see, on one card", async () => {
   );
   const [note, reply] = document.querySelectorAll(".conversation li");
   expect(reply?.className).toBe("reply");
-  expect(note?.querySelector(".status")?.textContent).toBe("from Mossy");
+  // Each says who wrote it at its front.
+  expect(note?.firstElementChild?.className).toBe("who");
+  expect(note?.firstElementChild?.textContent).toBe("Mossy");
+  expect(reply?.firstElementChild?.textContent).toBe("Juniper");
   expect(screen.getByText("Hello from Mossy.").getAttribute("lang")).toBe("en");
   // Nothing here is for taking anything down, or writing back.
   expect(document.querySelector("a.hide")).toBeNull();
@@ -149,7 +152,8 @@ const THEIRS: Conversation = conversationOf(
   [
     letterItem({
       id: 9,
-      status: "from you, waiting to be checked",
+      who: "You",
+      status: "waiting to be checked",
       waiting: true,
       said: { text: "Not checked yet." },
     }),
@@ -177,21 +181,20 @@ const FRIENDS: LettersPage = {
   write: WRITE,
 };
 
-it("shows a friend the form in one column and the letters in the other", async () => {
+it("shows a friend the form, their letters and everyone else's, each on its own card", async () => {
   showLetters(FRIENDS);
   expect(await screen.findByText("A note for Juniper")).toBeTruthy();
-  expect(columns()).toEqual([["write"], "notes letters"]);
-  expect(screen.getByText("from you, waiting to be checked")).toBeTruthy();
+  expect(columns()).toEqual([["write"], "notes letters", "notes others"]);
+  expect(screen.getByText("waiting to be checked").className).toBe("status");
   // They write only as themselves: no choice of whom.
   expect(screen.queryByLabelText("From")).toBeNull();
   // And they are told how well the resident knows them, under the letters' heading.
   const friendship = screen.getByText("Juniper knows you.");
   expect(friendship.className).toBe("status");
   expect(friendship.closest("section")?.className).toBe("notes letters");
-  // Everyone else's conversations are folded away under their own.
-  const others = screen.getByText("Everyone else's letters").closest("details");
-  expect(others?.className).toBe("others");
-  expect(others?.open).toBe(false);
+  // Everyone else's conversations are on a card of their own, with no forms.
+  const others = screen.getByText("Everyone else's letters").closest("section");
+  expect(others?.className).toBe("notes others");
   expect(others?.textContent).toContain("Hello from Mossy.");
   expect(others?.querySelector(".write-back")).toBeNull();
 });
@@ -308,7 +311,8 @@ it("says a friend's note has been checked once it has, and not before", async ()
   });
   const sentNote = letterItem({
     id: 10,
-    status: "from you, waiting to be checked",
+    who: "You",
+    status: "waiting to be checked",
     waiting: true,
     said: { text: "Hello, Juniper!" },
   });
@@ -328,7 +332,7 @@ it("says a friend's note has been checked once it has, and not before", async ()
   );
   expect(screen.getByText(waiting)).toBeTruthy();
   // Checked: it says so.
-  page = withNote({ ...sentNote, status: "from you", waiting: false });
+  page = withNote({ ...sentNote, status: null, waiting: false });
   await act(async () => {
     askAgain("/api/letters");
   });
@@ -360,7 +364,7 @@ it("says a friend's note was not passed on once the check discards it", async ()
   const notPassed = "Not passed on: it was rejected by the filter.";
   const discarded = letterItem({
     id: 10,
-    status: "from you",
+    who: "You",
     discarded: true,
     said: { text: notPassed },
   });

@@ -85,7 +85,7 @@ const SHOWN: NotePage = {
     [
       conversationOf(
         5,
-        [letterItem({ id: 5, status: "from you", said: { text: "Hello." } })],
+        [letterItem({ id: 5, who: "You", said: { text: "Hello." } })],
         {
           heading: "Juniper and you",
           stands: "In the mailbox, waiting for Juniper to find it.",
@@ -105,13 +105,13 @@ const SHOWN: NotePage = {
         [
           letterItem({
             id: 7,
-            status: "from Wren",
+            who: "Wren",
             said: { text: "Herons!", lang: "en" },
           }),
           letterItem({
             id: 8,
             reply: true,
-            status: "from Juniper",
+            who: "Juniper",
             said: { text: "Herons are tall, Wren." },
           }),
         ],
@@ -174,29 +174,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows the form in one column and the conversations in the other", async () => {
+it("shows the form, the owner's conversations and everyone else's, each on its own card", async () => {
   hearth();
   showAt("/note");
   expect(await screen.findByText("A note for Juniper")).toBeTruthy();
-  expect(columns()).toEqual([["write"], "notes"]);
-  // The owner's own first, saying where it stands; everyone else's folded away.
+  expect(columns()).toEqual([["write"], "notes", "notes others"]);
+  // The owner's own, saying where it stands; everyone else's on the next card.
   const yours = document.getElementById("conversation-5") as HTMLElement;
   expect(
     within(yours).getByText("In the mailbox, waiting for Juniper to find it.")
       .className,
   ).toBe("status");
-  const others = screen.getByText("Everyone else's letters").closest("details");
-  expect(others?.className).toBe("others");
-  expect(others?.open).toBe(false);
+  const others = screen.getByText("Everyone else's letters").closest("section");
+  expect(others?.className).toBe("notes others");
   const wrens = document.getElementById("conversation-7");
-  expect(wrens?.closest("details")).toBe(others);
+  expect(wrens?.closest("section")).toBe(others);
   expect(wrens?.querySelector(".about")?.textContent).toBe(
     "Answering: I wish for a pond.",
   );
   const [note, reply] = wrens?.querySelectorAll("li") ?? [];
   expect(reply?.className).toBe("reply");
   expect(note?.className).toBe("");
-  expect(note?.querySelector(".status")?.textContent).toBe("from Wren");
+  expect(note?.querySelector(".who")?.textContent).toBe("Wren");
   expect(screen.getByText("Herons!").getAttribute("lang")).toBe("en");
   // Each letter's link to take it down stays in the app, on this page.
   const hide = note?.querySelector("a.hide");
@@ -366,7 +365,11 @@ it("asks whether to take a letter down, and once it is, asks no more", async () 
   const asked = hearth({ status: 200, body: { said: "Hidden." } });
   const router = showAt("/note?hide=7");
   expect(await screen.findByText("Hide this note from Wren?")).toBeTruthy();
-  expect(columns()).toEqual([["confirm", "ask", "write"], "notes"]);
+  expect(columns()).toEqual([
+    ["confirm", "ask", "write"],
+    "notes",
+    "notes others",
+  ]);
   expect(
     screen.getByRole("link", { name: "Keep it" }).getAttribute("href"),
   ).toBe("/note");
