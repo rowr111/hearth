@@ -12,9 +12,9 @@ on it (a letter to the owner is polite). A kind names the resident and the owner
 times stays in its own language.
 
 What waits is kept in a queue, the untranslated table: at each start, track fills
-it afresh and makes triggers that keep it up to date. The texts in no table (what
-the mind was told last, its own crafts' activities, the diary's newest entries) are
-read each time instead.
+it afresh and makes triggers that keep it up to date, and the diary's entries go in
+as they are written. The few texts in no queue (what the mind was told last, and its
+own crafts' activities) are read each time instead.
 """
 
 import heapq
@@ -27,7 +27,7 @@ from datetime import datetime
 
 from hearth.languages import LANGUAGES
 from hearth.mail.people import KEEPER
-from hearth.remembering.diary import Diary
+from hearth.remembering.diary import Diary, Entry
 from hearth.resident.crafts import Crafts, practice_activity
 from hearth.storage import (
     MADE_TRIGGERS,
@@ -50,9 +50,6 @@ WAITS = (
     "FROM translations WHERE translations.source = written.text) "
     f"< {len(LANGUAGES)}"
 )
-# The diary's newest days, whose entries are read each time, as none written since
-# the start is in the queue (track puts the older ones in).
-DIARY_DAYS = 2
 # Where the loop keeps what it told the mind at its latest turn.
 TOLD = "told"
 
@@ -386,18 +383,10 @@ class Translations:
             for source in SOURCES:
                 self.conn.execute(source.queue())
             if self.diary is not None:
-                self.conn.executemany(
-                    f"""
-                    INSERT INTO untranslated (source, kind, at)
-                    SELECT written.text, ?, ? FROM (SELECT ? AS text) AS written
-                    WHERE {WAITS}
-                    ON CONFLICT (source, kind) DO UPDATE SET at = max(at, excluded.at)
-                    """,
-                    [
-                        (DIARY_KIND, db_time(entry.at), entry.text)
-                        for day in self.diary.days()
-                        for entry in self.diary.entries_on(day)
-                    ],
+                self.queue_diary(
+                    entry
+                    for day in self.diary.days()
+                    for entry in self.diary.entries_on(day)
                 )
         return len(self.waiting(sys.maxsize))
 
@@ -411,7 +400,7 @@ class Translations:
         """What waits to be translated, as (text, kind): not yet in every language
         of the pages, and not failed at MAX_TRIES times; newest first, each text
         once, as many as fit in `limit` characters, but always at least one. Read
-        from the queue, with the few texts that are in no table."""
+        from the queue, with the few texts in none."""
         chosen: list[tuple[str, str]] = []
         seen: set[str] = set()
         size = 0
@@ -502,18 +491,24 @@ class Translations:
             at,
         )
 
+    def queue_diary(self, entries: Iterable[Entry]) -> None:
+        """Put diary entries in the queue, each that waits to be translated."""
+        with transaction(self.conn):
+            self.conn.executemany(
+                f"""
+                INSERT INTO untranslated (source, kind, at)
+                SELECT written.text, ?, ? FROM (SELECT ? AS text) AS written
+                WHERE {WAITS}
+                ON CONFLICT (source, kind) DO UPDATE SET at = max(at, excluded.at)
+                """,
+                [(DIARY_KIND, db_time(entry.at), entry.text) for entry in entries],
+            )
+
     def _unqueued(self) -> list[Written]:
-        """The texts the pages show that are in no table, so in no queue, and wait
-        to be translated, newest first: what the mind was told at its latest turn,
-        the activities of the resident's own crafts, and the diary's entries of its
-        newest DIARY_DAYS days."""
+        """The texts the pages show that are in no queue, and wait to be translated,
+        newest first: what the mind was told at its latest turn, and the activities
+        of the resident's own crafts."""
         written = told_lines(self.conn)
-        if self.diary is not None:
-            for day in self.diary.days()[-DIARY_DAYS:]:
-                written += [
-                    (entry.at, entry.text, DIARY_KIND)
-                    for entry in self.diary.entries_on(day)
-                ]
         if self.crafts is not None:
             for craft in self.crafts.own():
                 activity = practice_activity(craft)

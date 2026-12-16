@@ -305,8 +305,7 @@ class Loop:
             views,
             works,
         )
-        # What finishing an activity does, by what it reads, and by what it makes
-        # (see _finished).
+        # What finishing an activity does, by what it reads, and by what it makes.
         self._readers: dict[Reading, Callable[[datetime, str], None]] = {
             "diary": self.desk.reread_diary,
             "mail": self.mail.read_mail,
@@ -368,8 +367,8 @@ class Loop:
         """Tick until stopped with Ctrl+C. The state is saved however it stops.
 
         A tick that finds the database locked (by another connection, past the busy
-        timeout) has the action it was in undone whole (see transaction) and is
-        logged, and the next tick carries on. Any other database error stops it."""
+        timeout) has the action it was in undone whole and is logged, and the next
+        tick carries on. Any other database error stops it."""
         try:
             while True:
                 try:
@@ -393,7 +392,7 @@ class Loop:
             ("needs", needs_to_json(self.needs)),
             ("measuring", snapshot_to_json(self._measuring)),
             # The town's time, and the real moment, as it was last saved: the town
-            # carries on from there when hearth starts again (see carry_on).
+            # carries on from there when hearth starts again.
             ("town time", {"at": now.isoformat(), "real": real.isoformat()}),
         ]
         reflected_day = self.reflecting.reflected_day
@@ -426,8 +425,7 @@ class Loop:
         return happened
 
     def _decide(self) -> None:
-        # What it is told now, as the mind is about to be told it, for the pages
-        # to show in their other languages.
+        # What the mind is about to be told, kept for translation.
         self.translating.keep_told(self.life.clock.now(), self.world, self.needs)
         decision = self.mind.decide(self.world, self.needs)
         self.last_decision = decision
@@ -518,7 +516,9 @@ class Loop:
         self._measure(at, activity, place)
         match activity.writes:
             case "diary":
-                self.desk.write_diary(at, place, activity.doing)
+                entry = self.desk.write_diary(at, place, activity.doing)
+                if entry is not None:
+                    self.translating.queue_diary_entry(entry)
             case "letter":
                 self.mail.write_letter(at, place)
             case "pin":
@@ -617,7 +617,7 @@ class Loop:
         text = f"felt {how} after {activity.doing}"
         self.life.memory.note(at, "noticed", text, place, LOOKED_BACK_STRENGTH)
 
-    # --- What it has it in it to do (see situation's Able) --------------------------
+    # --- What it has it in it to do -------------------------------------------------
 
     def can_look_up(self) -> bool:
         return self.terminal.can_look_up()

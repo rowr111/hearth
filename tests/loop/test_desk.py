@@ -27,6 +27,7 @@ from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
 from hearth.thinking.pieces import PieceText
 from hearth.town.clock import ManualClock
+from hearth.translations import DIARY_KIND, Translations
 
 # --- Writing the diary ------------------------------------------------------------
 
@@ -44,6 +45,25 @@ def test_finishing_the_diary_writes_an_entry(conn, tmp_path):
     assert "finished writing in the diary" in [e.text for e in context.today]
     assert context.feelings == loop.needs.describe()
     assert any(line.startswith(f"{loop.world.place.name}:") for line in context.known)
+
+
+def test_the_entry_waits_to_be_translated_as_soon_as_it_is_written(conn, tmp_path):
+    clock = ManualClock(AFTERNOON)
+    translations = Translations(conn)
+    translations.track()
+    loop = Loop(
+        conn,
+        TOWN,
+        clock,
+        ChooseFirst("write in the diary"),
+        writer=FakeWriter(),
+        diary=Diary(tmp_path / "diary"),
+        translations=translations,
+    )
+    loop.step()
+    clock.advance(timedelta(minutes=10))
+    loop.step()
+    assert ("Today was a good day.", DIARY_KIND) in translations.waiting(1000)
 
 
 def test_when_no_words_come_the_feed_says_so(conn, tmp_path):

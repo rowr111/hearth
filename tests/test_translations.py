@@ -251,10 +251,21 @@ def test_the_diary_and_its_crafts_wait_too(conn, tmp_path):
     )
     assert asked is not None
     crafts.answer(asked.id, True, at(3))
-    waiting = Translations(conn, diary=diary, crafts=crafts).waiting(1000)
+    translations = Translations(conn, diary=diary, crafts=crafts)
+    translations.track()  # as at a start, which queues the diary's entries
+    waiting = translations.waiting(1000)
     assert ("The lamp was lit early.", DIARY_KIND) in waiting
     assert ("practice whittling", PRACTICE_KIND) in waiting
     assert ("whittling", "a craft {resident} asked to learn") in waiting
+
+
+def test_a_diary_entry_waits_from_when_it_is_written_however_long_ago(conn, tmp_path):
+    diary = Diary(tmp_path / "diary")
+    translations = Translations(conn, diary=diary)
+    for days in range(4):
+        written = diary.write(at(1) + timedelta(days=days), f"Day {days}.")
+        translations.queue_diary([written])
+    assert ("Day 0.", DIARY_KIND) in translations.waiting(1000)
 
 
 def test_the_owner_s_lines_wait_as_they_wrote_them_and_as_reworded(conn):

@@ -1,9 +1,10 @@
-"""Translating what the pages show (see translations): what the mind is told each turn
-is kept to be translated too, and what is waiting goes to the translator in batches,
-between ticks."""
+"""Translating what the pages show: what the mind is told each turn, and each diary
+entry as it is written, are kept to be translated too, and what is waiting goes to
+the translator in batches, between ticks."""
 
 from datetime import datetime, timedelta
 
+from hearth.remembering.diary import Entry
 from hearth.resident.needs import Needs
 from hearth.thinking.translator import Translator
 from hearth.town.world import World
@@ -36,10 +37,15 @@ class Translating:
             return
         self.translations.keep_told(at, world.observe().render(), needs.describe())
 
+    def queue_diary_entry(self, entry: Entry) -> None:
+        """Queue a diary entry to be translated, as it is written."""
+        if self.translations is None:
+            return
+        self.translations.queue_diary([entry])
+
     def translate_if_due(self, now: datetime) -> None:
         """Send the next batch of what the pages show to the translator, at most
-        every TRANSLATE_EVERY (`now` is real time) while anything is waiting; the
-        translator itself keeps to translating's share of the allowance. A text
+        every TRANSLATE_EVERY (`now` is real time) while anything is waiting. A text
         missing from what came back failed. A batch that failed as a whole is sent
         again a text at a time, so only a text that fails alone is counted as
         failing."""
