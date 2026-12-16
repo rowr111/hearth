@@ -14,9 +14,9 @@ keeper = "the Keeper"
 town = "Thimblebrook"
 
 # Optional: the look it is drawn with in the town, one of hearth's (in art/creatures/)
-# or one you draw yourself, as hedgehog.txt beside this file, say (see the README).
-# Without it, its species' look. hearth has only a raccoon's so far, so until a
-# hedgehog's is drawn, this hedgehog borrows it.
+# or one you draw yourself, as hedgehog.txt beside this file, say (see
+# docs/how-to/draw-your-creature.md). Without it, its species' look. hearth has only a
+# raccoon's so far, so until a hedgehog's is drawn, this hedgehog borrows it.
 look = "raccoon"
 
 # Optional: a few things the resident is into from the start, in a word or two each.

@@ -13,6 +13,7 @@ import pytest
 from fakes import MODELS
 
 from hearth import storage
+from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.calls import ask, call
 from hearth.thinking.providers.openai_compatible import (
@@ -28,7 +29,7 @@ from hearth.thinking.providers.request import (
     Request,
     Unreachable,
 )
-from hearth.thinking.translator import Glossary, ModelTranslator
+from hearth.thinking.translator import ModelTranslator
 from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 29, 14).astimezone()
@@ -325,8 +326,9 @@ def test_the_translator_reads_its_json_through_a_local_model_s_thinking(tmp_path
     conn = storage.connect(tmp_path / "hearth.sqlite3")
     try:
         budget = Budget(conn, ManualClock(NOW), 3.0, MODELS.prices(local))
-        translator = ModelTranslator(provider, budget, Glossary("Junipaa", "Kiipaa"))
-        texts = [("I watered the herbs.", "a line in Juniper's feed")]
+        resident = Identity("Juniper", "raccoon")
+        translator = ModelTranslator(provider, resident, budget, {})
+        texts = [("I watered the herbs.", "a line in {resident}'s feed")]
         translated = translator.translate(texts)
         assert translated == {
             "I watered the herbs.": {

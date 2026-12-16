@@ -10,13 +10,13 @@ from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import reply as fake_reply
 
 from hearth import storage
+from hearth.resident.identity import Identity
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.translator import (
     ANSWER_SCHEMA,
     QUOTED_CHARS,
     SAN,
     WATASHI,
-    Glossary,
     ModelTranslator,
     ScriptedTranslator,
     parse_translations,
@@ -26,15 +26,18 @@ from hearth.thinking.translator import (
 from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 29, 14).astimezone()
-GLOSSARY = Glossary(
-    resident="Junipaa",
-    keeper="Kiipaa",
-    terms={"the garden": "niwa", "a rusty key": "kagi"},
+RESIDENT = Identity(
+    name="Bramble",
+    species="hedgehog",
+    keeper="Wren",
+    town="Thistledown",
+    names={"ja": {"name": "Buranburu", "keeper": "Ren", "town": "Azami"}},
 )
+TERMS = {"the garden": "niwa", "a rusty key": "kagi"}
 TEXTS = [
-    ("I watered the herbs.", "a line in Juniper's feed"),
-    ("Kyou wa ame.", "a letter from the Keeper to Juniper"),
-    ("Guten Morgen, Juniper!", "a letter from the Keeper to Juniper"),
+    ("I watered the herbs.", "a line in {resident}'s feed"),
+    ("Kyou wa ame.", "a letter from {owner} to {resident}"),
+    ("Guten Morgen, Bramble!", "a letter from {owner} to {resident}"),
 ]
 
 
@@ -63,7 +66,7 @@ def budget(tmp_path):
 
 def translator(budget, answer=ANSWER, stop_reason="end_turn"):
     client = FakeClient(reply(answer, stop_reason))
-    return ModelTranslator(claude(client), budget, GLOSSARY), client
+    return ModelTranslator(claude(client), RESIDENT, budget, TERMS), client
 
 
 def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
@@ -75,7 +78,7 @@ def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
         },
         "Kyou wa ame.": {"en": "It is raining today.", "ja": "Kyou wa ame."},
         # A text in neither language is put into both.
-        "Guten Morgen, Juniper!": {"en": "Good morning!", "ja": "ohayou!"},
+        "Guten Morgen, Bramble!": {"en": "Good morning!", "ja": "ohayou!"},
     }
 
 
@@ -86,27 +89,27 @@ def test_the_request_is_the_small_model_with_its_instructions_cached(budget):
     assert request["model"] == ROUTINE_MODEL
     [system] = request["system"]
     assert system["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
-    assert system["text"] == translator_system_prompt(GLOSSARY)
+    assert system["text"] == translator_system_prompt(RESIDENT, TERMS)
     assert request["output_config"]["format"] == {
         "type": "json_schema",
         "schema": ANSWER_SCHEMA,
     }
     [message] = request["messages"]
+    # Each kind goes with the names filled in.
     assert json.loads(message["content"])[1] == {
         "number": 2,
-        "kind": "a letter from the Keeper to Juniper",
+        "kind": "a letter from Wren to Bramble",
         "text": "Kyou wa ame.",
     }
 
 
-def test_the_instructions_fix_juniper_s_voice_and_the_town_s_words():
-    system = translator_system_prompt(GLOSSARY)
-    assert "Juniper is Junipaa in Japanese, and the Keeper is Kiipaa." in system
-    assert f'calls itself "{WATASHI}" (watashi)' in system
-    assert (
-        f"it says Kiipaa{SAN}, and of or to a friend, their name with {SAN}; "
-        "anywhere else, the Keeper is just Kiipaa, and a friend just their name."
-    ) in system
+def test_the_instructions_take_the_names_from_the_identity_and_fix_its_voice():
+    system = translator_system_prompt(RESIDENT, TERMS)
+    for said in ("Bramble", "hedgehog", "Buranburu", "Wren", f"Ren{SAN}", "Azami"):
+        assert said in system
+    for left_out in ("Juniper", "raccoon", "Keeper"):
+        assert left_out not in system
+    assert f'"{WATASHI}"' in system
     assert "- the garden: niwa\n- a rusty key: kagi" in system
     assert system.isascii() is False  # the Japanese is written as itself
 
@@ -132,7 +135,7 @@ def test_a_model_that_cannot_be_reached_is_no_fault_of_the_texts(budget):
         request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     )
     # Twice, as it is asked again.
-    translate = ModelTranslator(claude(FakeClient(down, down)), budget, GLOSSARY)
+    translate = ModelTranslator(claude(FakeClient(down, down)), RESIDENT, budget, TERMS)
     assert translate.translate(TEXTS) is None
 
 
@@ -165,12 +168,12 @@ def test_a_text_left_out_or_left_untranslated_is_not_translated(caplog):
         "A translation came back numbered 9, which is not one of the texts.",
         "A translation came back numbered True, which is not one of the texts.",
         (
-            "Translation 1 (a line in Juniper's feed) not kept: came back as en with "
-            "no ja: 'I watered the herbs.'"
+            "Translation 1 (a line in {resident}'s feed) not kept: came back as en "
+            "with no ja: 'I watered the herbs.'"
         ),
         (
-            "Translation 3 (a letter from the Keeper to Juniper) not kept: did not "
-            "come back: 'Guten Morgen, Juniper!'"
+            "Translation 3 (a letter from {owner} to {resident}) not kept: did not "
+            "come back: 'Guten Morgen, Bramble!'"
         ),
     ]
 
@@ -193,8 +196,8 @@ def test_a_text_that_came_back_twice_keeps_its_first_whole_translation(caplog):
     # Only the one not kept is said to be not kept.
     assert caplog.messages == [
         (
-            "Translation 3 (a letter from the Keeper to Juniper) not kept: came back "
-            "as other with no en and no ja: 'Guten Morgen, Juniper!'"
+            "Translation 3 (a letter from {owner} to {resident}) not kept: came back "
+            "as other with no en and no ja: 'Guten Morgen, Bramble!'"
         ),
     ]
 
@@ -215,7 +218,7 @@ def test_the_texts_go_numbered_with_their_kinds():
     assert sent == [
         {
             "number": 1,
-            "kind": "a line in Juniper's feed",
+            "kind": "a line in {resident}'s feed",
             "text": "I watered the herbs.",
         }
     ]

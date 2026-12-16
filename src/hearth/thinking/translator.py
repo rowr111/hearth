@@ -1,16 +1,12 @@
-"""Translating what the pages show (see translations), with the small model.
+"""Translating what the pages show, with the small model.
 
-A batch of texts goes in one call, each with a number and the kind of text it is,
-and back comes, for each, the language it is in and the text in the pages'
-languages that it is not already in, as JSON in a fixed shape. The instructions and
-a glossary (the town's words in Japanese, and how Juniper and the Keeper are named)
-are the same every time, so they are cached. Juniper's voice in Japanese is fixed
-here, so it never drifts: "watashi" for "I", plain endings in its thoughts, diary
-and notes, polite ones in its letters, to the Keeper or to a friend, whom it calls
-by name with -san; anywhere else, they are just named.
-
-The calls count toward translating's own share of the day's allowance, which keeps
-them from crowding out the resident's thinking (see budget).
+A batch of texts goes in one call, each with a number and its kind, with the
+resident's and the owner's names filled in, and back comes, for each, the language
+it is in and the text in the pages' other languages, as JSON in a fixed shape. The
+instructions (who the resident is, its voice in Japanese, and the town's words) are
+the same every time, so they are cached; fixing its voice here keeps it from
+drifting. The calls count toward translating's own share of the day's allowance, so
+they never crowd out the resident's thinking.
 """
 
 import json
@@ -19,9 +15,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from hearth.resident.identity import Identity
 from hearth.thinking.answers import list_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask
+from hearth.thinking.prompts import bulleted, town_named
 from hearth.thinking.providers.request import Provider, Request, Unreachable
 from hearth.toml_files import is_whole
 
@@ -52,24 +50,14 @@ ANSWER_SCHEMA = object_schema(
 )
 
 
-@dataclass(frozen=True, slots=True)
-class Glossary:
-    """The words translations always use: the town's own (English to Japanese),
-    and the resident's and the Keeper's names in Japanese."""
-
-    resident: str
-    keeper: str
-    terms: Mapping[str, str] = field(default_factory=dict)
-
-
 class Translator(Protocol):
     def translate(
         self, texts: Sequence[tuple[str, str]]
     ) -> dict[str, dict[str, str]] | None:
-        """Each of `texts` (as (text, kind)) in every language of the pages, by
-        the text, the text itself as its own language's; None if it did not try
-        (the allowance, or the model could not be reached), which is no fault of
-        the texts. A text missing from what comes back failed."""
+        """Each of `texts`, as (text, kind), in every language of the pages, by
+        text, the text itself as its own language's; None if it did not try (no
+        allowance, or no model to reach), which is no fault of the texts. A text
+        missing from what comes back failed."""
         ...
 
 
@@ -97,10 +85,19 @@ class ScriptedTranslator:
 
 
 class ModelTranslator:
-    def __init__(self, provider: Provider, budget: Budget, glossary: Glossary) -> None:
+    def __init__(
+        self,
+        provider: Provider,
+        resident: Identity,
+        budget: Budget,
+        terms: Mapping[str, str],
+    ) -> None:
+        """`terms` are the town's words, English to Japanese."""
         self.provider = provider
         self.budget = budget
-        self.system = translator_system_prompt(glossary)
+        self.system = translator_system_prompt(resident, terms)
+        # What a text's kind names as {resident} and {owner}.
+        self.names = {"resident": resident.name, "owner": resident.keeper}
 
     def translate(
         self, texts: Sequence[tuple[str, str]]
@@ -108,10 +105,11 @@ class ModelTranslator:
         model = self.provider.routine_model
         if not self.budget.allows_translating(model):
             return None
+        named = [(text, kind.format_map(self.names)) for text, kind in texts]
         request = Request(
             model=model,
             system=self.system,
-            prompt=translator_prompt(texts),
+            prompt=translator_prompt(named),
             max_tokens=MAX_TOKENS,
             effort="low",
             schema=ANSWER_SCHEMA,
@@ -126,22 +124,26 @@ class ModelTranslator:
         if answer is None:
             # Refused, or cut short: every text in it failed this time.
             return {}
-        translated = parse_translations(answer, texts)
+        translated = parse_translations(answer, named)
         log.info("Translated %d of %d texts.", len(translated), len(texts))
         return translated
 
 
-def translator_system_prompt(glossary: Glossary) -> str:
-    """The translator's instructions, with its glossary."""
-    terms = "\n".join(
-        f"- {english}: {japanese}" for english, japanese in glossary.terms.items()
-    )
-    keeper = glossary.keeper
+def translator_system_prompt(resident: Identity, terms: Mapping[str, str]) -> str:
+    """The translator's instructions: who the resident and the owner are, in both
+    languages, the resident's voice in Japanese, and the town's words, its name
+    among them."""
+    name, keeper = resident.name, resident.keeper
+    ja = resident.names_in("ja")
+    words = dict(terms)
+    if resident.town and ja.town:
+        words[resident.town] = ja.town
     return "\n".join(
         [
             (
-                "You translate the pages about Juniper, a raccoon who lives in a "
-                "small town of its own, between English and Japanese."
+                f"You translate the pages about {name}, a {resident.species} who "
+                f"lives in {town_named(resident.town)} of its own, between English "
+                "and Japanese."
             ),
             "",
             (
@@ -153,25 +155,26 @@ def translator_system_prompt(glossary: Glossary) -> str:
             "",
             (
                 "Translate faithfully: add nothing and leave nothing out. Keep line "
-                "breaks, numbers and names as they are. Keep the tone: Juniper is a "
-                "gentle, curious tinkerer, and its words are its own."
+                f"breaks, numbers and names as they are. Keep the tone: {name}'s "
+                "words are its own."
             ),
             "",
-            f"Juniper is {glossary.resident} in Japanese, and the Keeper is {keeper}.",
-            f'In Japanese, Juniper calls itself "{WATASHI}" (watashi).',
+            f"{name} is {ja.name} in Japanese, and {keeper} is {ja.keeper}.",
+            f'In Japanese, {name} calls itself "{WATASHI}" (watashi).',
             (
                 "Its thoughts, diary, notes and memories use plain endings; its "
-                "letters, to the Keeper or to a friend, use polite ones (desu, masu)."
+                f"letters, to {keeper} or to a friend, use polite ones (desu, masu)."
             ),
             (
-                f"When Juniper itself speaks of or to the Keeper, it says "
-                f"{keeper}{SAN}, and of or to a friend, their name with {SAN}; "
-                f"anywhere else, the Keeper is just {keeper}, and a friend just "
+                f"When {name} itself speaks of or to {keeper}, it says "
+                f"{ja.keeper}{SAN}, and of or to a friend, their name with {SAN}; "
+                f"anywhere else, {keeper} is just {ja.keeper}, and a friend just "
                 "their name."
             ),
-            "",
-            "Use these Japanese words for the town's places, activities and finds:",
-            terms,
+            *bulleted(
+                "Use these Japanese words for the town's places, activities and finds:",
+                [f"{english}: {japanese}" for english, japanese in words.items()],
+            ),
         ]
     )
 
@@ -188,12 +191,11 @@ def translator_prompt(texts: Sequence[tuple[str, str]]) -> str:
 def parse_translations(
     answer: str, texts: Sequence[tuple[str, str]]
 ) -> dict[str, dict[str, str]]:
-    """What came back, by text: each in English and Japanese, the text itself kept
-    as its own language's. A number it does not have, a text left untranslated, or
-    an answer that is not the JSON asked for, counts as not translated; a number
-    that came back more than once keeps its first whole translation. Each text not
-    kept is logged once, with why: it came back with a language left empty, or not
-    at all (see _not_kept); and so is a number that is not one of the texts."""
+    """What came back, by text, in English and Japanese, the text itself kept as its
+    own language's. A text left untranslated, or an answer that is not the JSON
+    asked for, is not translated; a number that came back more than once keeps its
+    first whole translation. Each text not kept is logged once, with why, and so is
+    a number that is not one of the texts."""
     try:
         data: Any = json.loads(answer)
         items = data["texts"]

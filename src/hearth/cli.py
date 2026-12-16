@@ -97,7 +97,7 @@ from hearth.thinking.screening import (
     ScriptedPictureScreener,
 )
 from hearth.thinking.tidying import ModelTidier, ScriptedTidier, Tidier
-from hearth.thinking.translator import Glossary, ModelTranslator, Translator
+from hearth.thinking.translator import ModelTranslator, Translator
 from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
 from hearth.town.chores import Chores
 from hearth.town.clock import (
@@ -680,7 +680,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
         if app is None:
             log.info(
                 "The app is not built, so hearth shows its own pages instead (see "
-                "the README to build it)."
+                "docs/tutorials/try-it-locally.md to build it)."
             )
         else:
             log.info("The app is built, and shows %s.", ", ".join(sorted(APP_PAGES)))
@@ -976,14 +976,13 @@ def _model_thinkers(
         mender=ModelMender(quick, resident, budget, character=character),
         # The big model thinks up the day's gift ideas.
         idea_maker=ModelIdeaMaker(writing, resident.species, budget, resident.town),
-        translator=ModelTranslator(writing, budget, _glossary(resident, town, finds)),
+        translator=ModelTranslator(writing, resident, budget, _town_terms(town, finds)),
         screener=screener,
     )
 
 
-def _glossary(resident: Identity, town: Town, finds: Sequence[Find]) -> Glossary:
-    """The translator's fixed words, English to Japanese: the town's places,
-    activities and finds, its name, and the resident's and the Keeper's names."""
+def _town_terms(town: Town, finds: Sequence[Find]) -> dict[str, str]:
+    """The town's places, activities and finds, English to Japanese."""
     words = load_town_words(town, finds)
     english, japanese = words[ENGLISH], words["ja"]
     terms = {
@@ -993,10 +992,7 @@ def _glossary(resident: Identity, town: Town, finds: Sequence[Find]) -> Glossary
         terms[label] = activity.label
         terms[english.activities[label].doing] = activity.doing
     terms |= dict(japanese.finds)
-    names = resident.names_in("ja")
-    if resident.town and names.town:
-        terms[resident.town] = names.town
-    return Glossary(resident=names.name, keeper=names.keeper, terms=terms)
+    return terms
 
 
 def _real_span(span: timedelta) -> str:

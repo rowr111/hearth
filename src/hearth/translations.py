@@ -1,26 +1,20 @@
 """What the pages show, in each of their languages, kept in the database.
 
-The resident thinks, writes and remembers in English, and the owner writes in
-whatever language they like. Everything written for it or by it that the pages show
-is translated once, as the loop runs (see translator), into whichever of the pages'
-languages it is not already in, and kept in the translations table, with the text
-itself kept as its own language's. The pages only read the table. A text is kept by
-its own words, so one that comes up again and again, as many lines of the feed do,
-is translated once.
+The resident writes in English, and the owner in any language. Each text the pages
+show is translated once, as the loop runs, into whichever of the pages' languages
+it is not in, and kept by its own words in the translations table, which is all
+the pages read.
 
-SOURCES is the one list of where those texts are, each with when it was written, so
-the newest are translated first, and what kind of text it is, which the translator
-is told, since Juniper's voice depends on it (a letter to the Keeper is polite);
-with them, the diary's entries and the activities of the crafts the resident took
-up, which are not in the database as such. A text the translator has failed at
-MAX_TRIES times is let be: it stays in its own language.
+SOURCES lists where the texts are, each with when it was written, so the newest go
+first, and its kind, which the translator is told, as the resident's voice depends
+on it (a letter to the owner is polite). A kind names the resident and the owner as
+{resident} and {owner}, for the translator to fill in. A text failed at MAX_TRIES
+times stays in its own language.
 
-What waits to be translated is kept in a queue, the untranslated table, so finding
-it never reads every table: at each start, track fills it from SOURCES and the
-diary, and makes triggers from SOURCES that keep it up to date as texts are
-written, changed and deleted. A translation kept takes its text out. The texts that
-are in no table (what the mind was told at its latest turn, the activities of its
-own crafts, and the diary's newest entries) are read each time instead.
+What waits is kept in a queue, the untranslated table: at each start, track fills
+it afresh and makes triggers that keep it up to date. The texts in no table (what
+the mind was told last, its own crafts' activities, the diary's newest entries) are
+read each time instead.
 """
 
 import heapq
@@ -91,8 +85,8 @@ class Source:
 
     def queue(self, rows: str = "") -> str:
         """A statement putting in the queue each of its texts, from the rows `rows`
-        picks too, if it is given, that waits to be translated (see WAITS), with
-        when it was last written."""
+        picks too, if it is given, that waits to be translated, with when it was
+        last written."""
         return f"""
             INSERT INTO untranslated (source, kind, at)
             SELECT written.text, {_quoted(self.kind)}, written.at
@@ -132,9 +126,8 @@ def _quoted(text: str) -> str:
 
 
 def _works_sources(kind: str, made: str, example: str) -> tuple[Source, Source]:
-    """The titles and the forms of the works of `kind` (see making.works), each
-    `made` ("something Juniper wrote"), with a form it might name (`example`, "a
-    poem")."""
+    """The titles and the forms of the works of `kind`, each `made` ("something
+    {resident} wrote"), with a form it might name (`example`, "a poem")."""
     return (
         Source(
             f"the title of {made} of its own",
@@ -155,184 +148,190 @@ def _works_sources(kind: str, made: str, example: str) -> tuple[Source, Source]:
 
 # The kind of the notes the resident leaves itself for tomorrow, kept with each
 # night as JSON.
-NOTES_KIND = "a note Juniper left itself for tomorrow"
+NOTES_KIND = "a note {resident} left itself for tomorrow"
 
 # Every text in the database that the pages show.
 SOURCES = (
-    Source("a line in Juniper's feed of what it did, felt and noticed", "feed", "text"),
-    Source("what Juniper considered before it chose", "thoughts", "consider"),
-    Source("why Juniper chose what it did", "thoughts", "because"),
-    # A note only once it has passed its check: one not checked yet goes nowhere.
-    # Nor does a letter taken down (hidden), which is never shown again.
     Source(
-        "a letter from the Keeper to Juniper",
+        "a line in {resident}'s feed of what it did, felt and noticed", "feed", "text"
+    ),
+    Source("what {resident} considered before it chose", "thoughts", "consider"),
+    Source("why {resident} chose what it did", "thoughts", "because"),
+    # Only notes that passed their check, and no letter taken down.
+    Source(
+        "a letter from {owner} to {resident}",
         "letters",
         "text",
         where=f"direction = 'to resident' AND person = '{KEEPER}' "
         "AND screening = 'passed' AND hidden_at IS NULL",
     ),
     Source(
-        "a letter from a friend to Juniper",
+        "a letter from a friend to {resident}",
         "letters",
         "text",
         where=f"direction = 'to resident' AND person != '{KEEPER}' "
         "AND screening = 'passed' AND hidden_at IS NULL",
     ),
     Source(
-        "a letter from Juniper to the Keeper",
+        "a letter from {resident} to {owner}",
         "letters",
         "text",
         where=f"direction = 'from resident' AND person = '{KEEPER}' "
         "AND hidden_at IS NULL",
     ),
     Source(
-        "a letter from Juniper to a friend",
+        "a letter from {resident} to a friend",
         "letters",
         "text",
         where=f"direction = 'from resident' AND person != '{KEEPER}' "
         "AND hidden_at IS NULL",
     ),
-    Source("one of Juniper's memories", "memories", "text", at="last_at"),
+    Source("one of {resident}'s memories", "memories", "text", at="last_at"),
     Source(
-        "the name of something Juniper came across",
+        "the name of something {resident} came across",
         "finds",
         "name",
         where="made_up = 1",
     ),
     Source(
-        'what is wrong with something broken Juniper came across ("two of its ribs '
-        'are bent")',
+        "what is wrong with something broken {resident} came across "
+        '("two of its ribs are bent")',
         "finds",
         "wrong",
         where="wrong IS NOT NULL",
     ),
-    Source("the name of a gift visitors may leave for Juniper", "offerings", "name"),
+    Source("the name of a gift visitors may leave for {resident}", "offerings", "name"),
     Source(
-        'how a gift visitors may leave for Juniper looks ("a honey cake wrapped in a '
-        'fig leaf")',
+        "how a gift visitors may leave for {resident} looks "
+        '("a honey cake wrapped in a fig leaf")',
         "offerings",
         "text",
     ),
     Source(
-        'what is wrong with something to mend visitors may leave for Juniper ("its '
-        'key will not turn")',
+        "what is wrong with something to mend visitors may leave for {resident} "
+        '("its key will not turn")',
         "offerings",
         "wrong",
         where="wrong IS NOT NULL",
     ),
     Source(
-        "the few words Juniper half remembers a memory as",
+        "the few words {resident} half remembers a memory as",
         "memories",
         "gist",
         at="last_at",
         where="gist IS NOT NULL",
     ),
-    Source("something Juniper has come to believe", "beliefs", "text", at="formed_at"),
     Source(
-        "a line Juniper added to its own character sheet",
+        "something {resident} has come to believe", "beliefs", "text", at="formed_at"
+    ),
+    Source(
+        "a line {resident} added to its own character sheet",
         "character_lines",
         "text",
         at="formed_at",
         where="given IS NULL",
     ),
     Source(
-        "a line the Keeper wrote about who Juniper is",
+        "a line {owner} wrote about who {resident} is",
         "character_lines",
         "given",
         at="formed_at",
         where="given IS NOT NULL",
     ),
     Source(
-        "a line the Keeper wrote about who Juniper is, in Juniper's own words",
+        "a line {owner} wrote about who {resident} is, in {resident}'s own words",
         "character_lines",
         "text",
         at="formed_at",
         where="given IS NOT NULL",
     ),
     Source(
-        "what bore out a line of Juniper's character",
+        "what bore out a line of {resident}'s character",
         "character_lines",
         "evidence",
         at="formed_at",
     ),
-    Source("one of Juniper's views", "views", "text", at="formed_at"),
-    Source("what one of Juniper's views is about", "views", "name", at="formed_at"),
+    Source("one of {resident}'s views", "views", "text", at="formed_at"),
+    Source("what one of {resident}'s views is about", "views", "name", at="formed_at"),
     Source(
-        "why Juniper changed its view",
+        "why {resident} changed its view",
         "views",
         "why",
         at="COALESCE(ended_at, formed_at)",
         where="why IS NOT NULL",
     ),
     Source(
-        "a project, question or promise on Juniper's mind",
+        "a project, question or promise on {resident}'s mind",
         "threads",
         "text",
         at="opened_at",
     ),
     Source(
-        "the craft one of Juniper's projects is in",
+        "the craft one of {resident}'s projects is in",
         "threads",
         "craft",
         at="opened_at",
         where="craft IS NOT NULL",
     ),
-    Source("something Juniper is into", "interests", "name", at="formed_at"),
-    Source("a craft Juniper practices", "practice", "craft", at="last_go_at"),
-    Source("a craft Juniper asked to learn", "crafts", "name", at="asked_at"),
-    Source("why Juniper asked to learn a craft", "crafts", "reason", at="asked_at"),
+    Source("something {resident} is into", "interests", "name", at="formed_at"),
+    Source("a craft {resident} practices", "practice", "craft", at="last_go_at"),
+    Source("a craft {resident} asked to learn", "crafts", "name", at="asked_at"),
+    Source("why {resident} asked to learn a craft", "crafts", "reason", at="asked_at"),
     Source(
-        "what in Juniper's day made it ask to learn a craft",
+        "what in {resident}'s day made it ask to learn a craft",
         "crafts",
         "evidence",
         at="asked_at",
     ),
-    Source("Juniper's note on a go at a craft", "practice_notes", "text"),
+    Source("{resident}'s note on a go at a craft", "practice_notes", "text"),
     Source(
-        "something Juniper worked out about a craft",
+        "something {resident} worked out about a craft",
         "know_how",
         "text",
         at="formed_at",
     ),
     Source(
-        "what Juniper has settled something about", "settled", "about", at="said_at"
+        "what {resident} has settled something about", "settled", "about", at="said_at"
     ),
     Source(
-        "something Juniper has settled about itself", "settled", "text", at="said_at"
+        "something {resident} has settled about itself",
+        "settled",
+        "text",
+        at="said_at",
     ),
     Source(
-        "Juniper looking back on its day",
+        "{resident} looking back on its day",
         "nights",
         "summary",
         where="summary != ''",
     ),
     Source(NOTES_KIND, "nights", "notes", each=True),
-    Source("something Juniper pinned on the noticeboard", "wishes", "text"),
-    *_works_sources("writing", "something Juniper wrote", "a poem"),
+    Source("something {resident} pinned on the noticeboard", "wishes", "text"),
+    *_works_sources("writing", "something {resident} wrote", "a poem"),
     Source(
-        "something Juniper wrote of its own, in whatever form it chose (keep its "
+        "something {resident} wrote of its own, in whatever form it chose (keep its "
         "lines and line breaks as they are)",
         "works",
         "body",
         at="made_at",
         where="kind = 'writing'",
     ),
-    *_works_sources("painting", "something Juniper painted", "a sketch"),
-    *_works_sources("music", "a tune Juniper made up", "a lullaby"),
+    *_works_sources("painting", "something {resident} painted", "a sketch"),
+    *_works_sources("music", "a tune {resident} made up", "a lullaby"),
     Source(
-        "the title of a serial Juniper writes a part at a time",
+        "the title of a serial {resident} writes a part at a time",
         "serials",
         "title",
         at="started_at",
     ),
     Source(
-        "the name of a folder Juniper keeps its writing in",
+        "the name of a folder {resident} keeps its writing in",
         "folders",
         "name",
         at="made_at",
     ),
     Source(
-        "what struck Juniper as it read a few pages of a book",
+        "what struck {resident} as it read a few pages of a book",
         "readings",
         "struck",
         at="read_at",
@@ -340,11 +339,11 @@ SOURCES = (
 )
 # The kinds of the texts kept elsewhere: in the state, in the diary's files, and in
 # what a craft of its own adds.
-TOLD_KIND = "a line of what Juniper is told about where it is and what it can do"
-FEELINGS_KIND = "how Juniper feels, as it is told"
-DIARY_KIND = "an entry in Juniper's diary"
-PRACTICE_KIND = "something Juniper can do: practice a craft of its own"
-PRACTICING_KIND = "what Juniper is doing while it practices a craft of its own"
+TOLD_KIND = "a line of what {resident} is told about where it is and what it can do"
+FEELINGS_KIND = "how {resident} feels, as it is told"
+DIARY_KIND = "an entry in {resident}'s diary"
+PRACTICE_KIND = "something {resident} can do: practice a craft of its own"
+PRACTICING_KIND = "what {resident} is doing while it practices a craft of its own"
 
 # A text, with when it was written and what kind of text it is.
 type Written = tuple[datetime, str, str]
@@ -366,9 +365,9 @@ class Translations:
 
     def track(self) -> int:
         """Make the triggers that keep the queue of what waits to be translated up
-        to date as texts are written, changed and deleted (see SOURCES), in place
-        of any made before, and fill the queue afresh from everything, the diary
-        included. Returns how many texts wait now."""
+        to date as texts are written, changed and deleted, in place of any made
+        before, and fill the queue afresh from everything, the diary included.
+        Returns how many texts wait now."""
         tables = dict.fromkeys(source.table for source in SOURCES)
         with transaction(self.conn):
             drop_made_triggers(self.conn)
@@ -412,7 +411,7 @@ class Translations:
         """What waits to be translated, as (text, kind): not yet in every language
         of the pages, and not failed at MAX_TRIES times; newest first, each text
         once, as many as fit in `limit` characters, but always at least one. Read
-        from the queue (see track), with the few texts that are in no table."""
+        from the queue, with the few texts that are in no table."""
         chosen: list[tuple[str, str]] = []
         seen: set[str] = set()
         size = 0
@@ -495,7 +494,7 @@ class Translations:
 
     def keep_told(self, at: datetime, observation: str, feelings: str) -> None:
         """Keep what the mind was told at a turn, and how it was told it feels,
-        in place of what it was told before (see told_lines)."""
+        in place of what it was told before."""
         save_state(
             self.conn,
             TOLD,

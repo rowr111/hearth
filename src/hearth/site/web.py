@@ -1,15 +1,15 @@
 """The local pages, served only to this machine, and what their forms do.
 
-Every page is the app's (built from the project's app folder; see the README): the
-Town page, the home page, and Details, Who it is, Its days, Memories, the note page,
-Friends, Letters and About (see paths). Its page is served at their addresses, with the
-files its build made, by those names alone, read when hearth starts (see
-load_built_app); and with them, the data it asks for (see api), the town's art and
-map among it, and what it asks hearth to do (APP_ACTIONS), which answers in JSON, as
-any refusal at one of its addresses does. Those pages may run the app's scripts,
-which may ask hearth itself for data, and show hearth's own pictures, which are the
-resident's paintings alone, each served by its number (see PAINTING); nothing else,
-and nothing from anywhere else.
+Every page is the app's (built from the project's app folder; see
+docs/tutorials/try-it-locally.md): the Town page, the home page, and Details, Who it
+is, Its days, Memories, the note page, Friends, Letters and About (see paths). Its
+page is served at their addresses, with the files its build made, by those names
+alone, read when hearth starts (see load_built_app); and with them, the data it asks
+for (see api), the town's art and map among it, and what it asks hearth to do
+(APP_ACTIONS), which answers in JSON, as any refusal at one of its addresses does.
+Those pages may run the app's scripts, which may ask hearth itself for data, and show
+hearth's own pictures, which are the resident's paintings alone, each served by its
+number (see PAINTING); nothing else, and nothing from anywhere else.
 While the app is not built, those addresses say how to build it. The only page
 hearth makes itself is its error page, which needs no JavaScript and may run none,
 with the stylesheet it loads.

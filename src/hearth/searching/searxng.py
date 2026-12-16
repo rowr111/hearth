@@ -1,4 +1,5 @@
-"""Searching the web with SearXNG, a search service the owner runs (see the README).
+"""Searching the web with SearXNG, a search service the owner runs (see
+docs/how-to/set-up-searxng.md).
 
 hearth asks it for JSON, as its search API allows once the owner has turned that
 format on: the words to search for, in English, with safe search at its strictest,

@@ -15,7 +15,7 @@ the next day.
 
 The database is also copied before it is brought up to a new version (see storage),
 and those copies are kept for good. To restore, stop hearth and copy a day's files
-back over the data folder's own (see the README).
+back over the data folder's own (see docs/how-to/restore-a-backup.md).
 """
 
 import logging
