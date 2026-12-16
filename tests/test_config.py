@@ -20,10 +20,27 @@ def test_missing_settings_use_defaults():
     assert config.daily_allowance_usd == DEFAULT_DAILY_ALLOWANCE_USD
 
 
-def test_empty_settings_use_defaults():
-    config = load_config({"HEARTH_DATA_DIR": "", "HEARTH_DAILY_ALLOWANCE_USD": ""})
-    assert config.paths.root == PROJECT_ROOT / "data"
-    assert config.daily_allowance_usd == DEFAULT_DAILY_ALLOWANCE_USD
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_empty_settings_use_defaults(blank):
+    settings = (
+        "HEARTH_DATA_DIR",
+        "HEARTH_DAILY_ALLOWANCE_USD",
+        "HEARTH_LATITUDE",
+        "HEARTH_LONGITUDE",
+        "HEARTH_WEATHER_PLACE",
+        "HEARTH_WEATHER_PLACE_JA",
+        "HEARTH_PACE",
+        "HEARTH_PROVIDER",
+        "HEARTH_PROVIDER_ADDRESS",
+        "HEARTH_WRITING_MODEL",
+        "HEARTH_ROUTINE_MODEL",
+        "HEARTH_SEARCH",
+        "HEARTH_SEARXNG_ADDRESS",
+        "HEARTH_FRONT_DOOR_URL",
+        "HEARTH_FRIEND_NOTES_A_DAY",
+        "HEARTH_FRIEND_GIFTS_A_DAY",
+    )
+    assert load_config(dict.fromkeys(settings, blank)) == load_config({})
 
 
 def test_no_provider_is_assumed():
@@ -218,6 +235,7 @@ def test_where_the_front_door_is_deployed_is_read_with_defaults():
             "HEARTH_FRONT_DOOR_LOGIN": " keeper@shell.example.org ",
             "HEARTH_FRONT_DOOR_WEB": "example.org",
             "HEARTH_FRONT_DOOR_FOLDER": "",
+            "HEARTH_FRONT_DOOR_PHP": "  ",
         }
     )
     assert host == FrontDoorHost(

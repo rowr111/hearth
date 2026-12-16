@@ -1,5 +1,5 @@
-"""The front door run on this machine (see frontdoor.local). It is run, with what
-hearth sends it, in test_front_door."""
+"""The front door run on this machine. It is run, with what hearth sends it, in
+test_front_door."""
 
 import subprocess
 
@@ -109,6 +109,7 @@ def test_php_is_the_one_chosen_or_the_one_on_the_path(monkeypatch):
     assert find_php({"HEARTH_PHP": "C:/php/php.exe"}) == "C:/php/php.exe"
     monkeypatch.setattr(local.shutil, "which", lambda name: f"/usr/bin/{name}")
     assert find_php({}) == "/usr/bin/php"
+    assert find_php({"HEARTH_PHP": "  "}) == "/usr/bin/php"
     monkeypatch.setattr(local.shutil, "which", lambda name: None)
     assert find_php({}) is None
 

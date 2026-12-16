@@ -1,13 +1,9 @@
-"""The front door run on this machine, with PHP's own server, to try it before it
-goes live: hearth sends it the public view (see sending) as it will send the real
-one, and a browser here sees what visitors will.
+"""The front door run on this machine with PHP's own server, to try it before it
+goes live: hearth sends it the public view as it will the real one.
 
-It runs the project's own front door code, with settings made for it in the data
-folder, where it also keeps what it is sent. The secret it checks what it is sent
-against (see secret) is passed in its environment, never written in its settings.
-Its request log is left out, as a browser watching asks every second. PHP's PDO
-SQLite, which the front door keeps its database with, is turned on for it if it is
-off, as it is in PHP for Windows until a php.ini turns it on.
+It runs the project's own front door code, with its settings and what it keeps in
+the data folder. Its secret is passed in its environment, never written in its
+settings. PDO SQLite is turned on for it if it is off, as it is in PHP for Windows.
 """
 
 import functools
@@ -17,7 +13,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
-from hearth.config import HOST
+from hearth.config import HOST, given
 from hearth.frontdoor.deploy import FRONT_DOOR
 
 DEFAULT_PORT = 8780
@@ -25,8 +21,7 @@ DEFAULT_PORT = 8780
 CONFIG_VARIABLE = "HEARTH_FRONT_DOOR_CONFIG"
 SECRET_VARIABLE = "HEARTH_FRONT_DOOR_SECRET"
 
-# Its settings: its code, the project's own; what it keeps, beside them; and its
-# secret, from its environment.
+# Its settings file.
 CONFIG = """<?php
 
 // The settings of the front door run on this machine, made again each time hearth
@@ -47,7 +42,7 @@ class LocalError(Exception):
 def find_php(environ: Mapping[str, str] = os.environ) -> str | None:
     """The PHP command: HEARTH_PHP, or else php on the PATH; None if there is
     neither."""
-    return environ.get("HEARTH_PHP") or shutil.which("php")
+    return given(environ.get("HEARTH_PHP")) or shutil.which("php")
 
 
 def start_front_door(
@@ -60,7 +55,7 @@ def start_front_door(
     """Start the front door on 127.0.0.1 at `port` with the `php` command, its
     settings and what it keeps in `folder`, and checking what it is sent against
     `secret`. Call terminate() to stop it. Raises LocalError if the `php` command
-    cannot run it (see sqlite_options)."""
+    cannot run it."""
     options = sqlite_options(php)
     config = write_config(folder, front_door)
     public = front_door / "public"
@@ -68,7 +63,7 @@ def start_front_door(
         [
             php,
             *options,
-            # Without the request log.
+            # Without the request log: a watching browser asks every second.
             "-q",
             "-S",
             f"{HOST}:{port}",
@@ -81,8 +76,8 @@ def start_front_door(
 
 
 def write_config(folder: Path, front_door: Path = FRONT_DOOR) -> Path:
-    """Make the settings of the front door run here (see CONFIG) in `folder`, where
-    it also keeps what it is sent: their file."""
+    """Write the settings of the front door run here in `folder`, where it also
+    keeps what it is sent, and return their file."""
     folder.mkdir(parents=True, exist_ok=True)
     config = folder / "config.php"
     src = _php_text((front_door / "src").as_posix())

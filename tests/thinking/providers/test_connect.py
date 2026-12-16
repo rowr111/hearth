@@ -53,6 +53,12 @@ def test_a_server_on_one_s_own_machine_gets_a_stand_in_key():
     assert (provider.writing_model, provider.effort) == ("qwen", False)
 
 
+def test_a_key_of_only_spaces_is_no_key(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "  ")
+    provider = connect(MODELS.choose("gemini"), timeout=30.0)
+    assert provider.client.api_key == NO_KEY
+
+
 def test_an_api_hearth_cannot_reach_is_refused():
     with pytest.raises(ValueError, match="'smoke'"):
         connect(replace(CLAUDE, api="smoke"), timeout=5.0)

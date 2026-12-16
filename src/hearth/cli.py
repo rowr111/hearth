@@ -21,6 +21,7 @@ from hearth.config import (
     ConfigError,
     DataPaths,
     choose_search,
+    given,
     load_config,
     load_front_door_host,
     parse_front_door,
@@ -499,7 +500,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
         if args.mind == "model"
         else None
     )
-    if chosen is not None and chosen.key and not os.environ.get(chosen.key):
+    if chosen is not None and chosen.key and not given(os.environ.get(chosen.key)):
         print(
             f"hearth: the {chosen.name} provider needs {chosen.key}. Put the key in "
             ".env and run: uv run --env-file .env hearth run",
