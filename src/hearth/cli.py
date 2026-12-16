@@ -66,8 +66,9 @@ from hearth.site.art import ArtError, find_look
 from hearth.site.context import load_page_context
 from hearth.site.paths import APP_PAGES
 from hearth.site.townmap import MapError
-from hearth.site.townwords import load_town_words
+from hearth.site.townwords import TownWordsError, load_town_words
 from hearth.site.web import load_built_app, start_page_server
+from hearth.site.words import WordsError
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
 from hearth.thinking.composing import Composer, ModelComposer, ScriptedComposer
@@ -121,21 +122,11 @@ from hearth.translations import Translations
 DEFAULT_PORT = 8765
 DEFAULT_PUBLIC_PORT = 8766
 
-# Seconds to wait for one try at an API call. A call that runs out of time is not
-# tried again (see outbound for what is), so the world waits at most about a minute
-# for a choice, and then carries on by itself.
+# Seconds to wait for one model call, by what it is for; a call that runs out of
+# time is not tried again.
 API_TIMEOUT = 60.0
-# Writing takes the big model longer than choosing a move does. It is not tried again
-# when it runs out of time: a missed diary entry, letter, pin or note waits for
-# another time, and a night's look back that could not be done is tried again later
-# (see loop).
 WRITING_TIMEOUT = 180.0
-# Painting takes the big model longer still: a whole painting, after thinking it
-# over. It is not tried again when it runs out of time either: a painting that did not
-# come waits for another go.
 PAINTING_TIMEOUT = 300.0
-# Making up a tune takes it a while too, if not as long as a painting: not tried
-# again when it runs out of time, as well.
 COMPOSING_TIMEOUT = 240.0
 
 log = logging.getLogger("hearth")
@@ -149,14 +140,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         ArtError,
         BooksError,
         ConfigError,
+        DeployError,
+        DeviceError,
         FindsError,
         GiftsError,
         HappeningsError,
         IdentityError,
+        LocalError,
         MapError,
         ModelsError,
         RunLockError,
         StorageError,
+        TownWordsError,
+        WordsError,
         WorldError,
     ) as error:
         print(f"hearth: {error}", file=sys.stderr)
@@ -335,44 +331,35 @@ def _fetch_books(args: argparse.Namespace) -> int:
 
 
 def _deploy_front_door(args: argparse.Namespace) -> int:
-    """Deploy the front door to its web host, and say what its health check
-    answers there."""
+    """Deploy the front door to its web host and print its health check."""
     host = load_front_door_host()
     version = current_version()
     print(f"Deploying the front door ({version}) to {host.login}...")
-    try:
-        answer = deploy(host, version)
-    except DeployError as error:
-        print(f"hearth: {error}", file=sys.stderr)
-        return 1
+    answer = deploy(host, version)
     print(f"Deployed. Its health check says: {answer}")
     return 0
 
 
 def _owner_link(args: argparse.Namespace) -> int:
-    """Make the owner's link to the front door anew (see frontdoor.owner_link), on
-    the one run here or, with --host, on its web host, and print it."""
+    """Make the owner's link to the front door anew, here or (with --host) on its
+    web host, and print it."""
     config = load_config()
-    try:
-        if args.host:
-            host = load_front_door_host()
-            if host.address is None:
-                print(
-                    "hearth: making your link on the host needs "
-                    "HEARTH_FRONT_DOOR_ADDRESS, the website's own address.",
-                    file=sys.stderr,
-                )
-                return 1
-            link = owner_link_on_host(host, host.address)
-        else:
-            php = _local_php()
-            if php is None:
-                return 1
-            address = f"http://{HOST}:{args.port}"
-            link = owner_link_here(php, config.paths.front_door, address)
-    except (DeployError, LocalError) as error:
-        print(f"hearth: {error}", file=sys.stderr)
-        return 1
+    if args.host:
+        host = load_front_door_host()
+        if host.address is None:
+            print(
+                "hearth: making your link on the host needs "
+                "HEARTH_FRONT_DOOR_ADDRESS, the website's own address.",
+                file=sys.stderr,
+            )
+            return 1
+        link = owner_link_on_host(host, host.address)
+    else:
+        php = _local_php()
+        if php is None:
+            return 1
+        address = f"http://{HOST}:{args.port}"
+        link = owner_link_here(php, config.paths.front_door, address)
     print(
         "Your link to the front door. It is shown only now, so keep it, and keep it "
         "to yourself; making another stops this one, and logs out every device it "
@@ -382,14 +369,9 @@ def _owner_link(args: argparse.Namespace) -> int:
 
 
 def _pair_device(args: argparse.Namespace) -> int:
-    """Make a code to pair a device named as asked (see frontdoor.devices), and
-    print it."""
+    """Make and print a code to pair the named device."""
     with _owner_devices() as devices:
-        try:
-            code = devices.new_code(args.name, datetime.now().astimezone())
-        except DeviceError as error:
-            print(f"hearth: {error}", file=sys.stderr)
-            return 1
+        code = devices.new_code(args.name, datetime.now().astimezone())
     minutes = int(CODE_LASTS.total_seconds() // 60)
     print(
         f'A code to pair "{args.name.strip()}", for the next {minutes} minutes. On '
@@ -435,7 +417,7 @@ def _forget_device(args: argparse.Namespace) -> int:
 
 @contextmanager
 def _owner_devices() -> Iterator[Devices]:
-    """The owner's devices at the front door, in the database, closed after."""
+    """The owner's devices at the front door, with the database closed after."""
     config = load_config()
     config.paths.create()
     with closing(
@@ -445,8 +427,7 @@ def _owner_devices() -> Iterator[Devices]:
 
 
 def _shown_time(moment: datetime) -> str:
-    """A moment as the commands show it: in this machine's time zone, to the
-    minute."""
+    """A moment in this machine's time zone, to the minute."""
     return moment.astimezone().strftime("%Y-%m-%d %H:%M")
 
 
@@ -464,17 +445,13 @@ def _local_php() -> str | None:
 
 
 def _serve_front_door(args: argparse.Namespace) -> int:
-    """Run the front door on this machine (see frontdoor.local) until Ctrl+C."""
+    """Run the front door on this machine until Ctrl+C."""
     config = load_config()
     php = _local_php()
     if php is None:
         return 1
     secret = load_secret(config.paths.front_door_secret)
-    try:
-        server = start_front_door(php, config.paths.front_door, secret, args.port)
-    except LocalError as error:
-        print(f"hearth: {error}", file=sys.stderr)
-        return 1
+    server = start_front_door(php, config.paths.front_door, secret, args.port)
     address = f"http://{HOST}:{args.port}"
     print(
         f"The front door is at {address}/, and keeps what it is sent in "
@@ -493,7 +470,7 @@ def _serve_front_door(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
-    """Run hearth, as the only one on its data folder (see run_lock)."""
+    """Run hearth, as the only one on its data folder."""
     config = load_config()
     config.paths.create()
     with hold_run_lock(config.paths.run_lock):
@@ -511,9 +488,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
     happenings = load_happenings(HAPPENINGS_FILE, town)
     books = load_books()
     models = load_models()
-    # The provider and models the model mind thinks with, checked before anything
-    # starts: listed, priced, reachable somewhere, and with its key set if it needs
-    # one.
+    # Check the provider and models before anything starts.
     chosen = (
         models.choose(
             config.provider,
@@ -538,8 +513,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
             config.paths.root,
             storage.schema_version(conn),
         )
-        # The town keeps its own, faster time; the allowance keeps to real time. It
-        # carries on from where it stopped: no town time passes while it is off.
+        # Town time carries on from where it stopped: none passes while hearth is off.
         real = SystemClock()
         pace = args.pace if args.pace is not None else config.pace
         stopped = load_state_value(conn, "town time") or {}
@@ -561,7 +535,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
         records = _open_records(
             conn, config.paths, town, resident, clock, finds_list, books
         )
-        # The owner's lines are read once, into a new database, and are its from then.
+        # The owner's lines are read once, into a new database.
         if not records.character.seeded():
             lines = load_lines(config.paths.identity)
             records.character.seed(lines, clock.now())
@@ -621,9 +595,8 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
             look.stem,
             "the owner's own" if look.parent == config.paths.identity else "hearth's",
         )
-        # What sends the front door what visitors see, if it has one, made below, as
-        # it needs the page context, which needs the loop; the loop asks it who is
-        # watching there, so each friend is offered gifts of their own.
+        # Made below, as it needs the page context, which needs the loop; the loop
+        # asks it who is watching, for each friend's gifts.
         sender: Sender | None = None
         loop = Loop(
             conn,
@@ -711,7 +684,6 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
             )
         else:
             log.info("The app is built, and shows %s.", ", ".join(sorted(APP_PAGES)))
-        # The front door, if it has one, is sent what visitors see, the app with it.
         front_door = args.front_door or config.front_door
         if front_door is not None:
             if app is None:
@@ -730,8 +702,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
                 file=sys.stderr,
             )
             return 1
-        # The public view, what anyone watching sees, on a second port, so it can
-        # be seen here as it will be seen from outside.
+        # The public view on a second port, to see it here as visitors will.
         try:
             public = start_page_server(
                 replace(context, visitor=True), args.public_port, app
@@ -768,9 +739,8 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Records:
-    """The tables hearth keeps, opened once for a run, and the diary; with what the
-    model mind knows from them (`knowledge`, see remembering.knowledge) and its own
-    `memory` (the loop keeps one of its own, which knows its mood)."""
+    """The tables and diary hearth keeps, opened once for a run. `memory` is the
+    model mind's; the loop keeps its own, which knows its mood."""
 
     growth: Growth
     beliefs: Beliefs
@@ -807,8 +777,7 @@ def _open_records(
     finds: Sequence[Find],
     books: Sequence[Book],
 ) -> Records:
-    """The tables hearth keeps, opened once for the run (see Records): `finds` are
-    the listed finds, and `books` those on the den's bookshelf."""
+    """Open the run's records, with the listed finds and the den's books."""
     names = (resident.name, resident.keeper)
     diary = Diary(paths.diary, real_time=clock.real_of)
     found = Finds(conn, finds)
@@ -862,15 +831,12 @@ def _open_records(
 
 @dataclass(frozen=True, slots=True)
 class Thinkers:
-    """What the resident thinks with: by simple rules (see _scripted_thinkers), or
-    with the models (see _model_thinkers). Without a `looker`, the old terminal is
-    not offered; without an `idea_maker`, the day's gifts are made without the day's
-    ideas; without a `translator`, the pages stay in the language things were
-    written in; and without a `screener`, friends' notes wait unchecked."""
+    """What the resident thinks with: simple rules or the models."""
 
     mind: Mind
     writer: Writer
     reflector: Reflector
+    # None: the old terminal is not offered.
     looker: Looker | None
     reader: Reader
     tidier: Tidier
@@ -882,8 +848,11 @@ class Thinkers:
     happener: Happener
     finder: Finder
     offerer: Offerer
+    # None: gifts are made without the day's ideas.
     idea_maker: IdeaMaker | None
+    # None: the pages are not translated.
     translator: Translator | None
+    # None: friends' notes wait unchecked.
     screener: Screener | None
 
 
@@ -898,25 +867,19 @@ def _scripted_thinkers(
         looker=ScriptedLooker(),
         reader=ScriptedReader(),
         tidier=ScriptedTidier(),
-        # With the scripted mind, the painter's plain paintings are its own, and
-        # pass their check.
+        # Its plain paintings are its own, so they pass their check.
         painter=ScriptedPainter(),
         picture_screener=ScriptedPictureScreener(),
         composer=ScriptedComposer(),
         mender=ScriptedMender(),
         revisiter=ScriptedRevisiter(),
-        # With the scripted mind, what happens and what it comes across come from
-        # the lists.
+        # Happenings and finds come from the lists.
         happener=ScriptedHappener(happenings),
         finder=ScriptedFinder(finds),
-        # So do the gifts visitors may leave, with no ideas to make them with.
+        # So do visitors' gifts.
         offerer=ScriptedOfferer(gifts),
         idea_maker=None,
-        # With the scripted mind, nothing is translated: the pages stay in the
-        # language things were written in.
         translator=None,
-        # With the scripted mind, nothing is checked: friends' notes wait for the
-        # owner.
         screener=None,
     )
 
@@ -933,16 +896,13 @@ def _model_thinkers(
     search: str | None,
     searxng_address: str | None,
 ) -> Thinkers:
-    """What the model mind thinks with: the `chosen` provider's models, within
-    `budget`, looking things up as `search` chooses (see config's choose_search).
-    `finds` are the listed finds, for the translator's glossary, and `gifts` the
-    listed gifts, for when the model cannot make up the day's."""
+    """What the model mind thinks with: the chosen provider's models, within
+    `budget`. `finds` go into the translator's glossary; `gifts` stand in when the
+    model cannot make up the day's."""
     character = records.character
     quick = connect(chosen, API_TIMEOUT)
     writing = connect(chosen, WRITING_TIMEOUT)
-    # Searching and reading pages takes a while, so a look-up waits as long
-    # as writing does. With no way to search, the old terminal is not
-    # offered; with the scripted mind it is offered but stays quiet.
+    # A look-up waits as long as writing does.
     way = choose_search(search, chosen.name, writing.can_look_up, searxng_address)
     looker: Looker | None
     if way == "claude":
@@ -959,15 +919,13 @@ def _model_thinkers(
         )
         log.info("Look-ups: through SearXNG at %s.", searxng_address)
     else:
-        # No way to search: the old terminal is not offered (see loop).
         looker = None
         log.info(
             "Look-ups: off (the %s provider cannot search, and "
             "HEARTH_SEARXNG_ADDRESS is not set).",
             chosen.name,
         )
-    # A note is checked in a moment, as a move is chosen, and so is a
-    # painting.
+    # Notes and paintings are checked on the quick connection.
     screener = ModelScreener(quick, resident, budget)
     return Thinkers(
         mind=ModelMind(
@@ -989,12 +947,9 @@ def _model_thinkers(
         writer=ModelWriter(writing, resident, budget, character=character),
         reflector=ModelReflector(writing, resident, budget),
         looker=looker,
-        # A few pages and a sentence or two on them: the small model reads.
+        # These ask the small model, but wait as long as writing does.
         reader=ModelReader(writing, resident, budget, character=character),
-        # Filing its writing in its folders: the small model too.
         tidier=ModelTidier(writing, resident, budget, character=character),
-        # And choosing what to take in from the gallery's bench, and taking it
-        # in, a picture included.
         revisiter=ModelRevisiter(writing, resident, budget, character=character),
         painter=ModelPainter(
             connect(chosen, PAINTING_TIMEOUT),
@@ -1009,30 +964,26 @@ def _model_thinkers(
             budget,
             character=character,
         ),
-        # A happening, or a find, is made up in a moment, as a move is chosen.
+        # Quick choices, made as a move is chosen: happenings, finds, gifts and
+        # mending.
         happener=ModelHappener(
             quick, resident.species, budget, happenings, resident.town
         ),
         finder=ModelFinder(
             quick, resident.species, budget, records.finds, resident.town
         ),
-        # And the day's gifts, once a real day for the owner and each friend who
-        # visits.
         offerer=ModelOfferer(quick, resident.species, budget, gifts, resident.town),
-        # The big model thinks up the ideas they are made with, once a real day.
-        idea_maker=ModelIdeaMaker(writing, resident.species, budget, resident.town),
-        # So is a choice at the shelf of half-mended things, as a go finishes.
         mender=ModelMender(quick, resident, budget, character=character),
+        # The big model thinks up the day's gift ideas.
+        idea_maker=ModelIdeaMaker(writing, resident.species, budget, resident.town),
         translator=ModelTranslator(writing, budget, _glossary(resident, town, finds)),
         screener=screener,
     )
 
 
 def _glossary(resident: Identity, town: Town, finds: Sequence[Find]) -> Glossary:
-    """The words the translator always uses: the town's places, activities and
-    finds, English to Japanese (see townwords), the town's own name if it has one,
-    and the resident's and the Keeper's names in Japanese (see the identity's
-    [names.ja])."""
+    """The translator's fixed words, English to Japanese: the town's places,
+    activities and finds, its name, and the resident's and the Keeper's names."""
     words = load_town_words(town, finds)
     english, japanese = words[ENGLISH], words["ja"]
     terms = {
