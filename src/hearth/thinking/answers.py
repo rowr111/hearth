@@ -11,6 +11,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from hearth.words import one_line
+
 log = logging.getLogger(__name__)
 
 
@@ -42,3 +44,12 @@ def json_object(text: str, what: str) -> dict[str, Any] | None:
         log.warning("The %s could not be read: it is not an object.", what)
         return None
     return data
+
+
+def line_of(value: Any) -> str:
+    """A text a model answered with, on one line and without a period at its end.
+    Raises TypeError if it is not a text, as a model without a strict schema may
+    answer a number or a list."""
+    if not isinstance(value, str):
+        raise TypeError(f"{value!r} is not a text")
+    return one_line(value).rstrip(".").strip()

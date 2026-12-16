@@ -150,6 +150,7 @@ def test_a_good_answer_is_the_happening_and_is_paid_for(budget):
         (made(text=" ".join(["word"] * (MAX_WORDS + 1))), "long"),
         (made(text="a fox ran past\nand came back"), "line"),
         (made(text="a bee bumbled past, heavy with pollen"), "recent"),
+        (made(text=5), "not text"),
     ],
 )
 def test_an_answer_that_does_not_hold_up_is_not_used(text, problem):

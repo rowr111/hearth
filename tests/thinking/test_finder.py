@@ -141,6 +141,9 @@ def test_a_good_answer_is_a_made_up_find_of_the_kind_and_place(conn):
         made(rest="by the raccoon's paw"),
         made(name="a brass button", rest="in the mud"),  # it has one
         json.dumps({"name": "a blue feather", "text": "a blue feather in the reeds"}),
+        # Not text, as a model without a strict schema may answer.
+        made(name=5),
+        made(rest=["caught", "in the reeds"]),
     ],
 )
 def test_an_answer_that_does_not_hold_up_is_not_used(reply):
@@ -255,6 +258,7 @@ def test_a_broken_find_comes_back_with_what_is_wrong_with_it(conn):
         made_broken(""),
         made_broken("it " + "wobbles and " * MAX_WRONG_WORDS + "squeaks"),
         made_broken("the raccoon dropped it"),
+        made_broken(3),
     ],
 )
 def test_a_broken_find_that_does_not_say_what_is_wrong_is_not_used(reply):

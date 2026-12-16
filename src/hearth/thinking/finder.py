@@ -1,30 +1,18 @@
 """What the resident comes across: made up by the model for the place, or picked from
-the list (see town.finds).
+the list.
 
-Plain code decides when something is come across and which kind it is (see finds):
-an object to pick up, or a sight to look at. The model is told where the resident is
-(the place and what is in it, the time of day, the weather, what it was doing) and
-which kind, and makes up one thing that could be there, though it may be a surprise:
-an object small, ordinary and lying about, that it could carry, and nothing alive,
-valuable, sharp or dangerous, no money or messages, nothing that belongs to anyone,
-nothing magical; a sight only seen. Gentle, and right for anyone of any age. It gives
-its name ("a blue feather") and the rest of how coming across it reads, after "found"
-or "saw" ("caught in the reeds"), which are joined into one line that always begins
-with the name. When plain code asks for a broken object (see finds' broken_to_find),
-it says what is wrong with it too, something patient paws could mend at a workbench
-("two of its ribs are bent").
+Plain code decides when something is come across and which kind it is: an object to
+pick up, or a sight to look at. The model is told where the resident is and which
+kind, and makes up one thing that could be there. It gives its name ("a blue
+feather") and the rest of its line ("caught in the reeds"), joined into one line
+that begins with the name; a broken object says what is wrong with it too ("two of
+its ribs are bent").
 
-What it says is checked: a short name with "a", "an" or "some", one short line once
-joined, not like anything in its collection, on the shelf of half-mended things,
-found lately or listed, what is wrong with a broken one short too and not said in
-its line as well, and never calling it by its kind (see made_up_thing, which checks
-the gifts the model makes up too: see offering). When the model cannot be asked (the
-day's allowance, a model that cannot be reached, an answer that stopped early or
-does not hold up), something listed is come across instead, as it always is with
-simple rules, and it is whole.
+What it says is checked (made_up_thing, which checks the gifts the model makes up
+too). When the model cannot be asked, or its answer does not hold up, something
+listed is come across instead, as it always is with simple rules, and it is whole.
 """
 
-import json
 import logging
 import random
 from collections.abc import Sequence
@@ -33,14 +21,13 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from hearth.remembering.fixation import content_words
-from hearth.thinking.answers import object_schema
+from hearth.thinking.answers import json_object, line_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_or_none
 from hearth.thinking.prompts import Surroundings, bulleted, town_named
 from hearth.thinking.providers.request import Provider, Request
 from hearth.town.finds import Find, Finds, Kind
 from hearth.town.happenings import too_close
-from hearth.words import one_line
 
 log = logging.getLogger(__name__)
 
@@ -60,8 +47,7 @@ ARTICLES = ("a ", "an ", "some ")
 # of them, when there are fewer).
 SAID_WRONG_WORDS = 2
 
-# Its name, and the rest of how coming across it reads, after the name: the two are
-# joined into one line, so it always begins with its name.
+# Its name, and the rest of its line after the name.
 FIND_SCHEMA = object_schema({"name": {"type": "string"}, "rest": {"type": "string"}})
 # A broken one says what is wrong with it too.
 BROKEN_FIND_SCHEMA = object_schema(
@@ -71,10 +57,9 @@ BROKEN_FIND_SCHEMA = object_schema(
 
 @dataclass(frozen=True, slots=True)
 class FindContext:
-    """Where the resident is and how things stand (see prompts.Surroundings: its
-    `doing` is what it was doing), and the moment; which kind of thing to come
-    across; the names it must not be like (see Finds.to_avoid); and whether it is
-    broken (only ever an object: see finds' broken_to_find)."""
+    """Where the resident is and how things stand, and the moment; which kind of
+    thing to come across; the names it must not be like; and whether it is broken
+    (only ever an object)."""
 
     around: Surroundings
     at: datetime
@@ -216,11 +201,9 @@ def find_prompt(context: FindContext) -> str:
 
 def parse_find(text: str, context: FindContext, species: str = "") -> Find | None:
     """The find the model made up, or None, logged, if it does not hold up: not the
-    JSON asked for, or not a thing that holds up (see made_up_thing)."""
-    try:
-        data = json.loads(text)
-    except ValueError as error:
-        log.warning("The find made up could not be used: %s", error)
+    JSON asked for, or not a thing that holds up."""
+    data = json_object(text, "find made up")
+    if data is None:
         return None
     thing = made_up_thing(data, context.broken, context.avoid, species, "find made up")
     if thing is None:
@@ -238,19 +221,17 @@ def parse_find(text: str, context: FindContext, species: str = "") -> Find | Non
 def made_up_thing(
     data: Any, broken: bool, avoid: Sequence[str], species: str, what: str
 ) -> tuple[str, str, str | None] | None:
-    """A thing the model made up, from the object it answered with (`data`): its
-    name, how coming across it reads (its name and the rest of its line, joined),
-    and what is wrong with it if it is `broken`, each tidied; or None, logged as the
-    `what` ("find made up"), if it does not hold up: a name that is not a few words
-    with "a", "an" or "some", a line that is not one short line, what is wrong with
-    a broken one missing or not one short clause, or said in its line too (see
-    SAID_WRONG_WORDS), calling the resident by its kind, or too like what it must
-    not be like (`avoid`)."""
+    """A thing the model made up, from the object it answered with: its name, its
+    line (its name and the rest, joined), and what is wrong with it if it is
+    `broken`; or None, logged as the `what` ("find made up"), if it does not hold
+    up. It needs a short name with "a", "an" or "some", one short line, and for a
+    broken one a short clause its line does not say too; it may not call the
+    resident by its kind, or be like what it must not be like (`avoid`)."""
     try:
-        name = one_line(data["name"]).strip().rstrip(".").strip()
-        rest = one_line(data["rest"]).strip().rstrip(".").strip()
-        multiline = "\n" in str(data["rest"]).strip()
-        wrong = one_line(data["wrong"]).strip().rstrip(".").strip() if broken else None
+        name = line_of(data["name"])
+        rest = line_of(data["rest"])
+        multiline = "\n" in data["rest"].strip()
+        wrong = line_of(data["wrong"]) if broken else None
     except (KeyError, TypeError) as error:
         log.warning("The %s could not be used: %s", what, error)
         return None

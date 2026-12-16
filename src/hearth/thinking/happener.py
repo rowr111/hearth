@@ -1,31 +1,25 @@
 """What happens: the small happenings, made up by the model for the moment, or
-picked from the list (see town.happenings).
+picked from the list.
 
-The model is told where the resident is and how things stand (the place and what is
-in it, the time of day, the weather, whether it is asleep and what it is doing), as
-background it may use or leave aside, and the happenings of the last few days, which
-none may be like. It makes up one passing moment: over as soon as it has happened,
-with nothing that stays, nothing left behind, no one who speaks or stays, nothing to
-answer or go looking for afterward, since the town could not follow any of it up;
-gentle, and right for anyone of any age. It says which of the resident's needs it
-touches and which way, how much (from a short list), and whether it is worth
-remembering, and the town turns that into how far the needs move (see made_up), so
-the model never sets the numbers.
+The model is told where the resident is and how things stand, as background it may
+use or leave aside, and the happenings of the last few days, which none may be
+like. It makes up one passing moment, with nothing left for the town to follow up,
+and says which of the resident's needs it touches and which way, how much (from a
+short list), and whether it is worth remembering; the town turns that into
+numbers, so the model never sets them.
 
 What it says is checked: one short line, one or two real needs, not like a recent
-happening. When the model cannot be asked (the day's allowance, a model that cannot
-be reached, an answer that stopped early or does not hold up), a listed happening
-happens instead, as it always does with simple rules.
+happening. When the model cannot be asked, or its answer does not hold up, a listed
+happening happens instead, as it always does with simple rules.
 """
 
-import json
 import logging
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from hearth.thinking.answers import list_of, object_schema
+from hearth.thinking.answers import json_object, line_of, list_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_or_none
 from hearth.thinking.prompts import Surroundings, bulleted, town_named
@@ -39,7 +33,7 @@ from hearth.town.happenings import (
     too_close,
 )
 from hearth.town.moves import NEEDS
-from hearth.words import join, one_line
+from hearth.words import join
 
 log = logging.getLogger(__name__)
 
@@ -65,9 +59,8 @@ HAPPENING_SCHEMA = object_schema(
 
 @dataclass(frozen=True, slots=True)
 class HappeningContext:
-    """Where the resident is and how things stand (see prompts.Surroundings: the
-    place's key is for the list); whether it is asleep; and the happenings of the
-    last few days, which none may be like."""
+    """Where the resident is and how things stand; whether it is asleep; and the
+    happenings of the last few days, which none may be like."""
 
     around: Surroundings
     asleep: bool
@@ -198,9 +191,11 @@ def parse_happening(
     two of the real ones, each named once, the resident called by its kind ("the
     raccoon", since it reads as a line of its own), or too like a recent
     happening."""
+    data = json_object(text, "happening made up")
+    if data is None:
+        return None
     try:
-        data = json.loads(text)
-        words = one_line(data["text"]).strip().rstrip(".").strip()
+        words = line_of(data["text"])
         needs = {}
         for item in data["needs"]:
             if item["need"] in needs or item["need"] not in NEEDS:

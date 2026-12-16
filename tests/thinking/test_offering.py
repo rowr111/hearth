@@ -190,6 +190,7 @@ def test_a_good_answer_is_two_made_up_gifts_of_each_kind(conn):
         {"name": "a seed bun", "rest": "and more " * MAX_WORDS},
         {"name": "a seed bun", "text": "a seed bun in a paper twist"},  # no rest
         "a seed bun",
+        {"name": 5, "rest": "in a paper twist"},  # not text
     ],
 )
 def test_a_gift_that_does_not_hold_up_is_left_out_and_one_listed_given(conn, bad):

@@ -1,20 +1,16 @@
 """The day's gift ideas: what the big model thinks up once a real day for the gifts
-made that day (see town.gifts' GiftIdeas, and offering).
+made that day.
 
-Once a real day, before the day's first set of gifts is made (see loop.gifts), the
-big model is told the ideas of the days within IDEAS_WITHIN, which none may be like,
-and thinks up IDEAS_EACH_KIND example gifts of each kind, by name, and IDEA_THEMES
-themes, in one answer. Each set of gifts made that day is shown a few of each,
-dealt out in turn (see GiftIdeas.dealt), so no two sets are made from quite the
-same: the examples only show the small model what a kind can be, and are never
-offered, and the themes are for it to lean toward. None of it is ever shown.
+Before the day's first set of gifts is made, the big model is told the ideas of the
+days within IDEAS_WITHIN, which none may be like, and thinks up IDEAS_EACH_KIND
+example gifts of each kind and IDEA_THEMES themes, in one answer. Each set of gifts
+made that day is dealt a few of each, so no two sets are made from quite the same:
+the examples only show the small model what a kind can be, and are never offered,
+and the themes are for it to lean toward. None of it is ever shown.
 
-Any idea that does not hold up is left out, logged: an example that is not a few
-words beginning with "a", "an" or "some", a theme of more than MAX_THEME_WORDS
-words, a link, or one much like another or like one of the last days'. With fewer
-of any kind, or of themes, than each set is shown, the day has none, as it has when
-the model cannot be asked (the day's allowance, a model that cannot be reached, an
-answer that stopped early); see loop.gifts for what is used then.
+Any idea that does not hold up is left out, logged. With fewer of any kind, or of
+themes, than each set is shown, the day has none, as it has when the model cannot
+be asked.
 """
 
 import logging
@@ -22,7 +18,7 @@ from collections.abc import Callable, Sequence
 from datetime import date
 from typing import Any, Protocol
 
-from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.answers import json_object, line_of, object_schema
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_big_model
 from hearth.thinking.finder import ARTICLES, MAX_CHARS, MAX_NAME_WORDS
@@ -39,7 +35,7 @@ from hearth.town.gifts import (
     GiftKind,
 )
 from hearth.town.happenings import too_close
-from hearth.words import has_link, one_line
+from hearth.words import has_link
 
 log = logging.getLogger(__name__)
 
@@ -176,9 +172,9 @@ def _thought_up(lately: Sequence[GiftIdeas]) -> tuple[list[str], list[str]]:
 def _kept(
     answered: Any, holds: Callable[[str], bool], most: int, taken: list[str]
 ) -> tuple[str, ...]:
-    """Of the ideas `answered` (a list of text), the first `most` that hold up (see
-    `holds`), tidied, none like another or like those `taken` already, which each
-    one kept joins."""
+    """Of the ideas `answered` (a list of text), the first `most` that hold up,
+    tidied, none like another or like those `taken` already, which each one kept
+    joins."""
     if not isinstance(answered, list):
         log.warning("The day's gift ideas had a list missing.")
         return ()
@@ -188,7 +184,7 @@ def _kept(
             break
         if not isinstance(entry, str):
             continue
-        idea = one_line(entry).strip().rstrip(".").strip()
+        idea = line_of(entry)
         if not holds(idea):
             log.warning("The gift idea did not hold up: %r", idea)
             continue
