@@ -429,3 +429,15 @@ def test_a_page_s_text_leaves_out_what_shows_as_nothing():
     dash = chr(0x2014)
     joined = f"<p>Shoulder{chr(0x2060)}{dash}a sun{chr(0xAD)}rise.</p>"
     assert page_text(joined) == f"Shoulder{dash}a sunrise."
+
+
+@pytest.mark.parametrize(
+    "left_out",
+    [
+        "<head><base href=x><title>T</title></head>",
+        '<div class="notes"><p>A note left open</div>',
+        "<ruby>kan<rt>reading</ruby>",
+    ],
+)
+def test_what_a_page_leaves_out_never_takes_the_rest_with_it(left_out):
+    assert page_text(f"{left_out}<p>Hello.</p>").endswith("Hello.")

@@ -19,6 +19,11 @@ def test_the_title_and_each_block_on_a_line_of_its_own():
     )
 
 
+def test_a_paragraph_wrapped_in_the_page_is_one_line_but_preformatted_text_is_not():
+    html = "<p>Moss has\n  no roots.</p><pre>one\ntwo</pre>"
+    assert read(html).text == "Moss has no roots.\none\ntwo"
+
+
 def test_what_a_reader_does_not_read_is_left_out():
     html = """<header>Site name</header><nav><a>Home</a></nav>
       <script>var x = "<p>not this</p>";</script><style>p { color: red }</style>

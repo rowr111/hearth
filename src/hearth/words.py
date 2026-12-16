@@ -1,6 +1,6 @@
 """Small helpers for putting things into words, shared by everything that describes the
 world to the resident or writes as it; and for checking what is written, such as
-whether it holds a link (see has_link)."""
+whether it holds a link."""
 
 import math
 import re
@@ -39,6 +39,11 @@ QUOTES = {
     chr(0x300F): '"',
 }
 _PLAIN_QUOTES = str.maketrans(QUOTES)
+
+# Characters that show as nothing (a word joiner, as before a dash, a soft hyphen,
+# zero-width spaces), left out of a text read from a page, so a line copied from it
+# matches.
+INVISIBLE = dict.fromkeys(map(ord, (chr(0x2060), chr(0xFEFF), chr(0xAD), chr(0x200B))))
 
 # An address with a scheme ("https://", "ftp://"), or one starting "www.".
 SCHEME_OR_WWW = re.compile(r"\b[a-z][a-z0-9+.-]*://|\bwww\.", re.IGNORECASE)
@@ -121,15 +126,14 @@ def one_line(text: str) -> str:
 
 
 def fold_quotes(text: str) -> str:
-    """A text with its curly and Japanese quotation marks made plain (see QUOTES),
-    to compare as quotes are compared."""
+    """A text with its curly and Japanese quotation marks made plain, to compare as
+    quotes are compared."""
     return text.translate(_PLAIN_QUOTES)
 
 
 def shorten(text: str, max_words: int, max_chars: int) -> str:
-    """A text on one line, cut to `max_words` words, and to `max_chars` characters
-    too, for writing without spaces, such as Japanese, which a count of words cannot
-    shorten. "..." marks where it was cut."""
+    """A text on one line, cut to `max_words` words and to `max_chars` characters,
+    with "..." where it was cut."""
     words = text.split()
     short = " ".join(words[:max_words])
     shortened = len(words) > max_words

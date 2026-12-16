@@ -1,39 +1,19 @@
-"""Fetching the books on the den's bookshelf, once (see `hearth books fetch`): each
-book's text, from its source, into the data folder as plain text, one file a book,
-named by its key (see reading.books), so that reading never touches the web.
-Paragraphs are kept apart by a blank line, and lines within one (of a poem, say)
-by a line break.
+"""Fetching the books on the den's bookshelf, once (`hearth books fetch`): each
+book's text, from its source, into the data folder as plain text, one file a book
+named by its key, so that reading never touches the web. Paragraphs are kept apart
+by a blank line, and lines within one (of a poem, say) by a line break.
 
-From Standard Ebooks, the book's page, for the link to its EPUB (its download for
-most readers), and the EPUB itself, asked for as the site's own download page asks
-for it once it has thanked the reader (DOWNLOAD); and from it the text of each part
-of the book in reading order, as the EPUB's own list of them (its spine) gives it,
-but for the pages round the book (SKIPPED_PARTS: its title page, imprint,
-colophon, endnotes and the like). From Aozora Bunko, the
-book's card, for the name of its XHTML file, and that file, in Shift_JIS: its text,
-each line a paragraph, without the readings over its words (ruby) or the editors'
-notes, and with the credits at its end kept, as Aozora Bunko asks. From Project
-Gutenberg, the ebook's plain text, from Project Gutenberg's own mirror
-(GUTENBERG_TEXT), never its website, which it keeps for people alone and bans
-programs from; and of it only what lies between its start and end lines, without
-Project Gutenberg's header, footer and license (which its license says leaves the
-text free to use), from where the book itself begins to where it ends if the list
-says (`begins` and `ends`, past a title page and the like, and short of an index
-or advertisements), without the credit for who produced it or its marks for
-pictures, footnotes, notes in the margin and italics. Its lines, wrapped to fit a
-page, are joined into paragraphs, but for a book of poetry, and for an indented
-block in any book (verse, as Project Gutenberg sets it inside prose), whose lines
-are kept unless they run the page's width (WRAPPED: prose, as a poetry book's
-preface or a long quotation is).
+From Standard Ebooks, the EPUB its page links to, and of it each part of the book
+in reading order, but the pages round it. From Aozora Bunko, the XHTML file its
+card links to, without readings or notes, and with the credits at its end, as
+Aozora Bunko asks. From Project Gutenberg, the plain text from its mirror, never
+its website, which bans programs: only the book itself, its lines joined into
+paragraphs but where they are verse.
 
-It asks for nothing but those, a few seconds apart (PAUSE), naming itself plainly
-(see outbound), and follows no link but the EPUB's and the XHTML file's (Standard
-Ebooks' pages hide one that bans whoever follows it); a Project Gutenberg ebook's
-plain text it asks for straight from the mirror, following nothing. What it gets
-is limited in size (MOST_BYTES: an EPUB with many pictures in it is big), and each
-of an EPUB's files it reads, unpacked, more tightly (MOST_PART_BYTES). A book
-already fetched is let be, so running it again fetches only what is missing; one
-that cannot be fetched is said so, and the rest go on.
+It asks for nothing else, a few seconds apart (PAUSE), and follows no link but the
+EPUB's and the XHTML file's (Standard Ebooks' pages hide one that bans whoever
+follows it). A book already fetched is let be; one that cannot be fetched is said
+so, and the rest go on.
 """
 
 import io
@@ -42,20 +22,20 @@ import re
 import time
 import zipfile
 from collections.abc import Callable, Sequence
-from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
 from hearth import outbound
+from hearth.html_text import Attrs, HTMLReader
 from hearth.reading.books import AOZORA, GUTENBERG, STANDARD_EBOOKS, Book
-from hearth.words import one_line
+from hearth.words import INVISIBLE, one_line
 
 PAUSE = 3.0
 # What Standard Ebooks' download page adds to an EPUB's link to send the file.
 DOWNLOAD = "?source=download"
 # Where a Project Gutenberg ebook's plain text is, by its number: on Project
-# Gutenberg's own mirror, not its website (see the module).
+# Gutenberg's own mirror, not its website.
 GUTENBERG_TEXT = "https://gutenberg.pglaf.org/cache/epub/{number}/pg{number}.txt"
 # The lines a Project Gutenberg plain text's book lies between.
 GUTENBERG_START = re.compile(
@@ -96,41 +76,12 @@ SKIPPED_PARTS = frozenset(
 # What the EPUB's own files name things by.
 CONTAINER = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
-# Where an HTML page's text breaks into paragraphs; what is left out of it, as the
-# readings over words and an Aozora Bunko page's notes on its notation; and the
-# mark Aozora Bunko puts for a character it shows as a picture.
-BLOCKS = frozenset(
-    {
-        "p",
-        "div",
-        "section",
-        "article",
-        "header",
-        "footer",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "li",
-        "blockquote",
-        "pre",
-        "tr",
-        "dt",
-        "dd",
-        "figcaption",
-        "hr",
-        "table",
-    }
-)
+# What a book's page leaves out: its head, scripts and styles, the readings over
+# words (ruby), and Aozora Bunko's notes; and the mark for a character Aozora Bunko
+# shows as a picture.
 LEFT_OUT = frozenset({"head", "script", "style", "rt", "rp"})
 LEFT_OUT_CLASSES = frozenset({"notes", "notation_notes"})
-VOID = frozenset({"br", "img", "hr", "meta", "link", "input", "wbr", "area", "col"})
 PICTURED = chr(0x203B)
-# Characters that show as nothing (a word joiner, as before a dash, a soft hyphen,
-# zero-width spaces), left out of the text, so a line copied from it matches.
-INVISIBLE = dict.fromkeys(map(ord, (chr(0x2060), chr(0xFEFF), chr(0xAD), chr(0x200B))))
 
 Get = Callable[[str], bytes]
 
@@ -147,9 +98,9 @@ def fetch_books(
     sleep: Callable[[float], None] = time.sleep,
     say: Callable[[str], None] = print,
 ) -> int:
-    """Fetch each of `books` not yet in `folder` (see the module), saying how each
-    went; return how many could not be fetched. `get` asks for one address (by
-    default, over the web, see fetch); `sleep` waits `pause` seconds between asks."""
+    """Fetch each of `books` not yet in `folder`, saying how each went, and return
+    how many could not be fetched. `get` asks for one address (over the web by
+    default); `sleep` waits `pause` seconds between asks."""
     folder.mkdir(parents=True, exist_ok=True)
     asked = False
     failed = 0
@@ -181,7 +132,7 @@ def fetch_books(
 
 def fetch(url: str) -> bytes:
     """What `url` answers with, up to MOST_BYTES; raises FetchError if it cannot
-    be had, saying why in a sentence, as the others do."""
+    be had, saying why in a sentence."""
     try:
         return outbound.get(url, FetchError, url, TIMEOUT, MOST_BYTES)
     except FetchError as error:
@@ -189,8 +140,8 @@ def fetch(url: str) -> bytes:
 
 
 def book_text(book: Book, get: Get) -> str:
-    """`book`'s text, fetched with `get` from its source (see the module). Raises
-    FetchError if it cannot be had, or has no text."""
+    """`book`'s text, fetched with `get` from its source. Raises FetchError if it
+    cannot be had, or has no text."""
     host = urlsplit(book.source).netloc
     if host == STANDARD_EBOOKS:
         page = get(book.source).decode("utf-8", "replace")
@@ -327,63 +278,23 @@ def _found(words: str, book: str, to: str) -> re.Match[str]:
 
 
 def page_text(page: str, line_break: str = "\n") -> str:
-    """The text of an HTML page: paragraphs apart by a blank line, a line break
-    (<br>) as `line_break`, the spaces within a line made one, and what is left
-    out of it (see LEFT_OUT, and INVISIBLE) left out."""
-    reader = _PageText(line_break)
-    reader.feed(page)
-    reader.close()
-    paragraphs = []
-    for paragraph in "".join(reader.parts).split("\n\n"):
-        lines = [one_line(line) for line in paragraph.split("\n")]
-        kept = "\n".join(line for line in lines if line)
-        if kept:
-            paragraphs.append(kept)
-    return "\n\n".join(paragraphs)
+    """The text of a book's HTML page, without what it leaves out (LEFT_OUT), a line
+    break (<br>) as `line_break`."""
+    return _BookReader(line_break).read(page)
 
 
-class _PageText(HTMLParser):
-    """Gathers a page's text, as page_text says."""
+class _BookReader(HTMLReader):
+    """Reads a book's page, leaving out LEFT_OUT and Standard Ebooks' marks for its
+    endnotes, and marking a character shown as a picture PICTURED."""
 
-    def __init__(self, line_break: str) -> None:
-        super().__init__(convert_charrefs=True)
-        self.line_break = line_break
-        self.parts: list[str] = []
-        # How deep inside something left out it is, if it is.
-        self.left_out = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self._start(tag, attrs, void=tag in VOID)
-
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self._start(tag, attrs, void=True)
-
-    def _start(self, tag: str, attrs: list[tuple[str, str | None]], void: bool) -> None:
-        if self.left_out:
-            self.left_out += 0 if void else 1
-            return
-        named = dict(attrs)
-        classes = set((named.get("class") or "").split())
+    def skips(self, tag: str, attrs: Attrs) -> bool:
         # Standard Ebooks marks a reference to an endnote with its number.
-        noteref = "noteref" in (named.get("epub:type") or "").split()
-        if tag in LEFT_OUT or classes & LEFT_OUT_CLASSES or noteref:
-            self.left_out = 0 if void else 1
-            return
-        if tag == "br":
-            self.parts.append(self.line_break)
-        elif tag == "img" and "gaiji" in classes:
-            self.parts.append(PICTURED)
-        elif tag in BLOCKS:
-            self.parts.append("\n\n")
+        noteref = "noteref" in (attrs.get("epub:type") or "").split()
+        return tag in LEFT_OUT or bool(_classes(attrs) & LEFT_OUT_CLASSES) or noteref
 
-    def handle_endtag(self, tag: str) -> None:
-        if self.left_out:
-            self.left_out -= 1
-            return
-        if tag in BLOCKS:
-            self.parts.append("\n\n")
+    def stands_for(self, tag: str, attrs: Attrs) -> str:
+        return PICTURED if tag == "img" and "gaiji" in _classes(attrs) else ""
 
-    def handle_data(self, data: str) -> None:
-        if not self.left_out:
-            seen = data.translate(INVISIBLE)
-            self.parts.append(seen.replace("\n", " ").replace("\r", " "))
+
+def _classes(attrs: Attrs) -> set[str]:
+    return set((attrs.get("class") or "").split())
