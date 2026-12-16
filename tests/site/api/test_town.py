@@ -25,12 +25,14 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.making.cabinet import Cabinet
+from hearth.making.tunes import read_tune
 from hearth.making.works import MUSIC, PAINTING, Works
 from hearth.reading.books import Shelf, load_books
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Source, Topic
 from hearth.remembering.memory import Memory
 from hearth.resident.threads import ProposedThread, Threads
+from hearth.site.api import shared
 from hearth.site.api.shared import real_moment, town_moment
 from hearth.site.api.town import (
     GAUGE_HIGH,
@@ -1031,6 +1033,24 @@ def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database)
     assert item["notes"][0]["pitches"] == [65]
     assert [version["notes"][0]["pitches"] for version in item["earlier"]] == [[62]]
     assert rained.slot is None
+
+
+def test_each_tune_is_read_once_however_often_the_cards_are_made(database, monkeypatch):
+    _, conn = database
+    works = Works(conn)
+    rain = works.tune("a lullaby", "Rain", "melody D4:2", NOW - timedelta(days=1), "x")
+    works.tune("a lullaby", "Rain", "melody F4:2", NOW, "x", rain)
+    read: list[str] = []
+
+    def reading(text):
+        read.append(text)
+        return read_tune(text)
+
+    shared._played.cache_clear()
+    monkeypatch.setattr(shared, "read_tune", reading)
+    shown_cards(database)
+    shown_cards(database)
+    assert sorted(read) == ["melody D4:2", "melody F4:2"]
 
 
 def test_a_tune_reworked_in_the_jukebox_comes_to_its_top(database):

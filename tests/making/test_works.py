@@ -390,7 +390,12 @@ def test_a_tune_reworked_is_a_new_version_linked_to_the_one_before(conn):
     assert (third.before, third.reworked) == (second.id, 2)
     # Its tunes list each once, by its latest version, newest first.
     assert works.tunes(5) == [third, other]
+    # Its versions, newest first, read in one query however far back they go.
+    asked: list[str] = []
+    conn.set_trace_callback(asked.append)
     assert works.versions(third) == [second, first]
+    conn.set_trace_callback(None)
+    assert len(asked) == 1
     assert works.versions(first) == []
     # Every version is kept, and was played on its day.
     assert works.played_on(NOW.date()) == [first, other, second, third]

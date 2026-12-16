@@ -1,27 +1,14 @@
 """What every page's data is made with: the page itself, read from the database
 with when it was made; a section that lists things; what was written, marked
-English while it has no translation; a town moment with the real moment it was,
-and a real moment; the label of the day a moment fell on; and what more than one
-page shows: a thought (Details, Its days, the Town page), a line of the feed
-(Details, the Town page), today's diary (Its days, the Town page's diary card),
-something it wrote of its own, with the words of the popup it opens in (Its days,
-the gallery's cabinet on the Town page), something it painted or made up at the
-keyboard (Its days, and the gallery on the Town page for a painting) and the
-conversations of letters, the ones before the latest by year and month (the note
-page, Letters),
-with what they are made of: the weather it last
-heard, a find's name and where it was found, what is in its collection, what went
-in latest first (the Town page's den shelf, Its days), a thought's choice in words, the
-feed's newest lines, and each letter of a conversation. And what the
-forms to leave a note share (the note page, and Letters for a friend): the choice
-of what on the noticeboard a note answers, and when a friend who has left a day's
-notes, counted over the last day, may write again. And how well the resident knows
-a friend, in words (Letters and the willow's card for the friend, the Friends page
-for the owner).
+English while it has no translation; town and real moments; and what more than one
+page shows: thoughts, lines of the feed, today's diary, what it wrote, painted and
+made up at the keyboard, conversations of letters, its finds, the forms to leave a
+note, and how well the resident knows a friend.
 
-And what every action a page asks for shares (see web): what it is given, the ids
-it is given read one way, and why it can be refused."""
+And what every action a page asks for shares: what it is given, the ids it is
+given read one way, and why it can be refused."""
 
+import functools
 import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
@@ -65,17 +52,20 @@ from hearth.town.weather import Weather, still_counts, weather_from_json
 # How many of the newest lines of its feed a page shows, unless it says.
 FEED_LIMIT = 40
 # How many of the latest conversations each list of them on the note page and
-# Letters shows; the ones before them go by year and month (see conversation_list).
+# Letters shows; the ones before them go by year and month.
 CONVERSATIONS_SHOWN = 10
 # How many of a conversation's latest letters show; the earlier ones are folded
 # away.
 LETTERS_UNFOLDED = 4
-# How long a friend's notes count toward the notes they may leave in a day (see
-# config's FriendLimits), in real time.
+# How long a friend's notes count toward the notes they may leave in a day, in
+# real time.
 NOTES_COUNTED_FOR = timedelta(days=1)
-# What an id looks like in a form or a page's question (see form_id): ASCII digits,
-# with no leading zero, and few enough to be one of SQLite's integers.
+# What an id looks like in a form or a page's question: ASCII digits, with no
+# leading zero, and few enough to be one of SQLite's integers.
 FORM_ID = re.compile(r"[1-9][0-9]{0,17}")
+# How many tunes are kept read, so each tune's text is read once, not every time
+# the cards are made: a kept tune's text never changes.
+TUNES_KEPT_READ = 1024
 
 type Data = dict[str, object]
 type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
@@ -86,7 +76,7 @@ type Action = Callable[[PageContext, sqlite3.Connection, Mapping[str, str]], Dat
 
 class Refused(Exception):
     """Why hearth will not do what a page asked: the status to answer with, and the
-    reason, in the reader's language, as a sentence in parts (see Words.parts)."""
+    reason, in the reader's language, as a sentence in parts."""
 
     def __init__(self, status: HTTPStatus, said: list[object]) -> None:
         super().__init__(status)
@@ -104,8 +94,8 @@ def refusal(words: Words, status: HTTPStatus, key: str, **values: object) -> Ref
 
 
 def form_id(text: str) -> int | None:
-    """The id a form or a page's question gave as `text`, if it is one (see
-    FORM_ID): one way of writing each, so no two texts are the same id."""
+    """The id a form or a page's question gave as `text`, if it is one: one way of
+    writing each, so no two texts are the same id."""
     return int(text) if FORM_ID.fullmatch(text) else None
 
 
@@ -149,9 +139,9 @@ def written(said: Translated, source: str) -> dict[str, str]:
 def town_moment(
     words: Words, moment: datetime, clock: Clock, time_only: bool = False
 ) -> dict[str, str]:
-    """A town moment in full (see town_when), or only its time of day if
-    `time_only`, with the real moment it was, by the town's `clock`: for machines,
-    and for the reader in its tooltip."""
+    """A town moment in full, or only its time of day if `time_only`, with the real
+    moment it was, by the town's `clock`: for machines, and for the reader in its
+    tooltip."""
     real = real_time(clock, moment)
     return {
         "shown": town_clock(words, moment) if time_only else town_when(words, moment),
@@ -161,21 +151,20 @@ def town_moment(
 
 
 def real_moment(words: Words, moment: datetime) -> dict[str, str]:
-    """A real moment in full (see real_when), with the moment for machines: what
-    crosses from the reader's world, as a letter does."""
+    """A real moment in full, with the moment for machines: what crosses from the
+    reader's world, as a letter does."""
     return {"shown": real_when(words, moment), "datetime": to_local(moment).isoformat()}
 
 
 def real_moment_of(words: Words, clock: Clock, at: datetime) -> dict[str, str]:
-    """A town moment as the real moment it was, by the town's `clock` (see
-    real_moment): the reader lives in real time."""
+    """A town moment as the real moment it was, by the town's `clock`: the reader
+    lives in real time."""
     return real_moment(words, real_time(clock, at))
 
 
 def thought(context: PageContext, said: Translated, chosen: Thought) -> Data:
     """A thought: when and where, what it considered, what it chose and why, and
-    which of the minds that follow rules made it, if one did (see made_by_words and
-    chose_words)."""
+    which of the minds that follow rules made it, if one did."""
     words = context.words
     return {
         "at": town_moment(words, chosen.at, context.clock),
@@ -188,8 +177,7 @@ def thought(context: PageContext, said: Translated, chosen: Thought) -> Data:
 
 
 def feed_line(context: PageContext, said: Translated, entry: FeedEntry) -> Data:
-    """A line of its feed: its town time and kind, and what happened (see
-    newest_feed)."""
+    """A line of its feed: its town time and kind, and what happened."""
     words = context.words
     return {
         "id": entry.id,
@@ -228,13 +216,10 @@ def written_work(
     shown: Work | None = None,
 ) -> Data:
     """Something it wrote of its own, as Its days and the gallery's cabinet list it,
-    by title, each opening whole in a popup: a piece; a part of a serial (`shown`,
-    one of its `parts`), by its own title, with which part it is; or, with nothing
-    `shown`, the whole serial, by its title, with how many parts it has, opening at
-    its first. Each with when it was written (for a whole serial, its newest part);
-    a line under its title (`status`), worded in the page's language, with its form,
-    which part it is or how many parts, and that time; and, to read it whole, its
-    parts (every part of its serial, or the piece alone) and which of them it opens
+    by title, opening whole in a popup: a piece; a part of a serial (`shown`, one of
+    its `parts`), with which part it is; or, with nothing `shown`, the whole serial,
+    with how many parts it has, opening at its first. Each with when it was written,
+    the line under its title (`status`), and its parts to read, with which it opens
     at."""
     words = context.words
     if serial is None or shown is not None:
@@ -258,9 +243,8 @@ def written_work(
 
 def painted_work(context: PageContext, said: Translated, work: Work) -> Data:
     """Something it painted, listed by title, opening large in a popup: with when
-    it was painted, the line under its title (`status`, its form and that time,
-    worded in the page's language, as written_work's), and the address of its
-    picture (see web's PAINTING), made from its number alone."""
+    it was painted, the line under its title (`status`), and the address of its
+    picture, made from its number alone."""
     when = town_moment(context.words, work.made_at, context.clock)
     return {
         "title": written(said, work.title),
@@ -277,17 +261,13 @@ def played_work(
     earlier: Sequence[Work] = (),
 ) -> Data:
     """Something it made up at the keyboard, listed by title with a button to play
-    it: with when it was made up, the line under its title (`status`, its form, how
-    many times it has been reworked, if it has, its sounds and how long it lasts,
-    and that time, worded in the page's language, as written_work's), and what the
-    player needs: the melody's sound and the under part's, how long it lasts, in
-    seconds, and each note and chord timed (see making.tunes' timed). With its
-    `earlier` versions (see making.works' versions), each as this makes it, to play
-    in turn, and the words that say how many there are. Its `number` is the
-    version's, so the Town page can find the tune put on from the gallery's bench
-    (see town_state's jukebox)."""
+    it: with when it was made up, the line under its title (`status`, with its
+    sounds, how long it lasts and how many times it has been reworked), and what
+    the player needs. With its `earlier` versions, each as this makes it, to play in
+    turn, and the words that say how many there are. Its `number` is the version's,
+    so the Town page can find the tune put on from the gallery's bench."""
     words = context.words
-    tune, _ = read_tune(work.body)
+    tune, player = _played(work.body)
     when = town_moment(words, work.made_at, context.clock)
     detail = _sounded(words, tune, work.reworked)
     return {
@@ -295,18 +275,7 @@ def played_work(
         "title": written(said, work.title),
         "at": when,
         "status": _status_line(words, said, work.form, when, detail),
-        "sound": tune.sound,
-        "underSound": tune.under_sound or tune.sound,
-        "seconds": round(tune.seconds, 3),
-        "notes": [
-            {
-                "at": round(note.at, 3),
-                "seconds": round(note.seconds, 3),
-                "pitches": list(note.pitches),
-                "under": note.under,
-            }
-            for note in timed(tune)
-        ],
+        **player,
         "earlier": [played_work(context, said, version) for version in earlier],
         "earlierLabel": words.say("tunes.earlier", count=len(earlier))
         if earlier
@@ -315,7 +284,7 @@ def played_work(
 
 
 def picture_address(number: int) -> str:
-    """Where the picture of the painting `number` is served (see web's PAINTING)."""
+    """Where the picture of the painting `number` is served."""
     return f"/paintings/{number}{PICTURE_SUFFIX}"
 
 
@@ -350,10 +319,9 @@ def _status_line(
     when: dict[str, str],
     detail: str | None = None,
 ) -> list[object]:
-    """The line under the title of something it made, in parts (see Words.parts):
-    its form, as it wrote it; any `detail` (which part of a serial it is, how many
-    parts, or a tune's sounds and length); and when it was made (`when`, a town
-    moment)."""
+    """The line under the title of something it made, in parts: its form, as it
+    wrote it; any `detail` (which part of a serial it is, how many parts, or a
+    tune's sounds and length); and when it was made (`when`, a town moment)."""
     form_said = {"said": written(said, form)}
     if detail is None:
         return words.parts("works.status", form=form_said, when={"time": when})
@@ -380,6 +348,29 @@ def _sounded(words: Words, tune: Tune, reworked: int = 0) -> str:
         reworked=words.say("tunes.reworked", count=reworked),
         sounded=sounded,
     )
+
+
+@functools.lru_cache(maxsize=TUNES_KEPT_READ)
+def _played(body: str) -> tuple[Tune, Data]:
+    """A tune's text, read, and what the player needs of it, the same in every
+    language: the melody's sound and the under part's, how long it lasts, in
+    seconds, and each note and chord timed. Kept, so each text is read once; what
+    it gives is shared, and never changed."""
+    tune, _ = read_tune(body)
+    return tune, {
+        "sound": tune.sound,
+        "underSound": tune.under_sound or tune.sound,
+        "seconds": round(tune.seconds, 3),
+        "notes": [
+            {
+                "at": round(note.at, 3),
+                "seconds": round(note.seconds, 3),
+                "pitches": list(note.pitches),
+                "under": note.under,
+            }
+            for note in timed(tune)
+        ],
+    }
 
 
 def _work_part(
@@ -418,9 +409,8 @@ def conversation_list(
     write: Mapping[str, Data] | None = None,
 ) -> Data:
     """A list of conversations, as the note page and Letters show them: under
-    `heading`, the latest (CONVERSATIONS_SHOWN) of those Letters.conversations gives
-    with `person`, `besides` and `own`, or `nothing` if there are none (see listed);
-    and the ones before them, by year and month (see _earlier), with the
+    `heading`, the latest of those with `person`, `besides` and `own`, or `nothing`
+    if there are none; and the ones before them, by year and month, with the
     conversations of the month `month` names open. Each as conversation_items
     shows them, with `you` and `write`."""
     letters = Letters(conn)
@@ -446,13 +436,12 @@ def _earlier(
     opened: Callable[[list[int]], list[Data]],
 ) -> Data | None:
     """The conversations before a list's latest (`earlier`, each by its first
-    letter's id with when its latest letter was written: see
-    Letters.earlier_conversations), by the real year and month its latest letter
-    was written in, newest first: each year with how many it has, open if it is
-    the newest or has the open month in it; and each month in it by name, with how
-    many it has, by how the page's address names it ("2026-11"), and, if `month`
-    names it, its conversations (`opened` makes them from their ids). None if there
-    are none."""
+    letter's id with when its latest letter was written), by the real year and
+    month its latest letter was written in, newest first: each year with how many
+    it has, open if it is the newest or has the open month in it; and each month in
+    it by name, with how many it has, by how the page's address names it
+    ("2026-11"), and, if `month` names it, its conversations (`opened` makes them
+    from their ids). None if there are none."""
     if not earlier:
         return None
     words = context.words
@@ -502,13 +491,12 @@ def conversation_items(
     you: str | None = None,
     write: Mapping[str, Data] | None = None,
 ) -> list[Data]:
-    """Conversations (see Letters.conversations), as the note page and Letters
-    show them: who each is between, the one with the person `you` names, if
-    anyone, being the reader's own; what it began by answering on the noticeboard,
-    if anything; its latest letters (see LETTERS_UNFOLDED), with the earlier ones
-    folded away; where it stands (see _stands); and the form to write back in it,
-    for the person whose it is, if `write` gives them one (by internal key: see
-    write_back)."""
+    """Conversations, as the note page and Letters show them: who each is
+    between, the one with the person `you` names, if anyone, being the reader's
+    own; what it began by answering on the noticeboard, if anything; its latest
+    letters, with the earlier ones folded away; where it stands; and the form to
+    write back in it, for the person whose it is, if `write` gives them one (by
+    internal key)."""
     known = People(conn).known(context.names.keeper)
     board, write = Board(conn), write or {}
     return [
@@ -580,10 +568,9 @@ def _letter_line(
     "Mossy"), or the reader themselves if the conversation is `yours`; at the real
     time it was written, not the town's (the reader lives in real time); a reply of
     the resident's, or a note to it; whether it is a note waiting to be checked,
-    saying so, or one discarded, as the person who wrote it alone sees them (see
-    Letters.conversations); and what it says, in the page's language as far as the
-    translations go, or for one discarded, whose text is gone, that it was not
-    passed on."""
+    saying so, or one discarded, as the person who wrote it alone sees them; and
+    what it says, in the page's language as far as the translations go, or for one
+    discarded, whose text is gone, that it was not passed on."""
     words = context.words
     reply = letter.direction == "from resident"
     if reply:
@@ -656,8 +643,8 @@ def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
 
 @dataclass(frozen=True, slots=True)
 class Collected:
-    """Something in its collection (see collection): the find, when it went in, and
-    whether it went in mended, from the shelf of half-mended things."""
+    """Something in its collection: the find, when it went in, and whether it went
+    in mended, from the shelf of half-mended things."""
 
     found: Found
     at: datetime
@@ -687,10 +674,10 @@ def found_words(
 ) -> str:
     """Something it found, by its name, and where it found it, if that place is
     still in the town ("a marble, found in the garden"), in the town's words in
-    the page's language (see find_name); and that it mended it, if it did ("an
-    umbrella, found in the workshop and mended"). A gift says who gave it in place
-    of where, from everyone it knows (`known`, see People.known), or that they did
-    not say ("a brass bell, a gift from Mossy"). The pages' wording says it as its
+    the page's language; and that it mended it, if it did ("an umbrella, found in
+    the workshop and mended"). A gift says who gave it in place of where, from
+    everyone it knows (`known`), or that they did not say ("a brass bell, a gift
+    from Mossy"). The pages' wording says it as its
     `table` does: "found", or the Days page's shorter "days"."""
     name, where = find_name(context, found, said), context.town_words.where(found.place)
     words = context.words
@@ -758,7 +745,7 @@ def newest_feed(
 def pin_item(words: Words, said: Translated, pin: Pin, answered: set[int]) -> Data:
     """A pin on the noticeboard as the pages show it: its kind, what it says, and
     that it was answered, once someone has sent a note about it (`answered`, the ids
-    of those, read yet or not: see Letters.answered_pins)."""
+    of those, read yet or not)."""
     return {
         "kind": pin.kind,
         "kindShown": words.say(f"cards.board.kinds.{pin.kind}"),
@@ -777,9 +764,8 @@ def about_choice(
     """A choice of which pin on the noticeboard a note answers, if anything is
     pinned, or else just a note (the first choice), one already answered saying so
     (`answered`, the ids of those a note has been sent about, read yet or not). One
-    the writer answered themselves (`yours`, by the pin's id: see
-    Letters.pin_conversations) says so, and cannot be chosen: they carry on in the
-    conversation their answer began."""
+    the writer answered themselves (`yours`, by the pin's id) says so, and cannot
+    be chosen: they carry on in the conversation their answer began."""
     if not pinned:
         return None
     marked, theirs = words.say("note.pin_answered"), words.say("note.pin_yours")
@@ -823,10 +809,10 @@ def note_form(
     """The form to leave the resident a note, as the note page and the Letters
     page show it: what it says the note does (`will_find`, who finds it, before the
     words on links), whom it is from (`sender`, a choice, or None for only the one
-    writing), which pin on the noticeboard it answers, if any (see about_choice:
-    the pins `writer`, the one writing, by internal key, answered already cannot be
-    chosen), and, once the writer cannot write again for now, when they can
-    (`again`), to show in place of it."""
+    writing), which pin on the noticeboard it answers, if any (the pins `writer`,
+    the one writing, by internal key, answered already cannot be chosen), and,
+    once the writer cannot write again for now, when they can (`again`), to show
+    in place of it."""
     words, letters = context.words, Letters(conn)
     return {
         "heading": words.say("note.title", name=context.names.name),
@@ -868,7 +854,7 @@ def notes_again(
 def friendship_said(
     words: Words, name: str, friendship: Friendship | None, friend: str | None = None
 ) -> str | None:
-    """How well the resident (`name`) knows a friend (see friendship), in words: to
+    """How well the resident (`name`) knows a friend, in words: to
     the friend themselves, or to the owner, of the friend whose name is `friend`.
     None before any contact, or once all of it faded."""
     level = None if friendship is None else friendship.level
@@ -880,9 +866,8 @@ def friendship_said(
 
 
 def your_friendship(context: PageContext, conn: sqlite3.Connection) -> str | None:
-    """For a friend logged in at the front door (see PageContext.friend) whose
-    invite stands, how well the resident knows them, as they are told it (see
-    friendship_said); None for anyone else."""
+    """For a friend logged in at the front door whose invite stands, how well the
+    resident knows them, as they are told it; None for anyone else."""
     friend = context.friend
     if friend is None or People(conn).friend(friend) is None:
         return None
