@@ -1,18 +1,16 @@
 """The resident's character: the owner's lines, and lines of its own.
 
 The owner's lines are written into the database once, from the lines file, when it is
-new (see seed). A locked line of theirs is never changed; in nightly reflection the
-resident may reword the others or let them go, and may add lines of its own about who
-it is, reword them, or let them go. Every line it gives, and every line of the
-owner's it lets go of, needs evidence: a few words copied exactly from that day's
-diary or memories, which plain code checks really are there (see evidence). A line of
-its own that nothing bears out for UNSUPPORTED_FOR fades away; the owner's hold until
-it changes them.
+new. A locked line of theirs is never changed; in nightly reflection the resident may
+reword the others or let them go, and may add lines of its own about who it is,
+reword them, or let them go. Every line it gives, and every line of the owner's it
+lets go of, needs evidence: a few words copied exactly from that day's diary or
+memories, which plain code checks really are there. A line of its own that nothing
+bears out for UNSUPPORTED_FOR fades away; the owner's hold until it changes them.
 
 The number of its own lines is capped. A model rewords the same trait many ways, and a
 plain count catches every rewording, where comparing the words would miss most. The
-fixation ceiling (see fixation) then keeps the few lines it holds from all being
-about one thing.
+fixation ceiling then keeps the few lines it holds from all being about one thing.
 """
 
 import logging
@@ -250,8 +248,7 @@ class Character:
 
     def _crowded(self, text: str, others: Sequence[str]) -> bool:
         """Whether `text` would go over the fixation ceiling of the lines held."""
-        names = (self.identity.name, self.identity.keeper)
-        crowded = over_ceiling(text, others, LINE_CEILING, names)
+        crowded = over_ceiling(text, others, LINE_CEILING, self.identity.names_taken())
         if crowded is not None:
             log.info('Not taking the line "%s": enough is about "%s".', text, crowded)
         return crowded is not None

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -324,6 +325,19 @@ def test_names_never_count_toward_the_ceiling(character):
         new("Juniper wonders what the Keeper is like."),
     ]
     assert len(character.revise(lines, [], DAY, NIGHT).added) == MAX_OWN_LINES
+
+
+def test_its_names_in_other_languages_never_count_either(tmp_path):
+    named = replace(IDENTITY, names={"ja": {"name": "June", "keeper": "Kitty"}})
+    conn = storage.connect(tmp_path / "hearth.sqlite3")
+    lines = [
+        new("June likes Kitty's handwriting."),
+        new("June writes to Kitty often."),
+        new("June wonders what Kitty is like."),
+    ]
+    added = Character(conn, named).revise(lines, [], DAY, NIGHT).added
+    conn.close()
+    assert len(added) == MAX_OWN_LINES
 
 
 def test_a_line_cannot_be_reworded_into_a_copy_of_another(character):

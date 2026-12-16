@@ -130,7 +130,7 @@ class Loop:
         reflector: Reflector | None = None,
         character: Character | None = None,
         nights: Nights | None = None,
-        resident_name: str = "",
+        names: Collection[str] = (),
         finds: Finds | None = None,
         finder: Finder | None = None,
         threads: Threads | None = None,
@@ -164,8 +164,9 @@ class Loop:
         watching: Callable[[], Collection[str]] | None = None,
         backups: Backups | None = None,
     ) -> None:
-        """`resident_name` and `keeper` are names, which never count toward the
-        fixation ceiling on what it keeps. `weather` is where the real weather comes
+        """`keeper` is the Keeper's name, and `names` its own and the Keeper's, in
+        every language, which never count toward the fixation ceilings on what it
+        keeps. `weather` is where the real weather comes
         from, if anywhere. `happener` makes up or picks the small things that happen
         to it now and then, if anything does, and `finder` what it comes across,
         the listed finds if not given,
@@ -203,7 +204,6 @@ class Loop:
         Gifting); without it, only the owner is. `backups` copies the data once a
         real day, after the state is saved; without it, none is made."""
         self.mind = mind
-        names = [n for n in (resident_name, keeper) if n]
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
         people = People(conn)
         knowledge = Knowledge(

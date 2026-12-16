@@ -4,12 +4,11 @@ The identity folder holds one TOML file for the resident. Its name and species l
 there as data, not in code, and so do the name of the town it lives in, if the owner
 gives one, how it, the owner and the town are named in the pages' other languages
 ([names.ja]), if the owner says, and the look it is drawn with, if the owner chooses
-one other than its species' (see site.art.find_look).
+one other than its species'.
 
 Beside it, the lines file (LINES_FILE) holds the owner's character lines. It is read
-once, when the database is new, and its lines written into it (see
-resident.character); from then on they are the database's, and the file is never read
-again.
+once, when the database is new, and its lines written into it; from then on they are
+the database's, and the file is never read again.
 """
 
 import re
@@ -61,8 +60,8 @@ class Names:
 class Identity:
     """`town` is the name of the town it lives in, if the owner gives one. `names`
     are how it is named in languages other than English, by the language's code
-    ("ja"), as far as the identity file says (see names_in). `look` names the look
-    it is drawn with, if the owner chooses one; without it, its species' look."""
+    ("ja"), as far as the identity file says. `look` names the look it is drawn
+    with, if the owner chooses one; without it, its species' look."""
 
     name: str
     species: str
@@ -84,8 +83,9 @@ class Identity:
         )
 
     def names_taken(self) -> list[str]:
-        """The names no one may take as their own: the resident's and the owner's, in
-        every language it is named in."""
+        """The resident's and the owner's names, in every language it is named in:
+        no one may take them as their own, and they never count toward the fixation
+        ceilings."""
         taken = [self.name, self.keeper]
         for language in self.names:
             names = self.names_in(language)

@@ -608,7 +608,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
             diary=records.diary,
             letters=records.letters,
             keeper=resident.keeper,
-            resident_name=resident.name,
+            names=resident.names_taken(),
             board=records.board,
             growth=records.growth,
             reflector=thinkers.reflector,
@@ -779,13 +779,14 @@ def _open_records(
     books: Sequence[Book],
 ) -> Records:
     """Open the run's records, with the listed finds and the den's books."""
-    names = (resident.name, resident.keeper)
+    # Its name and the owner's, in every language: no one may take them as their
+    # own, and they never count toward the fixation ceilings.
+    names = resident.names_taken()
     diary = Diary(paths.diary, real_time=clock.real_of)
     found = Finds(conn, finds)
     practice = Practice(conn)
     letters = Letters(conn)
-    # No one may take its name, or the owner's, in any language, as their own.
-    people = People(conn, taken=resident.names_taken())
+    people = People(conn, taken=names)
     board = Board(conn)
     crafts = Crafts(conn, town, real_time=clock.real_of)
     settled = Settled(conn, names=names)
