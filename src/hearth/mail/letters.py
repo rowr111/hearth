@@ -1,21 +1,15 @@
 """Letters: notes people leave for the resident, and its replies.
 
-A person is an internal key, such as 'keeper' for the owner, or a person's id (see
-people), and is never shown. Every letter is checked before it is kept: it must have
-some text, is kept to a sensible length, and loses control characters, so whatever
-arrives is safe to store and show. A note to the resident may not hold a link, from
-anyone (see has_link): everything said in hearth can be read by everyone. A friend's
-note is checked before the resident can find it, and the resident reads only the
-notes that passed; one that does not pass is discarded (see screening). The owner
-can take any letter down, for good (see hiding): a hidden letter is kept, but never
-read or shown again.
+A person is an internal key, 'keeper' for the owner or a person's id, and is never
+shown. Every letter needs some text, within a length, and loses control characters.
+A note may not hold a link, from anyone, as everything said in hearth can be read by
+everyone. A friend's note is checked before the resident can read it; one that fails
+is discarded. The owner can take any letter down, for good.
 
 Letters go in conversations, each between the resident and one person. A note
-begins one, or adds to one of its writer's own; a note answering a pin on the
-noticeboard always begins one, so each person who answers a pin has a conversation
-of their own about it. The resident writes back to a conversation, answering every
-note in it not answered yet, or lets it rest: the notes are answered, with no
-reply (see rest).
+begins one or adds to one of its writer's own; a note answering a pin always begins
+one, so each person who answers a pin has their own. The resident writes back to a
+conversation, answering every note in it not answered yet, or lets it rest.
 """
 
 import sqlite3
@@ -37,12 +31,10 @@ from hearth.words import has_link
 MAX_LETTER_CHARS = 2000
 
 type Direction = Literal["to resident", "from resident"]
-# Where a note to the resident stands (see screening): the owner's pass at once; a
-# friend's waits to be checked, then passes or is discarded, its text wiped.
+# Where a note to the resident stands: the owner's pass at once; a friend's waits to
+# be checked, then passes or is discarded, its text wiped.
 type Screening = Literal["waiting", "passed", "discarded"]
-# A note's screening, in SQL, for each kind of note: the ones the resident may read
-# and everyone may see, and the ones only the friend who wrote them sees (not checked
-# yet, or discarded).
+# In SQL: the notes everyone may see, and those only their writer sees.
 CLEARED_SQL = "screening = 'passed'"
 WRITER_ONLY_SQL = "screening IN ('waiting', 'discarded')"
 
@@ -91,9 +83,8 @@ class Tally:
 
 def clean_letter_text(text: str) -> str:
     """The letter's text with control characters removed, or LetterError if it is
-    empty or too long. Every kind of space is kept as it was typed, such as the
-    full-width space in Japanese, though Python counts only the plain one as
-    printable."""
+    empty or too long. Every kind of space is kept, such as the full-width space in
+    Japanese, which Python does not count as printable."""
     kept = "".join(
         ch
         for ch in text
@@ -121,10 +112,9 @@ def _one_conversation(answering: list[Letter]) -> int | None:
 
 
 def _seen(own: str | None) -> tuple[str, tuple]:
-    """In SQL, in brackets, with what it asks: the letters everyone may see, the
-    owner too (the resident's letters, and the notes that passed), with the notes of
-    the person `own` names, if any, that are not checked yet or were discarded, as
-    they alone see them."""
+    """In SQL, in brackets, with its parameters: the letters everyone may see (the
+    resident's, and the notes that passed), and `own`'s notes only they see (not
+    checked yet, or discarded)."""
     if own is None:
         return f"(screening IS NULL OR {CLEARED_SQL})", ()
     return (
@@ -136,8 +126,8 @@ def _seen(own: str | None) -> tuple[str, tuple]:
 def _among(
     own: str | None, person: str | None, besides: str | None
 ) -> tuple[str, tuple]:
-    """In SQL, with what it asks: the letters `own` sees (see _seen), only
-    `person`'s, if given, and not `besides`'s, if given."""
+    """In SQL, with its parameters: the letters `own` sees, only `person`'s and not
+    `besides`'s, if given."""
     where, params = _seen(own)
     if person is not None:
         where += " AND person = ?"
@@ -160,12 +150,10 @@ class Letters:
         about_wish: int | None = None,
         conversation: int | None = None,
     ) -> Letter:
-        """Leave a letter for the resident from `person`: in the conversation of
-        theirs `conversation` names, answering the latest letter in it the resident
-        may read; or beginning one, answering a pin on the noticeboard if
-        `about_wish` names one. The owner's passes at once; anyone else's waits to
-        be checked (see screening). Raises LetterError if it cannot be kept, holds a
-        link, or the conversation is not theirs (or is hidden)."""
+        """Leave a note from `person`: in their `conversation`, answering its latest
+        letter the resident may read, or beginning one, about the pin `about_wish`
+        if given. Raises LetterError if it cannot be kept, holds a link, or the
+        conversation is not theirs (or is hidden)."""
         cleaned = clean_letter_text(text)
         if has_link(cleaned):
             raise LetterError("A note cannot include a link.", reason="link")
@@ -202,10 +190,9 @@ class Letters:
         return self._get(cursor.lastrowid)
 
     def _latest_in(self, conversation: int, person: str) -> int | None:
-        """The latest letter the resident may read in `person`'s conversation
-        `conversation`, if any (their notes in it may all be waiting to be checked
-        yet). Raises LetterError if no letter of it is shown, or it is someone
-        else's."""
+        """The latest letter the resident may read in `person`'s `conversation`, if
+        any: their notes in it may all be waiting yet. Raises LetterError if none of
+        it is shown, or it is someone else's."""
         rows = self.conn.execute(
             "SELECT person, id, screening FROM letters "
             "WHERE conversation = ? AND hidden_at IS NULL ORDER BY at, id",
@@ -219,8 +206,8 @@ class Letters:
         return cleared[-1] if cleared else None
 
     def unread(self) -> list[Letter]:
-        """Letters waiting for the resident, oldest first: only the ones it may read,
-        that passed."""
+        """The notes waiting for the resident, oldest first: only those that
+        passed."""
         return self._select(
             f"direction = 'to resident' AND read_at IS NULL AND {CLEARED_SQL} "
             "ORDER BY at, id"
@@ -231,9 +218,8 @@ class Letters:
         return self._select("screening = 'waiting' ORDER BY at, id")
 
     def screened(self, letter: Letter, passes: bool, at: datetime) -> None:
-        """Keep how a note waiting to be checked was found: passed, or discarded,
-        its text wiped, so all that is kept of it is that it was sent. A note no
-        longer waiting is left as it is."""
+        """Pass or discard a note waiting to be checked, a discarded one's text
+        wiped; one no longer waiting is left as it is."""
         screening: Screening = "passed" if passes else "discarded"
         with transaction(self.conn):
             self.conn.execute(
@@ -261,8 +247,7 @@ class Letters:
         )
 
     def read_notes(self) -> list[Letter]:
-        """Every note the resident has read, from anyone, oldest first, so it can
-        reread them."""
+        """Every note the resident has read, oldest first."""
         return self._select(
             "direction = 'to resident' AND read_at IS NOT NULL ORDER BY at, id"
         )
@@ -279,9 +264,8 @@ class Letters:
         return [parse_db_time(row["at"]) for row in rows]
 
     def read_note_times(self, person: str | None = None) -> dict[str, list[datetime]]:
-        """When each person wrote each note to the resident that it has read (so one
-        that was cleared), and that is not hidden, oldest first, by internal key;
-        only `person`'s, if given (see friendship)."""
+        """When each person wrote each note the resident has read, oldest first, by
+        internal key; only `person`'s, if given."""
         rows = self.conn.execute(
             "SELECT person AS key, at FROM letters "
             "WHERE direction = 'to resident' AND read_at IS NOT NULL "
@@ -291,8 +275,7 @@ class Letters:
         return times_by_key(rows)
 
     def read_from(self, person: str) -> list[Letter]:
-        """The letters from a person that the resident has read, oldest first, so it
-        can reread them."""
+        """The notes from a person the resident has read, oldest first."""
         return self._select(
             "direction = 'to resident' AND person = ? AND read_at IS NOT NULL "
             "ORDER BY at, id",
@@ -323,8 +306,8 @@ class Letters:
         return self._get(cursor.lastrowid)
 
     def rest(self, answering: list[Letter], at: datetime) -> None:
-        """Let the conversation the letters `answering` are in rest, as the resident
-        chose not to write back: they are answered, with no reply."""
+        """Let the conversation of the letters `answering` rest: they are answered,
+        with no reply."""
         _one_conversation(answering)
         with transaction(self.conn):
             self._answer(answering, at, None)
@@ -347,10 +330,9 @@ class Letters:
         return found[0] if found else None
 
     def hide(self, letter_id: int, at: datetime) -> list[int]:
-        """Take a letter down at `at`, for good, and with a note the reply that
-        answered it, even if that reply answered other notes too. Returns the ids of
-        the letters taken down, or none if there is no such letter, or it is hidden
-        already."""
+        """Take a letter down for good, and with a note the reply that answered it,
+        even if that reply answered other notes too. Returns the ids taken down:
+        none if there is no such letter, or it is hidden already."""
         letter = self.get(letter_id)
         if letter is None:
             return []
@@ -379,9 +361,7 @@ class Letters:
         )
 
     def answered_pins(self) -> set[int]:
-        """The ids of the pins on the noticeboard someone has sent a note about,
-        whether or not the resident has read it yet, counting only notes it may
-        read."""
+        """The ids of the pins answered by a note that passed, read yet or not."""
         rows = self.conn.execute(
             "SELECT DISTINCT about_wish FROM letters "
             "WHERE direction = 'to resident' AND about_wish IS NOT NULL "
@@ -390,9 +370,8 @@ class Letters:
         return {row["about_wish"] for row in rows}
 
     def pin_conversations(self, person: str) -> dict[int, int]:
-        """The conversation each pin `person` answered began, by the pin's id: their
-        answer is waiting to be checked or passed, as a discarded one does not count
-        (they may answer again)."""
+        """The conversation each pin `person` answered began, by the pin's id; a
+        discarded answer does not count, so they may answer again."""
         rows = self.conn.execute(
             "SELECT about_wish, conversation FROM letters "
             "WHERE direction = 'to resident' AND person = ? AND about_wish IS NOT NULL "
@@ -410,14 +389,6 @@ class Letters:
             "AND read_at IS NOT NULL AND hidden_at IS NULL GROUP BY about_wish"
         ).fetchall()
         return {row["about_wish"]: row["people"] for row in rows}
-
-    def people(self) -> list[str]:
-        """Everyone with letters to or from the resident, not hidden, by internal
-        key."""
-        rows = self.conn.execute(
-            "SELECT DISTINCT person FROM letters WHERE hidden_at IS NULL ORDER BY person"
-        ).fetchall()
-        return [row["person"] for row in rows]
 
     def tallies(self, read: bool = False) -> dict[str, Tally]:
         """Each person's notes to the resident, by internal key: all of them but the
@@ -441,18 +412,25 @@ class Letters:
             for row in rows
         }
 
-    def recent(self, person: str, limit: int = 20) -> list[Letter]:
-        """The latest letters to and from a person, oldest first."""
-        rows = self._select(
-            "person = ? ORDER BY at DESC, id DESC LIMIT ?", (person, limit)
-        )
-        return list(reversed(rows))
+    def latest_known(self, most: int) -> dict[str, list[Letter]]:
+        """Each person's latest `most` letters the resident knows, oldest first, by
+        internal key: its own, and the notes it has read."""
+        found: dict[str, list[Letter]] = {}
+        for letter in self._select(
+            "id IN (SELECT id FROM ("
+            " SELECT id, ROW_NUMBER() OVER ("
+            "  PARTITION BY person ORDER BY at DESC, id DESC) AS nth"
+            " FROM letters WHERE hidden_at IS NULL"
+            " AND (direction = 'from resident' OR read_at IS NOT NULL))"
+            " WHERE nth <= ?) ORDER BY person, at, id",
+            (most,),
+        ):
+            found.setdefault(letter.person, []).append(letter)
+        return found
 
     def latest(self, limit: int = 20, own: str | None = None) -> list[Letter]:
-        """The latest letters to and from anyone, oldest first, as everyone may see
-        them, the owner too: the resident's letters, and the notes that passed;
-        with the notes of the person `own` names, if any, that are not checked yet
-        or were discarded, as they alone see them."""
+        """The latest letters to and from anyone, oldest first, as `own`, or anyone,
+        sees them."""
         where, params = _seen(own)
         rows = self._select(
             f"{where} ORDER BY at DESC, id DESC LIMIT ?", (*params, limit)
@@ -475,10 +453,9 @@ class Letters:
         besides: str | None = None,
         own: str | None = None,
     ) -> list[list[Letter]]:
-        """The latest conversations, newest first by their latest letter, each its
-        letters oldest first, as everyone may see them (see latest), with `own`'s
-        notes not checked yet or discarded, as they alone see them: only `person`'s,
-        if given, and not `besides`'s, if given."""
+        """The latest `limit` conversations, newest first by their latest letter,
+        each oldest first, as `own`, or anyone, sees them: only `person`'s and not
+        `besides`'s, if given."""
         where, params = _among(own, person, besides)
         newest = self._newest(where, params, limit)
         return self._letters_of([conversation for conversation, _ in newest], own)
@@ -500,8 +477,7 @@ class Letters:
         self, chosen: list[int], own: str | None = None
     ) -> list[list[Letter]]:
         """The conversations `chosen`, by their first letters' ids, in that order,
-        each its letters oldest first, as everyone may see them (see latest), with
-        `own`'s notes not checked yet or discarded, as they alone see them."""
+        each oldest first, as `own`, or anyone, sees them."""
         return self._letters_of(chosen, own)
 
     def _newest(
@@ -519,8 +495,8 @@ class Letters:
         return [(row["conversation"], parse_db_time(row["latest"])) for row in rows]
 
     def _letters_of(self, chosen: list[int], own: str | None) -> list[list[Letter]]:
-        """The letters of the conversations `chosen`, in that order, each its
-        letters oldest first, as `own` sees them (see _seen)."""
+        """The letters of the conversations `chosen`, in that order, each oldest
+        first, as `own`, or anyone, sees them."""
         if not chosen:
             return []
         where, params = _seen(own)

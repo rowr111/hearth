@@ -31,10 +31,9 @@ def test_a_note_waits_in_the_mailbox_until_it_is_read(letters):
 
     letters.mark_read([note], MORNING + timedelta(hours=1))
     assert letters.unread() == []
-    [read] = letters.recent(KEEPER)
-    assert read.read_at == MORNING + timedelta(hours=1)
+    assert letters.get(note.id).read_at == MORNING + timedelta(hours=1)
     letters.mark_read([note], MORNING + timedelta(hours=5))  # read again
-    [read] = letters.recent(KEEPER)
+    read = letters.get(note.id)
     assert read.read_at == MORNING + timedelta(hours=1)  # when it was first read
 
 
@@ -175,7 +174,6 @@ def test_a_hidden_letter_is_never_read_or_shown_but_still_counts_today(letters):
     letters.hide(note.id, MORNING)
     assert letters.unread() == []
     assert letters.latest() == letters.latest(own="friend") == []
-    assert letters.people() == []
     assert letters.tallies() == {}
     assert letters.notes_since("friend", MORNING) == [MORNING]
 
@@ -231,27 +229,28 @@ def test_its_own_letters_in_a_span_are_found_oldest_first(letters):
     assert found == [first, second]
 
 
-def test_everyone_with_letters_is_known_once(letters):
-    assert letters.people() == []
-    letters.leave(KEEPER, MORNING, "Hello.")
-    letters.leave("friend", MORNING, "Hi!")
-    letters.leave(KEEPER, MORNING + timedelta(hours=1), "Hello again.")
-    assert letters.people() == ["friend", KEEPER]
-
-
 def test_unread_letters_come_oldest_first(letters):
     letters.leave(KEEPER, MORNING + timedelta(minutes=5), "second")
     letters.leave(KEEPER, MORNING, "first")
     assert [letter.text for letter in letters.unread()] == ["first", "second"]
 
 
-def test_recent_letters_are_the_latest_few_oldest_first(letters):
-    for number in range(5):
-        letters.leave(KEEPER, MORNING + timedelta(minutes=number), f"note {number}")
-    assert [letter.text for letter in letters.recent(KEEPER, limit=2)] == [
-        "note 3",
-        "note 4",
+def test_each_person_s_latest_letters_it_knows_come_oldest_first(letters):
+    (note,), reply = read_and_answered(letters, "Read and answered.")
+    # Newer notes it does not know of yet do not crowd out the ones it does.
+    for hours in range(3, 6):
+        letters.leave("friend", MORNING + timedelta(hours=hours), "Not checked yet.")
+    mine = [
+        letters.leave(KEEPER, MORNING + timedelta(hours=hours), f"Mine {hours}.")
+        for hours in range(4)
     ]
+    letters.mark_read(mine, MORNING + timedelta(hours=5))
+    letters.hide(mine[-1].id, MORNING + timedelta(hours=6))
+    known = {
+        person: [letter.id for letter in found]
+        for person, found in letters.latest_known(2).items()
+    }
+    assert known == {"friend": [note.id, reply.id], KEEPER: [mine[1].id, mine[2].id]}
 
 
 @pytest.mark.parametrize("text", ["", "   \n\t  ", "\x00\x07"])
@@ -303,7 +302,7 @@ def test_a_read_letter_waits_for_an_answer_until_the_reply(letters):
     assert reply.person == KEEPER
     assert reply.in_reply_to == second.id
     assert letters.unanswered() == []
-    assert [letter.text for letter in letters.recent(KEEPER)] == [
+    assert [letter.text for letter in letters.conversation(first.conversation)] == [
         "How was the rain?",
         "And the thyme?",
         "Wet! Green!",

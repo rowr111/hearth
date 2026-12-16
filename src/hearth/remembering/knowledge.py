@@ -1,23 +1,18 @@
 """What the resident knows, filed by thing, and which of it matters right now.
 
-What it knows is built fresh from the database whenever it thinks or writes: the places
-in town, the things it found and kept, its crafts, the people who write to it, the
-notes it has read from them, what it has said (its replies, and what it has pinned on
-the noticeboard), what it has settled about itself (see settled), and what it thinks
-of the places, crafts and interests in its life (see views), these last two tied to
-nobody. Each thing is one line, linked to the things one step from it: a
-find to where it was found, a place to the crafts practiced there, a person to their
-notes and its replies to them, a note to the reply it got and to the pin it answers.
+Built fresh from the database whenever it thinks or writes: the town's places, the
+finds it kept, its crafts, the people who write to it and the notes it has read from
+them, its replies and pins, what it has settled about itself, and what it thinks of
+things. Each is one line, linked to the things one step from it: a find to where it
+was found, a person to their notes, a note to its reply.
 
-Each time, every thing is given a relevance for the moment: named outright by what it
-is responding to, right there (where it is, who it is writing to, the craft it is
-practicing), or sharing distinguishing words with it, judged the way recall by words
-judges them. A relevant thing passes part of its relevance one step along its links.
-Only the most relevant few, within a fixed size, are handed over, so prompts stay
-bounded however much it comes to know.
+Each thing is given a relevance for the moment: named outright, right there, or
+sharing distinguishing words with it. A relevant thing passes part of its relevance
+one step along its links. Only the most relevant few, within a fixed size, are
+handed over, so prompts stay bounded.
 
-Every conversation is private: writing to someone, nothing tied to anyone else is
-handed over, and writing what anyone may see, such as a pin, nothing tied to any person.
+Writing to someone, nothing tied to anyone else is handed over; writing what anyone
+may see, nothing tied to any person.
 """
 
 from collections import defaultdict
@@ -50,11 +45,10 @@ from hearth.town.finds import Finds
 from hearth.town.world import Town
 from hearth.words import join, shorten
 
-# How relevant a thing is when what the resident is responding to names it outright
-# (has the last word of its name, which says most what it is: "marble" for an old
-# glass marble, "stream" for the path by the stream), when it is right there, and when
-# it shares at least SHARED_WORDS distinguishing words with it. A relevant thing
-# passes PASSED_ON of its relevance to each thing one step from it, and no further.
+# How relevant a thing is when what the resident is responding to names it outright,
+# when it is right there, and when it shares at least SHARED_WORDS distinguishing
+# words with it. A relevant thing passes PASSED_ON of its relevance to each thing one
+# step from it, and no further.
 NAMED = 1.0
 PRESENT = 0.8
 SHARING = 0.5
@@ -69,7 +63,7 @@ MOST_CHARS = 1300
 # greeting).
 LETTERS_KNOWN = 20
 LETTER_WORDS = 30
-# And no more than this many characters of it, as a diary excerpt (see words.excerpt).
+# And no more than this many characters of it.
 LETTER_CHARS = 240
 
 # Before anything that has a time, for ranking the things that have none last.
@@ -79,11 +73,10 @@ _TIMELESS = datetime.min.replace(tzinfo=UTC)
 @dataclass(frozen=True, slots=True)
 class Thing:
     """Something the resident knows. `key` is internal and never shown; `text` is
-    the line handed over. `name_word` is the word that names it outright (none for
-    notes and what it said, which only their words bring up), and `words` are the
-    content words of all of it, for sharing words. `links` are the keys of the
-    things one step from it, `person` the internal key of the person it is tied to,
-    if any, and `at` when it last came up, if that is known."""
+    the line handed over; `name_word` names it outright (none for letters and
+    pins, which only their words bring up); `words` are its content words; `links` the keys of
+    the things one step from it; `person` whom it is tied to; and `at` when it last
+    came up, if known."""
 
     key: str
     text: str
@@ -222,15 +215,8 @@ class Knowledge:
         # Only the notes it has read: the others it does not know of yet.
         tallies = self.letters.tallies(read=True)
         things = []
-        for person in self.letters.people():
+        for person, letters in self.letters.latest_known(LETTERS_KNOWN).items():
             name = name_of(person, known)
-            letters = [
-                letter
-                for letter in self.letters.recent(person, LETTERS_KNOWN)
-                if letter.direction == "from resident" or letter.read_at is not None
-            ]
-            if not letters:
-                continue
             things.append(self._person(person, name, letters, tallies.get(person), now))
             things += [self._letter(letter, name, now) for letter in letters]
         return things
