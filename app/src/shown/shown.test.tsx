@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { expect, it, vi } from "vitest";
+import { inFrame, LatePage } from "../testing/frame";
 import { fakeHearth, inApp } from "../testing/testing";
 import {
   AskedPage,
@@ -11,10 +13,6 @@ import {
   Status,
   ToPage,
 } from "./shown";
-
-afterEach(() => {
-  window.history.replaceState(null, "", "/");
-});
 
 it("lists things each in an item of its own, or says there is nothing", () => {
   const { container, rerender } = render(
@@ -167,34 +165,70 @@ it("keeps a link to one of the app's pages in the app, its place on it too", () 
   expect(credit.getAttribute("href")).toBe("https://open-meteo.com/");
 });
 
-it("scrolls to the place the address names, once its page has its data", () => {
-  window.history.replaceState(null, "", "/details#feed");
-  const scrolled = vi.fn();
-  Element.prototype.scrollIntoView = scrolled;
-  const { rerender } = render(
-    <Page>
-      <section id="feed">The feed</section>
-    </Page>,
+// A page with its data and a link to `href`.
+function Linking({ href }: { href: string }) {
+  return (
+    <Page updated="Updated now.">
+      <ToPage link={{ href, text: "To the details" }} />
+    </Page>
   );
-  expect(scrolled).not.toHaveBeenCalled();
-  rerender(
+}
+
+// The app's frame at a page linking to `href`, `details` the page there.
+function linkingTo(href: string, details: ReactElement) {
+  return inFrame(
+    [
+      { path: "/", element: <Linking href={href} /> },
+      { path: "/details", element: details },
+    ],
+    "/",
+  );
+}
+
+it("scrolls to the place a link names, once the page it opens has its data", async () => {
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  linkingTo("/details#feed", <LatePage />);
+  fireEvent.click(await screen.findByText("To the details"));
+  fireEvent.click(await screen.findByText("Answer"));
+  expect(await screen.findByText("Answer 1.")).toBeTruthy();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+  expect((scrolled.mock.contexts[0] as Element).id).toBe("feed");
+  // Not again as the page updates, so the reader can scroll away.
+  fireEvent.click(screen.getByText("Answer"));
+  expect(await screen.findByText("Answer 2.")).toBeTruthy();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+});
+
+it("leaves the reader where they were on going back, not at the page's place", async () => {
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  const router = linkingTo(
+    "/details#feed",
     <Page updated="Updated now.">
       <section id="feed">The feed</section>
     </Page>,
   );
+  // Its data known already, the router scrolls to the place as it opens.
+  fireEvent.click(await screen.findByText("To the details"));
+  expect(await screen.findByText("The feed")).toBeTruthy();
   expect(scrolled).toHaveBeenCalledTimes(1);
-  // Not again as the page updates, so the reader can scroll away.
-  rerender(
-    <Page updated="Updated later.">
-      <section id="feed">The feed</section>
-    </Page>,
-  );
+  await act(() => router.navigate("/"));
+  await act(() => router.navigate(-1));
+  expect(await screen.findByText("The feed")).toBeTruthy();
   expect(scrolled).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("Updated later.").tagName).toBe("FOOTER");
+});
+
+it("draws a page whose address names a place that cannot be decoded", async () => {
+  // The router says it cannot scroll there.
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const router = linkingTo("/details#%E0", <LatePage />);
+  fireEvent.click(await screen.findByText("To the details"));
+  fireEvent.click(await screen.findByText("Answer"));
+  expect(await screen.findByText("Answer 1.")).toBeTruthy();
+  expect(router.state.location.hash).toBe("#%E0");
 });
 
 it("leaves out its foot for a page that says when it was made itself", () => {
-  render(
+  inApp(
     <Page updated="Updated now." footed={false}>
       <section>The town</section>
     </Page>,

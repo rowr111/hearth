@@ -3,7 +3,7 @@
 // pages that make sound, and who is logged in. A new version of hearth reloads the
 // page once that loses nothing (see useReloadWhenChanged).
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Link,
   NavLink,
@@ -26,11 +26,13 @@ import { tunePlaying } from "../sound/tunes";
 export const FRAME_EVERY_MS = 30_000;
 
 // What the frame shares with its pages: a way to show the speaker, who is logged
-// in, and the frame itself, once it has come (for the page shown if one fails).
+// in, the frame itself, once it has come (for the page shown if one fails), and a
+// way for a page to say it has drawn what hearth said.
 export type FrameSlots = {
   showSpeaker: (shown: boolean) => void;
   me: Me | undefined;
   frame: FrameData | undefined;
+  pageShown: () => void;
 };
 
 // A page that makes sound shows the speaker in the frame's corner while it is
@@ -101,6 +103,8 @@ export function Frame() {
   // again; asked again as the frame is, it shows a link stopped soon after.
   const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
   const [speaker, showSpeaker] = useState(false);
+  const [pageThere, setPageThere] = useState(false);
+  const pageShown = useCallback(() => setPageThere(true), []);
   const { pathname } = useLocation();
   useReloadWhenChanged(frame?.version, pathname);
 
@@ -113,13 +117,18 @@ export function Frame() {
     }
   }, [frame]);
 
-  // Going to another of the app's pages starts it at the top; going back returns
-  // to where the reader was.
+  // ScrollRestoration comes once the first page has drawn what hearth said, as it
+  // puts the reader back where they were on a load (a reload, or back from one of
+  // hearth's own pages) only as it comes, and an empty page has nowhere to scroll.
+  // From then on, going to another of the app's pages starts it at the top (or at
+  // its #place), and going back returns to where the reader was.
   return (
     <>
       {frame ? <Header frame={frame} speaker={speaker} me={me} /> : <Loading />}
-      <Outlet context={{ showSpeaker, me, frame } satisfies FrameSlots} />
-      <ScrollRestoration />
+      <Outlet
+        context={{ showSpeaker, me, frame, pageShown } satisfies FrameSlots}
+      />
+      {pageThere && <ScrollRestoration />}
     </>
   );
 }

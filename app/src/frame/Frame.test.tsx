@@ -11,7 +11,7 @@ import { reloadPage } from "../browser/reload";
 import type { Frame as FrameData } from "../data/frame";
 import type { Me } from "../data/me";
 import { tunePlaying } from "../sound/tunes";
-import { FRAME, inFrame, JAPANESE } from "../testing/frame";
+import { FRAME, inFrame, JAPANESE, LatePage } from "../testing/frame";
 import { setHidden } from "../testing/testing";
 import { useMe, useReloadWhenChanged, useSpeaker } from "./Frame";
 
@@ -232,6 +232,20 @@ function reloading() {
     },
   );
 }
+
+it("puts the reader back where they were on a load, once the page has its data", async () => {
+  // Where the reader was on the page, as the router saves it when the tab goes.
+  sessionStorage.setItem(
+    "react-router-scroll-positions",
+    JSON.stringify({ default: 400 }),
+  );
+  inFrame([{ path: "/", Component: LatePage }], "/");
+  const answer = await screen.findByText("Answer");
+  const scrolled = vi.mocked(window.scrollTo);
+  expect(scrolled).not.toHaveBeenCalled();
+  fireEvent.click(answer);
+  await waitFor(() => expect(scrolled).toHaveBeenCalledWith(0, 400));
+});
 
 it("loads the page again once hearth gives another version, at the next page", () => {
   const reload = vi.mocked(reloadPage);

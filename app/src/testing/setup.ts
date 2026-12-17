@@ -1,5 +1,5 @@
-// What every test file shares: popups and a canvas the test browser lacks, and the
-// tidying after each test.
+// What every test file shares: popups, a canvas and scrolling the test browser
+// lacks, and the tidying after each test.
 
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
@@ -18,6 +18,9 @@ HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
 
 // Nor can it draw: a canvas has no context, so the town is never drawn.
 HTMLCanvasElement.prototype.getContext = () => null;
+
+// Nor scroll an element into view: here it does nothing, for a test to spy on.
+Element.prototype.scrollIntoView = () => {};
 
 afterEach(async () => {
   cleanup();

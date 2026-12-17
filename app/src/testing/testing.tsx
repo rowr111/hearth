@@ -212,8 +212,8 @@ export async function setHidden(hidden: boolean) {
 }
 
 // `page` rendered in a router at `path` (its route is the path without the query),
-// under a frame sharing `frame` (by default, no speaker, no one logged in, and no
-// frame come yet).
+// under a frame sharing `frame` (by default, no speaker, no one logged in, no
+// frame come yet, and nothing done when the page has its data).
 export function inApp(
   page: ReactElement,
   path = "/",
@@ -224,6 +224,7 @@ export function inApp(
     showSpeaker: () => {},
     me: undefined,
     frame: undefined,
+    pageShown: () => {},
     ...frame,
   };
   const router = createMemoryRouter(

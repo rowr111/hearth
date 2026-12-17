@@ -2,6 +2,7 @@
 // around pages a test makes.
 
 import { render } from "@testing-library/react";
+import { useState } from "react";
 import {
   createMemoryRouter,
   type RouteObject,
@@ -12,6 +13,7 @@ import { ME_DATA } from "../asking/api";
 import type { Frame as FrameData } from "../data/frame";
 import type { Me } from "../data/me";
 import { appRoutes } from "../frame/routes";
+import { Page } from "../shown/shown";
 import { fakeHearth } from "./testing";
 
 // "Japanese", written in Japanese, as the picker shows it.
@@ -71,4 +73,18 @@ export function inFrame(
   });
   render(<RouterProvider router={router} />);
   return router;
+}
+
+// A page whose data comes only as its Answer button is pressed, a new answer each
+// time; the place it names, #feed, is there once one has come.
+export function LatePage() {
+  const [answers, setAnswers] = useState(0);
+  return (
+    <Page updated={answers ? `Answer ${answers}.` : undefined}>
+      <button type="button" onClick={() => setAnswers(answers + 1)}>
+        Answer
+      </button>
+      {answers > 0 && <section id="feed">The feed</section>}
+    </Page>
+  );
 }

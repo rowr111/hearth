@@ -4,7 +4,13 @@
 // own part. The letters are beside it (see letters).
 
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
-import { Link, useSearchParams } from "react-router";
+import {
+  Link,
+  useLocation,
+  useNavigationType,
+  useOutletContext,
+  useSearchParams,
+} from "react-router";
 import {
   ASK_EVERY_MS,
   dataPath,
@@ -23,6 +29,7 @@ import type {
   Thought,
   Time,
 } from "../data/shared";
+import type { FrameSlots } from "../frame/Frame";
 import { isAppPage } from "../paths";
 
 // What was written, marked English while it has no translation yet, so a page in
@@ -346,8 +353,8 @@ export function FormOutcome({ outcome }: { outcome: Outcome }) {
 }
 
 // A page's own part, under the frame: what it shows, and when hearth made it at its
-// foot (unless not `footed`, as the Town page). Once hearth has answered, the place
-// the address names ("#feed") is scrolled to, once for each address.
+// foot (unless not `footed`, as the Town page). It tells the frame once hearth has
+// answered.
 export function Page({
   updated,
   children,
@@ -357,23 +364,42 @@ export function Page({
   children?: ReactNode;
   footed?: boolean;
 }) {
-  const scrolledFor = useRef<string | null>(null);
+  const { pageShown } = useOutletContext<FrameSlots>();
+  const { hash } = useLocation();
+  const arrival = useNavigationType();
+  // Opened by a link before hearth answered, the router found no place the address
+  // names ("#feed") to scroll to, so it is scrolled to once the answer comes. On a
+  // load or going back, the frame's ScrollRestoration puts the reader back.
+  const placeLater = useRef(updated === undefined && arrival !== "POP");
   useEffect(() => {
-    const { hash, href } = window.location;
-    if (updated === undefined || !hash || scrolledFor.current === href) {
+    if (updated === undefined) {
       return;
     }
-    scrolledFor.current = href;
-    document
-      .getElementById(decodeURIComponent(hash.slice(1)))
-      ?.scrollIntoView();
-  }, [updated]);
+    pageShown();
+    if (placeLater.current) {
+      placeLater.current = false;
+      placeNamed(hash)?.scrollIntoView();
+    }
+  }, [updated, hash, pageShown]);
   return (
     <>
       <main>{children}</main>
       {footed && <footer>{updated}</footer>}
     </>
   );
+}
+
+// The element the address's place names ("#feed"), if any; none for a name that
+// cannot be decoded ("#100%").
+function placeNamed(hash: string): HTMLElement | null {
+  if (!hash) {
+    return null;
+  }
+  try {
+    return document.getElementById(decodeURIComponent(hash.slice(1)));
+  } catch {
+    return null;
+  }
 }
 
 // A page made from its `data`, as its address asks it, asked for every `everyMs`:
