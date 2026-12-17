@@ -16,7 +16,7 @@ from hearth.town.clock import ManualClock
 def context(tmp_path):
     database = tmp_path / "hearth.sqlite3"
     storage.connect(database).close()
-    return PageContext(database, TOWN, RESIDENT, ManualClock(NOW), b"", "")
+    return PageContext(database, TOWN, RESIDENT, ManualClock(NOW))
 
 
 def test_a_page_reads_through_a_kept_connection_and_leaves_it_open(context):

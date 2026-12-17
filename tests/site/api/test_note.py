@@ -324,7 +324,7 @@ def test_the_page_in_japanese_is_worded_in_japanese(town):
     Board(conn).pin(NOW, "wish", "I wish for a pond.")
     resident = replace(owner.resident, names={"ja": {"keeper": KEEPER_IN_JAPANESE}})
     japanese = replace(owner, language="ja", resident=resident)
-    english, words = owner.wording["en"], japanese.words
+    english, words = owner.assets.wording["en"], japanese.words
     shown = note(japanese)
     write = shown["write"]
     for key, said in (

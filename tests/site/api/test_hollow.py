@@ -73,7 +73,7 @@ def test_a_friend_s_card_says_how_well_the_resident_knows_them(town):
     assert cards(theirs)["hollow"]["friendship"] is None
     Finds(conn, ()).leave_gift(cake, mossy.id, NOW)
     assert cards(theirs)["hollow"]["friendship"] == "Juniper is getting to know you."
-    ja = visitor.wording["ja"]
+    ja = visitor.assets.wording["ja"]
     assert cards(in_japanese(theirs))["hollow"]["friendship"] == ja.say(
         "friendship.yours.getting_to_know", name=in_japanese(theirs).names.name
     )

@@ -1,6 +1,7 @@
 """The Its days page's data, section by section, in each language."""
 
 import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from api_town import NOW, RESIDENT, TOWN, in_japanese, think, translate
@@ -133,7 +134,7 @@ def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(tmp_pa
     diary.write(town.now(), "Day one, and the lamp is lit.")
     make_loop(conn, town).step()
     conn.close()
-    context = load_page_context(path, TOWN, RESIDENT, town, diary=diary)
+    context = replace(load_page_context(path, TOWN, RESIDENT, town), diary=diary)
     words = context.words
     shown = days(context)
     [entry] = shown["diary"]["items"]

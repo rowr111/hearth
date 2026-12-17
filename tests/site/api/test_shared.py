@@ -80,7 +80,8 @@ from hearth.town.clock import ManualClock, TownClock, to_local
 )
 def test_each_page_in_japanese_is_worded_in_japanese(world, make, keys):
     _, context = world
-    english, words = context.wording["en"], context.wording["ja"]
+    wording = context.assets.wording
+    english, words = wording["en"], wording["ja"]
     shown = strings(make(in_japanese(context)))
     for key in keys:
         assert words.say(key, name=JUNIPER_IN_JAPANESE) in shown, key

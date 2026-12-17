@@ -82,7 +82,7 @@ def now_panels(database):
 def shown_cards(database, diary=None):
     path, _ = database
     clock = ManualClock(NOW)
-    return cards(load_page_context(path, TOWN, RESIDENT, clock, diary=diary))
+    return cards(replace(load_page_context(path, TOWN, RESIDENT, clock), diary=diary))
 
 
 def japanese(database):
@@ -269,7 +269,7 @@ def test_every_card_is_named_for_the_hover_and_every_clickable_thing_has_one(
     path, _ = database
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
     assert words["names"]["cards"].keys() == cards(context).keys() - {"updated"}
-    town_map = json.loads(context.town_map)
+    town_map = json.loads(context.assets.town_map)
     placed = [
         thing
         for view in (town_map, *town_map["rooms"].values())
@@ -284,7 +284,7 @@ def test_every_card_is_named_for_the_hover_and_every_clickable_thing_has_one(
 
 def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
     context = japanese(database)
-    english, words = context.wording["en"], context.words
+    english, words = context.assets.wording["en"], context.words
     said = panels(context)["words"]
     for key, shown in [
         ("town.inside", said["inside"]),
@@ -521,7 +521,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
         "home",
     )
     context = japanese(database)
-    english, words = context.wording["en"], context.words
+    english, words = context.assets.wording["en"], context.words
     shown = cards(context)
     # The cabinet's line under a title is worded in Japanese, with its own commas.
     [lantern] = shown["writing"]["loose"]["items"]
@@ -561,7 +561,7 @@ def test_the_panels_in_japanese_are_worded_in_japanese(database):
     _, conn = database
     make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
     context = japanese(database)
-    english, words = context.wording["en"], context.words
+    english, words = context.assets.wording["en"], context.words
     shown = panels(context)
     right = strings(shown["right"])
     for key in ("lately", "whole_feed"):
@@ -1205,9 +1205,8 @@ def shelved_cards(database, tmp_path, japanese=False):
     pages = shelf.next_pages(mittens)
     line = chr(0x304D) * 5
     shelf.read(pages, NOW - timedelta(hours=1), "Snow.", line, True)
-    context = load_page_context(
-        path, TOWN, RESIDENT, ManualClock(NOW), books=books, books_folder=folder
-    )
+    loaded = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW), books=books)
+    context = replace(loaded, books_folder=folder)
     if japanese:
         context = in_japanese(context)
     return cards(context)["books"], walden, mittens, line, context

@@ -282,7 +282,7 @@ def test_a_friend_s_letters_say_how_well_the_resident_knows_them(town):
         store.screened(sent, True, NOW)
         store.mark_read([sent], NOW)
     assert letters(theirs)["friendship"] == "Juniper knows you."
-    ja = visitor.wording["ja"]
+    ja = visitor.assets.wording["ja"]
     japanese = in_japanese(theirs)
     assert letters(japanese)["friendship"] == ja.say(
         "friendship.yours.knows", name=japanese.names.name
@@ -323,7 +323,7 @@ def test_a_friend_who_has_left_the_day_s_notes_is_told_when_they_can_write_again
     assert {
         conversation["write"]["again"] for conversation in shown["yours"]["items"]
     } == {again}
-    ja = visitor.wording["ja"]
+    ja = visitor.assets.wording["ja"]
     japanese = letters(in_japanese(at_the_door(visitor, mossy)))["write"]["again"]
     assert japanese == ja.say("letters.again", when=ja.say("time.in_hours", count=21))
 

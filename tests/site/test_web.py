@@ -235,7 +235,7 @@ def test_an_error_page_is_hearth_s_own_in_the_reader_s_language(
     server, setup, browser, language
 ):
     _, _, context = setup
-    words = context.wording[language]
+    words = context.assets.wording[language]
     status, headers, body = get(
         server, "/nowhere", headers={"Accept-Language": browser}
     )
@@ -264,7 +264,7 @@ def test_an_error_page_is_hearth_s_own_in_the_reader_s_language(
 )
 def test_a_note_refused_says_why_in_the_reader_s_language(server, setup, note, key):
     _, _, context = setup
-    words = context.wording["ja"]
+    words = context.assets.wording["ja"]
     fields = {"token": context.token, "note": note}
     status, headers, body = post(server, fields, language="ja-JP")
     assert status == 400
@@ -276,7 +276,7 @@ def test_a_note_refused_says_why_in_the_reader_s_language(server, setup, note, k
 
 def test_an_expired_form_says_so_in_the_reader_s_language(server, setup):
     _, _, context = setup
-    words = context.wording["ja"]
+    words = context.assets.wording["ja"]
     status, _, body = post(server, {"token": "old", "note": "Hi"}, language="ja")
     assert status == 403
     assert json.loads(body) == {"refused": [words.say("errors.expired")]}
@@ -473,7 +473,7 @@ def test_the_app_s_pages_say_how_to_build_it_until_it_is_built(
     _, _, context = setup
     status, headers, body = get(server, path, headers={"Accept-Language": browser})
     assert status == 503
-    said = context.wording[language].say("errors.app_not_built")
+    said = context.assets.wording[language].say("errors.app_not_built")
     assert esc(said) in body.decode("utf-8")
     assert "script-src" not in headers["Content-Security-Policy"]
 
@@ -530,8 +530,8 @@ def test_the_app_s_data_is_served_fresh_as_json(server, path):
 def test_the_town_s_art_and_map_are_served_as_they_were_read(server, setup):
     _, _, context = setup
     for path, made in [
-        ("/api/town/art", context.art),
-        ("/api/town/map", context.town_map),
+        ("/api/town/art", context.assets.art),
+        ("/api/town/map", context.assets.town_map),
     ]:
         status, headers, body = get(server, path)
         assert status == 200
@@ -555,7 +555,7 @@ def test_the_version_covers_the_app_s_build_too(setup, tmp_path):
             page_server.server_close()
         versions.append(json.loads(body)["version"])
     # Without the app, hearth's own; with it, another for each build.
-    assert versions[0] == context.version
+    assert versions[0] == context.assets.version
     assert len(set(versions)) == 3
 
 
@@ -572,7 +572,8 @@ def test_the_app_s_data_comes_in_the_reader_s_language(server, setup):
     _, _, body = get(server, "/api/frame", headers={"Accept-Language": "ja"})
     frame = json.loads(body)
     assert frame["lang"] == "ja"
-    assert frame["languages"]["label"] == context.wording["ja"].say("picker.label")
+    picker = context.assets.wording["ja"].say("picker.label")
+    assert frame["languages"]["label"] == picker
 
 
 @pytest.mark.parametrize(

@@ -46,7 +46,7 @@ from hearth.site.web import (
     BuiltApp,
     as_json,
     asked_data,
-    served_version,
+    served,
 )
 from hearth.toml_files import is_whole
 from hearth.town.clock import real_clock
@@ -130,14 +130,12 @@ class Sender:
         post: Post | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        version = served_version(context, app)
+        context = served(context, app)
         # Neither has hearth's own page's form token: the front door checks its own
         # forms. The owner's also does what came in at the door.
-        self._context = replace(context, visitor=True, version=version, token="")
-        self._owner = replace(
-            context, visitor=False, door=True, version=version, token=""
-        )
-        self._version = version
+        self._context = replace(context, visitor=True, token="")
+        self._owner = replace(context, visitor=False, door=True, token="")
+        self._version = context.assets.version
         self._shell = as_json(shell(self._context, app)).encode("utf-8")
         self._secret = secret.encode("utf-8")
         self._connection = Connection(address)
@@ -484,12 +482,12 @@ def shell(context: PageContext, app: BuiltApp) -> dict[str, object]:
     """The shell, as the front door takes it, all as text, with the front door's own
     words and a friend's daily limits."""
     return {
-        "version": context.version,
+        "version": context.assets.version,
         "page": app.page.decode("utf-8"),
         "files": {path: body.decode("utf-8") for path, (body, _) in app.files.items()},
-        "stylesheet": context.stylesheet.decode("utf-8"),
-        "art": context.art.decode("utf-8"),
-        "map": context.town_map.decode("utf-8"),
+        "stylesheet": context.assets.stylesheet.decode("utf-8"),
+        "art": context.assets.art.decode("utf-8"),
+        "map": context.assets.town_map.decode("utf-8"),
         "words": door_words(context),
         "notes_a_day": context.friends.notes,
         "gifts_a_day": context.friends.gifts,
@@ -500,7 +498,7 @@ def door_words(context: PageContext) -> dict[str, dict[str, str]]:
     """The front door's own words in every language, with the owner and resident
     named."""
     words: dict[str, dict[str, str]] = {}
-    for language, wording in context.wording.items():
+    for language, wording in context.assets.wording.items():
         names = context.resident.names_in(language)
         said = {
             key.removeprefix(DOOR_WORDS): text

@@ -63,7 +63,7 @@ from hearth.site.web import (
     PUBLIC_DATA,
     BuiltApp,
     as_json,
-    served_version,
+    served,
 )
 from hearth.town.clock import ManualClock
 
@@ -222,7 +222,7 @@ def sending(tmp_path):
     conn = storage.connect(path)
     paired_device(conn)
     clock = ManualClock(NOW)
-    context = load_page_context(path, TOWN, RESIDENT, clock, allowance=3.0)
+    context = replace(load_page_context(path, TOWN, RESIDENT, clock), allowance=3.0)
     app = built_app(tmp_path / "dist")
     sending = Sending(conn, context, app, clock, Ticking(), FakeFrontDoor())
     yield sending
@@ -238,7 +238,8 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
     sending.sender.send_round()
     assert sending.door.paths() == [SHELL_PATH, DATA_PATH]
     context, app = sending.context, sending.app
-    version = served_version(context, app)
+    shown = served(context, app)
+    version = shown.assets.version
     assert sending.door.sent[0][1] == {
         "version": version,
         "page": APP_PAGE.decode(),
@@ -246,9 +247,9 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
             "/assets/index-abc.css": APP_STYLES.decode(),
             "/assets/index-abc.js": APP_SCRIPT.decode(),
         },
-        "stylesheet": context.stylesheet.decode(),
-        "art": context.art.decode(),
-        "map": context.town_map.decode(),
+        "stylesheet": context.assets.stylesheet.decode(),
+        "art": context.assets.art.decode(),
+        "map": context.assets.town_map.decode(),
         "words": door_words(context),
         # How many notes, and how many gifts, a friend may leave in a day, which the
         # door counts.
@@ -256,7 +257,7 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
         "gifts_a_day": DEFAULT_FRIEND_GIFTS_A_DAY,
     }
     # Made as the public view makes it, with the version of what it serves.
-    public = replace(context, visitor=True, version=version)
+    public = replace(shown, visitor=True)
     data = sending.door.sent[1][1]["data"]
     assert sending.door.data() == EVERYTHING
     for language, path in EVERYTHING:
@@ -850,7 +851,7 @@ def test_the_front_door_is_sent_its_own_words_in_every_language(sending):
     words = door_words(sending.context)
     assert set(words) == set(LANGUAGES)
     for language, said in words.items():
-        wording = sending.context.wording[language]
+        wording = sending.context.assets.wording[language]
         names = RESIDENT.names_in(language)
         door = {
             key.removeprefix("door."): text

@@ -1,7 +1,6 @@
-"""What every page needs (PageContext). The pages are views of the resident's world,
-served only to this machine, and read the database read-only (see read_only), so
-watching never affects the resident: showing a memory does not count as recalling
-it. The same pages make the public view (see PageContext.visitor).
+"""What every page needs (PageContext), and what it loads at start (PageAssets).
+The pages read the database read-only (see read_only), so watching never affects
+the resident: showing a memory does not count as recalling it.
 """
 
 import hashlib
@@ -11,6 +10,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Self
 
 from hearth.config import PROJECT_ROOT, FriendLimits
 from hearth.languages import ENGLISH, LANGUAGES
@@ -30,45 +30,94 @@ WEB_DIR = PROJECT_ROOT / "web"
 
 
 @dataclass(frozen=True, slots=True)
-class PageContext:
-    """Everything the pages need. `allowance` is the day's spending allowance, if
-    known; `art` and `town_map` the town's art and map as JSON; `version` a
-    fingerprint of what an open page holds on to (see page_version); `token` what
-    the pages' forms are sent with. Each request gets a copy in its `language`;
-    `wording` and `town_wording` are the pages' and the town's words in every
-    language, and `words`, `town_words` and `names` those in the page's.
+class PageAssets:
+    """What the pages load once, at start: the stylesheet, the town's art and map as
+    JSON, the pages', the town's and the books' words in every language, and
+    `version`, a fingerprint of what an open page holds on to (see page_version)."""
 
-    `visitor` makes the pages the public view: without what is the owner's alone,
-    and with the owner named, not "you"; `door` the owner's view at the front door,
-    which makes invites; `friend` the view of a friend logged in there. `friends` is
-    how many notes and gifts a friend may leave in a day. `weather` says whether the
-    town has real weather, and `weather_places` what its place is called, by
-    language; `searching` whether the resident can look things up on the web.
-    `books` is the den's bookshelf, fetched to `books_folder` and named in
-    `book_wording`; `paintings_folder` holds the paintings' pictures. `able` is what
-    the resident can do right now, as its run knows (all of it, without). `reader`
-    is a read-only connection kept open by whoever made this, which the pages read
-    through instead of opening their own."""
+    stylesheet: bytes = b""
+    art: bytes = b"{}"
+    town_map: bytes = b"{}"
+    wording: Mapping[str, Words] = field(default_factory=dict)
+    town_wording: Mapping[str, TownWords] = field(default_factory=dict)
+    book_wording: Mapping[str, Mapping[str, BookWords]] = field(default_factory=dict)
+    version: str = ""
+
+    @classmethod
+    def load(
+        cls,
+        town: Town,
+        resident: Identity,
+        look: Path | None = None,
+        books: tuple[Book, ...] = (),
+        finds: Sequence[Find] | None = None,
+    ) -> Self:
+        """The assets for `town` and `resident`, checked as they load; without them,
+        `look` is the one hearth comes with and `finds` the listed ones. Raises
+        IdentityError if the identity names the resident in a language the pages
+        lack."""
+        others = sorted(set(LANGUAGES) - {ENGLISH})
+        strange = sorted(set(resident.names) - set(others))
+        if strange:
+            raise IdentityError(
+                f"The identity names {resident.name} in {strange}, but the pages "
+                f"only come in English and {others}: use [names.<language>] for those."
+            )
+        wording = load_words()
+        if finds is None:
+            finds = load_finds(FINDS_FILE, town)
+        town_wording = load_town_words(town, finds)
+        stylesheet = (WEB_DIR / "style.css").read_bytes()
+        art = load_art(look or find_look(resident.look, resident.species))
+        art_json = art.to_json()
+        town_map = load_map(art, town).to_json()
+        return cls(
+            stylesheet=stylesheet,
+            art=art_json,
+            town_map=town_map,
+            wording=wording,
+            town_wording=town_wording,
+            book_wording=load_book_words(books) if books else {},
+            version=page_version(
+                stylesheet,
+                art_json,
+                town_map,
+                *wording_files(),
+                *town_wording_files(),
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PageContext:
+    """Everything the pages need. Each request gets a copy in its `language`; `words`,
+    `town_words` and `names` are those of its language. `token` is what the pages'
+    forms are sent with.
+
+    `visitor` makes the public view, without what is the owner's alone and naming the
+    owner, not "you"; `door` is the owner's view at the front door, which makes
+    invites; `friend` the view of a friend logged in there, and `friends` what one may
+    leave in a day. `allowance` is the day's spending allowance, if known; `weather`
+    whether the town has real weather, and `weather_places` its place's name by
+    language; `searching` whether the resident can look things up. `books` is the
+    den's bookshelf, in `books_folder`; `paintings_folder` holds the paintings.
+    `able` is what the resident can do now (all of it, without). `reader` is a
+    read-only connection kept open by whoever made this, for the pages to read
+    through."""
 
     database: Path
     town: Town
     resident: Identity
     clock: Clock
-    stylesheet: bytes
-    token: str
+    assets: PageAssets = field(default_factory=PageAssets)
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     diary: Diary | None = None
     books: tuple[Book, ...] = ()
     books_folder: Path | None = None
-    book_wording: Mapping[str, Mapping[str, BookWords]] = field(default_factory=dict)
     paintings_folder: Path | None = None
     allowance: float | None = None
     able: Able | None = None
-    art: bytes = b"{}"
-    town_map: bytes = b"{}"
-    version: str = ""
     language: str = ENGLISH
-    wording: Mapping[str, Words] = field(default_factory=dict)
-    town_wording: Mapping[str, TownWords] = field(default_factory=dict)
     visitor: bool = False
     door: bool = False
     friend: str | None = None
@@ -80,15 +129,15 @@ class PageContext:
 
     @property
     def words(self) -> Words:
-        return self.wording[self.language]
+        return self.assets.wording[self.language]
 
     @property
     def town_words(self) -> TownWords:
-        return self.town_wording[self.language]
+        return self.assets.town_wording[self.language]
 
     @property
     def book_words(self) -> Mapping[str, BookWords]:
-        return self.book_wording.get(self.language, {})
+        return self.assets.book_wording.get(self.language, {})
 
     @property
     def names(self) -> Names:
@@ -108,68 +157,15 @@ def load_page_context(
     town: Town,
     resident: Identity,
     clock: Clock,
-    diary: Diary | None = None,
-    allowance: float | None = None,
+    *,
     look: Path | None = None,
     books: tuple[Book, ...] = (),
     finds: Sequence[Find] | None = None,
-    books_folder: Path | None = None,
-    paintings_folder: Path | None = None,
-    able: Able | None = None,
-    friends: FriendLimits | None = None,
-    weather: bool = False,
-    weather_places: Mapping[str, str] | None = None,
-    searching: bool = False,
 ) -> PageContext:
-    """Everything the pages need, their art, map and wording checked as they load,
-    with a new token for the forms. Without them, `look` is the one hearth comes with
-    and `finds` the listed ones. Raises IdentityError if the identity names the
-    resident in a language the pages lack."""
-    others = sorted(set(LANGUAGES) - {ENGLISH})
-    strange = sorted(set(resident.names) - set(others))
-    if strange:
-        raise IdentityError(
-            f"The identity names {resident.name} in {strange}, but the pages only "
-            f"come in English and {others}: use [names.<language>] for those."
-        )
-    wording = load_words()
-    if finds is None:
-        finds = load_finds(FINDS_FILE, town)
-    town_wording = load_town_words(town, finds)
-    stylesheet = (WEB_DIR / "style.css").read_bytes()
-    art = load_art(look or find_look(resident.look, resident.species))
-    art_json = art.to_json()
-    town_map = load_map(art, town).to_json()
-    return PageContext(
-        database=database,
-        town=town,
-        resident=resident,
-        clock=clock,
-        stylesheet=stylesheet,
-        token=secrets.token_urlsafe(32),
-        diary=diary,
-        books=books,
-        books_folder=books_folder,
-        book_wording=load_book_words(books) if books else {},
-        paintings_folder=paintings_folder,
-        allowance=allowance,
-        able=able,
-        art=art_json,
-        town_map=town_map,
-        version=page_version(
-            stylesheet,
-            art_json,
-            town_map,
-            *wording_files(),
-            *town_wording_files(),
-        ),
-        wording=wording,
-        town_wording=town_wording,
-        friends=friends or FriendLimits(),
-        weather=weather,
-        weather_places=weather_places or {},
-        searching=searching,
-    )
+    """The owner's page context, its assets loaded (see PageAssets.load) and `books`
+    on its shelf; the run sets its own facts with replace()."""
+    assets = PageAssets.load(town, resident, look, books, finds)
+    return PageContext(database, town, resident, clock, assets, books=books)
 
 
 def page_version(*parts: bytes) -> str:

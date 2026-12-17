@@ -215,7 +215,7 @@ def test_a_friend_who_has_left_the_day_s_notes_is_told_in_hours(town):
         do_item(owner, conn, item({"note": f"Note {number}."}, person=mossy.id))
     given = item({"note": "One more!"}, person=mossy.id, language="ja")
     do_item(owner, conn, given)
-    ja = owner.wording["ja"]
+    ja = owner.assets.wording["ja"]
     when = ja.say("time.in_hours", count=24)
     assert answered(conn, given) == {
         "status": 429,

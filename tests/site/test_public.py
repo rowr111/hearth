@@ -19,7 +19,8 @@ def town(tmp_path):
     """A database, and the owner's page context and a visitor's for it."""
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
-    owner = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW), allowance=3.0)
+    loaded = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
+    owner = replace(loaded, allowance=3.0)
     yield conn, owner, replace(owner, visitor=True)
     conn.close()
 

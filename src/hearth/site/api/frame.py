@@ -33,7 +33,7 @@ def frame(context: PageContext) -> Data:
     restart with new files or a new build of the app."""
     words, names = context.words, context.names
     return {
-        "version": context.version,
+        "version": context.assets.version,
         "lang": context.language,
         "title": words.say("layout.title", name=names.name),
         "name": names.name,

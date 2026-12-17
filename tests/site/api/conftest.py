@@ -34,6 +34,6 @@ def world(tmp_path):
     Character(conn, RESIDENT).seed(RESIDENT_LINES, NOW)
     clock = ManualClock(NOW)
     make_loop(conn, clock).step()
-    context = load_page_context(path, TOWN, RESIDENT, clock, allowance=3.0)
+    context = replace(load_page_context(path, TOWN, RESIDENT, clock), allowance=3.0)
     yield conn, context
     conn.close()

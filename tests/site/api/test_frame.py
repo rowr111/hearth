@@ -116,17 +116,18 @@ def test_the_frame_in_japanese_is_worded_in_japanese(town):
 
 def test_the_frame_gives_the_version_of_what_hearth_serves(town):
     _, owner, visitor = town
-    assert frame(owner)["version"] == owner.version
-    assert frame(visitor)["version"] == owner.version
+    assert frame(owner)["version"] == owner.assets.version
+    assert frame(visitor)["version"] == owner.assets.version
 
 
 def test_the_version_follows_what_an_open_page_holds_on_to(town):
     _, owner, _ = town
     again = load_page_context(owner.database, TOWN, RESIDENT, owner.clock)
-    assert len(owner.version) == 12
-    assert again.version == owner.version  # a restart with nothing new
-    changed = page_version(owner.stylesheet + b"\n/* a change */", owner.art)
-    assert changed != page_version(owner.stylesheet, owner.art)
+    assets = owner.assets
+    assert len(assets.version) == 12
+    assert again.assets.version == assets.version  # a restart with nothing new
+    changed = page_version(assets.stylesheet + b"\n/* a change */", assets.art)
+    assert changed != page_version(assets.stylesheet, assets.art)
     # Where one part ends and the next begins counts too.
     assert page_version(b"ab", b"c") != page_version(b"a", b"bc")
 

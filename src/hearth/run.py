@@ -121,16 +121,19 @@ def run(config: Config, *, mind: str, port: int, public_port: int) -> None:
             _real_span(timedelta(days=1) / config.pace),
             port,
         )
-        context = load_page_context(
+        loaded = load_page_context(
             config.paths.database,
             content.town,
             resident,
             clock,
-            diary=records.diary,
-            allowance=config.daily_allowance_usd,
             look=look,
             books=content.books,
             finds=content.finds,
+        )
+        context = replace(
+            loaded,
+            diary=records.diary,
+            allowance=config.daily_allowance_usd,
             books_folder=config.paths.books,
             paintings_folder=config.paths.paintings,
             able=loop,

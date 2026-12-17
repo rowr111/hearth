@@ -333,11 +333,13 @@ def load_built_app(folder: Path = APP_DIR) -> BuiltApp | None:
     return BuiltApp(built, files, version)
 
 
-def served_version(context: PageContext, app: BuiltApp | None) -> str:
-    """The version of what is served: the context's, with the app's build in it."""
+def served(context: PageContext, app: BuiltApp | None) -> PageContext:
+    """The context as its pages are served: its version with the app's build in it."""
     if app is None:
-        return context.version
-    return page_version(context.version.encode(), app.version.encode())
+        return context
+    assets = context.assets
+    version = page_version(assets.version.encode(), app.version.encode())
+    return replace(context, assets=replace(assets, version=version))
 
 
 class PageServer(ThreadingHTTPServer):
@@ -348,7 +350,7 @@ class PageServer(ThreadingHTTPServer):
     ) -> None:
         super().__init__((HOST, port), _Handler)
         # One version, the build in it, so an open page reloads after a new build.
-        self.context = replace(context, version=served_version(context, app))
+        self.context = served(context, app)
         self.app = app
 
 
@@ -392,16 +394,16 @@ class _Handler(BaseHTTPRequestHandler):
                 "the app's data",
             )
         elif url.path == "/style.css":
-            self._send(context.stylesheet, "text/css; charset=utf-8")
+            self._send(context.assets.stylesheet, "text/css; charset=utf-8")
         elif url.path == "/town":
             # Where the Town page was before it became the home page.
             self._moved_to(TOWN)
         elif url.path == PICKER_PATH:
             self._choose_language(parse_qs(url.query))
         elif url.path == "/api/town/art":
-            self._send(context.art, "application/json")
+            self._send(context.assets.art, "application/json")
         elif url.path == "/api/town/map":
-            self._send(context.town_map, "application/json")
+            self._send(context.assets.town_map, "application/json")
         elif painting := PAINTING.fullmatch(url.path):
             self._send_painting(context, int(painting[1]))
         elif tune := TUNE.fullmatch(url.path):
@@ -488,7 +490,7 @@ class _Handler(BaseHTTPRequestHandler):
         self, status: HTTPStatus, key: str | None = None, **values: object
     ) -> None:
         """Refuse with the wording at "errors.<key>", or else what the status says."""
-        words = self.server.context.wording[self._language()]
+        words = self.server.context.assets.wording[self._language()]
         self.send_error(status, words.say(f"errors.{key}", **values) if key else None)
 
     def send_error(
@@ -496,7 +498,7 @@ class _Handler(BaseHTTPRequestHandler):
     ) -> None:
         """Every error is hearth's own page, in the reader's language, or JSON under
         /api/. The status line keeps its English name, as it must be ASCII."""
-        words = self.server.context.wording[self._language()]
+        words = self.server.context.assets.wording[self._language()]
         if message is None:
             message = status_words(words, code)
         self.log_error("code %d, message %s", code, message)
