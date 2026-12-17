@@ -16,11 +16,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
-from hearth.resident.evidence import borne_out_by
+from hearth.resident.evidence import quoted
 from hearth.storage import columns, db_time, from_row, transaction
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
-from hearth.words import one_line, whole_sentences
+from hearth.words import line_within, one_line, whole_sentences
 
 # The owner's answer to its ask to learn a craft.
 type Answer = Literal["yes", "no"]
@@ -118,20 +118,18 @@ class Crafts:
     def ask(
         self, proposed: ProposedCraft, day_texts: Sequence[str], at: datetime
     ) -> Craft | None:
-        """Take in an ask, if it passes every check: a plain short name; not a craft
-        it has, or was told no to within ASK_AGAIN_AFTER; a real place where no
-        activity has that label yet; a reason; evidence from its day
-        (`day_texts`); and room under MAX_OWN_CRAFTS with nothing else waiting.
-        Returns the ask, or None if it was not taken."""
+        """Take in an ask passing every check: a plain short name of a craft it has
+        not, nor was told no to lately; a real place without that activity; a reason;
+        evidence from `day_texts`; room, with nothing waiting. The ask, or None."""
         name = one_line(proposed.name).lower()
-        reason = one_line(proposed.reason)
-        evidence = one_line(proposed.evidence)
+        reason = line_within(proposed.reason, MAX_REASON_CHARS)
+        evidence = quoted(proposed.evidence, day_texts)
         place = self.town.places.get(proposed.place)
         if (
             place is None
             or not _plain_name(name)
-            or not 0 < len(reason) <= MAX_REASON_CHARS
-            or not borne_out_by(evidence, day_texts)
+            or reason is None
+            or evidence is None
             or self.waiting() is not None
             or len(self.own()) >= MAX_OWN_CRAFTS
             or name in SKILLS

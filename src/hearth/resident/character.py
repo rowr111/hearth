@@ -1,8 +1,7 @@
 """The resident's character: the owner's lines, written in once, and its own. Nightly
-reflection may reword or let go of any but the locked ones, and add its own with
-evidence copied exactly from that day, which code checks; its own fade unsupported
-for UNSUPPORTED_FOR, and are capped by count, as only a count catches one trait
-reworded many ways.
+reflection may add, reword or let go of any but the locked ones, with evidence from
+the day; its own fade unsupported, and are capped by count, as only a count catches
+one trait reworded many ways.
 """
 
 import logging
@@ -12,10 +11,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
-from hearth.resident.evidence import borne_out_by, normalized
+from hearth.resident.evidence import normalized, quoted
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.storage import columns, db_time, exists, from_row, transaction
-from hearth.words import one_line
+from hearth.words import line_within
 
 log = logging.getLogger(__name__)
 
@@ -153,10 +152,8 @@ class Character:
         at: datetime,
     ) -> Revision:
         """Apply a night's reflection: let go of the lines named (the owner's only with
-        evidence), then keep, reword or add each line its day (`day_texts`) bears
-        out. A new line needs room under MAX_OWN_LINES and must be new; no line may
-        go over the fixation ceiling.
-        """
+        evidence), then keep, reword or add each line `day_texts` bears out; a new
+        one needs room and must be new, and none may go over the fixation ceiling."""
         held = {line.id: line for line in self.changeable()}
         locked = self.locked_texts()
         dropped, added = [], []
@@ -164,10 +161,8 @@ class Character:
         with transaction(self.conn):
             for going in let_go:
                 line = held.get(going.line_id)
-                evidence = one_line(going.evidence)
-                if line is None or (
-                    line.from_owner and not borne_out_by(evidence, day_texts)
-                ):
+                evidence = quoted(going.evidence, day_texts)
+                if line is None or (line.from_owner and evidence is None):
                     continue
                 del held[line.id]
                 self._drop(line.id, at, evidence if line.from_owner else None)
@@ -176,11 +171,9 @@ class Character:
             current = {line.id: line.text for line in held.values()}
             taken = {normalized(text) for text in locked + list(current.values())}
             for item in proposed:
-                text = one_line(item.text)
-                evidence = one_line(item.evidence)
-                if not (0 < len(text) <= MAX_LINE_CHARS):
-                    continue
-                if not borne_out_by(evidence, day_texts):
+                text = line_within(item.text, MAX_LINE_CHARS)
+                evidence = quoted(item.evidence, day_texts)
+                if text is None or evidence is None:
                     continue
                 if item.line_id is not None:
                     if item.line_id not in held or item.line_id in seen:

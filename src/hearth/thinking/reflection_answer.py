@@ -1,6 +1,5 @@
-"""What came of a night's reflection: the shape its answer is asked for in, and
-reading it against what it was shown, keeping only what holds up. What it proposes
-is checked again when it is taken in.
+"""What came of a night's reflection: its answer's shape, and reading it against what
+it was shown; what it proposes is checked again when it is taken in.
 """
 
 from collections.abc import Mapping, Sequence
@@ -34,7 +33,7 @@ from hearth.thinking.answers import (
     one_of,
     texts,
 )
-from hearth.words import one_line
+from hearth.words import line_within
 
 # Each night the resident keeps at most MAX_KEPT of the day's moments, chosen from at
 # most MAX_DAY_MEMORIES of them (the strongest, each only once).
@@ -379,19 +378,17 @@ def _summary(value: object) -> str | None:
     """The day summed up, if it is some text of a sensible length."""
     if not isinstance(value, str):
         return None
-    summary = one_line(value)
-    return summary if 0 < len(summary) <= MAX_SUMMARY_CHARS else None
+    return line_within(value, MAX_SUMMARY_CHARS)
 
 
 def _notes(items: object) -> tuple[str, ...]:
     """The notes for tomorrow, each once and short, at most MAX_NOTES of them."""
     if not isinstance(items, list):
         return ()
-    notes = [
-        one_line(item)
-        for item in items
-        if isinstance(item, str) and 0 < len(item.strip()) <= MAX_NOTE_CHARS
-    ]
+    lines = (
+        line_within(item, MAX_NOTE_CHARS) for item in items if isinstance(item, str)
+    )
+    notes = [line for line in lines if line is not None]
     return tuple(dict.fromkeys(notes))[:MAX_NOTES]
 
 

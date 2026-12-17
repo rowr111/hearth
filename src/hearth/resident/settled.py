@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from hearth.remembering.fixation import SETTLED_CEILING, content_words, over_ceiling
-from hearth.resident.evidence import borne_out_by
+from hearth.resident.evidence import quoted, same_words
 from hearth.storage import columns, db_time, from_row, transaction
-from hearth.words import one_line
+from hearth.words import line_within
 
 # At most SETTLED_A_NIGHT new or changed statements a night, and MOST_HELD held at a
 # time; each statement at most MAX_STATEMENT_CHARS long, and what it is about at most
@@ -79,11 +79,9 @@ class Settled:
         own_words: Sequence[str],
         at: datetime,
     ) -> SettledChanges:
-        """Take in a night's statements, up to SETTLED_A_NIGHT of them. Each needs
-        plain words of a sensible length, evidence from its own words that day
-        (`own_words`), and no idea already filling the list; one about the same thing
-        as a statement it holds replaces that one, and a new one needs room. All at
-        once: a failure partway takes in none of them."""
+        """Take in up to SETTLED_A_NIGHT statements, each of a sensible length, with
+        evidence from `own_words` and no idea already filling the list; one about the
+        same thing replaces it, a new one needs room. All at once, or none of them."""
         added: list[Statement] = []
         replaced: list[tuple[Statement, Statement]] = []
         # What it has said something about tonight: one statement a night each.
@@ -92,20 +90,20 @@ class Settled:
             for item in proposed:
                 if len(added) + len(replaced) >= SETTLED_A_NIGHT:
                     break
-                about = one_line(item.about)
-                text = one_line(item.text)
-                evidence = one_line(item.evidence)
+                about = line_within(item.about, MAX_ABOUT_CHARS)
+                text = line_within(item.text, MAX_STATEMENT_CHARS)
+                evidence = quoted(item.evidence, own_words)
                 if (
-                    not 0 < len(about) <= MAX_ABOUT_CHARS
-                    or not 0 < len(text) <= MAX_STATEMENT_CHARS
+                    about is None
+                    or text is None
+                    or evidence is None
                     or not content_words(about)
-                    or not borne_out_by(evidence, own_words)
                     or any(_same_thing(done, about) for done in settled_tonight)
                 ):
                     continue
                 held = self.held()
                 same = next((s for s in held if _same_thing(s.about, about)), None)
-                if same is not None and same.text.casefold() == text.casefold():
+                if same is not None and same_words(same.text, text):
                     continue
                 others = [statement.text for statement in held if statement != same]
                 if over_ceiling(text, others, SETTLED_CEILING, self.names) is not None:

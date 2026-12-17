@@ -14,9 +14,9 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, THREAD_CEILING, over_ceiling
-from hearth.resident.evidence import borne_out_by
+from hearth.resident.evidence import quoted
 from hearth.storage import columns, db_time, from_row, transaction
-from hearth.words import one_line
+from hearth.words import line_within
 
 type Kind = Literal["project", "question", "promise"]
 KINDS: tuple[Kind, ...] = ("project", "question", "promise")
@@ -150,15 +150,15 @@ class Threads:
                 # counts only if no earlier one was taken in.
                 if thread is None or thread.id in seen:
                     continue
-                text = self._words(item.text) or thread.text
+                text = line_within(item.text, MAX_THREAD_CHARS) or thread.text
                 if item.outcome == "given up":
                     seen.add(thread.id)
                     self._close(thread.id, "given up", at)
                     given_up.append(thread)
                     del current[thread.id]
                     continue
-                evidence = one_line(item.evidence)
-                if not borne_out_by(evidence, day_texts):
+                evidence = quoted(item.evidence, day_texts)
+                if evidence is None:
                     continue
                 seen.add(thread.id)
                 others = [kept for i, kept in current.items() if i != thread.id]
@@ -175,12 +175,12 @@ class Threads:
             for item in proposed:
                 if item.thread_id is not None or item.outcome != "open":
                     continue
-                text = self._words(item.text)
-                evidence = one_line(item.evidence)
+                text = line_within(item.text, MAX_THREAD_CHARS)
+                evidence = quoted(item.evidence, day_texts)
                 if (
-                    text
+                    text is not None
+                    and evidence is not None
                     and len(current) < MAX_OPEN
-                    and borne_out_by(evidence, day_texts)
                     and not self._crowded(text, item.kind, list(current.values()))
                 ):
                     thread = self._open(item, text, evidence, at)
@@ -216,10 +216,6 @@ class Threads:
             for thread in drifted:
                 self._close(thread.id, "drifted", at)
         return drifted
-
-    def _words(self, text: str) -> str:
-        words = one_line(text)
-        return words if len(words) <= MAX_THREAD_CHARS else ""
 
     def _crowded(
         self, text: str, kind: Kind, others: Sequence[tuple[Kind, str]]

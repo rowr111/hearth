@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
-from hearth.resident.evidence import borne_out_by
+from hearth.resident.evidence import quoted, same_words
 from hearth.storage import (
     columns,
     db_day,
@@ -33,7 +33,7 @@ from hearth.storage import (
     transaction,
 )
 from hearth.town.clock import reflection_day
-from hearth.words import one_line
+from hearth.words import line_within, one_line
 
 MAX_INTERESTS = 5
 MAX_NAME_CHARS = 40
@@ -191,11 +191,9 @@ class Interests:
         cap: int = MAX_INTERESTS,
         lifts: Mapping[str, float] | None = None,
     ) -> InterestChanges:
-        """Apply a night's reflection on `day`: let go of the interests it named,
-        then feed each one the day bears out (`day_texts` is what it was shown of the
-        day), adding new ones while there is room, and no more than `cap` that are
-        not fading. `lifts` holds how much each of the day's activities lifted its
-        mood, for the feeds an activity fed."""
+        """Apply a night's reflection on `day`: let go of the interests it named, then
+        feed each one `day_texts` bears out, adding new ones while there is room and
+        under `cap` not fading; `lifts` is how much each activity lifted its mood."""
         before = {interest.id: interest for interest in self.active(day)}
         lifts = lifts or {}
         dropped = []
@@ -209,8 +207,8 @@ class Interests:
             kept_up = sum(1 for i in before.values() if i.stage != "fading")
             new_ids = []
             for item in fed:
-                evidence = one_line(item.evidence)
-                if not borne_out_by(evidence, day_texts):
+                evidence = quoted(item.evidence, day_texts)
+                if evidence is None:
                     continue
                 lift = lifts.get(item.activity) if item.activity else None
                 activity = item.activity if lift is not None else None
@@ -218,12 +216,12 @@ class Interests:
                     if item.interest_id in held:
                         self._feed(item.interest_id, day, evidence, activity, lift)
                     continue
-                name = one_line(item.name)
+                name = line_within(item.name, MAX_NAME_CHARS)
                 if (
-                    0 < len(name) <= MAX_NAME_CHARS
+                    name is not None
                     and len(held) < MAX_INTERESTS
                     and kept_up < cap
-                    and name.lower() not in {n.lower() for n in held.values()}
+                    and not any(same_words(name, other) for other in held.values())
                     and over_ceiling(name, held.values(), LINE_CEILING, self.names)
                     is None
                 ):

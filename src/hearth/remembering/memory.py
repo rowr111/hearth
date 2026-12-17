@@ -31,7 +31,7 @@ from hearth.storage import (
 )
 from hearth.town.clock import reflection_day, reflection_span, when_text
 from hearth.town.world import Event
-from hearth.words import join, one_line, times
+from hearth.words import join, line_within, times
 
 log = logging.getLogger(__name__)
 
@@ -409,8 +409,8 @@ class Memory:
     def half_remember(self, memory_id: int, gist: str) -> bool:
         """Keep the words a faded memory is half remembered as; False if they do not
         fit, or it is not waiting for them."""
-        words = one_line(gist)
-        if not 0 < len(words) <= MAX_GIST_CHARS:
+        words = line_within(gist, MAX_GIST_CHARS)
+        if words is None:
             return False
         with transaction(self.conn):
             changed = self.conn.execute(

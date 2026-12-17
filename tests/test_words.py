@@ -8,6 +8,7 @@ from hearth.words import (
     fold,
     has_link,
     join,
+    line_within,
     listed,
     minutes_text,
     numbered,
@@ -94,6 +95,12 @@ def test_a_text_keeps_as_many_whole_sentences_as_fit(max_chars, kept):
 def test_a_text_is_put_on_one_line_with_single_spaces():
     assert one_line("  a short\n\tnote,  ") == "a short note,"
     assert one_line("") == ""
+
+
+def test_a_line_within_a_length_is_neither_empty_nor_too_long():
+    assert line_within("  a short\n note ", 12) == "a short note"
+    assert line_within(" \n ", 12) is None
+    assert line_within("a short note", 11) is None
 
 
 def test_a_count_is_said_with_its_word():

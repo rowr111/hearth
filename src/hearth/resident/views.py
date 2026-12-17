@@ -18,9 +18,9 @@ from typing import Literal
 
 from hearth.remembering.fixation import content_words, name_word
 from hearth.remembering.keys import craft_key
-from hearth.resident.evidence import borne_out_by
+from hearth.resident.evidence import quoted, same_words
 from hearth.storage import columns, db_day, db_time, from_row, parse_db_day, transaction
-from hearth.words import one_line, sentences
+from hearth.words import line_within, sentences
 
 # On its mind on ON_MIND_DAYS different days within ON_MIND_WITHIN, a subject may get
 # a view; at most VIEWS_A_NIGHT are formed or changed a night, and at most
@@ -210,11 +210,9 @@ class Views:
         day: date,
         at: datetime,
     ) -> ViewChanges:
-        """Take in a night's views, up to VIEWS_A_NIGHT of them: about subjects that
-        were shown (`said` holds what it said about each, which evidence must quote,
-        and `names` how each is named), in plain words of a sensible length. A view
-        of a subject it already thinks something of changes its mind, which needs a
-        why. All at once: a failure partway takes in none of them."""
+        """Take in up to VIEWS_A_NIGHT views of subjects shown (`said` holds what it
+        said of each, for evidence, and `names` how each is named); one of a subject
+        it thinks something of already changes its mind, with a why. All or none."""
         formed: list[View] = []
         changed: list[tuple[View, View]] = []
         with transaction(self.conn):
@@ -222,15 +220,11 @@ class Views:
             for item in proposed:
                 if len(formed) + len(changed) >= VIEWS_A_NIGHT:
                     break
-                text = one_line(item.text)
-                evidence = one_line(item.evidence)
-                why = one_line(item.why)
-                if (
-                    item.subject not in said
-                    or item.subject not in names
-                    or not 0 < len(text) <= MAX_VIEW_CHARS
-                    or not borne_out_by(evidence, said[item.subject])
-                ):
+                if item.subject not in said or item.subject not in names:
+                    continue
+                text = line_within(item.text, MAX_VIEW_CHARS)
+                evidence = quoted(item.evidence, said[item.subject])
+                if text is None or evidence is None:
                     continue
                 before = held.get(item.subject)
                 if before is None:
@@ -245,10 +239,8 @@ class Views:
                     )
                     formed.append(view)
                 else:
-                    if (
-                        not 0 < len(why) <= MAX_WHY_CHARS
-                        or text.casefold() == before.text.casefold()
-                    ):
+                    why = line_within(item.why, MAX_WHY_CHARS)
+                    if why is None or same_words(text, before.text):
                         continue
                     # Never below the lapse line, or it would lapse the night it
                     # formed.

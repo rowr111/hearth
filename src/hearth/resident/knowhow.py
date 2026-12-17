@@ -1,11 +1,7 @@
 """Know-how: what the resident has worked out about doing each of its crafts well.
 
-Each night, for each craft it practiced that day, reflection may add a tip to a short
-list, reword one, or drop one that turned out wrong (see reflection). Every new or
-reworded tip needs evidence quoted from the day, as its own lines do (see character),
-usually from what it noted after practicing, and no one idea may fill a craft's list
-(see fixation). Coming back to a craft after it went rusty (see practice) makes a few
-tips hazy; each go after that brings one back.
+Each night reflection may add, reword or drop a tip for a craft it practiced, with
+evidence from the day; coming back rusty (see practice) makes a few tips hazy.
 """
 
 import sqlite3
@@ -14,9 +10,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
-from hearth.resident.evidence import borne_out_by
+from hearth.resident.evidence import quoted
 from hearth.storage import columns, db_time, from_row, transaction
-from hearth.words import one_line
+from hearth.words import line_within
 
 # At most this many tips per craft, each at most MAX_TIP_CHARS long. A rusty return
 # makes HAZY_ON_RETURN of them hazy.
@@ -84,11 +80,9 @@ class KnowHow:
     def revise(
         self, proposed: Sequence[ProposedTip], day_texts: Sequence[str], at: datetime
     ) -> TipChanges:
-        """Take in a night's tips: new ones while there is room, rewordings and
-        drops of tips the craft has. A new or reworded tip needs plain words of a
-        sensible length, evidence from the day (`day_texts`), and no idea already
-        filling the craft's list. All at once: a failure partway takes in none of
-        them."""
+        """Take in a night's tips: new ones while there is room, rewordings and drops.
+        A new or reworded tip needs a sensible length, evidence from `day_texts`, and
+        no idea already filling the craft's list. All at once, or none of them."""
         added: list[Tip] = []
         reworded: list[Tip] = []
         dropped: list[Tip] = []
@@ -106,12 +100,12 @@ class KnowHow:
                     dropped.append(held[item.tip_id])
                     changed_tonight.add(item.tip_id)
                     continue
-                text = one_line(item.text)
-                evidence = one_line(item.evidence)
+                text = line_within(item.text, MAX_TIP_CHARS)
+                evidence = quoted(item.evidence, day_texts)
                 others = [t.text for tid, t in held.items() if tid != item.tip_id]
                 if (
-                    not 0 < len(text) <= MAX_TIP_CHARS
-                    or not borne_out_by(evidence, day_texts)
+                    text is None
+                    or evidence is None
                     or over_ceiling(text, others, LINE_CEILING, self.names) is not None
                 ):
                     continue

@@ -90,6 +90,20 @@ def test_no_more_interests_than_the_cap_and_none_twice(interests):
     assert len(interests.active(DAY)) == MAX_INTERESTS
 
 
+def test_a_name_written_another_way_is_not_a_new_interest(interests):
+    wide_moths = "".join(chr(ord(letter) + 0xFEE0) for letter in "moths")
+    curly = f"the Keeper{chr(0x2019)}s clock"
+    changes = feed_on(
+        interests,
+        DAY,
+        new("moths"),
+        new("the Keeper's clock"),
+        new(wide_moths),
+        new(curly),
+    )
+    assert [i.name for i in changes.new] == ["moths", "the Keeper's clock"]
+
+
 def test_one_word_may_run_through_at_most_two_interests(interests):
     changes = feed_on(
         interests, DAY, new("old clocks"), new("clock springs"), new("clock faces")

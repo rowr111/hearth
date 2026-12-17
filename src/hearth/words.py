@@ -127,6 +127,12 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+def line_within(text: str, most: int) -> str | None:
+    """A text on one line, if that is neither empty nor over `most` characters."""
+    line = one_line(text)
+    return line if 0 < len(line) <= most else None
+
+
 def fold_quotes(text: str) -> str:
     """A text with its curly and Japanese quotation marks made plain."""
     return text.translate(_PLAIN_QUOTES)

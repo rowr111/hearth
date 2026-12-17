@@ -1,9 +1,6 @@
-"""What the model mind is shown, and the shape of the answer it gives back; and the
-pieces of a prompt that every thinker shares.
-
-The prompt has a stable part, who the resident is and how choosing works (Outlook),
-marked for caching, and a changing part, what is true now (Scene). Neither holds
-internal ids, and the answer's moves are checked against the labels on offer.
+"""What the model mind is shown, and the shape of its answer; and the prompt pieces
+every thinker shares. The stable part (Outlook) is marked for caching, the changing
+part (Scene) is what is true now; neither holds internal ids.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -34,7 +31,7 @@ from hearth.town.clock import (
     when_text,
 )
 from hearth.town.world import MAX_MOVES_PER_CHOICE, Observation
-from hearth.words import join, listed, one_line
+from hearth.words import join, line_within, listed
 
 # A moment the mind wants to remember is at most this long.
 MAX_REMEMBER_CHARS = 240
@@ -386,12 +383,14 @@ def parse_answer(
     if not kept:
         return None
     remember = data.get("remember")
-    words = one_line(remember) if isinstance(remember, str) else ""
+    words = (
+        line_within(remember, MAX_REMEMBER_CHARS) if isinstance(remember, str) else None
+    )
     chosen = data.get("let_go")
     return Answer(
         consider,
         kept[:MAX_MOVES_PER_CHOICE],
         because,
-        words if 0 < len(words) <= MAX_REMEMBER_CHARS else None,
+        words,
         chosen if isinstance(chosen, str) and chosen in let_go else None,
     )

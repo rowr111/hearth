@@ -1,9 +1,6 @@
-"""Evidence: what nightly reflection quotes from the day to show something is so.
-
-Its lines about itself, its threads, interests, tips, views, the things it has settled
-about itself, and its asks to learn a craft all need it: a few words copied exactly
-from that day's texts (its diary, memories or own writing), which plain code checks
-really are there, so nothing is taken on the model's word alone.
+"""Evidence: what nightly reflection quotes from the day to show something is so,
+checked by plain code, so nothing is taken on the model's word alone; and the other
+checks every nightly revise shares.
 """
 
 import unicodedata
@@ -38,6 +35,17 @@ def borne_out_by(evidence: str, texts: Sequence[str]) -> bool:
     if not _long_enough(quote):
         return False
     return any(quote in normalized(text) for text in texts)
+
+
+def quoted(evidence: str, texts: Sequence[str]) -> str | None:
+    """`evidence` on one line, if the texts bear it out (see borne_out_by)."""
+    evidence = one_line(evidence)
+    return evidence if borne_out_by(evidence, texts) else None
+
+
+def same_words(text: str, other: str) -> bool:
+    """Whether two texts say the same, compared as quotes are (see normalized)."""
+    return normalized(text) == normalized(other)
 
 
 def _long_enough(quote: str) -> bool:
