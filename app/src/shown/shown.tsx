@@ -41,23 +41,47 @@ export function When({ time }: { time: Time }) {
 }
 
 // A link to one of hearth's pages: one of the app's own ("/days#feed" too) opens
-// without a load; any other loads as a page.
-export function ToPage({ link }: { link: PageLink }) {
+// without a load, keeping the place on the page if `keepPlace` (for a link to
+// the same page); any other loads as a page.
+export function ToPage({
+  link,
+  keepPlace,
+}: {
+  link: PageLink;
+  keepPlace?: boolean;
+}) {
   if (isAppPage(link.href)) {
-    return <Link to={link.href}>{link.text}</Link>;
+    return (
+      <Link to={link.href} preventScrollReset={keepPlace}>
+        {link.text}
+      </Link>
+    );
   }
   return <a href={link.href}>{link.text}</a>;
 }
 
-// A sentence with something in it: a time, something written, or a link.
-export function Sentence({ parts }: { parts: Part[] }) {
+// A sentence with something in it: a time, something written, or a link, which
+// keeps the place on the page if `keepPlace`.
+export function Sentence({
+  parts,
+  keepPlace,
+}: {
+  parts: Part[];
+  keepPlace?: boolean;
+}) {
   return parts.map((part, n) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: a sentence's parts never move
-    <SentencePart key={n} part={part} />
+    <SentencePart key={n} part={part} keepPlace={keepPlace} />
   ));
 }
 
-function SentencePart({ part }: { part: Part }) {
+function SentencePart({
+  part,
+  keepPlace,
+}: {
+  part: Part;
+  keepPlace?: boolean;
+}) {
   if (typeof part === "string") {
     return part;
   }
@@ -67,7 +91,7 @@ function SentencePart({ part }: { part: Part }) {
   if ("said" in part) {
     return <SaidText said={part.said} />;
   }
-  return <ToPage link={part.link} />;
+  return <ToPage link={part.link} keepPlace={keepPlace} />;
 }
 
 // A word on something, quieter, after a space: some text, a sentence or a time;

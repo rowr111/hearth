@@ -55,9 +55,10 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   const forms = useSeveralForms<"invite" | "everyone">(FRIENDS_DATA, shown);
   const { sending } = forms;
 
-  // Search for `found` (everyone, for nothing), keeping the question, if it asks.
+  // Search for `found` (everyone, for nothing), keeping the question, if it asks,
+  // and the place on the page.
   function find(found: string) {
-    setSearch(withParam(search, "q", found));
+    setSearch(withParam(search, "q", found), { preventScrollReset: true });
   }
   // The page without the question, where answering or keeping it goes.
   const settled = `${FRIENDS}${searchOf(withParam(search, "revoke", null))}`;
@@ -204,7 +205,7 @@ function Everyone({
       </search>
       {friends.showing && (
         <p className="status">
-          <Sentence parts={friends.showing} />
+          <Sentence parts={friends.showing} keepPlace />
         </p>
       )}
       <ul>

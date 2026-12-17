@@ -1,9 +1,6 @@
 // The owner's way, and a friend's at the front door, to leave a gift in the old
-// willow's hollow (see hearth's api/hollow.py): a link that opens the form in a
-// popup, open while the page's address says so. The day's gifts are offered by
-// kind, one chosen at a time, with whom it is from or the choice to leave it
-// anonymously; each may be left once. A friend who has left a day's worth is told
-// so in the form's place, as is what hearth said once one is left.
+// willow's hollow: a link that opens the form in a popup, open while the page's
+// address says so. The day's gifts are offered by kind, each to be left once.
 
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -23,14 +20,17 @@ const OPEN = "gift";
 export function LeaveGift({ form }: { form: GiftForm }) {
   const [search, setSearch] = useSearchParams();
   const open = search.has(OPEN);
-  // Open or close the popup in the address, replacing it, so going back leaves the
-  // page rather than the popup. The popup says it closed twice; the second does
-  // nothing.
+  // Open or close the popup in the address, replacing it so going back leaves the
+  // page, and keeping the place on the page. The popup says it closed twice; the
+  // second does nothing.
   function opening(shown: boolean) {
     if (search.has(OPEN) === shown) {
       return;
     }
-    setSearch(withParam(search, OPEN, shown ? "1" : null), { replace: true });
+    setSearch(withParam(search, OPEN, shown ? "1" : null), {
+      replace: true,
+      preventScrollReset: true,
+    });
   }
   // The popup makes its form afresh each time it opens, with nothing chosen.
   return (

@@ -191,11 +191,15 @@ it("searches by name, keeping the search in the address", async () => {
     await screen.findByText('Names with "moss" in them.', { exact: false }),
   ).toBeTruthy();
   expect(router.state.location.search).toBe("?q=moss");
+  // The page is not scrolled to its top, nor when the search ends.
+  expect(router.state.preventScrollReset).toBe(true);
   expect(asked).toHaveBeenCalledWith("/api/friends?q=moss", expect.anything());
   expect(screen.queryByText("Bea")).toBeNull();
   // Showing everyone again empties the box.
   fireEvent.click(screen.getByRole("link", { name: "Show everyone" }));
   expect(await screen.findByText("Bea")).toBeTruthy();
+  expect(router.state.location.search).toBe("");
+  expect(router.state.preventScrollReset).toBe(true);
   expect(
     (screen.getByLabelText("Search by name") as HTMLInputElement).value,
   ).toBe("");

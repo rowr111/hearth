@@ -29,6 +29,8 @@ it("is a link that opens the form in a popup, as the page's address says", () =>
   fireEvent.click(link);
   expect(dialog()?.hasAttribute("open")).toBe(true);
   expect(router.state.location.search).toBe("?gift=1");
+  // The page is not scrolled to its top.
+  expect(router.state.preventScrollReset).toBe(true);
   expect(
     screen.getByRole("heading", { name: "Leave a gift for Juniper" }).tagName,
   ).toBe("H2");
@@ -49,6 +51,7 @@ it("is open while the page's address says so, which closing it takes away", () =
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(dialog()?.hasAttribute("open")).toBe(false);
   expect(router.state.location.search).toBe("");
+  expect(router.state.preventScrollReset).toBe(true);
 });
 
 it("leaves the gift chosen, anonymously if asked, and says so in the form's place", async () => {
