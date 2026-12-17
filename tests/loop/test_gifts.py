@@ -1,16 +1,13 @@
-"""Gifts in the loop (see loop.gifts): the day's gifts offered once a real day, to
-the owner and to each friend seen watching at the front door, made with the day's
-ideas, thought up once a real day; taking a gift out of the willow's hollow, keeping
-it, turning it down, or washing food in the stream and eating it, and food still
-held at bedtime eaten."""
+"""Gifts in the loop: the day's ideas and gifts, once a real day, for the owner and
+each friend watching; taking one from the hollow, keeping it or turning it down, and
+eating food."""
 
 import logging
 from datetime import timedelta
 
 from gifting import BELL, CAKE, FROG, ideas, many_ideas
-from loop_town import AFTERNOON, TOWN, Prefer, feed, local
+from loop_town import AFTERNOON, Prefer, feed, local, make_loop
 
-from hearth.loop import Loop
 from hearth.loop.gifts import GIFT_COMPANY
 from hearth.mail.people import KEEPER, People
 from hearth.town.clock import ManualClock
@@ -38,10 +35,9 @@ class Offerer:
 
 
 class IdeaMaker:
-    """Thinks up the day's ideas (see gifting), with the theme given for each day it
-    is asked, in turn, or none for None, or as many as the big model does with
-    `many`; keeping the day it was asked for and the days of the ideas it was told
-    were thought up lately."""
+    """Thinks up the day's ideas on each of `themes` in turn (None: none), or as
+    many as the big model does with `many`, keeping each day asked about and the
+    days of the ideas it was told of."""
 
     def __init__(self, *themes, many=False):
         self.themes = list(themes)
@@ -66,15 +62,13 @@ def unordered(day_s):
 
 
 def hollow_loop(conn, mind, clock=None, place="stream", watching=None, idea_maker=None):
-    """A loop at `place`, by the stream unless said, whose day's gifts are the three
-    above; who is watching at the front door is whoever is in `watching`, a list, if
-    it is given, and the day's ideas are thought up by `idea_maker`, if any."""
+    """A loop at `place` whose day's gifts are the three above, with `watching` at
+    the front door and the day's ideas from `idea_maker`."""
     clock = clock if clock is not None else ManualClock(AFTERNOON)
     finds = Finds(conn, [])
     offerings = Offerings(conn)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         mind,
         finds=finds,

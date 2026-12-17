@@ -1,25 +1,20 @@
-"""The gallery's cabinet, where the resident's writing is kept.
-
-Everything it writes (see making.works) is kept in the cabinet at the gallery, where
-anyone may read it: loose, as it comes from the desk, or filed in one of the folders
-it names and arranges itself (see file), at most MOST_TOP_FOLDERS at the top of the
-cabinet and MOST_IN_FOLDER inside each of those, never deeper, each name up to
-MOST_FOLDER_CHARS, cut at a word to fit. The cabinet holds IN_CABINET, a serial
-counting as one and moving as one; past that, what the resident takes out goes to
-the archive (see take_out), the oldest if it takes out too few (see
-archive_oldest), where anyone may read it still. A serial taken out that goes on
-comes back to the cabinet, loose. A folder emptied is let go (see
-drop_empty_folders).
+"""The gallery's cabinet, where the resident's writing is kept for anyone to read:
+loose, or filed in folders it names itself (see file), at most MOST_TOP_FOLDERS at
+the top and MOST_IN_FOLDER inside each, never deeper. It holds IN_CABINET, a serial
+counting as one; past that, what it takes out goes to the archive (see take_out),
+the oldest if it takes out too few. A serial taken out that goes on comes back
+loose, and an emptied folder is let go.
 """
 
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from operator import attrgetter
 
 from hearth import storage
 from hearth.making.works import Serial, Work, WorkError, Works, fitted
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, exists, parse_db_time
 from hearth.words import fold
 
 IN_CABINET = 50
@@ -94,12 +89,10 @@ class Cabinet:
         return [_folder(row) for row in rows]
 
     def file(self, kept: Kept, name: str, inside: str | None, at: datetime) -> Folder:
-        """File `kept` (a serial whole) in the folder named `name`, at the top of the
-        cabinet or, with `inside`, in the folder at its top named that; either made
-        at `at` if there is none by that name (see the module's limits), and a
-        piece taken out to the archive brought back. Names are matched but for
-        case, spaces and marks. The folder it is filed in. Raises WorkError for a
-        folder that cannot be made."""
+        """File `kept` (a serial whole) in the folder named `name`, at the top or, with
+        `inside`, in that top folder; made at `at` if there is none (names match but
+        for case, spaces and marks), and a piece in the archive brought back. Returns
+        the folder; raises WorkError for one that cannot be made."""
         with storage.transaction(self.conn):
             top = None
             if inside is not None:
@@ -160,31 +153,29 @@ class Cabinet:
         with storage.transaction(self.conn):
             # Those inside others first, so a folder at the top emptied by it goes.
             for folder in sorted(self.folders(), key=lambda f: f.inside is None):
-                [filed] = self.conn.execute(
-                    "SELECT COUNT(*) FROM works WHERE folder = ?", (folder.id,)
-                ).fetchone()
-                [within] = self.conn.execute(
-                    "SELECT COUNT(*) FROM folders WHERE inside = ?", (folder.id,)
-                ).fetchone()
+                filed = exists(self.conn, "works", "folder = ?", (folder.id,))
+                within = exists(self.conn, "folders", "inside = ?", (folder.id,))
                 if not filed and not within:
                     self.conn.execute("DELETE FROM folders WHERE id = ?", (folder.id,))
                     dropped.append(folder)
         return dropped
 
     def _kept(self, archived: bool) -> list[Kept]:
-        """Its writing in the cabinet, or taken out to the archive (`archived`),
-        newest first, by when a piece, or a serial's newest part, was written; a
-        serial once, with all its parts."""
+        """Its writing in the cabinet, or the archive (`archived`), as in_cabinet
+        lists it. A serial always moves whole, so all its parts are in `writing`."""
+        writing = self.works.writing(archived)
+        serials = self.works.writing_serials(archived)
+        parts: dict[int, list[Work]] = {}
+        for work in writing:
+            if work.serial is not None:
+                parts.setdefault(work.serial, []).append(work)
         kept: list[Kept] = []
-        seen: set[int] = set()
-        for work in self.works.writing(archived):
+        for work in writing:
             if work.serial is None:
                 kept.append(Kept(None, (work,)))
-            elif work.serial not in seen:
-                seen.add(work.serial)
-                serial = self.works.serial(work.serial)
-                assert serial is not None
-                kept.append(Kept(serial, tuple(self.works.parts(serial.id))))
+            elif (its := parts.pop(work.serial, None)) is not None:
+                in_order = tuple(sorted(its, key=attrgetter("part")))
+                kept.append(Kept(serials[work.serial], in_order))
         return kept
 
     def _beside(self, inside: int | None) -> list[Folder]:

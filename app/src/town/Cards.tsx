@@ -1,14 +1,5 @@
-// What a clickable thing on the town shows when clicked, by card (see hearth's
-// api/town.py): the mailbox's, the noticeboard's, the den's shelf's and desk's, the
-// workshop's old terminal's and shelf of half-mended things', and the old willow's
-// hollow's, how many gifts wait in it and, for a friend, how well the resident
-// knows them (see api/hollow.py; the form to leave one is beside the town, see
-// Gifts); and those that open in a popup instead (POPUPS):
-// the gallery's cabinet, which shows what it has written, by its folders, and its
-// archive (WritingPopup), the den's bookshelf (BookshelfPopup), a gallery frame,
-// which shows the painting hanging in it (FramePopup), the gallery's art storage,
-// which shows the paintings kept in it (StoragePopup), and the gallery's jukebox
-// and record crate, which play its tunes (JukeboxPopup, CratePopup).
+// What a clickable thing on the town shows when clicked, as hearth's api/town.py
+// sends it: a small card beside it, or, for those in POPUPS, a popup.
 
 import { type ReactNode, useState } from "react";
 import type { PageData } from "../data/asking";
@@ -29,8 +20,7 @@ import {
 import { TuneList, usePlayer } from "../Tune";
 import { WorkReader, WorkTitles } from "../Works";
 
-// The cards that open in a popup over the page, and those shown as cards, beside
-// what was clicked.
+// The cards that open in a popup; the rest show beside what was clicked.
 export const POPUPS = [
   "writing",
   "books",
@@ -70,13 +60,9 @@ export function TownCard({
   }
 }
 
-// What it has written of its own, in the gallery's cabinet, while `card` is given:
-// a popup with its folders down one side (see CabinetFolders), and beside them
-// what is in the one chosen, at first the first with anything in it, by title,
-// newest first; a title opens it whole there, with a button back to the list. A
-// link under the folders opens its archive, by month, as art storage does (see
-// byMonth). Closing it tells `onClose`, and it opens at its first folder again next
-// time.
+// The gallery's cabinet: its folders down one side and the chosen one's pieces
+// beside them; a title opens the piece, its text asked for then. It opens at its
+// first folder again next time.
 export function WritingPopup({
   card,
   onClose,
@@ -84,15 +70,15 @@ export function WritingPopup({
   card: TownCards["writing"] | null;
   onClose: () => void;
 }) {
-  // The folder chosen, by its key (see drawerKey); while none is, the first.
+  // The folder chosen, by its key; while none is, the first.
   const [chosen, setChosen] = useState<string | null>(null);
   // Whether the archive is open, and its earlier month open, if one is.
   const [archive, setArchive] = useState(false);
   const [month, setMonth] = useState<string | null>(null);
-  // The piece open, and which of its parts shows; none while the list shows.
+  // The piece open, and the part chosen (null: the one it opens at).
   const [reading, setReading] = useState<{
-    work: WrittenWork;
-    part: number;
+    number: number;
+    part: number | null;
   } | null>(null);
   function close() {
     setChosen(null);
@@ -101,7 +87,8 @@ export function WritingPopup({
     setReading(null);
     onClose();
   }
-  const open = (work: WrittenWork) => setReading({ work, part: work.shown });
+  const open = (work: WrittenWork) =>
+    setReading({ number: work.number, part: null });
   const drawers = card ? drawersOf(card) : [];
   const drawer =
     drawers.find((shown) => shown.key === chosen) ?? drawers[0] ?? null;
@@ -152,11 +139,10 @@ export function WritingPopup({
   if (card && reading) {
     shown = (
       <WorkReader
-        parts={reading.work.parts}
+        number={reading.number}
         part={reading.part}
         go={(part) => setReading({ ...reading, part })}
-        before={card.before}
-        after={card.after}
+        words={card}
       />
     );
     back = { label: card.back, onClick: () => setReading(null) };
@@ -166,7 +152,7 @@ export function WritingPopup({
     top = `archive ${month ?? ""}`;
   }
   if (reading) {
-    top = `${reading.work.at.datetime} ${reading.part}`;
+    top = `${reading.number} ${reading.part}`;
   }
   return (
     <Popup
@@ -181,14 +167,11 @@ export function WritingPopup({
   );
 }
 
-// One of the cabinet's drawers, as its popup lists them: the pieces not filed yet,
-// or a folder with anything in it of its own, by its key (see drawerKey), its name,
-// and its pieces, newest first.
+// The pieces not filed yet, or a folder with pieces of its own.
 type Drawer = { key: string; name: ReactNode; items: WrittenWork[] };
 
-// The cabinet's drawers, as `card` has them: the pieces not filed yet first, if
-// there are any, then each folder with anything in it of its own, by name, each
-// followed by those inside it.
+// The cabinet's drawers: the pieces not filed yet first, then each folder and
+// those inside it.
 function drawersOf(card: TownCards["writing"]): Drawer[] {
   const drawers: Drawer[] = [];
   if (card.loose.items.length) {
@@ -212,17 +195,13 @@ function drawersOf(card: TownCards["writing"]): Drawer[] {
   return drawers;
 }
 
-// Which drawer it is, by the names of the folders it is in, from the top of the
-// cabinet down: none for the pieces not filed yet.
+// A drawer's key: its folders' names from the top down; none for the loose pieces.
 function drawerKey(...folders: WritingFolder[]): string {
   return JSON.stringify(folders.map((folder) => folder.name.text));
 }
 
-// The cabinet's folders, down the side of its popup: the pieces not filed yet
-// first, if there are any, then each folder, by name, with those inside it set in
-// under it; each a button choosing it (`choose`, by its key), the one `chosen`
-// marked. A folder with nothing of its own, only folders inside it, shows by its
-// name alone.
+// The cabinet's folders as buttons, those inside set in under; a folder with
+// nothing of its own shows by name alone.
 function CabinetFolders({
   card,
   chosen,
@@ -276,8 +255,7 @@ function CabinetFolders({
   );
 }
 
-// One of the gallery's frames (`frame`, counting from 1, left to right): the
-// painting hanging in it, large, or that nothing hangs there yet.
+// The painting in a gallery frame (from 1, left to right), large.
 export function FramePopup({
   card,
   frame,
@@ -302,11 +280,8 @@ export function FramePopup({
   );
 }
 
-// The gallery's art storage: the paintings kept in it, not hanging, by the real
-// month each was made in. This month's show open, as small previews, newest first;
-// the earlier months below, the newest first, each a link opening its own
-// previews. A preview opens its painting large; a way back goes to the month it was
-// in, and from an earlier month, back to the list.
+// The gallery's art storage: the paintings not hanging, by month, as previews
+// that open large.
 export function StoragePopup({
   card,
   onClose,
@@ -314,8 +289,7 @@ export function StoragePopup({
   card: TownCards["storage"] | null;
   onClose: () => void;
 }) {
-  // The earlier month open, by its name, if one is; and the painting open, if one
-  // is.
+  // The earlier month open, and the painting open.
   const [month, setMonth] = useState<string | null>(null);
   const [looking, setLooking] = useState<PaintedWork | null>(null);
   function close() {
@@ -323,8 +297,7 @@ export function StoragePopup({
     setLooking(null);
     onClose();
   }
-  // The way back: from a painting to the month it was in, or from an earlier month
-  // to the list; none from the list itself.
+  // Back from a painting to its month, or from an earlier month to the list.
   let { shown, back } = byMonth(card, month, setMonth, (paintings) => (
     <PaintedPreviews paintings={paintings} open={setLooking} />
   ));
@@ -345,11 +318,8 @@ export function StoragePopup({
   );
 }
 
-// What the gallery keeps, not shown (see ByMonth), as its popup shows it, with
-// `month` the earlier month open, if one is, and `setMonth` opening one, or going
-// back to the list: this month's works, each as `show` shows them, open; the
-// earlier months below, the newest first, each a link opening its own; and the way
-// back from an earlier month to the list.
+// What the gallery keeps put away: this month's open, earlier months as links,
+// and the way back from an open month.
 function byMonth<T>(
   card: ByMonth<T> | null,
   month: string | null,
@@ -405,8 +375,7 @@ function byMonth<T>(
   return { shown, back: null };
 }
 
-// The gallery's jukebox: the tunes in it, newest first, each with a button that
-// plays it (see Tune), one at a time; closing it stops what plays.
+// The gallery's jukebox; closing it stops what plays.
 export function JukeboxPopup({
   card,
   onClose,
@@ -439,9 +408,8 @@ export function JukeboxPopup({
   );
 }
 
-// The gallery's record crate: the tunes kept in it, not in the jukebox, by the real
-// month each was made in (see byMonth), each with a button that plays it, as the
-// jukebox's; closing it stops what plays, and it opens at its list again next time.
+// The record crate: the tunes not in the jukebox, by month; closing it stops what
+// plays.
 export function CratePopup({
   card,
   onClose,
@@ -478,9 +446,8 @@ export function CratePopup({
   );
 }
 
-// How much is waiting in the mailbox, and the latest letters, each folded to who,
-// when and its start, opening to the whole of it; with where to write, or read them
-// all. The start shows only while the letter is folded (see .start in style.css).
+// The mailbox: what waits, and the latest letters, each folded to its start,
+// which shows only while it is folded (.start in style.css).
 function MailCard({ card }: { card: TownCards["mail"] }) {
   return (
     <>
@@ -515,7 +482,7 @@ function MailCard({ card }: { card: TownCards["mail"] }) {
   );
 }
 
-// What is pinned, each with its kind, whether a note answers it, and a way to answer.
+// The noticeboard's pins, and a way to answer each.
 function BoardCard({ card }: { card: TownCards["board"] }) {
   return (
     <>
@@ -546,7 +513,7 @@ function BoardCard({ card }: { card: TownCards["board"] }) {
   );
 }
 
-// What it has kept, newest first, and when.
+// What it has kept, newest first.
 function FindsCard({ card }: { card: TownCards["finds"] }) {
   return (
     <>
@@ -593,12 +560,9 @@ function DiaryCard({ card }: { card: TownCards["diary"] }) {
   );
 }
 
-// The den's bookshelf, while `card` is given: a popup with the book it is reading
-// now and how far along, the books it has finished, and its notebook of lines it
-// loved, each book a fold with how many lines it copied from it, the one it copied
-// from last open, its lines newest first, each with when. It keeps one size (see
-// .bookshelf in style.css), so opening or closing a book never changes it. Closing
-// it tells `onClose`.
+// The den's bookshelf: what it reads now, what it finished, and its notebook of
+// loved lines by book. It keeps one size (.bookshelf in style.css), so opening a
+// book never changes it.
 export function BookshelfPopup({
   card,
   onClose,
@@ -671,9 +635,8 @@ export function BookshelfPopup({
   );
 }
 
-// What it has looked up lately: each folded to when and what, opening to what it
-// found and the titles of the pages it read, never their links; or how it went, if
-// it found nothing.
+// What it looked up lately, opening to what it found and the titles it read,
+// never their links.
 function TerminalCard({ card }: { card: TownCards["terminal"] }) {
   return (
     <>
@@ -727,10 +690,8 @@ function TerminalCard({ card }: { card: TownCards["terminal"] }) {
   );
 }
 
-// The workshop's shelf of half-mended things: each thing on it and what is wrong
-// with it, how far along mending it is under that, and its latest note set off as
-// a quotation; then what it mended lately, each with when, if it has mended
-// anything.
+// The shelf of half-mended things, how far along each is, then what it mended
+// lately.
 function MendingCard({ card }: { card: TownCards["mending"] }) {
   return (
     <>
@@ -777,8 +738,8 @@ function MendingCard({ card }: { card: TownCards["mending"] }) {
   );
 }
 
-// How many gifts wait in the willow's hollow, and, for a friend, how well the
-// resident knows them.
+// The willow's hollow: the gifts waiting, and for a friend, how well it knows
+// them.
 function HollowCard({ card }: { card: TownCards["hollow"] }) {
   return (
     <>

@@ -27,7 +27,7 @@ Deploying replaces the code in both, and never touches `config.php` or `data/`. 
 
 In its `data/` folder:
 
-- what hearth last sent: the public view, the app and the paintings' pictures, and for a while, the view of whoever is logged in and looking
+- what hearth last sent: the public view, the app, the paintings' pictures and the tunes' notes, and for a while, the view of whoever is logged in and looking
 - its database: who is logged in on which device, what is waiting for hearth and hearth's answers, and what it counts for the limits below
 - `errors.log`, a short line for each thing that went wrong, moved aside to `errors.old.log` past a megabyte
 

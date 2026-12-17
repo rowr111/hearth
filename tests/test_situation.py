@@ -6,7 +6,8 @@ from gifting import BELL, CAKE
 
 from hearth.mail.people import KEEPER
 from hearth.making.works import Works
-from hearth.situation import AbleToAll, Situation, Tables, place_notices
+from hearth.records import Records
+from hearth.situation import AbleToAll, Situation, place_notices
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
@@ -24,10 +25,10 @@ class TooTired(AbleToAll):
 
 
 def test_what_it_has_it_in_it_to_do_decides_the_room_to_paint_and_play(conn):
-    tables = Tables(works=Works(conn))
-    able = Situation(TOWN, ManualClock(NOW), tables).conditions()
+    records = Records(works=Works(conn))
+    able = Situation(TOWN, ManualClock(NOW), records).conditions()
     assert {"room to paint", "room to play"} <= able
-    tired = Situation(TOWN, ManualClock(NOW), tables, TooTired()).conditions()
+    tired = Situation(TOWN, ManualClock(NOW), records, TooTired()).conditions()
     assert not {"room to paint", "room to play"} & tired
 
 
@@ -44,7 +45,7 @@ def left(conn, *gifts):
 
 
 def conditions(finds):
-    return Situation(TOWN, ManualClock(NOW), Tables(finds=finds)).conditions()
+    return Situation(TOWN, ManualClock(NOW), Records(finds=finds)).conditions()
 
 
 def test_a_gift_in_the_hollow_can_be_taken_only_with_free_paws(conn):

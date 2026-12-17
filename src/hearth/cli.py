@@ -3,12 +3,11 @@
 import argparse
 import logging
 import os
-import sqlite3
 import sys
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from hearth import storage
@@ -19,8 +18,6 @@ from hearth.config import (
     SEARCH_WAYS,
     Config,
     ConfigError,
-    DataPaths,
-    choose_search,
     given,
     load_config,
     load_front_door_host,
@@ -35,72 +32,25 @@ from hearth.frontdoor.local import LocalError, find_php, start_front_door
 from hearth.frontdoor.owner_link import owner_link_here, owner_link_on_host
 from hearth.frontdoor.secret import load_secret
 from hearth.frontdoor.sending import Sender
-from hearth.languages import ENGLISH
 from hearth.logs import setup_logging
 from hearth.loop import Loop
-from hearth.mail.board import Board
-from hearth.mail.letters import Letters
-from hearth.mail.people import People
-from hearth.making.works import Works
-from hearth.reading.books import Book, BooksError, Shelf, load_books
+from hearth.reading.books import BooksError, load_books
 from hearth.reading.fetching import fetch_books
-from hearth.remembering.diary import Diary
-from hearth.remembering.knowledge import Knowledge
-from hearth.remembering.lookups import Lookups
+from hearth.records import Records
 from hearth.remembering.memory import Memory
-from hearth.remembering.nights import Nights
-from hearth.resident.beliefs import Beliefs
-from hearth.resident.character import Character
-from hearth.resident.crafts import Crafts
-from hearth.resident.growth import Growth
-from hearth.resident.identity import Identity, IdentityError, load_lines, load_resident
-from hearth.resident.interests import Interests
-from hearth.resident.knowhow import KnowHow
-from hearth.resident.practice import Practice
-from hearth.resident.settled import Settled
-from hearth.resident.threads import Threads
-from hearth.resident.views import Views
+from hearth.resident.identity import IdentityError, load_lines, load_resident
 from hearth.run_lock import RunLockError, hold_run_lock
-from hearth.searching.opening import PageOpener
-from hearth.searching.searxng import SearXNG
 from hearth.site.art import ArtError, find_look
 from hearth.site.context import load_page_context
 from hearth.site.paths import APP_PAGES
 from hearth.site.townmap import MapError
-from hearth.site.townwords import TownWordsError, load_town_words
+from hearth.site.townwords import TownWordsError
 from hearth.site.web import load_built_app, start_page_server
 from hearth.site.words import WordsError
 from hearth.storage import StorageError, load_state_value, save_state
 from hearth.thinking.budget import Budget
-from hearth.thinking.composing import Composer, ModelComposer, ScriptedComposer
-from hearth.thinking.finder import Finder, ModelFinder, ScriptedFinder
-from hearth.thinking.gift_ideas import IdeaMaker, ModelIdeaMaker
-from hearth.thinking.happener import Happener, ModelHappener, ScriptedHappener
-from hearth.thinking.looking import (
-    Looker,
-    ModelLooker,
-    ScriptedLooker,
-    SearchingLooker,
-)
-from hearth.thinking.mending import Mender, ModelMender, ScriptedMender
-from hearth.thinking.mind import Mind, ModelMind, ScriptedMind
-from hearth.thinking.models import ModelsError, ProviderSettings, load_models
-from hearth.thinking.offering import ModelOfferer, Offerer, ScriptedOfferer
-from hearth.thinking.painting import ModelPainter, Painter, ScriptedPainter
-from hearth.thinking.providers.connect import connect
-from hearth.thinking.reading import ModelReader, Reader, ScriptedReader
-from hearth.thinking.reflection import ModelReflector, Reflector, ScriptedReflector
-from hearth.thinking.revisiting import ModelRevisiter, Revisiter, ScriptedRevisiter
-from hearth.thinking.screening import (
-    ModelScreener,
-    PictureScreener,
-    Screener,
-    ScriptedPictureScreener,
-)
-from hearth.thinking.tidying import ModelTidier, ScriptedTidier, Tidier
-from hearth.thinking.translator import ModelTranslator, Translator
-from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
-from hearth.town.chores import Chores
+from hearth.thinking.models import ModelsError, load_models
+from hearth.thinking.thinkers import Thinkers
 from hearth.town.clock import (
     SystemClock,
     TownClock,
@@ -108,27 +58,18 @@ from hearth.town.clock import (
     paces_to_json,
     town_moment,
 )
-from hearth.town.finds import FINDS_FILE, Find, Finds, FindsError, load_finds
-from hearth.town.gifts import GIFTS_FILE, Gift, GiftsError, Offerings, load_gifts
+from hearth.town.finds import FINDS_FILE, FindsError, load_finds
+from hearth.town.gifts import GIFTS_FILE, GiftsError, load_gifts
 from hearth.town.happenings import (
     HAPPENINGS_FILE,
-    Happening,
     HappeningsError,
     load_happenings,
 )
 from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
-from hearth.town.world import Town, WorldError, load_town
-from hearth.translations import Translations
+from hearth.town.world import WorldError, load_town
 
 DEFAULT_PORT = 8765
 DEFAULT_PUBLIC_PORT = 8766
-
-# Seconds to wait for one model call, by what it is for; a call that runs out of
-# time is not tried again.
-API_TIMEOUT = 60.0
-WRITING_TIMEOUT = 180.0
-PAINTING_TIMEOUT = 300.0
-COMPOSING_TIMEOUT = 240.0
 
 log = logging.getLogger("hearth")
 
@@ -533,8 +474,14 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
                 off.total_seconds() // 60,
             )
         save_state(conn, "town clock", paces_to_json(clock), real.now())
-        records = _open_records(
+        records = Records.open(
             conn, config.paths, town, resident, clock, finds_list, books
+        )
+        # A run opens every table.
+        assert (
+            records.character is not None
+            and records.interests is not None
+            and records.translations is not None
         )
         # The owner's lines are read once, into a new database.
         if not records.character.seeded():
@@ -545,12 +492,12 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
             log.info('Starting out interested in "%s".', name)
         waiting = records.translations.track()
         log.info("Texts waiting to be translated: %d.", waiting)
-        thinkers = _scripted_thinkers(happenings, records.finds, gifts_list)
+        thinkers = Thinkers.scripted(happenings, gifts_list)
         if chosen is not None:
             budget = Budget(
                 conn, real, config.daily_allowance_usd, models.prices(chosen)
             )
-            thinkers = _model_thinkers(
+            thinkers = Thinkers.from_models(
                 chosen,
                 budget,
                 resident,
@@ -559,6 +506,8 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
                 finds_list,
                 gifts_list,
                 records,
+                # The model mind's; the loop keeps its own, which knows its mood.
+                Memory(conn, names=resident.names_taken()),
                 args.search or config.search,
                 config.searxng_address,
             )
@@ -578,8 +527,7 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
         weather = None
         asking: ThreadPoolExecutor | None = None
         if config.location is not None:
-            # The weather is asked for on a thread of its own, so the town never
-            # waits on the network.
+            # Asked for on a thread of its own, so the town never waits on the network.
             asking = ThreadPoolExecutor(max_workers=1, thread_name_prefix="weather")
             weather = WeatherSource(
                 open_meteo(*config.location),
@@ -597,53 +545,18 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
             "the owner's own" if look.parent == config.paths.identity else "hearth's",
         )
         # Made below, as it needs the page context, which needs the loop; the loop
-        # asks it who is watching, for each friend's gifts.
+        # asks it who is watching.
         sender: Sender | None = None
         loop = Loop(
             conn,
             town,
             clock,
-            thinkers.mind,
-            writer=thinkers.writer,
-            diary=records.diary,
-            letters=records.letters,
+            records=records,
+            thinkers=thinkers,
             keeper=resident.keeper,
             names=resident.names_taken(),
-            board=records.board,
-            growth=records.growth,
-            reflector=thinkers.reflector,
-            character=records.character,
-            nights=records.nights,
-            finds=records.finds,
-            finder=thinkers.finder,
-            threads=records.threads,
-            interests=records.interests,
-            crafts=records.crafts,
             weather=weather,
-            happener=thinkers.happener,
-            chores=records.chores,
-            practice=records.practice,
-            know_how=records.know_how,
-            settled=records.settled,
-            views=records.views,
-            looker=thinkers.looker,
-            lookups=records.lookups,
-            works=records.works,
-            shelf=records.shelf,
-            reader=thinkers.reader,
-            tidier=thinkers.tidier,
-            painter=thinkers.painter,
-            picture_screener=thinkers.picture_screener,
             paintings_folder=config.paths.paintings,
-            composer=thinkers.composer,
-            mender=thinkers.mender,
-            revisiter=thinkers.revisiter,
-            screener=thinkers.screener,
-            translator=thinkers.translator,
-            translations=records.translations,
-            offerings=records.offerings,
-            offerer=thinkers.offerer,
-            idea_maker=thinkers.idea_maker,
             watching=lambda: sender.watching() if sender is not None else frozenset(),
             backups=Backups(config.paths),
         )
@@ -736,265 +649,6 @@ def _run_alone(args: argparse.Namespace, config: Config) -> int:
     finally:
         conn.close()
     return 0
-
-
-@dataclass(frozen=True, slots=True)
-class Records:
-    """The tables and diary hearth keeps, opened once for a run. `memory` is the
-    model mind's; the loop keeps its own, which knows its mood."""
-
-    growth: Growth
-    beliefs: Beliefs
-    practice: Practice
-    character: Character
-    nights: Nights
-    finds: Finds
-    offerings: Offerings
-    threads: Threads
-    interests: Interests
-    letters: Letters
-    people: People
-    board: Board
-    crafts: Crafts
-    settled: Settled
-    views: Views
-    chores: Chores
-    know_how: KnowHow
-    lookups: Lookups
-    works: Works
-    shelf: Shelf
-    diary: Diary
-    translations: Translations
-    knowledge: Knowledge
-    memory: Memory
-
-
-def _open_records(
-    conn: sqlite3.Connection,
-    paths: DataPaths,
-    town: Town,
-    resident: Identity,
-    clock: TownClock,
-    finds: Sequence[Find],
-    books: Sequence[Book],
-) -> Records:
-    """Open the run's records, with the listed finds and the den's books."""
-    # Its name and the owner's, in every language: no one may take them as their
-    # own, and they never count toward the fixation ceilings.
-    names = resident.names_taken()
-    diary = Diary(paths.diary, real_time=clock.real_of)
-    found = Finds(conn, finds)
-    practice = Practice(conn)
-    letters = Letters(conn)
-    people = People(conn, taken=names)
-    board = Board(conn)
-    crafts = Crafts(conn, town, real_time=clock.real_of)
-    settled = Settled(conn, names=names)
-    views = Views(conn)
-    return Records(
-        growth=Growth(conn),
-        beliefs=Beliefs(conn),
-        practice=practice,
-        character=Character(conn, resident),
-        nights=Nights(conn),
-        finds=found,
-        offerings=Offerings(conn),
-        threads=Threads(conn, names=names),
-        interests=Interests(conn, names=names),
-        letters=letters,
-        people=people,
-        board=board,
-        crafts=crafts,
-        settled=settled,
-        views=views,
-        chores=Chores(conn, town),
-        know_how=KnowHow(conn, names=names),
-        lookups=Lookups(conn),
-        works=Works(conn),
-        shelf=Shelf(conn, books, paths.books),
-        diary=diary,
-        translations=Translations(conn, diary=diary, crafts=crafts),
-        knowledge=Knowledge(
-            town,
-            resident.keeper,
-            names=names,
-            finds=found,
-            letters=letters,
-            board=board,
-            practice=practice,
-            crafts=crafts,
-            settled=settled,
-            views=views,
-            people=people,
-        ),
-        memory=Memory(conn, names=names),
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class Thinkers:
-    """What the resident thinks with: simple rules or the models."""
-
-    mind: Mind
-    writer: Writer
-    reflector: Reflector
-    # None: the old terminal is not offered.
-    looker: Looker | None
-    reader: Reader
-    tidier: Tidier
-    painter: Painter
-    picture_screener: PictureScreener
-    composer: Composer
-    mender: Mender
-    revisiter: Revisiter
-    happener: Happener
-    finder: Finder
-    offerer: Offerer
-    # None: gifts are made without the day's ideas.
-    idea_maker: IdeaMaker | None
-    # None: the pages are not translated.
-    translator: Translator | None
-    # None: friends' notes wait unchecked.
-    screener: Screener | None
-
-
-def _scripted_thinkers(
-    happenings: Sequence[Happening], finds: Finds, gifts: Sequence[Gift]
-) -> Thinkers:
-    """What the scripted mind thinks with: simple rules, for free."""
-    return Thinkers(
-        mind=ScriptedMind(),
-        writer=ScriptedWriter(),
-        reflector=ScriptedReflector(),
-        looker=ScriptedLooker(),
-        reader=ScriptedReader(),
-        tidier=ScriptedTidier(),
-        # Its plain paintings are its own, so they pass their check.
-        painter=ScriptedPainter(),
-        picture_screener=ScriptedPictureScreener(),
-        composer=ScriptedComposer(),
-        mender=ScriptedMender(),
-        revisiter=ScriptedRevisiter(),
-        # Happenings and finds come from the lists.
-        happener=ScriptedHappener(happenings),
-        finder=ScriptedFinder(finds),
-        # So do visitors' gifts.
-        offerer=ScriptedOfferer(gifts),
-        idea_maker=None,
-        translator=None,
-        screener=None,
-    )
-
-
-def _model_thinkers(
-    chosen: ProviderSettings,
-    budget: Budget,
-    resident: Identity,
-    town: Town,
-    happenings: Sequence[Happening],
-    finds: Sequence[Find],
-    gifts: Sequence[Gift],
-    records: Records,
-    search: str | None,
-    searxng_address: str | None,
-) -> Thinkers:
-    """What the model mind thinks with: the chosen provider's models, within
-    `budget`. `finds` go into the translator's glossary; `gifts` stand in when the
-    model cannot make up the day's."""
-    character = records.character
-    quick = connect(chosen, API_TIMEOUT)
-    writing = connect(chosen, WRITING_TIMEOUT)
-    # A look-up waits as long as writing does.
-    way = choose_search(search, chosen.name, writing.can_look_up, searxng_address)
-    looker: Looker | None
-    if way == "claude":
-        looker = ModelLooker(writing, resident, budget, character=character)
-        log.info("Look-ups: with Claude's own web search.")
-    elif way == "searxng" and searxng_address is not None:
-        looker = SearchingLooker(
-            writing,
-            resident,
-            budget,
-            SearXNG(searxng_address),
-            PageOpener(),
-            character=character,
-        )
-        log.info("Look-ups: through SearXNG at %s.", searxng_address)
-    else:
-        looker = None
-        log.info(
-            "Look-ups: off (the %s provider cannot search, and "
-            "HEARTH_SEARXNG_ADDRESS is not set).",
-            chosen.name,
-        )
-    # Notes and paintings are checked on the quick connection.
-    screener = ModelScreener(quick, resident, budget)
-    return Thinkers(
-        mind=ModelMind(
-            quick,
-            resident,
-            records.memory,
-            budget,
-            beliefs=records.beliefs,
-            diary=records.diary,
-            character=character,
-            nights=records.nights,
-            finds=records.finds,
-            threads=records.threads,
-            interests=records.interests,
-            practice=records.practice,
-            knowledge=records.knowledge,
-            people=records.people,
-        ),
-        writer=ModelWriter(writing, resident, budget, character=character),
-        reflector=ModelReflector(writing, resident, budget),
-        looker=looker,
-        # These ask the small model, but wait as long as writing does.
-        reader=ModelReader(writing, resident, budget, character=character),
-        tidier=ModelTidier(writing, resident, budget, character=character),
-        revisiter=ModelRevisiter(writing, resident, budget, character=character),
-        painter=ModelPainter(
-            connect(chosen, PAINTING_TIMEOUT),
-            resident,
-            budget,
-            character=character,
-        ),
-        picture_screener=screener,
-        composer=ModelComposer(
-            connect(chosen, COMPOSING_TIMEOUT),
-            resident,
-            budget,
-            character=character,
-        ),
-        # Quick choices, made as a move is chosen: happenings, finds, gifts and
-        # mending.
-        happener=ModelHappener(
-            quick, resident.species, budget, happenings, resident.town
-        ),
-        finder=ModelFinder(
-            quick, resident.species, budget, records.finds, resident.town
-        ),
-        offerer=ModelOfferer(quick, resident.species, budget, gifts, resident.town),
-        mender=ModelMender(quick, resident, budget, character=character),
-        # The big model thinks up the day's gift ideas.
-        idea_maker=ModelIdeaMaker(writing, resident.species, budget, resident.town),
-        translator=ModelTranslator(writing, resident, budget, _town_terms(town, finds)),
-        screener=screener,
-    )
-
-
-def _town_terms(town: Town, finds: Sequence[Find]) -> dict[str, str]:
-    """The town's places, activities and finds, English to Japanese."""
-    words = load_town_words(town, finds)
-    english, japanese = words[ENGLISH], words["ja"]
-    terms = {
-        english.places[key].name: place.name for key, place in japanese.places.items()
-    }
-    for label, activity in japanese.activities.items():
-        terms[label] = activity.label
-        terms[english.activities[label].doing] = activity.doing
-    terms |= dict(japanese.finds)
-    return terms
 
 
 def _real_span(span: timedelta) -> str:

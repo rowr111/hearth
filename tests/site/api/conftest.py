@@ -1,17 +1,15 @@
 """The towns the app's data tests look at (see api_town): one before anything has
 happened, and one after a turn."""
 
-import random
 from dataclasses import replace
 
 import pytest
 from api_town import NOW, RESIDENT, RESIDENT_LINES, TOWN
+from loop_town import make_loop
 
 from hearth import storage
-from hearth.loop import Loop
 from hearth.resident.character import Character
 from hearth.site.context import load_page_context
-from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock
 
 
@@ -35,7 +33,7 @@ def world(tmp_path):
     conn = storage.connect(path)
     Character(conn, RESIDENT).seed(RESIDENT_LINES, NOW)
     clock = ManualClock(NOW)
-    Loop(conn, TOWN, clock, ScriptedMind(random.Random(1))).step()
+    make_loop(conn, clock).step()
     context = load_page_context(path, TOWN, RESIDENT, clock, allowance=3.0)
     yield conn, context
     conn.close()

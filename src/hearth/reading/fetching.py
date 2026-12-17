@@ -1,19 +1,11 @@
-"""Fetching the books on the den's bookshelf, once (`hearth books fetch`): each
-book's text, from its source, into the data folder as plain text, one file a book
-named by its key, so that reading never touches the web. Paragraphs are kept apart
-by a blank line, and lines within one (of a poem, say) by a line break.
+"""Fetching the den's books once (`hearth books fetch`), each into the data folder
+as plain text named by its key (paragraphs a blank line apart), so reading never
+touches the web: Standard Ebooks' EPUB, Aozora Bunko's XHTML (with its credits, as
+it asks), and Project Gutenberg's plain text from its mirror, as its website bans
+programs.
 
-From Standard Ebooks, the EPUB its page links to, and of it each part of the book
-in reading order, but the pages round it. From Aozora Bunko, the XHTML file its
-card links to, without readings or notes, and with the credits at its end, as
-Aozora Bunko asks. From Project Gutenberg, the plain text from its mirror, never
-its website, which bans programs: only the book itself, its lines joined into
-paragraphs but where they are verse.
-
-It asks for nothing else, a few seconds apart (PAUSE), and follows no link but the
-EPUB's and the XHTML file's (Standard Ebooks' pages hide one that bans whoever
-follows it). A book already fetched is let be; one that cannot be fetched is said
-so, and the rest go on.
+It asks a few seconds apart and follows no link but the EPUB's and the XHTML's:
+Standard Ebooks' pages hide one that bans whoever follows it.
 """
 
 import io
@@ -32,10 +24,9 @@ from hearth.reading.books import AOZORA, GUTENBERG, STANDARD_EBOOKS, Book
 from hearth.words import INVISIBLE, one_line
 
 PAUSE = 3.0
-# What Standard Ebooks' download page adds to an EPUB's link to send the file.
+# What Standard Ebooks adds to an EPUB's link to send the file.
 DOWNLOAD = "?source=download"
-# Where a Project Gutenberg ebook's plain text is, by its number: on Project
-# Gutenberg's own mirror, not its website.
+# A Gutenberg ebook's plain text by number, on its mirror, not its website.
 GUTENBERG_TEXT = "https://gutenberg.pglaf.org/cache/epub/{number}/pg{number}.txt"
 # The lines a Project Gutenberg plain text's book lies between.
 GUTENBERG_START = re.compile(
@@ -46,16 +37,12 @@ GUTENBERG_END = re.compile(
     r"^\*\*\* ?END OF (?:THE|THIS) PROJECT GUTENBERG E-?BOOK\b.*$",
     re.MULTILINE | re.IGNORECASE,
 )
-# What its plain text marks a picture, a footnote or a note in the margin with, and
-# a reference to a footnote; and how the credit for who produced it begins, at the
-# top of the book.
+# Its marks for pictures, notes and footnote references; how its credit begins.
 GUTENBERG_MARKS = re.compile(
     r"\[(?:Illustration|Footnote|Sidenote)[^\]]*\]|\[\d+\]|\{\d+\}"
 )
 CREDITS = ("Produced by", "E-text prepared by", "Transcribed from")
-# How many characters a line of its plain text runs to, at least, its spacing made
-# single, when it was wrapped to fit the page, as prose is; a line of verse, or of a
-# table, is most often shorter.
+# The least length of a line wrapped to the page, as prose is; verse runs shorter.
 WRAPPED = 48
 TIMEOUT = 60
 MOST_BYTES = 200_000_000
@@ -76,9 +63,8 @@ SKIPPED_PARTS = frozenset(
 # What the EPUB's own files name things by.
 CONTAINER = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
-# What a book's page leaves out: its head, scripts and styles, the readings over
-# words (ruby), and Aozora Bunko's notes; and the mark for a character Aozora Bunko
-# shows as a picture.
+# What a book's page leaves out, ruby readings and Aozora Bunko's notes among it;
+# and the mark for a character Aozora Bunko shows as a picture.
 LEFT_OUT = frozenset({"head", "script", "style", "rt", "rp"})
 LEFT_OUT_CLASSES = frozenset({"notes", "notation_notes"})
 PICTURED = chr(0x203B)
@@ -98,9 +84,8 @@ def fetch_books(
     sleep: Callable[[float], None] = time.sleep,
     say: Callable[[str], None] = print,
 ) -> int:
-    """Fetch each of `books` not yet in `folder`, saying how each went, and return
-    how many could not be fetched. `get` asks for one address (over the web by
-    default); `sleep` waits `pause` seconds between asks."""
+    """Fetch each of `books` not yet in `folder`, pausing between asks: how many
+    could not be fetched."""
     folder.mkdir(parents=True, exist_ok=True)
     asked = False
     failed = 0
@@ -131,8 +116,7 @@ def fetch_books(
 
 
 def fetch(url: str) -> bytes:
-    """What `url` answers with, up to MOST_BYTES; raises FetchError if it cannot
-    be had, saying why in a sentence."""
+    """What `url` answers with, up to MOST_BYTES; raises FetchError if it cannot."""
     try:
         return outbound.get(url, FetchError, url, TIMEOUT, MOST_BYTES)
     except FetchError as error:
@@ -140,8 +124,7 @@ def fetch(url: str) -> bytes:
 
 
 def book_text(book: Book, get: Get) -> str:
-    """`book`'s text, fetched with `get` from its source. Raises FetchError if it
-    cannot be had, or has no text."""
+    """`book`'s text from its source; raises FetchError if there is none."""
     host = urlsplit(book.source).netloc
     if host == STANDARD_EBOOKS:
         page = get(book.source).decode("utf-8", "replace")
@@ -165,9 +148,8 @@ def book_text(book: Book, get: Get) -> str:
 
 
 def epub_link(page_url: str, page: str) -> str:
-    """The address of the EPUB a Standard Ebooks ebook's page (`page`) links to for
-    most readers (not its advanced EPUB, nor its Kobo one); raises FetchError if it
-    links to none."""
+    """The EPUB a Standard Ebooks page links to for most readers (not its advanced
+    or Kobo ones); raises FetchError if none."""
     for found in re.finditer(r'href="(/ebooks/[a-z0-9_/-]+/downloads/[^"?#]+)"', page):
         link = found.group(1)
         if link.endswith(".epub") and not link.endswith(
@@ -178,8 +160,7 @@ def epub_link(page_url: str, page: str) -> str:
 
 
 def aozora_file(card_url: str, card: str) -> str:
-    """The address of the XHTML file an Aozora Bunko card (`card`, its page) links
-    to; raises FetchError if it links to none."""
+    """The XHTML file an Aozora Bunko card links to; raises FetchError if none."""
     found = re.search(r'href="(\./files/[0-9_]+\.html)"', card)
     if found is None:
         raise FetchError(f"{card_url} links to no XHTML file.")
@@ -187,8 +168,7 @@ def aozora_file(card_url: str, card: str) -> str:
 
 
 def epub_text(data: bytes) -> str:
-    """The text of an EPUB (`data`): each part of the book in reading order, but
-    SKIPPED_PARTS. Raises FetchError if it cannot be read."""
+    """An EPUB's text, its parts in reading order but SKIPPED_PARTS."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as epub:
             container = ElementTree.fromstring(_read(epub, "META-INF/container.xml"))
@@ -226,9 +206,7 @@ def _read(epub: zipfile.ZipFile, name: str) -> bytes:
 
 
 def aozora_text(page: str) -> str:
-    """The text of an Aozora Bunko XHTML file (`page`): what is under its title
-    and author, each line a paragraph, without readings or notes, and its credits
-    at the end."""
+    """An Aozora Bunko file's text under its title and author, a line a paragraph."""
     main = re.search(r'<div class="main_text">(.*)', page, re.DOTALL)
     return page_text(main.group(1) if main else page, line_break="\n\n")
 
@@ -236,14 +214,10 @@ def aozora_text(page: str) -> str:
 def gutenberg_text(
     text: str, verse: bool = False, begins: str | None = None, ends: str | None = None
 ) -> str:
-    """The text of a Project Gutenberg plain-text ebook (`text`): what lies between
-    its start and end lines, from `begins` to `ends` if given, without the credit
-    at its top or its marks for pictures, footnotes, notes in the margin and
-    italics (which it marks with underscores, as these books have no other use for
-    them); each paragraph's lines joined into one, but kept as they are in `verse`,
-    and in a block whose every line is indented, unless they were wrapped to fit
-    the page (see WRAPPED). Raises FetchError if it has no start and end lines, or
-    no `begins` or `ends`."""
+    """A Project Gutenberg plain text's book, from `begins` to `ends` if given,
+    without its credit, marks or italic underscores; each paragraph's lines joined,
+    but in `verse` and in indented blocks not wrapped to the page (WRAPPED).
+    Raises FetchError if its start, end, `begins` or `ends` is missing."""
     text = text.replace("\r\n", "\n")
     start = GUTENBERG_START.search(text)
     end = GUTENBERG_END.search(text, start.end()) if start else None
@@ -269,8 +243,7 @@ def gutenberg_text(
 
 
 def _found(words: str, book: str, to: str) -> re.Match[str]:
-    """Where `words` first are in `book`, whatever the spacing and line breaks
-    between them; raises FetchError, saying what they were `to` do, if nowhere."""
+    """Where `words` first are in `book`, whatever the spacing; FetchError if none."""
     found = re.search(r"\s+".join(map(re.escape, words.split())), book)
     if found is None:
         raise FetchError(f"It has no {words!r} to {to}.")
@@ -278,14 +251,12 @@ def _found(words: str, book: str, to: str) -> re.Match[str]:
 
 
 def page_text(page: str, line_break: str = "\n") -> str:
-    """The text of a book's HTML page, without what it leaves out (LEFT_OUT), a line
-    break (<br>) as `line_break`."""
+    """A book's HTML page as text, but LEFT_OUT, a <br> as `line_break`."""
     return _BookReader(line_break).read(page)
 
 
 class _BookReader(HTMLReader):
-    """Reads a book's page, leaving out LEFT_OUT and Standard Ebooks' marks for its
-    endnotes, and marking a character shown as a picture PICTURED."""
+    """Reads a book's page, skipping LEFT_OUT and endnote marks."""
 
     def skips(self, tag: str, attrs: Attrs) -> bool:
         # Standard Ebooks marks a reference to an endnote with its number.

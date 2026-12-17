@@ -14,6 +14,7 @@ from gifting import CAKE
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
+from hearth.records import Records
 from hearth.remembering.diary import Diary
 from hearth.remembering.knowledge import Knowledge
 from hearth.remembering.memory import Memory
@@ -231,8 +232,7 @@ def test_beliefs_and_practice_reach_the_prompt(conn):
 
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.beliefs = beliefs
-    mind.practice = practice
+    mind.records = Records(beliefs=beliefs, practice=practice)
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert "- Naps restore me." in call["system"][0]["text"]
@@ -247,7 +247,7 @@ def test_lines_from_its_diary_reach_the_prompt(conn, tmp_path):
     diary.write(AFTERNOON - timedelta(hours=3), "I found a blue feather today.")
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.diary = diary
+    mind.records = Records(diary=diary)
     mind.decide(world, needs)
     [call] = client.messages.calls
     content = call["messages"][0]["content"]
@@ -263,7 +263,7 @@ def test_its_lines_reach_the_stable_prompt(conn):
     character.revise([line], [], ["I hummed all day long."], AFTERNOON)
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.character = character
+    mind.records = Records(character=character)
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert (
@@ -282,7 +282,7 @@ def test_what_its_last_night_made_of_its_day_reaches_the_stable_prompt(conn):
     )
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.nights = nights
+    mind.records = Records(nights=nights)
     mind.decide(world, needs)
     [call] = client.messages.calls
     system = call["system"][0]["text"]
@@ -304,7 +304,7 @@ def test_what_it_holds_and_has_kept_reach_the_prompt(conn):
     finds.come_across("stream", AFTERNOON - timedelta(minutes=5), rng)
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.finds = finds
+    mind.records = Records(finds=finds)
     mind.decide(world, needs)
     [call] = client.messages.calls
     content = call["messages"][0]["content"]
@@ -324,7 +324,7 @@ def test_holding_something_broken_it_is_told_what_is_wrong_with_it(conn):
     finds.record(box, AFTERNOON - timedelta(minutes=5), made_up=True)
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.finds = finds
+    mind.records = Records(finds=finds)
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert (
@@ -346,7 +346,7 @@ def test_holding_a_gift_it_is_told_who_left_it_and_food_never_asks_room(conn):
     finds.take_waiting()
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.finds = finds
+    mind.records = Records(finds=finds)
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert (
@@ -377,7 +377,7 @@ def test_holding_something_with_a_full_collection_it_says_what_it_would_let_go(
     }
     client = FakeClient(reply(json.dumps(answer)))
     mind, world, needs, _ = make(conn, client)
-    mind.finds = finds
+    mind.records = Records(finds=finds)
     decision = mind.decide(world, needs)
     assert decision.let_go == "a pebble 3"
     [call] = client.messages.calls
@@ -389,7 +389,7 @@ def test_holding_something_with_a_full_collection_it_says_what_it_would_let_go(
 def test_with_room_in_its_collection_it_is_not_asked(conn):
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.finds = Finds(conn, [])
+    mind.records = Records(finds=Finds(conn, []))
     assert mind.decide(world, needs).let_go is None
     [call] = client.messages.calls
     assert "let_go" not in call["output_config"]["format"]["schema"]["properties"]
@@ -401,7 +401,7 @@ def test_what_comes_to_mind_reaches_the_prompt_but_not_where_it_already_is(conn)
     letters.mark_read([note], AFTERNOON - timedelta(days=1))
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.knowledge = Knowledge(TOWN, "the Keeper", letters=letters)
+    mind.knowledge = Knowledge(TOWN, Records(letters=letters), "the Keeper")
     mind.memory.add_feed(
         AFTERNOON - timedelta(minutes=5), "noticed", "thought of the Keeper"
     )
@@ -426,7 +426,7 @@ def test_open_threads_reach_the_stable_prompt(conn):
     )
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.threads = threads
+    mind.records = Records(threads=threads)
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert (
@@ -449,7 +449,7 @@ def test_a_promise_to_a_friend_names_them_by_their_username(conn):
     )
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.threads, mind.people = threads, people
+    mind.records = Records(threads=threads, people=people)
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert "- draw Mossy the stream (a promise to Mossy)" in call["system"][0]["text"]
@@ -460,7 +460,7 @@ def test_what_it_is_into_reaches_the_stable_prompt(conn):
     interests.seed(["old clocks"], AFTERNOON - timedelta(days=1))
     client = FakeClient(good_reply("take a nap"))
     mind, world, needs, _ = make(conn, client)
-    mind.interests = interests
+    mind.records = Records(interests=interests)
     mind.decide(world, needs)
     [call] = client.messages.calls
     assert "What you are into: old clocks." in call["system"][0]["text"]

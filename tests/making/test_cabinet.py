@@ -33,6 +33,28 @@ def test_the_cabinet_shows_the_newest_first_a_serial_once_with_all_its_parts(con
     assert [part.title for part in moss.parts] == ["Moss"]
 
 
+def listing(conn, cabinet):
+    """How many statements listing the cabinet and its archive runs."""
+    ran = []
+    conn.set_trace_callback(ran.append)
+    cabinet.in_cabinet()
+    cabinet.archived()
+    conn.set_trace_callback(None)
+    return len(ran)
+
+
+def test_the_cabinet_is_listed_in_as_many_queries_however_many_serials(conn):
+    works, cabinet = Works(conn), Cabinet(conn)
+    serial(works, "One", at=NOW)
+    one_serial = listing(conn, cabinet)
+    works.put_down(1, NOW)
+    serial(works, "Two", at=NOW + timedelta(minutes=1))
+    serial(works, "Three", at=NOW + timedelta(minutes=2))
+    cabinet.take_out(cabinet.in_cabinet()[-1])
+    assert len(cabinet.in_cabinet()) == len(cabinet.archived()) + 1 == 2
+    assert listing(conn, cabinet) == one_serial
+
+
 def test_past_so_many_the_oldest_go_to_the_archive_a_serial_counting_as_one(conn):
     works, cabinet = Works(conn), Cabinet(conn)
     serial(works, at=NOW)

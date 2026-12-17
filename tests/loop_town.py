@@ -1,15 +1,16 @@
-"""What the tests in tests/loop share: the real town and times in it, a loop made
-in it, living a while and reading the feed, and the stand-ins for the minds, writers
-and readers, and the loops with them, that tests in more than one file use."""
+"""What the loop tests, and the site's tests that run a loop, share: the real town
+and times in it, make_loop, and the stand-ins more than one file uses."""
 
 import random
 import sqlite3
+from dataclasses import fields
 from datetime import datetime, timedelta
 
 from hearth import storage
 from hearth.loop import Loop
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
+from hearth.records import Records
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.character import LetGo
@@ -19,6 +20,7 @@ from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
 from hearth.thinking.mind import Decision, ScriptedMind
 from hearth.thinking.reflection_answer import Keep, Reflection
+from hearth.thinking.thinkers import Thinkers
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
 
@@ -33,8 +35,25 @@ MORNING = local(2026, 11, 27, 9)
 AFTERNOON = local(2026, 11, 27, 14)
 
 
-def make_loop(conn, clock, seed=1):
-    return Loop(conn, TOWN, clock, ScriptedMind(random.Random(seed)))
+TABLES = frozenset(field.name for field in fields(Records))
+THINKERS = frozenset(field.name for field in fields(Thinkers))
+
+
+def make_loop(conn, clock, mind=None, *, seed=1, **parts):
+    """A loop in the real town, thinking with `mind` (the scripted mind, seeded with
+    `seed`, without one), with `parts` by name: its tables, its thinkers and the
+    loop's own settings. One left out is off."""
+    mind = mind if mind is not None else ScriptedMind(random.Random(seed))
+    tables = {name: parts.pop(name) for name in TABLES & parts.keys()}
+    thinkers = {name: parts.pop(name) for name in THINKERS & parts.keys()}
+    return Loop(
+        conn,
+        TOWN,
+        clock,
+        records=Records(**tables),
+        thinkers=Thinkers(mind=mind, **thinkers),
+        **parts,
+    )
 
 
 def live(loop, clock, hours, tick=timedelta(minutes=1)):
@@ -78,8 +97,8 @@ class FakeWriter:
 def diary_loop(conn, tmp_path, writer):
     clock = ManualClock(AFTERNOON)
     diary = Diary(tmp_path / "diary")
-    loop = Loop(
-        conn, TOWN, clock, ChooseFirst("write in the diary"), writer=writer, diary=diary
+    loop = make_loop(
+        conn, clock, ChooseFirst("write in the diary"), writer=writer, diary=diary
     )
     return loop, clock, diary
 
@@ -88,8 +107,8 @@ def diary_loop(conn, tmp_path, writer):
 
 
 class DeskWriter:
-    """A writer at the desk answering with `pieces`, in turn (nothing once they run
-    out), keeping what it was given; and noting each go at writing."""
+    """A desk writer answering with `pieces` in turn (then nothing), keeping what it
+    was given, and noting each go."""
 
     def __init__(self, *pieces):
         self.pieces = list(pieces)
@@ -109,9 +128,8 @@ class DeskWriter:
 
 
 class WaitsThenFails:
-    """A writer and reflector that read the database, as the real ones do while they
-    build their prompts, then wait on a model call that fails (None), or is stopped
-    with Ctrl+C (`then`), while the note page leaves a note."""
+    """A writer and reflector that read the database, as the real ones do, then wait
+    on a model call that fails, or is stopped (`then`), while a note is left."""
 
     def __init__(self, conn, path, then=None):
         self.conn = conn
@@ -219,7 +237,7 @@ class FakeReflector:
 
 
 def growth_loop(conn, clock, mind, reflector=None):
-    return Loop(conn, TOWN, clock, mind, growth=Growth(conn), reflector=reflector)
+    return make_loop(conn, clock, mind, growth=Growth(conn), reflector=reflector)
 
 
 # --- Threads ----------------------------------------------------------------------
@@ -227,9 +245,8 @@ def growth_loop(conn, clock, mind, reflector=None):
 
 def threads_loop(conn, clock, mind, reflector, **more):
     threads = Threads(conn, names=["Juniper", "the Keeper"])
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         mind,
         growth=Growth(conn),
@@ -246,9 +263,8 @@ def threads_loop(conn, clock, mind, reflector, **more):
 
 def interests_loop(conn, clock, mind, reflector, **more):
     interests = Interests(conn, names=["Juniper", "the Keeper"])
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         mind,
         growth=Growth(conn),
@@ -280,9 +296,8 @@ WHITTLING = ProposedCraft(
 
 def crafts_loop(conn, clock, mind, reflector=None, writer=None, **more):
     crafts = Crafts(conn, TOWN)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         mind,
         growth=Growth(conn),

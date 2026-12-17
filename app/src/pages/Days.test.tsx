@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
 import type { Days as DaysData } from "../data/days";
-import type { PlayedWork, Thought } from "../data/shared";
+import type { PlayedWork, Thought, WorkText } from "../data/shared";
 import { setSound, soundNow } from "../sound/ear";
 import { playTune, stopTune } from "../sound/tunes";
 import {
@@ -13,12 +13,13 @@ import {
   MORNING,
   popupDialogs,
 } from "../testing";
+import { writingPath } from "../Works";
 import { Days } from "./Days";
 
 popupDialogs();
 
-// The player, which makes sound only in a browser, stood in for: each tune played
-// is kept with how to say it ended.
+// The player makes sound only in a browser, so here it keeps each tune and how to
+// end it.
 vi.mock("../sound/tunes", () => ({ playTune: vi.fn(), stopTune: vi.fn() }));
 
 const TUNE: PlayedWork = {
@@ -30,10 +31,6 @@ const TUNE: PlayedWork = {
     ", on the flute over the pluck, about 40 seconds, ",
     { time: MORNING },
   ],
-  sound: "flute",
-  underSound: "pluck",
-  seconds: 40,
-  notes: [{ at: 0, seconds: 0.625, pitches: [74], under: false }],
   earlier: [],
   earlierLabel: null,
 };
@@ -82,19 +79,13 @@ const CLOSED: DaysData = {
       "Written today",
       [
         {
+          number: 7,
           title: { text: "Moss" },
           at: MORNING,
           status: [{ said: { text: "a poem" } }, ", ", { time: MORNING }],
-          parts: [
-            {
-              title: { text: "Moss" },
-              part: null,
-              said: { text: "Moss on the stones\nkeeps the rain." },
-            },
-          ],
-          shown: 0,
         },
         {
+          number: 9,
           title: { text: "The Bridge" },
           at: { ...MORNING, datetime: "2026-12-01T16:00:00+09:00" },
           status: [
@@ -102,23 +93,11 @@ const CLOSED: DaysData = {
             ", Part 2 of The Lantern Keeper, ",
             { time: MORNING },
           ],
-          parts: [
-            {
-              title: { text: "The Lamp" },
-              part: "Part 1 of The Lantern Keeper",
-              said: { text: "It began with a lamp." },
-            },
-            {
-              title: { text: "The Bridge" },
-              part: "Part 2 of The Lantern Keeper",
-              said: { text: "Then came the bridge." },
-            },
-          ],
-          shown: 1,
         },
       ],
       "Nothing of its own written today yet.",
     ),
+    opening: "Opening...",
     close: "Close",
     before: "The part before",
     after: "The part after",
@@ -176,9 +155,44 @@ const OPEN: DaysData = {
   },
 };
 
-// hearth, as the app asks it: today's thoughts only when asked for.
+// What hearth gives of today's writing: a poem, and a serial's part opening at
+// its own.
+const TEXTS: Record<string, WorkText> = {
+  [writingPath(7)]: {
+    parts: [
+      {
+        title: { text: "Moss" },
+        part: null,
+        said: { text: "Moss on the stones\nkeeps the rain." },
+      },
+    ],
+    shown: 0,
+  },
+  [writingPath(9)]: {
+    parts: [
+      {
+        title: { text: "The Lamp" },
+        part: "Part 1 of The Lantern Keeper",
+        said: { text: "It began with a lamp." },
+      },
+      {
+        title: { text: "The Bridge" },
+        part: "Part 2 of The Lantern Keeper",
+        said: { text: "Then came the bridge." },
+      },
+    ],
+    shown: 1,
+  },
+};
+
+// hearth: today's thoughts only when asked for, and writing when opened.
 function hearthSays(closed: DaysData, open: DaysData = OPEN) {
-  fakeHearth((path) => (path.endsWith("?thoughts=1") ? open : closed));
+  fakeHearth((path) => {
+    if (path.startsWith("/api/writing")) {
+      return TEXTS[path];
+    }
+    return path.endsWith("?thoughts=1") ? open : closed;
+  });
 }
 
 // The page, at `path`.
@@ -300,7 +314,8 @@ it("shows what it wrote by title alone, each opening whole in a popup", async ()
   expect(moss.closest("li")?.textContent).toBe(`Moss a poem, ${MORNING.shown}`);
   expect(screen.queryByText(/keeps the rain/)).toBeNull();
   fireEvent.click(moss);
-  const text = screen.getByText(/keeps the rain/);
+  expect(screen.getByText("Opening...")).toBeTruthy();
+  const text = await screen.findByText(/keeps the rain/);
   expect(text.className).toBe("work-text");
   // Its lines as they were written, for a poem.
   expect(text.textContent).toBe("Moss on the stones\nkeeps the rain.");
@@ -340,7 +355,7 @@ it("plays what it made up with its button, and stops it", async () => {
   );
   expect(play.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(play);
-  expect(playTune).toHaveBeenCalledWith(TUNE, expect.any(Function));
+  expect(playTune).toHaveBeenCalledWith(TUNE.number, expect.any(Function));
   const stop = screen.getByRole("button", { name: "Stop" });
   expect(stop.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(stop);
@@ -365,6 +380,7 @@ it("turns the sound on as a tune is played, if it was off, so it is heard", asyn
 it("lists a reworked tune's earlier versions under it, each to play", async () => {
   const before: PlayedWork = {
     ...TUNE,
+    number: 2,
     title: { text: "Clock Weights" },
     at: { ...MORNING, datetime: "2026-11-30T15:00:00+09:00" },
   };
@@ -390,7 +406,7 @@ it("lists a reworked tune's earlier versions under it, each to play", async () =
   expect(earlier?.contains(play ?? null)).toBe(false);
   // The earlier version plays on its own, on the same player as the newest.
   if (playBefore) fireEvent.click(playBefore);
-  expect(playTune).toHaveBeenCalledWith(before, expect.any(Function));
+  expect(playTune).toHaveBeenCalledWith(2, expect.any(Function));
   expect(playBefore?.textContent).toBe("Stop");
   expect(play?.textContent).toBe("Play");
 });
@@ -403,7 +419,7 @@ it("goes back and forth through a serial's parts in its popup", async () => {
     "Part 2 of The Lantern Keeper",
   );
   fireEvent.click(bridge);
-  expect(screen.getByText("Then came the bridge.")).toBeTruthy();
+  expect(await screen.findByText("Then came the bridge.")).toBeTruthy();
   const before = screen.getByRole("button", { name: "The part before" });
   const after = screen.getByRole("button", { name: "The part after" });
   expect((after as HTMLButtonElement).disabled).toBe(true);

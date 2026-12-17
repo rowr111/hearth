@@ -1,13 +1,16 @@
-// What it wrote of its own, as Its days and the gallery's cabinet show it: by title
-// alone (WorkTitles), each opening whole in a popup (WorkReader), which goes back
-// and forth through the parts of a serial.
+// What it wrote, listed by title, each opening in a popup that asks hearth for its
+// text then.
 
-import type { WorkPart, WrittenWork } from "./data/shared";
+import { ASK_EVERY_MS, useAsked } from "./data/asking";
+import type { WorksWords, WorkText, WrittenWork } from "./data/shared";
 import { SaidText, Sentence } from "./shown";
 
-// What it wrote, by title, each with its form, which part of its serial it is or
-// how many parts its serial has, and when, as its line under it says in the
-// page's language: a title opens it whole (`open`).
+// Where hearth gives what it wrote, whole, by its number.
+export function writingPath(number: number): string {
+  return `/api/writing?work=${number}`;
+}
+
+// What it wrote, by title, with the line under each; a title opens it.
 export function WorkTitles({
   works,
   open,
@@ -35,23 +38,26 @@ export function WorkTitles({
   );
 }
 
-// Something it wrote, whole: the part `part` of `parts`, by its title, which part
-// it is, and its text, line breaks kept; with buttons to the part before and after
-// it, where there are any.
+// Something it wrote, asked for while open, at `part` (null: the one it opens at),
+// with buttons through a serial's parts.
 export function WorkReader({
-  parts,
+  number,
   part,
   go,
-  before,
-  after,
+  words,
 }: {
-  parts: WorkPart[];
-  part: number;
+  number: number;
+  part: number | null;
   go: (part: number) => void;
-  before: string;
-  after: string;
+  words: WorksWords;
 }) {
-  const shown = parts[part];
+  const text = useAsked<WorkText>(writingPath(number), ASK_EVERY_MS);
+  if (!text) {
+    return <p className="status">{words.opening}</p>;
+  }
+  const { parts } = text;
+  const at = part ?? text.shown;
+  const shown = parts[at];
   if (!shown) {
     return null;
   }
@@ -66,19 +72,15 @@ export function WorkReader({
       </p>
       {parts.length > 1 && (
         <p className="answer">
-          <button
-            type="button"
-            disabled={part === 0}
-            onClick={() => go(part - 1)}
-          >
-            {before}
+          <button type="button" disabled={at === 0} onClick={() => go(at - 1)}>
+            {words.before}
           </button>{" "}
           <button
             type="button"
-            disabled={part === parts.length - 1}
-            onClick={() => go(part + 1)}
+            disabled={at === parts.length - 1}
+            onClick={() => go(at + 1)}
           >
-            {after}
+            {words.after}
           </button>
         </p>
       )}

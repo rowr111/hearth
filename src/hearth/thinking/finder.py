@@ -1,16 +1,7 @@
 """What the resident comes across: made up by the model for the place, or picked from
-the list.
-
-Plain code decides when something is come across and which kind it is: an object to
-pick up, or a sight to look at. The model is told where the resident is and which
-kind, and makes up one thing that could be there. It gives its name ("a blue
-feather") and the rest of its line ("caught in the reeds"), joined into one line
-that begins with the name; a broken object says what is wrong with it too ("two of
-its ribs are bent").
-
-What it says is checked (made_up_thing, which checks the gifts the model makes up
-too). When the model cannot be asked, or its answer does not hold up, something
-listed is come across instead, as it always is with simple rules, and it is whole.
+the list. Plain code decides when, and whether an object or a sight; the model makes
+up one thing that could be there. What it says is checked (made_up_thing); when it
+cannot be asked, or its answer does not hold up, something listed is found, whole.
 """
 
 import logging
@@ -42,9 +33,8 @@ MAX_REST_WORDS = MAX_WORDS - MAX_NAME_WORDS
 MAX_WRONG_WORDS = 10
 # What a name begins with, so "kept a blue feather" reads right.
 ARTICLES = ("a ", "an ", "some ")
-# A broken one's line says what is wrong with it, which only what is wrong may say,
-# when the rest of it shares this many of the main words of what is wrong (or all
-# of them, when there are fewer).
+# Main words a broken thing's line shares with its fault before it counts as telling
+# it, which only `wrong` may.
 SAID_WRONG_WORDS = 2
 
 # Its name, and the rest of its line after the name.
@@ -57,9 +47,7 @@ BROKEN_FIND_SCHEMA = object_schema(
 
 @dataclass(frozen=True, slots=True)
 class FindContext:
-    """Where the resident is and how things stand, and the moment; which kind of
-    thing to come across; the names it must not be like; and whether it is broken
-    (only ever an object)."""
+    """What to come across, and where; `broken` only ever for an object."""
 
     around: Surroundings
     at: datetime
@@ -72,14 +60,12 @@ class Finder(Protocol):
     def find(
         self, context: FindContext, rng: random.Random
     ) -> tuple[Find, bool] | None:
-        """What it comes across, and whether it was made up; or None if nothing
-        can be found."""
+        """What it comes across and whether made up, or None if nothing can be."""
         ...
 
 
 class ScriptedFinder:
-    """With simple rules: something listed for the place, of the kind asked for
-    when one can be."""
+    """With simple rules: something listed for the place, of the kind if it can be."""
 
     def __init__(self, finds: Finds) -> None:
         self.finds = finds
@@ -94,8 +80,7 @@ class ScriptedFinder:
 
 
 class ModelFinder:
-    """The model makes up what it comes across, with the small model; when it cannot
-    be asked, or its answer does not hold up, something listed instead."""
+    """The small model makes up what it comes across, or else something listed."""
 
     def __init__(
         self,
@@ -200,8 +185,7 @@ def find_prompt(context: FindContext) -> str:
 
 
 def parse_find(text: str, context: FindContext, species: str = "") -> Find | None:
-    """The find the model made up, or None, logged, if it does not hold up: not the
-    JSON asked for, or not a thing that holds up."""
+    """The find the model made up, or None, logged, if it does not hold up."""
     data = json_object(text, "find made up")
     if data is None:
         return None
@@ -221,12 +205,8 @@ def parse_find(text: str, context: FindContext, species: str = "") -> Find | Non
 def made_up_thing(
     data: Any, broken: bool, avoid: Sequence[str], species: str, what: str
 ) -> tuple[str, str, str | None] | None:
-    """A thing the model made up, from the object it answered with: its name, its
-    line (its name and the rest, joined), and what is wrong with it if it is
-    `broken`; or None, logged as the `what` ("find made up"), if it does not hold
-    up. It needs a short name with "a", "an" or "some", one short line, and for a
-    broken one a short clause its line does not say too; it may not call the
-    resident by its kind, or be like what it must not be like (`avoid`)."""
+    """A find or gift the model made up: its name, its whole line, and what is wrong
+    if `broken`; or None, logged as `what`, if it does not hold up."""
     try:
         name = line_of(data["name"])
         rest = line_of(data["rest"])
@@ -239,8 +219,7 @@ def made_up_thing(
     if not lowered.startswith(ARTICLES) or len(name.split()) > MAX_NAME_WORDS:
         log.warning("The %s had no proper name: %r", what, name)
         return None
-    # The rest may begin with the name again, as a whole line would.
-    # Or with "found" or "saw" before it, as its log reads it.
+    # The rest may repeat the name, perhaps after "found" or "saw".
     for start in (lowered, f"found {lowered}", f"saw {lowered}"):
         if rest.lower() == start or rest.lower().startswith(f"{start} "):
             rest = rest[len(start) :].strip()
@@ -269,17 +248,15 @@ def made_up_thing(
 
 
 def joined(name: str, rest: str) -> str:
-    """A made-up thing's line: its name, and the rest of the line after it, if any
-    (with no space before a comma or semicolon it begins with)."""
+    """Its name and the rest of its line, with no space before a "," or ";"."""
     if not rest:
         return name
     return f"{name}{rest}" if rest.startswith((",", ";")) else f"{name} {rest}"
 
 
 def says_wrong(rest: str, wrong: str) -> bool:
-    """Whether the rest of a broken thing's line says what is wrong with it: it
-    shares SAID_WRONG_WORDS of the main words of what is wrong, or all of them when
-    there are fewer ("with a bent tip", for "its tip is bent")."""
+    """Whether a broken thing's line tells its fault: it shares SAID_WRONG_WORDS of
+    its main words, or all if fewer ("with a bent tip", for "its tip is bent")."""
     faults = content_words(wrong)
     shared = content_words(rest) & faults
     return bool(faults) and len(shared) >= min(SAID_WRONG_WORDS, len(faults))

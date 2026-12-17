@@ -18,11 +18,11 @@ from loop_town import (
     live,
     local,
     locked_on,
+    make_loop,
     threads_loop,
 )
 
 from hearth import storage
-from hearth.loop import Loop
 from hearth.loop.night import TRY_REFLECTING_AGAIN_AFTER
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
@@ -144,8 +144,8 @@ def test_a_new_belief_shows_in_the_feed(conn):
         started = AFTERNOON - timedelta(days=1, minutes=number)
         growth.record(started, nap, Snapshot(nap.label, started, 0.4, {}), 0.6, {}, 0.4)
     reflector = FakeReflector([ProposedBelief("Naps restore me.", nap.label, "lifts")])
-    loop = Loop(
-        conn, TOWN, clock, Prefer("tidy the den"), growth=growth, reflector=reflector
+    loop = make_loop(
+        conn, clock, Prefer("tidy the den"), growth=growth, reflector=reflector
     )
     loop.step()
     assert 'came to believe: "Naps restore me."' in feed(conn, "noticed")
@@ -183,9 +183,8 @@ def test_a_line_its_day_bears_out_is_learned_and_can_be_let_go_of(conn):
         ]
     )
     character = Character(conn, Identity("Juniper", "raccoon"))
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         growth=Growth(conn),
@@ -226,9 +225,8 @@ def test_reflection_is_shown_the_owner_s_lines_and_may_let_an_unlocked_one_go(co
     )
     reflector = FakeReflector()
     reflector.let_go_all, reflector.let_go_evidence = True, "found a blue feather"
-    Loop(
+    make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         growth=Growth(conn),
@@ -252,9 +250,8 @@ def test_each_night_s_summary_and_notes_are_kept_and_carried_forward(conn, tmp_p
     reflector.notes = ["Try the clock spring.", "Write to the Keeper."]
     nights = Nights(conn)
     writer = FakeWriter()
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("write in the diary"),
         writer=writer,
@@ -290,9 +287,8 @@ def test_the_night_and_the_diary_are_given_the_same_day_a_year_before(conn, tmp_
     # A year before the 27th, and none a year before the 26th.
     kept = nights.record(date(2026, 11, 27) - year, then, "I met the heron.", ())
     reflector, writer = FakeReflector(), FakeWriter()
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("write in the diary"),
         writer=writer,
@@ -362,9 +358,8 @@ def test_a_night_that_fails_partway_is_undone_and_looked_back_on_again(
     reflector = FakeReflector([ProposedBelief("Naps restore me.", nap.label, "lifts")])
     reflector.summary = "I found the old clock."
     nights = Nights(conn)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         growth=growth,
@@ -705,9 +700,8 @@ def settling_loop(conn, reflector, settled):
         [note], yesterday + timedelta(hours=1), "My favorite color is blue, like a jay."
     )
     board.pin(yesterday + timedelta(hours=2), "wish", "I wish for a blue lantern.")
-    return Loop(
+    return make_loop(
         conn,
-        TOWN,
         ManualClock(AFTERNOON),
         Prefer("tidy the den"),
         growth=Growth(conn),
@@ -771,9 +765,8 @@ def viewing_loop(conn, tmp_path, reflector, views):
     yesterday = AFTERNOON - timedelta(days=1)
     diary = Diary(tmp_path / "diary")
     diary.write(yesterday, "The stream was loud and cold today. I liked it.")
-    return Loop(
+    return make_loop(
         conn,
-        TOWN,
         ManualClock(AFTERNOON),
         Prefer("tidy the den"),
         diary=diary,

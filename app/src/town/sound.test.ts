@@ -1,11 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { PlayedWork } from "../data/shared";
 import { playTune, tunePlaying } from "../sound/tunes";
 import { putOn, toggleSound } from "./sound";
 
-// The browser's sound, which jsdom has not, stood in for: awake, as after a click,
-// though turning it on never finishes waking it, so the door never plays; and
-// whether the sound is on, off at first.
+// jsdom has no sound: here it is awake, as after a click, but turning it on never
+// finishes, so the door never plays. The sound starts off.
 const sound = vi.hoisted(() => ({ on: false }));
 vi.mock("../sound/ear", () => ({
   earNow: () => ({ state: "running" }),
@@ -23,8 +21,6 @@ vi.mock("../sound/tunes", () => ({
   tunePlaying: vi.fn(() => false),
 }));
 
-const TUNE = { number: 7, title: { text: "Lantern Waltz" } } as PlayedWork;
-
 afterEach(() => {
   window.localStorage.clear();
   sound.on = false;
@@ -32,11 +28,11 @@ afterEach(() => {
 
 it("puts on a tune from the jukebox whenever it can play, heard or not, never over one playing", () => {
   // With the sound off, it plays on unheard, to be heard once the sound is on.
-  putOn(TUNE);
-  expect(playTune).toHaveBeenCalledExactlyOnceWith(TUNE, expect.any(Function));
+  putOn(7);
+  expect(playTune).toHaveBeenCalledExactlyOnceWith(7, expect.any(Function));
   // A tune the visitor put on is never cut off.
   vi.mocked(tunePlaying).mockReturnValue(true);
-  putOn(TUNE);
+  putOn(7);
   expect(playTune).toHaveBeenCalledOnce();
 });
 

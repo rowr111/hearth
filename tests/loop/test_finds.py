@@ -4,9 +4,8 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from loop_town import AFTERNOON, TOWN, Prefer, feed, local, locked_on
+from loop_town import AFTERNOON, TOWN, Prefer, feed, local, locked_on, make_loop
 
-from hearth.loop import Loop
 from hearth.state import load_state
 from hearth.town.clock import ManualClock
 from hearth.town.finds import COLLECTION_SIZE, Find, Finds
@@ -26,7 +25,7 @@ BUTTON = Find("a brass button", "home", "object", "a brass button in the floorbo
 
 def finds_loop(conn, clock, mind):
     finds = Finds(conn, [BUTTON])
-    return Loop(conn, TOWN, clock, mind, rng=Lucky(1), finds=finds), finds
+    return make_loop(conn, clock, mind, rng=Lucky(1), finds=finds), finds
 
 
 def test_exploring_can_come_across_something_which_it_then_holds(conn):
@@ -160,9 +159,8 @@ def test_what_the_finder_makes_up_is_kept_as_made_up_with_where_it_was(conn):
     feather = Find("a blue feather", "home", "object", "a blue feather under the door")
     finder = Making(feather)
     finds = Finds(conn, [BUTTON])
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         rng=Lucky(1),
@@ -203,9 +201,8 @@ def test_plain_code_says_whether_what_it_finds_is_broken_and_the_feed_says_so(co
     finder = Making(box)
     finds = Finds(conn, [])
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         rng=Lucky(1),
@@ -225,9 +222,8 @@ def test_plain_code_says_whether_what_it_finds_is_broken_and_the_feed_says_so(co
 def test_an_object_is_broken_only_about_a_third_of_the_time(conn):
     finder = Making(Find("a tin box", "home", "object", "a tin box"))
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         rng=Unlucky(1),

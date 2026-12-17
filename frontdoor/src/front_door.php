@@ -3,30 +3,13 @@
 declare(strict_types=1);
 
 /*
- * The front door: the website anyone outside reaches, on a web host, so no one
- * ever reaches the machine hearth runs on. It serves the public view as hearth last
- * sent it (see from_hearth and sent): the app at each of the public pages, the
- * files it loads, and its data in each visitor's language (see language), which
- * the app asks for again every second or two. Until hearth has sent the app, its
- * pages say the town is opening soon. The language picker keeps a visitor's choice
- * in a cookie, as hearth's own does, and /health answers that it is up, with the
- * version deployed when the deploy command asks on the host (it writes VERSION
- * beside this file; see health). What comes in at
- * the door waits in a queue for hearth to fetch, do and answer (see store and
- * from_hearth): the owner's forms, and a friend's note (see forms). The owner and
- * invited friends log in with links of their own, and
- * out again (see signing_in). Whoever is logged in is served their own view, as
- * hearth sends it while they watch (see sent): the owner, every page as their own
- * page has it, with their own pages (see owner); a friend, Letters with the form to
- * write, and the town's cards. Nothing else is here.
+ * The front door: the website outsiders reach, so no one reaches hearth's machine.
+ * It serves what hearth last sent, in each visitor's language; queues the owner's
+ * forms and friends' notes and gifts for hearth; and logs the owner and friends in
+ * with links of their own, serving each their own view while they watch.
  *
- * Every answer carries the same security headers as hearth's own pages: nothing
- * is loaded from anywhere else, and no other site may show these pages inside its
- * own. The app's pages may also run the app's own scripts, and those may ask the
- * front door itself for their data, and show its pictures, which are the resident's
- * paintings alone, as hearth sent them; nothing else. It is reached over HTTPS alone:
- * plain HTTP is sent there, and a browser that has come over HTTPS is told to come
- * only that way for a year (HSTS).
+ * Every answer carries hearth's own security headers, and it is reached over HTTPS
+ * alone (HSTS for a year).
  */
 
 namespace FrontDoor;
@@ -40,9 +23,8 @@ require_once __DIR__ . '/signing_in.php';
 require_once __DIR__ . '/forms.php';
 require_once __DIR__ . '/owner.php';
 
-// The public view's pages, all the app's, as hearth serves them, and the owner's
-// own, served to the owner alone; where the language picker's links go; and the
-// types of what is served.
+// The public pages, the owner's own, the language picker's path, and the types
+// served.
 const PUBLIC_PAGES = ['/', '/details', '/self', '/days', '/memories', '/letters', '/about'];
 const OWNER_PAGES = ['/note', '/friends'];
 const PICKER_PATH = '/language';
@@ -50,11 +32,11 @@ const HTML = 'text/html; charset=utf-8';
 const TEXT = 'text/plain; charset=utf-8';
 const JSON = 'application/json';
 
-// The app's pages, as hearth's own app policy has it; and where a painting's picture
-// is served, by its number (see sent).
+// The app's pages' policy, as hearth's; and where paintings and tunes are served.
 const APP_POLICY = "default-src 'none'; style-src 'self'; script-src 'self'; "
     . "connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
 const PAINTING_PATH = '~^/paintings/([1-9][0-9]{0,9})\.webp$~';
+const TUNE_PATH = '~^/tunes/([1-9][0-9]{0,9})\.json$~';
 const WEBP = 'image/webp';
 // Where the app asks for the Town page's panels, which carry the gift form.
 const PANELS_PATH = '/api/town';
@@ -65,19 +47,14 @@ const SECURITY_HEADERS = [
     'Referrer-Policy' => 'same-origin',
     'Cache-Control' => 'no-store',
 ];
-// How long a browser is to come here only over HTTPS once it has been here that way
-// (HSTS), in seconds: a year. For this site alone, not every site under its domain,
-// which may have no HTTPS; and never preloaded into browsers.
+// HSTS for a year, for this site alone (not its whole domain), never preloaded.
 const HTTPS_ONLY_FOR = 365 * 24 * 60 * 60;
 // What a host may look like, as a request names it: a name, and maybe a port.
 const HOST = '~^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$~';
-// What the cookies' names begin with over HTTPS: browsers take a cookie so named
-// only from this very site, sent only over HTTPS, for all of it, so no other site
-// under the same domain can set one (see session_cookie_name, language_cookie).
+// The cookies' prefix over HTTPS, so no other site under the domain can set one.
 const COOKIE_PREFIX = '__Host-';
 
-// The pages the front door has of its own: the opening page, until hearth has sent
-// the app, and the one for anything not found.
+// The front door's own pages: before hearth sends the app, and not found.
 const OPENING_PAGE = <<<'HTML'
     <!doctype html>
     <html lang="en">
@@ -117,13 +94,11 @@ const NOT_FOUND_PAGE = <<<'HTML'
     HTML;
 
 /**
- * Answer the request being served, with the front door's settings in `$config`; or,
- * for one over plain HTTP, send it to HTTPS (see https_address).
+ * Answer the request, or send plain HTTP to HTTPS.
  */
 function serve(array $config): void
 {
-    // Plain HTTP is sent to HTTPS, but under PHP's own server, which runs the front
-    // door on this machine and in the tests.
+    // Not under PHP's own server, which runs it locally and in the tests.
     if (!over_https() && PHP_SAPI !== 'cli-server') {
         $to = https_address($_SERVER['HTTP_HOST'] ?? null, $_SERVER['REQUEST_URI'] ?? '/');
         if ($to === null) {
@@ -145,7 +120,7 @@ function serve(array $config): void
         respond($status, JSON, json_encode($answer, JSON_THROW_ON_ERROR));
         return;
     }
-    // The database cannot be opened just now (see store): say so, and nothing more.
+    // The database cannot be opened just now: say so, and nothing more.
     try {
         serve_asked($config, $method, $path);
     } catch (\RuntimeException) {
@@ -154,10 +129,8 @@ function serve(array $config): void
 }
 
 /**
- * Answer a request that is not one of hearth's: logging in or out, a form (see
- * forms), or looking, at what is there for whoever is logged in on the
- * device it comes from (see visitor): the owner's pages for the owner alone, and
- * each one's own view for them alone.
+ * Answer a visitor's request: logging in or out, a form, or a page or its data, as
+ * the one logged in on that device may see it.
  */
 function serve_asked(array $config, string $method, string $path): void
 {
@@ -193,23 +166,23 @@ function serve_asked(array $config, string $method, string $path): void
             || ($visitor !== null && kept_as(view_data($visitor['person']), $data) !== null)
             => serve_data($config, $data, $visitor, $headersOnly),
         preg_match(PAINTING_PATH, $path, $painting) === 1
-            => serve_painting($config, $painting[1], $headersOnly),
+            => serve_work(work_kept($config, PAINTINGS, $painting[1]), WEBP, $headersOnly),
+        preg_match(TUNE_PATH, $path, $tune) === 1
+            => serve_work(work_kept($config, TUNES, $tune[1]), JSON, $headersOnly),
         default => serve_shell_file($config, $path, $headersOnly),
     };
 }
 
 /**
- * The picture of the painting `$number`, as hearth sent it, to anyone, as the
- * public view's data is; or not here.
+ * A painting or a tune as hearth sent it, to anyone; or not found.
  */
-function serve_painting(array $config, string $number, bool $headersOnly): void
+function serve_work(?string $kept, string $type, bool $headersOnly): void
 {
-    $picture = painting_picture($config, $number);
-    if ($picture === null) {
+    if ($kept === null) {
         respond(404, HTML, NOT_FOUND_PAGE, [], $headersOnly);
         return;
     }
-    respond(200, WEBP, $picture, [], $headersOnly);
+    respond(200, $type, $kept, [], $headersOnly);
 }
 
 /**
@@ -234,10 +207,8 @@ function serve_app_page(array $config, bool $headersOnly): void
 }
 
 /**
- * The path the data asked for at `$path` is sent and kept by (see SENT_DATA): Its
- * days with today's thoughts open, when it asks for them; one of MONTH_PATHS with a
- * month of earlier letters open, when it names one (see is_month); or else the path
- * itself.
+ * The path the data at `$path` is kept by, with its query when it is one kept
+ * apart (today's thoughts, or ASKED_DATA's).
  */
 function data_path(string $path): string
 {
@@ -245,20 +216,16 @@ function data_path(string $path): string
     if ($path === '/api/days' && $thoughts === '1') {
         return '/api/days?thoughts=1';
     }
-    $month = $_GET['month'] ?? null;
-    $asked = is_string($month) ? $path . '?month=' . $month : '';
-    return is_month($asked) ? $asked : $path;
+    $question = ASKED_DATA[$path]['question'] ?? null;
+    $answer = $question === null ? null : ($_GET[$question] ?? null);
+    $asked = is_string($answer) ? $path . '?' . $question . '=' . $answer : '';
+    return asked_data($asked) !== null ? $asked : $path;
 }
 
 /**
- * The data last sent for `$path`, in the visitor's language, or, before any has
- * been, that there is nothing yet (the app keeps asking). For whoever is logged in
- * on this device (`$visitor`), their own view of it, if their view has it (see
- * view_data), a friend's Town page panels with their gift form marked (see
- * their_gift_form); and for the owner, their pages' data asked with a search or a
- * question queued for hearth (see take_owners_read). A month of earlier letters (see
- * is_month) is marked as wanted in the view it is asked in, so hearth makes and sends
- * it while it is (see want).
+ * The data last sent for `$path` in the visitor's language, from their own view if
+ * it has it; 503 until there is some. Data asked with something open is marked
+ * wanted, so hearth sends it; the owner's searches go to hearth's queue.
  */
 function serve_data(array $config, string $path, ?array $visitor, bool $headersOnly): void
 {
@@ -268,7 +235,7 @@ function serve_data(array $config, string $path, ?array $visitor, bool $headersO
         return;
     }
     $theirs = $visitor !== null && kept_as(view_data($visitor['person']), $path) !== null;
-    if (is_month($path)) {
+    if (asked_data($path) !== null) {
         want(open_store($config), $theirs ? $visitor['person'] : ANYONE, $path);
     }
     $sent = sent_data($config, $language, $path, $theirs ? $visitor['person'] : null);
@@ -283,8 +250,7 @@ function serve_data(array $config, string $path, ?array $visitor, bool $headersO
 }
 
 /**
- * The stylesheet, the town's art and map, or one of the app's files, as hearth
- * last sent them; anything else is not here.
+ * A file of the shell as hearth last sent it, or not found.
  */
 function serve_shell_file(array $config, string $path, bool $headersOnly): void
 {
@@ -302,9 +268,7 @@ function serve_shell_file(array $config, string $path, bool $headersOnly): void
 }
 
 /**
- * Keep the language chosen on the picker (see language_cookie), and send the
- * visitor back to the page they were on, if it is one of the public pages (or, for
- * the `$owner`, one of theirs), or else to the town.
+ * Keep the picker's choice and send the visitor back to their page, or the town.
  */
 function choose_language(bool $owner, bool $headersOnly): void
 {
@@ -329,10 +293,7 @@ function over_https(): bool
 }
 
 /**
- * Where a request that came over plain HTTP to `$host` (as it names the host), for
- * `$uri`, is sent instead: the same address over HTTPS; or null if the host is not
- * one this could be. The same way it was asked (308), so a form is sent again as it
- * was.
+ * The HTTPS address for a plain HTTP request, or null for a host this cannot be.
  */
 function https_address(?string $host, string $uri): ?string
 {
@@ -343,9 +304,7 @@ function https_address(?string $host, string $uri): ?string
 }
 
 /**
- * The security headers every answer carries (see SECURITY_HEADERS), and, over
- * HTTPS (`$https`), that browsers are to come here only that way for a while
- * (HTTPS_ONLY_FOR).
+ * The security headers every answer carries, with HSTS over HTTPS.
  */
 function security_headers(bool $https): array
 {
@@ -356,9 +315,7 @@ function security_headers(bool $https): array
 }
 
 /**
- * What /health answers: "ok" and, asked from the host's command line (`$sapi`, as
- * deploy asks it there), the version deployed; asked over the web, "ok" alone, as
- * no one outside needs to know which version runs.
+ * What /health answers: "ok", with the version only on the host's command line.
  */
 function health(array $config, string $sapi): string
 {
@@ -366,8 +323,7 @@ function health(array $config, string $sapi): string
 }
 
 /**
- * The version deployed, as the deploy command wrote it, or "not deployed" when
- * the code was never deployed (as when it runs in the tests).
+ * The version deployed, or "not deployed" (as in the tests).
  */
 function version(array $config): string
 {
@@ -379,8 +335,7 @@ function version(array $config): string
 }
 
 /**
- * Send an answer: its status, its type, the security headers (see
- * security_headers) and any `$more` headers, and its body, unless only the headers
+ * Send an answer with the security headers, and its body unless only the headers
  * were asked for.
  */
 function respond(int $status, string $type, string $body, array $more = [], bool $headersOnly = false): void

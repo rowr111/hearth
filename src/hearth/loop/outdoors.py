@@ -1,7 +1,6 @@
-"""What comes to the resident from outside its choosing: the weather, which it hears,
-which may wet it outdoors and wake it on a wild night; the small things that happen
-to it now and then (see happenings); and the town's chores running out (see
-chores)."""
+"""What comes to the resident from outside its choosing: the weather, which may wet
+it outdoors and wake it on a wild night; the small things that happen now and then;
+and the town's chores running out."""
 
 import logging
 from datetime import datetime
@@ -24,13 +23,13 @@ from hearth.town.weather import (
     weather_to_json,
 )
 
-# A wild night (a storm, or a strong wind) wakes it once: this much less rested, and
-# a memory this strong. Getting wet outdoors makes a memory this strong.
+# A wild night wakes it once, this much less rested; how strong being woken, and
+# getting wet outdoors, are remembered.
 WOKEN_REST = 0.15
 WOKEN_MEMORY_STRENGTH = 0.6
 WET_MEMORY_STRENGTH = 0.5
 
-# How strong the memory of a chore running out starts, such as the lamp going out.
+# How strong the memory of a chore running out starts.
 CHORE_MEMORY_STRENGTH = 0.5
 
 log = logging.getLogger(__name__)
@@ -44,13 +43,12 @@ class Outdoors:
         happener: Happener | None = None,
         chores: Chores | None = None,
     ) -> None:
-        """`weather` is where the real weather comes from, if anywhere. `happener`
-        makes up or picks the small things that happen to it now and then, if
-        anything does, and `chores` how the town's chores stand."""
+        """`weather` is where the real weather comes from, `happener` what happens
+        now and then, and `chores` how the town's chores stand; each, if any."""
         self.life = life
         self.weather_source = weather
-        # The weather heard before a restart, while it still counts, so the first
-        # weather heard is compared with it to tell whether the weather has turned.
+        # The weather heard before a restart, while it still counts, to tell whether
+        # the first heard has turned.
         self.weather: Weather | None = (
             still_counts(weather.known, real_clock(life.clock).now())
             if weather is not None
@@ -59,9 +57,8 @@ class Outdoors:
         # When the sleep it was last woken from began, so a wild night wakes it once.
         self._woken_from: datetime | None = None
         self.happener = happener
-        # When the next happening comes (a random moment, see next_moment), and the
-        # happenings of the last few days, which none may be like, kept so a
-        # restart neither brings the next one early nor repeats one.
+        # When the next happening comes, and the last few days' happenings, which
+        # none may be like; kept, so a restart neither brings one early nor repeats.
         saved_happenings = load_state_value(life.conn, "happenings") or {}
         upcoming = saved_happenings.get("next")
         self.next_happening = datetime.fromisoformat(upcoming) if upcoming else None
@@ -95,17 +92,18 @@ class Outdoors:
             and self.weather is not None
             and self.weather.kind != before.kind
         )
+        if not turned and known is heard:
+            return False
         # What was heard, and the feed's line if it turned, go in together.
         with transaction(self.life.conn):
             if known is not None and known is not heard:
                 save_state(self.life.conn, "weather", weather_to_json(known), now)
             if turned:
-                # The weather keeps real time, but what happens to the resident keeps
-                # the town's.
+                # In the town's time, though the weather keeps real time.
                 self.life.memory.add_feed(
                     self.life.clock.now(), "noticed", TURNS[self.weather.kind]
                 )
-        return turned or known is not heard
+        return True
 
     def rises(self, place: str) -> dict[str, float]:
         """How much faster needs rise, per hour, at a place in this weather."""
@@ -149,9 +147,8 @@ class Outdoors:
     # --- Happenings and chores -----------------------------------------------------
 
     def happen(self, now: datetime) -> bool:
-        """Now and then, at a random moment, something small happens that it cannot
-        control (see happenings). Returns True if the next moment was set, or
-        something happened."""
+        """Now and then, at a random moment, something small happens to it. Returns
+        True if the next moment was set, or something happened."""
         if self.happener is None:
             return False
         if self.next_happening is None:
@@ -200,9 +197,9 @@ class Outdoors:
             self.chores.tend(chore, at)
 
     def note_chores_run_out(self, now: datetime) -> bool:
-        """Put each chore that has just run out in the feed, once, and remember it, all
-        at once. Returns True if any had."""
-        if self.chores is None:
+        """Put each chore that has just run out in the feed, once, and remember it,
+        together; the write lock is taken only then. Returns True if any had."""
+        if self.chores is None or not self.chores.unnoted_out(now):
             return False
         with transaction(self.life.conn):
             out = self.chores.newly_out(now)

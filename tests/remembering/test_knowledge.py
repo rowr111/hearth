@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
+from hearth.records import Records
 from hearth.remembering.fixation import name_word
 from hearth.remembering.keys import letter_key, place_key
 from hearth.remembering.knowledge import (
@@ -75,12 +77,9 @@ def knowing(conn, kept=(), practiced=()):
     letters, board = Letters(conn), Board(conn)
     knowledge = Knowledge(
         TOWN,
+        Records(finds=finds, letters=letters, board=board, practice=practice),
         "the Keeper",
         names=("Juniper", "the Keeper"),
-        finds=finds,
-        letters=letters,
-        board=board,
-        practice=practice,
     )
     return knowledge, letters, board
 
@@ -105,7 +104,7 @@ def test_a_kept_find_is_known_with_when_and_where_it_was_found(conn):
 
 def test_a_made_up_find_is_known_by_how_coming_across_it_read(conn):
     knowledge, _, _ = knowing(conn)
-    finds = knowledge.finds
+    finds = knowledge.records.finds
     feather = Find("a blue feather", "stream", "object", "a blue feather in the reeds")
     finds.record(feather, NOW - timedelta(hours=2), made_up=True)
     finds.keep_held(NOW - timedelta(hours=1))
@@ -147,8 +146,9 @@ def test_people_and_their_notes_and_its_replies_are_known_but_not_unread_notes(c
 
 def test_a_friend_is_known_by_their_username_and_how_much_they_have_written(conn):
     knowledge, letters, _ = knowing(conn)
-    knowledge.people = People(conn)
-    mossy = knowledge.people.add("Mossy", NOW - timedelta(days=40))
+    people = People(conn)
+    knowledge.records = replace(knowledge.records, people=people)
+    mossy = people.add("Mossy", NOW - timedelta(days=40))
     read(letters, mossy.id, "Hello from Mossy!", days_ago=30)
     read(letters, mossy.id, "The reeds again.", days_ago=3)
     note = read(letters, mossy.id, "And again.", days_ago=1)
@@ -312,7 +312,7 @@ def test_what_it_said_about_itself_comes_up_wherever_what_it_is_about_does(conn)
     settled.revise(
         [blue], ["Dear Keeper, my favorite color is blue."], NOW - timedelta(days=3)
     )
-    knowledge = Knowledge(TOWN, "the Keeper", settled=settled)
+    knowledge = Knowledge(TOWN, Records(settled=settled), "the Keeper")
     line = 'you have said about yourself, 3 days ago: "My favorite color is blue."'
     for moment in (
         Moment(text="What color do you like best?", person=FRIEND),
@@ -331,7 +331,7 @@ def test_what_it_thinks_of_a_place_comes_up_with_the_place(conn):
         reflection_day(NOW),
         NOW,
     )
-    knowledge = Knowledge(TOWN, "the Keeper", views=views)
+    knowledge = Knowledge(TOWN, Records(views=views), "the Keeper")
     line = (
         "what you think of the path by the stream (you are starting to think so): "
         '"The stream wakes me up."'

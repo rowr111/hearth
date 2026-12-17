@@ -1,20 +1,12 @@
-// The Its days page, in three columns: looking back (last night's look back, and
-// the days before in brief); today (today's diary, what it wrote, painted and made
-// up at the keyboard of its own, and today's thoughts); and its things (what it found
-// and kept, the threads it closed, and the noticeboard). What it wrote shows by
-// title alone, each opening whole in a popup, which goes back and forth through the
-// parts of a serial (see Works); what it painted by title too, each opening large in
-// a popup (see Painting); and what it made up by title, each with a button that
-// plays it (see Tune).
-// Today's thoughts can number a few hundred, so they open with a
-// link, which keeps them open in the page's address; hearth only sends them while
-// they are open.
+// The Its days page, in three columns: looking back, today, and its things.
+// Today's thoughts can number a few hundred, so they open with a link, kept in the
+// page's address, and hearth sends them only while they are open.
 
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { dataPath, type PageData } from "../data/asking";
 import type { Days as DaysData } from "../data/days";
-import type { PaintedWork, WrittenWork } from "../data/shared";
+import type { PaintedWork } from "../data/shared";
 import { useSpeaker } from "../Frame";
 import { PaintedTitles, PaintingShown } from "../Painting";
 import { Popup } from "../Popup";
@@ -30,8 +22,7 @@ import {
 import { TuneItem, usePlayer } from "../Tune";
 import { WorkReader, WorkTitles } from "../Works";
 
-// The page's data, with today's thoughts while its address has them open
-// ("?thoughts=1").
+// The page's data, with today's thoughts while open ("?thoughts=1").
 const DATA: PageData = { path: "/api/days", passes: ["thoughts"] };
 
 export function Days() {
@@ -130,9 +121,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
   );
 }
 
-// Today's thoughts: how many, behind a link that opens them, or, once open, all of
-// them, newest first, with a link that closes them. Opening and closing them keeps
-// the page where it is.
+// Today's thoughts, behind a link that opens them without moving the page.
 function DayThoughts({
   thoughts,
   open,
@@ -176,8 +165,7 @@ function DayThoughts({
   );
 }
 
-// What it painted of its own today, by title, each with its form and when: a
-// title opens it large in a popup.
+// What it painted today, each opening large.
 function PaintedToday({ paintings }: { paintings: DaysData["paintings"] }) {
   // The painting open in the popup.
   const [looking, setLooking] = useState<PaintedWork | null>(null);
@@ -201,9 +189,7 @@ function PaintedToday({ paintings }: { paintings: DaysData["paintings"] }) {
   );
 }
 
-// What it made up at the keyboard today, by title, each with its form, sounds,
-// length and when, and a button that plays it, or stops it, with its earlier
-// versions under it if it reworked one.
+// What it made up at the keyboard today, each with a button that plays it.
 function PlayedToday({ tunes }: { tunes: DaysData["tunes"] }) {
   const { playing, toggle } = usePlayer();
   return (
@@ -224,13 +210,12 @@ function PlayedToday({ tunes }: { tunes: DaysData["tunes"] }) {
   );
 }
 
-// What it wrote of its own today, by title, each with its form, which part of its
-// serial it is, if it is one, and when: a title opens it whole in a popup.
+// What it wrote today, each opening whole in a popup.
 function WrittenToday({ works }: { works: DaysData["works"] }) {
-  // The piece open in the popup, and which of its parts shows.
+  // The piece open, and the part chosen (null: the one it opens at).
   const [reading, setReading] = useState<{
-    work: WrittenWork;
-    part: number;
+    number: number;
+    part: number | null;
   } | null>(null);
   return (
     <section className="works">
@@ -238,7 +223,7 @@ function WrittenToday({ works }: { works: DaysData["works"] }) {
       {works.items.length ? (
         <WorkTitles
           works={works.items}
-          open={(work) => setReading({ work, part: work.shown })}
+          open={(work) => setReading({ number: work.number, part: null })}
         />
       ) : (
         <p>{works.nothing}</p>
@@ -247,15 +232,14 @@ function WrittenToday({ works }: { works: DaysData["works"] }) {
         open={reading !== null}
         onClose={() => setReading(null)}
         close={works.close}
-        top={reading?.part}
+        top={reading && `${reading.number} ${reading.part}`}
       >
         {reading && (
           <WorkReader
-            parts={reading.work.parts}
+            number={reading.number}
             part={reading.part}
             go={(part) => setReading({ ...reading, part })}
-            before={works.before}
-            after={works.after}
+            words={works}
           />
         )}
       </Popup>

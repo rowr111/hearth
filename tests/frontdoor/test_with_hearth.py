@@ -3,6 +3,7 @@ own public view serves it; and what comes in at the door, done by hearth and
 answered."""
 
 import json
+from contextlib import closing
 from dataclasses import replace
 
 from fakes import NOW, RESIDENT, TOWN, built_app
@@ -52,7 +53,10 @@ def test_what_hearth_sends_it_is_served_as_the_public_view_serves_it(tmp_path):
     door = start_front_door(PHP, tmp_path / "door", SECRET, port)
     try:
         wait_for(port)
-        Sender(f"http://127.0.0.1:{port}", SECRET, context, app).send_round()
+        with closing(
+            Sender(f"http://127.0.0.1:{port}", SECRET, context, app)
+        ) as sender:
+            sender.send_round()
         pages = sorted(APP_PAGES - OWNERS_PAGES)
         shell = ["/style.css", "/api/town/art", "/api/town/map", *app.files]
         for path in [*pages, *shell, *PUBLIC_DATA]:
@@ -90,7 +94,10 @@ def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(tmp_p
         note = ["/api/note", mossy.id, "ja", {"note": "Hello from the door!"}]
         (queued_id,) = enqueue(folder, note)
         app = built_app(tmp_path / "dist")
-        Sender(f"http://127.0.0.1:{port}", SECRET, context, app).send_round()
+        with closing(
+            Sender(f"http://127.0.0.1:{port}", SECRET, context, app)
+        ) as sender:
+            sender.send_round()
         [sent] = Letters(conn).waiting_to_screen()
         assert (sent.person, sent.text) == (mossy.id, "Hello from the door!")
         (kept,) = queued(folder)
@@ -125,10 +132,10 @@ def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     folder, port = tmp_path / "door", free_port()
     door = start_front_door(PHP, folder, SECRET, port)
+    app = built_app(tmp_path / "dist")
+    sender = Sender(f"http://127.0.0.1:{port}", SECRET, context, app)
     try:
         wait_for(port)
-        app = built_app(tmp_path / "dist")
-        sender = Sender(f"http://127.0.0.1:{port}", SECRET, context, app)
         sender.send_round()
         owner = {"Cookie": f"{COOKIE}={device_of(log_in(port, owner_link(folder))[1])}"}
         sent = {
@@ -156,6 +163,7 @@ def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view
         menu = json.loads(ask(port, "/api/frame")[2])["menu"]
         assert "/friends" not in [link["path"] for link in menu]
     finally:
+        sender.close()
         door.terminate()
         door.wait(timeout=10)
         conn.close()
@@ -170,11 +178,10 @@ def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     folder, port = tmp_path / "door", free_port()
     door = start_front_door(PHP, folder, SECRET, port)
+    app = built_app(tmp_path / "dist")
+    sender = Sender(f"http://127.0.0.1:{port}", SECRET, context, app)
     try:
         wait_for(port)
-        sender = Sender(
-            f"http://127.0.0.1:{port}", SECRET, context, built_app(tmp_path / "dist")
-        )
         sender.send_round()
         owner = {"Cookie": f"{COOKIE}={device_of(log_in(port, owner_link(folder))[1])}"}
         sent = {
@@ -194,6 +201,7 @@ def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
         friend = {"Cookie": f"{COOKIE}={device_of(log_in(port, token)[1])}"}
         assert json.loads(ask(port, "/api/me", headers=friend)[2])["name"] == "Moss"
     finally:
+        sender.close()
         door.terminate()
         door.wait(timeout=10)
         conn.close()
@@ -209,11 +217,10 @@ def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
     code = Devices(conn).new_code("phone", NOW)
     folder, port = tmp_path / "door", free_port()
     door = start_front_door(PHP, folder, SECRET, port)
+    app = built_app(tmp_path / "dist")
+    sender = Sender(f"http://127.0.0.1:{port}", SECRET, context, app)
     try:
         wait_for(port)
-        sender = Sender(
-            f"http://127.0.0.1:{port}", SECRET, context, built_app(tmp_path / "dist")
-        )
         sender.send_round()
         owner = {"Cookie": f"{COOKIE}={device_of(log_in(port, owner_link(folder))[1])}"}
         sent = {
@@ -238,6 +245,7 @@ def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
         assert done("/api/note", {"note": "Not signed."})[0] == 403
         assert [letter.text for letter in Letters(conn).latest()] == ["Paired."]
     finally:
+        sender.close()
         door.terminate()
         door.wait(timeout=10)
         conn.close()

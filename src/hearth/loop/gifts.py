@@ -1,21 +1,13 @@
 """Gifts from visitors (see town.gifts and thinking.offering): the gifts offered each
-real day, to the owner and to each friend who visits, taking a gift out of the
-willow's hollow, and washing food in the stream and eating it. Once in its paws, a
-gift is kept or put back (turned down) as anything it finds is, and something to
-mend may go to the workshop's shelf (see loop.finds and loop.workbench).
+real day, to the owner and to each friend who visits, taking one out of the willow's
+hollow, and eating food. Once in its paws, a gift is kept or put back as any find is
+(see loop.finds).
 
-The owner's gifts are offered at the real day's first tick. A friend's are offered
-the first time hearth sees them watching at the front door that day (see
-Sender.watching), one friend a tick at most, as each may be a call to the model;
-until then, they are offered the last they had. Each set is made with the day's
-ideas (see thinking.gift_ideas), which the big model thinks up once a real day,
-before the day's first set: if it cannot, the latest ideas kept are used. They are
-kept in a random order, and each set that day is dealt the next share of them, in
-turn (see GiftIdeas.dealt).
-
-Taking a gift out eases its need for company a little (GIFT_COMPANY), whoever left
-it, as someone thought of it; food eases its rest a little more, as the activity of
-eating it says (see places.toml)."""
+The owner's gifts are offered at the real day's first tick, a friend's the first
+time hearth sees them watching that day, one friend a tick. Each set is made from
+the day's ideas, which the big model thinks up once a real day (the latest kept, if
+it cannot), each set dealt the next share. Taking a gift out eases its need for
+company a little (GIFT_COMPANY), whoever left it."""
 
 import logging
 from collections.abc import Callable, Collection
@@ -49,13 +41,11 @@ class Gifting:
         idea_maker: IdeaMaker | None = None,
         watching: Callable[[], Collection[str]] | None = None,
     ) -> None:
-        """`finding` keeps what it finds, gifts among them; without its finds there
-        is no hollow. `offerings` keeps the gifts offered each real day, and
-        `offerer` makes them up or picks them; without both, nothing is offered.
-        `idea_maker` thinks up the day's ideas they are made with; without it, the
-        latest kept are used, if any. `watching` says who is watching at the front
-        door now (the owner, as hearth names them, and friends, by id); without it,
-        only the owner is offered gifts."""
+        """`finding` keeps what it finds, gifts among them (no hollow without its
+        finds). `offerings` keeps each day's gifts and `offerer` makes them, both
+        needed to offer any; `idea_maker` thinks up the day's ideas (the latest kept,
+        without); `watching` says who watches at the front door (the owner alone,
+        without)."""
         self.life = life
         self.finding = finding
         self.offerings = offerings
@@ -149,7 +139,7 @@ class Gifting:
         if finds is None:
             return
         with transaction(self.life.conn):
-            first = not finds.gifts()
+            first = not finds.any_gifts()
             taken = finds.take_waiting()
             if taken is None:
                 return

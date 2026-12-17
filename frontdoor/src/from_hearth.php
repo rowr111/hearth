@@ -3,38 +3,31 @@
 declare(strict_types=1);
 
 /*
- * What hearth sends the front door (see sent): the shell, to /from-hearth/shell,
- * answered with the numbers of the paintings kept here, so hearth sends only those
- * it does not have; the public view's data, to /from-hearth/data; each painting's
- * picture, once, to /from-hearth/painting; and hearth's turn at the queue
- * (see store), at /from-hearth/queue, which brings the answers to what it did and
- * the friends it has revoked, and is answered with what is waiting for it, who is
- * watching, the owner or friends, and which months of earlier letters are wanted,
- * and in whose view. Each push is checked before
- * anything is taken from it: no bigger than MAX_PUSH_BYTES; signed with the secret
- * only hearth and the front door share (HMAC-SHA256 over its time, its path and its
- * body, compared in constant time), so no one else can send one; within
- * PUSH_WINDOW_MS of the front door's clock, and later than the last push taken, so
- * none can be sent again. Until the front door has a secret, it takes nothing.
- * Pushes are taken one at a time. A push comes packed, as letters, digits, "-" and
- * "_" alone, so a host's web firewall finds nothing in it to turn away, and is
- * unpacked only once its signature shows it is hearth's (see unpacked).
+ * What hearth pushes to the front door (PUSH_PATHS). The shell's answer names the
+ * paintings and tunes kept, so hearth sends only the rest; hearth's turn at the
+ * queue is answered with what is waiting, who is watching and what is wanted.
+ *
+ * A push is taken only if small enough, signed with the shared secret, within
+ * PUSH_WINDOW_MS and later than the last; one at a time. It comes packed in letters
+ * and digits, unpacked only once its signature is checked.
  */
 
 namespace FrontDoor;
 
 const MAX_PUSH_BYTES = 4 * 1024 * 1024;
 const PUSH_WINDOW_MS = 5 * 60 * 1000;
-const PUSH_PATHS = ['/from-hearth/shell', '/from-hearth/data', '/from-hearth/queue', '/from-hearth/painting'];
-// What a packed push is written in: base64url's letters, without its "=" (see
-// unpacked).
+const PUSH_PATHS = [
+    '/from-hearth/shell',
+    '/from-hearth/data',
+    '/from-hearth/queue',
+    '/from-hearth/painting',
+    '/from-hearth/tunes',
+];
+// What a packed push is written in: base64url's letters, without its "=".
 const PACKED_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /**
- * Take a push to `$path` (one of PUSH_PATHS): its status, and what to answer, which
- * on success is the version of the shell the front door now serves, or, for hearth's
- * turn at the queue, what is waiting for it there, who is watching, and which months
- * are wanted.
+ * Take a push to `$path`: its status, and what to answer.
  */
 function take_push(array $config, string $path): array
 {
@@ -75,6 +68,7 @@ function take_push(array $config, string $path): array
         '/from-hearth/data' => data_problem($sent),
         '/from-hearth/queue' => turn_problem($sent),
         '/from-hearth/painting' => painting_problem($sent),
+        '/from-hearth/tunes' => tunes_problem($sent),
     };
     if ($problem !== null) {
         return [400, ['refused' => $problem]];
@@ -87,19 +81,20 @@ function take_push(array $config, string $path): array
         // A PDOException, from the queue's database, is a RuntimeException too.
         try {
             if ($path === '/from-hearth/queue') {
-                // Its answers kept as hearth sent them, so an empty object in one
-                // stays one.
+                // Its answers as sent, so an empty object stays one.
                 $answers = json_decode($json)->answers;
                 $answer = exchange($config, [...$sent, 'answers' => $answers]);
             } else {
                 match ($path) {
                     '/from-hearth/shell' => keep_shell($config, $sent),
                     '/from-hearth/painting' => keep_painting($config, $sent),
+                    '/from-hearth/tunes' => keep_tunes($config, $sent),
                     default => keep_data($config, $sent),
                 };
                 $answer = ['shell' => current_shell($config)['version'] ?? null];
                 if ($path === '/from-hearth/shell') {
-                    $answer['paintings'] = paintings_held($config);
+                    $answer['paintings'] = works_held($config, PAINTINGS);
+                    $answer['tunes'] = works_held($config, TUNES);
                 }
             }
             write_whole($last, (string) $sentAt);
@@ -111,9 +106,7 @@ function take_push(array $config, string $path): array
 }
 
 /**
- * What hearth packed into a push's `$body` (see hearth's sending.packed): its
- * letters, digits, "-" and "_" read as base64url, then decompressed with gzip, to
- * no more than MAX_PUSH_BYTES; or null if it is not that.
+ * What hearth packed into `$body` (base64url, then gzip), or null.
  */
 function unpacked(string $body): ?string
 {
@@ -129,8 +122,7 @@ function unpacked(string $body): ?string
 }
 
 /**
- * Do `$work` while holding the front door's lock on what it is sent, so two pushes
- * never interleave; its answer.
+ * Do `$work` holding the push lock, so two pushes never interleave.
  */
 function one_at_a_time(array $config, callable $work): array
 {
@@ -150,7 +142,7 @@ function one_at_a_time(array $config, callable $work): array
 }
 
 /**
- * The front door's clock, in milliseconds since 1970, as hearth's pushes are timed.
+ * The time in milliseconds, as hearth's pushes are timed.
  */
 function now_ms(): int
 {

@@ -1,28 +1,25 @@
-"""Reaching the chosen provider: a client for its kind of API, at its address, with
-its key from .env (the setting models/models.toml names), as a Provider."""
+"""Reaching the chosen provider: a client for its API, with its key from .env. Each
+API's library is slow to load, so it loads when its provider is first connected."""
 
 import os
 
-import anthropic
-import openai
+lazy import anthropic
+lazy import openai
 
 from hearth.config import given
 from hearth.thinking.models import ProviderSettings
-from hearth.thinking.providers.claude import ClaudeProvider
-from hearth.thinking.providers.openai_compatible import OpenAICompatibleProvider
 from hearth.thinking.providers.request import Provider
+lazy from hearth.thinking.providers.claude import ClaudeProvider
+lazy from hearth.thinking.providers.openai_compatible import OpenAICompatibleProvider
 
-# The key sent to a server that wants none, as most on one's own machine do: the
-# openai client will not go without one.
+# The key sent to a server that wants none: the openai client will not go without.
 NO_KEY = "none"
-# The clients never try a call again themselves: hearth does, once, for what may
-# pass by itself.
+# The clients never retry: hearth does, once, for what may pass by itself.
 NO_RETRIES = 0
 
 
 def connect(settings: ProviderSettings, timeout: float) -> Provider:
-    """The provider `settings` describe, waiting up to `timeout` seconds for one try
-    at a call."""
+    """The provider `settings` describe, waiting up to `timeout` seconds a try."""
     key = given(os.environ.get(settings.key)) if settings.key else None
     if settings.api == "anthropic":
         client = anthropic.Anthropic(

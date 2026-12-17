@@ -1,8 +1,7 @@
 from datetime import timedelta
 
-from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed
+from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed, make_loop
 
-from hearth.loop import Loop
 from hearth.loop.keyboard import TUNES_OFFERED
 from hearth.making.tunes import IN_JUKEBOX, describe, read_tune
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
@@ -20,9 +19,8 @@ RAIN = "sound bell\ntempo 92\nmelody E5:1 G5:1 A5:2\nmelody C5:2 D5:1 E5:1 C5:4"
 
 
 class KeyboardComposer:
-    """A composer answering with `tunes`, in turn (nothing once they run out), and
-    going back over each with `listened` (None: it does not), keeping what it was
-    given; it has it in it to play while `able`."""
+    """Composes `tunes` in turn, then nothing, going back over each with
+    `listened`, if any; it can play while `able`."""
 
     def __init__(self, *tunes, listened=None, able=True):
         self.tunes = list(tunes)
@@ -45,9 +43,8 @@ class KeyboardComposer:
 
 def keyboard_loop(conn, composer, **more):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("make up a tune"),
         writer=DeskWriter(),

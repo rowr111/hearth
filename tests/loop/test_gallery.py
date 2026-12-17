@@ -7,10 +7,10 @@ from loop_town import (
     TOWN,
     ChooseFirst,
     feed,
+    make_loop,
     offered,
 )
 
-from hearth.loop import Loop
 from hearth.making.cabinet import MOST_TOP_FOLDERS, Cabinet
 from hearth.making.paintings import PICTURE_TYPE, picture_file
 from hearth.making.tunes import describe, read_tune
@@ -26,9 +26,8 @@ from hearth.town.clock import ManualClock
 
 
 def gallery_loop(conn, clock):
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("look over your work"),
         works=Works(conn),
@@ -103,9 +102,8 @@ class Tidying:
 def tidy_over_work(conn, tidier):
     """Look over its work at the gallery with `tidier`, and finish."""
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("look over your work"),
         works=Works(conn),
@@ -257,9 +255,8 @@ class Revisiting:
 
 def bench_loop(conn, label, revisiter, **more):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst(label),
         works=Works(conn),
@@ -344,9 +341,8 @@ def test_what_it_chose_on_the_bench_carries_over_a_restart(conn):
     loop, clock = bench_loop(conn, "put on a tune from the jukebox", Revisiting("Rain"))
     loop.step()
     revisiter = Revisiting(None)
-    again = Loop(
+    again = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("tidy the den"),
         works=Works(conn),

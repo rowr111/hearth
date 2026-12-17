@@ -1,7 +1,5 @@
-"""What the front door serves: its own pages, before hearth has sent it anything;
-then the app's page and files and the public view's data, as hearth last sent
-them, in each visitor's language; and nothing else. And over HTTPS alone, plain
-HTTP sent there."""
+"""What the front door serves: its own pages before hearth sends anything, then
+what hearth last sent, in each visitor's language, over HTTPS alone."""
 
 import base64
 import http.client
@@ -264,7 +262,7 @@ def test_before_hearth_sends_anything_its_pages_say_the_town_is_opening(front_do
 def test_a_signed_shell_is_taken_and_the_app_served(front_door):
     assert push(front_door, "/from-hearth/shell", SHELL) == (
         200,
-        {"shell": "abc123", "paintings": []},
+        {"shell": "abc123", "paintings": [], "tunes": []},
     )
     for page in ("/", "/details", "/self", "/days", "/memories", "/letters"):
         status, headers, body = ask(front_door, page)
@@ -297,7 +295,7 @@ def test_a_new_shell_takes_the_place_of_the_old(front_door, tmp_path):
     newer = {**SHELL, "version": "def456", "files": {"/assets/index-2.js": "2"}}
     assert push(front_door, "/from-hearth/shell", newer) == (
         200,
-        {"shell": "def456", "paintings": []},
+        {"shell": "def456", "paintings": [], "tunes": []},
     )
     assert ask(front_door, "/assets/index-1.js")[0] == 404
     assert ask(front_door, "/assets/index-2.js")[2] == "2"
@@ -413,7 +411,7 @@ def test_a_painting_is_kept_by_its_number_and_served_to_anyone(front_door):
     push(front_door, "/from-hearth/painting", painting(3))
     assert push(front_door, "/from-hearth/shell", SHELL) == (
         200,
-        {"shell": "abc123", "paintings": [3, 7]},
+        {"shell": "abc123", "paintings": [3, 7], "tunes": []},
     )
 
 
@@ -435,3 +433,47 @@ def test_a_painting_is_kept_by_its_number_and_served_to_anyone(front_door):
 def test_a_painting_that_is_not_a_numbered_picture_is_refused(front_door, sent):
     assert push(front_door, "/from-hearth/painting", sent)[0] == 400
     assert picture_at(front_door, "/paintings/7.webp")[0] == 404
+
+
+# --- The resident's tunes -----------------------------------------------------------
+
+NOTES = '{"sound":"bell","underSound":"bell","seconds":2.0,"notes":[]}'
+
+
+def test_tunes_are_kept_by_their_numbers_and_served_to_anyone(front_door):
+    sent = {"tunes": [{"number": 7, "tune": NOTES}, {"number": 3, "tune": NOTES}]}
+    assert push(front_door, "/from-hearth/tunes", sent)[0] == 200
+    assert picture_at(front_door, "/tunes/7.json") == (
+        200,
+        "application/json",
+        NOTES.encode(),
+    )
+    for path in (
+        "/tunes/8.json",
+        "/tunes/07.json",
+        "/tunes/0.json",
+        "/tunes/7.js",
+        "/paintings/7.webp",
+    ):
+        assert picture_at(front_door, path)[0] == 404, path
+    # Taking the shell, it says which tunes it has.
+    assert push(front_door, "/from-hearth/shell", SHELL)[1]["tunes"] == [3, 7]
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        {},
+        {"tunes": []},
+        {"tunes": {"7": NOTES}},
+        {"tunes": [NOTES]},
+        {"tunes": [{"number": "7", "tune": NOTES}]},
+        {"tunes": [{"number": 0, "tune": NOTES}]},
+        {"tunes": [{"number": 7}]},
+        {"tunes": [{"number": 7, "tune": {"sound": "bell"}}]},
+        {"tunes": [{"number": 7, "tune": NOTES}, {"number": 8, "tune": "{"}]},
+    ],
+)
+def test_tunes_that_are_not_numbered_notes_are_refused_whole(front_door, sent):
+    assert push(front_door, "/from-hearth/tunes", sent)[0] == 400
+    assert picture_at(front_door, "/tunes/7.json")[0] == 404

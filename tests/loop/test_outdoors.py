@@ -1,14 +1,15 @@
 import random
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from loop_town import AFTERNOON, TOWN, Prefer, feed, live, local
+from loop_town import AFTERNOON, TOWN, Prefer, feed, live, local, make_loop
 
 from hearth import storage
-from hearth.loop import Loop
 from hearth.loop.outdoors import WOKEN_REST
 from hearth.storage import load_state_value, parse_db_time
 from hearth.thinking.happener import ScriptedHappener
+from hearth.thinking.mind import ScriptedMind
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.happenings import MIN_GAP, Happening
@@ -18,9 +19,8 @@ from hearth.town.weather import KEEP_FOR, WET_RISES, Weather
 
 
 class Skies:
-    """A stand-in for the weather source, with the weather set by hand: what it is
-    made with counts as heard before, at `at`, and what is set is heard on the next
-    look."""
+    """The weather set by hand: what it starts with was heard at `at`; what is set
+    is heard on the next look."""
 
     def __init__(self, kind=None, wind=10.0, at=AFTERNOON):
         self.at = at
@@ -36,7 +36,7 @@ class Skies:
 
 
 def weather_loop(conn, clock, mind, skies, **more):
-    return Loop(conn, TOWN, clock, mind, weather=skies, keeper="the Keeper", **more)
+    return make_loop(conn, clock, mind, weather=skies, keeper="the Keeper", **more)
 
 
 def offered_in_the_garden(tmp_path, kind, hour):
@@ -158,9 +158,8 @@ def test_something_small_happens_at_a_random_moment_and_not_again_soon(conn):
     robin = Happening("a robin sang", {"company": 0.3}, memory=0.4)
     wren = Happening("a wren hopped by", {"company": 0.2})
     happener = ScriptedHappener([robin, wren])
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         happener=happener,
@@ -187,15 +186,15 @@ def test_something_small_happens_at_a_random_moment_and_not_again_soon(conn):
 def test_the_next_moment_and_the_recent_happenings_outlast_a_restart(conn):
     clock = ManualClock(AFTERNOON)
     robin = Happening("a robin sang", {"company": 0.3})
-    loop = Loop(
-        conn, TOWN, clock, Prefer("tidy the den"), happener=ScriptedHappener([robin])
+    loop = make_loop(
+        conn, clock, Prefer("tidy the den"), happener=ScriptedHappener([robin])
     )
     loop.step()
     clock.advance(loop.outdoors.next_happening - clock.now())
     loop.step()
     loop.save()
-    again = Loop(
-        conn, TOWN, clock, Prefer("tidy the den"), happener=ScriptedHappener([robin])
+    again = make_loop(
+        conn, clock, Prefer("tidy the den"), happener=ScriptedHappener([robin])
     )
     assert again.outdoors.next_happening == loop.outdoors.next_happening
     assert [text for _, text in again.outdoors.recent_happenings] == ["a robin sang"]
@@ -208,8 +207,8 @@ def test_the_next_moment_and_the_recent_happenings_outlast_a_restart(conn):
 def test_what_only_happens_in_its_sleep_does_not_happen_awake(conn):
     clock = ManualClock(AFTERNOON)
     owl = Happening("an owl hooted", {"rest": 0.1}, asleep=True)
-    loop = Loop(
-        conn, TOWN, clock, Prefer("tidy the den"), happener=ScriptedHappener([owl])
+    loop = make_loop(
+        conn, clock, Prefer("tidy the den"), happener=ScriptedHappener([owl])
     )
     live(loop, clock, hours=30)
     assert "an owl hooted" not in feed(conn, "noticed")
@@ -217,7 +216,7 @@ def test_what_only_happens_in_its_sleep_does_not_happen_awake(conn):
 
 def test_with_no_happener_nothing_happens_and_no_moment_is_set(conn):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"))
+    loop = make_loop(conn, clock, Prefer("tidy the den"))
     live(loop, clock, hours=2)
     assert loop.outdoors.next_happening is None
 
@@ -226,8 +225,8 @@ def test_filling_the_lamp_keeps_it_going(conn):
     clock = ManualClock(AFTERNOON)
     chores = Chores(conn, TOWN)
     chores.tend("lamp", AFTERNOON - timedelta(hours=40))  # low already
-    loop = Loop(
-        conn, TOWN, clock, Prefer("fill the lamp", "tidy the den"), chores=chores
+    loop = make_loop(
+        conn, clock, Prefer("fill the lamp", "tidy the den"), chores=chores
     )
     assert chores.states(clock.now())["lamp"] == "low"
     live(loop, clock, hours=0.2)
@@ -239,7 +238,7 @@ def test_when_the_lamp_goes_out_it_hears_once_and_cannot_curl_up_by_it(conn):
     clock = ManualClock(AFTERNOON)
     chores = Chores(conn, TOWN)
     chores.tend("lamp", AFTERNOON - timedelta(hours=49))
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), chores=chores)
+    loop = make_loop(conn, clock, Prefer("tidy the den"), chores=chores)
     live(loop, clock, hours=1)
     assert feed(conn, "noticed").count("the lamp sputtered and went out") == 1
     assert conn.execute(
@@ -247,3 +246,19 @@ def test_when_the_lamp_goes_out_it_hears_once_and_cannot_curl_up_by_it(conn):
     ).fetchone()
     assert "lamp lit" not in loop.world.conditions
     assert "The lamp has gone out, and the den is dark." in loop.world.observe().notices
+
+
+def test_ticks_with_nothing_to_write_go_on_while_another_holds_the_write_lock(
+    conn, tmp_path
+):
+    clock = ManualClock(AFTERNOON)
+    mind = ScriptedMind(random.Random(1))
+    chores = Chores(conn, TOWN)
+    loop = weather_loop(conn, clock, mind, Skies("clear"), chores=chores)
+    live(loop, clock, hours=1)
+    with closing(storage.connect(tmp_path / "hearth.sqlite3")) as other:
+        other.execute("BEGIN IMMEDIATE")
+        for _ in range(5):
+            clock.advance(timedelta(seconds=1))
+            loop.step()
+        other.execute("ROLLBACK")

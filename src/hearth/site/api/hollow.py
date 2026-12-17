@@ -1,16 +1,11 @@
 """The old willow's hollow on the Town page: its card, which says how many gifts wait
-there, and to a friend at the front door how well the resident knows them; for the
-owner, and for a friend logged in at the front door, the form to
-leave one of their own day's gifts in it (see town.gifts), which the panels carry
-beside its newest thought and the feed, to open in a popup; and what the form does,
-leave one. The form is sent with the token its data carries, as the note page's are
-(see web for how the requests are checked).
+there (and to a friend at the front door how well the resident knows them), and the
+form to leave one of the day's gifts in it (see town.gifts), for the owner and for a
+friend logged in at the front door, with what the form does.
 
-Each giver has gifts of their own each day, and may leave each once. hearth notes
-which the owner left (see Offerings.mark_left); the front door notes which a friend
-left, and marks them in their form, as it alone knows who left a gift anonymously:
-it gives hearth such a gift as from someone it does not name (SOMEONE; see
-frontdoor.queue), which may be any friend's."""
+Each giver may leave each of their day's gifts once. hearth notes which the owner
+left; the front door notes a friend's, as it alone knows who left one anonymously,
+and gives hearth such a gift as from SOMEONE (see frontdoor.queue)."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -41,9 +36,9 @@ def hollow_card(
     a friend logged in at the front door, how well it knows them (see
     your_friendship)."""
     words, name = context.words, context.names.name
-    waiting = Finds(conn, ()).waiting()
+    waiting = Finds(conn, ()).how_many_waiting()
     if waiting:
-        tucked = words.say("cards.hollow.waiting", count=len(waiting), name=name)
+        tucked = words.say("cards.hollow.waiting", count=waiting, name=name)
     else:
         tucked = words.say("cards.hollow.nothing")
     return {

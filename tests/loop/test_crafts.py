@@ -16,9 +16,9 @@ from loop_town import (
     kept_texts,
     live,
     locked_on,
+    make_loop,
 )
 
-from hearth.loop import Loop
 from hearth.mail.people import KEEPER
 from hearth.resident.crafts import Crafts
 from hearth.resident.growth import Growth
@@ -145,7 +145,7 @@ def test_a_new_level_is_remembered_where_the_go_was_not_where_it_walked_after(
     for _ in range(2):  # one go short of learning
         practice.go("tinkering", AFTERNOON - timedelta(hours=1))
     mind = Plans("tinker at the workbench", "go home")
-    loop = Loop(conn, TOWN, clock, mind, practice=practice)
+    loop = make_loop(conn, clock, mind, practice=practice)
     loop.world.state.location = "workshop"
     loop.step()  # starts tinkering
     clock.advance(timedelta(minutes=45 + 3))
@@ -162,7 +162,7 @@ def test_each_go_at_a_craft_counts_toward_its_level(conn):
     mind = Prefer(
         "tinker at the workbench", "go to the workshop", "sort the jars of parts"
     )
-    loop = Loop(conn, TOWN, clock, mind, practice=practice)
+    loop = make_loop(conn, clock, mind, practice=practice)
     live(loop, clock, hours=2)
     standing = practice.standing("tinkering")
     assert standing is not None and standing.goes >= 1
@@ -190,9 +190,8 @@ def test_a_craft_left_unpracticed_is_set_aside_at_night(conn):
     craft = crafts.ask(WHITTLING, ["found a smooth piece of driftwood"], asked_at)
     crafts.answer(craft.id, True, asked_at)
     reflector = FakeReflector()
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         growth=Growth(conn),
@@ -216,9 +215,8 @@ def test_reflection_can_take_a_set_aside_craft_up_again(conn):
     crafts.set_aside_idle(AFTERNOON - timedelta(days=3), lambda name: None)
     reflector = FakeReflector()
     reflector.take_up = "whittling"
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         growth=Growth(conn),
@@ -237,7 +235,7 @@ def test_reaching_a_new_level_is_noticed_and_kept(conn):
     for go in range(2):
         practice.go("tinkering", AFTERNOON - timedelta(hours=go + 1))
     mind = Prefer("tinker at the workbench", "go to the workshop")
-    loop = Loop(conn, TOWN, clock, mind, practice=practice)
+    loop = make_loop(conn, clock, mind, practice=practice)
     live(loop, clock, hours=1)
     assert "began to learn tinkering" in feed(conn, "noticed")
     assert "began to learn tinkering" in kept_texts(conn)
@@ -257,9 +255,8 @@ def test_reflection_is_shown_the_tips_of_crafts_practiced_today_and_adds_one(con
     reflector.know_how = [
         ProposedTip("tinkering", "Oil a spring before fitting it.", "until I oiled it")
     ]
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("tidy the den"),
         growth=Growth(conn),

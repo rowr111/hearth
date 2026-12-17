@@ -1,25 +1,15 @@
-// Sounds on the Town page: the door's creak and thump as the resident goes in or out
-// (the town says when, see door), and a tune it puts on from the gallery's jukebox
-// (see putOn). Sound can only be made in the browser; it is made
-// there with the Web Audio API, so there are no sound files. It is off until the
-// speaker in the header's corner is pressed, which plays the door once, so it can be
-// heard at once; the choice is remembered in this browser (see sound/ear, which
-// keeps it, and keeps everything playing unheard while it is off), and a page loaded
-// with it on stays quiet until it is first clicked, since browsers let a page play
-// sound only after that: meanwhile the speaker shows dimmed, saying so. Nothing
-// plays while the tab is hidden.
+// Sounds on the Town page: the door as the resident goes in or out, and a tune it
+// puts on from the jukebox. Made with the Web Audio API, so there are no sound
+// files; nothing plays until the page is clicked or while the tab is hidden.
 
-import type { PlayedWork } from "../data/shared";
 import { earNow, earOut, setSound, soundNow, wakeEar } from "../sound/ear";
 import { playTune, tunePlaying } from "../sound/tunes";
 
-// How loud the door is at most (from 0 to 1, before the volume; see ear).
+// How loud the door is at most (from 0 to 1, before the volume).
 const VOLUME = 0.3;
 
-// The speaker pressed: the sound on or off, remembered (see sound/ear); turned on,
-// the door plays once, so it is heard at once; turned off, a tune playing plays on
-// unheard, heard again from wherever it has got to once the sound is on (a tune's
-// Stop is what stops it).
+// The speaker pressed: the sound on or off. Turned on, the door plays once; turned
+// off, a tune playing plays on unheard.
 export function toggleSound() {
   const turned = soundNow() === "off";
   setSound(turned);
@@ -28,8 +18,7 @@ export function toggleSound() {
   }
 }
 
-// A creak: a rough tone sliding down and wavering, through a narrow filter, so it
-// sounds like old wood.
+// A creak: a rough tone sliding down and wavering, like old wood.
 function creak(ear: AudioContext, at: number) {
   const tone = ear.createOscillator();
   tone.type = "sawtooth";
@@ -76,14 +65,12 @@ function thump(ear: AudioContext, at: number) {
   burst.start(at);
 }
 
-// Whether the sound is on and can be heard: the browser letting the page play it,
-// and the tab shown.
+// Whether the sound is on and can be heard.
 function heard(): boolean {
   return soundNow() === "on" && playable();
 }
 
-// Whether a tune can play: the browser letting the page play sound, and the tab
-// shown; heard, too, only while the sound is on (see heard).
+// Whether a tune can play, heard or not: the page may play sound, and the tab shows.
 export function playable(): boolean {
   const ear = earNow();
   return ear !== null && ear.state === "running" && !document.hidden;
@@ -100,12 +87,10 @@ export function door() {
   thump(ear, at + 0.4);
 }
 
-// A tune it put on from the gallery's jukebox, played from its start if it can play,
-// heard or not (with the sound off, it plays on unheard, to be heard from wherever
-// it has got to once the sound is on), to its end, even once it gets up; never over
-// a tune already playing, as one the visitor put on.
-export function putOn(tune: PlayedWork) {
+// The tune `number` it put on from the jukebox, played from its start, heard or
+// not; never over a tune already playing.
+export function putOn(number: number) {
   if (playable() && !tunePlaying()) {
-    void playTune(tune, () => {});
+    void playTune(number, () => {});
   }
 }

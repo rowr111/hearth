@@ -1,12 +1,10 @@
-"""The workbench and the workshop's shelf of half-mended things in the loop (see
-loop.workbench): putting something broken on the shelf, looking it over, and goes at
-the workbench mending what is on it into its collection."""
+"""The workbench and its shelf of half-mended things in the loop: shelving what is
+broken, looking it over, and mending it into the collection."""
 
 from datetime import timedelta
 
-from loop_town import AFTERNOON, TOWN, ChooseFirst, PracticeWriter, feed
+from loop_town import AFTERNOON, TOWN, ChooseFirst, PracticeWriter, feed, make_loop
 
-from hearth.loop import Loop
 from hearth.resident.crafts import Crafts
 from hearth.resident.practice import Practice
 from hearth.thinking.mending import LookedOver
@@ -45,13 +43,13 @@ def workshop_loop(conn, label, mender=None, writer=None):
     """A loop in the workshop that does `label` whenever it can."""
     clock = ManualClock(AFTERNOON)
     finds = Finds(conn, [])
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst(label),
         writer=writer if writer is not None else PracticeWriter(),
         finds=finds,
+        mending=Mending(conn),
         crafts=Crafts(conn, TOWN),
         practice=Practice(conn),
         mender=mender,

@@ -214,6 +214,26 @@ def test_each_walk_lists_what_can_be_done_on_arriving():
     ) in observation.render()
 
 
+def test_what_is_on_offer_comes_with_what_each_walk_leads_to_from_one_look():
+    asked = []
+
+    def conditions():
+        asked.append(1)
+        return frozenset()
+
+    world = World(
+        parse_town(SMALL),
+        ManualClock(AFTERNOON),
+        circumstances=Given(conditions_now=conditions),
+    )
+    on_offer = world.on_offer()
+    assert len(asked) == 1
+    assert labels(on_offer.moves) == ["go to the shed", "lie in the grass"]
+    assert {walk: labels(then) for walk, then in on_offer.after.items()} == {
+        "go to the shed": ["fix the chair"]
+    }
+
+
 def test_a_shuffled_observation_has_all_of_it_in_a_new_order():
     observation = Observation(
         time="It is afternoon.",

@@ -1,13 +1,6 @@
-"""The owner at the front door (see its owner.php): their pages and their view,
-theirs alone; their forms, and their pages' data asked with a search or a question,
-queued for hearth and answered once it has; and a friend revoked there, or at home,
-logged out once hearth says so.
-And a friend's view, as the owner's is sent and served, theirs alone (see its
-sent.php); and a friend's notes and gifts, queued as theirs and counted there, each
-of the day's gifts left once, with their gift form marked to match (see its
-forms.php). And a month of earlier letters, wanted in the view it is asked in, for
-hearth to send while it is, and given only while fresh (see its sent.php and
-store.php)."""
+"""The owner's and friends' own views at the front door: their forms and searches
+queued for hearth, revoking, a friend's notes and gifts counted, and data wanted
+while looked at."""
 
 import copy
 import hashlib
@@ -53,8 +46,7 @@ OWNER_VIEW = {
 
 @pytest.fixture
 def owner(front_door, tmp_path):
-    """A device the owner is logged in on, at a front door hearth has sent its shell:
-    its token."""
+    """A device the owner is logged in on, once hearth sent the shell: its token."""
     push(front_door, "/from-hearth/shell", SHELL)
     return device_of(log_in(front_door, owner_link(tmp_path))[1])
 
@@ -245,8 +237,8 @@ def test_only_the_door_s_own_page_sends_forms_for_someone_logged_in(
 def test_revoking_a_friend_at_the_door_waits_for_hearth(
     front_door, tmp_path, owner, friend
 ):
-    # Only hearth can check the owner's form is signed by a device of theirs, so
-    # the friend is logged out only once it has revoked them, and says so.
+    # Only hearth can check the owner's signature, so the friend stays logged in
+    # until hearth revokes them.
     queued_id(form(front_door, owner, "/api/revoke", {"person": FRIEND}))
     assert me(front_door, friend)["name"] == "Mossy"
     assert [item["kind"] for item in queued(tmp_path)] == ["/api/revoke"]
@@ -475,8 +467,7 @@ NOTE_MONTH = "/api/note?month=2026-11"
 
 
 def asked_ago(folder, milliseconds):
-    """Make every month wanted at the front door kept in `folder` asked for
-    `milliseconds` earlier."""
+    """Make everything wanted in `folder` asked `milliseconds` earlier."""
     conn = sqlite3.connect(folder / "store.sqlite3")
     with conn:
         conn.execute("UPDATE wanted SET asked_at = asked_at - ?", (milliseconds,))
@@ -537,12 +528,14 @@ def test_a_month_may_be_sent_only_in_a_view_with_its_page(front_door):
         assert push(front_door, DATA, sent)[0] == 400
 
 
-def test_no_more_months_are_wanted_in_a_view_than_a_few(front_door):
+def test_past_a_few_months_wanted_in_a_view_the_one_asked_longest_ago_gives_way(
+    front_door,
+):
     most = door_constant("store.php", "MOST_WANTED")
     months = [f"/api/letters?month=2026-{month:02}" for month in range(1, most + 2)]
     for month in months:
         ask(front_door, month)
-    assert [wanted["path"] for wanted in turn(front_door)["wanted"]] == months[:most]
+    assert [wanted["path"] for wanted in turn(front_door)["wanted"]] == months[1:]
 
 
 def test_a_month_not_sent_for_a_while_is_deleted(front_door, tmp_path):
@@ -557,10 +550,24 @@ def test_a_month_not_sent_for_a_while_is_deleted(front_door, tmp_path):
     assert (kept / "letters.json").is_file()
 
 
+def test_a_piece_of_writing_is_wanted_and_given_as_a_month_is(front_door, friend):
+    piece = "/api/writing?work=12"
+    assert ask(front_door, piece)[0] == 503
+    # A friend's view has the town's cards, so they may ask for one there too.
+    ask(front_door, piece, headers=on(friend))
+    assert turn(front_door)["wanted"] == [
+        {"person": "", "path": piece},
+        {"person": FRIEND, "path": piece},
+    ]
+    push(front_door, DATA, {"data": {"en": {piece: '{"parts": []}'}}})
+    assert ask(front_door, piece)[2] == '{"parts": []}'
+    # Not a number: nothing here.
+    assert ask(front_door, "/api/writing?work=x")[0] == 404
+
+
 # --- A friend's note ----------------------------------------------------------------
 
-# What the front door says, in its own English, to a friend who has left the day's
-# notes.
+# What the front door says to a friend who has left the day's notes.
 WRITTEN_OUT = (
     "You have written as many notes as a friend can for now. The page says when you "
     "can write again."
@@ -732,8 +739,7 @@ def test_no_link_is_made_for_a_friend_revoked_since_hearth_answered(
 
 # --- A friend's gift ----------------------------------------------------------------
 
-# What the front door says, in its own English, to a friend who has left as many
-# gifts as a friend may, and to one who chose one of the day's they left already.
+# What the front door says to a friend out of gifts, or giving one again.
 GIFTED_OUT = (
     "You have left as many gifts as a friend can for now. You can leave another a "
     "day after you left the first of these."
@@ -750,8 +756,7 @@ def test_a_friend_s_gift_is_queued_as_theirs_named_or_not(front_door, tmp_path, 
     push(front_door, "/from-hearth/shell", SHELL)
     named = queued_id(gift(front_door, friend, "1"))
     queued_id(gift(front_door, friend, "2", anonymous="1"))
-    # As theirs, to count it, even left anonymously (hearth is given that one as
-    # someone's: see the queue's tests).
+    # As theirs, to count it, even left anonymously.
     assert [
         (item["kind"], item["person"], json.loads(item["fields"]))
         for item in queued(tmp_path)
@@ -778,8 +783,7 @@ def test_a_friend_s_gifts_are_counted_and_each_left_once(front_door, tmp_path, f
     status, _, body = gift(front_door, friend, "9")
     assert (status, json.loads(body)) == (429, {"refused": [GIFTED_OUT]})
     assert len(queued(tmp_path)) == SHELL["gifts_a_day"]
-    # One hearth refused was never left, so it is neither counted nor left; one it
-    # took is both.
+    # One hearth refused was never left; one it took counts.
     turn(
         front_door,
         {
@@ -793,8 +797,7 @@ def test_a_friend_s_gifts_are_counted_and_each_left_once(front_door, tmp_path, f
 
 
 def test_a_gift_not_written_as_hearth_takes_it_is_refused(front_door, tmp_path, friend):
-    # As hearth would never take it, it is refused before it is counted, so the
-    # same gift written another way is never counted as another.
+    # Refused before it is counted, so one gift written two ways counts once.
     push(front_door, "/from-hearth/shell", SHELL)
     queued_id(gift(front_door, friend, "1"))
     for other in ("01", chr(0xFF11), "1 ", 1):
@@ -818,8 +821,8 @@ def test_a_friend_s_gifts_count_for_a_day_apart_from_notes_and_other_friends(
     queued_id(gift(front_door, friend, "9"))
 
 
-# A friend's Town page panels as hearth sends them: their gift form, the day's
-# gifts in it, none marked left, with an empty object in it, which must stay one.
+# A friend's Town page panels with their gift form, none left yet, and an empty
+# object that must stay one.
 THEIR_PANELS = {
     "updated": "Updated just now",
     "right": {

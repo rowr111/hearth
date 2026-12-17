@@ -16,9 +16,9 @@ from loop_town import (
     interests_loop,
     live,
     local,
+    make_loop,
 )
 
-from hearth.loop import Loop
 from hearth.making.works import LET_GO_AFTER, MOST_A_TOWN_DAY, WRITING, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
@@ -51,9 +51,8 @@ def test_the_entry_waits_to_be_translated_as_soon_as_it_is_written(conn, tmp_pat
     clock = ManualClock(AFTERNOON)
     translations = Translations(conn)
     translations.track()
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("write in the diary"),
         writer=FakeWriter(),
@@ -83,9 +82,8 @@ def test_the_diary_is_written_with_today_s_practice_notes(conn, tmp_path):
     crafts.add_note(AFTERNOON - timedelta(days=1), "tinkering", "yesterday's go")
     crafts.add_note(AFTERNOON - timedelta(hours=1), "tinkering", "today's go")
     writer = PracticeWriter()
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("write in the diary"),
         writer=writer,
@@ -143,9 +141,8 @@ def test_what_it_did_today_does_not_bring_back_the_first_time_it_did_it(conn, tm
 
 def desk_loop(conn, writer, **more):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("write something of your own"),
         writer=writer,
@@ -332,9 +329,8 @@ def test_an_older_diary_lets_juniper_reread_it(conn, tmp_path):
     diary = Diary(tmp_path / "diary")
     diary.write(AFTERNOON - timedelta(days=3), "I found a blue feather. It was lovely.")
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("read the old diary"),
         diary=diary,
@@ -353,9 +349,8 @@ def test_an_older_diary_lets_juniper_reread_it(conn, tmp_path):
 def test_without_older_entries_rereading_is_not_on_offer(conn, tmp_path):
     diary = Diary(tmp_path / "diary")
     diary.write(AFTERNOON, "Written today.")
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         ManualClock(AFTERNOON),
         ChooseFirst("read the old diary"),
         diary=diary,

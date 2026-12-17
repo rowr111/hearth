@@ -223,6 +223,15 @@ def test_reading_marks_how_it_stands_with_the_book(conn, tmp_path):
     assert shelf.last_struck(WALDEN) == "Slow."
 
 
+def test_how_far_follows_the_book_s_text_when_it_is_fetched_again(conn, tmp_path):
+    text = "\n\n".join(words(1500, start) for start in range(0, 9000, 1500))
+    shelf = shelf_with(conn, tmp_path, {WALDEN.key: text})
+    shelf.read(shelf.next_pages(WALDEN), NOW, "A cabin.", None, go_on=True)
+    far = shelf.how_far(WALDEN)
+    shelf_with(conn, tmp_path, {WALDEN.key: text + text})
+    assert shelf.how_far(WALDEN) == pytest.approx(far / 2)
+
+
 def test_a_book_finished_begins_again_from_the_start(conn, tmp_path):
     shelf = shelf_with(conn, tmp_path, {WALDEN.key: words(100)})
     pages = shelf.next_pages(WALDEN)

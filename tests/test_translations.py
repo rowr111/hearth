@@ -35,8 +35,7 @@ from hearth.translations import (
 TOWN = load_town()
 NOW = datetime(2026, 11, 29, 14).astimezone()
 FEED = "a line in {resident}'s feed of what it did, felt and noticed"
-# The names of what a new town's shelf of half-mended things starts with, and what is
-# wrong with each.
+# What a new town's shelf of half-mended things starts with, and what is wrong.
 SEEDED = (
     "a little brass music box",
     "an umbrella",
@@ -47,9 +46,8 @@ SEEDED = (
 
 @pytest.fixture
 def conn(conn):
-    """A new database, tracked as at a start, the names of what its shelf of
-    half-mended things starts with and what is wrong with each translated already,
-    so only what a test adds waits."""
+    """A new database, tracked as at a start, its shelf's starting things translated
+    already, so only what a test adds waits."""
     translations = Translations(conn)
     translations.track()
     translations.keep({name: {"en": name, "ja": name} for name in SEEDED}, NOW)

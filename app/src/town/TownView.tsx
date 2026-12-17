@@ -1,59 +1,17 @@
-// The town, drawn on a canvas in its frame (see draw), as hearth says the resident
-// is: every second it asks how the resident is; a walk's start and end come in real
-// time, so it moves smoothly between askings. It stops asking while the tab is
-// hidden, and tries its first load of the town's art and map again if hearth was not
-// there.
+// The town, drawn on a canvas, as hearth says the resident is: asked every second
+// (not while the tab is hidden), a walk moving smoothly between askings.
 //
-// While the resident is in an indoor place, the view fades from the town to that
-// place's room (see rooms.toml), and back when it leaves: the resident stands at the
-// spot of what it is doing, by the door when nothing is under way, in the middle for
-// anything without a spot of its own, or, sleeping or napping, lies in the bed with
-// z's above it (the room's in_bed, in what the room names its bed: the den's bed, the
-// workshop's old armchair; elsewhere, z's above its spot). The room
-// shows what is true: the lamp lit while it has oil, glowing warm at night, and the
-// shelf with finds on it once something is kept. Its windows show the sky's light,
-// the weather and a storm's lightning, kept to their glass, and the hour's light
-// reaches inside more softly. A click on a building opens its room, whether it is
-// there or not (a room it is not in shows without it), and a button on the frame
-// shows the town again ("Outside") or, from the town while it is indoors, the room
-// it is in ("Inside"). The view goes in and out with it only while it shows where
-// it is: one chosen elsewhere stays until the next choice. Shown the town while it
-// is indoors, it is not drawn standing outside but as a face bobbing over the place
-// it is in, as its z's do while it sleeps. Going in or out, the door can creak (see
-// sound), whatever the view; and a tune it puts on from the gallery's jukebox can
-// play, once for each time it sits down to listen, from the start even for a page
-// opened partway through, or once the browser first lets the page play sound; with
-// the sound off, it plays on unheard, heard from wherever it has got to once the
-// sound is on (see sound's putOn).
+// Indoors, the view fades to the room it is in, which shows what is true there (the
+// lamp, the shelf, the sky through its windows). A click on a building opens its
+// room, and the frame's button goes Outside or Inside; a view chosen stays until the
+// next choice. Going in or out, the door can creak, and a tune it puts on from the
+// jukebox plays once each time it sits down to listen.
 //
-// Some things are clickable (the mailbox, the noticeboard, the den's shelf and desk;
-// see map.toml): the pointer becomes a hand over them, and a click shows a card
-// beside one with what is in it, asked of hearth fresh. A click elsewhere, Escape,
-// or a change of view closes it. The gallery's cabinet (what it has written), its
-// frames, art storage, jukebox and record crate, and the den's bookshelf (what it
-// reads) open in a popup instead, over the page. The
-// noticeboard shows as many slips as there are
-// things pinned on it, up to three, and while something pinned is new to this
-// browser (not yet seen on the board's card, which it remembers), a "!" bobs over
-// the board.
-//
-// For newcomers, until this browser has seen them (see hints), a "?" bobs over each
-// clickable thing (held still on a device that asks for less motion), but over the
-// noticeboard while its "!" shows. A click on a marked thing takes away its own "?"
-// alone (going into a building too, so its room's things then show theirs), and
-// this browser remembers which have gone; once every one has, or the "?" button on
-// the frame turns them off, they are done, and this browser remembers it has seen
-// them. That button shows them all again, too. On a computer, with the mouse over a
-// clickable thing, its name shows by the pointer.
-//
-// On a phone-sized screen the town is seen through a camera (see camera), which
-// follows the resident. A finger (or the mouse) dragged on the town moves it, and
-// two pinched together or apart zoom it; neither counts as a click on what is under
-// them, and either closes the card. Dragged, the camera stops following, and a
-// button on the frame takes it back to the resident, to follow it again, as a
-// change of view does. In a room the resident is not in, that button shows too, and
-// goes to where it is: its room, or the town. While a card is open, the camera holds
-// still, so the card stays beside its thing.
+// A clickable thing opens a card beside it, or a popup for the gallery and the
+// bookshelf. A "!" bobs over the noticeboard while something pinned is new, and a
+// "?" over each clickable thing until this browser has seen them all. On a phone
+// the town is seen through a camera that follows the resident: dragged or pinched,
+// it moves or zooms, and a button brings it back.
 
 import {
   type MouseEvent,
@@ -67,6 +25,7 @@ import {
 } from "react";
 import { useAsked, useLoaded } from "../data/asking";
 import type { TownCards, TownWords } from "../data/town";
+import { askTune } from "../sound/tunes";
 import {
   BookshelfPopup,
   CARDS_DATA,
@@ -104,15 +63,12 @@ import {
 import { door, playable, putOn } from "./sound";
 import type { Art, Placed, TownMap, TownState } from "./types";
 
-// How often to ask hearth how the resident is, in milliseconds; and, after a failed
-// first load of the art and map (hearth restarting), how long to wait to try again.
+// How often to ask how the resident is, and to retry a failed first load, in ms.
 export const STATE_EVERY_MS = 1000;
 const RETRY_MS = 2000;
-// How far below and to the right of the pointer a thing's name shows, in pixels,
-// clear of the pointer itself.
+// Where a thing's name shows from the pointer, in pixels.
 const BY_POINTER = { left: 14, top: 20 };
-// How far a finger (or the mouse) goes on the town, in the page's pixels, before it
-// drags the town rather than clicking what is under it.
+// How far a press moves, in pixels, before it drags rather than clicks.
 const DRAGS_FROM = 6;
 
 type Card = { placed: Placed; name: CardName; cards: TownCards };
@@ -130,35 +86,29 @@ export function TownView({ words }: { words?: TownWords }) {
     () => told && withAsked(told, new URLSearchParams(window.location.search)),
     [told],
   );
-  // The view shown: "town", or the place whose room is shown; null until hearth first
-  // says where the resident is. A click on a building or the button chooses it, and it
-  // goes in and out with the resident only while it shows where the resident is.
+  // The view shown: "town" or a place's room; null until hearth first says where
+  // the resident is.
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
-  // The popup open (the gallery's cabinet's, the den's bookshelf's, a gallery
-  // frame's, the art storage's, the jukebox's, the record crate's), if one is, with
-  // the cards hearth sent, and, for a frame, which it is (see frameNumber).
+  // The popup open, if any, with the cards, and for a frame, which one.
   const [popup, setPopup] = useState<{
     name: PopupName;
     cards: TownCards;
     frame: number;
   } | null>(null);
-  // Whether the hints show: at first, until this browser has seen them; and whether
-  // their marks hold still.
+  // Whether the hints show, and whether their marks hold still.
   const [hinting, setHinting] = useState(() => !hintsSeen());
   const [still] = useState(lessMotion);
-  // The things found (clicked) while the hints show, whose "?" is gone, by name.
+  // The things clicked while the hints show, whose "?" is gone.
   const [found, setFound] = useState(clickedHints);
   // The clickable thing the mouse is over, if any.
   const [hovered, setHovered] = useState<Placed | null>(null);
-  // Whether the town is seen through the camera (a phone-sized screen), and whether
-  // the camera follows the resident.
+  // Whether the town is seen through the camera (on a phone), and whether it
+  // follows the resident.
   const narrow = useNarrow();
   const [following, setFollowing] = useState(true);
-  // The fingers (or the mouse) down on the town, each where it last moved the town
-  // from, in the page's pixels; whether they have dragged or pinched it since the
-  // first went down; and, while two pinch, how far apart they began, and the zoom
-  // then.
+  // The fingers (or the mouse) down on the town, each where it last moved it from;
+  // whether they dragged or pinched; and where a pinch began.
   const touches = useRef(new Map<number, Point>());
   const dragged = useRef(false);
   const pinch = useRef<{ apart: number; zoom: number } | null>(null);
@@ -167,13 +117,11 @@ export function TownView({ words }: { words?: TownWords }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLDivElement>(null);
-  // Where the mouse last was over the frame, in its pixels, for the name by it.
+  // Where the mouse last was over the frame, for the name by it.
   const pointer = useRef({ left: 0, top: 0 });
   const drawing = useRef<TownDrawing | null>(null);
-  // What the drawing draws from, for each frame: how the resident is, the view,
-  // until when the thought bubble shows (on the frames' clock), and whether the
-  // hints show, held still or not; and, to tell what changed, the state before and
-  // when the latest choice was made (real time).
+  // What the drawing reads each frame, kept current; and, to tell what changed, the
+  // state before and when the latest choice was made.
   const stateNow = useRef<TownState | null>(null);
   const viewNow = useRef<string | null>(null);
   const bubbleUntil = useRef(0);
@@ -182,8 +130,7 @@ export function TownView({ words }: { words?: TownWords }) {
   const stillNow = useRef(false);
   const before = useRef<TownState | null>(null);
   const lastThought = useRef<number | null>(null);
-  // The sitting whose tune was last asked for: the tune it put on from the jukebox,
-  // and when it sat down to listen (see TownState's jukebox).
+  // The sitting whose tune was last asked for (its tune and when it sat down).
   const sitting = useRef<string | null>(null);
   stateNow.current = state ?? null;
   viewNow.current = chosen;
@@ -229,9 +176,8 @@ export function TownView({ words }: { words?: TownWords }) {
     lastThought.current = thought;
   }, [state, town]);
 
-  // A tune it put on from the jukebox, asked of hearth once it can play (heard or
-  // not, see sound's putOn), once for each time it sits down to listen (asked again
-  // if hearth was not there).
+  // The tune it put on from the jukebox, played once each time it sits down to
+  // listen; asked again if hearth was not there.
   useEffect(() => {
     const jukebox = state?.jukebox;
     if (!jukebox || !playable()) {
@@ -242,24 +188,19 @@ export function TownView({ words }: { words?: TownWords }) {
       return;
     }
     sitting.current = now;
-    void askCards().then((cards) => {
-      if (cards === null) {
+    void askTune(jukebox.tune).then((tune) => {
+      if (tune === null) {
         if (sitting.current === now) {
           sitting.current = null;
         }
         return;
       }
-      const tune = cards.jukebox.items.find(
-        (item) => item.number === jukebox.tune,
-      );
-      if (tune) {
-        putOn(tune);
-      }
+      putOn(jukebox.tune);
     });
   }, [state]);
 
-  // The town drawn, a frame at a time, the next frame always asked for first, so one
-  // that goes wrong never stops it.
+  // The town drawn a frame at a time, the next asked for first, so one that goes
+  // wrong never stops it.
   useEffect(() => {
     const canvas = canvasRef.current;
     const frame = frameRef.current;
@@ -335,8 +276,7 @@ export function TownView({ words }: { words?: TownWords }) {
     };
   }, [card]);
 
-  // The card beside the thing clicked (to its right, or to its left where there is
-  // no room).
+  // The card beside the thing clicked.
   useLayoutEffect(() => {
     if (card && town) {
       placeBeside(
@@ -392,8 +332,7 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }
 
-  // The clickable thing under the pointer, if any: where it is on the canvas, and
-  // so on the view, from where the canvas starts on it.
+  // The clickable thing under the pointer, if any.
   function hit(event: MouseEvent<HTMLCanvasElement>): Placed | null {
     const drawn = drawing.current?.drawn;
     if (!town || !drawn) {
@@ -410,8 +349,7 @@ export function TownView({ words }: { words?: TownWords }) {
     );
   }
 
-  // A finger (or the mouse) down on the town, seen through the camera: it may go on
-  // to drag the town, or, with another, pinch it.
+  // A finger (or the mouse) down on the town, through the camera.
   function pressed(event: PointerEvent<HTMLCanvasElement>) {
     const camera = drawing.current?.camera;
     if (!narrow || !camera) {
@@ -430,9 +368,8 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }
 
-  // A finger (or the mouse) down on the town, moved: alone, once it has gone far
-  // enough, it drags the town, and the camera stops following; with another, the
-  // two zoom it, about the point between them.
+  // Moved: alone, past DRAGS_FROM, it drags the town and the camera stops
+  // following; with another, the two zoom it about the point between them.
   function dragging(event: PointerEvent<HTMLCanvasElement>) {
     const camera = drawing.current?.camera;
     const from = touches.current.get(event.pointerId);
@@ -481,8 +418,7 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }
 
-  // Back to the resident, and following it again: from a room it is not in, to the
-  // view that shows where it is.
+  // Back to the resident, following it again.
   function followAgain() {
     if (away && state && town) {
       setChosen(viewOf(town.map, state));
@@ -544,15 +480,13 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }
 
-  // The button shows while there is a room to go to or come out of: the one shown,
-  // or the one it is in.
+  // The button shows while there is a room to go to or come out of.
   const room = town && chosen !== null ? roomOf(town.map, chosen) : null;
   const inRoom =
     town && state?.inside ? (town.map.rooms[state.inside] ?? null) : null;
   // A room the resident is not in, shown: on a phone, the way back to it shows.
   const away = room !== null && chosen !== state?.inside;
-  // The frame shows once there is a town to draw in it (its art, its map, and where
-  // the resident is): until then, it would be a small empty square.
+  // The frame shows once there is a town to draw, not as an empty square before.
   const drawable = town !== null && chosen !== null;
   // The name shown beside what the mouse is over, but not beside its card.
   const name =
@@ -663,13 +597,12 @@ export function TownView({ words }: { words?: TownWords }) {
   );
 }
 
-// Whether a card opens in a popup (see POPUPS), not beside what was clicked.
+// Whether a card opens in a popup, not beside what was clicked.
 function isPopup(name: string): name is PopupName {
   return (POPUPS as readonly string[]).includes(name);
 }
 
-// The cards, asked of hearth fresh, or null if it was not there (it may be
-// restarting).
+// The cards, fresh, or null if hearth was not there.
 async function askCards(): Promise<TownCards | null> {
   try {
     const response = await fetch(CARDS_DATA.path);
@@ -679,9 +612,8 @@ async function askCards(): Promise<TownCards | null> {
   }
 }
 
-// Put `element` beside `placed` in the frame, as the town is `drawn` on `canvas`
-// now: to its right, or to its left where there is no room (see cardPlace), as a
-// card is.
+// Put `element` beside `placed`, as a card is: to its right, or its left if there
+// is no room.
 function placeBeside(
   element: HTMLElement | null,
   placed: Placed,
@@ -712,9 +644,8 @@ function placeBeside(
   element.style.top = `${at.top}px`;
 }
 
-// Put `element` (the name of what the mouse is over) just below and to the right of
-// the pointer, at `pointer` in `frame`'s pixels, as a tooltip is, but never past the
-// frame's right edge.
+// Put `element` (a thing's name) just below and right of the pointer, never past
+// the frame's right edge.
 function placeByPointer(
   element: HTMLElement | null,
   frame: HTMLElement | null,
@@ -729,15 +660,13 @@ function placeByPointer(
   element.style.top = `${pointer.top + BY_POINTER.top}px`;
 }
 
-// How far apart the first two fingers down are, in the page's pixels (none with
-// fewer).
+// How far apart the first two fingers down are (0 with fewer).
 function apart(touches: Map<number, Point>): number {
   const [one, two] = [...touches.values()];
   return one && two ? Math.hypot(two.x - one.x, two.y - one.y) : 0;
 }
 
-// Whether the screen is phone-sized (see camera's NARROW), kept up to date as the
-// window changes; never, where the browser cannot say.
+// Whether the screen is phone-sized, kept up to date.
 function useNarrow(): boolean {
   return useSyncExternalStore(watchNarrow, () =>
     Boolean(window.matchMedia?.(NARROW).matches),

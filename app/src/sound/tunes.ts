@@ -1,38 +1,32 @@
-// Playing a tune the resident made up at the workshop's keyboard (see hearth's
-// making.tunes), in the browser, as only the browser can make sound (see ear).
-// hearth reads the tune and times its notes; here each note is played on one of
-// the keyboard's few sounds, each a small recipe of tones with a shape to its
-// loudness, scheduled a little ahead as it plays. The keyboard is old and battered,
-// so each sound is a little out of tune with the others, and no two notes are quite
-// alike. One tune plays at a time: playing one stops any other.
+// Playing a tune it made up at the keyboard. hearth times the notes, asked for by
+// the tune's number when it is played; here each is played on one of a few small
+// recipes of tones, a little out of tune, as the keyboard is old. One tune plays at
+// a time.
 
-import type { PlayedWork, TimedNote } from "../data/shared";
+import type { TimedNote, TuneNotes } from "../data/shared";
 import { earOut, wakeEar } from "./ear";
 
-// How loud the tune is at most (from 0 to 1, before the volume; see ear), and how
-// much softer its under part.
+// How loud a tune is at most (0 to 1, before the volume), and its under part.
 const VOLUME = 0.16;
 const UNDER_LEVEL = 0.6;
-// How far ahead of the tune notes are scheduled, in seconds, and how often, in
-// milliseconds: far enough ahead that a tab the browser slows to once a second still
-// plays on.
+// How far ahead notes are scheduled (s), and how often (ms): far enough that a tab
+// slowed to once a second still plays on.
 const AHEAD = 1.5;
 const EVERY = 250;
-// When the tune starts, after Play, in seconds, and how long a stopped tune takes
-// to fall quiet, so it does not click.
+// How soon a tune starts after Play, and how long a stopped one takes to fall quiet
+// without a click, in seconds.
 const LEAD = 0.05;
 const HUSH = 0.05;
 // How far, in cents, any one note strays from its sound's own slightly-off tuning.
 const WOBBLE = 4;
 
-// A tone of a sound: its wave, how many times the note's frequency it sounds at,
-// and how loud it is, against the sound's other tones.
+// A tone of a sound: its wave, its frequency as a multiple of the note's, and its
+// loudness against the other tones.
 type Tone = { wave: OscillatorType; times: number; level: number };
 
-// A sound of the keyboard: its tones; how long a note takes to reach its full
-// loudness, in seconds; how quickly it fades while held (the time it takes to fall
-// to about a third), or null if it holds steady; how long it rings on after the note
-// ends; and how far out of tune it is, in cents.
+// A sound of the keyboard. Times in seconds: `fade` is how long a held note takes
+// to fall to about a third (null holds steady); `off` is how far out of tune it is,
+// in cents.
 type Recipe = {
   tones: Tone[];
   attack: number;
@@ -41,8 +35,7 @@ type Recipe = {
   off: number;
 };
 
-// The piano, the sound a tune is played on unless it says (see making.tunes'
-// DEFAULT_SOUND).
+// The piano, a tune's sound unless it names another.
 const PIANO: Recipe = {
   tones: [
     { wave: "triangle", times: 1, level: 1 },
@@ -55,7 +48,7 @@ const PIANO: Recipe = {
   off: 7,
 };
 
-// The keyboard's sounds, by their names in hearth (see making.tunes' SOUNDS).
+// The keyboard's sounds, by their names in hearth.
 const RECIPES: Record<string, Recipe> = {
   piano: PIANO,
   organ: {
@@ -104,20 +97,44 @@ const RECIPES: Record<string, Recipe> = {
 
 // The tune playing, if any, and how to stop it.
 let stopPlaying: (() => void) | null = null;
+// Each tune's notes asked for so far, by number: they never change.
+const asked = new Map<number, TuneNotes>();
 
-// A pitch's frequency, in hertz, from its MIDI number (69 is the A above the middle
-// C, at 440).
+// Where hearth serves the notes of the tune `number`.
+export function tunePath(number: number): string {
+  return `/tunes/${number}.json`;
+}
+
+// The notes of the tune `number`, or null if hearth was not there or has none.
+export async function askTune(number: number): Promise<TuneNotes | null> {
+  const known = asked.get(number);
+  if (known !== undefined) {
+    return known;
+  }
+  try {
+    const response = await fetch(tunePath(number));
+    if (!response.ok) {
+      return null;
+    }
+    const notes = (await response.json()) as TuneNotes;
+    asked.set(number, notes);
+    return notes;
+  } catch {
+    return null;
+  }
+}
+
+// A pitch's frequency, in hertz, from its MIDI number (69 is A, 440).
 export function hertz(pitch: number): number {
   return 440 * 2 ** ((pitch - 69) / 12);
 }
 
-// Play `tune` from its start, stopping any other first; `ended` is called once it
-// is over, played through or stopped, or at once in a browser that cannot play it.
-export async function playTune(tune: PlayedWork, ended: () => void) {
+// Play the tune `number`, stopping any other; `ended` is called once it is over,
+// stopped, or cannot play.
+export async function playTune(number: number, ended: () => void) {
   stopTune();
-  // Nothing else may start it meanwhile: a second Play stops this one.
-  // Stopped while the sound wakes, it says so then, not once the sound is awake,
-  // which may be never if the browser holds the sound back.
+  // Stoppable at once, before the sound wakes or the notes come (which may be
+  // never, if the browser holds the sound back).
   let stopped = false;
   const stop = () => {
     stopped = true;
@@ -125,11 +142,12 @@ export async function playTune(tune: PlayedWork, ended: () => void) {
     ended();
   };
   stopPlaying = stop;
-  const ear = await wakeEar();
+  // Woken now, while the click still lets it, as the notes are asked for.
+  const [ear, tune] = await Promise.all([wakeEar(), askTune(number)]);
   if (stopped) {
     return;
   }
-  if (ear === null) {
+  if (ear === null || tune === null) {
     stop();
     return;
   }
@@ -179,9 +197,7 @@ export function tunePlaying(): boolean {
   return stopPlaying !== null;
 }
 
-// One note or chord, on `recipe`: each of its pitches, each with every tone of the
-// sound, its loudness shaped, the under part's softer, a chord's pitches shared out
-// so it is no louder than a note.
+// One note or chord on `recipe`; a chord no louder than a note.
 function sound(
   ear: AudioContext,
   out: AudioNode,

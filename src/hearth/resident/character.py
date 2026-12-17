@@ -1,16 +1,8 @@
-"""The resident's character: the owner's lines, and lines of its own.
-
-The owner's lines are written into the database once, from the lines file, when it is
-new. A locked line of theirs is never changed; in nightly reflection the resident may
-reword the others or let them go, and may add lines of its own about who it is,
-reword them, or let them go. Every line it gives, and every line of the owner's it
-lets go of, needs evidence: a few words copied exactly from that day's diary or
-memories, which plain code checks really are there. A line of its own that nothing
-bears out for UNSUPPORTED_FOR fades away; the owner's hold until it changes them.
-
-The number of its own lines is capped. A model rewords the same trait many ways, and a
-plain count catches every rewording, where comparing the words would miss most. The
-fixation ceiling then keeps the few lines it holds from all being about one thing.
+"""The resident's character: the owner's lines, written in once, and its own. Nightly
+reflection may reword or let go of any but the locked ones, and add its own with
+evidence copied exactly from that day, which code checks; its own fade unsupported
+for UNSUPPORTED_FOR, and are capped by count, as only a count catches one trait
+reworded many ways.
 """
 
 import logging
@@ -22,7 +14,13 @@ from datetime import datetime, timedelta
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by, normalized
 from hearth.resident.identity import CharacterLine, Identity
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import (
+    db_time,
+    exists,
+    parse_db_time,
+    parse_db_time_or_none,
+    transaction,
+)
 from hearth.words import one_line
 
 log = logging.getLogger(__name__)
@@ -37,13 +35,9 @@ UNSUPPORTED_FOR = timedelta(days=30)
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """A line of who the resident is: one it wrote about itself, or one of the
-    owner's. `id` is internal and never shown. `given` is the owner's words as they
-    gave one of theirs (its `text` is the same until the resident rewords it), or None
-    for one of its own; a `locked` one of theirs it never changes. `evidence` is what
-    last bore it out, empty for one of the owner's it has never reworded (and for one
-    it let go of, what showed it no longer fit). `dropped_at` is when it let the line
-    go or the line faded, if it has."""
+    """A line of who the resident is, its own or the owner's. `given` is the owner's
+    words as given (None for its own); a `locked` one it never changes. `evidence`
+    is what last bore it out, or showed it no longer fit when let go."""
 
     id: int
     text: str
@@ -62,8 +56,7 @@ class Line:
 
 
 def how_it_ended(line: Line) -> str | None:
-    """How a line ended: "faded" if nothing bore it out for too long (as only a line
-    of its own can), "let go" if the resident let it go, or None while it holds."""
+    """How a line ended: "faded" (only its own can), "let go", or None if it holds."""
     if line.dropped_at is None:
         return None
     if not line.from_owner and line.dropped_at - line.borne_out_at > UNSUPPORTED_FOR:
@@ -73,9 +66,8 @@ def how_it_ended(line: Line) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class ProposedLine:
-    """A line from reflection, with tonight's evidence. `line_id` is the line it
-    keeps or rewords (its own, or one of the owner's not locked), or None for a new
-    line."""
+    """A line from reflection, with tonight's evidence; `line_id` is the line it
+    keeps or rewords, or None for a new one."""
 
     text: str
     evidence: str
@@ -84,8 +76,7 @@ class ProposedLine:
 
 @dataclass(frozen=True, slots=True)
 class LetGo:
-    """A line reflection lets go of, by `line_id`, with tonight's evidence that it no
-    longer fits, which only one of the owner's needs."""
+    """A line reflection lets go of, with evidence, which only the owner's need."""
 
     line_id: int
     evidence: str = ""
@@ -105,12 +96,8 @@ class Character:
         self.identity = identity
 
     def seeded(self) -> bool:
-        """Whether the owner's lines have been written in, even if it has let every
-        one go since."""
-        row = self.conn.execute(
-            "SELECT 1 FROM character_lines WHERE given IS NOT NULL LIMIT 1"
-        ).fetchone()
-        return row is not None
+        """Whether the owner's lines were written in, even if all are let go since."""
+        return exists(self.conn, "character_lines", "given IS NOT NULL")
 
     def seed(self, lines: Sequence[CharacterLine], at: datetime) -> None:
         """Write in the owner's lines, from the lines file, in its order."""
@@ -128,13 +115,11 @@ class Character:
             )
 
     def held(self) -> list[Line]:
-        """Every line it holds now, oldest first: the owner's, written in first, and
-        then its own."""
+        """Every line it holds now, the owner's first, then its own."""
         return self._lines("WHERE dropped_at IS NULL")
 
     def owners_lines(self) -> list[Line]:
-        """The owner's lines it holds now, in their order, in its own words where it
-        has reworded them."""
+        """The owner's lines it holds, in their order, as it may have reworded them."""
         return self._lines("WHERE dropped_at IS NULL AND given IS NOT NULL")
 
     def own_lines(self) -> list[Line]:
@@ -142,13 +127,11 @@ class Character:
         return self._lines("WHERE dropped_at IS NULL AND given IS NULL")
 
     def changeable(self) -> list[Line]:
-        """The lines it holds that it may change, oldest first: all but the owner's
-        locked ones."""
+        """The lines it may change, oldest first: all but the owner's locked ones."""
         return self._lines("WHERE dropped_at IS NULL AND locked = 0")
 
     def history(self) -> list[Line]:
-        """Every line it has ever held, oldest first, including those it let go of
-        and those that faded."""
+        """Every line it ever held, oldest first, those let go and faded too."""
         return self._lines("")
 
     def _lines(self, where: str) -> list[Line]:
@@ -190,13 +173,10 @@ class Character:
         day_texts: Sequence[str],
         at: datetime,
     ) -> Revision:
-        """Apply a night's reflection: let go of the lines it named (one of the
-        owner's only with evidence its day bears out), then keep, reword or add each
-        line it gave that its day bears out (`day_texts` is what it was shown of the
-        day). A locked line of the owner's is never changed. A new line is added only
-        while it holds fewer than MAX_OWN_LINES of its own, and never one it already
-        holds, nor one too like the lines it holds (see fixation); a line is reworded
-        only within the same ceiling.
+        """Apply a night's reflection: let go of the lines named (the owner's only with
+        evidence), then keep, reword or add each line its day (`day_texts`) bears
+        out. A new line needs room under MAX_OWN_LINES and must be new; no line may
+        go over the fixation ceiling.
         """
         held = {line.id: line for line in self.changeable()}
         locked = self.locked_texts()
@@ -289,8 +269,7 @@ class Character:
         )
 
     def _drop(self, line_id: int, at: datetime, evidence: str | None = None) -> None:
-        """Let a line go, keeping the `evidence` it was let go with, if it needed
-        any."""
+        """Let a line go, keeping the `evidence` it needed, if any."""
         self.conn.execute(
             """
             UPDATE character_lines

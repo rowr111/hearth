@@ -1,20 +1,11 @@
 """What the pages show, in each of their languages, kept in the database.
 
-The resident writes in English, and the owner in any language. Each text the pages
-show is translated once, as the loop runs, into whichever of the pages' languages
-it is not in, and kept by its own words in the translations table, which is all
-the pages read.
-
-SOURCES lists where the texts are, each with when it was written, so the newest go
-first, and its kind, which the translator is told, as the resident's voice depends
-on it (a letter to the owner is polite). A kind names the resident and the owner as
-{resident} and {owner}, for the translator to fill in. A text failed at MAX_TRIES
-times stays in its own language.
-
-What waits is kept in a queue, the untranslated table: at each start, track fills
-it afresh and makes triggers that keep it up to date, and the diary's entries go in
-as they are written. The few texts in no queue (what the mind was told last, and its
-own crafts' activities) are read each time instead.
+Each text is translated once, as the loop runs, into the pages' other languages,
+and kept by its own words. SOURCES says where the texts are, with when each was
+written (the newest go first) and its kind, which the translator is told, as the
+voice depends on it; {resident} and {owner} in a kind are filled in. A text failed
+MAX_TRIES times stays as written. What waits is queued in the untranslated table,
+kept up to date by the triggers track makes at each start.
 """
 
 import heapq
@@ -43,8 +34,7 @@ from hearth.storage import (
 
 # How many times the translator may fail at a text before it is let be.
 MAX_TRIES = 2
-# What a text (`written.text`) waits for to be translated: it is not blank, and it is
-# not yet in every language of the pages.
+# A text (`written.text`) that waits: not blank, and not yet in every language.
 WAITS = (
     "trim(written.text, char(32, 9, 10, 13)) != '' AND (SELECT COUNT(*) "
     "FROM translations WHERE translations.source = written.text) "
@@ -56,10 +46,8 @@ TOLD = "told"
 
 @dataclass(frozen=True, slots=True)
 class Source:
-    """Somewhere the pages show texts from: `column` of `table`, in the rows `where`
-    picks (every row, if it is empty), each written at `at` (a column, or an
-    expression of the row's columns), and what kind of text it is, for the
-    translator. With `each`, the column holds a list of texts, as JSON."""
+    """Where the pages show texts from: `column` of `table`, in the rows `where`
+    picks, written at `at` (a column or an expression); `each` for a JSON list."""
 
     kind: str
     table: str
@@ -69,8 +57,7 @@ class Source:
     each: bool = False
 
     def query(self, rows: str = "") -> str:
-        """A query giving each of its texts with when it was written, as (at,
-        text), from the rows `rows` picks too, if it is given."""
+        """Its texts as (at, text), from the rows `rows` picks too, if given."""
         text, tables = self.column, self.table
         if self.each:
             text = "json_each.value"
@@ -81,9 +68,7 @@ class Source:
         )
 
     def queue(self, rows: str = "") -> str:
-        """A statement putting in the queue each of its texts, from the rows `rows`
-        picks too, if it is given, that waits to be translated, with when it was
-        last written."""
+        """A statement queuing its texts that wait, from the rows `rows` picks too."""
         return f"""
             INSERT INTO untranslated (source, kind, at)
             SELECT written.text, {_quoted(self.kind)}, written.at
@@ -93,10 +78,8 @@ class Source:
         """
 
     def unqueue(self, row: str = "") -> str:
-        """A statement, for a trigger, taking out of the queue the texts its row
-        held before (OLD) that none of its rows holds now. The row as it is now,
-        if `row` picks it, is looked at first, as most changes leave its text be,
-        and looking through every row is slow."""
+        """A trigger's statement unqueuing what the OLD row held and no row holds
+        now; the row `row` picks is checked first, as searching every row is slow."""
         held = f"OLD.{self.column}"
         held = f"SELECT value FROM json_each({held})" if self.each else f"SELECT {held}"
         kept = ""
@@ -123,8 +106,7 @@ def _quoted(text: str) -> str:
 
 
 def _works_sources(kind: str, made: str, example: str) -> tuple[Source, Source]:
-    """The titles and the forms of the works of `kind`, each `made` ("something
-    {resident} wrote"), with a form it might name (`example`, "a poem")."""
+    """The sources of the titles and forms of works of `kind`."""
     return (
         Source(
             f"the title of {made} of its own",
@@ -143,8 +125,7 @@ def _works_sources(kind: str, made: str, example: str) -> tuple[Source, Source]:
     )
 
 
-# The kind of the notes the resident leaves itself for tomorrow, kept with each
-# night as JSON.
+# The notes it leaves itself for tomorrow, kept with each night as JSON.
 NOTES_KIND = "a note {resident} left itself for tomorrow"
 
 # Every text in the database that the pages show.
@@ -334,8 +315,7 @@ SOURCES = (
         at="read_at",
     ),
 )
-# The kinds of the texts kept elsewhere: in the state, in the diary's files, and in
-# what a craft of its own adds.
+# The kinds of texts kept elsewhere: the state, the diary, and its own crafts.
 TOLD_KIND = "a line of what {resident} is told about where it is and what it can do"
 FEELINGS_KIND = "how {resident} feels, as it is told"
 DIARY_KIND = "an entry in {resident}'s diary"
@@ -347,8 +327,7 @@ type Written = tuple[datetime, str, str]
 
 
 class Translations:
-    """The translations of what the pages show: what is in `conn`, and in `diary`
-    and the activities of the resident's own `crafts`, whichever are given."""
+    """The translations of what the pages show, from `conn`, `diary` and `crafts`."""
 
     def __init__(
         self,
@@ -361,10 +340,8 @@ class Translations:
         self.crafts = crafts
 
     def track(self) -> int:
-        """Make the triggers that keep the queue of what waits to be translated up
-        to date as texts are written, changed and deleted, in place of any made
-        before, and fill the queue afresh from everything, the diary included.
-        Returns how many texts wait now."""
+        """Remake the triggers that keep the queue up to date, and fill it afresh,
+        the diary included: how many texts wait now."""
         tables = dict.fromkeys(source.table for source in SOURCES)
         with transaction(self.conn):
             drop_made_triggers(self.conn)
@@ -397,10 +374,8 @@ class Translations:
         )
 
     def waiting(self, limit: int) -> list[tuple[str, str]]:
-        """What waits to be translated, as (text, kind): not yet in every language
-        of the pages, and not failed at MAX_TRIES times; newest first, each text
-        once, as many as fit in `limit` characters, but always at least one. Read
-        from the queue, with the few texts in none."""
+        """What waits to be translated, as (text, kind), newest first, each once,
+        as many as fit in `limit` characters but at least one."""
         chosen: list[tuple[str, str]] = []
         seen: set[str] = set()
         size = 0
@@ -482,8 +457,7 @@ class Translations:
         return found
 
     def keep_told(self, at: datetime, observation: str, feelings: str) -> None:
-        """Keep what the mind was told at a turn, and how it was told it feels,
-        in place of what it was told before."""
+        """Keep what the mind was told at a turn, and how it feels, over the last."""
         save_state(
             self.conn,
             TOLD,
@@ -505,9 +479,8 @@ class Translations:
             )
 
     def _unqueued(self) -> list[Written]:
-        """The texts the pages show that are in no queue, and wait to be translated,
-        newest first: what the mind was told at its latest turn, and the activities
-        of the resident's own crafts."""
+        """The waiting texts in no queue, newest first: what the mind was last told,
+        and its own crafts' activities."""
         written = told_lines(self.conn)
         if self.crafts is not None:
             for craft in self.crafts.own():
@@ -522,8 +495,7 @@ class Translations:
         )
 
     def _settled(self, texts: Sequence[str]) -> set[str]:
-        """Which of `texts` wait no more: in every language of the pages, or failed
-        at MAX_TRIES times."""
+        """Which of `texts` are done: in every language, or failed MAX_TRIES times."""
         settled: set[str] = set()
         for part in in_parts(texts):
             settled |= {
@@ -543,8 +515,7 @@ class Translations:
 
 
 def told_lines(conn: sqlite3.Connection) -> list[Written]:
-    """What the mind was told at its latest turn, line by line, and how it was
-    told it feels, each with when; nothing before the first turn."""
+    """What the mind was last told, line by line, and how it feels, each with when."""
     told = load_state_value(conn, TOLD)
     if told is None:
         return []

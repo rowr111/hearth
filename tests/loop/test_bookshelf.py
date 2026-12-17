@@ -3,13 +3,12 @@ from datetime import timedelta
 from loop_town import (
     AFTERNOON,
     MORNING,
-    TOWN,
     ChooseFirst,
     feed,
+    make_loop,
     offered,
 )
 
-from hearth.loop import Loop
 from hearth.reading.books import MOST_A_DAY as MOST_READINGS_A_DAY
 from hearth.reading.books import Book, Shelf
 from hearth.thinking.reading import Sitting
@@ -59,8 +58,8 @@ def reading_loop(conn, tmp_path, reader, text=LONG_BOOK):
         (folder / f"{WALDEN.key}.txt").write_text(text, encoding="utf-8")
     shelf = Shelf(conn, [WALDEN], folder)
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
-        conn, TOWN, clock, ChooseFirst("read a book"), shelf=shelf, reader=reader
+    loop = make_loop(
+        conn, clock, ChooseFirst("read a book"), shelf=shelf, reader=reader
     )
     return loop, clock, shelf
 

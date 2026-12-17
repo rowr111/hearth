@@ -1,39 +1,30 @@
-"""The mind: chooses one to three of the moves the world offers.
-
-Every mind returns the same kind of decision, so the loop treats them all alike. The
-scripted mind follows simple rules and costs nothing, which makes it useful for
-watching and testing the world. The model mind asks a model to choose (see
-providers), within the daily allowance, and goes on autopilot when it cannot.
+"""The mind: chooses one to three of the moves on offer, all minds alike. The scripted
+mind follows free simple rules; the model mind asks a model within the daily
+allowance, on autopilot when it cannot.
 """
 
 import logging
 import random
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import Protocol
 
-from hearth.mail.people import KEEPER, People
-from hearth.remembering.diary import Diary
+from hearth.mail.people import KEEPER
+from hearth.records import Records
 from hearth.remembering.fixation import content_words
 from hearth.remembering.keys import craft_key, place_key
 from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import Memory
-from hearth.remembering.nights import Nights
-from hearth.resident.beliefs import Beliefs
-from hearth.resident.character import Character
 from hearth.resident.identity import Identity
-from hearth.resident.interests import Interests
 from hearth.resident.interests import describe as interest_text
 from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
-from hearth.resident.practice import Practice
-from hearth.resident.threads import Threads, describe
+from hearth.resident.threads import describe
 from hearth.thinking import prompts
 from hearth.thinking.budget import Budget
 from hearth.thinking.calls import ask_or_none
 from hearth.thinking.providers.request import Provider, Request
 from hearth.town.clock import reflection_day
-from hearth.town.finds import COLLECTION_SIZE, Finds, Found
+from hearth.town.finds import COLLECTION_SIZE, Found
 from hearth.town.gifts import from_whom
 from hearth.town.moves import Activity, Go, Move
 from hearth.town.world import MAX_MOVES_PER_CHOICE, World
@@ -41,18 +32,14 @@ from hearth.words import excerpt, join
 
 log = logging.getLogger(__name__)
 
-# Which mind made a decision: a model, by its name ("claude-haiku-5-5"), autopilot (the
-# model mind carrying on by simple rules when it cannot ask its model), or the free
-# scripted mind, which any other mind that follows rules counts as.
+# Which mind made a decision: its model's name, "autopilot", or "scripted" (rules).
 type MadeBy = str
 
 
 @dataclass(frozen=True, slots=True)
 class Decision:
-    """What the mind considered, the moves it chose (by label), and why, a moment it
-    wants to remember, in its own words, if any, which mind made it, and what it
-    would let go from its full collection to keep what it is holding, by name, if
-    it said (a mind that follows rules never does: see Finds.least_cared_for)."""
+    """What it considered, chose (by label) and why, a moment to remember, which mind
+    made it, and what it would let go from a full collection, by name."""
 
     consider: str
     moves: tuple[str, ...]
@@ -72,15 +59,13 @@ class Mind(Protocol):
         ...
 
 
-# Scripted mind: walking somewhere first makes an activity a little less appealing,
-# and so does having done it in the last few activities.
+# Scripted mind: walking first, or having done it lately, makes an activity appeal less.
 WALK_FACTOR = 0.8
 REPEAT_LOOKBACK = 3
 REPEAT_FACTOR = 0.3
 JITTER = (0.75, 1.25)
-# A need weaker than "a little" (in needs' words) is not felt, so it pulls no choice:
-# with nothing felt, the scripted mind picks something at random, as an idle creature
-# might, instead of easing a need it barely has.
+# A need weaker than "a little" is not felt, so it pulls no choice; with nothing
+# felt, it picks at random, as an idle creature might.
 FELT = min(threshold for threshold, _ in STRENGTHS)
 
 
@@ -91,7 +76,8 @@ class ScriptedMind:
         self.rng = rng if rng is not None else random.Random()
 
     def decide(self, world: World, needs: Needs) -> Decision:
-        offered = world.offered_moves()
+        on_offer = world.on_offer()
+        offered = on_offer.moves
         if not offered:
             raise ValueError("Nothing is on offer to choose from.")
 
@@ -100,7 +86,8 @@ class ScriptedMind:
             if isinstance(move, Activity):
                 options.append((self._appeal(move, needs), (move,), move))
             elif isinstance(move, Go):
-                options += self._options_after_walking(world, move, needs)
+                there = on_offer.after[move.label]
+                options += self._options_after_walking(move, there, needs)
 
         best, plan, target = max(options, key=lambda option: option[0])
         if best <= 0:
@@ -130,18 +117,15 @@ class ScriptedMind:
         )
 
     def _options_after_walking(
-        self, world: World, go: Go, needs: Needs
+        self, go: Go, there: Sequence[Activity], needs: Needs
     ) -> list[tuple[float, tuple[Move, ...], Activity]]:
-        arrival = world.clock.now() + timedelta(minutes=go.minutes)
-        destination = world.town.places[go.destination]
         return [
             (self._appeal(activity, needs) * WALK_FACTOR, (go, activity), activity)
-            for activity in world.activities_on_offer(destination, arrival)
+            for activity in there
         ]
 
     def _appeal(self, activity: Activity, needs: Needs) -> float:
-        """How much an activity would help, weighted by how strong each need it eases
-        is, counting only the needs it feels (FELT and up)."""
+        """How much it would help, by the strength of each felt need it eases."""
         value = sum(
             needs.levels[need] * amount
             for need, amount in activity.satisfies.items()
@@ -152,17 +136,13 @@ class ScriptedMind:
         return value * self.rng.uniform(*JITTER)
 
 
-# The model mind: routine moves use the small model, at low effort to keep its thinking
-# short. The answer is a few dozen words; the provider adds room to think (see
-# THINKING_ROOM).
+# Model mind: the small model at low effort; the provider adds room to think.
 EFFORT = "low"
 MAX_TOKENS = 1024
 RECENT_FEED = 8
-# How many of its own recent diary entries lend a line each, so its thoughts sound
-# like it.
+# Its latest diary entries, a line from each, so its thoughts sound like it.
 VOICE_LINES = 2
-# How many of the things it has kept are named: the latest ones, as many as its
-# collection holds, so it can say which to let go when it is full.
+# The latest things it kept, a collection's worth, so it can say which to let go.
 KEPT_SHOWN = COLLECTION_SIZE
 
 TIRED = "I'm too tired to think much"
@@ -170,8 +150,7 @@ FOGGY = "My thoughts are foggy just now"
 
 
 class ModelMind:
-    """Asks its model to choose from what is on offer, and goes on autopilot when it
-    cannot: when the day's allowance is spent, or the model fails or refuses."""
+    """Asks its model to choose; on autopilot when the allowance is spent or it fails."""
 
     def __init__(
         self,
@@ -179,86 +158,65 @@ class ModelMind:
         identity: Identity,
         memory: Memory,
         budget: Budget,
-        autopilot: Mind | None = None,
-        beliefs: Beliefs | None = None,
-        diary: Diary | None = None,
-        character: Character | None = None,
-        nights: Nights | None = None,
-        finds: Finds | None = None,
-        threads: Threads | None = None,
-        interests: Interests | None = None,
-        practice: Practice | None = None,
+        records: Records | None = None,
         knowledge: Knowledge | None = None,
-        people: People | None = None,
+        autopilot: Mind | None = None,
         rng: random.Random | None = None,
     ) -> None:
         self.provider = provider
         self.identity = identity
         self.memory = memory
         self.budget = budget
-        self.autopilot = autopilot if autopilot is not None else ScriptedMind()
-        self.beliefs = beliefs
-        self.diary = diary
-        self.character = character
-        self.nights = nights
-        self.finds = finds
-        self.threads = threads
-        self.interests = interests
-        self.practice = practice
+        self.records = records if records is not None else Records()
         self.knowledge = knowledge
-        self.people = people
+        self.autopilot = autopilot if autopilot is not None else ScriptedMind()
         self.rng = rng if rng is not None else random.Random()
 
     def decide(self, world: World, needs: Needs) -> Decision:
         if self.budget.exhausted():
             return self._carry_on(world, needs, TIRED)
 
-        # Everything a plan may name: what is on offer here, and what can follow
-        # each walk, as listed under it. In a new order each time, with what is
-        # around it, as a model leans toward what is listed first.
+        # Shuffled each time, as a model leans toward what is listed first.
         observation = world.observe().shuffled(self.rng)
         labels = list(observation.labels)
         now = world.clock.now()
-        beliefs = self.beliefs.texts() if self.beliefs else []
-        lines = prompts.held_texts(self.character)
-        night = self.nights.latest() if self.nights else None
+        records = self.records
+        beliefs = records.beliefs.texts() if records.beliefs else []
+        lines = prompts.held_texts(records.character)
+        night = records.nights.latest() if records.nights else None
         people = (
-            self.people.known(self.identity.keeper)
-            if self.people is not None
+            records.people.known(self.identity.keeper)
+            if records.people is not None
             else {KEEPER: self.identity.keeper}
         )
         threads = (
-            [describe(t, people) for t in self.threads.open_threads()]
-            if self.threads
+            [describe(t, people) for t in records.threads.open_threads()]
+            if records.threads
             else []
         )
         interests = (
-            [interest_text(i) for i in self.interests.active(reflection_day(now))]
-            if self.interests
+            [interest_text(i) for i in records.interests.active(reflection_day(now))]
+            if records.interests
             else []
         )
         system = prompts.system_prompt(
             self.identity, beliefs, lines, night, now, threads, interests
         )
         recent = self.memory.recent_feed(RECENT_FEED)
-        held = self.finds.held() if self.finds else None
+        held = records.finds.held() if records.finds else None
         holding = self._holding(world, held, people)
-        # What is in front of it brings back earlier days that shared it: what it
-        # is holding, and what it noticed lately. Where it is already brings back
-        # that place's memories, and what it did would only bring back the first
-        # time it did each thing.
+        # What it holds and noticed lately bring back earlier days; where it is does
+        # already, and what it did would bring back only the first time.
         cue = "\n".join(
             [holding or "", *(e.text for e in recent if e.kind == "noticed")]
         )
-        practice = self.practice.described(now) if self.practice else None
-        # Holding something with its collection full, it says what it would let go
-        # to keep it, from what is in its collection. Food is never kept, so never
-        # asks it.
+        practice = records.practice.described(now) if records.practice else None
+        # Holding something, not food, with its collection full: what would it let go?
         collection_full = (
             held is not None
             and held.gift != "food"
-            and self.finds is not None
-            and self.finds.collection_full()
+            and records.finds is not None
+            and records.finds.collection_full()
         )
         let_go = self._kept() if collection_full else []
         situation = prompts.situation_prompt(
@@ -290,9 +248,7 @@ class ModelMind:
         if answer is None:
             log.warning("The answer could not be used.")
             return self._carry_on(world, needs, FOGGY)
-        # A guard after the model, in code: only as much of the plan as can be
-        # followed from here, in order, is kept, with the walk put in front of a
-        # move it named from under a walk without the walk.
+        # Only as much of the plan as can be followed is kept (see possible_plan).
         moves = world.possible_plan(answer.moves)
         if not moves:
             log.warning(
@@ -305,8 +261,7 @@ class ModelMind:
                 "; ".join(moves),
                 "; ".join(answer.moves),
             )
-        # A moment to remember must name something in front of it, not one made
-        # up: it shares a word with where it is, what it holds, or what just happened.
+        # A moment to remember must share a word with what is in front of it.
         remember = answer.remember
         scene = "\n".join(
             [
@@ -329,16 +284,16 @@ class ModelMind:
 
     def _voice(self) -> list[str]:
         """A line from each of its latest diary entries."""
-        if self.diary is None:
+        diary = self.records.diary
+        if diary is None:
             return []
-        return [excerpt(entry.text) for entry in self.diary.recent(VOICE_LINES)]
+        return [excerpt(entry.text) for entry in diary.recent(VOICE_LINES)]
 
     def _holding(
         self, world: World, held: Found | None, people: Mapping[str, str]
     ) -> str | None:
-        """What it is holding (`held`), if anything, where it found it, or who left
-        it in the willow's hollow, if it was a gift (by `people`, those it knows),
-        and what is wrong with it, if it is broken."""
+        """What it holds, if anything: where it was found, or who left it as a gift
+        (by `people`), and what is wrong with it."""
         if held is None:
             return None
         place = world.town.places.get(held.place)
@@ -351,13 +306,13 @@ class ModelMind:
 
     def _kept(self) -> list[str]:
         """The names of the latest things in its collection."""
-        kept = self.finds.kept() if self.finds else []
+        finds = self.records.finds
+        kept = finds.kept() if finds else []
         return [found.name for found in kept[-KEPT_SHOWN:]]
 
     def _known(self, world: World, cue: str, practice: Mapping[str, str]) -> list[str]:
-        """What it knows that matters most right now, lit by where it is and by what
-        is in front of it. Where it is and how it stands at its crafts are already
-        in the situation, so they are not handed over again."""
+        """What it knows that matters most here and now; where it is and its crafts
+        are in the situation already."""
         if self.knowledge is None:
             return []
         place = world.state.location
@@ -366,8 +321,7 @@ class ModelMind:
         return self.knowledge.known(moment, world.clock.now())
 
     def _carry_on(self, world: World, needs: Needs, why: str) -> Decision:
-        """Autopilot: carry on with the last activity if it is on offer, otherwise
-        follow the simple rules."""
+        """Autopilot: the last activity again if it is on offer, else simple rules."""
         offered = {move.label for move in world.offered_moves()}
         last = needs.recent[-1] if needs.recent else None
         if last in offered:

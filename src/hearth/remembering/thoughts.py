@@ -1,10 +1,7 @@
 """Its running thoughts: what the resident considered each time it chose what to do
-next, the moves it chose and why, and which mind made the choice (see mind).
-
-Every one is kept, a few hundred short lines a town day, for the pages: the latest few
-as a running stream, and a whole day's. The thought is the considered line the mind
-gave, in its own words; a model's hidden reasoning is never kept. Nothing reads them
-back to the resident: they are for watching.
+next, what it chose and why, and which mind chose (see mind). Every one is kept, for
+the pages to show as a stream and by day; a model's hidden reasoning never is, and
+nothing reads them back to the resident.
 """
 
 import json
@@ -12,7 +9,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import db_time, how_many, parse_db_time, transaction
 
 # The minds that follow rules instead of asking a model (see mind).
 RULE_MINDS = frozenset({"autopilot", "scripted"})
@@ -79,11 +76,9 @@ class Thoughts:
 
     def count_between(self, start: datetime, end: datetime) -> int:
         """How many thoughts there were from `start` up to `end`."""
-        [(count,)] = self.conn.execute(
-            "SELECT count(*) FROM thoughts WHERE at >= ? AND at < ?",
-            (db_time(start), db_time(end)),
-        ).fetchall()
-        return count
+        return how_many(
+            self.conn, "thoughts", "at >= ? AND at < ?", (db_time(start), db_time(end))
+        )
 
 
 _COLUMNS = "at, place, consider, moves, because, made_by"

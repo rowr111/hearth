@@ -1,15 +1,7 @@
 from datetime import timedelta
 
-from loop_town import (
-    AFTERNOON,
-    TOWN,
-    Prefer,
-    feed,
-    live,
-    offered,
-)
+from loop_town import AFTERNOON, Prefer, feed, live, make_loop, offered
 
-from hearth.loop import Loop
 from hearth.remembering.lookups import BREATHER, Lookups, Source
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.thinking.looking import LookedUp
@@ -34,9 +26,8 @@ class FakeLooker:
 
 def lookup_loop(conn, clock, looker, **more):
     threads = Threads(conn, names=["Juniper", "the Keeper"])
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("look something up at the old terminal", "sort the jars of parts"),
         threads=threads,

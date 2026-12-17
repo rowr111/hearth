@@ -1,18 +1,10 @@
 """What the resident knows, filed by thing, and which of it matters right now.
 
-Built fresh from the database whenever it thinks or writes: the town's places, the
-finds it kept, its crafts, the people who write to it and the notes it has read from
-them, its replies and pins, what it has settled about itself, and what it thinks of
-things. Each is one line, linked to the things one step from it: a find to where it
-was found, a person to their notes, a note to its reply.
-
-Each thing is given a relevance for the moment: named outright, right there, or
-sharing distinguishing words with it. A relevant thing passes part of its relevance
-one step along its links. Only the most relevant few, within a fixed size, are
-handed over, so prompts stay bounded.
-
-Writing to someone, nothing tied to anyone else is handed over; writing what anyone
-may see, nothing tied to any person.
+Each thing is one line, linked to those one step from it (a find to where it was
+found). A thing named, present, or sharing telling words with the moment is relevant,
+and passes part of that on; only the most relevant few are handed over. Writing to
+someone, nothing tied to anyone else goes; writing for anyone, nothing tied to a
+person.
 """
 
 from collections import defaultdict
@@ -20,9 +12,9 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
-from hearth.mail.board import Board
-from hearth.mail.letters import Letter, Letters, Tally
-from hearth.mail.people import KEEPER, People, name_of
+from hearth.mail.letters import Letter, Tally
+from hearth.mail.people import KEEPER, name_of
+from hearth.records import Records
 from hearth.remembering.fixation import content_words, name_word, telling_words
 from hearth.remembering.keys import (
     craft_key,
@@ -35,20 +27,13 @@ from hearth.remembering.keys import (
     view_key,
 )
 from hearth.remembering.memory import DISTINGUISHING_SHARE, SHARED_WORDS
-from hearth.resident.crafts import Crafts
 from hearth.resident.identity import DEFAULT_KEEPER
-from hearth.resident.practice import Practice
-from hearth.resident.settled import Settled
-from hearth.resident.views import Views
 from hearth.town.clock import reflection_day, when_text
-from hearth.town.finds import Finds
 from hearth.town.world import Town
 from hearth.words import join, shorten
 
-# How relevant a thing is when what the resident is responding to names it outright,
-# when it is right there, and when it shares at least SHARED_WORDS distinguishing
-# words with it. A relevant thing passes PASSED_ON of its relevance to each thing one
-# step from it, and no further.
+# Relevance when the moment names a thing, when it is right there, and when it
+# shares SHARED_WORDS telling words; PASSED_ON of it goes one step along links.
 NAMED = 1.0
 PRESENT = 0.8
 SHARING = 0.5
@@ -58,9 +43,8 @@ PASSED_ON = 0.5
 MOST_THINGS = 5
 MOST_CHARS = 1300
 
-# How many of the latest letters to and from each person it knows, and how many of a
-# letter's opening words are handed over (its first sentence is often only a
-# greeting).
+# Letters known per person, and a letter's opening words handed over (not just its
+# first sentence, often only a greeting).
 LETTERS_KNOWN = 20
 LETTER_WORDS = 30
 # And no more than this many characters of it.
@@ -72,11 +56,9 @@ _TIMELESS = datetime.min.replace(tzinfo=UTC)
 
 @dataclass(frozen=True, slots=True)
 class Thing:
-    """Something the resident knows. `key` is internal and never shown; `text` is
-    the line handed over; `name_word` names it outright (none for letters and
-    pins, which only their words bring up); `words` are its content words; `links` the keys of
-    the things one step from it; `person` whom it is tied to; and `at` when it last
-    came up, if known."""
+    """Something the resident knows: `text` is the line handed over, `name_word`
+    names it outright (none for letters and pins), `links` are the keys one step
+    away, and `person` whom it is tied to."""
 
     key: str
     text: str
@@ -89,12 +71,9 @@ class Thing:
 
 @dataclass(frozen=True, slots=True)
 class Moment:
-    """What the resident is thinking or writing about. `text` is what it is
-    responding to (a letter, what it noticed); `place` is the key of where it is,
-    `person` the key of whom it is writing to, and `craft` the craft it is
-    practicing, if any. `told` are the keys of things already in front of it, which
-    pass their relevance on but are not handed over again. `public` is for writing
-    that anyone may see."""
+    """What it is thinking or writing about, with where, to whom and at what craft.
+    `told` things are in front of it already: they pass relevance on but are not
+    handed over again. `public` is for writing anyone may see."""
 
     text: str = ""
     place: str | None = None
@@ -108,31 +87,16 @@ class Knowledge:
     def __init__(
         self,
         town: Town,
+        records: Records,
         keeper: str = DEFAULT_KEEPER,
         names: Collection[str] = (),
-        finds: Finds | None = None,
-        letters: Letters | None = None,
-        board: Board | None = None,
-        practice: Practice | None = None,
-        crafts: Crafts | None = None,
-        settled: Settled | None = None,
-        views: Views | None = None,
-        people: People | None = None,
     ) -> None:
-        """`keeper` is the Keeper's name. `names` (the resident's own, the Keeper's)
-        never count as words a thing shares with what it is responding to. `people`
-        names everyone else who writes to it."""
+        """What it knows is in `records`; `names` never count as words a thing
+        shares with the moment."""
         self.town = town
+        self.records = records
         self.keeper = keeper
         self.names = names
-        self.finds = finds
-        self.letters = letters
-        self.board = board
-        self.practice = practice
-        self.crafts = crafts
-        self.settled = settled
-        self.views = views
-        self.people = people
 
     def known(self, moment: Moment, now: datetime) -> list[str]:
         """The lines of the things it knows that matter most to this moment."""
@@ -146,11 +110,12 @@ class Knowledge:
         return _linked_both_ways(things)
 
     def _places(self) -> list[Thing]:
+        crafts = self.records.crafts
         things = []
         for place in self.town.places.values():
             activities = self.town.activities_in(place)
-            if self.crafts is not None:
-                activities += self.crafts.activities_at(place.key)
+            if crafts is not None:
+                activities += crafts.activities_at(place.key)
             skills = {activity.skill for activity in activities if activity.skill}
             things.append(
                 Thing(
@@ -166,10 +131,11 @@ class Knowledge:
         return things
 
     def _finds(self, now: datetime) -> list[Thing]:
-        if self.finds is None:
+        finds = self.records.finds
+        if finds is None:
             return []
         things = []
-        for found in self.finds.kept():
+        for found in finds.kept():
             place = self.town.places.get(found.place)
             where = f" {place.where}" if place is not None else ""
             # How coming across it read, as it was kept, listed or made up.
@@ -190,7 +156,8 @@ class Knowledge:
         return things
 
     def _crafts(self, now: datetime) -> list[Thing]:
-        if self.practice is None:
+        practice = self.records.practice
+        if practice is None:
             return []
         return [
             Thing(
@@ -199,23 +166,23 @@ class Knowledge:
                 words=self._words(craft),
                 name_word=name_word(craft),
             )
-            for craft, standing in self.practice.described(now).items()
+            for craft, standing in practice.described(now).items()
         ]
 
     def _letters(self, now: datetime) -> list[Thing]:
-        """The people who write to it, the notes it has read from them, and its
-        replies."""
-        if self.letters is None:
+        """The people who write to it, their notes it has read, and its replies."""
+        records = self.records
+        if records.letters is None:
             return []
         known = (
-            self.people.known(self.keeper)
-            if self.people is not None
+            records.people.known(self.keeper)
+            if records.people is not None
             else {KEEPER: self.keeper}
         )
         # Only the notes it has read: the others it does not know of yet.
-        tallies = self.letters.tallies(read=True)
+        tallies = records.letters.tallies(read=True)
         things = []
-        for person, letters in self.letters.latest_known(LETTERS_KNOWN).items():
+        for person, letters in records.letters.latest_known(LETTERS_KNOWN).items():
             name = name_of(person, known)
             things.append(self._person(person, name, letters, tallies.get(person), now))
             things += [self._letter(letter, name, now) for letter in letters]
@@ -229,8 +196,7 @@ class Knowledge:
         tally: Tally | None,
         now: datetime,
     ) -> Thing:
-        """Someone who writes to it: how many notes it has read from them, since
-        when, and when it last wrote back."""
+        """Someone who writes to it: notes read, since when, and its last reply."""
         replies = [letter for letter in letters if letter.direction == "from resident"]
         said = []
         if tally is not None:
@@ -269,7 +235,8 @@ class Knowledge:
         )
 
     def _pins(self, now: datetime) -> list[Thing]:
-        if self.board is None:
+        board = self.records.board
+        if board is None:
             return []
         return [
             Thing(
@@ -281,13 +248,13 @@ class Knowledge:
                 words=self._words(pin.text),
                 at=pin.at,
             )
-            for pin in self.board.pinned()
+            for pin in board.pinned()
         ]
 
     def _settled(self, now: datetime) -> list[Thing]:
-        """What it has said about itself, named by what it is about ("color" for
-        its favorite color)."""
-        if self.settled is None:
+        """What it has said about itself, named by what it is about ("color")."""
+        settled = self.records.settled
+        if settled is None:
             return []
         return [
             Thing(
@@ -300,13 +267,13 @@ class Knowledge:
                 name_word=name_word(statement.about),
                 at=statement.said_at,
             )
-            for statement in self.settled.held()
+            for statement in settled.held()
         ]
 
     def _views(self, now: datetime) -> list[Thing]:
-        """What it thinks of the places, crafts and interests in its life, each
-        named as its subject is and linked to it, with how firmly it thinks so."""
-        if self.views is None:
+        """What it thinks of things in its life, linked to each, and how firmly."""
+        views = self.records.views
+        if views is None:
             return []
         day = reflection_day(now)
         return [
@@ -320,7 +287,7 @@ class Knowledge:
                 links=frozenset({view.subject}),
                 at=view.formed_at,
             )
-            for view in self.views.current()
+            for view in views.current()
         ]
 
     def _words(self, text: str) -> frozenset[str]:
@@ -330,9 +297,8 @@ class Knowledge:
 def relevant(
     things: Sequence[Thing], moment: Moment, names: Collection[str] = ()
 ) -> list[Thing]:
-    """The things that matter to this moment, the most relevant first and the latest
-    first among equals: none that do not matter at all, none that may not be handed
-    over here, and none already in front of it."""
+    """The things that matter to `moment`, most relevant and latest first, but those
+    it may not be handed here and those already before it."""
     allowed = [thing for thing in things if _may_hand_over(thing, moment)]
     named = content_words(moment.text)
     telling = telling_words(
@@ -368,8 +334,7 @@ def relevant(
 
 
 def handed_over(ranked: Iterable[Thing]) -> list[str]:
-    """The lines of the first MOST_THINGS things that fit within MOST_CHARS
-    together."""
+    """The lines of the first MOST_THINGS things that fit in MOST_CHARS."""
     lines: list[str] = []
     size = 0
     for thing in ranked:
@@ -398,9 +363,7 @@ def _relevance(
 
 
 def _notes_from(tally: Tally, now: datetime) -> str:
-    """How many notes someone has written, and when: "their one note came
-    yesterday", "the first of their 12 notes came 30 days ago, the latest
-    yesterday"."""
+    """How many notes someone wrote, and when ("their one note came yesterday")."""
     latest = when_text(tally.latest_at, now)
     if tally.notes == 1:
         return f"their one note came {latest}"
@@ -417,8 +380,8 @@ def _opening(text: str) -> str:
 
 
 def _may_hand_over(thing: Thing, moment: Moment) -> bool:
-    """Writing to someone, nothing tied to anyone else; writing what anyone may see,
-    nothing tied to any person."""
+    """Writing to someone, nothing tied to anyone else; writing for anyone, nothing
+    tied to a person."""
     if thing.person is None:
         return True
     if moment.public:

@@ -353,6 +353,7 @@ tunes = "今日作った曲"
 no_tunes = "今日はまだ曲を作っていません。"
 
 [works]
+opening = "開いています…"
 part = "「{serial}」の第{part}回"
 parts = "{count}回分"
 status = "{form}、{when}"

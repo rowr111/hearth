@@ -1,14 +1,8 @@
 """The resident's identity: written by the owner in TOML, only ever read by the program.
 
-The identity folder holds one TOML file for the resident. Its name and species live
-there as data, not in code, and so do the name of the town it lives in, if the owner
-gives one, how it, the owner and the town are named in the pages' other languages
-([names.ja]), if the owner says, and the look it is drawn with, if the owner chooses
-one other than its species'.
-
-Beside it, the lines file (LINES_FILE) holds the owner's character lines. It is read
-once, when the database is new, and its lines written into it; from then on they are
-the database's, and the file is never read again.
+One TOML file holds its name, species, town, names in other languages and look, as
+data rather than code. The lines file (LINES_FILE) beside it is read once, when the
+database is new; from then on the lines are the database's.
 """
 
 import re
@@ -26,8 +20,7 @@ class IdentityError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class CharacterLine:
-    """A line the owner wrote about who the resident is, as the lines file gives it.
-    A `locked` line the resident never changes."""
+    """A line the owner wrote about the resident; a `locked` one it never changes."""
 
     text: str
     locked: bool = False
@@ -37,8 +30,7 @@ class CharacterLine:
 LINES_FILE = "lines.toml"
 # What the resident calls the owner, if the identity file does not say.
 DEFAULT_KEEPER = "the Keeper"
-# What the identity file can say of each other language: the resident's name and
-# species in it, what it calls the owner in it, and the town's name in it.
+# What the identity file can name in another language.
 NAMED = ("name", "species", "keeper", "town")
 # A look is named plainly, as its file is: "raccoon", "red panda".
 _LOOK = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]*")
@@ -46,9 +38,7 @@ _LOOK = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]*")
 
 @dataclass(frozen=True, slots=True)
 class Names:
-    """How the resident, the owner and the town are named in one language: its name
-    and species, what it calls the owner, and the town's name (None for a town the
-    identity file does not name)."""
+    """How the resident, the owner and the town are named in one language."""
 
     name: str
     species: str
@@ -58,10 +48,8 @@ class Names:
 
 @dataclass(frozen=True, slots=True)
 class Identity:
-    """`town` is the name of the town it lives in, if the owner gives one. `names`
-    are how it is named in languages other than English, by the language's code
-    ("ja"), as far as the identity file says. `look` names the look it is drawn
-    with, if the owner chooses one; without it, its species' look."""
+    """`names` are its names in other languages, by code ("ja"), as far as the file
+    says; `look` is the look it is drawn with, if not its species'."""
 
     name: str
     species: str
@@ -72,8 +60,7 @@ class Identity:
     look: str | None = None
 
     def names_in(self, language: str) -> Names:
-        """Its names in `language` (by its code), each as the identity file gives
-        it for that language, or else as in English."""
+        """Its names in `language` as the file gives them, or else as in English."""
         given = self.names.get(language, {})
         return Names(
             name=given.get("name", self.name),
@@ -83,9 +70,8 @@ class Identity:
         )
 
     def names_taken(self) -> list[str]:
-        """The resident's and the owner's names, in every language it is named in:
-        no one may take them as their own, and they never count toward the fixation
-        ceilings."""
+        """Its and the owner's names in every language: no one may take them, and
+        they never count toward the fixation ceilings."""
         taken = [self.name, self.keeper]
         for language in self.names:
             names = self.names_in(language)
@@ -171,9 +157,8 @@ def _parse_look(data: dict[str, Any], source: str) -> str | None:
 
 
 def _parse_names(value: object, source: str) -> dict[str, dict[str, str]]:
-    """How it is named in other languages: a [names.<language>] table for each,
-    giving any of its name, its species, what it calls the owner and the town's
-    name. Which languages the pages have is the pages' to check."""
+    """Its names in other languages, a [names.<code>] table each; which languages
+    the pages have is theirs to check."""
     if value is None:
         return {}
     if not isinstance(value, dict) or not all(

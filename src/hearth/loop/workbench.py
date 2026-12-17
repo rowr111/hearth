@@ -1,7 +1,6 @@
-"""The workbench and the workshop's shelf of half-mended things (see town.mending and
-thinking.mending): putting something broken it found on the shelf, looking the shelf
-over, and a go at the workbench on the next thing on it, its last go mending it into
-its collection (see loop.finds)."""
+"""The workbench and its shelf of half-mended things: shelving something broken it
+found, looking the shelf over, and goes at the workbench mending the next thing on it
+into its collection."""
 
 import logging
 from datetime import datetime
@@ -12,8 +11,7 @@ from hearth.storage import transaction
 from hearth.thinking.mending import Mender, ScriptedMender
 from hearth.town.mending import HalfMended, Mending, goes_to_mend
 
-# How strong the memory of putting something on the shelf starts, of putting
-# something in storage, and of mending something.
+# How strong the memories of shelving, storing and mending something start.
 SHELVE_MEMORY_STRENGTH = 0.5
 STORE_MEMORY_STRENGTH = 0.5
 MENDED_MEMORY_STRENGTH = 0.8
@@ -23,15 +21,19 @@ log = logging.getLogger(__name__)
 
 class Workbench:
     def __init__(
-        self, life: Life, finding: Finding, mender: Mender | None = None
+        self,
+        life: Life,
+        finding: Finding,
+        mending: Mending | None,
+        mender: Mender | None = None,
     ) -> None:
-        """`finding` keeps what it finds, and its collection, where what it mends
-        goes; without its finds there is no shelf. `mender` makes its choices at the
-        shelf, by simple rules if not given."""
+        """`mending` is the shelf, and `finding` keeps what it finds and its
+        collection, where what it mends goes; without both there is no shelf.
+        `mender` makes its choices at the shelf, by simple rules if not given."""
         self.life = life
         self.finding = finding
+        self.mending = mending
         self.mender = mender if mender is not None else ScriptedMender()
-        self.mending = Mending(life.conn) if finding.finds is not None else None
 
     def shelve_held(self, at: datetime, place: str) -> None:
         """Put the broken thing it is holding on the shelf, mending it to take as

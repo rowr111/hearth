@@ -1,13 +1,7 @@
 """The Its days page: last night's look back, the days before in brief, today's
-diary and today's thoughts (only when asked for, since there can be a few hundred),
-what it wrote, painted and made up at the keyboard of its own today, what it found
-and kept or mended (its collection), the threads it closed, and the noticeboard.
-
-What it wrote shows by title alone, each opening whole on the page (in a popup),
-with every part of its serial, for a part of one, to go back and forth through;
-what it painted by title too, each opening large in a popup; and what it made up at
-the keyboard by title, each with a button that plays it, in the browser, a tune it
-reworked with its earlier versions under it, to play too."""
+diary and thoughts, what it made today, its collection, the threads it closed, and
+the noticeboard. What it made is listed by title; writing's text and a tune's
+notes are asked for when opened or played."""
 
 import sqlite3
 from datetime import datetime
@@ -47,8 +41,7 @@ NIGHTS_SHOWN = 7
 
 
 def days(context: PageContext, thoughts: bool = False) -> Data:
-    """The Its days page (see the top), with all of today's thoughts if
-    `thoughts`, and when this was made."""
+    """The Its days page, with all of today's thoughts if `thoughts`."""
     return page(
         context,
         lambda context, conn, said, now: _days(context, conn, said, now, thoughts),
@@ -152,8 +145,8 @@ def _day_thoughts(
     now: datetime,
     shown: bool,
 ) -> Data:
-    """How many thoughts it has had today, and, when `shown`, all of them, newest
-    first: there can be a few hundred, so they are only sent when asked for."""
+    """How many thoughts it had today, and all of them if `shown`: there can be a
+    few hundred, so they are sent only when asked for."""
     words = context.words
     start, end = today_span(now)
     thoughts = Thoughts(conn)
@@ -175,21 +168,23 @@ def _day_thoughts(
 def _works_today(
     context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
 ) -> list[object]:
-    """What it wrote of its own today, newest first: each by its title and form,
-    with when, and, to read it whole, its parts (every part of its serial, for a
-    part of one, or itself alone) and which of them it is (see written_work)."""
-    works, items = Works(conn), []
-    for work in reversed(works.made_on(reflection_day(now))):
-        serial = works.serial(work.serial) if work.serial is not None else None
-        parts = works.parts(serial.id) if serial is not None else [work]
-        items.append(written_work(context, said, serial, parts, shown=work))
-    return items
+    """What it wrote today, newest first."""
+    works = Works(conn)
+    return [
+        written_work(
+            context,
+            said,
+            work,
+            works.serial(work.serial) if work.serial is not None else None,
+        )
+        for work in reversed(works.made_on(reflection_day(now)))
+    ]
 
 
 def _paintings_today(
     context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
 ) -> list[object]:
-    """What it painted today, newest first (see painted_work)."""
+    """What it painted today, newest first."""
     return [
         painted_work(context, said, work)
         for work in reversed(Works(conn).painted_on(reflection_day(now)))
@@ -199,8 +194,7 @@ def _paintings_today(
 def _tunes_today(
     context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
 ) -> list[object]:
-    """What it made up or reworked at the keyboard today, newest first, each version
-    as it was made, with the versions before it (see played_work)."""
+    """What it made up or reworked today, newest first, with earlier versions."""
     works = Works(conn)
     return [
         played_work(context, said, work, works.versions(work))
@@ -211,8 +205,7 @@ def _tunes_today(
 def _kept_finds(
     context: PageContext, conn: sqlite3.Connection, said: Translated
 ) -> list[object]:
-    """What is in its collection, what went in latest first, with the day it went
-    in, where it found each, or who gave it, and whether it mended it."""
+    """What is in its collection, latest in first, with the day each went in."""
     known = People(conn).known(context.names.keeper)
     return [
         {
@@ -224,7 +217,6 @@ def _kept_finds(
 
 
 def _board(words: Words, said: Translated, conn: sqlite3.Connection) -> list[object]:
-    """What is pinned on the noticeboard, each with its kind, and whether a note
-    answered it."""
+    """What is pinned on the noticeboard."""
     answered = Letters(conn).answered_pins()
     return [pin_item(words, said, pin, answered) for pin in Board(conn).pinned()]

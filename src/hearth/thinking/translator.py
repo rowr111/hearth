@@ -1,11 +1,7 @@
-"""Translating what the pages show, with the small model.
-
-A batch of texts goes in one call, each with a number and its kind, with the
-resident's and the owner's names filled in, and back comes, for each, the language
-it is in and the text in the pages' other languages, as JSON in a fixed shape. The
-instructions (who the resident is, its voice in Japanese, and the town's words) are
-the same every time, so they are cached; fixing its voice here keeps it from
-drifting. The calls count toward translating's own share of the day's allowance, so
+"""Translating what the pages show, with the small model: a batch of texts in one
+call, each back in the pages' languages as JSON. The instructions are the same each
+time, so they are cached, and fixing the resident's Japanese voice there keeps it
+from drifting. The calls count toward translating's own share of the allowance, so
 they never crowd out the resident's thinking.
 """
 
@@ -26,12 +22,10 @@ from hearth.toml_files import is_whole
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 8000
-# "watashi" (I), and "-san", written as their code points so this file stays plain
-# ASCII.
+# "watashi" (I) and "-san", as code points so this file stays plain ASCII.
 WATASHI = chr(0x79C1)
 SAN = chr(0x3055) + chr(0x3093)
-# The languages a text can be in, as the translator says: one of the pages', or
-# another (such as a letter in German), which is put into both.
+# A text's language, as the translator says; "other" (a letter in German) gets both.
 IN = ("en", "ja", "other")
 # How much of a text not kept its warning quotes, in characters.
 QUOTED_CHARS = 60
@@ -54,18 +48,15 @@ class Translator(Protocol):
     def translate(
         self, texts: Sequence[tuple[str, str]]
     ) -> dict[str, dict[str, str]] | None:
-        """Each of `texts`, as (text, kind), in every language of the pages, by
-        text, the text itself as its own language's; None if it did not try (no
-        allowance, or no model to reach), which is no fault of the texts. A text
-        missing from what comes back failed."""
+        """Each (text, kind) of `texts` in the pages' languages, by text. None if it
+        did not try, no fault of the texts'; a text missing from the answer failed."""
         ...
 
 
 @dataclass
 class ScriptedTranslator:
-    """A translator for trying things out: every text is English, put into
-    Japanese as itself marked "[ja]", unless it is one of `refuse`; and none at all
-    while `away`."""
+    """For trying things out: each text English, its Japanese marked "[ja]", but
+    `refuse`; none at all while `away`."""
 
     refuse: frozenset[str] = frozenset()
     away: bool = False
@@ -130,9 +121,7 @@ class ModelTranslator:
 
 
 def translator_system_prompt(resident: Identity, terms: Mapping[str, str]) -> str:
-    """The translator's instructions: who the resident and the owner are, in both
-    languages, the resident's voice in Japanese, and the town's words, its name
-    among them."""
+    """The translator's instructions: names, the Japanese voice, the town's words."""
     name, keeper = resident.name, resident.keeper
     ja = resident.names_in("ja")
     words = dict(terms)
@@ -192,10 +181,8 @@ def parse_translations(
     answer: str, texts: Sequence[tuple[str, str]]
 ) -> dict[str, dict[str, str]]:
     """What came back, by text, in English and Japanese, the text itself kept as its
-    own language's. A text left untranslated, or an answer that is not the JSON
-    asked for, is not translated; a number that came back more than once keeps its
-    first whole translation. Each text not kept is logged once, with why, and so is
-    a number that is not one of the texts."""
+    own language's. A number answered twice keeps its first whole translation; each
+    text not kept, and each stray number, is logged with why."""
     try:
         data: Any = json.loads(answer)
         items = data["texts"]
@@ -239,8 +226,7 @@ def parse_translations(
 
 
 def _not_kept(texts: Sequence[tuple[str, str]], number: int, why: str) -> None:
-    """Log that text `number` of `texts` was not kept, and why: its kind, and as
-    much of it as QUOTED_CHARS."""
+    """Log that text `number` was not kept, with why, its kind and its start."""
     text, kind = texts[number - 1]
     log.warning(
         "Translation %d (%s) not kept: %s: %r", number, kind, why, text[:QUOTED_CHARS]

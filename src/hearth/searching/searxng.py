@@ -1,12 +1,6 @@
-"""Searching the web with SearXNG, a search service the owner runs (see
-docs/how-to/set-up-searxng.md).
-
-hearth asks it for JSON, as its search API allows once the owner has turned that
-format on: the words to search for, in English, with safe search at its strictest,
-so what comes back suits an all-ages town as far as the engines can tell. It answers
-with what the engines it asked came up with, best first: each a page's address, its
-title and a snippet of it. Its address is the owner's own (see config), usually on
-the same machine, so it is not checked as a page's is (see opening).
+"""Searching the web with SearXNG, a search service the owner runs, asked for JSON
+in English with safe search at its strictest, as the town is all-ages. Its address
+is the owner's own, so it is not checked as a page's is.
 """
 
 import urllib.parse
@@ -30,8 +24,7 @@ class SearchError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Result:
-    """One page a search came up with: its address, its title and a snippet of it,
-    either of which may be empty."""
+    """One page a search came up with; its title or snippet may be empty."""
 
     url: str
     title: str
@@ -40,8 +33,7 @@ class Result:
 
 class Search(Protocol):
     def search(self, words: str) -> list[Result]:
-        """What searching for `words` comes up with, best first. Raises
-        SearchError if the search service cannot answer."""
+        """What searching for `words` comes up with, best first; raises SearchError."""
         ...
 
 
@@ -68,9 +60,8 @@ class SearXNG:
 
 
 def results_in(data: Any) -> list[Result]:
-    """The results in SearXNG's answer, best first, each with an http or https
-    address that names a site, at most MAX_RESULTS and each address once. Raises
-    SearchError if the answer has no list of results."""
+    """SearXNG's results, best first: at most MAX_RESULTS, each a web address with a
+    site, once; raises SearchError if it lists none."""
     raw = data.get("results") if isinstance(data, dict) else None
     if not isinstance(raw, list):
         raise SearchError("SearXNG's answer has no results list")

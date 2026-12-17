@@ -1,13 +1,12 @@
-"""The loop itself: each tick it hears the weather, catches the world up and sends
-each finished activity to the part of the loop that does what it does, asks the mind
-for its next moves when nothing is under way, measures what each activity did, looks
-back on its days, and saves the resident's state."""
+"""The loop itself: each tick it catches the world up, hands each finished activity
+to its part of the loop, asks the mind for next moves when idle, and saves the state."""
 
 import logging
 import random
 import sqlite3
 import time
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -29,29 +28,15 @@ from hearth.loop.outdoors import Outdoors
 from hearth.loop.terminal import Terminal
 from hearth.loop.translating import Translating
 from hearth.loop.workbench import Workbench
-from hearth.mail.board import Board
-from hearth.mail.letters import Letters
 from hearth.mail.people import People
-from hearth.making.works import Works
-from hearth.reading.books import Shelf
-from hearth.remembering.diary import Diary
+from hearth.records import Records
 from hearth.remembering.knowledge import Knowledge
-from hearth.remembering.lookups import Lookups
 from hearth.remembering.memory import Memory
-from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thought, Thoughts
-from hearth.resident.character import Character
-from hearth.resident.crafts import Crafts
-from hearth.resident.growth import Growth, Snapshot
+from hearth.resident.growth import Snapshot
 from hearth.resident.identity import DEFAULT_KEEPER
-from hearth.resident.interests import Interests
-from hearth.resident.knowhow import KnowHow
 from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
-from hearth.resident.practice import Practice
-from hearth.resident.settled import Settled
-from hearth.resident.threads import Threads
-from hearth.resident.views import Views
-from hearth.situation import Situation, Tables
+from hearth.situation import Situation
 from hearth.state import (
     ON_THE_BENCH,
     bench_to_json,
@@ -62,35 +47,15 @@ from hearth.state import (
     world_to_json,
 )
 from hearth.storage import load_state_value, save_state, transaction
-from hearth.thinking.composing import Composer
-from hearth.thinking.finder import Finder
-from hearth.thinking.gift_ideas import IdeaMaker
-from hearth.thinking.happener import Happener
-from hearth.thinking.looking import Looker
-from hearth.thinking.mending import Mender
-from hearth.thinking.mind import Decision, Mind
-from hearth.thinking.offering import Offerer
-from hearth.thinking.painting import Painter
-from hearth.thinking.reading import Reader
-from hearth.thinking.reflection import Reflector
-from hearth.thinking.revisiting import Revisiter
-from hearth.thinking.screening import PictureScreener, Screener
-from hearth.thinking.tidying import Tidier
-from hearth.thinking.translator import Translator
-from hearth.thinking.writer import Writer
-from hearth.town.chores import Chores
+from hearth.thinking.mind import Decision
+from hearth.thinking.thinkers import Thinkers
 from hearth.town.clock import Clock, day_start, real_clock
-from hearth.town.finds import Finds
-from hearth.town.gifts import Offerings
-from hearth.town.mending import Mending
 from hearth.town.moves import Activity, Go, Making, Move, Reading
 from hearth.town.weather import WeatherSource
 from hearth.town.world import Event, Town, World
-from hearth.translations import Translations
 
 TICK_SECONDS = 1.0
-# How often the state is saved even when nothing has changed, in real time, however
-# fast the town runs.
+# Saved at least this often, in real time, even when nothing changed.
 SAVE_EVERY = timedelta(minutes=1)
 
 # A moment the mind asks to remember makes a memory this strong, at most
@@ -100,11 +65,9 @@ REMEMBER_A_DAY = 3
 # How the feed's line for such a moment begins, by which they are counted.
 WANTED_TO_REMEMBER = "wanted to remember:"
 
-# Looking back on a choice: a go whose effect on mood, either way, was among the
-# biggest LOOK_BACK_SHARE of its latest LOOK_BACK_OVER goes (once LOOK_BACK_FROM have
-# been measured) makes a memory this strong. Only the latest goes count, so the bar
-# follows how its days go now; the first days, while its needs settle, swing far
-# more.
+# A go whose effect on mood is among the biggest LOOK_BACK_SHARE of its latest
+# LOOK_BACK_OVER (once LOOK_BACK_FROM are measured) makes a memory; only the latest
+# count, as its first days swing far more.
 LOOK_BACK_SHARE = 0.02
 LOOK_BACK_FROM = 50
 LOOK_BACK_OVER = 200
@@ -119,128 +82,35 @@ class Loop:
         conn: sqlite3.Connection,
         town: Town,
         clock: Clock,
-        mind: Mind,
-        writer: Writer | None = None,
-        diary: Diary | None = None,
-        rng: random.Random | None = None,
-        letters: Letters | None = None,
+        *,
+        records: Records,
+        thinkers: Thinkers,
         keeper: str = DEFAULT_KEEPER,
-        board: Board | None = None,
-        growth: Growth | None = None,
-        reflector: Reflector | None = None,
-        character: Character | None = None,
-        nights: Nights | None = None,
         names: Collection[str] = (),
-        finds: Finds | None = None,
-        finder: Finder | None = None,
-        threads: Threads | None = None,
-        interests: Interests | None = None,
-        crafts: Crafts | None = None,
         weather: WeatherSource | None = None,
-        happener: Happener | None = None,
-        chores: Chores | None = None,
-        practice: Practice | None = None,
-        know_how: KnowHow | None = None,
-        settled: Settled | None = None,
-        views: Views | None = None,
-        looker: Looker | None = None,
-        lookups: Lookups | None = None,
-        translator: Translator | None = None,
-        translations: Translations | None = None,
-        screener: Screener | None = None,
-        works: Works | None = None,
-        shelf: Shelf | None = None,
-        reader: Reader | None = None,
-        tidier: Tidier | None = None,
-        painter: Painter | None = None,
-        picture_screener: PictureScreener | None = None,
         paintings_folder: Path | None = None,
-        composer: Composer | None = None,
-        mender: Mender | None = None,
-        revisiter: Revisiter | None = None,
-        offerings: Offerings | None = None,
-        offerer: Offerer | None = None,
-        idea_maker: IdeaMaker | None = None,
         watching: Callable[[], Collection[str]] | None = None,
         backups: Backups | None = None,
+        rng: random.Random | None = None,
     ) -> None:
-        """`keeper` is the Keeper's name, and `names` its own and the Keeper's, in
-        every language, which never count toward the fixation ceilings on what it
-        keeps. `weather` is where the real weather comes
-        from, if anywhere. `happener` makes up or picks the small things that happen
-        to it now and then, if anything does, and `finder` what it comes across,
-        the listed finds if not given,
-        `chores` how the town's chores stand, `practice` how it stands at its
-        crafts, `know_how` what it has worked out about them, `settled` what it has
-        settled about itself, and `views` what it thinks of the places, crafts and
-        interests in its life. `looker` looks things up on the web at the old
-        terminal, and `lookups` keeps what it looked up there: without `lookups`
-        there is nothing to look up, and without a looker it is not offered.
-        `translator` translates what the pages show, between ticks, into
-        `translations`, where what the mind is told each turn is kept too; without
-        both, the pages stay in the language things were written in. `screener`
-        checks friends' notes before the resident can find them; without one, each
-        waits unchecked. `works` keeps what it makes; without it, it is not
-        offered the desk to write at. `shelf` is the den's bookshelf, and `reader`
-        reads from it; without both, or with no books fetched onto the shelf, it is
-        not offered a book to read. `tidier` tidies the gallery's cabinet as it
-        looks over its work; without one, its writing stays loose, and the oldest
-        go to the archive past the cabinet's room. `painter` paints at the
-        workshop's easel,
-        `picture_screener` checks each painting before it is kept, and
-        `paintings_folder` is where their pictures are kept; without all three, and
-        `works`, it is not offered the easel. `composer` makes up tunes at the
-        workshop's keyboard; without it, and `works`, it is not offered the
-        keyboard. `mender` makes its choices at the workshop's shelf of half-mended
-        things, by simple rules if not given; without `finds`, there is no shelf.
-        `revisiter` chooses which of its works shown at the gallery to take in from
-        its bench, and takes it in, by simple rules if not given. `offerings`
-        keeps the gifts offered each real day, to leave in the willow's hollow,
-        and `offerer` makes them up or picks them; without both, nothing is
-        offered, and without `finds`, there is no hollow. `idea_maker` thinks up the
-        ideas each day's gifts are made with, once a real day (see Gifting); without
-        it, the latest kept are used, if any. `watching` says who is watching at the
-        front door now, so each friend there is offered gifts of their own (see
-        Gifting); without it, only the owner is. `backups` copies the data once a
-        real day, after the state is saved; without it, none is made."""
-        self.mind = mind
+        """`records` are the tables it keeps and `thinkers` what it thinks with: a
+        part of the loop missing a table or thinker it needs is off, but the finder,
+        mender, revisiter, tidier and idea maker fall back to simple rules. Without
+        `watching`, gifts are offered to the owner alone. `names` are its own and the
+        Keeper's, in every language, never counted toward the fixation ceilings."""
+        self.mind = thinkers.mind
         memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
         people = People(conn)
-        knowledge = Knowledge(
-            town,
-            keeper,
-            names=names,
-            finds=finds,
-            letters=letters,
-            board=board,
-            practice=practice,
-            crafts=crafts,
-            settled=settled,
-            views=views,
-            people=people,
-        )
+        # What it knows, with the people its life knows.
+        knowledge = Knowledge(town, replace(records, people=people), keeper, names)
         world_state, needs = load_state(conn, town)
         needs = needs if needs is not None else Needs.start(clock.now())
         # The world asks the parts below only as it runs, once they are made.
         situation = Situation(
             town,
             clock,
-            Tables(
-                letters=letters,
-                board=board,
-                finds=finds,
-                works=works,
-                mending=Mending(conn) if finds is not None else None,
-                crafts=crafts,
-                chores=chores,
-                shelf=shelf,
-                lookups=lookups,
-                threads=threads,
-                interests=interests,
-                growth=growth,
-            ),
+            records,
             able=self,
-            diary=diary,
             weather=lambda: self.outdoors.weather,
             needs=needs,
         )
@@ -255,10 +125,10 @@ class Loop:
             memory,
             people,
             knowledge,
-            growth,
-            interests,
-            threads,
-            nights,
+            records.growth,
+            records.interests,
+            records.threads,
+            records.nights,
         )
         self.thoughts = Thoughts(conn)
         self.backups = backups
@@ -269,41 +139,57 @@ class Loop:
         # How the resident was when the activity under way started, for measuring it.
         self._measuring = snapshot_from_json(load_state_value(conn, "measuring"))
         life = self.life
-        self.translating = Translating(translator, translations)
-        self.outdoors = Outdoors(life, weather, happener, chores)
-        self.finding = Finding(life, finds, finder)
-        self.workbench = Workbench(life, self.finding, mender)
+        self.translating = Translating(thinkers.translator, records.translations)
+        self.outdoors = Outdoors(life, weather, thinkers.happener, records.chores)
+        self.finding = Finding(life, records.finds, thinkers.finder)
+        self.workbench = Workbench(life, self.finding, records.mending, thinkers.mender)
         self.gifting = Gifting(
             life,
             self.finding,
-            offerings,
-            offerer,
-            idea_maker=idea_maker,
+            records.offerings,
+            thinkers.offerer,
+            idea_maker=thinkers.idea_maker,
             watching=watching,
         )
-        self.mail = Mail(life, letters, board, writer, screener)
-        self.bookshelf = Bookshelf(life, shelf, reader)
-        self.terminal = Terminal(life, looker, lookups)
-        self.crafting = Crafting(life, crafts, practice, know_how, writer)
+        self.mail = Mail(
+            life, records.letters, records.board, thinkers.writer, thinkers.screener
+        )
+        self.bookshelf = Bookshelf(life, records.shelf, thinkers.reader)
+        self.terminal = Terminal(life, thinkers.looker, records.lookups)
+        self.crafting = Crafting(
+            life, records.crafts, records.practice, records.know_how, thinkers.writer
+        )
         self.gallery = Gallery(
-            life, self.crafting, works, tidier, revisiter, paintings_folder
+            life,
+            self.crafting,
+            records.works,
+            thinkers.tidier,
+            thinkers.revisiter,
+            paintings_folder,
         )
-        self.desk = Desk(life, self.crafting, writer, diary, works)
+        self.desk = Desk(
+            life, self.crafting, thinkers.writer, records.diary, records.works
+        )
         self.easel = Easel(
-            life, self.crafting, works, painter, picture_screener, paintings_folder
+            life,
+            self.crafting,
+            records.works,
+            thinkers.painter,
+            thinkers.picture_screener,
+            paintings_folder,
         )
-        self.keyboard = Keyboard(life, self.crafting, works, composer)
+        self.keyboard = Keyboard(life, self.crafting, records.works, thinkers.composer)
         self.reflecting = Reflecting(
             life,
             self.crafting,
-            reflector,
-            character,
-            diary,
-            letters,
-            board,
-            settled,
-            views,
-            works,
+            thinkers.reflector,
+            records.character,
+            records.diary,
+            records.letters,
+            records.board,
+            records.settled,
+            records.views,
+            records.works,
         )
         # What finishing an activity does, by what it reads, and by what it makes.
         self._readers: dict[Reading, Callable[[datetime, str], None]] = {
@@ -336,10 +222,9 @@ class Loop:
     def step(self) -> None:
         """One tick of the world."""
         clock = self.life.clock
-        # Friends' notes are checked first, so nothing that follows finds one that
-        # has not passed.
+        # Friends' notes are checked first, so nothing after finds an unchecked one.
         self.mail.screen_waiting(real_clock(clock).now())
-        # A pin it has had an answer to for a while comes down, if it is still up.
+        # A pin answered a while ago comes down.
         self.mail.take_down_long_answered(clock.now(), real_clock(clock).now())
         # The weather is asked for by real time, however fast the town runs.
         changed = self.outdoors.check_weather(real_clock(clock).now())
@@ -364,11 +249,9 @@ class Loop:
         self.translating.translate_if_due(real_clock(clock).now())
 
     def run(self, sleep: Callable[[float], None] = time.sleep) -> None:
-        """Tick until stopped with Ctrl+C. The state is saved however it stops.
-
-        A tick that finds the database locked (by another connection, past the busy
-        timeout) has the action it was in undone whole and is logged, and the next
-        tick carries on. Any other database error stops it."""
+        """Tick until stopped with Ctrl+C, saving the state however it stops. A tick
+        that finds the database locked is undone, logged and skipped; any other
+        database error stops it."""
         try:
             while True:
                 try:
@@ -391,8 +274,7 @@ class Loop:
             ("world", world_to_json(self.world.state)),
             ("needs", needs_to_json(self.needs)),
             ("measuring", snapshot_to_json(self._measuring)),
-            # The town's time, and the real moment, as it was last saved: the town
-            # carries on from there when hearth starts again.
+            # The town carries on from here when hearth starts again.
             ("town time", {"at": now.isoformat(), "real": real.isoformat()}),
         ]
         reflected_day = self.reflecting.reflected_day
@@ -410,10 +292,8 @@ class Loop:
         self._saved_at = real
 
     def _catch_up(self) -> bool:
-        """Catch the world up one step at a time, applying what each step did (mail
-        read, a pin written) before the world takes the next, so the next planned
-        move is checked against it; then bring the needs up to now. Returns True if
-        anything happened."""
+        """Catch the world up a step at a time, applying each before the next is
+        checked, then bring the needs to now: whether anything happened."""
         underway = self.world.state.underway
         current = underway.move if underway else None
         place = self.life.place
@@ -457,8 +337,7 @@ class Loop:
         self._advance_to_now(current, place)
 
     def _remember_this(self, at: datetime, place: str, words: str) -> None:
-        """Remember a moment the mind asked to, unless it has asked enough today; the
-        feed's line and the memory go in together."""
+        """Remember a moment the mind asked to, unless it has asked enough today."""
         memory = self.life.memory
         with transaction(self.life.conn):
             if memory.feed_count(WANTED_TO_REMEMBER, day_start(at)) >= REMEMBER_A_DAY:
@@ -469,12 +348,8 @@ class Loop:
     def _apply(
         self, events: Sequence[Event], current: Move | None, place: str
     ) -> tuple[Move | None, str]:
-        """Move the needs along through the events in order, recording each one.
-
-        `current` is what was under way before the first event, and `place` is where
-        the resident was, so needs and memories follow what was true at each moment.
-        Returns what is under way and where the resident is after the last event.
-        """
+        """Move the needs along through `events`, recording each as of what was
+        under way and where: what is under way, and where, after the last."""
         for event in events:
             self.life.advance_needs(
                 self.needs, event.at, current, self.outdoors.rises(place)
@@ -510,8 +385,7 @@ class Loop:
         return current, place
 
     def _finished(self, at: datetime, activity: Activity, place: str) -> None:
-        """What finishing an activity at `place` does, by what it does: each part of
-        the loop does its share."""
+        """What finishing an activity does, each part of the loop its share."""
         self.needs.finished(activity)
         self._measure(at, activity, place)
         match activity.writes:
@@ -540,8 +414,7 @@ class Loop:
                 self.workbench.shelve_held(at, place)
             case "eat":
                 self.gifting.eat_held(at, place)
-        # Read once what it may have just found is dealt with, as looking over the
-        # half-mended things may come across something too.
+        # Read after any find is dealt with, as looking over the mending may find one.
         if activity.reads is not None:
             self._readers[activity.reads](at, place)
         if activity.skill:
@@ -550,9 +423,8 @@ class Loop:
             self.outdoors.tend(activity.tends, at)
 
     def _practice(self, at: datetime, activity: Activity, place: str) -> None:
-        """A go at a craft, and its note on what the go made, if anything; or, for
-        a go at the workbench with something on the shelf of half-mended things,
-        on the thing it works on, which the go then works on with the note."""
+        """A go at a craft, and its note on what it made, or on the half-mended
+        thing it works on."""
         thing = self.workbench.next_up() if activity.mends else None
         made = (
             self.workbench.told(thing)
@@ -564,8 +436,7 @@ class Loop:
             self.workbench.work(at, thing, note, place)
 
     def _made_lines(self, activity: Activity) -> list[str]:
-        """What it made at the desk, the easel or the keyboard with `activity`, if
-        anything, as the note on the go is told it."""
+        """What `activity` made, if anything, as the note on the go is told it."""
         maker = self._makers.get(activity.writes) if activity.writes else None
         return maker.made_lines() if maker is not None else []
 
@@ -576,8 +447,7 @@ class Loop:
         )
 
     def _measure(self, at: datetime, activity: Activity, place: str) -> None:
-        """Record what a finished activity did to mood and needs, against what doing
-        nothing for the same time would have done. `place` is where it was done."""
+        """Record what a finished activity did, against doing nothing as long."""
         growth = self.life.growth
         before, self._measuring = self._measuring, None
         if growth is None or before is None or before.activity != activity.label:
@@ -599,9 +469,8 @@ class Loop:
     def _look_back(
         self, at: datetime, activity: Activity, effect: float, place: str
     ) -> None:
-        """Looking back on a choice: a go that left it far better or worse off than
-        most of its latest goes did makes a memory, of `place`, where it was done.
-        Sleep, which always does, is left out."""
+        """A go far better or worse than most of its latest makes a memory; sleep,
+        which always is, is left out."""
         growth = self.life.growth
         if growth is None or activity.sleep or not effect:
             return
@@ -647,8 +516,7 @@ class Loop:
 
 
 def _locked(error: sqlite3.OperationalError) -> bool:
-    """Whether a database error is the database being locked by another connection,
-    or a read gone stale (both are SQLite's "busy", in its extended codes too)."""
+    """Whether an error is SQLite's busy or locked, extended codes too."""
     primary = error.sqlite_errorcode & 0xFF
     return primary in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 

@@ -1,6 +1,5 @@
-"""Translating what the pages show: what the mind is told each turn, and each diary
-entry as it is written, are kept to be translated too, and what is waiting goes to
-the translator in batches, between ticks."""
+"""Translating what the pages show, in batches between ticks, what the mind is told
+and each new diary entry among it."""
 
 from datetime import datetime, timedelta
 
@@ -10,8 +9,7 @@ from hearth.thinking.translator import Translator
 from hearth.town.world import World
 from hearth.translations import Translations
 
-# How often, at most, a batch of what the pages show goes to the translator, in real
-# time, and how much text goes in one, in characters.
+# How often at most a batch goes, in real time, and its size in characters.
 TRANSLATE_EVERY = timedelta(seconds=30)
 TRANSLATE_CHARS = 3000
 
@@ -20,14 +18,11 @@ class Translating:
     def __init__(
         self, translator: Translator | None, translations: Translations | None
     ) -> None:
-        """`translator` translates what the pages show, between ticks, into
-        `translations`, where what the mind is told each turn is kept too; without
-        both, the pages stay in the language things were written in."""
+        """Without both `translator` and `translations`, the pages stay as written."""
         self.translator = translator
         self.translations = translations
-        # When a batch last went to the translator, in real time, and how many to
-        # send one at a time after a batch that failed as a whole, in case one text
-        # in it was the trouble.
+        # When a batch last went (real time), and how many to send alone after a
+        # whole batch failed, in case one text was the trouble.
         self._translated_at: datetime | None = None
         self._one_at_a_time = 0
 
@@ -44,11 +39,9 @@ class Translating:
         self.translations.queue_diary([entry])
 
     def translate_if_due(self, now: datetime) -> None:
-        """Send the next batch of what the pages show to the translator, at most
-        every TRANSLATE_EVERY (`now` is real time) while anything is waiting. A text
-        missing from what came back failed. A batch that failed as a whole is sent
-        again a text at a time, so only a text that fails alone is counted as
-        failing."""
+        """Send the next batch, at most every TRANSLATE_EVERY (`now` is real time).
+        A whole batch that fails is sent again a text at a time, so only a text that
+        fails alone counts as failing."""
         if self.translator is None or self.translations is None:
             return
         if (

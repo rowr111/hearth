@@ -196,7 +196,7 @@ def test_a_painting_is_kept_with_its_subject(conn):
         "the pond",
     )
     assert works.paintings(5) == [work]
-    assert works.painting_numbers() == [work.id]
+    assert works.numbers(PAINTING) == [work.id]
     assert works.painted_on(NOW.date()) == [work]
 
 

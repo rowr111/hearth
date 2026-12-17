@@ -295,6 +295,16 @@ def test_a_kept_memory_comes_back_by_place_long_after(memory):
     assert recollection.text == "saw a heron"
 
 
+def test_one_recall_brings_back_a_recent_memory_and_a_kept_one_from_long_ago(memory):
+    memory.remember(START, "garden", "saw a heron", 0.6)
+    [heron] = ids(memory)
+    assert memory.keep(heron, START + timedelta(hours=8))
+    much_later = START + 2 * LOOKBACK
+    memory.remember(much_later - timedelta(hours=3), "garden", "watched the rain", 0.6)
+    recalled = memory.recall("garden", much_later)
+    assert [r.text for r in recalled] == ["saw a heron", "watched the rain"]
+
+
 def test_keeping_puts_a_memory_in_new_words_and_happens_once(memory):
     memory.remember(START, "garden", "saw a heron", 0.4)
     memory.remember(START, "garden", "watched the rain", 0.4)
@@ -392,8 +402,7 @@ def test_equally_strong_memories_are_recalled_newest_first(memory):
         memory.keep(memory_id, START + timedelta(days=10))
     much_later = START + 50 * KEPT_HALF_LIFE  # every one is down at its floor
     recalled = memory.recall("garden", much_later)
-    # Day 0 was the garden's first memory, whose floor is higher; of the rest, all
-    # equally faded, the newest come back.
+    # Day 0, the garden's first, has a higher floor; of the rest, the newest come back.
     assert [r.text for r in recalled] == ["day 0", "day 3", "day 4"]
 
 

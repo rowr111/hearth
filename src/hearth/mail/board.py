@@ -1,10 +1,8 @@
 """The noticeboard: wishes and questions the resident pins up for others to read.
 
-It holds only a few at a time, so the resident has to choose what matters. Answers
-come by letter, as many as people send while a pin is up, each beginning that
-person's own conversation with the resident (see letters). When something is taken
-down, an answered pin goes first, then the oldest; or the one asked for. Pins that
-come down are kept, with when they came down.
+It holds only a few, so the resident has to choose. Answers come by letter, each
+beginning that person's own conversation (see letters). Taking one down takes the
+one asked for, or else an answered pin, then the oldest; pins taken down are kept.
 """
 
 import sqlite3
@@ -13,11 +11,19 @@ from datetime import datetime
 from typing import Literal
 
 from hearth.mail.letters import LetterError, clean_letter_text
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import (
+    db_time,
+    how_many,
+    parse_db_time,
+    parse_db_time_or_none,
+    transaction,
+)
 
 BOARD_SIZE = 5
 MAX_PIN_CHARS = 200
 PIN_KINDS = ("wish", "question")
+# In SQL: what is on the board now.
+_UP = "taken_down_at IS NULL"
 
 type PinKind = Literal["wish", "question"]
 
@@ -42,7 +48,10 @@ class Board:
 
     def pinned(self) -> list[Pin]:
         """What is on the board now, oldest first."""
-        return self._select("taken_down_at IS NULL ORDER BY at, id")
+        return self._select(f"{_UP} ORDER BY at, id")
+
+    def how_many_pinned(self) -> int:
+        return how_many(self.conn, "wishes", _UP)
 
     def pinned_between(self, start: datetime, end: datetime) -> list[Pin]:
         """Everything pinned from `start` until `end`, taken down since or not,
@@ -52,7 +61,7 @@ class Board:
         )
 
     def has_room(self) -> bool:
-        return len(self.pinned()) < BOARD_SIZE
+        return self.how_many_pinned() < BOARD_SIZE
 
     def get(self, pin_id: int) -> Pin | None:
         found = self._select("id = ?", (pin_id,))

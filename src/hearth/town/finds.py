@@ -1,31 +1,15 @@
 """Things to find in the town.
 
-There are two kinds. An object is picked up: the resident holds it until it decides
-whether to keep it or put it back. A sight is only noticed. Exploring activities have
-a chance of coming across something when they finish (their `may_find`), at most
-MAX_FINDS_PER_DAY times a day, so finds stay rare. Plain code decides which kind,
-about OBJECT_SHARE of them objects, and only sights while the resident is holding
-something; then the model makes up what it is, for that place (see thinking.finder),
-and it is kept here with its name and how coming across it read.
+An object is picked up and held until the resident keeps it or puts it back; a sight
+is only noticed. Exploring activities may come across one as they finish (their
+`may_find`), at most MAX_FINDS_PER_DAY a day. The model makes up what it is (see
+thinking.finder), or content/finds.toml lists one; about BROKEN_SHARE of made-up
+objects are broken, to keep as they are or mend at the workshop (see mending).
 
-content/finds.toml lists finds too, each in one place, for simple rules and for when
-the model cannot be asked. A listed object is found once, and one put back can turn
-up again later; a listed sight can come again after a few days.
-
-What it keeps goes into its collection, on the den's shelf, which holds at most
-COLLECTION_SIZE things. When it is full, keeping something new means letting one of
-them go: put back where it was found, as anything put back is.
-
-An object may be broken, saying what is wrong with it: plain code decides, about
-BROKEN_SHARE of the objects the model makes up (nothing listed is broken). The
-resident may keep it as it is, or take it to the workshop's shelf of half-mended
-things (see mending), where it is mended, then kept in its collection, or put in
-storage.
-
-A gift (see gifts) is an object someone left in the willow's hollow by the stream:
-it waits there until the resident takes it out, and is then held as anything it
-finds is, saying who gave it, unless it was left anonymously. Food is eaten, or put
-back (turned down), never kept. Gifts do not count toward the day's finds.
+Its collection, on the den's shelf, holds at most COLLECTION_SIZE things; keeping
+more means letting one go. A gift (see gifts) waits in the willow's hollow until it
+is taken out, then is held as any find; food is eaten or put back, never kept, and
+gifts do not count toward the day's finds.
 """
 
 import random
@@ -39,6 +23,8 @@ from typing import Any, Literal
 from hearth.config import CONTENT_DIR
 from hearth.storage import (
     db_time,
+    exists,
+    how_many,
     parse_db_time,
     parse_db_time_or_none,
     times_by_key,
@@ -71,6 +57,10 @@ COLLECTION_SIZE = 12
 OBJECT_SHARE = 0.55
 # About how many of the objects the model makes up are broken.
 BROKEN_SHARE = 1 / 3
+# In SQL: the gifts waiting in the hollow, those taken out, and what it has kept.
+_WAITING = "status = 'waiting'"
+_GIFTS = "gift IS NOT NULL AND status != 'waiting'"
+_KEPT = "status = 'kept'"
 # How long a made-up find is not made up again, nor one much like it, besides what
 # is in its collection or on the shelf of half-mended things.
 RECENT_WITHIN = timedelta(days=7)
@@ -82,11 +72,9 @@ class FindsError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Find:
-    """Something in the list, or made up. `name` is how it is listed ("a rusty
-    key"), `text` how coming across it reads ("a rusty key half buried in the mud"),
-    and `place` the internal key of where it can be found, never shown. `wrong` says
-    what is wrong with a broken object ("two of its ribs are bent"); nothing listed
-    is broken."""
+    """Something in the list, or made up: how it is listed (`name`, "a rusty key"),
+    how coming across it reads (`text`), and where (`place`, an internal key).
+    `wrong` says what is wrong with a broken object; nothing listed is broken."""
 
     name: str
     place: str
@@ -101,11 +89,9 @@ class Find:
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """Something the resident came across, with how coming across it read (`text`),
-    what is wrong with it if it is broken (`wrong`), and whether the model
-    `made_up` it (else it is listed). A gift says its kind (`gift`) and the
-    internal key of who gave it (`given_by`, None when it was left anonymously).
-    `id` is internal and never shown."""
+    """Something the resident came across. `made_up` says whether the model made it
+    up, else it is listed; a gift says its kind (`gift`) and who gave it
+    (`given_by`, None when anonymous). `id` is internal and never shown."""
 
     id: int
     name: str
@@ -202,10 +188,7 @@ class Finds:
 
     def come_across(self, place: str, at: datetime, rng: random.Random) -> Find | None:
         """Come across something listed in a place, if anything is left to find
-        there now and today has room for it.
-
-        An object is then held; a sight is only seen.
-        """
+        there now and today has room: an object is then held, a sight only seen."""
         if not self.may_find(at):
             return None
         find = self.pick_listed(place, at, rng)
@@ -288,7 +271,7 @@ class Finds:
     def collection_full(self) -> bool:
         """Whether its collection holds all it can, so keeping more means letting
         one go."""
-        return len(self.kept()) >= COLLECTION_SIZE
+        return self.how_many_kept() >= COLLECTION_SIZE
 
     def let_go(self, found: Found, at: datetime) -> None:
         """Let something kept go, to make room: it is put back where it was found."""
@@ -338,11 +321,20 @@ class Finds:
 
     def waiting(self) -> list[Found]:
         """The gifts waiting in the willow's hollow, oldest first."""
-        return self._select("status = 'waiting'")
+        return self._select(_WAITING)
+
+    def any_waiting(self) -> bool:
+        return exists(self.conn, "finds", _WAITING)
+
+    def how_many_waiting(self) -> int:
+        return how_many(self.conn, "finds", _WAITING)
 
     def gifts(self) -> list[Found]:
         """Every gift it has taken out of the hollow, oldest first."""
-        return self._select("gift IS NOT NULL AND status != 'waiting'")
+        return self._select(_GIFTS)
+
+    def any_gifts(self) -> bool:
+        return exists(self.conn, "finds", _GIFTS)
 
     def gift_times(self, by: str | None = None) -> dict[str, list[datetime]]:
         """When each giver left each gift in the hollow by name, taken out yet or
@@ -423,7 +415,13 @@ class Finds:
 
     def kept(self) -> list[Found]:
         """Everything it has kept, oldest first."""
-        return self._select("status = 'kept'")
+        return self._select(_KEPT)
+
+    def any_kept(self) -> bool:
+        return exists(self.conn, "finds", _KEPT)
+
+    def how_many_kept(self) -> int:
+        return how_many(self.conn, "finds", _KEPT)
 
     def next_to_look_over(self) -> Found | None:
         """The kept find it looked over longest ago, or one it never has."""
@@ -472,11 +470,12 @@ class Finds:
         """How many things were come across on one of the town's days (days begin
         at 4 am), gifts left out."""
         start, end = reflection_span(day)
-        [(count,)] = self.conn.execute(
-            "SELECT COUNT(*) FROM finds WHERE gift IS NULL AND at >= ? AND at < ?",
+        return how_many(
+            self.conn,
+            "finds",
+            "gift IS NULL AND at >= ? AND at < ?",
             (db_time(start), db_time(end)),
-        ).fetchall()
-        return count
+        )
 
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[Found]:
         rows = self.conn.execute(

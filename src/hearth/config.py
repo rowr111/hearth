@@ -1,7 +1,5 @@
-"""Settings from the environment, and where everything lives in the data folder.
-
-The settings come from .env, which uv loads (`uv run --env-file .env ...`), so they
-arrive here as ordinary environment variables.
+"""Settings from the environment (.env, which uv loads), and where everything lives
+in the data folder.
 """
 
 import math
@@ -17,22 +15,18 @@ from hearth.languages import ENGLISH, LANGUAGES
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DAILY_ALLOWANCE_USD = 3.00
 
-# How many times as fast as real time the town's time runs: at 8, a town day passes
-# every 3 real hours.
+# How many times as fast as real time the town runs: at 8, a day every 3 hours.
 DEFAULT_PACE = 8.0
 
-# The owner's location, for the weather, is kept to this many decimal places (about
-# 10 km), so the weather service only learns the rough area.
+# Location decimals kept (about 10 km), so the weather service learns only the area.
 LOCATION_DECIMALS = 1
 
-# How many notes, and how many gifts, a friend may leave in a real day unless .env
-# says otherwise, and the most either may be (the front door's MOST_A_DAY too).
+# A friend's default notes and gifts a day, and the most (as the front door's).
 DEFAULT_FRIEND_NOTES_A_DAY = 3
 DEFAULT_FRIEND_GIFTS_A_DAY = 2
 MOST_A_DAY = 100
 
-# The ways it can look things up at the old terminal: Claude's own web search, or a
-# SearXNG the owner runs.
+# Ways to look things up: Claude's own web search, or the owner's SearXNG.
 SEARCH_WAYS = ("claude", "searxng")
 
 # src/hearth/config.py -> the project folder, two levels above the package.
@@ -40,20 +34,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The town's own files: its places, finds, happenings, books, map and words.
 CONTENT_DIR = PROJECT_ROOT / "content"
 
-# The front door's own folder on its web host, beside the web folder, unless .env
-# names another; and the host's PHP command, unless .env names another.
+# The front door's folder on its host, beside the web folder, and the host's PHP.
 DEFAULT_FRONT_DOOR_FOLDER = "frontdoor"
 DEFAULT_FRONT_DOOR_PHP = "php"
-# What the front door's settings may be: a login as user@host, and folders and a
-# PHP command as plain paths, so nothing in them can do more on the host than name
-# a place.
+# The front door's settings as a plain login and plain paths, so nothing in them
+# can do more on the host than name a place.
 _LOGIN = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+")
 _HOST_PATH = re.compile(r"/?[A-Za-z0-9_][A-Za-z0-9._/-]*")
-# The hosts that are this very machine, the one place a front door may be reached
-# over plain http.
+# This very machine, the one place a front door may be reached over plain http.
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
-# Where hearth's own servers, and the front door run here, are reached: this
-# machine alone.
+# Where hearth's own servers and a local front door listen: this machine alone.
 HOST = "127.0.0.1"
 
 
@@ -150,8 +140,7 @@ class DataPaths:
 
 @dataclass(frozen=True, slots=True)
 class FriendLimits:
-    """How many notes, and how many gifts, a friend may leave in a real day, checked
-    by hearth and by the front door."""
+    """A friend's notes and gifts a real day, counted by hearth and the front door."""
 
     notes: int = DEFAULT_FRIEND_NOTES_A_DAY
     gifts: int = DEFAULT_FRIEND_GIFTS_A_DAY
@@ -159,15 +148,9 @@ class FriendLimits:
 
 @dataclass(frozen=True, slots=True)
 class Config:
-    """`location` is the rough latitude and longitude for the weather, or None for
-    no weather, and `weather_places` what the About page calls where it is, by
-    language. `pace` is how many times as fast as real time the town's time runs.
-    `provider` is the provider the model mind thinks with, if .env names one;
-    `provider_address`, `writing_model` and `routine_model` replace its own, if
-    given. `search` is the way it looks things up, or None to choose by what can
-    work, and `searxng_address` where SearXNG is reached. `front_door` is the front
-    door's address to send the public view to, or None. `friends` is how many notes
-    and gifts a friend may leave in a day."""
+    """hearth's settings. `location` is rough, for the weather (None, no weather);
+    `provider` and its address and models replace the defaults if given; `search`
+    None chooses by what can work; `front_door` is where the public view is sent."""
 
     paths: DataPaths
     daily_allowance_usd: float
@@ -227,10 +210,8 @@ def load_config(environ: Mapping[str, str] = os.environ) -> Config:
 
 @dataclass(frozen=True, slots=True)
 class FrontDoorHost:
-    """Where the front door is deployed: the SSH `login` on its web host
-    (user@host), its `web` folder and its own `folder` (both from the login's home
-    folder), the host's `php` command, and the website's own `address`, if given,
-    which the owner's link made there starts with."""
+    """Where the front door is deployed: the SSH login, its folders from the login's
+    home, the host's PHP, and the site's address the owner's link starts with."""
 
     login: str
     web: str
@@ -240,9 +221,7 @@ class FrontDoorHost:
 
 
 def load_front_door_host(environ: Mapping[str, str] = os.environ) -> FrontDoorHost:
-    """Read where the front door is deployed. HEARTH_FRONT_DOOR_LOGIN and
-    HEARTH_FRONT_DOOR_WEB are needed; the folder and the PHP command have
-    defaults, and HEARTH_FRONT_DOOR_ADDRESS may be left empty."""
+    """Read where the front door is deployed; the login and web folder are needed."""
     login = given(environ.get("HEARTH_FRONT_DOOR_LOGIN"))
     if login is None or not _LOGIN.fullmatch(login):
         raise ConfigError(
@@ -267,9 +246,8 @@ def load_front_door_host(environ: Mapping[str, str] = os.environ) -> FrontDoorHo
 
 
 def _host_path(value: str | None, name: str) -> str:
-    """A place on the web host: a plain path, from the login's home folder or
-    from the top, with no spaces, quotes or ".." steps, that does not start with
-    "-" (so it cannot be taken for an option)."""
+    """A plain path on the web host, with no spaces, quotes or ".." steps, and not
+    starting "-", so it cannot be taken for an option."""
     path = given(value)
     if path is None or not _HOST_PATH.fullmatch(path) or ".." in path.split("/"):
         raise ConfigError(
@@ -282,10 +260,8 @@ def _host_path(value: str | None, name: str) -> str:
 def choose_search(
     way: str | None, provider: str, provider_searches: bool, address: str | None
 ) -> str | None:
-    """How it looks things up at the old terminal: `way` if one was chosen, else
-    Claude's own web search if the provider has it (`provider_searches`), else
-    SearXNG if it has an `address`, else None. Raises ConfigError for a chosen way
-    that cannot work."""
+    """How it looks things up: `way` if chosen, else the provider's own search, else
+    SearXNG if it has an `address`. Raises ConfigError if a chosen way cannot work."""
     if way == "claude" and not provider_searches:
         raise ConfigError(
             "HEARTH_SEARCH=claude needs HEARTH_PROVIDER=claude: the "
@@ -332,10 +308,8 @@ def _address(value: str | None, name: str) -> str | None:
 def parse_front_door(
     value: str | None, name: str = "the front door's address"
 ) -> str | None:
-    """The front door's address, at the top of its site and with no login in it,
-    without a "/" at its end; or None if empty. It must be https, so nothing on the
-    way can read or change what passes, unless the front door is on this machine
-    (LOOPBACK)."""
+    """The front door's address, at the top of its site with no login, without a
+    trailing "/"; https, so nothing on the way can read it, unless on LOOPBACK."""
     address = given(value)
     if address is None:
         return None
@@ -360,8 +334,7 @@ def parse_front_door(
 
 
 def _is_web_address(address: str) -> bool:
-    """Whether an address is http or https, with a host, and a port that is a
-    number, if it gives one."""
+    """Whether an address is http or https, with a host and any port a number."""
     try:
         parts = urlsplit(address)
         port = parts.port
@@ -380,9 +353,7 @@ def given(value: str | None) -> str | None:
 
 
 def _weather_places(environ: Mapping[str, str]) -> dict[str, str]:
-    """What the About page calls the place the weather is from, by language: in
-    English, HEARTH_WEATHER_PLACE, and in each other language, the setting with its
-    code after (HEARTH_WEATHER_PLACE_JA); only those given."""
+    """The weather's place name by language, from HEARTH_WEATHER_PLACE(_JA, ...)."""
     named = {ENGLISH: given(environ.get("HEARTH_WEATHER_PLACE"))}
     for code in LANGUAGES.keys() - {ENGLISH}:
         named[code] = given(environ.get(f"HEARTH_WEATHER_PLACE_{code.upper()}"))
@@ -413,8 +384,7 @@ def _parse_allowance(value: str | None) -> float:
 
 
 def _parse_a_day(value: str | None, name: str, default: int) -> int:
-    """How many of something a friend may leave in a day: a whole number from 1 to
-    MOST_A_DAY, or `default` if empty."""
+    """A friend's most a day: 1 to MOST_A_DAY, or `default` if empty."""
     if (text := given(value)) is None:
         return default
     try:
@@ -439,8 +409,7 @@ def parse_pace(value: str | None, name: str = "the pace") -> float:
 def _parse_location(
     latitude: str | None, longitude: str | None
 ) -> tuple[float, float] | None:
-    """Both or neither: a latitude from -90 to 90 and a longitude from -180 to 180,
-    in decimal degrees, rounded to LOCATION_DECIMALS places."""
+    """Both or neither, in decimal degrees, rounded to LOCATION_DECIMALS places."""
     latitude, longitude = given(latitude), given(longitude)
     if latitude is None and longitude is None:
         return None
@@ -464,8 +433,7 @@ def _degrees(value: str, name: str, limit: float) -> float:
 
 
 def _number(text: str, name: str, what: str) -> float:
-    """A setting read as a finite number. Raises ConfigError, saying it must be
-    `what`, if it is not one."""
+    """A setting read as a finite number; ConfigError says it must be `what`."""
     error = ConfigError(f"{name} must be {what}, not {text!r}.")
     try:
         number = float(text)

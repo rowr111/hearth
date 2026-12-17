@@ -1,10 +1,6 @@
 """The front door run on this machine with PHP's own server, to try it before it
-goes live: hearth sends it the public view as it will the real one.
-
-It runs the project's own front door code, with its settings and what it keeps in
-the data folder. Its secret is passed in its environment, never written in its
-settings. PDO SQLite is turned on for it if it is off, as it is in PHP for Windows.
-"""
+goes live. Its secret is passed in its environment, never written in its settings;
+PDO SQLite is turned on if it is off, as in PHP for Windows."""
 
 import functools
 import os
@@ -24,9 +20,8 @@ SECRET_VARIABLE = "HEARTH_FRONT_DOOR_SECRET"
 # Its settings file.
 CONFIG = """<?php
 
-// The settings of the front door run on this machine, made again each time hearth
-// starts it, or makes the owner's link for it. Its secret comes from its
-// environment, never from here.
+// The local front door's settings, made again each time hearth starts it. Its
+// secret comes from its environment, never from here.
 return [
     'src' => '{src}',
     'data' => __DIR__,
@@ -40,8 +35,7 @@ class LocalError(Exception):
 
 
 def find_php(environ: Mapping[str, str] = os.environ) -> str | None:
-    """The PHP command: HEARTH_PHP, or else php on the PATH; None if there is
-    neither."""
+    """The PHP command: HEARTH_PHP, or else php on the PATH, if either."""
     return given(environ.get("HEARTH_PHP")) or shutil.which("php")
 
 
@@ -52,10 +46,8 @@ def start_front_door(
     port: int = DEFAULT_PORT,
     front_door: Path = FRONT_DOOR,
 ) -> subprocess.Popen[bytes]:
-    """Start the front door on 127.0.0.1 at `port` with the `php` command, its
-    settings and what it keeps in `folder`, and checking what it is sent against
-    `secret`. Call terminate() to stop it. Raises LocalError if the `php` command
-    cannot run it."""
+    """Start the front door on 127.0.0.1 at `port`, its settings and data in
+    `folder`; terminate() stops it. Raises LocalError if `php` cannot run it."""
     options = sqlite_options(php)
     config = write_config(folder, front_door)
     public = front_door / "public"
@@ -76,8 +68,7 @@ def start_front_door(
 
 
 def write_config(folder: Path, front_door: Path = FRONT_DOOR) -> Path:
-    """Write the settings of the front door run here in `folder`, where it also
-    keeps what it is sent, and return their file."""
+    """Write the local front door's settings in `folder`: their file."""
     folder.mkdir(parents=True, exist_ok=True)
     config = folder / "config.php"
     src = _php_text((front_door / "src").as_posix())
@@ -87,10 +78,8 @@ def write_config(folder: Path, front_door: Path = FRONT_DOOR) -> Path:
 
 @functools.cache
 def sqlite_options(php: str) -> tuple[str, ...]:
-    """What the `php` command is to be told for the front door to have PDO SQLite:
-    nothing if it has it on, or else to load it from the ext folder beside it,
-    where PHP for Windows keeps it. Raises LocalError if it cannot have it, or the
-    command cannot be run."""
+    """What `php` is told for PDO SQLite: nothing, or to load it from the ext folder
+    beside it, where PHP for Windows keeps it; LocalError if it cannot have it."""
     if _has_sqlite(php, ()):
         return ()
     found = Path(shutil.which(php) or php)

@@ -1,7 +1,5 @@
-"""Fetching the books on the shelf, once (see reading.fetching): what it asks for, and
-the text it makes of a Standard Ebooks EPUB, an Aozora Bunko page and a Project
-Gutenberg plain text, with no network: each test hands it what the web would
-answer."""
+"""Fetching the shelf's books with no network: each test hands it what the web would
+answer, from Standard Ebooks, Aozora Bunko and Project Gutenberg."""
 
 import http.client
 import io
@@ -50,8 +48,7 @@ WALDEN_EPUB = (
     "henry-david-thoreau_walden.epub"
 )
 MITTENS_FILE = "https://www.aozora.gr.jp/cards/000121/files/637_13341.html"
-# A book's page on Standard Ebooks, as it links to its downloads (and hides a link
-# that bans whoever follows it).
+# A Standard Ebooks page's links to its downloads, and its hidden banning link.
 WALDEN_PAGE = (
     '<a href="/honeypot" hidden="hidden">Following this link will ban your IP</a>'
     '<a href="/ebooks/henry-david-thoreau/walden/downloads/'
@@ -75,11 +72,8 @@ SPIDER = Book(
     ends="That is all.",
 )
 SPIDER_TEXT = "https://gutenberg.pglaf.org/cache/epub/1887/pg1887.txt"
-# A Project Gutenberg ebook's plain text, as its mirror sends it: its header, the
-# line it starts at, the credit, a title page and contents, a picture, a note in
-# the margin, a wrapped paragraph with italics and a footnote's mark, an indented
-# quotation wrapped to the page, an indented rhyme, the book's last words, an
-# index, and the line it ends at, then its license.
+# A Project Gutenberg plain text, as its mirror sends it, with each part the reader
+# handles, from its header and credit to its index and license.
 SPIDER_PLAIN = """\
 The Project Gutenberg eBook of The Life of the Spider
 
@@ -178,8 +172,7 @@ POEM = "<p><span>Shadows fall,</span><br/><span>the night is near.</span></p>"
 
 
 def epub(**more):
-    """A small EPUB, as Standard Ebooks makes them: a title page, a chapter, a poem
-    and a colophon, in that order, with `more` files in it too."""
+    """A small Standard Ebooks EPUB: title page, chapter, poem, colophon, and `more`."""
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as book:
         book.writestr("META-INF/container.xml", CONTAINER)
@@ -199,9 +192,8 @@ def epub(**more):
 
 
 def aozora_page():
-    """An Aozora Bunko XHTML file, as its readers see it once decoded: a title and
-    author above the text, readings over a word, an editor's note, a character
-    shown as a picture, the credits, and notes on its notation."""
+    """An Aozora Bunko file once decoded, with readings, a note, a pictured
+    character, the credits and notation notes."""
     return (
         '<html><head><meta http-equiv="Content-Type" content="text/html;'
         ' charset=Shift_JIS" /><title>Mittens</title></head><body>'

@@ -71,6 +71,13 @@ def test_names_and_possessives_never_count():
     assert content_words(curly, names) == {"gear"}
 
 
+def test_each_set_of_names_leaves_out_its_own_words_however_given():
+    text = "Juniper and Mossy mended the lamp"
+    assert content_words(text, ["Juniper", "the Keeper"]) == {"mossy", "mended", "lamp"}
+    assert content_words(text, ("the Keeper", "Juniper")) == {"mossy", "mended", "lamp"}
+    assert content_words(text, {"Mossy"}) == {"juniper", "mended", "lamp"}
+
+
 def test_one_word_may_own_only_so_many_items():
     held = [f"the clock, part {part}" for part in ("one", "two", "three", "four")]
     assert over_ceiling("I wound the clock", held[:3], MEMORY_CEILING) is None

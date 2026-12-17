@@ -1,27 +1,20 @@
-"""World time.
+"""World time. Times are stored in UTC and shown in local time; code asks a clock
+for the time, so tests can move it along by hand.
 
-Times are always stored in UTC and shown in local time, so day and night, diary dates
-and moving to another machine all stay correct. Code asks a clock for the time instead
-of calling datetime.now() directly, so tests can move time along by hand.
-
-The town keeps its own time, which runs faster than real time (see TownClock), so
-anyone who looks in, wherever they are, usually finds the resident awake; it stands
-still while hearth is stopped, so no day goes by unlived. Its days
-are numbered, not dated: day 1 is the town's first, counted from a starting date that
-is never shown. They are told in years of YEAR_DAYS days, "day 12 of year 1", the
-number underneath staying the count from day 1 (as the diary's files are named).
-A few things keep to real time: the API allowance's day, how often
-the weather is asked for, and the times shown to the owner, such as when they left a
-note.
+The town keeps its own time, run faster than real time (see TownClock) so visitors
+usually find the resident awake, and standing still while hearth is stopped. Its
+days are numbered from day 1, never dated, and told in years of YEAR_DAYS days ("day
+12 of year 1"). A few things keep real time: the allowance's day, the weather's
+asking, and times shown to the owner.
 """
 
+from bisect import bisect_right
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Protocol, Self
 
-# A reflection day runs from 4 am to 4 am, so falling asleep after midnight still
-# looks back on the day before.
+# A reflection day runs 4 am to 4 am, so a late night still looks back on that day.
 DAY_STARTS_AT = timedelta(hours=4)
 
 
@@ -55,21 +48,17 @@ class ManualClock:
         self._now += delta
 
 
-# The town's first moment: dawn on day 1, local time, on a starting date that is never
-# shown (only day numbers counted from it are). TOWN_DAWN is the town's dawn every
-# day, town time, not the real sunrise: sleep ends then if not before. (The town's day
-# itself begins at 4 am, for reflection and the diary: DAY_STARTS_AT.)
+# The town's first day, never shown, and its dawn each day, town time: sleep ends
+# then if not before. (Its days begin at 4 am: DAY_STARTS_AT.)
 TOWN_FIRST_DAY = date(2000, 1, 1)
 TOWN_DAWN = time(7, 30)
-# The town's year: this many of its days. Day 1 is the day the resident came to live
-# in the town, so the first day of every year after the first is its birthday there.
+# Days in the town's year; day 1 of each year after the first is its birthday.
 YEAR_DAYS = 365
 
 
 @dataclass(frozen=True, slots=True)
 class Pace:
-    """From the real moment `real` on, the town's time ran `pace` times as fast as real
-    time, starting from the town moment `town`."""
+    """From `real` on, the town ran `pace` times as fast as real time, from `town`."""
 
     real: datetime
     town: datetime
@@ -77,16 +66,17 @@ class Pace:
 
 
 class TownClock:
-    """The town's time: real time run faster, at a pace set by the owner. Each change
-    of pace carries on from the town's time then, so the town's time never jumps;
-    and while hearth is stopped the town's time stands still, carrying on from
-    where it stopped (see carry_on)."""
+    """The town's time: real time run faster, at the owner's pace, never jumping at
+    a change of pace and standing still while hearth is stopped (see carry_on)."""
 
     def __init__(self, real: Clock, paces: Sequence[Pace]) -> None:
         if not paces:
             raise ValueError("A town clock needs at least one pace.")
         self.real = real
         self.paces = tuple(paces)
+        # When each pace began, in real and in town time, in order, to search.
+        self._reals = [pace.real for pace in self.paces]
+        self._towns = [pace.town for pace in self.paces]
 
     @classmethod
     def carry_on(
@@ -96,11 +86,9 @@ class TownClock:
         paces: Sequence[Pace] = (),
         stopped_at: datetime | None = None,
     ) -> Self:
-        """The town clock from its saved paces, going on at `pace` from now: starting
-        at dawn on day 1 if it never ran, and changing pace now if it was different.
-        `stopped_at` is the town's time when it last stopped, if it was saved: it
-        carries on from there, so no town time passes while it is stopped (nothing
-        is lived then)."""
+        """The town clock from its saved paces, going on at `pace` from now (from dawn
+        on day 1 if it never ran), and from `stopped_at`, when it last stopped, if
+        saved, so no town time passes while stopped."""
         now = real.now()
         if not paces:
             first = datetime.combine(TOWN_FIRST_DAY, TOWN_DAWN).astimezone()
@@ -116,12 +104,8 @@ class TownClock:
         return self.town_of(self.real.now())
 
     def town_of(self, real: datetime) -> datetime:
-        """The town's time at a real moment: while hearth was stopped, the time it
-        stopped at, where the pace after it carries on from."""
-        at = next(
-            (n for n in reversed(range(len(self.paces))) if self.paces[n].real <= real),
-            0,
-        )
+        """The town's time at a real moment (while stopped, the time it stopped at)."""
+        at = max(0, bisect_right(self._reals, real) - 1)
         pace = self.paces[at]
         town = pace.town + (real - pace.real) * pace.pace
         if at + 1 < len(self.paces):
@@ -130,7 +114,7 @@ class TownClock:
 
     def real_of(self, town: datetime) -> datetime:
         """The real moment the town's time was `town`."""
-        pace = next((p for p in reversed(self.paces) if p.town <= town), self.paces[0])
+        pace = self.paces[max(0, bisect_right(self._towns, town) - 1)]
         return pace.real + (town - pace.town) / pace.pace
 
 
@@ -145,8 +129,7 @@ def real_time(clock: Clock, moment: datetime) -> datetime:
 
 
 def town_at(clock: Clock, real: datetime) -> datetime:
-    """The town's time at a real moment, by a town clock; otherwise the moment (the
-    other way from real_time)."""
+    """The town's time at a real moment, by a town clock; otherwise the moment."""
     return clock.town_of(real) if isinstance(clock, TownClock) else real
 
 
@@ -169,8 +152,7 @@ def paces_from_json(data: list[dict[str, Any]] | None) -> list[Pace]:
 
 
 def day_number(moment: datetime) -> int:
-    """Which of the town's days a moment belongs to: 1 for its first (days begin at
-    4 am)."""
+    """Which town day a moment belongs to: 1 for the first (days begin at 4 am)."""
     return (reflection_day(moment) - TOWN_FIRST_DAY).days + 1
 
 
@@ -185,27 +167,23 @@ def date_of(number: int) -> date:
 
 
 def a_year_before(day: date) -> date:
-    """The same day of the town's year before: YEAR_DAYS days earlier, as the town
-    counts its years, not the calendar."""
+    """The same day a town year (YEAR_DAYS days) before, not a calendar year."""
     return day - timedelta(days=YEAR_DAYS)
 
 
 def year_and_day(day: int) -> tuple[int, int]:
-    """One of the town's days, by its number, as its year and its day in that year,
-    each counted from 1: day 366 is day 1 of year 2."""
+    """A day's number as its year and its day in it: day 366 is day 1 of year 2."""
     return (day - 1) // YEAR_DAYS + 1, (day - 1) % YEAR_DAYS + 1
 
 
 def day_text(day: int) -> str:
-    """One of the town's days, by its number, as the resident is told it: "day 12
-    of year 1"."""
+    """A day's number as the resident is told it: "day 12 of year 1"."""
     year, in_year = year_and_day(day)
     return f"day {in_year} of year {year}"
 
 
 def years_here(day: int) -> int:
-    """How many years the resident has lived in the town, if the day (by its number)
-    is its birthday there, the first day of a year after the first; else 0."""
+    """How many years it has lived in the town, on its birthday there; else 0."""
     year, in_year = year_and_day(day)
     return year - 1 if in_year == 1 and year > 1 else 0
 
@@ -234,9 +212,8 @@ def to_local(moment: datetime) -> datetime:
 
 
 def real_day(clock: Clock, moment: datetime) -> date:
-    """The real day a town moment was on, by the town's `clock` (see real_time),
-    by this machine's local time."""
-    return to_local(real_time(clock, moment)).date()
+    """The local real day a town moment was on, by the town's `clock`."""
+    return date.fromtimestamp(real_time(clock, moment).timestamp())
 
 
 def reflection_day(moment: datetime) -> date:
@@ -253,9 +230,8 @@ def next_dawn(after: datetime) -> datetime:
 
 
 def _local_time(moment: datetime, at: time) -> datetime:
-    """`at` o'clock, local time, on the local day of `moment`, in UTC. The time is
-    put in the local zone on its own date, so it takes the UTC offset of then, not
-    of `moment`, which differs across a change to or from daylight saving time."""
+    """`at` o'clock on `moment`'s local day, in UTC, with that day's own UTC offset
+    (which differs across daylight saving)."""
     local = to_local(moment)
     return datetime.combine(local.date(), at).astimezone(UTC)
 
@@ -292,10 +268,7 @@ def day_start(moment: datetime) -> datetime:
 
 
 def part_of_day(moment: datetime) -> str:
-    """A plain name for the time of day at `moment`, local time.
-
-    Fixed hours, the same all year.
-    """
+    """A plain name for the time of day at `moment`, local time, by fixed hours."""
     hour = to_local(moment).hour
     if hour < 5:
         return "night"
@@ -320,9 +293,8 @@ PARTS_OF_DAY = ("early morning", "morning", "afternoon", "evening", "night")
 
 
 def by_the_hour(start: datetime, end: datetime) -> Iterator[tuple[datetime, datetime]]:
-    """The time from `start` to `end` cut at each whole hour, local time, as pieces
-    (from, to) in order, so each piece falls within one part of the day. Nothing if
-    `end` is not after `start`."""
+    """The time from `start` to `end` cut at each whole local hour, as (from, to)
+    pieces, so each falls within one part of the day."""
     while start < end:
         hour = to_local(start).replace(minute=0, second=0, microsecond=0)
         piece_end = min(end, (hour + timedelta(hours=1)).astimezone(start.tzinfo))

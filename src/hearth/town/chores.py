@@ -1,10 +1,6 @@
-"""Chores: things in the town that run down with time unless the resident tends them.
-
-The town defines each chore (see world): how long one go keeps it going, when the
-resident is told it is getting low, and what happens once it has run out, such as
-the lamp going out or the clock stopping. Here is how each stands: when it was last
-tended, kept in the database, so a restart carries on. A chore never tended counts
-as freshly tended when the resident first starts, so nothing begins run down.
+"""Chores: things in the town that run down unless the resident tends them, such as
+the lamp (the town defines each, see world). Here is how each stands, by when it was
+last tended; one never tended counts as tended at the first start.
 """
 
 import sqlite3
@@ -40,8 +36,8 @@ class Chores:
             )
 
     def states(self, now: datetime) -> dict[str, ChoreState]:
-        """How each chore stands now: "going", "low" or "out". This only reads, so the
-        pages can ask too; a chore with no record yet counts as going."""
+        """How each chore stands now: "going", "low" or "out" (going, with no record
+        yet). It only reads, so the pages ask too."""
         tended = self._tended()
         states: dict[str, ChoreState] = {}
         for key, chore in self.town.chores.items():
@@ -57,18 +53,23 @@ class Chores:
                 states[key] = "going"
         return states
 
-    def newly_out(self, now: datetime) -> list[Chore]:
-        """The chores that have run out and are not yet noted as having done so,
-        each now noted, so the resident hears about each once."""
+    def unnoted_out(self, now: datetime) -> list[Chore]:
+        """The chores that have run out and are not yet noted as having done so. It
+        only reads."""
         states = self.states(now)
         rows = self.conn.execute(
             "SELECT chore FROM chores WHERE out_noted_at IS NULL"
         ).fetchall()
-        out = [
+        return [
             self.town.chores[row["chore"]]
             for row in rows
             if row["chore"] in self.town.chores and states[row["chore"]] == "out"
         ]
+
+    def newly_out(self, now: datetime) -> list[Chore]:
+        """The chores that have run out unnoted, each now noted, so the resident
+        hears about each once."""
+        out = self.unnoted_out(now)
         if out:
             with transaction(self.conn):
                 self.conn.executemany(

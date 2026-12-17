@@ -3,31 +3,18 @@
 declare(strict_types=1);
 
 /*
- * What hearth sent the front door to serve, kept in its data folder, out of the web
- * folder's reach: the public view's data in each language, the view of each who is
- * watching, the owner's or a friend's (each kept apart, and given only to them), and
- * the shell (the app's page and files, the stylesheet, the town's art and map, the
- * front door's own words in each language, and how many notes, and how many gifts, a
- * friend may leave in a day) with the version they make; and the pictures of the
- * resident's paintings, each once, by its number. Until
- * hearth has sent its words, the front door has its own, in English (DOOR_WORDS).
- * Nothing here takes a file name from what it is sent: data is
- * kept only for the paths in SENT_DATA, each in a file named there, and a view's
- * only for those in its view_data, in a folder named by whom it is for, the owner or
- * a friend's id, each checked first (and for a month of earlier letters asked for
- * with one of them, in a file named there with the month, checked to be one: see
- * kept_as); the app's
- * files are listed under names the front door gives them; and a painting's picture
- * is named by its number alone, checked to be one first. Every file is written
- * whole, beside the one it replaces and renamed over it, so a visitor never reads
- * half of one; a new shell goes in a folder of its own, the one before it kept a
- * while for visitors still reading it.
+ * What hearth sent the front door to serve, kept out of the web folder's reach: the
+ * public view's data, each watcher's view (given only to them), the shell, and the
+ * paintings and tunes by number.
+ *
+ * No file name is taken from what is sent: every name is made here from a checked
+ * path, id or number. Every file is written whole and renamed into place, so no one
+ * reads half of one.
  */
 
 namespace FrontDoor;
 
-// The public view's data hearth sends, by the path (and query) the app asks for it
-// at, each with the name of the file it is kept in.
+// The public view's data, by the path the app asks for it at, with its file's name.
 const SENT_DATA = [
     '/api/frame' => 'frame',
     '/api/details' => 'details',
@@ -41,13 +28,8 @@ const SENT_DATA = [
     '/api/letters' => 'letters',
     '/api/about' => 'about',
 ];
-// The views hearth sends of who is watching, only while they are (see watching): the
-// owner's view's data, every page's, as the owner's own page has it, with the note
-// page's and the Friends page's too; a friend's, what of the public view is theirs
-// alone (Letters, with their form and their notes not yet shown to everyone, the
-// town's cards, and the Town page's panels, with their gift form); and how long a
-// piece of a view is given after it was sent, in seconds, and how long it is kept
-// before it is deleted (see forget_old_views).
+// The views sent of who is watching: the owner's, and a friend's (what of the public
+// view is theirs alone). How long a piece of a view is given, and kept, in seconds.
 const OWNER_DATA = [...SENT_DATA, '/api/note' => 'note', '/api/friends' => 'friends'];
 const FRIEND_DATA = [
     '/api/town' => 'town',
@@ -56,18 +38,19 @@ const FRIEND_DATA = [
 ];
 const VIEW_FRESH_FOR = 90;
 const VIEW_KEPT_FOR = 2 * VIEW_FRESH_FOR;
-// The data the app asks for with a month of earlier letters open ("?month=2026-11"),
-// of these paths, in any view that has them (Letters, and the owner's note page).
-// Hearth makes and sends a month only while someone is looking at it (see want), so
-// each is kept in a file of its own, named for its path's and the month
-// ("letters-2026-11", see kept_as), given only while fresh, as a view's pieces are,
-// and deleted as they are (see forget_old_views).
-const MONTH_PATHS = ['/api/letters', '/api/note'];
-const MONTH_PATH = '~^(/api/[a-z]+)\?month=([0-9]{4}-(?:0[1-9]|1[0-2]))$~D';
+// What a month may look like, and the number of something the resident made: a
+// piece of writing, a painting or a tune.
+const MONTH = '~^[0-9]{4}-(?:0[1-9]|1[0-2])$~D';
+const WORK_NUMBER = '~^[1-9][0-9]{0,9}$~D';
+// The data asked for with something open ("/api/writing?work=12"), sent only while
+// someone looks at it, as hearth's ASKED_DATA has them; kept as "writing-12".
+const ASKED_DATA = [
+    '/api/letters' => ['page' => '/api/letters', 'name' => 'letters', 'question' => 'month', 'answers' => MONTH],
+    '/api/note' => ['page' => '/api/note', 'name' => 'note', 'question' => 'month', 'answers' => MONTH],
+    '/api/writing' => ['page' => '/api/town/cards', 'name' => 'writing', 'question' => 'work', 'answers' => WORK_NUMBER],
+];
 
-// The types of the app's files that are kept, by extension, as hearth serves them;
-// what an app's file may be called (in its build's assets folder, of one of those
-// types); and the most a shell may have.
+// The app's files kept, by type and name, and the most a shell may have.
 const APP_TYPES = [
     'js' => 'text/javascript; charset=utf-8',
     'css' => 'text/css; charset=utf-8',
@@ -76,17 +59,15 @@ const APP_FILE = '~^/assets/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(js|css)$~';
 const MOST_APP_FILES = 100;
 // What a shell's version may look like (hearth's are twelve hex digits).
 const SHELL_VERSION = '~^[A-Za-z0-9._-]{1,64}$~';
-// The resident's paintings, each a picture hearth painted, kept by its number as a
-// WebP: what a number may look like, the file's ending, how a WebP begins (RIFF,
-// four bytes of its size, then WEBP), and the most one may be.
-const PAINTING_NUMBER = '~^[1-9][0-9]{0,9}$~';
-const PAINTING_SUFFIX = '.webp';
+// Paintings (WebP) and tunes' notes (JSON), each kept by its number, which never
+// changes. The most a painting may be.
+const PAINTINGS = ['folder' => 'paintings', 'suffix' => '.webp'];
+const TUNES = ['folder' => 'tunes', 'suffix' => '.json'];
 const MOST_PAINTING_BYTES = 2 * 1024 * 1024;
 // What the key of one of the front door's words may look like.
 const WORD_KEY = '~^[a-z_]{1,40}$~';
-// The front door's own words, until hearth sends them: the English of the [door]
-// wording in hearth's web/words/en.toml (the tests keep the two the same), and the
-// owner and the resident, named as hearth's pages name them.
+// The front door's own words until hearth sends them: the English of hearth's
+// [door] wording (the tests keep the two the same).
 const DOOR_WORDS = [
     'owner' => 'the owner',
     'resident' => 'the resident',
@@ -116,15 +97,13 @@ const DOOR_WORDS = [
     'gift_left' => 'You already left that one today; choose another.',
     'too_often' => 'Too many tries from here just now. Wait a few minutes and try again.',
 ];
-// The most notes, or gifts, a friend may leave in a day that hearth may name (it
-// names how many of each in the shell; see a_day), as hearth's config takes them.
+// The most notes or gifts a day the shell may allow a friend.
 const MOST_A_DAY = 100;
 
 /**
- * Why data hearth sent cannot be taken, or null if it can: the public view's
- * (`data`, as {language: {path: JSON text}}, its paths in SENT_DATA), the views of
- * who is watching (`views`, each the same, by whom it is for, the owner or a friend
- * by id, its paths in their view_data), or both, and not nothing.
+ * Why data hearth sent cannot be taken, or null: the public view's (`data`, as
+ * {language: {path: JSON text}}) and the watchers' (`views`), each path one its
+ * view keeps.
  */
 function data_problem(array $sent): ?string
 {
@@ -162,9 +141,7 @@ function data_problem(array $sent): ?string
 }
 
 /**
- * Keep data hearth sent (see data_problem), each in its own file, each view apart
- * from the public view's and from every other; and let go of the old pieces of views
- * (see forget_old_views).
+ * Keep data hearth sent, each view apart, and let go of old pieces of views.
  */
 function keep_data(array $config, array $sent): void
 {
@@ -184,19 +161,23 @@ function keep_data(array $config, array $sent): void
 }
 
 /**
- * Delete every piece of a view, and every month of the public view's (see
- * MONTH_PATHS), not sent for VIEW_KEPT_FOR, and the folders that leaves empty. It is
- * no longer given by then (see sent_data), and so nothing someone was shown, such
- * as a note of theirs waiting to be checked that was then discarded, stays here for
- * long once they stop watching, or may no longer watch; nor a month, with a letter
- * taken down since, once no one is looking at it.
+ * Delete every piece of a view, and all data asked for with something open, not
+ * sent for VIEW_KEPT_FOR, so nothing once shown (a note since discarded, a letter
+ * since taken down) stays long after no one looks.
  */
 function forget_old_views(array $config): void
 {
     $views = $config['data'] . '/sent-views';
-    $months = $config['data'] . '/sent/*/*-[0-9][0-9][0-9][0-9]-[0-9][0-9].json';
+    $asked = [];
+    foreach (ASKED_DATA as ['name' => $name, 'answers' => $answers]) {
+        foreach (glob($config['data'] . '/sent/*/' . $name . '-*.json') ?: [] as $file) {
+            if (preg_match($answers, substr(basename($file, '.json'), strlen($name) + 1))) {
+                $asked[] = $file;
+            }
+        }
+    }
     $old = time() - VIEW_KEPT_FOR;
-    foreach ([...(glob($views . '/*/*/*.json') ?: []), ...(glob($months) ?: [])] as $file) {
+    foreach ([...(glob($views . '/*/*/*.json') ?: []), ...$asked] as $file) {
         if (filemtime($file) < $old) {
             unlink($file);
         }
@@ -212,12 +193,9 @@ function forget_old_views(array $config): void
 }
 
 /**
- * The data last sent for `$path` in `$language`, as JSON text, in the view of
- * `$person` (the owner, or a friend by id) if one is given, else the public view; or
- * null if none has been. A view is sent only while its person is watching, and a
- * month (see MONTH_PATHS) only while someone is looking at it, and their every
- * piece at least once a minute then, so a piece sent longer ago than VIEW_FRESH_FOR
- * is not given, but asked again until hearth sends it anew.
+ * The data last sent for `$path` in `$language`, in `$person`'s view or the public
+ * view; or null. A view's piece older than VIEW_FRESH_FOR is not given, as it is
+ * resent every minute while watched.
  */
 function sent_data(array $config, string $language, string $path, ?string $person = null): ?string
 {
@@ -226,7 +204,7 @@ function sent_data(array $config, string $language, string $path, ?string $perso
         return null;
     }
     $file = data_file($config, $language, $path, $person);
-    $whileWatched = $person !== null || is_month($path);
+    $whileWatched = $person !== null || asked_data($path) !== null;
     if (!is_file($file) || ($whileWatched && filemtime($file) < time() - VIEW_FRESH_FOR)) {
         return null;
     }
@@ -234,35 +212,39 @@ function sent_data(array $config, string $language, string $path, ?string $perso
 }
 
 /**
- * The name of the file the data at `$path` is kept in, in a view whose data is
- * `$data` (SENT_DATA, or a view's: see view_data): the name `$data` gives it, or, for
- * one of MONTH_PATHS `$data` has, asked with a month open, that name with the month
- * ("letters-2026-11"); or null if the view has no such data.
+ * The name of the file `$path` is kept in, in a view whose data is `$data`; or
+ * null if the view has no such data.
  */
 function kept_as(array $data, string $path): ?string
 {
     if (array_key_exists($path, $data)) {
         return $data[$path];
     }
-    if (!is_month($path, $month) || !array_key_exists($month[1], $data)) {
+    $asked = asked_data($path);
+    if ($asked === null || !array_key_exists($asked['page'], $data)) {
         return null;
     }
-    return $data[$month[1]] . '-' . $month[2];
+    return $asked['name'];
 }
 
 /**
- * Whether `$path` is one of MONTH_PATHS asked with a month open; if so, `$month`
- * is given the path and the month.
+ * For one of ASKED_DATA's paths with something open ("/api/letters?month=2026-11"):
+ * the page a view must have, and its file's name ("letters-2026-11"); else null.
  */
-function is_month(string $path, ?array &$month = null): bool
+function asked_data(string $path): ?array
 {
-    return preg_match(MONTH_PATH, $path, $month) === 1 && in_array($month[1], MONTH_PATHS, true);
+    [$at, $query] = array_pad(explode('?', $path, 2), 2, '');
+    [$question, $answer] = array_pad(explode('=', $query, 2), 2, '');
+    $asked = ASKED_DATA[$at] ?? null;
+    if ($asked === null || $question !== $asked['question'] || !preg_match($asked['answers'], $answer)) {
+        return null;
+    }
+    return ['page' => $asked['page'], 'name' => $asked['name'] . '-' . $answer];
 }
 
 /**
- * The data of the view of `$person`, by path, each with the name of the file it is
- * kept in: the owner's, or a friend's, by their id. Raises InvalidArgumentException
- * for anyone else, so no folder is ever named from anything but those.
+ * The data of `$person`'s view: the owner's or a friend's. Raises
+ * InvalidArgumentException for anyone else.
  */
 function view_data(string $person): array
 {
@@ -276,8 +258,7 @@ function view_data(string $person): array
 }
 
 /**
- * The file the data for `$path` in `$language` is kept in: the public view's, or, for
- * `$person`, their view's, in a folder of its own.
+ * The file `$path` in `$language` is kept in, in `$person`'s view or the public one.
  */
 function data_file(array $config, string $language, string $path, ?string $person = null): string
 {
@@ -290,10 +271,7 @@ function data_file(array $config, string $language, string $path, ?string $perso
 }
 
 /**
- * Why a shell hearth sent cannot be taken, or null if it can: its version, the
- * app's page, its files by path, the stylesheet, and the town's art and map, all as
- * text, the art and map as JSON; the front door's words, by language and key, as
- * text; and how many notes, and how many gifts, a friend may leave in a day.
+ * Why a shell hearth sent cannot be taken, or null if it can.
  */
 function shell_problem(array $shell): ?string
 {
@@ -341,8 +319,7 @@ function shell_problem(array $shell): ?string
 }
 
 /**
- * Keep a shell hearth sent (see shell_problem) in a folder of its own, then make it
- * the one served, and let go of all but it and the one before.
+ * Keep a shell in a folder of its own and serve it, keeping the one before a while.
  */
 function keep_shell(array $config, array $shell): void
 {
@@ -381,8 +358,7 @@ function keep_shell(array $config, array $shell): void
 }
 
 /**
- * The shell served now, as {"folder", "version"}, or null before hearth has sent
- * one.
+ * The shell served now, as {"folder", "version"}, or null.
  */
 function current_shell(array $config): ?array
 {
@@ -395,9 +371,7 @@ function current_shell(array $config): ?array
 }
 
 /**
- * A part of the shell served now (`$part`: 'page.html', 'style.css', 'art.json' or
- * 'map.json', or what else it keeps: 'words.json', 'files.json' or 'rules.json'), or
- * null before hearth has sent one.
+ * A file of the shell served now ('page.html', 'words.json'...), or null.
  */
 function shell_part(array $config, string $part): ?string
 {
@@ -410,8 +384,7 @@ function shell_part(array $config, string $part): ?string
 }
 
 /**
- * One of the app's files in the shell served now, by the path it is served at, as
- * [its body, its type], or null if it has none by that path.
+ * One of the app's files, by path, as [body, type], or null.
  */
 function app_file(array $config, string $path): ?array
 {
@@ -429,8 +402,7 @@ function app_file(array $config, string $path): ?array
 }
 
 /**
- * The front door's own words in `$language`, by key: as hearth last sent them, over
- * its own in English (DOOR_WORDS), so none is ever missing.
+ * The front door's words in `$language`: hearth's, over its own English.
  */
 function door_words(array $config, string $language): array
 {
@@ -441,10 +413,8 @@ function door_words(array $config, string $language): array
 }
 
 /**
- * How many of something a friend may leave in a day, by the rule that says it (one
- * of FRIEND_KINDS' a_day: "notes_a_day", "gifts_a_day"), as hearth last said in its
- * shell, or null before it has sent one: until then no friend's note or gift is
- * taken.
+ * How many notes or gifts a friend may leave a day, as the shell says; null before
+ * there is one, so none is taken.
  */
 function a_day(array $config, string $rule): ?int
 {
@@ -460,13 +430,12 @@ function shells_folder(array $config): string
 }
 
 /**
- * Why a painting hearth sent cannot be taken, or null if it can: its number, and
- * its picture, a WebP of at most MOST_PAINTING_BYTES, as base64.
+ * Why a painting cannot be taken, or null: it needs a number and a WebP as base64.
  */
 function painting_problem(array $sent): ?string
 {
     $number = $sent['number'] ?? null;
-    if (!is_int($number) || !preg_match(PAINTING_NUMBER, (string) $number)) {
+    if (!is_int($number) || !preg_match(WORK_NUMBER, (string) $number)) {
         return 'no number';
     }
     $picture = is_string($sent['picture'] ?? null) ? base64_decode($sent['picture'], true) : false;
@@ -481,32 +450,63 @@ function painting_problem(array $sent): ?string
     return null;
 }
 
-/**
- * Keep a painting hearth sent (see painting_problem), as <number>.webp, a name made
- * here from its number alone.
- */
 function keep_painting(array $config, array $sent): void
 {
-    $picture = base64_decode($sent['picture'], true);
-    write_whole(paintings_folder($config) . '/' . $sent['number'] . PAINTING_SUFFIX, $picture);
+    keep_work($config, PAINTINGS, $sent['number'], base64_decode($sent['picture'], true));
 }
 
 /**
- * The numbers of the paintings kept here, in order, so hearth sends only those it
- * does not have.
+ * Why tunes cannot be taken, or null: a list, each a number and notes as JSON.
+ */
+function tunes_problem(array $sent): ?string
+{
+    $tunes = $sent['tunes'] ?? null;
+    if (!is_array($tunes) || $tunes === [] || !array_is_list($tunes)) {
+        return 'no tunes';
+    }
+    foreach ($tunes as $tune) {
+        $number = is_array($tune) ? ($tune['number'] ?? null) : null;
+        if (!is_int($number) || !preg_match(WORK_NUMBER, (string) $number)) {
+            return 'no number';
+        }
+        if (!is_string($tune['tune'] ?? null) || !json_validate($tune['tune'])) {
+            return 'not JSON';
+        }
+    }
+    return null;
+}
+
+function keep_tunes(array $config, array $sent): void
+{
+    foreach ($sent['tunes'] as $tune) {
+        keep_work($config, TUNES, $tune['number'], $tune['tune']);
+    }
+}
+
+/**
+ * Keep a painting or a tune (`$kind`) as sent, named from its number alone.
+ */
+function keep_work(array $config, array $kind, int $number, string $kept): void
+{
+    write_whole(works_folder($config, $kind) . '/' . $number . $kind['suffix'], $kept);
+}
+
+/**
+ * The numbers of the paintings or tunes kept here, in order.
  *
  * @return list<int>
  */
-function paintings_held(array $config): array
+function works_held(array $config, array $kind): array
 {
-    $folder = paintings_folder($config);
+    $folder = works_folder($config, $kind);
     if (!is_dir($folder)) {
         return [];
     }
     $held = [];
     foreach (scandir($folder) ?: [] as $name) {
-        if (preg_match('~^([1-9][0-9]{0,9})\.webp$~', $name, $found)) {
-            $held[] = (int) $found[1];
+        $number = substr($name, 0, -strlen($kind['suffix']));
+        if (str_ends_with($name, $kind['suffix']) && preg_match(WORK_NUMBER, $number)) {
+            $held[] = (int) $number;
         }
     }
     sort($held);
@@ -514,30 +514,28 @@ function paintings_held(array $config): array
 }
 
 /**
- * The picture of the painting `$number` (as PAINTING_NUMBER says a number is), or
- * null if none is kept by it.
+ * The painting or tune (`$kind`) kept by `$number`, or null.
  */
-function painting_picture(array $config, string $number): ?string
+function work_kept(array $config, array $kind, string $number): ?string
 {
-    if (!preg_match(PAINTING_NUMBER, $number)) {
+    if (!preg_match(WORK_NUMBER, $number)) {
         return null;
     }
-    $file = paintings_folder($config) . '/' . $number . PAINTING_SUFFIX;
+    $file = works_folder($config, $kind) . '/' . $number . $kind['suffix'];
     if (!is_file($file)) {
         return null;
     }
-    $picture = file_get_contents($file);
-    return $picture === false ? null : $picture;
+    $kept = file_get_contents($file);
+    return $kept === false ? null : $kept;
 }
 
-function paintings_folder(array $config): string
+function works_folder(array $config, array $kind): string
 {
-    return $config['data'] . '/paintings';
+    return $config['data'] . '/' . $kind['folder'];
 }
 
 /**
- * Write `$text` to `$file` whole: beside it first, then renamed over it, so no one
- * ever reads half of it. Its folder is made if need be, for the front door alone.
+ * Write `$file` whole: beside it, then renamed over it. Makes its folder.
  */
 function write_whole(string $file, string $text): void
 {

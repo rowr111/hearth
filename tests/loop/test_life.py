@@ -4,7 +4,6 @@ import pytest
 from loop_town import AFTERNOON, TOWN, Prefer, feed, live, local, make_loop
 
 from hearth import storage
-from hearth.loop import Loop
 from hearth.loop.life import STALE_EASE
 from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.needs import NIGHT_RISES
@@ -18,7 +17,7 @@ def test_staying_up_at_night_tires_it_faster_than_the_afternoon(tmp_path):
     def rest_after_an_hour(start):
         connection = storage.connect(tmp_path / f"{start.hour}.sqlite3")
         clock = ManualClock(start)
-        loop = Loop(connection, TOWN, clock, Prefer("tidy the den"))
+        loop = make_loop(connection, clock, Prefer("tidy the den"))
         loop.world.state.location = "home"
         live(loop, clock, hours=1)
         level = loop.needs.levels["rest"]
@@ -44,7 +43,7 @@ def test_after_three_goes_in_a_row_it_has_had_enough_until_it_does_something_els
 
 def test_the_backstop_refuses_a_fourth_go_in_a_row(conn):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den", "curl up by the lamp"))
+    loop = make_loop(conn, clock, Prefer("tidy the den", "curl up by the lamp"))
     live(loop, clock, hours=2)
     did = [t for t in feed(conn, "did") if t.startswith("finished ")]
     runs = [did[i : i + ENOUGH_IN_A_ROW + 1] for i in range(len(did))]
@@ -76,8 +75,8 @@ def tinkered_yesterday(conn, hours):
 
 def test_too_much_of_one_thing_yesterday_feels_stale_today(conn):
     growth = tinkered_yesterday(conn, hours=4)
-    loop = Loop(
-        conn, TOWN, ManualClock(AFTERNOON), Prefer("tidy the den"), growth=growth
+    loop = make_loop(
+        conn, ManualClock(AFTERNOON), Prefer("tidy the den"), growth=growth
     )
     assert (
         "After so much tinkering at the workbench yesterday, it feels stale today."
@@ -87,8 +86,8 @@ def test_too_much_of_one_thing_yesterday_feels_stale_today(conn):
 
 def test_a_little_of_it_yesterday_is_fine(conn):
     growth = tinkered_yesterday(conn, hours=2)
-    loop = Loop(
-        conn, TOWN, ManualClock(AFTERNOON), Prefer("tidy the den"), growth=growth
+    loop = make_loop(
+        conn, ManualClock(AFTERNOON), Prefer("tidy the den"), growth=growth
     )
     assert loop.world.stale == frozenset()
 
@@ -98,8 +97,8 @@ def test_a_stale_activity_eases_needs_half_as_much(tmp_path):
         connection = storage.connect(path)
         growth = tinkered_yesterday(connection, hours=4 if stale else 0)
         clock = ManualClock(AFTERNOON)
-        loop = Loop(
-            connection, TOWN, clock, Prefer("tinker at the workbench"), growth=growth
+        loop = make_loop(
+            connection, clock, Prefer("tinker at the workbench"), growth=growth
         )
         loop.world.state.location = "workshop"
         loop.needs.levels["expression"] = 0.9

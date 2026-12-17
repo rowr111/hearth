@@ -1,21 +1,10 @@
 """Fixation ceilings: no one word or idea may take over what the resident keeps.
 
-Left to itself, a model comes back to the same few things again and again, until what
-it keeps is mostly one idea worded many ways. Plain code stops that, after the model:
-a new item is refused when it would make any content word appear in more than a
-ceiling's worth of the items already held, or any pair of content words in more than
-its pair ceiling. Counting pairs catches an idea spread across several words, which a
-word ceiling alone lets through. Kept memories compete instead of being refused: a
-new one may take the place of the weakest memory crowding it (see memory).
-
-Content words are what an item is about: small words, and the words hearth itself
-puts around a memory ("finished ...", "came to believe: ..."), never count, and
-neither do names, such as the resident's own and the Keeper's.
-
-Words are read in German and Japanese as well as English. Japanese has no spaces
-between words, so its runs of kanji and of katakana count as its words, and its
-hiragana, which mostly carries the grammar, is left out: a rough rule, but one that
-needs no word splitter.
+A model left to itself comes back to the same few things. So a new item is refused
+when a content word, or a pair of them, would be in more held items than its
+ceiling allows; pairs catch an idea spread over several words. Kept memories
+compete instead: a new one may take the weakest crowding one's place. Small words,
+hearth's own wording and names never count, in English, German or Japanese.
 """
 
 import re
@@ -259,8 +248,7 @@ SMALL_WORDS = frozenset(
     ]
 )
 
-# Words hearth itself puts around memories and the resident's lines, which say
-# nothing about what they are about.
+# Words hearth itself puts around memories and the resident's lines.
 HEARTH_WORDS = frozenset(
     [
         "finished",
@@ -433,28 +421,23 @@ class Ceiling:
     pairs: int
 
 
-# Kept memories, and the resident's own lines (and later its interests), of which
-# there are only a few.
+# Kept memories; and the resident's lines and interests, of which there are few.
 MEMORY_CEILING = Ceiling(words=4, pairs=2)
 LINE_CEILING = Ceiling(words=2, pairs=1)
-# Open threads may share an idea, as a project and a promise about the same pocket
-# watch do, but at most two of them; between threads of the same kind LINE_CEILING
-# applies, so one is not opened twice in other words.
+# Threads may share an idea (a project and a promise about one watch), two at most;
+# threads of one kind keep to LINE_CEILING, so none is opened twice.
 THREAD_CEILING = Ceiling(words=3, pairs=2)
-# What it has said about itself may come back to one thing, as a favorite color and a
-# favorite flower do, but no one word or idea may fill the list.
+# What it says about itself may come back to one thing, but not fill the list.
 SETTLED_CEILING = Ceiling(words=3, pairs=2)
 
-# Plurals that add "es" after these endings drop all of it, as "watches", "dishes",
-# "glasses" and "boxes" do. Not after "z": most such plurals are of words that end in
-# "ze" ("prizes", "breezes").
+# Plurals that drop all of "es" after these ("watches", "boxes"); not after "z",
+# as most such plurals end in "ze" ("prizes").
 ES_AFTER = ("ch", "sh", "ss", "x")
 
 # A word is a run of letters, in any alphabet, with apostrophes inside it.
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")
 _APOSTROPHES = str.maketrans({"\u2018": "'", "\u2019": "'"})
-# German umlauts are read as their usual spellings without them, so "Bruecke" and
-# "Brucke" with an umlaut are the same word (and the word lists stay plain ASCII).
+# Umlauts spelled out, so both spellings are one word and the lists stay ASCII.
 _UMLAUTS = str.maketrans(
     {
         "\N{LATIN SMALL LETTER A WITH DIAERESIS}": "ae",
@@ -463,28 +446,26 @@ _UMLAUTS = str.maketrans(
     }
 )
 
-# Japanese, by code point: kanji and katakana carry what a text is about, hiragana
-# mostly its grammar.
+# Japanese: kanji and katakana carry what a text is about, hiragana its grammar.
 _HIRAGANA = (0x3040, 0x309F)
 _KATAKANA = (0x30A0, 0x30FF)
 _KANJI = ((0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF))
 
 
 def content_words(text: str, names: Collection[str] = ()) -> frozenset[str]:
-    """What a text is about: its words, folded to one case and spelling and made
-    singular, without small words, hearth's own wording, or the words of `names`."""
-    return _content(text, _name_words(names))
+    """What a text is about: its words, folded and made singular, but small words,
+    hearth's own wording and the words of `names`."""
+    return _content(text, _name_words(frozenset(names)))
 
 
 def content_words_in_order(text: str, names: Collection[str] = ()) -> tuple[str, ...]:
-    """A text's content words (see content_words) in the order they first come."""
-    return _content_in_order(text, _name_words(names))
+    """A text's content words, in the order they first come."""
+    return _content_in_order(text, _name_words(frozenset(names)))
 
 
 def name_word(name: str) -> str | None:
-    """The word that names a thing outright: the last content word of its name,
-    which says most what it is, or None if it has none ("someone"). The same every
-    time, even when one written word holds several ("pocket-watch")."""
+    """The last content word of a name, which says most what it is, or None
+    ("someone")."""
     words = content_words_in_order(name)
     return words[-1] if words else None
 
@@ -492,9 +473,8 @@ def name_word(name: str) -> str | None:
 def telling_words(
     wanted: frozenset[str], held: Collection[frozenset[str]], share: float
 ) -> frozenset[str]:
-    """The words of `wanted` that tell items apart, given each item's content words
-    `held`: those in at least one item and in at most `share` of them (or in only
-    one), since a word nearly every item has is a reminder of nothing."""
+    """The words of `wanted` that tell the `held` items apart: in at least one, and
+    in at most `share` of them (or only one)."""
     found_in = Counter(word for words in held for word in words & wanted)
     most = max(1.0, share * len(held))
     return frozenset(word for word in wanted if 0 < found_in[word] <= most)
@@ -504,9 +484,7 @@ def _content(text: str, exempt: frozenset[str]) -> frozenset[str]:
     return frozenset(_content_in_order(text, exempt))
 
 
-# Recall works out the content words of every memory each time, and the same texts
-# come up again and again, so the content words of the latest CONTENT_CACHED texts
-# are kept.
+# Recall reads the same texts again and again, so their content words are kept.
 CONTENT_CACHED = 65_536
 
 
@@ -529,9 +507,8 @@ def _content_in_order(text: str, exempt: frozenset[str]) -> tuple[str, ...]:
 
 
 def _words(text: str) -> Iterator[str]:
-    """A text's words, folded: in one standard form (NFKC), case-folded, with
-    umlauts spelled out. Japanese, written without spaces, gives its runs of kanji
-    and of katakana as words, and leaves out its hiragana."""
+    """A text's words, folded (NFKC, case-folded, umlauts spelled out); Japanese,
+    written without spaces, gives its runs of kanji and katakana, not hiragana."""
     folded = unicodedata.normalize("NFKC", text).casefold()
     folded = folded.translate(_APOSTROPHES).translate(_UMLAUTS)
     for word in _WORD.findall(folded):
@@ -558,8 +535,8 @@ def _script(character: str) -> str:
 def over_ceiling(
     text: str, held: Iterable[str], ceiling: Ceiling, names: Collection[str] = ()
 ) -> str | None:
-    """What adding `text` to the `held` items would push over the ceiling: a content
-    word, or a pair of them joined by "and". None if nothing would."""
+    """The first word, or pair ("gear and lamp"), adding `text` to `held` would
+    push over the ceiling; None if none."""
     crowded = crowding(text, held, ceiling, names)
     return crowded[0][0] if crowded else None
 
@@ -567,11 +544,9 @@ def over_ceiling(
 def crowding(
     text: str, held: Iterable[str], ceiling: Ceiling, names: Collection[str] = ()
 ) -> list[tuple[str, list[int]]]:
-    """Everything adding `text` to the `held` items would push over the ceiling: each
-    content word, or pair of them joined by "and", with the positions in `held` of
-    the items it is already in. Words come first, each in order. Empty if nothing
-    would go over."""
-    exempt = _name_words(names)
+    """Every word and pair adding `text` to `held` would push over the ceiling,
+    with the positions in `held` already holding it; words first."""
+    exempt = _name_words(frozenset(names))
     new = _content(text, exempt)
     with_word: defaultdict[str, list[int]] = defaultdict(list)
     with_pair: defaultdict[tuple[str, str], list[int]] = defaultdict(list)
@@ -594,7 +569,13 @@ def crowding(
     return crowded
 
 
-def _name_words(names: Collection[str]) -> frozenset[str]:
+# Few sets of names are in use, and every text comes with one: each set's words
+# are kept.
+NAME_SETS_CACHED = 16
+
+
+@lru_cache(maxsize=NAME_SETS_CACHED)
+def _name_words(names: frozenset[str]) -> frozenset[str]:
     words = set()
     for name in names:
         for word in _words(name):
@@ -604,9 +585,8 @@ def _name_words(names: Collection[str]) -> frozenset[str]:
 
 
 def _singular(word: str) -> str:
-    """A rough singular, the same every time: enough to count "gears" as "gear", and
-    "watches" as "watch". A few words that really end in "che", such as "cache",
-    come out wrong ("cach"), and are rare."""
+    """A rough singular, the same every time ("gears", "watches"); a rare few come
+    out wrong ("cache" gives "cach")."""
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
     if len(word) > 4 and word.endswith("es") and word[:-2].endswith(ES_AFTER):

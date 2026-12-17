@@ -12,6 +12,7 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.making.works import Works
 from hearth.reading.books import Shelf
+from hearth.records import Records
 from hearth.remembering.lookups import Lookups
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.crafts import Crafts
@@ -31,7 +32,7 @@ from hearth.site.api.shared import (
 )
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
-from hearth.situation import Situation, Tables
+from hearth.situation import Situation
 from hearth.state import load_state
 from hearth.storage import load_state_value, parse_db_time
 from hearth.town.chores import Chores
@@ -94,14 +95,13 @@ def what_it_is_told(context: PageContext, conn: sqlite3.Connection) -> Told:
     if world_state is None or needs is None:
         return Told(context.words.say("panels.waking", name=context.names.name), "")
     weather = known_weather(conn, real_clock(context.clock).now())
-    # Built as the loop builds its own, so what it is told here is what it is
-    # told there.
+    # Built as the loop builds its own, so it is told the same here.
     town = context.town
     books = context.books_folder
     situation = Situation(
         town,
         context.clock,
-        Tables(
+        Records(
             letters=Letters(conn),
             board=Board(conn),
             finds=Finds(conn, ()),
@@ -114,9 +114,9 @@ def what_it_is_told(context: PageContext, conn: sqlite3.Connection) -> Told:
             threads=Threads(conn),
             interests=Interests(conn),
             growth=Growth(conn),
+            diary=context.diary,
         ),
         able=context.able,
-        diary=context.diary,
         weather=lambda: weather,
         needs=needs,
     )

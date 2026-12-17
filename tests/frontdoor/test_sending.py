@@ -8,9 +8,12 @@ import hmac
 import json
 import logging
 import re
+import sqlite3
+import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, NOW, RESIDENT, TOWN, built_app
@@ -29,6 +32,7 @@ from hearth.frontdoor.sending import (
     ANYONE,
     DATA_PATH,
     MOST_PAINTINGS_A_ROUND,
+    MOST_TUNES_A_ROUND,
     MOST_TURNS,
     MOST_WANTED,
     PACKED_TYPE,
@@ -37,6 +41,9 @@ from hearth.frontdoor.sending import (
     RESEND_AFTER,
     SHELL_PATH,
     TOWN_STATE,
+    TUNES_PATH,
+    Connection,
+    Post,
     Sender,
     door_words,
     packed,
@@ -46,13 +53,16 @@ from hearth.languages import LANGUAGES
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.making.works import Works
-from hearth.site.context import PageContext, load_page_context
+from hearth.site.api.town_state import town_state
+from hearth.site.api.tunes import tune_notes
+from hearth.site.context import PageContext, load_page_context, read_only
 from hearth.site.web import (
+    ASKED_DATA,
     FRIEND_DATA,
-    MONTH_PATHS,
     OWNER_DATA,
     PUBLIC_DATA,
     BuiltApp,
+    as_json,
     served_version,
 )
 from hearth.town.clock import ManualClock
@@ -62,27 +72,21 @@ TOWN_STATES = {(language, TOWN_STATE) for language in LANGUAGES}
 
 
 class FakeFrontDoor:
-    """A front door that checks each request as the real one does (signed with the
-    secret, and later than the last), keeps what it is sent, and answers with the
-    version of the shell it has; or, while `down`, cannot be reached, or, while
-    `refusing` is a status, refuses with it. After `up_for` more requests, if it is
-    given, it goes down.
+    """A front door that checks each request as the real one does, keeps what it is
+    sent (`bodies`), and answers with its shell's version; it may be `down`,
+    `refusing` with a status, or go down after `up_for` more requests.
 
-    At hearth's turns at its queue, kept apart from what it is sent to serve (each
-    turn's answers in `turns`, and the friends it named as revoked in `revoked`), it
-    keeps each answer once (in `answers`), unless it is `forgetful`, gives what in
-    its `queue` has no answer yet, and says who is `watching` (the owner, as hearth
-    names them, and friends by id), and which months of earlier letters are
-    `wanted` (each by whom, and its path).
-
-    It keeps the numbers of the paintings it is sent, in `paintings`, and says
-    which it has when it takes the shell; unless `paintings` is None, as a front
-    door that keeps none says nothing of them."""
+    At hearth's turns at its queue it keeps the `turns`, the `revoked` and each
+    answer once (unless `forgetful`), gives its unanswered `queue`, and says who is
+    `watching` and what is `wanted`. It says which paintings and tunes it holds,
+    and of either that is None nothing, as an older front door does."""
 
     def __init__(self) -> None:
         self.shell: str | None = None
         self.paintings: list[int] | None = []
+        self.tunes: list[int] | None = []
         self.sent: list[tuple[str, dict]] = []
+        self.bodies: list[tuple[str, bytes]] = []
         self.last_at = 0
         self.down = False
         self.refusing: int | None = None
@@ -110,7 +114,8 @@ class FakeFrontDoor:
         self.last_at = at
         if self.refusing is not None:
             return self.refusing, b'{"refused": "not signed"}'
-        sent = json.loads(unpacked(body))
+        raw = unpacked(body)
+        sent = json.loads(raw)
         if path == QUEUE_PATH:
             self.turns.append(sent["answers"])
             self.revoked = sent["revoked"]
@@ -125,13 +130,18 @@ class FakeFrontDoor:
             }
             return 200, json.dumps(said).encode()
         self.sent.append((path, sent))
+        self.bodies.append((path, raw))
         said: dict[str, object] = {}
         if path == SHELL_PATH:
             self.shell = sent["version"]
             if self.paintings is not None:
                 said["paintings"] = list(self.paintings)
+            if self.tunes is not None:
+                said["tunes"] = list(self.tunes)
         if path == PAINTING_PATH and self.paintings is not None:
             self.paintings.append(sent["number"])
+        if path == TUNES_PATH and self.tunes is not None:
+            self.tunes.extend(tune["number"] for tune in sent["tunes"])
         return 200, json.dumps({"shell": self.shell, **said}).encode()
 
     def paths(self) -> list[str]:
@@ -175,7 +185,27 @@ class Sending:
     clock: ManualClock
     ticking: Ticking
     door: FakeFrontDoor
-    sender: Sender
+    made: list[Sender] = field(default_factory=list)
+    sender: Sender = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.sender = self.new_sender()
+
+    def new_sender(
+        self, post: Post | None = None, context: PageContext | None = None
+    ) -> Sender:
+        """A sender to `post` (this front door, unless given), closed when the test
+        ends."""
+        sender = Sender(
+            "http://127.0.0.1:8780",
+            SECRET,
+            context or self.context,
+            self.app,
+            post=post or self.door,
+            clock=self.ticking,
+        )
+        self.made.append(sender)
+        return sender
 
     def tick(self, seconds: float = 1.0) -> None:
         """Let `seconds` pass, in the town and for the sender alike."""
@@ -194,11 +224,10 @@ def sending(tmp_path):
     clock = ManualClock(NOW)
     context = load_page_context(path, TOWN, RESIDENT, clock, allowance=3.0)
     app = built_app(tmp_path / "dist")
-    door, ticking = FakeFrontDoor(), Ticking()
-    sender = Sender(
-        "http://127.0.0.1:8780", SECRET, context, app, post=door, clock=ticking
-    )
-    yield Sending(conn, context, app, clock, ticking, door, sender)
+    sending = Sending(conn, context, app, clock, Ticking(), FakeFrontDoor())
+    yield sending
+    for sender in sending.made:
+        sender.close()
     conn.close()
 
 
@@ -232,10 +261,19 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
     assert sending.door.data() == EVERYTHING
     for language, path in EVERYTHING:
         made = PUBLIC_DATA[path](replace(public, language=language))
-        assert data[language][path] == json.dumps(made)
+        assert data[language][path] == as_json(made)
     frame = json.loads(data["ja"]["/api/frame"])
     assert (frame["version"], frame["lang"]) == (version, "ja")
     assert "/note" not in [link["path"] for link in frame["menu"]]
+
+
+def test_japanese_goes_as_its_own_characters_not_as_escape_codes(sending):
+    sending.sender.send_round()
+    (raw,) = [body for path, body in sending.door.bodies if path == DATA_PATH]
+    frame = json.loads(raw)["data"]["ja"]["/api/frame"]
+    japanese = re.search(r"[^\x00-\x7f]+", frame)
+    assert japanese is not None and "\\u" not in frame
+    assert japanese[0].encode("utf-8") in raw
 
 
 def test_the_shell_says_how_many_notes_and_gifts_a_friend_may_leave_as_set(sending):
@@ -262,15 +300,7 @@ def painted(sending, tmp_path, count):
         (folder / f"{work.id}.webp").write_bytes(b"RIFF " + bytes([work.id]))
         numbers.append(work.id)
     context = replace(sending.context, paintings_folder=folder)
-    sender = Sender(
-        "http://127.0.0.1:8780",
-        SECRET,
-        context,
-        sending.app,
-        post=sending.door,
-        clock=sending.ticking,
-    )
-    return numbers, sender
+    return numbers, sending.new_sender(context=context)
 
 
 def test_its_paintings_go_once_each_before_the_data_that_shows_them(sending, tmp_path):
@@ -329,6 +359,46 @@ def test_after_a_failure_it_asks_again_which_paintings_the_front_door_has(
     assert sending.door.paths().count(PAINTING_PATH) == 2
 
 
+def made_up(sending, count):
+    """`count` tunes it made up: their numbers."""
+    works = Works(sending.conn)
+    return [
+        works.tune("a song", f"Song {n}", "melody C4:1", NOW, "workshop").id
+        for n in range(count)
+    ]
+
+
+def test_its_tunes_go_once_each_together_before_the_data_that_lists_them(sending):
+    numbers = made_up(sending, MOST_TUNES_A_ROUND + 2)
+    sending.door.tunes = [numbers[0]]
+    sending.sender.send_round()
+    assert sending.door.paths() == [SHELL_PATH, TUNES_PATH, DATA_PATH]
+    # Those it does not have, oldest first, a round's worth in one push, each with
+    # its notes as hearth serves them.
+    [sent] = [sent for path, sent in sending.door.sent if path == TUNES_PATH]
+    assert [tune["number"] for tune in sent["tunes"]] == numbers[
+        1 : MOST_TUNES_A_ROUND + 1
+    ]
+    with read_only(sending.context) as conn:
+        notes = tune_notes(Works(conn), numbers[1])
+    assert sent["tunes"][0]["tune"] == as_json(notes)
+    # The rest with the rest of the data, a round later; then none again.
+    for _ in range(4):
+        sending.tick()
+        sending.sender.send_round()
+    assert sorted(sending.door.tunes) == numbers
+    assert sending.door.paths().count(TUNES_PATH) == 2
+
+
+def test_a_front_door_that_says_nothing_of_tunes_is_sent_none(sending, tmp_path):
+    made_up(sending, 1)
+    _, sender = painted(sending, tmp_path, 1)
+    sending.door.tunes = None
+    sender.send_round()
+    # Its paintings go all the same.
+    assert sending.door.paths() == [SHELL_PATH, PAINTING_PATH, DATA_PATH]
+
+
 def test_only_what_changed_is_sent_again(sending):
     sending.sender.send_round()
     sent = len(sending.door.sent)
@@ -336,9 +406,8 @@ def test_only_what_changed_is_sent_again(sending):
     sending.sender.send_round()
     sending.sender.send_round()
     assert len(sending.door.sent) == sent
-    # A second on, the town's state has changed. Of the rest, only the Town page's
-    # panels have, as they give the moment it is to the second; the others only say
-    # they were made a second later, which is not a change.
+    # A second on, only the Town page's panels change, as they give the time to
+    # the second; the rest only say when they were made.
     sending.tick()
     sending.sender.send_round()
     assert sending.door.paths()[sent:] == [DATA_PATH]
@@ -348,7 +417,7 @@ def test_only_what_changed_is_sent_again(sending):
     assert sending.door.data() == {(language, "/api/town") for language in LANGUAGES}
 
 
-def test_the_town_s_state_is_made_every_round_and_the_rest_every_other(
+def test_the_town_s_state_is_made_once_a_round_and_the_rest_every_other(
     sending, monkeypatch
 ):
     made = []
@@ -364,9 +433,29 @@ def test_the_town_s_state_is_made_every_round_and_the_rest_every_other(
         monkeypatch.setitem(PUBLIC_DATA, path, counted(path, make))
     for _ in range(3):
         sending.sender.send_round()
-    per_language = len(LANGUAGES)
-    assert made.count(TOWN_STATE) == 3 * per_language
-    assert made.count("/api/details") == 2 * per_language
+    # The town's state is the same in every language; the rest is made in each.
+    assert made.count(TOWN_STATE) == 3
+    assert made.count("/api/details") == 2 * len(LANGUAGES)
+
+
+def test_one_town_state_a_round_goes_in_every_language_and_view(sending, monkeypatch):
+    made = []
+
+    def counted(context):
+        made.append(context)
+        return town_state(context)
+
+    monkeypatch.setattr("hearth.site.web.town_state", counted)
+    sending.door.watching = [KEEPER]
+    sending.sender.send_round()
+    sending.tick()
+    made.clear()
+    sending.sender.send_round()
+    assert len(made) == 1
+    path, sent = sending.door.sent[-1]
+    assert path == DATA_PATH
+    views = [sent["data"], sent["views"][KEEPER]]
+    assert len({view[lang][TOWN_STATE] for view in views for lang in LANGUAGES}) == 1
 
 
 def test_what_has_not_changed_is_sent_again_within_a_minute(sending):
@@ -598,9 +687,8 @@ def test_a_friend_s_view_is_sent_only_while_they_are_watching(sending):
         sending.tick()
         sending.sender.send_round()
     assert theirs in views_sent(sending.door, mossy.id)
-    # Only what is theirs alone, made as the public view makes it for them: Letters
-    # with their form, sent without hearth's own page's token, and the noticeboard
-    # answered on Letters.
+    # Only what is theirs alone: Letters with their form, without hearth's own
+    # page's token, and the noticeboard answered there.
     assert set().union(*views_sent(sending.door, mossy.id)) == theirs
     letters = pushed_view(sending.door, mossy.id, "/api/letters")
     assert letters["token"] == ""
@@ -734,10 +822,17 @@ def test_no_more_months_are_made_in_a_view_than_the_front_door_may_want(sending)
 
 
 @NEEDS_PHP
-def test_months_are_named_and_counted_as_the_front_door_does():
+def test_what_is_wanted_is_named_and_counted_as_the_front_door_does():
     assert door_constant("store.php", "ANYONE") == ANYONE
     assert door_constant("store.php", "MOST_WANTED") == MOST_WANTED
-    assert set(door_constant("sent.php", "MONTH_PATHS")) == MONTH_PATHS
+    door = door_constant("sent.php", "ASKED_DATA")
+    assert {
+        path: (asked["page"], asked["question"], asked["answers"])
+        for path, asked in door.items()
+    } == {
+        path: (asked.page, asked.question, f"~^{asked.answers.pattern}$~D")
+        for path, asked in ASKED_DATA.items()
+    }
 
 
 # --- Where it is sent ----------------------------------------------------------------
@@ -796,6 +891,20 @@ def test_all_of_a_friend_s_view_goes_in_the_round_after_they_come(sending):
 # --- Keeping each request within what the front door takes ------------------------
 
 
+def size(data):
+    """How many bytes `data` takes, sent as JSON."""
+    return len(as_json(data).encode("utf-8"))
+
+
+@pytest.mark.parametrize(("letter", "goes"), [("a", True), (chr(0x3042), False)])
+def test_a_piece_is_measured_in_bytes_as_sent(monkeypatch, letter, goes):
+    # 300 letters fit in characters; in bytes, Japanese takes three each.
+    monkeypatch.setattr(sending_module, "MOST_PUSH_BYTES", 600)
+    text = as_json({"said": letter * 300})
+    pushes = sending_module._pushes({("ja", "/api/days"): (text, text)}, {})
+    assert bool(pushes) is goes
+
+
 def test_answers_go_in_as_many_turns_as_fit(sending, monkeypatch):
     # Room in a turn for two answers.
     monkeypatch.setattr(sending_module, "MOST_PUSH_BYTES", 500)
@@ -813,25 +922,16 @@ def test_data_goes_in_as_many_requests_as_fit(sending, monkeypatch):
     sending.sender.send_round()
     (whole,) = [body for path, body in sending.door.sent if path == DATA_PATH]
     biggest = max(
-        len(json.dumps(text))
-        for paths in whole["data"].values()
-        for text in paths.values()
+        size(text) for paths in whole["data"].values() for text in paths.values()
     )
-    limit = max(biggest + 300, len(json.dumps(whole)) // 3)
+    limit = max(biggest + 300, size(whole) // 3)
     monkeypatch.setattr(sending_module, "MOST_PUSH_BYTES", limit)
     door = FakeFrontDoor()
-    sender = Sender(
-        "http://127.0.0.1:8780",
-        SECRET,
-        sending.context,
-        sending.app,
-        post=door,
-        clock=sending.ticking,
-    )
+    sender = sending.new_sender(post=door)
     sender.send_round()
     pushes = [body for path, body in door.sent if path == DATA_PATH]
     assert len(pushes) > 1
-    assert all(len(json.dumps(body)) <= limit for body in pushes)
+    assert all(size(body) <= limit for body in pushes)
     sent = {
         (language, at)
         for body in pushes
@@ -880,14 +980,7 @@ def sender_given(sending, *answers):
     """A sender to a front door that answers each request with the next of
     `answers` (each its status and body)."""
     given = iter(answers)
-    return Sender(
-        "http://127.0.0.1:8780",
-        SECRET,
-        sending.context,
-        sending.app,
-        post=lambda path, body, headers: next(given),
-        clock=sending.ticking,
-    )
+    return sending.new_sender(post=lambda path, body, headers: next(given))
 
 
 def test_what_the_front_door_says_nested_too_deep_is_not_read(sending, caplog):
@@ -913,3 +1006,79 @@ def test_nothing_sent_carries_hearth_s_own_form_token(sending):
     assert sending.context.token
     for _, sent in sending.door.sent:
         assert sending.context.token not in json.dumps(sent)
+
+
+# --- Connections kept open ---------------------------------------------------------
+
+
+class Answering(BaseHTTPRequestHandler):
+    """Answers a POST with what it was sent, over HTTP/1.1, so the connection stays
+    open; unless the server is `closing`, when it closes it after answering, saying
+    nothing, as a host closes one it has kept a while."""
+
+    protocol_version = "HTTP/1.1"
+
+    def setup(self) -> None:
+        super().setup()
+        self.server.connections += 1
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        self.close_connection = self.server.closing
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+@pytest.fixture
+def answering():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Answering)
+    server.connections, server.closing = 0, False
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_requests_go_over_one_connection_kept_open(answering):
+    connection = Connection(f"http://127.0.0.1:{answering.server_port}")
+    try:
+        assert connection.post("/one", b"one", {}) == (200, b"one")
+        assert connection.post("/two", b"two", {}) == (200, b"two")
+    finally:
+        connection.close()
+    assert answering.connections == 1
+
+
+def test_a_connection_the_front_door_closed_meanwhile_is_opened_again(answering):
+    answering.closing = True
+    connection = Connection(f"http://127.0.0.1:{answering.server_port}")
+    try:
+        assert connection.post("/one", b"one", {}) == (200, b"one")
+        assert connection.post("/two", b"two", {}) == (200, b"two")
+    finally:
+        connection.close()
+    assert answering.connections == 2
+
+
+def test_the_database_is_opened_once_for_every_round_and_once_for_its_pages(
+    sending, monkeypatch
+):
+    opened = []
+    connect = sqlite3.connect
+
+    def counted(*given, **named):
+        opened.append(str(given[0]))
+        return connect(*given, **named)
+
+    monkeypatch.setattr(sqlite3, "connect", counted)
+    for _ in range(3):
+        sending.sender.send_round()
+        sending.tick()
+    assert len(opened) == 2
+    assert sum("mode=ro" in where for where in opened) == 1

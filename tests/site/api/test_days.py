@@ -1,15 +1,13 @@
-"""The Its days page's data (see api.days): last night's look back and the days
-before, today's diary and thoughts, what it found and kept or mended, the threads
-it closed, and the noticeboard."""
+"""The Its days page's data, section by section, in each language."""
 
 import random
 from datetime import UTC, datetime, timedelta
 
 from api_town import NOW, RESIDENT, TOWN, in_japanese, think, translate
 from gifting import BELL, SHELL
+from loop_town import make_loop
 
 from hearth import storage
-from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
@@ -21,7 +19,6 @@ from hearth.site.api.days import days
 from hearth.site.api.shared import town_moment
 from hearth.site.context import load_page_context
 from hearth.site.when import day_label, real_when
-from hearth.thinking.mind import ScriptedMind
 from hearth.town.clock import ManualClock, TownClock, day_of
 from hearth.town.finds import Find, Finds
 from hearth.town.gifts import Offerings
@@ -134,14 +131,13 @@ def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(tmp_pa
     real.advance(timedelta(hours=1))
     diary = Diary(tmp_path / "diary", real_time=town.real_of)
     diary.write(town.now(), "Day one, and the lamp is lit.")
-    Loop(conn, TOWN, town, ScriptedMind(random.Random(1))).step()
+    make_loop(conn, town).step()
     conn.close()
     context = load_page_context(path, TOWN, RESIDENT, town, diary=diary)
     words = context.words
     shown = days(context)
     [entry] = shown["diary"]["items"]
-    # Town time in full, its real moment in the tooltip; then when it was really
-    # written, in full.
+    # Town time in full, real time in the tooltip, then when it was really written.
     assert entry["at"] == town_moment(words, town.now(), town)
     assert real_when(words, real.now()) in entry["at"]["title"]
     assert entry["written"] == f"(written {real_when(words, real.now())})"
@@ -180,7 +176,7 @@ def test_the_noticeboard_in_japanese_shows_translations(world):
 # --- What it wrote today --------------------------------------------------------------
 
 
-def test_what_it_wrote_today_shows_by_title_with_each_whole_to_open(town):
+def test_what_it_wrote_today_shows_by_title_its_text_asked_for_when_opened(town):
     conn, owner, _ = town
     works = Works(conn)
     works.piece("a poem", "Yesterday", "Old words.", NOW - timedelta(days=1), "home")
@@ -193,44 +189,32 @@ def test_what_it_wrote_today_shows_by_title_with_each_whole_to_open(town):
         NOW - timedelta(days=1),
         "home",
     )
-    works.piece("a poem", "Moss", "Moss on the stones\nkeeps the rain.", NOW, "home")
-    works.next_part(1, "The Bridge", "Then a bridge.", "A lamp, a bridge.", NOW, "home")
+    poem = works.piece("a poem", "Moss", "Moss on the stones.", NOW, "home")
+    part = works.next_part(1, "The Bridge", "Then.", "A lamp, a bridge.", NOW, "home")
     shown = days(owner)["works"]
     assert shown["heading"] == "Written today"
-    assert (shown["close"], shown["before"], shown["after"]) == (
+    assert (shown["opening"], shown["close"], shown["before"], shown["after"]) == (
+        "Opening...",
         "Close",
         "The part before",
         "The part after",
     )
-    # Today's alone, newest first.
+    # Today's alone, newest first, each by its number, its text not in the list.
     bridge, moss = shown["items"]
+    assert (bridge["number"], moss["number"]) == (part.id, poem.id)
+    assert "parts" not in moss
     at = town_moment(owner.words, NOW, owner.clock)
     # By its title, its form and when under it.
     assert moss["title"] == {"text": "Moss"}
     assert moss["status"] == [{"said": {"text": "a poem"}}, ", ", {"time": at}]
     assert moss["at"] == at
-    assert moss["parts"] == [
-        {
-            "title": {"text": "Moss"},
-            "part": None,
-            "said": {"text": "Moss on the stones\nkeeps the rain."},
-        }
-    ]
-    assert moss["shown"] == 0
-    # A part of a serial comes with every part of it, to go back and forth through,
-    # by its own title, saying which part it is.
+    # A part of a serial by its own title, saying which part it is.
     assert bridge["title"] == {"text": "The Bridge"}
     assert bridge["status"] == [
         {"said": {"text": "a little fiction"}},
         ", Part 2 of The Lantern Keeper, ",
         {"time": at},
     ]
-    assert [part["title"]["text"] for part in bridge["parts"]] == [
-        "The Lamp",
-        "The Bridge",
-    ]
-    assert bridge["parts"][1]["part"] == "Part 2 of The Lantern Keeper"
-    assert bridge["shown"] == 1
 
 
 def test_what_it_painted_today_shows_by_title_with_its_picture_to_open(town):
@@ -272,11 +256,11 @@ CLOCK_SONG = (
 )
 
 
-def test_what_it_made_up_today_shows_by_title_with_its_notes_to_play(town):
+def test_what_it_made_up_today_shows_by_title_to_play_by_its_number(town):
     conn, owner, _ = town
     works = Works(conn)
     works.tune("a march", "Old", "melody C4:1", NOW - timedelta(days=1), "workshop")
-    works.tune("a ticking song", "Clock", CLOCK_SONG, NOW, "workshop")
+    ticking = works.tune("a ticking song", "Clock", CLOCK_SONG, NOW, "workshop")
     works.tune("a lullaby", "Hush", "sound bell\nmelody C4:4", NOW, "workshop")
     works.painting("a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", NOW, "x")
     shown = days(owner)["tunes"]
@@ -288,9 +272,9 @@ def test_what_it_made_up_today_shows_by_title_with_its_notes_to_play(town):
     # Today's tunes alone, newest first.
     hush, clock = shown["items"]
     at = town_moment(owner.words, NOW, owner.clock)
+    # Without its notes, which are asked for by its number when it is played.
     assert clock == {
-        # By its number, as the Town page finds the tune put on from the bench.
-        "number": 2,
+        "number": ticking.id,
         "title": {"text": "Clock"},
         "at": at,
         "status": [
@@ -298,24 +282,11 @@ def test_what_it_made_up_today_shows_by_title_with_its_notes_to_play(town):
             ", on the flute over the pluck, about 2 seconds, ",
             {"time": at},
         ],
-        "sound": "flute",
-        "underSound": "pluck",
-        "seconds": 2.0,
-        # Each note timed, at two beats a second; the rest left out, the under
-        # part from the start.
-        "notes": [
-            {"at": 0.0, "seconds": 0.5, "pitches": [74], "under": False},
-            {"at": 0.5, "seconds": 0.5, "pitches": [79], "under": False},
-            {"at": 1.5, "seconds": 0.5, "pitches": [83], "under": False},
-            {"at": 0.0, "seconds": 1.0, "pitches": [43, 50], "under": True},
-        ],
-        # Never reworked, it has no earlier versions.
         "earlier": [],
         "earlierLabel": None,
     }
-    # On one sound, it says only that one; its under part, had it one, on it too.
+    # On one sound, it says only that one.
     assert hush["status"][1] == ", on the bell, about 2 seconds, "
-    assert (hush["sound"], hush["underSound"]) == ("bell", "bell")
     assert [item["title"]["text"] for item in days(owner)["paintings"]["items"]] == [
         "Noon"
     ]
@@ -340,9 +311,9 @@ def test_a_tune_it_reworked_today_shows_with_its_earlier_versions(town):
         "Hush",
         "Hush",
     ]
-    assert [version["notes"][0]["pitches"] for version in hushed["earlier"]] == [
-        [62],
-        [60],
+    assert [version["number"] for version in hushed["earlier"]] == [
+        second.id,
+        first.id,
     ]
     assert hushed["earlier"][1]["status"][1] == ", on the piano, about 2 seconds, "
     assert hush["earlierLabel"] == "1 earlier version"
@@ -386,12 +357,9 @@ def test_what_it_wrote_shows_translated_in_japanese(town):
     conn, owner, _ = town
     Works(conn).piece("a poem", "Moss", "Moss on the stones.", NOW, "home")
     translate(conn, "Moss", ja="koke")
-    translate(conn, "Moss on the stones.", ja="ishi no ue no koke.")
     [moss] = days(in_japanese(owner))["works"]["items"]
     assert moss["title"] == {"text": "koke"}
-    assert moss["parts"][0]["said"] == {"text": "ishi no ue no koke."}
-    # Not yet translated: as written, marked English, in a line worded in Japanese,
-    # with its own comma.
+    # Not translated yet: marked English, in a Japanese line with its own comma.
     form, comma, _ = moss["status"]
     assert form == {"said": {"text": "a poem", "lang": "en"}}
     assert comma == chr(0x3001)

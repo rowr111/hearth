@@ -7,6 +7,7 @@ from hearth.town.clock import (
     TOWN_FIRST_DAY,
     YEAR_DAYS,
     ManualClock,
+    Pace,
     TownClock,
     a_year_before,
     birthday_text,
@@ -22,6 +23,7 @@ from hearth.town.clock import (
     paces_to_json,
     part_of_day,
     real_clock,
+    real_day,
     real_time,
     reflection_day,
     reflection_span,
@@ -73,6 +75,33 @@ def test_a_change_of_pace_carries_on_from_where_the_town_is():
     assert second.now() - then == timedelta(hours=1)
     assert second.real_of(then) == REAL + timedelta(hours=6)
     assert second.real_of(first.paces[0].town) == REAL
+
+
+def test_each_moment_is_turned_by_the_pace_it_fell_in_among_many():
+    town, hour = datetime(2000, 1, 1, 7, 30, tzinfo=UTC), timedelta(hours=1)
+    clock = TownClock(
+        ManualClock(REAL),
+        [
+            Pace(REAL, town, 4.0),
+            Pace(REAL + hour, town + 4 * hour, 2.0),
+            # Stopped from REAL + 2 hours, at town + 6 hours.
+            Pace(REAL + 3 * hour, town + 6 * hour, 8.0),
+            Pace(REAL + 4 * hour, town + 14 * hour, 1.0),
+        ],
+    )
+    for real_moment, town_time in [
+        (REAL - hour, town - 4 * hour),  # before the first
+        (REAL + hour / 2, town + 2 * hour),
+        (REAL + hour, town + 4 * hour),  # as the second begins
+        (REAL + 1.5 * hour, town + 5 * hour),
+        (REAL + 3.5 * hour, town + 10 * hour),
+        (REAL + 5 * hour, town + 15 * hour),  # after the last began
+    ]:
+        assert clock.town_of(real_moment) == town_time
+        assert clock.real_of(town_time) == real_moment
+    # While stopped, the town stood still, at the time it went on from.
+    assert clock.town_of(REAL + 2.5 * hour) == town + 6 * hour
+    assert clock.real_of(town + 6 * hour) == REAL + 3 * hour
 
 
 def test_the_town_carries_on_from_where_it_stopped():
@@ -264,3 +293,11 @@ def test_real_time_comes_from_the_clock_behind_a_town_clock():
     plain = ManualClock(REAL)
     assert real_clock(plain) is plain
     assert real_time(plain, REAL) == REAL
+
+
+def test_a_real_day_is_the_local_date_every_hour_of_a_year():
+    clock = ManualClock(REAL)
+    hours = [REAL + timedelta(hours=n) for n in range(366 * 24)]
+    assert [real_day(clock, at) for at in hours] == [
+        to_local(at).date() for at in hours
+    ]

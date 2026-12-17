@@ -1,9 +1,8 @@
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import type { PlayedWork } from "../data/shared";
-import { hertz, playTune, stopTune } from "./tunes";
+import type { TuneNotes } from "../data/shared";
+import { askTune, hertz, playTune, stopTune, tunePath } from "./tunes";
 
-// A stand-in for the browser's sound, keeping every tone made, when it starts and
-// stops, and its frequency.
+// A stand-in for the browser's sound that keeps every tone made.
 class FakeParam {
   value = 0;
   setValueAtTime() {}
@@ -58,13 +57,10 @@ class FakeEar {
   async resume() {}
 }
 
-// The melody on the organ, the under part on the bell: the tones sounding a
-// pitch's own frequency are its notes (each sound's other tones sound higher).
-const TUNE: PlayedWork = {
-  number: 1,
-  title: { text: "Rain" },
-  at: { shown: "2:15 pm", datetime: "2026-12-03T14:15:00" },
-  status: [],
+// Tune 7, the one hearth has: the melody on the organ, the under part on the bell.
+// The tones sounding a pitch's own frequency are its notes.
+const NUMBER = 7;
+const TUNE: TuneNotes = {
   sound: "organ",
   underSound: "bell",
   seconds: 4,
@@ -74,9 +70,12 @@ const TUNE: PlayedWork = {
     { at: 3, seconds: 1, pitches: [72], under: false },
     { at: 0, seconds: 4, pitches: [48, 55], under: true },
   ],
-  earlier: [],
-  earlierLabel: null,
 };
+const asked = vi.fn(async (path: string) =>
+  path === tunePath(NUMBER)
+    ? { ok: true, json: async () => TUNE }
+    : { ok: false, json: async () => ({}) },
+);
 
 function started() {
   return ear.oscillators
@@ -88,6 +87,7 @@ function started() {
 
 beforeAll(() => {
   vi.stubGlobal("AudioContext", FakeEar);
+  vi.stubGlobal("fetch", asked);
   vi.useFakeTimers();
 });
 
@@ -103,7 +103,7 @@ it("counts a pitch's frequency from the A above the middle C", () => {
 
 it("schedules its notes a little ahead as it plays, and says when it is over", async () => {
   const ended = vi.fn();
-  await playTune(TUNE, ended);
+  await playTune(NUMBER, ended);
   // The first moments of it, from just after Play: the melody's first two notes,
   // and the under part's chord, each pitch its own tone.
   expect(started()).toEqual([
@@ -125,7 +125,7 @@ it("schedules its notes a little ahead as it plays, and says when it is over", a
 
 it("stops when asked, scheduling nothing more", async () => {
   const ended = vi.fn();
-  await playTune(TUNE, ended);
+  await playTune(NUMBER, ended);
   const made = ear.oscillators.length;
   stopTune();
   expect(ended).toHaveBeenCalledOnce();
@@ -141,7 +141,7 @@ it("stops at once if asked while the sound is still waking", async () => {
   const resume = vi
     .spyOn(ear, "resume")
     .mockReturnValue(new Promise<void>((done) => (woke = done)));
-  const playing = playTune(TUNE, ended);
+  const playing = playTune(NUMBER, ended);
   const made = ear.oscillators.length;
   stopTune();
   expect(ended).toHaveBeenCalledOnce();
@@ -158,8 +158,24 @@ it("stops at once if asked while the sound is still waking", async () => {
 it("plays one tune at a time: playing another stops the first", async () => {
   const first = vi.fn();
   const second = vi.fn();
-  await playTune(TUNE, first);
-  await playTune(TUNE, second);
+  await playTune(NUMBER, first);
+  await playTune(NUMBER, second);
   expect(first).toHaveBeenCalledOnce();
   expect(second).not.toHaveBeenCalled();
+});
+
+it("asks hearth for a tune's notes once, as they never change", async () => {
+  await playTune(NUMBER, vi.fn());
+  const asks = asked.mock.calls.length;
+  await playTune(NUMBER, vi.fn());
+  expect(await askTune(NUMBER)).toEqual(TUNE);
+  expect(asked.mock.calls.length).toBe(asks);
+});
+
+it("says a tune hearth has no notes for is over at once, playing nothing", async () => {
+  const ended = vi.fn();
+  const made = ear.oscillators.length;
+  await playTune(NUMBER + 1, ended);
+  expect(ended).toHaveBeenCalledOnce();
+  expect(ear.oscillators.length).toBe(made);
 });

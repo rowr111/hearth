@@ -1,36 +1,26 @@
-"""What the resident is into: interests, on a ladder that plain code moves them along.
+"""What the resident is into: interests ("moths", "old clocks"), on a ladder that
+plain code moves them along.
 
-An interest is a thing or a topic in a word or two ("moths", "old clocks"). The
-resident finds its own in nightly reflection; its identity file can give it a few to
-start with, and it can let those go like any other. Each night reflection says which
-interests the day fed, each with a quote from that day as evidence (as its own lines
-need, see character), and which of the day's activities fed it, if one did. Code, not
-the model, then places each one on the ladder from how often it has been fed lately,
-each rung harder to reach than the last:
+It finds its own in nightly reflection, which says which interests the day fed, each
+with a quote as evidence, and which activity fed it; its identity file may give a
+few to start. Code places each on the ladder by how often it was fed lately:
 
-- a spark: new, and found by itself, often from something outside (a letter, a
-  find, a sight); fed on SPARK_NIGHTS nights within SPARK_WITHIN, it becomes
-  curious, and otherwise it goes out;
-- curious: given to it to start with, or a spark fed again, or fed now and then;
-- a hobby: fed on at least HOBBY_NIGHTS nights within HOBBY_WITHIN;
-- mastered, the top of the ladder: a hobby once MASTERED_WORKS of its works about it
-  have gone out into the world (see master), kept for good; it fades and drops in
-  MASTERED_SLOWER times the time, and fed again while fading it is mastered again at
-  once;
-- fading: nothing has fed it for FADING_AFTER, or it was set fading because it had
-  been too tired to keep it up;
-- dropped: nothing has fed it for DROPPED_AFTER, or for FADED_DROPPED_AFTER since it
-  was set fading.
+- a spark: new; fed on SPARK_NIGHTS nights within SPARK_WITHIN it becomes curious,
+  else it goes out;
+- curious: given to start, or a spark fed again;
+- a hobby: fed on HOBBY_NIGHTS nights within HOBBY_WITHIN;
+- mastered: a hobby with MASTERED_WORKS works gone out (see master), kept for good,
+  fading MASTERED_SLOWER times slower, and mastered again at once if fed while
+  fading;
+- fading: unfed for FADING_AFTER, or set fading when too tired;
+- dropped: unfed for DROPPED_AFTER, or for FADED_DROPPED_AFTER after fading.
 
-An interest can stop doing it good: once the latest UNFULFILLING_FROM of its feeds that were measured (an activity
-fed it, and how that left its mood is known, see growth) did not lift its mood on the
-whole, it is unfulfilling. From then on only feeds that did lift it count (those
-before still do), and it fades and drops in half the time.
-
-At most MAX_INTERESTS are held at once; after TIRED_DAYS days of being quite tired
-(the rest need at TIRED_REST or more, on average), at most TIRED_CAP are kept up, and
-the weakest of the rest are set fading, a mastered one last. No word may run through too many of them (see
-fixation). Nothing is deleted.
+Once the latest UNFULFILLING_FROM measured feeds did not lift its mood on the whole,
+an interest is unfulfilling: only feeds that lift it count from then on, and it
+fades and drops in half the time. At most MAX_INTERESTS are held; after TIRED_DAYS
+days of being quite tired (rest at TIRED_REST or more), only TIRED_CAP are kept up,
+the weakest set fading, a mastered one last. No word may run through too many of
+them (see fixation). Nothing is deleted.
 """
 
 import sqlite3
@@ -41,7 +31,15 @@ from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_day, db_time, parse_db_day, parse_db_time, transaction
+from hearth.storage import (
+    db_day,
+    db_time,
+    exists,
+    how_many,
+    parse_db_day,
+    parse_db_time,
+    transaction,
+)
 from hearth.town.clock import reflection_day
 from hearth.words import one_line
 
@@ -76,15 +74,12 @@ type Stage = Literal["spark", "curious", "hobby", "mastered", "fading"]
 
 @dataclass(frozen=True, slots=True)
 class Interest:
-    """An interest as it stands on a given day. `id` is internal and never shown.
-    `last_fed` is the last night it was fed, if ever, and `recent_nights` how many
-    nights within HOBBY_WITHIN it was fed (counting, while it is `unfulfilling`, only
-    feeds since it turned that lifted its mood). `faded_on` is the day it was set
-    fading for being
-    too tired, if it was and nothing has fed it since, and `caught` is False while it
-    is still a spark that has not been fed again. `first_fed` is the first night it
-    was fed, from which a spark has SPARK_WITHIN to catch. `mastered` is whether it
-    was ever mastered, which it stays, fading or not."""
+    """An interest as it stands on a given day. `last_fed` is the last night it was
+    fed, `first_fed` the first (a spark has SPARK_WITHIN from it to catch), and
+    `recent_nights` how many nights within HOBBY_WITHIN it was fed (only feeds that
+    lifted its mood, while `unfulfilling`). `faded_on` is the day it was set fading
+    for being too tired, if nothing fed it since; `caught` is False for a spark not
+    fed again; `mastered` whether it ever was. `id` is internal and never shown."""
 
     id: int
     name: str
@@ -182,13 +177,11 @@ class Interests:
         with transaction(self.conn):
             for name in names:
                 words = one_line(name)
-                held = self.conn.execute(
-                    "SELECT COUNT(*) FROM interests WHERE dropped_at IS NULL"
-                ).fetchone()[0]
-                known = self.conn.execute(
-                    "SELECT 1 FROM interests WHERE lower(name) = lower(?)", (words,)
-                ).fetchone()
-                if words and known is None and held < MAX_INTERESTS:
+                held = how_many(self.conn, "interests", "dropped_at IS NULL")
+                known = exists(
+                    self.conn, "interests", "lower(name) = lower(?)", (words,)
+                )
+                if words and not known and held < MAX_INTERESTS:
                     self.conn.execute(
                         "INSERT INTO interests (name, given, formed_at) VALUES (?, 1, ?)",
                         (words, db_time(at)),

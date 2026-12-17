@@ -1,37 +1,16 @@
 """The live feed and memory, short-term and long-term.
 
-The feed records everything that happens: what the resident did, noticed and felt.
-Some of it also becomes a memory, with a strength from 0 to 1. Memories fade unless
-recalled. Recall is cued by place: being somewhere brings back what happened there,
-and recalling a memory strengthens it, so memories of places the resident keeps
-returning to stay alive while others fade. Recall is also cued by person, and by
-words: a memory comes back when what is in front of the resident shares two or more
-distinguishing words with it (a word found in nearly every memory reminds it of
-nothing).
+The feed records everything that happens; some of it also becomes a memory, 0 to 1
+strong, that fades unless recalled. Recall is cued by place, by person, and by words
+shared with what is in front of the resident. A repeat strengthens the memory it
+has, never past a moment that mattered; a strong feeling, or a person, makes a
+stronger one.
 
-The same thing happening again strengthens the memory it already has instead of
-making a copy, but never past what a moment that mattered starts at: habits are
-remembered, just not as vividly. A memory keeps how the resident felt, and a strong
-feeling makes a stronger memory. Memories about someone start stronger than others:
-people are what it is asked about, and what somebody is waiting on.
-
-A memory is short-term until it is kept: in nightly reflection the resident keeps the
-few moments of its day that mattered, and a memory that something reminded it of
-(shared words, or a person) on different days is kept too. A big moment, such as the
-first note from the owner, is kept the moment it happens. Kept memories fade far more
-slowly. No memory fades below a floor, so rereading a day can still bring an old one
-back. When too many vivid kept memories are already about the same thing (see
-fixation), a new one must be stronger than the weakest of them to be kept, and takes
-its place: that one goes back to fading.
-
-A kept memory faded to its floor is half remembered: reflection puts it in a few
-words, with the detail worn off, and that is how it comes back ("as far as you can
-remember: ..."). The first memory of a person or a place is protected: kept, it has
-a higher floor, so it never fades that far and keeps its detail.
-
-Fading is worked out when needed, from the time since a memory was last strengthened,
-so nothing has to rewrite the database as time passes. Nothing is ever deleted: a
-memory that has faded is only left out.
+A memory is kept in nightly reflection, by coming back on different days, or at
+once for a big moment. Kept memories fade far more slowly and compete at the
+fixation ceiling; one faded to its floor comes back half remembered, in a few
+words, but the first of a person or a place never fades that far. Fading is worked
+out when needed, and nothing is ever deleted.
 """
 
 import logging
@@ -47,7 +26,7 @@ from hearth.remembering.fixation import (
     crowding,
     telling_words,
 )
-from hearth.storage import db_time, marks, parse_db_time, transaction
+from hearth.storage import db_time, exists, how_many, marks, parse_db_time, transaction
 from hearth.town.clock import reflection_day, reflection_span, when_text
 from hearth.town.world import Event
 from hearth.words import join, one_line, times
@@ -61,20 +40,17 @@ HALF_LIFE = timedelta(hours=48)
 # A kept memory fades far more slowly.
 KEPT_HALF_LIFE = timedelta(weeks=3)
 
-# No memory fades below its floor. A short-term memory's floor is below
-# RECALL_THRESHOLD, so a place alone no longer brings it back, but rereading its day
-# does. A kept memory's floor is above it, so the right place always can.
+# Floors: a short-term memory's is below RECALL_THRESHOLD, so only rereading its day
+# brings it back; a kept one's is above, so the right place always can.
 FLOOR = 0.1
 KEPT_FLOOR = 0.25
-# A kept memory that was the first of a person or a place fades no lower than this,
-# above KEPT_FLOOR, so it is never half remembered.
+# The first kept memory of a person or a place, never half remembered.
 FIRST_FLOOR = 0.4
 
 # A big moment is kept the moment it happens, this strong.
 BIG_STRENGTH = 0.9
 
-# Each night at most HALF_REMEMBERED_A_NIGHT faded memories are put in a few words,
-# at most MAX_GIST_CHARS long.
+# Faded memories put in a few words each night, and how long those words may be.
 HALF_REMEMBERED_A_NIGHT = 3
 MAX_GIST_CHARS = 240
 
@@ -83,36 +59,29 @@ FIRST_TIME_STRENGTH = 0.8
 FINISHED_STRENGTH = 0.5
 REFUSED_STRENGTH = 0.4
 
-# A memory about someone starts at least this strong, and is kept at least this
-# strong.
+# A memory about someone starts, and is kept, at least this strong.
 PERSON_STRENGTH = 0.85
 
-# A moment when the resident was cheerful (mood at least CHEERFUL) or grumpy (below
-# GRUMPY), in needs' words, makes a memory FEELING_BOOST stronger.
+# A cheerful or grumpy moment, by mood, makes a memory FEELING_BOOST stronger.
 CHEERFUL = 0.7
 GRUMPY = 0.3
 FEELING_BOOST = 0.1
 
-# The same thing happening again, at the same place and about the same person, lifts
-# its memory REPEAT_SHARE of the way to REPEAT_CEILING, and never lowers it, so a
-# habit never outshines a moment that mattered (those start at 0.7 and up).
+# A repeat lifts its memory REPEAT_SHARE of the way to REPEAT_CEILING, so a habit
+# never outshines a moment that mattered (0.7 and up).
 REPEAT_SHARE = 0.2
 REPEAT_CEILING = 0.6
 
-# Recall: at most RECALL_LIMIT memories at a time, only those still at least
-# RECALL_THRESHOLD strong, not ones from the last RECALL_MIN_AGE (the recent feed
-# covers those), and not one recalled within RECALL_COOLDOWN. Each recall adds
-# RECALL_BOOST to its strength.
+# Recall: at most RECALL_LIMIT memories still RECALL_THRESHOLD strong, none from the
+# last RECALL_MIN_AGE (the feed has those) or recalled within RECALL_COOLDOWN.
 RECALL_LIMIT = 3
 RECALL_THRESHOLD = 0.2
 RECALL_MIN_AGE = timedelta(hours=1)
 RECALL_COOLDOWN = timedelta(hours=12)
 RECALL_BOOST = 0.1
 
-# Recall by words brings back at most WORD_RECALL_LIMIT more memories from earlier
-# days (today is in the feed), each sharing at least SHARED_WORDS distinguishing words
-# with the cue, however faded. A word is distinguishing if it is in at most
-# DISTINGUISHING_SHARE of the memories from earlier days looked at (or in only one).
+# Recall by words: at most WORD_RECALL_LIMIT more from earlier days, however faded,
+# each sharing SHARED_WORDS cue words found in at most DISTINGUISHING_SHARE of them.
 WORD_RECALL_LIMIT = 2
 SHARED_WORDS = 2
 DISTINGUISHING_SHARE = 0.25
@@ -120,15 +89,17 @@ DISTINGUISHING_SHARE = 0.25
 # Rereading a day (in the diary) brings back that day's memories, strengthening each.
 REREAD_BOOST = 0.15
 
-# Anything untouched for this long has faded far below the threshold, so recall never
-# needs to look further back. Kept memories are the exception: their floor is above
-# the threshold, so recall always looks at them.
+# Anything untouched this long has faded below the threshold; kept memories, whose
+# floor is above it, are always looked at.
 LOOKBACK = timedelta(days=30)
+# The two halves of what recall looks at, each on its own index: short-term memories
+# touched since a moment, and kept ones.
+_SHORT_TERM = "kept_at IS NULL AND touched_at >= ?"
+_KEPT = "kept_at IS NOT NULL"
 
-# Keeping a memory makes it this strong. A memory that something reminds the
-# resident of (shared words, or a person) on KEEP_AFTER_DAYS different days is kept
-# as well. Being somewhere does not count: it brings back the same strongest
-# memories of a place every day.
+# Keeping makes a memory this strong. One the resident is reminded of on
+# KEEP_AFTER_DAYS days is kept too; a place brings back the same ones daily, so
+# being somewhere does not count.
 KEEP_STRENGTH = 0.7
 KEEP_AFTER_DAYS = 2
 MAX_KEPT_CHARS = 320
@@ -149,9 +120,7 @@ class FeedEntry:
 
 @dataclass(frozen=True, slots=True)
 class Recollection:
-    """A memory brought back: `at` is when it last happened, `times` how often it
-    has, and `mood` how the resident felt then, if known. `gist` is how it is half
-    remembered, if it is: faded, and put in a few words."""
+    """A memory brought back; `gist` is how it is half remembered, if it is."""
 
     at: datetime
     text: str
@@ -168,10 +137,8 @@ class Recollection:
 
 @dataclass(frozen=True, slots=True)
 class StoredMemory:
-    """A memory as it is stored. `id` is internal and never shown. `at` is when it
-    last happened, `times` how often it has, and `mood` how the resident felt then,
-    if known. `gist` is the few words it is half remembered as, once faded, if
-    reflection has put it so."""
+    """A memory as stored; `at` is when it last happened, and `gist` the words it
+    is half remembered as, if any."""
 
     id: int
     at: datetime
@@ -190,9 +157,8 @@ def strength_now(
     kept: bool = False,
     first: bool = False,
 ) -> float:
-    """How strong a memory is now, having faded since it was last touched, but never
-    below its floor: higher for a kept memory, and higher still for a kept one that
-    was the `first` of a person or a place."""
+    """How strong a memory is now, faded since last touched, but not below its
+    floor."""
     elapsed = max(timedelta(0), now - touched_at)
     half_life, floor = (KEPT_HALF_LIFE, KEPT_FLOOR) if kept else (HALF_LIFE, FLOOR)
     if kept and first:
@@ -212,8 +178,7 @@ def feeling(mood: float | None) -> str | None:
 
 
 def detail(count: int, mood: float | None) -> str:
-    """What a memory adds to its words for the resident: how often it happened, and
-    a strong feeling at the time, as " (4 times and you were cheerful)"."""
+    """What a memory adds to its words: " (4 times and you were cheerful)"."""
     parts = [times(count)] if count > 1 else []
     felt = feeling(mood)
     if felt is not None:
@@ -228,9 +193,8 @@ class Memory:
         names: Collection[str] = (),
         mood: Callable[[], float] | None = None,
     ) -> None:
-        """`names` (the resident's own, the Keeper's) never count toward the
-        fixation ceiling, nor as words to recall by. `mood`, if given, says how the
-        resident feels right now, which each new memory keeps."""
+        """`names` never count toward the ceiling or as words to recall by; `mood`
+        says how the resident feels now, for each new memory."""
         self.conn = conn
         self.names = names
         self._mood = mood
@@ -253,18 +217,16 @@ class Memory:
         ]
 
     def feed_count(self, starting: str, since: datetime) -> int:
-        """How many lines of the feed starting with the words `starting` were put in
-        at or after `since`."""
-        return self.conn.execute(
-            "SELECT count(*) FROM feed WHERE substr(text, 1, ?) = ? AND at >= ?",
+        """How many feed lines starting with `starting` came at or after `since`."""
+        return how_many(
+            self.conn,
+            "feed",
+            "substr(text, 1, ?) = ? AND at >= ?",
             (len(starting), starting, db_time(since)),
-        ).fetchone()[0]
+        )
 
     def record(self, event: Event, place: str) -> None:
-        """Put a world event in the feed, and remember the ones worth remembering.
-
-        `place` is the internal key of where it happened.
-        """
+        """Put a world event in the feed, and remember those worth remembering."""
         with transaction(self.conn):
             if event.kind == "finished":
                 first = not self._done_before(event.text)
@@ -293,10 +255,8 @@ class Memory:
         big: bool = False,
         letter: int | None = None,
     ) -> int:
-        """Make a memory, and return its id. `person` is the internal key of who it
-        is about, if anyone, and `letter` the letter it came from, if any. A `big`
-        moment is kept at once, BIG_STRENGTH strong, as it competes at the fixation
-        ceiling."""
+        """Make a memory and return its id; a `big` one is kept at once, BIG_STRENGTH
+        strong."""
         with transaction(self.conn):
             return self._new_memory(at, place, text, strength, person, big, letter)
 
@@ -311,8 +271,7 @@ class Memory:
         big: bool = False,
         letter: int | None = None,
     ) -> None:
-        """Put something in the feed and make a memory of it, in the same words, both
-        or neither. `person`, `big` and `letter` are as for remember."""
+        """Put something in the feed and make a memory of it, both or neither."""
         with transaction(self.conn):
             self._insert_feed(at, kind, text, letter)
             self._new_memory(at, place, text, strength, person, big, letter)
@@ -327,8 +286,7 @@ class Memory:
         big: bool,
         letter: int | None,
     ) -> int:
-        """Make a memory, as remember says, keeping a `big` one at once; returns its
-        id. Called inside a transaction, so a big one is kept or not made at all."""
+        """Make a memory, keeping a `big` one at once, in the caller's transaction."""
         if big:
             strength = max(strength, BIG_STRENGTH)
         memory_id = self._add_memory(at, place, text, strength, person, letter)
@@ -337,9 +295,8 @@ class Memory:
         return memory_id
 
     def forget_letters(self, letters: Collection[int]) -> int:
-        """Forget everything that came from these letters (by id), for good: the
-        memories, their links to threads, and the lines in the feed. Returns how
-        many memories were forgotten."""
+        """Forget for good what came from these letters: memories, their thread links
+        and feed lines. Returns how many memories went."""
         ids = list(letters)
         if not ids:
             return 0
@@ -357,8 +314,7 @@ class Memory:
         return cursor.rowcount
 
     def forget_person(self, person: str) -> int:
-        """Forget every memory about a person (by internal key), for good, with their
-        links to threads. Returns how many were forgotten."""
+        """Forget for good every memory about `person`; returns how many."""
         with transaction(self.conn):
             self.conn.execute(
                 "DELETE FROM thread_memories WHERE memory IN "
@@ -373,8 +329,7 @@ class Memory:
     def faded(
         self, now: datetime, limit: int = HALF_REMEMBERED_A_NIGHT
     ) -> list[StoredMemory]:
-        """Kept memories faded to their floor and not yet put in a few words, the
-        oldest first: those to half remember next."""
+        """Kept memories faded to their floor, not yet half remembered, oldest first."""
         rows = self.conn.execute(
             f"""
             SELECT {_COLUMNS} FROM memories
@@ -386,8 +341,8 @@ class Memory:
         return [_stored(row, now) for row in faded[:limit]]
 
     def half_remember(self, memory_id: int, gist: str) -> bool:
-        """Keep the few words a faded memory is half remembered as. Returns False if
-        they are empty or too long, or the memory is not one waiting for them."""
+        """Keep the words a faded memory is half remembered as; False if they do not
+        fit, or it is not waiting for them."""
         words = one_line(gist)
         if not 0 < len(words) <= MAX_GIST_CHARS:
             return False
@@ -402,12 +357,8 @@ class Memory:
         return changed == 1
 
     def strengthen_day(self, day: date, now: datetime) -> int:
-        """Strengthen every memory from one of the town's days (days begin at
-        4 am), as rereading that day does: those that first happened then, and those
-        that last did.
-
-        Returns how many memories were strengthened.
-        """
+        """Strengthen every memory from a town day, as rereading it does; returns how
+        many."""
         start, end = reflection_span(day)
         rows = self.conn.execute(
             """
@@ -433,8 +384,7 @@ class Memory:
     def memories_between(
         self, start: datetime, end: datetime, now: datetime
     ) -> list[StoredMemory]:
-        """Every memory that happened from `start` up to `end`, for the first time or
-        again, in the order each last happened, with how strong each is now."""
+        """Every memory that happened from `start` to `end`, by when it last did."""
         rows = self.conn.execute(
             f"""
             SELECT {_COLUMNS} FROM memories
@@ -448,16 +398,12 @@ class Memory:
     def strongest(
         self, now: datetime, limit: int, kept: bool = False
     ) -> list[StoredMemory]:
-        """The strongest memories now, strongest first: kept ones, or short-term ones
-        touched within LOOKBACK. This only looks: it does not count as recalling them.
-        """
+        """The strongest memories now, kept or short-term, strongest first; looking
+        does not count as recalling."""
         if kept:
-            where, values = "kept_at IS NOT NULL", ()
+            where, values = _KEPT, ()
         else:
-            where, values = (
-                "kept_at IS NULL AND touched_at >= ?",
-                (db_time(now - LOOKBACK),),
-            )
+            where, values = _SHORT_TERM, (db_time(now - LOOKBACK),)
         rows = self.conn.execute(
             f"SELECT {_COLUMNS} FROM memories WHERE {where}", values
         ).fetchall()
@@ -466,8 +412,7 @@ class Memory:
 
     def keep(self, memory_id: int, at: datetime, text: str | None = None) -> bool:
         """Make a short-term memory long-term, in new words if given (the feed keeps
-        what really happened). Returns False if there is no such short-term memory,
-        or if it loses at the fixation ceiling."""
+        what happened); False if there is none, or it loses at the ceiling."""
         row = self.conn.execute(
             f"SELECT {_COLUMNS} FROM memories WHERE id = ?", (memory_id,)
         ).fetchone()
@@ -479,14 +424,8 @@ class Memory:
         return self._keep_row(row, words, at)
 
     def keep_well_recalled(self, at: datetime) -> int:
-        """Keep every short-term memory that something reminded the resident of on
-        at least KEEP_AFTER_DAYS different days, the most often first, each as it
-        competes at the fixation ceiling. It carries its recalls with it: they already
-        made it stronger. It is kept at least KEEP_STRENGTH strong, as a moment kept
-        in nightly reflection is: coming back on different days is as good a reason.
-
-        Returns how many were kept.
-        """
+        """Keep every short-term memory recalled on KEEP_AFTER_DAYS days, the most
+        often first, at least KEEP_STRENGTH strong; returns how many."""
         rows = self.conn.execute(
             f"""
             SELECT {_COLUMNS} FROM memories
@@ -498,9 +437,7 @@ class Memory:
         return sum(self._keep_row(row, row["text"], at) for row in rows)
 
     def _keep_row(self, row: sqlite3.Row, words: str, at: datetime) -> bool:
-        """Make the short-term memory `row` long-term, in `words`, if it wins its place
-        at the fixation ceiling (see _make_room), at least as strong as its floor.
-        Returns whether it was kept."""
+        """Keep `row` in `words` if it wins its place at the ceiling; whether it did."""
         current = _current(row, at)
         let_go = self._make_room(words, current, at)
         if let_go is None:
@@ -519,16 +456,11 @@ class Memory:
         return True
 
     def _make_room(self, text: str, strength: float, now: datetime) -> list[int] | None:
-        """Which kept memories keeping `text`, `strength` strong now, would take the
-        place of: for each word or pair over the fixation ceiling, the weakest vivid
-        kept memory holding it, if `text` is stronger. None if `text` loses.
-
-        Only kept memories still vivid, above their floor, count. One fades to its
-        floor about a month after it was last kept or recalled, so the ceiling is
-        about what the resident keeps now, not everything it ever kept.
-        """
+        """Which kept memories keeping `text` would replace: for each crowded word,
+        the weakest, if weaker; None if `text` loses. Only those still above their
+        floor count, so the ceiling is about what it keeps now."""
         rows = self.conn.execute(
-            f"SELECT {_COLUMNS} FROM memories WHERE kept_at IS NOT NULL"
+            f"SELECT {_COLUMNS} FROM memories WHERE {_KEPT}"
         ).fetchall()
         held = [(row, _current(row, now)) for row in rows]
         held = [(row, current) for row, current in held if current > _floor(row)]
@@ -553,8 +485,7 @@ class Memory:
         return let_go
 
     def _let_go(self, memory_ids: list[int], at: datetime) -> None:
-        """Send kept memories back to short-term, to fade from where they are now.
-        They must come back to mind on new days to be kept again."""
+        """Send kept memories back to short-term, to fade from where they are."""
         rows = self.conn.execute(
             "SELECT id, strength, touched_at, kept_at, first_of FROM memories "
             f"WHERE id IN ({marks(len(memory_ids))})",
@@ -570,15 +501,15 @@ class Memory:
         )
 
     def recall(self, place: str, now: datetime, cue: str = "") -> list[Recollection]:
-        """Bring back the strongest memories of this place, and any from earlier days
-        that share distinguishing words with `cue`, and strengthen them."""
+        """Bring back and strengthen the strongest memories of `place`, and any from
+        earlier days sharing telling words with `cue`."""
         return self._recall("place", place, now, cue)
 
     def recall_about(
         self, person: str, now: datetime, cue: str = ""
     ) -> list[Recollection]:
-        """Bring back the strongest memories about a person, and any from earlier
-        days that share distinguishing words with `cue`, and strengthen them."""
+        """Bring back and strengthen the strongest memories about `person`, and any
+        from earlier days sharing telling words with `cue`."""
         return self._recall("person", person, now, cue)
 
     def _recall(
@@ -587,16 +518,14 @@ class Memory:
         if by not in ("place", "person"):
             raise ValueError(f"Memories cannot be recalled by {by!r}.")
         rows = self.conn.execute(
-            f"""
-            SELECT {_COLUMNS} FROM memories
-            WHERE touched_at >= ? OR kept_at IS NOT NULL
-            ORDER BY last_at DESC
-            """,
+            f"SELECT {_COLUMNS} FROM memories WHERE {_SHORT_TERM} "
+            f"UNION ALL SELECT {_COLUMNS} FROM memories WHERE {_KEPT}",
             (db_time(now - LOOKBACK),),
         ).fetchall()
+        # Newest first, sorted here: an OR, or sorting in SQL, reads every memory.
+        rows.sort(key=lambda row: (row["last_at"], row["id"]), reverse=True)
         ready = [row for row in rows if _ready(row, now)]
-        # Newest first, and the sort is stable, so equally strong memories are
-        # recalled newest first.
+        # The sort is stable, so equally strong memories come back newest first.
         scored = sorted(
             ((_current(row, now), row) for row in ready if row[by] == value),
             key=lambda pair: pair[0],
@@ -604,8 +533,7 @@ class Memory:
         )
         cued = [(s, row) for s, row in scored if s >= RECALL_THRESHOLD][:RECALL_LIMIT]
         by_words = self._by_words(cue, rows, ready, {row["id"] for _, row in cued}, now)
-        # Being reminded, by a person or by words, counts toward keeping a memory;
-        # being somewhere only strengthens it.
+        # Being reminded, by a person or words, counts toward keeping; a place does not.
         chosen = [(s, row, by == "person") for s, row in cued]
         chosen += [(s, row, True) for s, row in by_words]
 
@@ -614,9 +542,8 @@ class Memory:
     def bring_back(
         self, memory_ids: Sequence[int], now: datetime
     ) -> list[Recollection]:
-        """Bring back these memories, as something linked to them reminds it of them
-        (a thread moving on, see threads), and strengthen them. Those just made, or
-        just recalled, are left be."""
+        """Bring back and strengthen these memories, as a thread moving on does; those
+        just made or recalled are left be."""
         if not memory_ids:
             return []
         rows = self.conn.execute(
@@ -629,9 +556,8 @@ class Memory:
     def _bring_back(
         self, chosen: list[tuple[float, sqlite3.Row, bool]], now: datetime
     ) -> list[Recollection]:
-        """Strengthen the memories chosen to come back, each as (how strong it is
-        now, its row, whether something reminded it of it), and return them, the
-        earliest first."""
+        """Strengthen the chosen memories (strength now, row, whether reminded) and
+        return them, earliest first."""
         recollections = []
         with transaction(self.conn):
             for current, row, reminded in chosen:
@@ -680,10 +606,8 @@ class Memory:
         chosen: set[int],
         now: datetime,
     ) -> list[tuple[float, sqlite3.Row]]:
-        """The memories from earlier days that share at least SHARED_WORDS
-        distinguishing words with `cue`, the most shared first, then the strongest.
-        How often a word turns up is counted over the memories from earlier days
-        `looked_at`: today's, which the cue is often about, never make a word
+        """Memories from earlier days sharing SHARED_WORDS telling words with `cue`,
+        most shared first; today's, often what the cue is about, never make a word
         common."""
         wanted = content_words(cue, self.names)
         today = reflection_day(now)
@@ -707,10 +631,7 @@ class Memory:
         return [(current, row) for _, current, row in scored[:WORD_RECALL_LIMIT]]
 
     def _done_before(self, text: str) -> bool:
-        row = self.conn.execute(
-            "SELECT 1 FROM feed WHERE kind = 'did' AND text = ? LIMIT 1", (text,)
-        ).fetchone()
-        return row is not None
+        return exists(self.conn, "feed", "kind = 'did' AND text = ?", (text,))
 
     def _insert_feed(
         self, at: datetime, kind: FeedKind, text: str, letter: int | None = None
@@ -729,10 +650,8 @@ class Memory:
         person: str | None = None,
         letter: int | None = None,
     ) -> int:
-        """Make a memory, or strengthen the one it already has of the same thing at
-        the same place, about the same person, from the same letter (so a letter
-        taken down takes only its own memories with it). A new memory notes whether
-        it is the first of its person, or else of its place. Returns its id."""
+        """Make a memory, or strengthen the same one at the same place, person and
+        letter (so a letter taken down takes only its own). Returns its id."""
         mood = self._mood() if self._mood is not None else None
         if person is not None:
             strength = max(strength, PERSON_STRENGTH)
@@ -788,25 +707,18 @@ class Memory:
         return row["id"]
 
     def _first_of(self, place: str, person: str | None) -> str | None:
-        """Whether a new memory would be the first of its person ("person"), or
-        else of its place ("place")."""
-        if (
-            person is not None
-            and not self.conn.execute(
-                "SELECT 1 FROM memories WHERE person = ? LIMIT 1", (person,)
-            ).fetchone()
+        """Whether a new memory would be the first of its "person", or "place"."""
+        if person is not None and not exists(
+            self.conn, "memories", "person = ?", (person,)
         ):
             return "person"
-        if not self.conn.execute(
-            "SELECT 1 FROM memories WHERE place = ? LIMIT 1", (place,)
-        ).fetchone():
+        if not exists(self.conn, "memories", "place = ?", (place,)):
             return "place"
         return None
 
 
 def _ready(row: sqlite3.Row, now: datetime) -> bool:
-    """Whether a memory can come back now: not from the last RECALL_MIN_AGE, and not
-    recalled within RECALL_COOLDOWN."""
+    """Whether a memory may come back now: not too new, nor recalled too lately."""
     recalled = row["recalled_at"]
     return parse_db_time(row["last_at"]) <= now - RECALL_MIN_AGE and (
         recalled is None or parse_db_time(recalled) <= now - RECALL_COOLDOWN
@@ -827,8 +739,7 @@ def _stored(row: sqlite3.Row, now: datetime) -> StoredMemory:
 
 
 def _floor(row: sqlite3.Row) -> float:
-    """How low a kept memory can fade: FIRST_FLOOR for the first of a person or a
-    place, KEPT_FLOOR for the rest."""
+    """How low a kept memory can fade."""
     return FIRST_FLOOR if row["first_of"] is not None else KEPT_FLOOR
 
 

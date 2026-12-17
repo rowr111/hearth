@@ -1,9 +1,5 @@
-"""The JSON answers the models are asked for: the shapes their schemas are built
-from, and reading an answer back.
-
-Every object a schema asks for has all of its properties, and nothing else, so an
-answer can be read the same way each time. An answer that is not a JSON object is
-logged, with why, and read as none.
+"""The JSON answers the models are asked for: their schemas' shapes, each object with
+all of its properties and nothing else, and reading an answer back.
 """
 
 import json
@@ -17,8 +13,7 @@ log = logging.getLogger(__name__)
 
 
 def object_schema(properties: Mapping[str, Any]) -> dict[str, Any]:
-    """The JSON shape of an object with every one of `properties`, and nothing
-    else."""
+    """An object's JSON shape: every one of `properties`, and nothing else."""
     return {
         "type": "object",
         "properties": dict(properties),
@@ -33,8 +28,7 @@ def list_of(properties: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def json_object(text: str, what: str) -> dict[str, Any] | None:
-    """The JSON object a model answered with, in `text`; or None, logged as `what`
-    ("reflection") that could not be read, if it is not one."""
+    """The JSON object in `text`, or None, logged as `what`, if it is not one."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
@@ -47,9 +41,8 @@ def json_object(text: str, what: str) -> dict[str, Any] | None:
 
 
 def line_of(value: Any) -> str:
-    """A text a model answered with, on one line and without a period at its end.
-    Raises TypeError if it is not a text, as a model without a strict schema may
-    answer a number or a list."""
+    """A model's text on one line, with no end period. Raises TypeError if it is not
+    a text, as a model without a strict schema may answer a number or a list."""
     if not isinstance(value, str):
         raise TypeError(f"{value!r} is not a text")
     return one_line(value).rstrip(".").strip()

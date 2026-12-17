@@ -24,7 +24,6 @@ from loop_town import (
 from hearth import storage
 from hearth.backups import Backups
 from hearth.config import DataPaths
-from hearth.loop import Loop
 from hearth.loop.core import REMEMBER_A_DAY, REMEMBER_STRENGTH, SAVE_EVERY
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
@@ -91,7 +90,7 @@ def test_the_state_is_saved_as_it_changes(conn):
 def test_the_town_s_time_is_saved_for_carrying_on_from_after_a_stop(conn):
     real = ManualClock(MORNING)
     town = TownClock.carry_on(real, 8)
-    loop = Loop(conn, TOWN, town, ScriptedMind(random.Random(1)))
+    loop = make_loop(conn, town)
     real.advance(timedelta(minutes=30))
     loop.save()
     saved = load_state_value(conn, "town time")
@@ -128,7 +127,7 @@ def test_a_restart_catches_up_on_the_time_it_was_stopped(conn):
 def test_saving_now_and_then_keeps_to_real_time_however_fast_the_town(conn):
     real = ManualClock(datetime(2026, 11, 28, 5, tzinfo=UTC))
     clock = TownClock(real, [Pace(real.now(), AFTERNOON, 10.0)])  # ten times as fast
-    loop = Loop(conn, TOWN, clock, Prefer("take a nap"))
+    loop = make_loop(conn, clock, Prefer("take a nap"))
     loop.step()  # chooses a nap, and saves
     saves = []
     loop.save = lambda: saves.append(1)
@@ -145,7 +144,7 @@ def test_a_tick_backs_up_the_data_for_the_real_day_not_the_town_s(conn, tmp_path
     real = ManualClock(local(2026, 12, 7, 9))
     clock = TownClock(real, [Pace(real.now(), AFTERNOON, 10.0)])
     paths = DataPaths(tmp_path)
-    loop = Loop(conn, TOWN, clock, Prefer("take a nap"), backups=Backups(paths))
+    loop = make_loop(conn, clock, Prefer("take a nap"), backups=Backups(paths))
     loop.step()
     assert [folder.name for folder in paths.backups.iterdir()] == ["2026-12-07"]
 
@@ -355,9 +354,8 @@ def test_a_decision_has_one_to_three_moves(moves):
 
 
 class Thinks:
-    """A mind that reads the database while it thinks, as the Claude mind does while
-    it waits for Claude, then chooses `label`, as Claude. `meanwhile` happens while
-    it thinks."""
+    """A mind that reads the database while it thinks, as a model's mind does, then
+    chooses `label`; `meanwhile` happens while it thinks."""
 
     def __init__(self, conn, label, meanwhile=lambda: None):
         self.conn = conn
@@ -376,7 +374,7 @@ class Thinks:
 
 
 def test_every_choice_keeps_the_thought_behind_it_and_which_mind_made_it(conn):
-    loop = Loop(conn, TOWN, ManualClock(AFTERNOON), Thinks(conn, "take a nap"))
+    loop = make_loop(conn, ManualClock(AFTERNOON), Thinks(conn, "take a nap"))
     loop.step()
     assert Thoughts(conn).latest(5) == [
         Thought(
@@ -409,7 +407,7 @@ def test_a_note_left_while_the_mind_thinks_does_not_stop_the_loop(conn, tmp_path
             page.close()
 
     mind = Thinks(conn, "take a nap", meanwhile=leave_a_note)
-    loop = Loop(conn, TOWN, ManualClock(AFTERNOON), mind)
+    loop = make_loop(conn, ManualClock(AFTERNOON), mind)
     loop.step()
     assert len(Thoughts(conn).latest(5)) == 1
     assert Letters(conn).unread()
@@ -505,7 +503,7 @@ class Remembering:
 
 def test_a_moment_the_mind_asks_to_remember_is_kept_but_only_so_often(conn):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Remembering())
+    loop = make_loop(conn, clock, Remembering())
     live(loop, clock, hours=3)
     asked = [t for t in feed(conn, "noticed") if t.startswith("wanted to remember")]
     assert asked == ['wanted to remember: "the den, tidy"'] * REMEMBER_A_DAY
@@ -531,7 +529,7 @@ def test_an_activity_far_from_the_usual_is_looked_back_on(conn):
     growth = Growth(conn)
     seed_goes(growth, 0.0001)
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), growth=growth)
+    loop = make_loop(conn, clock, Prefer("tidy the den"), growth=growth)
     loop.needs.levels["quiet"] = 0.9
     live(loop, clock, hours=0.5)
     assert "felt much better after tidying the den" in feed(conn, "noticed")
@@ -541,7 +539,7 @@ def test_a_go_like_most_others_is_not_looked_back_on(conn):
     growth = Growth(conn)
     seed_goes(growth, 0.5)
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), growth=growth)
+    loop = make_loop(conn, clock, Prefer("tidy the den"), growth=growth)
     loop.needs.levels["quiet"] = 0.9
     live(loop, clock, hours=0.5)
     assert not [t for t in feed(conn, "noticed") if t.startswith("felt ")]
@@ -549,7 +547,7 @@ def test_a_go_like_most_others_is_not_looked_back_on(conn):
 
 def test_until_enough_goes_are_measured_nothing_is_looked_back_on(conn):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Prefer("tidy the den"), growth=Growth(conn))
+    loop = make_loop(conn, clock, Prefer("tidy the den"), growth=Growth(conn))
     loop.needs.levels["quiet"] = 0.9
     live(loop, clock, hours=0.5)
     assert not [t for t in feed(conn, "noticed") if t.startswith("felt ")]

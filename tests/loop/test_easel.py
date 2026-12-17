@@ -1,9 +1,8 @@
 from datetime import timedelta
 
 from fakes import FakeScreener
-from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed
+from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed, make_loop
 
-from hearth.loop import Loop
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import painted, read_painting
 from hearth.making.works import FRAMES, PAINTING, Works
@@ -21,9 +20,8 @@ SUN = "background #e9eef2\n# the sun\ncircle 760 220 80 fill #f2c14e"
 
 
 class EaselPainter:
-    """A painter answering with `paintings`, in turn (nothing once they run out), and
-    looking at each with `looked` (None: it does not look), keeping what it was
-    given; it has it in it to paint while `able`."""
+    """Paints `paintings` in turn, then nothing, looking at each with `looked`, if
+    any; it can paint while `able`."""
 
     def __init__(self, *paintings, looked=None, able=True):
         self.paintings = list(paintings)
@@ -46,9 +44,8 @@ class EaselPainter:
 
 def easel_loop(conn, tmp_path, painter, screener=None, **more):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("paint something"),
         writer=DeskWriter(),

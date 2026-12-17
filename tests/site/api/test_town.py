@@ -1,5 +1,4 @@
-"""The Town page's data (see api.town): its panels, what sits around the town, and
-its cards, what a clickable thing on the town shows, in each language."""
+"""The Town page's data: its panels and its cards, in each language."""
 
 import json
 import random
@@ -19,8 +18,8 @@ from api_town import (
 from api_town import think as think_at
 from fakes import Choose
 from gifting import BELL, FROG, SHELL
+from loop_town import make_loop
 
-from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
@@ -69,7 +68,7 @@ def stepped(database, label="tidy the den", at=NOW, later=timedelta()):
     `label`."""
     path, conn = database
     clock = ManualClock(at)
-    Loop(conn, TOWN, clock, Choose(label)).step()
+    make_loop(conn, clock, Choose(label)).step()
     clock.advance(later)
     return panels(load_page_context(path, TOWN, RESIDENT, clock))
 
@@ -103,9 +102,8 @@ def open_thread(conn, text, kind):
 
 
 def span(start, end, now=None):
-    """When something under way began and ends, as the line under the town says it
-    `now` (by default, as it begins): in town time, each only as a time of day when
-    it is on the town's day now."""
+    """When something under way began and ends, as said under the town at `now`
+    (by default, as it begins): a time of day alone when it is today."""
     clock = ManualClock(start)
     today = day_number(now or start)
     began, ends = (
@@ -371,8 +369,7 @@ def test_the_feed_box_shows_the_newest_lines_but_what_it_is_doing_now(database):
         memory.add_feed(NOW - timedelta(minutes=minutes), kind, text)
     lately = stepped(database)["right"]["lately"]  # its turn: it starts tidying
     assert lately["heading"] == "Just now"
-    # What it is doing now is said under the town, so not again here; newest first,
-    # and only the newest three.
+    # What it is doing now is said under the town, not here; the newest three.
     assert [line["what"]["text"] for line in lately["lines"]] == [
         "felt calm",
         "a bee bumbled past",
@@ -562,7 +559,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
 
 def test_the_panels_in_japanese_are_worded_in_japanese(database):
     _, conn = database
-    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
     context = japanese(database)
     english, words = context.wording["en"], context.words
     shown = panels(context)
@@ -575,8 +572,7 @@ def test_the_panels_in_japanese_are_worded_in_japanese(database):
     assert shown["needs"]["label"] == (
         words.say("panels.needs", name=JUNIPER_IN_JAPANESE)
     )
-    # What it is doing is a Japanese sentence around its name, and the bar is named
-    # in Japanese.
+    # A Japanese sentence around its name, and the bar named in Japanese.
     assert shown["under"]["doing"].startswith(JUNIPER_IN_JAPANESE)
     assert shown["under"]["along"]["label"] == words.say("under.along")
 
@@ -706,7 +702,7 @@ def test_a_friend_answers_the_noticeboard_and_leaves_notes_on_letters(database):
 
 def test_the_right_leads_everyone_to_where_a_note_is_left(database):
     path, conn = database
-    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
     mossy = People(conn).add("Mossy", NOW)
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
     text = ENGLISH.say("panels.leave_note", name="Juniper")
@@ -834,8 +830,7 @@ def test_the_terminal_card_shows_only_the_latest_few(database):
 
 
 def shelve(conn, name, wrong, goes=3):
-    """Something broken, found by the stream and put on the shelf of half-mended
-    things."""
+    """Something broken, found by the stream and shelved to be mended."""
     finds = Finds(conn, ())
     finds.record(Find(name, "stream", "object", name, wrong=wrong), NOW, made_up=True)
     return Mending(conn).take_held(NOW, goes)
@@ -850,8 +845,7 @@ def test_the_mending_card_shows_the_shelf_how_far_along_and_what_is_next(databas
     shelve(conn, "a cracked teapot", "its spout is chipped")
     card = shown_cards(database)["mending"]
     assert card["title"] == "Half-mended things"
-    # The one put there longest ago first; how far along, never by goes, the one
-    # its next go works on saying so.
+    # Oldest first; how far along in words, never goes, the next one saying so.
     box, umbrella, teapot = card["items"]
     assert box == {
         "said": [
@@ -1019,7 +1013,7 @@ def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database)
     )
     # Newest first, whatever their places, each as Its days plays it.
     assert [item["title"]["text"] for item in jukebox["items"]] == ["Hush", "Old"]
-    assert jukebox["items"][0]["notes"][0]["pitches"] == [64]
+    assert jukebox["items"][0]["number"] == hush.id
     crate = shown["crate"]
     assert (crate["title"], crate["play"], crate["stop"]) == (
         "The record crate",
@@ -1030,8 +1024,8 @@ def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database)
     assert month["link"] == "November 2026 (1 tune)"
     [item] = month["items"]
     assert item["title"]["text"] == "Rain"
-    assert item["notes"][0]["pitches"] == [65]
-    assert [version["notes"][0]["pitches"] for version in item["earlier"]] == [[62]]
+    assert item["number"] == rained.id
+    assert [version["number"] for version in item["earlier"]] == [rain.id]
     assert rained.slot is None
 
 
@@ -1046,7 +1040,7 @@ def test_each_tune_is_read_once_however_often_the_cards_are_made(database, monke
         read.append(text)
         return read_tune(text)
 
-    shared._played.cache_clear()
+    shared.read_tune_once.cache_clear()
     monkeypatch.setattr(shared, "read_tune", reading)
     shown_cards(database)
     shown_cards(database)
@@ -1060,10 +1054,12 @@ def test_a_tune_reworked_in_the_jukebox_comes_to_its_top(database):
     hush = works.tune("a waltz", "Hush", "melody E4:4", NOW, "x")
     works.put_up(old.id, MUSIC, 1)
     works.put_up(hush.id, MUSIC, 2)
-    works.tune("a march", "Old", "melody G4:1", NOW + timedelta(minutes=1), "x", old)
+    newer = works.tune(
+        "a march", "Old", "melody G4:1", NOW + timedelta(minutes=1), "x", old
+    )
     jukebox = shown_cards(database)["jukebox"]
     assert [item["title"]["text"] for item in jukebox["items"]] == ["Old", "Hush"]
-    assert jukebox["items"][0]["notes"][0]["pitches"] == [67]
+    assert jukebox["items"][0]["number"] == newer.id
 
 
 def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(database):
@@ -1078,7 +1074,7 @@ def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(databa
         NOW - timedelta(days=3),
         "home",
     )
-    works.piece(
+    poem = works.piece(
         "a poem", "Moss", "Moss on the stones.", NOW - timedelta(days=2), "home"
     )
     works.next_part(
@@ -1091,16 +1087,17 @@ def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(databa
     )
     card = shown_cards(database)["writing"]
     assert card["title"] == "The writing cabinet"
-    assert (card["close"], card["before"], card["after"], card["back"]) == (
+    words = ("opening", "close", "before", "after", "back")
+    assert [card[key] for key in words] == [
+        "Opening...",
         "Close",
         "The part before",
         "The part after",
         "Back to the list",
-    )
+    ]
     assert (card["loose"]["name"], card["folders"]) == ("Not filed yet", [])
     lantern, moss = card["loose"]["items"]
-    # A serial shows once, by its own title, placed by its newest part, with how
-    # many parts it has, opening at its first.
+    # A serial shows once, by its own title, placed by its newest part.
     newest = town_moment(ENGLISH, NOW - timedelta(days=1), ManualClock(NOW))
     assert lantern["title"] == {"text": "The Lantern Keeper"}
     assert lantern["status"] == [
@@ -1109,22 +1106,12 @@ def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(databa
         {"time": newest},
     ]
     assert lantern["at"] == newest
-    assert [part["title"]["text"] for part in lantern["parts"]] == [
-        "The Lamp",
-        "The Bridge",
-    ]
-    assert lantern["parts"][0]["part"] == "Part 1 of The Lantern Keeper"
-    assert lantern["shown"] == 0
-    # A piece on its own, by its title, with its form and when.
-    assert (moss["title"], moss["shown"]) == ({"text": "Moss"}, 0)
+    assert lantern["number"] == works.parts(1)[0].id
+    # A piece on its own; its text, as a serial's, is asked for by its number.
+    assert moss["title"] == {"text": "Moss"}
     assert moss["status"][:2] == [{"said": {"text": "a poem"}}, ", "]
-    assert moss["parts"] == [
-        {
-            "title": {"text": "Moss"},
-            "part": None,
-            "said": {"text": "Moss on the stones."},
-        }
-    ]
+    assert moss["number"] == poem.id
+    assert "parts" not in moss
 
 
 def test_the_writing_cabinet_shows_its_folders_and_what_it_took_out(database):
@@ -1148,8 +1135,7 @@ def test_the_writing_cabinet_shows_its_folders_and_what_it_took_out(database):
     def titles(folder):
         return [item["title"]["text"] for item in folder["items"]]
 
-    # Its folders by name, each with those inside it; Odds, with nothing left in it,
-    # is not shown, and Notes is, for what is inside it.
+    # Odds, now empty, is not shown; Notes is, for what is inside it.
     notes, poems = card["folders"]
     assert (notes["name"], titles(notes)) == ({"text": "Notes"}, [])
     [birds] = notes["folders"]
@@ -1198,9 +1184,8 @@ def test_each_card_says_when_there_is_nothing_in_it(database):
 
 
 def shelved_cards(database, tmp_path, japanese=False):
-    """The cards, with a shelf of the real books, two of them fetched: Walden being
-    read, a line copied from it; and Buying Mittens finished, a line copied from it
-    too, after."""
+    """The cards with real books: Walden being read and Buying Mittens finished,
+    a line copied from each."""
     path, conn = database
     books = load_books()
     folder = tmp_path / "books"
@@ -1241,8 +1226,7 @@ def test_the_bookshelf_shows_what_it_reads_has_finished_and_copied_out(
     assert card["finished"] == [
         {"title": "Buying Mittens", "by": "by Niimi Nankichi", "times": None}
     ]
-    # By book, the one it copied from last first and open, each with how many lines
-    # it copied from it; each line as copied, in its own language, with when.
+    # By book, the last copied from first and open; each line in its own language.
     newest, older = card["notebook"]
     assert [(book["title"], book["open"]) for book in (newest, older)] == [
         ("Buying Mittens", True),
@@ -1267,8 +1251,7 @@ def test_the_bookshelf_in_japanese_names_the_books_in_japanese(database, tmp_pat
     assert card["title"] == words.say("cards.books.title")
     assert card["reading"]["title"] == context.book_words[walden.key].title
     assert card["finished"][0]["title"] == context.book_words[mittens.key].title
-    # A book in the notebook by its Japanese title, and a line from a book in
-    # English marked so on a Japanese page.
+    # A Japanese book title, and an English line marked so on a Japanese page.
     older = card["notebook"][1]
     assert older["title"] == context.book_words[walden.key].title
     assert older["lines"][0]["said"] == {"text": "I went to the woods.", "lang": "en"}
@@ -1309,8 +1292,8 @@ def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
     assert sum(RISKY in text for text in strings(shown["terminal"])) == 3
     # Its name, what is wrong with it, and its note.
     assert sum(RISKY in text for text in strings(shown["mending"])) == 3
-    # Its title, as listed and as read, and its text.
-    assert sum(RISKY in text for text in strings(shown["writing"])) == 3
+    # Its title; its text is asked for when it is opened.
+    assert sum(RISKY in text for text in strings(shown["writing"])) == 1
 
 
 # --- The town's own words in Japanese ------------------------------------------------
@@ -1318,7 +1301,7 @@ def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
 
 def test_under_the_town_in_japanese_tells_the_place_and_activity_in_japanese(database):
     _, conn = database
-    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
     context = japanese(database)
     words, town_words = context.words, context.town_words
     tidy = next(a for a in TOWN.places["home"].activities if a.label == "tidy the den")
@@ -1334,7 +1317,7 @@ def test_under_the_town_in_japanese_tells_the_place_and_activity_in_japanese(dat
 
 def test_a_walk_under_the_town_in_japanese_reads_as_the_walk_there(database):
     _, conn = database
-    Loop(conn, TOWN, ManualClock(NOW), Choose("go to the garden")).step()
+    make_loop(conn, ManualClock(NOW), Choose("go to the garden")).step()
     context = japanese(database)
     going = context.town_words.places["garden"].going
     said = context.words.say("under.doing", name=JUNIPER_IN_JAPANESE, doing=going)
@@ -1343,7 +1326,7 @@ def test_a_walk_under_the_town_in_japanese_reads_as_the_walk_there(database):
 
 def test_a_thought_s_moves_in_japanese(database):
     _, conn = database
-    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
     think(conn, 1, "That loose spring again.")
     context = japanese(database)
     move = context.town_words.move("tinker at the workbench")
@@ -1437,7 +1420,7 @@ def test_a_letter_not_yet_translated_is_marked_english_on_japanese_pages(databas
 def test_the_feed_box_in_japanese_shows_its_lines_translated(database):
     _, conn = database
     Memory(conn).add_feed(NOW - timedelta(minutes=5), "noticed", "a robin sang")
-    Loop(conn, TOWN, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
     Translations(conn).keep({"a robin sang": {"ja": "komadori ga utatta"}}, NOW)
     lines = panels(japanese(database))["right"]["lately"]["lines"]
     assert {"text": "komadori ga utatta"} in [line["what"] for line in lines]

@@ -1,12 +1,10 @@
-"""Juniper's database: SQLite, with a schema version so its structure can change safely.
-
-The version lives in SQLite's own `user_version` header. Each migration moves the
-database up one version and runs in a single transaction, so a failed migration leaves
-the database as it was. Migrations are only ever added, never edited once real data
-depends on them.
+"""Juniper's database: SQLite, its schema version in the `user_version` header. Each
+migration moves it up one version in one transaction, and is never edited once real
+data depends on it.
 """
 
 import json
+import random
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
@@ -787,13 +785,16 @@ MIGRATIONS: tuple[str, ...] = (
 
     CREATE INDEX letters_by_conversation ON letters (conversation, at);
     """,
+    # Version 3: the feed's "did" lines by their words, so a first time is found fast.
+    """
+    CREATE INDEX feed_done ON feed (text) WHERE kind = 'did';
+    """,
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)
 
-# What starts the names of the triggers hearth makes at each start, rather than in a
-# migration (see translations.track). They are dropped before an upgrade, so none
-# stands in the way of a table being rebuilt, and made again at the next start.
+# The prefix of triggers hearth makes at each start (see translations.track); they
+# are dropped before an upgrade, so none stands in a rebuilt table's way.
 MADE_TRIGGERS = "made_"
 
 # Every table the migrations create, to check a database really has them.
@@ -807,23 +808,16 @@ class StorageError(Exception):
 
 
 def connect(path: Path, backups: Path | None = None) -> sqlite3.Connection:
-    """Open the database, creating it and bringing its schema up to date if needed.
-    Before a database that already has data is brought up to a new version, a copy
-    of it is kept in `backups`, if given (see _keep_before_upgrade).
-
-    The connection is returned in autocommit mode: a read sees what is committed,
-    and holds on to nothing once it is done, so it never goes stale. Use
-    `transaction` around writes, so they commit together or not at all.
-    """
+    """Open the database, made or upgraded as needed, with a copy kept in `backups`
+    before an upgrade. It is in autocommit mode, so a read never goes stale; write
+    inside `transaction`."""
     conn = sqlite3.connect(path, autocommit=True)
     try:
         # These settings cannot change inside a transaction, so they come first.
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 5000")
-        # What is wiped or deleted (a discarded note's text, a letter taken down, a
-        # forgotten memory) is overwritten in the file, not left in its free space,
-        # where a copy of the file would take it along.
+        # What is deleted is overwritten, not left in free space a copy would take.
         conn.execute("PRAGMA secure_delete = ON")
         _migrate(conn, backups)
         _check_tables(conn, path)
@@ -849,32 +843,22 @@ def _check_tables(conn: sqlite3.Connection, path: Path) -> None:
         )
 
 
-# What marks a transaction inside another (see transaction). SQLite goes back to the
-# latest savepoint of a name, so the one name serves however deep they go.
+# A transaction inside another is this savepoint; one name serves at any depth.
 SAVEPOINT = "inside"
 
 
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[None]:
-    """Writes that go in together or not at all: committed when the block ends, or
-    undone if it raises.
-
-    The outermost takes the database for writing at once (BEGIN IMMEDIATE), waiting
-    its turn behind another connection's writes for up to the busy timeout rather
-    than failing, so what it reads inside is what it writes on. Inside another on
-    the same connection, it is a savepoint: its writes go in with the outer one's,
-    or are undone alone if it raises. So a step that writes through several tables'
-    classes, each writing in a transaction of its own, is one transaction as a
-    whole.
-    """
+    """Writes that go in together or not at all. The outermost takes the write lock
+    at once (BEGIN IMMEDIATE), so what it reads is what it writes on; one inside
+    another is a savepoint, so several tables' writes make one transaction."""
     inside = conn.in_transaction
     conn.execute(f"SAVEPOINT {SAVEPOINT}" if inside else "BEGIN IMMEDIATE")
     try:
         yield
         conn.execute(f"RELEASE {SAVEPOINT}" if inside else "COMMIT")
     except BaseException:
-        # SQLite may have undone the whole transaction already (when the disk is
-        # full, say), and its savepoints with it.
+        # SQLite may have undone it all already (a full disk, say), savepoints too.
         if conn.in_transaction:
             if inside:
                 conn.execute(f"ROLLBACK TO {SAVEPOINT}")
@@ -888,11 +872,39 @@ def schema_version(conn: sqlite3.Connection) -> int:
     return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
-def db_time(moment: datetime) -> str:
-    """A moment as stored in the database: UTC, ISO 8601, to the second.
+def exists(
+    conn: sqlite3.Connection, table: str, where: str, params: Sequence[object] = ()
+) -> bool:
+    """Whether any row of `table` is as `where` says, found without loading any."""
+    query = f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {where})"
+    return conn.execute(query, params).fetchone()[0] == 1
 
-    Every stored time uses this one format, so times sort correctly as text.
-    """
+
+def how_many(
+    conn: sqlite3.Connection, table: str, where: str, params: Sequence[object] = ()
+) -> int:
+    """How many rows of `table` are as `where` says."""
+    return conn.execute(
+        f"SELECT COUNT(*) FROM {table} WHERE {where}", params
+    ).fetchone()[0]
+
+
+def random_offset(
+    conn: sqlite3.Connection,
+    rng: random.Random,
+    table: str,
+    where: str,
+    params: Sequence[object] = (),
+    skip: int = 0,
+) -> int | None:
+    """Where one row of `table` as `where` says lies, at random past its first
+    `skip`, as an OFFSET to read it by; None if there is none past them."""
+    count = how_many(conn, table, where, params) - skip
+    return skip + rng.randrange(count) if count > 0 else None
+
+
+def db_time(moment: datetime) -> str:
+    """A moment as stored: UTC, ISO 8601, to the second, so times sort as text."""
     if moment.tzinfo is None:
         raise ValueError("only aware datetimes can be stored")
     return moment.astimezone(UTC).isoformat(timespec="seconds")
@@ -908,8 +920,7 @@ def parse_db_time_or_none(text: str | None) -> datetime | None:
 
 
 def times_by_key(rows: Iterable[sqlite3.Row]) -> dict[str, list[datetime]]:
-    """Rows of a key and a stored time (`key` and `at`), as each key's times, in the
-    rows' order."""
+    """Rows of `key` and `at`, as each key's times, in the rows' order."""
     times: dict[str, list[datetime]] = {}
     for row in rows:
         times.setdefault(row["key"], []).append(parse_db_time(row["at"]))
@@ -917,8 +928,7 @@ def times_by_key(rows: Iterable[sqlite3.Row]) -> dict[str, list[datetime]]:
 
 
 def db_day(day: date) -> str:
-    """A day as stored in the database: ISO 8601 ("2026-12-05"), so days sort
-    correctly as text."""
+    """A day as stored: ISO 8601, so days sort as text."""
     return day.isoformat()
 
 
@@ -936,18 +946,14 @@ IN_PART = 500
 
 
 def in_parts[T](values: Sequence[T]) -> Iterator[list[T]]:
-    """`values` in parts of at most IN_PART, each without repeats, for a query's IN
-    list each (see marks)."""
+    """`values` in parts of at most IN_PART, each without repeats."""
     for start in range(0, len(values), IN_PART):
         yield list(dict.fromkeys(values[start : start + IN_PART]))
 
 
 def save_state(conn: sqlite3.Connection, name: str, value: Any, at: datetime) -> None:
-    """Save one named piece of the resident's state as JSON, replacing what was there.
-
-    It is a transaction of its own; wrap calls in another `transaction` so related
-    pieces save together.
-    """
+    """Save a named piece of the resident's state as JSON, in a transaction of its
+    own (wrap related ones in another)."""
     with transaction(conn):
         conn.execute(
             """
@@ -966,11 +972,8 @@ def load_state_value(conn: sqlite3.Connection, name: str) -> Any | None:
 
 
 def copy_database(conn: sqlite3.Connection, to: Path) -> None:
-    """Copy the database `conn` is open on to a file at `to`, whole and consistent
-    even while it is being written to, with SQLite's own backup (a plain copy of
-    the file may catch it halfway through a write). Friends' notes still waiting to
-    be checked are left out of the copy, as one may yet be discarded, and nothing
-    of a discarded note is kept (see screening)."""
+    """Copy the database whole with SQLite's backup, safe while it is written to;
+    notes still waiting to be checked are left out, as one may yet be discarded."""
     with closing(sqlite3.connect(to, autocommit=True)) as copy:
         conn.backup(copy)
         copy.execute("PRAGMA secure_delete = ON")
@@ -988,11 +991,8 @@ def _migrate(conn: sqlite3.Connection, backups: Path | None = None) -> None:
         _keep_before_upgrade(conn, backups, current)
     if 0 < current < SCHEMA_VERSION:
         drop_made_triggers(conn)
-    # A version may rebuild a table that others refer to, which SQLite allows only
-    # with foreign keys off (with them on, dropping the old table fails, or empties
-    # the tables that refer to it ON DELETE CASCADE), and they can be switched only
-    # outside a transaction. So they are off while the versions go in, and each
-    # version is checked whole for rows referring to none before it is committed.
+    # Rebuilding a table others refer to needs foreign keys off, which switch only
+    # outside a transaction; so each version is checked for dangling rows instead.
     conn.execute("PRAGMA foreign_keys = OFF")
     try:
         for version in range(current + 1, SCHEMA_VERSION + 1):
@@ -1013,9 +1013,8 @@ def drop_made_triggers(conn: sqlite3.Connection) -> None:
 
 
 def _upgrade_to(conn: sqlite3.Connection, version: int) -> None:
-    """Bring the database up to `version` from the one before, whole or not at all.
-    Raises StorageError if it cannot, or if it would leave a row referring to one
-    that is not there."""
+    """Bring the database up to `version`, whole or not at all; StorageError if it
+    cannot, or would leave a row referring to none."""
     try:
         conn.execute("BEGIN IMMEDIATE")
         conn.executescript(MIGRATIONS[version - 1])
@@ -1039,9 +1038,8 @@ def _upgrade_to(conn: sqlite3.Connection, version: int) -> None:
 
 
 def _keep_before_upgrade(conn: sqlite3.Connection, backups: Path, version: int) -> None:
-    """Keep a copy of the database at `version`, before it is upgraded, in
-    `backups`, named for the version and the day; never deleted (see backups).
-    Raises StorageError if it cannot be kept, so no upgrade goes ahead without one."""
+    """Keep a copy of the database at `version` in `backups`, never deleted; no
+    upgrade goes ahead without one."""
     day = datetime.now(UTC).astimezone().date().isoformat()
     kept = backups / f"version-{version}-before-upgrade-{day}.sqlite3"
     try:

@@ -17,12 +17,10 @@ from hearth.thinking.writer import DiaryContext, Writer
 from hearth.town.clock import reflection_day, when_text
 from hearth.words import excerpt
 
-# Writing a diary entry: how many earlier entries to show so the resident keeps its
-# own voice.
+# Earlier entries shown when writing a new one, so it keeps its own voice.
 VOICE_ENTRIES = 3
 
-# How strong the memory of writing something of its own starts; and how many of
-# its latest works the titles of which it is shown at the desk, besides the last.
+# How strongly writing a piece is remembered; and recent titles shown, besides the last.
 WORK_MEMORY_STRENGTH = 0.6
 TITLES_SHOWN = 8
 
@@ -38,10 +36,8 @@ class Desk(Maker):
         diary: Diary | None = None,
         works: Works | None = None,
     ) -> None:
-        """`writer` writes at the desk, into the `diary`, and what it makes of its
-        own into `works`; without `works`, it is not offered the desk to write at.
-        `diary` holds the entries it rereads too. `crafting` has its notes on its
-        crafts, and what it worked out about them."""
+        """`writer` writes into `diary` and `works`; without `works`, it is not
+        offered the desk."""
         super().__init__(life, crafting, works)
         self.writer = writer
         self.diary = diary
@@ -68,11 +64,7 @@ class Desk(Maker):
         )
 
     def write_diary(self, at: datetime, place: str, writing: str) -> Entry | None:
-        """Write today's diary entry, from what happened today and how it feels, and
-        return it, if any was written.
-
-        `writing` is how the writing activity itself reads ("writing in the diary").
-        """
+        """Write today's diary entry, if any; `writing` is how the activity reads."""
         if self.writer is None or self.diary is None:
             return None
         memory, nights = self.life.memory, self.life.nights
@@ -82,9 +74,8 @@ class Desk(Maker):
             now=at,
             today=today,
             feelings=self.life.needs.describe(),
-            # What it noticed today brings back earlier days that shared it. What it
-            # did is left out: doing the same things again would only bring back
-            # the first time it did each one.
+            # What it noticed brings back earlier days that shared it; what it did
+            # would only bring back the first time it did each thing.
             recollections=memory.recall(place, at, cue=noticed),
             earlier_entries=self.diary.recent(VOICE_ENTRIES),
             writing=writing,
@@ -106,10 +97,8 @@ class Desk(Maker):
         return entry
 
     def make(self, at: datetime, place: str, doing: str) -> None:
-        """Write something of its own at the desk: a piece, or a serial begun or
-        gone on with, from its day and its own earlier writing; what it wrote, and what it makes of having written it,
-        go in together. Serials untouched too long are let go first. `doing` is
-        how the sitting reads ("writing at the desk")."""
+        """Write a piece, or a serial's part, after letting go serials left too long;
+        what it wrote and the memory of it go in together."""
         self.made = None
         if self.writer is None or self.works is None:
             return
@@ -128,8 +117,7 @@ class Desk(Maker):
             doing=doing,
             interests=self.life.described_interests(at),
             threads=self.life.described_threads(),
-            # What it noticed today, and where it is, bring up what it knows;
-            # anyone may read what it writes, so nothing tied to a person.
+            # Anyone may read what it writes, so nothing tied to a person.
             known=self.life.known_in_public(today, place, at),
             practice_notes=self.crafting.earlier_notes("writing"),
             serials=[
@@ -164,9 +152,8 @@ class Desk(Maker):
     def _keep_piece(
         self, written: PieceText, at: datetime, place: str
     ) -> tuple[Work, str]:
-        """Keep what it wrote at the desk, putting down first the serial it said it
-        would, and about the interest it named, if it holds it: the work, and how
-        having written it reads in its feed. Raises WorkError if it cannot be kept."""
+        """Keep what it wrote, first putting down any serial it named: the work, and
+        its feed line. Raises WorkError if it cannot be kept."""
         works = self.works
         assert works is not None
         interest = self.life.interest_named(at, written.about)
@@ -215,8 +202,7 @@ class Desk(Maker):
         return work, f'wrote {work.form}, "{work.title}"'
 
     def made_lines(self) -> list[str]:
-        """What it wrote at the desk just now, if anything, as the note on the go is
-        told it."""
+        """What it just wrote, if anything, as the note on the go is told it."""
         work = self.made
         if work is None:
             return []

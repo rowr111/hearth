@@ -1,13 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../data/asking";
+import { tunePath } from "../sound/tunes";
 import { fakeHearth, TOWN_WORDS } from "../testing";
 import { putOn } from "./sound";
 import { TownView } from "./TownView";
 import type { Art, TownMap, TownState } from "./types";
 
-// The town's sounds, which only a browser makes, stood in for: the sound able to
-// play, and the tune put on from the jukebox only noted.
+// Only a browser makes sound: here it can play, and a tune put on is only noted.
 vi.mock("./sound", () => ({
   door: vi.fn(),
   playable: () => true,
@@ -22,8 +22,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-// A town as small as can be, its art and map, with the resident at home: enough for
-// the frame to show (the drawing itself is not tried here, with no canvas to draw on).
+// The smallest town the frame shows; there is no canvas here to draw it on.
 const ART: Art = { tile: 32, palette: {}, tiles: {}, objects: {}, sprites: {} };
 const MAP: TownMap = {
   width: 2,
@@ -127,7 +126,7 @@ it("shows no hints until there is a town to show them on", () => {
   expect(toggle().hidden).toBe(true);
 });
 
-it("puts on the tune it chose from the jukebox, found by its number", async () => {
+it("puts on the tune it chose from the jukebox, by its number, once its notes come", async () => {
   const listening: TownState = { ...STATE, jukebox: { tune: 7, from: 1000 } };
   fakeHearth(
     (path) =>
@@ -135,19 +134,16 @@ it("puts on the tune it chose from the jukebox, found by its number", async () =
         "/api/town/art": ART,
         "/api/town/map": MAP,
         "/api/town/state": listening,
-        "/api/town/cards": {
-          jukebox: {
-            items: [
-              { number: 3, title: { text: "Rain" } },
-              { number: 7, title: { text: "Lantern Waltz" } },
-            ],
-          },
+        [tunePath(7)]: {
+          sound: "piano",
+          underSound: "piano",
+          seconds: 1,
+          notes: [],
         },
       })[path],
   );
   render(<TownView words={TOWN_WORDS} />);
-  await vi.waitFor(() => expect(putOn).toHaveBeenCalledOnce());
-  expect(vi.mocked(putOn).mock.calls[0]?.[0].title.text).toBe("Lantern Waltz");
+  await vi.waitFor(() => expect(putOn).toHaveBeenCalledExactlyOnceWith(7));
 });
 
 it("shows every ? again with the ? on the frame, those clicked before too", async () => {

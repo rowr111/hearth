@@ -7,7 +7,6 @@ import pytest
 from fakes import FakeScreener
 from loop_town import (
     AFTERNOON,
-    TOWN,
     ChooseFirst,
     FakeReflector,
     FakeWriter,
@@ -17,11 +16,11 @@ from loop_town import (
     kept_texts,
     live,
     locked_on,
+    make_loop,
     threads_loop,
 )
 
 from hearth import storage
-from hearth.loop import Loop
 from hearth.loop.mail import SCREEN_AGAIN_AFTER
 from hearth.mail.board import BOARD_SIZE, Board
 from hearth.mail.letters import Letters
@@ -40,9 +39,8 @@ def test_juniper_reads_the_keeper_s_note(conn):
     letters = Letters(conn)
     letters.leave(KEEPER, AFTERNOON, "I planted some thyme for you.")
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("check the mailbox"),
         letters=letters,
@@ -66,9 +64,8 @@ def test_juniper_reads_the_keeper_s_note(conn):
 
 
 def test_with_no_mail_the_mailbox_is_not_on_offer(conn):
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         ManualClock(AFTERNOON),
         ChooseFirst("check the mailbox"),
         letters=Letters(conn),
@@ -99,9 +96,8 @@ def test_juniper_reads_the_note_and_writes_back(conn):
     letters.leave(KEEPER, AFTERNOON, "How is the workshop?")
     writer = LetterWriter()
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("write a reply", "check the mailbox"),
         writer=writer,
@@ -138,9 +134,8 @@ def test_a_friend_s_note_is_read_and_answered_by_their_username(conn):
     letters.leave(mossy.id, AFTERNOON, "Hello from the hill.")
     writer = LetterWriter(text="Hello, Mossy.")
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("write a reply", "check the mailbox"),
         writer=writer,
@@ -175,9 +170,8 @@ def test_a_friend_s_note_is_read_and_answered_by_their_username(conn):
 
 
 def screening_loop(conn, clock, screener):
-    return Loop(
+    return make_loop(
         conn,
-        TOWN,
         clock,
         ChooseFirst("check the mailbox"),
         letters=Letters(conn),
@@ -254,9 +248,8 @@ def test_what_it_reads_and_writes_back_is_tied_to_the_letter(conn):
     letters = Letters(conn)
     note = letters.leave(KEEPER, AFTERNOON, "How is the workshop?")
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("write a reply", "check the mailbox"),
         writer=LetterWriter(),
@@ -298,9 +291,8 @@ def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
     note = letters.leave(KEEPER, AFTERNOON, "Hello?")
     letters.mark_read([note], AFTERNOON)
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("write a reply"),
         writer=LetterWriter(text=None),
@@ -359,9 +351,8 @@ def test_what_a_letter_says_brings_back_an_earlier_day(conn):
     letters.leave(KEEPER, AFTERNOON, "Did you ever find another blue feather?")
     writer = LetterWriter()
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("write a reply", "check the mailbox"),
         writer=writer,
@@ -391,9 +382,8 @@ def test_it_can_reread_your_old_notes_and_think_of_you(conn):
         person=KEEPER,
     )
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("reread your old notes", "tidy the den"),
         letters=letters,
@@ -419,9 +409,8 @@ def test_a_friend_s_old_note_can_be_reread_too(conn):
     )
     letters.mark_read([note], AFTERNOON - timedelta(days=3))
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("reread your old notes", "tidy the den"),
         letters=letters,
@@ -437,9 +426,8 @@ def test_a_friend_s_old_note_can_be_reread_too(conn):
 
 
 def test_with_no_notes_yet_there_is_nothing_to_reread(conn):
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         ManualClock(AFTERNOON),
         Prefer("tidy the den"),
         letters=Letters(conn),
@@ -452,9 +440,8 @@ def test_the_first_note_from_the_keeper_is_kept_at_once(conn):
     letters = Letters(conn)
     letters.leave(KEEPER, AFTERNOON, "Hello, little one.")
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("check the mailbox"),
         letters=letters,
@@ -507,7 +494,7 @@ def test_mail_that_fails_partway_is_read_again_whole(conn, monkeypatch):
     moss = letters.leave(KEEPER, AFTERNOON, "The moss is soft.")
     kettle = letters.leave(KEEPER, AFTERNOON, "The kettle is on.")
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Prefer("check the mailbox"), letters=letters)
+    loop = make_loop(conn, clock, Prefer("check the mailbox"), letters=letters)
     loop.step()
     clock.advance(timedelta(minutes=5))
     # The first letter is read and remembered before the second fails to be.
@@ -545,9 +532,8 @@ def test_writing_back_brings_up_what_they_ask_about_but_nobody_else(conn):
     letters.leave(KEEPER, AFTERNOON, "Do you still have that key?")
     writer = LetterWriter()
     clock = ManualClock(AFTERNOON)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer("write a reply", "check the mailbox"),
         writer=writer,
@@ -585,9 +571,8 @@ def board_loop(conn, writer, *favorites):
     clock = ManualClock(AFTERNOON)
     board = Board(conn)
     letters = Letters(conn)
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock,
         Prefer(*favorites),
         writer=writer,
@@ -694,9 +679,8 @@ def test_a_second_pin_on_a_board_the_first_filled_is_refused_before_writing(conn
         board.pin(AFTERNOON, "question", f"Question number {n}?")
     writer = PinWriter()
     pin = "pin something on the noticeboard"
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         clock := ManualClock(AFTERNOON),
         Plans("go to the garden", pin, pin),
         writer=writer,
@@ -714,7 +698,7 @@ def test_a_second_pin_on_a_board_the_first_filled_is_refused_before_writing(conn
 
 def test_a_planned_fourth_go_in_a_row_is_refused_as_had_enough(conn):
     clock = ManualClock(AFTERNOON)
-    loop = Loop(conn, TOWN, clock, Plans("tidy the den", "tidy the den"))
+    loop = make_loop(conn, clock, Plans("tidy the den", "tidy the den"))
     loop.needs.recent = ["tidy the den", "tidy the den"]
     loop.step()  # the third go in a row
     clock.advance(timedelta(minutes=20))
@@ -779,9 +763,8 @@ def test_when_nothing_comes_to_mind_nothing_is_pinned(conn):
 def test_a_note_left_through_another_connection_is_seen_on_the_next_tick(
     conn, tmp_path
 ):
-    loop = Loop(
+    loop = make_loop(
         conn,
-        TOWN,
         ManualClock(AFTERNOON),
         Prefer("check the mailbox"),
         letters=Letters(conn),

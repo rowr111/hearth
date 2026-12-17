@@ -1,3 +1,4 @@
+import random
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -199,12 +200,18 @@ def test_notes_are_counted_from_a_moment_on_oldest_first(letters):
 
 
 def test_every_read_note_from_anyone_can_be_reread(letters):
+    assert letters.one_read_note(random.Random(1)) is None
     mine = letters.leave(KEEPER, MORNING, "Mine.")
     theirs = letters.leave("friend", MORNING + timedelta(hours=1), "Theirs.")
     letters.leave("friend", MORNING + timedelta(hours=2), "Not read yet.")
     letters.mark_read([mine, theirs], MORNING + timedelta(hours=3))
     letters.reply([theirs], MORNING + timedelta(hours=4), "A reply is not a note.")
-    assert [note.text for note in letters.read_notes()] == ["Mine.", "Theirs."]
+    reread = {
+        note.text
+        for seed in range(20)
+        if (note := letters.one_read_note(random.Random(seed)))
+    }
+    assert reread == {"Mine.", "Theirs."}
 
 
 def test_the_latest_letters_are_everyone_s_oldest_first(letters):
@@ -277,6 +284,39 @@ def test_every_kind_of_space_is_kept_as_it_was_typed():
     wide, no_break = "\N{IDEOGRAPHIC SPACE}", "\N{NO-BREAK SPACE}"
     text = f"good{wide}night{no_break}Juniper\x07"
     assert clean_letter_text(text) == f"good{wide}night{no_break}Juniper"
+
+
+def quick_checks(letters):
+    """What the quick checks say, each checked against the list it stands for."""
+    said = (
+        letters.any_unread(),
+        letters.how_many_unread(),
+        letters.any_unanswered(),
+        letters.any_read_notes(),
+    )
+    assert said == (
+        bool(letters.unread()),
+        len(letters.unread()),
+        bool(letters.unanswered()),
+        letters.one_read_note(random.Random(1)) is not None,
+    )
+    return said
+
+
+def test_the_quick_checks_follow_the_notes_and_leave_hidden_ones_out(letters):
+    assert quick_checks(letters) == (False, 0, False, False)
+    friends = letters.leave("friend", MORNING, "Not checked yet.")
+    assert quick_checks(letters) == (False, 0, False, False)
+    letters.screened(friends, True, MORNING)
+    owners = letters.leave(KEEPER, MORNING, "Hello!")
+    assert quick_checks(letters) == (True, 2, False, False)
+    letters.mark_read([friends, owners], MORNING + timedelta(hours=1))
+    assert quick_checks(letters) == (False, 0, True, True)
+    letters.reply([owners], MORNING + timedelta(hours=2), "Hi!")
+    letters.hide(friends.id, MORNING + timedelta(hours=3))
+    assert quick_checks(letters) == (False, 0, False, True)
+    letters.hide(owners.id, MORNING + timedelta(hours=3))
+    assert quick_checks(letters) == (False, 0, False, False)
 
 
 def test_a_read_letter_waits_for_an_answer_until_the_reply(letters):
@@ -361,6 +401,20 @@ def test_only_notes_it_has_read_from_that_person_can_be_reread(letters):
     ]
     assert unread not in letters.read_from(KEEPER)
     assert letters.read_from("friend") == []
+
+
+def test_one_person_s_read_note_times_are_found_by_their_index(letters):
+    mine = letters.leave(KEEPER, MORNING, "Mine.")
+    theirs = letters.leave("friend", MORNING + timedelta(hours=1), "Theirs.")
+    letters.mark_read([mine, theirs], MORNING + timedelta(hours=2))
+    ran = []
+    letters.conn.set_trace_callback(ran.append)
+    assert letters.read_note_times(KEEPER) == {KEEPER: [MORNING]}
+    letters.conn.set_trace_callback(None)
+
+    [query] = ran
+    plan = letters.conn.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()
+    assert any("letters_by_person" in row["detail"] for row in plan)
 
 
 def ids(conversations):

@@ -1,6 +1,5 @@
 import http.client
 import json
-import random
 import socket
 import sqlite3
 from dataclasses import replace
@@ -9,14 +8,15 @@ from urllib.parse import urlencode
 
 import pytest
 from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, built_app
+from loop_town import make_loop
 
 from hearth import storage
 from hearth.cli import build_parser
 from hearth.config import PROJECT_ROOT
-from hearth.loop import Loop
 from hearth.mail.board import Board
 from hearth.mail.letters import MAX_LETTER_CHARS, Letters
 from hearth.mail.people import KEEPER, People
+from hearth.making.works import Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
@@ -28,8 +28,14 @@ from hearth.site.api.memories import memories
 from hearth.site.context import load_page_context
 from hearth.site.language import COOKIE, language_cookie
 from hearth.site.townmap import CARDS
-from hearth.site.web import HOST, error_page, esc, load_built_app, start_page_server
-from hearth.thinking.mind import ScriptedMind
+from hearth.site.web import (
+    HOST,
+    as_json,
+    error_page,
+    esc,
+    load_built_app,
+    start_page_server,
+)
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
 
@@ -44,7 +50,7 @@ def setup(tmp_path):
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
     clock = ManualClock(MORNING)
-    loop = Loop(conn, TOWN, clock, ScriptedMind(random.Random(1)))
+    loop = make_loop(conn, clock)
     for _ in range(180):
         clock.advance(timedelta(minutes=1))
         loop.step()
@@ -122,8 +128,7 @@ def test_the_stylesheet_is_served_with_safe_headers(server):
 
 
 def test_the_page_made_here_may_run_no_script(server):
-    # Only the app's pages may run scripts, and only its own (see test_the_app_s);
-    # hearth's own error page, and the one saying the app is not built yet, none.
+    # Only the app's pages may run scripts, and only its own; hearth's own, none.
     for path in ("/nowhere", "/letters"):
         status, headers, _ = get(server, path)
         assert status in (404, 503)
@@ -201,6 +206,16 @@ def test_a_page_comes_in_the_browser_s_language(server):
     assert b'<html lang="ja">' in body
     _, _, body = get(server, "/nowhere", headers={"Accept-Language": "fr-FR"})
     assert b'<html lang="en">' in body
+
+
+def test_the_app_s_data_in_japanese_comes_as_its_own_characters(server):
+    status, _, body = get(server, "/api/frame", headers={"Accept-Language": "ja-JP"})
+    assert status == 200
+    assert not body.isascii() and b"\\u" not in body
+
+
+def test_half_of_a_surrogate_pair_is_sent_as_a_question_mark():
+    assert as_json({"said": "a" + chr(0xD800) + "b"}) == '{"said": "a?b"}'
 
 
 def test_the_picker_s_choice_wins_over_the_browser_s(server):
@@ -429,6 +444,25 @@ def test_a_painting_s_picture_is_served_by_its_number_alone(setup, tmp_path):
 
 def test_without_a_paintings_folder_no_picture_is_served(server):
     assert get(server, "/paintings/1.webp")[0] == 404
+
+
+def test_a_tune_s_notes_are_served_by_its_number_alone(setup, server):
+    conn, _, _ = setup
+    works = Works(conn)
+    tune = works.tune("a lullaby", "Hush", "sound bell\nmelody C4:4", MORNING, "x")
+    sketch = works.painting(
+        "a sketch", "Noon", "sun", "circle 1 1 1 fill #000", MORNING, "x"
+    )
+    status, headers, body = get(server, f"/tunes/{tune.id}.json")
+    assert (status, headers["Content-Type"]) == (200, "application/json")
+    assert json.loads(body)["sound"] == "bell"
+    for path in (
+        f"/tunes/{sketch.id}.json",
+        f"/tunes/{tune.id + 100}.json",
+        f"/tunes/0{tune.id}.json",
+        f"/tunes/{tune.id}.js",
+    ):
+        assert get(server, path)[0] == 404, path
 
 
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
@@ -796,8 +830,7 @@ def test_the_referrer_policy_lets_browsers_send_the_form_s_real_origin(server):
 
 
 def friend(setup, username="Mossy"):
-    """A friend with an invite, and a way to see whether it is revoked yet, as the
-    server's own connection left it."""
+    """A friend with an invite, and a way to see whether the server revoked it."""
     conn, _, context = setup
     people = People(conn)
     person = people.add(username, context.clock.now())
@@ -914,8 +947,7 @@ def test_there_is_no_deciding_what_becomes_of_a_friend_s_note(server, setup):
 
 
 def answered_note(setup, text="Herons are tall."):
-    """A note from Mossy that Juniper has read, remembered and answered; the note
-    and the reply."""
+    """A note from Mossy that Juniper read, remembered and answered, and the reply."""
     conn, _, context = setup
     mossy, _ = friend(setup, "Mossy")
     letters, now = Letters(conn), context.clock.now()

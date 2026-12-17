@@ -1,16 +1,8 @@
-"""The day's gift ideas: what the big model thinks up once a real day for the gifts
-made that day.
-
-Before the day's first set of gifts is made, the big model is told the ideas of the
-days within IDEAS_WITHIN, which none may be like, and thinks up IDEAS_EACH_KIND
-example gifts of each kind and IDEA_THEMES themes, in one answer. Each set of gifts
-made that day is dealt a few of each, so no two sets are made from quite the same:
-the examples only show the small model what a kind can be, and are never offered,
-and the themes are for it to lean toward. None of it is ever shown.
-
-Any idea that does not hold up is left out, logged. With fewer of any kind, or of
-themes, than each set is shown, the day has none, as it has when the model cannot
-be asked.
+"""The day's gift ideas: examples of each kind and themes, thought up by the big
+model once a real day, none like those of the last IDEAS_WITHIN days. Each set of
+gifts made that day is dealt a few, so no two are quite alike; the examples are
+never offered, and none of it is ever shown. With too few that hold up the day has
+none, as when the model cannot be asked.
 """
 
 import logging
@@ -40,8 +32,7 @@ from hearth.words import has_link
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 4096
-# What the call is for, in the log, and what the resident is too tired to do when
-# the day's allowance does not allow it.
+# The call's purpose, in the log, and what it is too tired to do past its allowance.
 DOING = "think up the day's gift ideas"
 # The most words in a theme.
 MAX_THEME_WORDS = 5
@@ -52,9 +43,7 @@ IDEAS_SCHEMA = object_schema({**dict.fromkeys(GIFT_KINDS, NAMES), "themes": NAME
 
 class IdeaMaker(Protocol):
     def ideas(self, day: date, lately: Sequence[GiftIdeas]) -> GiftIdeas | None:
-        """The ideas for the gifts made on a real `day`, none like those of the
-        days before (`lately`, see Offerings.ideas_lately); or None if there are
-        none."""
+        """The ideas for a real `day`, none like those `lately`; or None."""
         ...
 
 
@@ -131,16 +120,12 @@ def ideas_prompt(lately: Sequence[GiftIdeas]) -> str:
 
 
 def parse_ideas(text: str, day: date, lately: Sequence[GiftIdeas]) -> GiftIdeas | None:
-    """The ideas the big model thought up for a real `day` that hold up, at most
-    IDEAS_EACH_KIND of each kind and IDEA_THEMES themes, none like another or like
-    those of the days before (`lately`); or None if fewer of any kind, or of themes,
-    than each set is shown are left. Any that does not hold up is left out,
-    logged."""
+    """The ideas for `day` that hold up, none like another or those `lately`; or None
+    if too few of any kind, or of themes, are left. Any left out is logged."""
     data = json_object(text, "day's gift ideas")
     if data is None:
         return None
-    # Examples are checked against examples, and themes against themes, as a theme
-    # ("brass") may share its words with an example ("a brass bell").
+    # Each against its own kind, as a theme ("brass") may share an example's words.
     names_taken, themes_taken = _thought_up(lately)
     examples: dict[GiftKind, tuple[str, ...]] = {
         kind: _kept(data.get(kind), _example, IDEAS_EACH_KIND, names_taken)
@@ -172,9 +157,8 @@ def _thought_up(lately: Sequence[GiftIdeas]) -> tuple[list[str], list[str]]:
 def _kept(
     answered: Any, holds: Callable[[str], bool], most: int, taken: list[str]
 ) -> tuple[str, ...]:
-    """Of the ideas `answered` (a list of text), the first `most` that hold up,
-    tidied, none like another or like those `taken` already, which each one kept
-    joins."""
+    """The first `most` of `answered` that hold up, tidied, none like another or
+    `taken`, which each one kept joins."""
     if not isinstance(answered, list):
         log.warning("The day's gift ideas had a list missing.")
         return ()
@@ -197,8 +181,7 @@ def _kept(
 
 
 def _example(name: str) -> bool:
-    """Whether an example gift's name holds up: a few words beginning with "a",
-    "an" or "some", with no link."""
+    """Whether an example's name holds up: a few words with an article, no link."""
     return (
         name.lower().startswith(ARTICLES)
         and len(name.split()) <= MAX_NAME_WORDS

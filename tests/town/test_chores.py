@@ -61,3 +61,12 @@ def test_running_out_is_noted_once_until_it_is_tended_and_runs_out_again(chores)
     chores.tend("lamp", out + timedelta(hours=2))
     again = out + timedelta(hours=2) + LAMP.lasts  # the clock has run down too
     assert "lamp" in [chore.key for chore in chores.newly_out(again)]
+
+
+def test_what_has_run_out_unnoted_is_told_without_noting_it(chores):
+    chores.start(NOW)
+    out = NOW + LAMP.lasts
+    assert chores.unnoted_out(out - timedelta(minutes=1)) == []
+    assert chores.unnoted_out(out) == chores.unnoted_out(out) == [LAMP]
+    chores.newly_out(out)
+    assert chores.unnoted_out(out) == []

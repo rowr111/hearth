@@ -1,10 +1,6 @@
-"""What a page says, as plain text: its title and the words of its body, a line for
-each paragraph, heading or item.
-
-Only what a reader would read is kept: scripts, styles, menus, headers and footers,
-sidebars, forms and anything marked hidden are skipped. A plain-text page is kept as
-it is, its spaces tidied. The page's own character set is used when it says one,
-in its headers or near the top of the page itself, otherwise UTF-8.
+"""What a page says, as plain text: its title, and a line for each paragraph,
+heading or item, only what a reader would read. The page's own character set is
+used when it names one, else UTF-8.
 """
 
 import codecs
@@ -62,8 +58,7 @@ def page_text(fetched: Fetched) -> PageText:
 
 
 def _charset(fetched: Fetched) -> str:
-    """The character set the page says it is in, if it is one Python knows,
-    else UTF-8."""
+    """The character set the page names, if Python knows it, else UTF-8."""
     named = fetched.charset
     if named is None and fetched.kind != "text/plain":
         found = CHARSET.search(fetched.body[:SNIFF_BYTES])

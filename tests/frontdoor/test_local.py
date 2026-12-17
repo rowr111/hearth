@@ -1,5 +1,4 @@
-"""The front door run on this machine. It is run, with what hearth sends it, in
-test_front_door."""
+"""The front door run on this machine (run for real in test_front_door)."""
 
 import subprocess
 
@@ -54,8 +53,8 @@ def test_its_settings_point_to_its_code_and_keep_no_secret(tmp_path, monkeypatch
 
 
 class FakePHP:
-    """PHP's list of what it has on (`php -m`), with PDO SQLite on only when it is
-    `on` already, or when it is told to load it; and each command it is run with."""
+    """PHP's `php -m`, with PDO SQLite on if `on` or told to load it; and each
+    command it is run with."""
 
     def __init__(self, on: bool = False, loads: bool = True) -> None:
         self.on = on

@@ -133,8 +133,7 @@ def test_a_write_waits_its_turn_behind_another_connection_s(tmp_path):
     try:
         started = time.monotonic()
         with storage.transaction(conn):
-            # It reads, then writes on what it read: only once the other's write is
-            # in, so what it read is still so when it writes.
+            # Its read waits for the other's write, so it still holds when it writes.
             first = "SELECT count(*) FROM meta WHERE key = 'first'"
             seen = conn.execute(first).fetchone()[0]
             _write(conn, "second")
@@ -168,8 +167,7 @@ def test_a_transaction_sqlite_undid_itself_leaves_the_connection_working(
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
     try:
-        # SQLite undoes the whole transaction itself on some errors (a full disk,
-        # say); a ROLLBACK it was not told of does the same.
+        # An outside ROLLBACK undoes it all, as SQLite itself does on a full disk.
         with pytest.raises(RuntimeError), storage.transaction(conn):
             _write(conn, "a")
             with storage.transaction(conn) if inside else nullcontext():
@@ -261,8 +259,7 @@ def test_a_copy_leaves_out_notes_still_waiting_to_be_checked(tmp_path, conn):
 def test_a_discarded_note_leaves_nothing_of_it_in_a_copy(tmp_path, conn):
     at = datetime(2026, 12, 7, 9, tzinfo=UTC)
     letters = Letters(conn)
-    # Long enough that the space its text took is not all taken again by the row
-    # with its text wiped, so what is left of it shows unless it is written over.
+    # Long enough that some of it would still show in the file, unless written over.
     note = letters.leave("mossy", at, "I live at 12 Pond Lane, by the old mill. " * 10)
     letters.screened(note, False, at)
     copy = tmp_path / "copy.sqlite3"
@@ -284,9 +281,8 @@ def test_an_upgrade_can_rebuild_a_table_others_refer_to(tmp_path, monkeypatch):
         [made] = conn.execute(
             "SELECT sql FROM sqlite_master WHERE name = 'owner_devices'"
         ).fetchone()
-    # SQLite's way to change a table: make it anew, copy it over, drop the old one,
-    # and give the new one its name. Its devices' one-time numbers refer to it, and
-    # go with it ON DELETE CASCADE.
+    # SQLite's way to change a table: make it anew, copy, drop the old, rename. Its
+    # devices' one-time numbers refer to it, ON DELETE CASCADE.
     rebuild = (
         f"{made.replace('owner_devices', 'new_owner_devices', 1)};"
         "INSERT INTO new_owner_devices SELECT * FROM owner_devices;"
@@ -408,6 +404,46 @@ def test_version_two_puts_the_letters_from_before_in_conversations(
     with closing(storage.connect(path)) as conn:
         rows = conn.execute("SELECT id, conversation FROM letters ORDER BY id")
         assert [row["conversation"] for row in rows] == [1, 1, 1, 4, 5, 5, 7, 7]
+
+
+def test_version_three_finds_what_was_done_before_by_its_own_index(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "hearth.sqlite3"
+    with monkeypatch.context() as before:
+        before.setattr(storage, "MIGRATIONS", storage.MIGRATIONS[:2])
+        before.setattr(storage, "SCHEMA_VERSION", 2)
+        with closing(storage.connect(path)) as conn:
+            conn.execute(
+                "INSERT INTO feed (at, kind, text) VALUES (?, 'did', 'mended a kite')",
+                ("2026-11-27T09:00:00+00:00",),
+            )
+
+    with closing(storage.connect(path)) as conn:
+        assert storage.schema_version(conn) == 3
+        [line] = conn.execute("SELECT kind, text FROM feed").fetchall()
+        assert tuple(line) == ("did", "mended a kite")
+        plan = conn.execute(
+            "EXPLAIN QUERY PLAN "
+            "SELECT EXISTS (SELECT 1 FROM feed WHERE kind = 'did' AND text = ?)",
+            ("mended a kite",),
+        ).fetchall()
+        assert any("feed_done" in row["detail"] for row in plan)
+
+
+def test_whether_any_rows_are_as_asked_and_how_many(conn):
+    for at, kind in [
+        ("2026-11-27", "did"),
+        ("2026-11-28", "did"),
+        ("2026-11-28", "felt"),
+    ]:
+        conn.execute("INSERT INTO feed (at, kind, text) VALUES (?, ?, 'x')", (at, kind))
+    assert storage.exists(conn, "feed", "kind = ?", ("felt",))
+    assert not storage.exists(conn, "feed", "kind = 'noticed'")
+    assert (
+        storage.how_many(conn, "feed", "kind = 'did' AND at >= ?", ("2026-11-28",)) == 1
+    )
+    assert storage.how_many(conn, "feed", "kind = 'noticed'") == 0
 
 
 def test_times_are_stored_in_one_sortable_format():

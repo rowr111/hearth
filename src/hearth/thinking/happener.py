@@ -1,16 +1,8 @@
-"""What happens: the small happenings, made up by the model for the moment, or
-picked from the list.
-
-The model is told where the resident is and how things stand, as background it may
-use or leave aside, and the happenings of the last few days, which none may be
-like. It makes up one passing moment, with nothing left for the town to follow up,
-and says which of the resident's needs it touches and which way, how much (from a
-short list), and whether it is worth remembering; the town turns that into
-numbers, so the model never sets them.
-
-What it says is checked: one short line, one or two real needs, not like a recent
-happening. When the model cannot be asked, or its answer does not hold up, a listed
-happening happens instead, as it always does with simple rules.
+"""What happens: small happenings, made up by the model for the moment, or picked
+from the list. The model makes up one passing moment, not like a recent one, and
+says which needs it touches, which way, how much (from a short list) and whether it
+is worth remembering; the town turns that into numbers, so the model never sets
+them. When it cannot be asked, or its answer does not hold up, a listed one happens.
 """
 
 import logging
@@ -59,8 +51,7 @@ HAPPENING_SCHEMA = object_schema(
 
 @dataclass(frozen=True, slots=True)
 class HappeningContext:
-    """Where the resident is and how things stand; whether it is asleep; and the
-    happenings of the last few days, which none may be like."""
+    """Where it is, whether asleep, and the recent happenings none may be like."""
 
     around: Surroundings
     asleep: bool
@@ -74,8 +65,7 @@ class Happener(Protocol):
 
 
 class ScriptedHappener:
-    """With simple rules: one of the listed happenings that could happen here and
-    now, by weight."""
+    """With simple rules: a listed happening that fits here and now, by weight."""
 
     def __init__(self, listed: Sequence[Happening]) -> None:
         self.listed = tuple(listed)
@@ -92,8 +82,7 @@ class ScriptedHappener:
 
 
 class ModelHappener:
-    """The model makes up what happens, with the small model; when it cannot be
-    asked, or its answer does not hold up, a listed happening happens instead."""
+    """The small model makes up what happens, or else a listed one happens."""
 
     def __init__(
         self,
@@ -186,11 +175,8 @@ def happening_prompt(context: HappeningContext) -> str:
 def parse_happening(
     text: str, recent: Sequence[str], species: str = ""
 ) -> Happening | None:
-    """The happening the model made up, or None, logged, if it does not hold up:
-    not the JSON asked for, more than one short line, needs that are not one or
-    two of the real ones, each named once, the resident called by its kind ("the
-    raccoon", since it reads as a line of its own), or too like a recent
-    happening."""
+    """The happening the model made up, or None, logged, if it does not hold up (it
+    may not call the resident by its kind, as it reads as a line of its own)."""
     data = json_object(text, "happening made up")
     if data is None:
         return None

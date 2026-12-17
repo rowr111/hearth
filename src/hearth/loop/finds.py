@@ -1,9 +1,7 @@
-"""What the resident comes across exploring (see town.finds and thinking.finder): what
-it finds or sees, broken or whole, what it keeps in its collection, making room
-there or putting back what it holds, and turning over what it kept. A gift someone
-left (see loop.gifts) is kept or put back (turned down) the same way, saying who
-gave it; food is never kept, and if it is still in its paws at bedtime, it is
-eaten."""
+"""What the resident comes across exploring (see town.finds and thinking.finder):
+what it finds or sees, what it keeps, making room or putting back what it holds, and
+turning over what it kept. A gift (see loop.gifts) is kept or put back the same way;
+food is never kept, and is eaten if still in its paws at bedtime."""
 
 import logging
 from datetime import date, datetime
@@ -106,7 +104,7 @@ class Finding:
                 self.make_room(at, held, self.let_go)
                 self.let_go = None
             # the first find it ever keeps is a big moment
-            first = not self.finds.kept()
+            first = not self.finds.any_kept()
             kept = self.finds.keep_held(at)
             if kept is None:
                 return

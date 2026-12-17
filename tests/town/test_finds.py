@@ -378,6 +378,37 @@ def test_it_takes_out_the_gift_that_waited_longest_once_its_paws_are_free(conn):
     assert finds.waiting() == []
 
 
+def quick_checks(finds):
+    """What the quick checks say, each checked against the list it stands for."""
+    said = (
+        finds.any_waiting(),
+        finds.how_many_waiting(),
+        finds.any_gifts(),
+        finds.any_kept(),
+        finds.how_many_kept(),
+    )
+    assert said == (
+        bool(finds.waiting()),
+        len(finds.waiting()),
+        bool(finds.gifts()),
+        bool(finds.kept()),
+        len(finds.kept()),
+    )
+    return said
+
+
+def test_the_quick_checks_follow_gifts_from_the_hollow_to_the_shelf(conn):
+    finds = store(conn)
+    gifts = offered(conn)
+    assert quick_checks(finds) == (False, 0, False, False, 0)
+    finds.leave_gift(gifts["a brass bell"], "keeper", MORNING)
+    finds.leave_gift(gifts["a honey cake"], None, MORNING)
+    assert quick_checks(finds) == (True, 2, False, False, 0)
+    finds.take_waiting()
+    finds.keep_held(MORNING)
+    assert quick_checks(finds) == (True, 1, True, True, 1)
+
+
 def test_food_is_eaten_or_put_back_never_kept(conn):
     finds = store(conn)
     gifts = offered(conn)

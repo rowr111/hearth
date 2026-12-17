@@ -1,9 +1,5 @@
-"""The text of an HTML page, read with Python's own HTML parser: its title, and its
-words, a paragraph for each block and a line for each line break.
-
-Each reader says what it skips. A skipped element is skipped with all it holds,
-even what is left open inside it, and ends when it closes or an element around it
-does, as in a browser.
+"""An HTML page's title and text, read with Python's own parser. A skipped element
+goes with all it holds, even what is left open in it, as in a browser.
 """
 
 from html.parser import HTMLParser
@@ -69,8 +65,7 @@ Attrs = dict[str, str | None]
 
 
 class HTMLReader(HTMLParser):
-    """Reads a page's title and text (see read), skipping what `skips` says, with a
-    line break (<br>) as `line_break`."""
+    """Reads a page's title and text, skipping what `skips` says."""
 
     def __init__(self, line_break: str = "\n") -> None:
         super().__init__(convert_charrefs=True)
@@ -78,14 +73,12 @@ class HTMLReader(HTMLParser):
         self.parts: list[str] = []
         self.titled: list[str] = []
         self.in_title = False
-        # The elements open, outermost first, and where the outermost skipped one
-        # is among them, while one is open.
+        # The open elements, outermost first, and the outermost skipped one's place.
         self.open: list[str] = []
         self.skipped_at: int | None = None
 
     def read(self, page: str) -> str:
-        """The text of `page`: paragraphs apart by a blank line, and the spaces
-        within a line made one."""
+        """The text of `page`, paragraphs a blank line apart."""
         self.feed(page)
         self.close()
         paragraphs = []
@@ -101,13 +94,11 @@ class HTMLReader(HTMLParser):
         return one_line("".join(self.titled)) or None
 
     def skips(self, tag: str, attrs: Attrs) -> bool:
-        """Whether an element is skipped, with all it holds: none, unless a reader
-        says."""
+        """Whether an element is skipped with all it holds; a reader says."""
         return False
 
     def stands_for(self, tag: str, attrs: Attrs) -> str:
-        """What an element puts in the text in place of words, such as a mark for a
-        picture: nothing, unless a reader says."""
+        """What an element stands for in the text, such as a picture's mark."""
         return ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -140,8 +131,7 @@ class HTMLReader(HTMLParser):
             self.parts.append(text)
 
     def _start(self, tag: str, attrs: Attrs, holds: bool) -> None:
-        """An element starts, which `holds` what follows until it ends, unless it is
-        void or closed at once."""
+        """An element starts; one that `holds` stays open until it ends."""
         if self.skipped_at is None:
             if self.skips(tag, attrs):
                 if holds:
@@ -152,8 +142,7 @@ class HTMLReader(HTMLParser):
                 self.parts.append("\n\n")
             else:
                 self.parts.append(self.stands_for(tag, attrs))
-                # Only the page's own title: a drawing (svg) may have titles of its
-                # own.
+                # Only the page's title; an svg may have its own.
                 if tag == "title" and holds:
                     self.in_title = True
         if holds:

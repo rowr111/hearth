@@ -1,15 +1,11 @@
-"""The books on the den's bookshelf (see content/books.toml), read a few pages at a
-sitting (see loop.bookshelf), each from its own text in the data folder (see
-fetching); how the resident stands with each, by its bookmark; its notebook of
-lines it loved; and the books' words in each language the pages come in (see
-load_book_words).
+"""The books on the den's bookshelf (see content/books.toml), each read from its own
+text (see fetching) a few pages a sitting (see loop.bookshelf); its bookmark, its
+notebook of loved lines, and the books' words in each language.
 
-Some limits are kept here, in code, whatever the reader says: a sitting reads the
-next PAGE_WORDS words from the bookmark (PAGE_CHARS characters, for a book in
-Japanese), to the end of a paragraph, or to the end of a sentence in a paragraph
-that runs long; at most MOST_A_DAY sittings in a town day (see room_today); and a
-line goes in the notebook only if it is word for word in the pages just read, but
-for spaces and the kind of quotation marks, and at most MOST_LINE_CHARS long.
+Kept here whatever the reader says: a sitting reads the next PAGE_WORDS words
+(PAGE_CHARS characters in Japanese) to the end of a paragraph, or of a sentence in a
+long one; at most MOST_A_DAY sittings a town day; and a line goes in the notebook
+only if it is word for word in the pages just read, at most MOST_LINE_CHARS long.
 """
 
 import re
@@ -17,6 +13,7 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -24,7 +21,7 @@ from urllib.parse import urlsplit
 from hearth import storage
 from hearth.config import CONTENT_DIR
 from hearth.languages import LANGUAGES
-from hearth.storage import db_time, parse_db_time
+from hearth.storage import db_time, how_many, parse_db_time
 from hearth.toml_files import (
     choice,
     entry_list,
@@ -87,12 +84,10 @@ class BooksError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Book:
-    """A book on the shelf, as content/books.toml lists it: its key (from its
-    source, see book_key), title, author, a line about it, its kind, its language,
-    its page at its source, and its translator, for a translation; and the words
-    its text begins at (`begins`), for one whose title page, contents or publisher's
-    notes come first, unmarked, and the words it ends with (`ends`), for one with an
-    index, corrections or advertisements after it (see fetching)."""
+    """A book on the shelf, as content/books.toml lists it: its key (see book_key),
+    title, author, a line about it, kind, language, source page, and translator, if
+    any; and the words its text begins at (`begins`) and ends with (`ends`), for one
+    with unmarked front or back matter (see fetching)."""
 
     key: str
     title: str
@@ -317,8 +312,10 @@ class Shelf:
         """How far into `book` it has read, from 0 to 1, if it has opened it and its
         text is on the shelf."""
         standing = self.standing(book)
+        path = self.path(book)
         try:
-            size = len(self.path(book).read_text(encoding="utf-8"))
+            found = path.stat()
+            size = _length(path, found.st_mtime_ns, found.st_size)
         except FileNotFoundError:
             return None
         if standing is None or not size:
@@ -390,11 +387,13 @@ class Shelf:
         """Whether it may read more today: it has had fewer than MOST_A_DAY
         sittings in the town day `now` is in."""
         start, end = today_span(now)
-        (count,) = self.conn.execute(
-            "SELECT COUNT(*) FROM readings WHERE read_at >= ? AND read_at < ?",
+        sittings = how_many(
+            self.conn,
+            "readings",
+            "read_at >= ? AND read_at < ?",
             (db_time(start), db_time(end)),
-        ).fetchone()
-        return count < MOST_A_DAY
+        )
+        return sittings < MOST_A_DAY
 
     def room_to_read(self, now: datetime) -> bool:
         """Whether it can read now: there are books on the shelf, and it may read
@@ -499,6 +498,13 @@ def in_pages(line: str | None, pages: str) -> str | None:
         ):
             return candidate
     return None
+
+
+@cache
+def _length(path: Path, changed: int, size: int) -> int:
+    """How many characters the text at `path` has, read once for each time it was
+    `changed` (in nanoseconds) and `size` (in bytes)."""
+    return len(path.read_text(encoding="utf-8"))
 
 
 def _plain(words: str) -> str:

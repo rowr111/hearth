@@ -1,9 +1,8 @@
 import random
 from datetime import timedelta
 
-from loop_town import MORNING, TOWN, make_loop
+from loop_town import MORNING, make_loop
 
-from hearth.loop import Loop
 from hearth.loop.translating import TRANSLATE_CHARS, TRANSLATE_EVERY
 from hearth.remembering.memory import Memory
 from hearth.storage import load_state_value, parse_db_time
@@ -20,14 +19,7 @@ def translating_loop(conn, clock, translator):
     Translations.track)."""
     translations = Translations(conn)
     translations.track()
-    return Loop(
-        conn,
-        TOWN,
-        clock,
-        ScriptedMind(random.Random(1)),
-        translator=translator,
-        translations=translations,
-    )
+    return make_loop(conn, clock, translator=translator, translations=translations)
 
 
 class Listening(ScriptedMind):
@@ -40,9 +32,8 @@ class Listening(ScriptedMind):
 
 def test_what_the_mind_is_told_each_turn_is_kept_for_the_pages(conn):
     mind = Listening(random.Random(1))
-    Loop(
+    make_loop(
         conn,
-        TOWN,
         ManualClock(MORNING),
         mind,
         translator=ScriptedTranslator(),

@@ -1,8 +1,5 @@
-"""What passes between the resident and people (see mail): friends' notes checked
-before it can find them (see screening), the letters it reads, rereads and writes
-back, or lets rest, and what it pins on the noticeboard, or takes down: a pin it has
-read an answer to comes down by itself a while after, if it has not taken it down
-already."""
+"""Mail: friends' notes checked first, the letters it reads, rereads, answers or
+lets rest, and its pins on the noticeboard (an answered one comes down by itself)."""
 
 import logging
 from collections.abc import Sequence
@@ -22,22 +19,14 @@ from hearth.thinking.writer import LetterContext, PinContext, Writer
 from hearth.town.clock import real_time
 from hearth.words import excerpt
 
-# How long, in real time, before trying again to check the notes waiting, after one
-# could not be checked (the allowance was spent, or the model could not be reached).
+# Real time to wait before checking the waiting notes again, after a check failed.
 SCREEN_AGAIN_AFTER = timedelta(minutes=5)
-
-# How strong the memory of reading a letter starts: letters matter.
+# How strong a memory starts: of reading a letter, and of pinning or taking down.
 LETTER_MEMORY_STRENGTH = 0.7
-
-# How strong the memory of pinning something, or taking it down, starts.
 PIN_MEMORY_STRENGTH = 0.5
-
-# How many of the earlier letters in a conversation it has in front of it when it
-# writes back: plenty to carry on from, with room for long ones.
+# The earlier letters of a conversation in front of it as it writes back.
 CONVERSATION_SHOWN = 10
-
-# How long, in real time, a pin stays up once the resident has read its first
-# answer, if it has not taken it down itself, so others have a while to answer too.
+# Real time an answered pin stays up, unless taken down, for others to answer too.
 PIN_UP_ONCE_ANSWERED = timedelta(days=2)
 
 log = logging.getLogger(__name__)
@@ -52,23 +41,19 @@ class Mail:
         writer: Writer | None = None,
         screener: Screener | None = None,
     ) -> None:
-        """`letters` keeps its letters, `board` the noticeboard, and `writer` writes
-        its replies and pins. `screener` checks friends' notes before the resident
-        can find them; without one, each waits unchecked."""
+        """`writer` writes its replies and pins; without a `screener`, friends'
+        notes wait unchecked."""
         self.life = life
         self.letters = letters
         self.board = board
         self.writer = writer
         self.screener = screener
-        # When to try again to check the notes waiting, in real time, after one
-        # could not be checked.
+        # When to check again, in real time, after a check failed.
         self._screen_after: datetime | None = None
 
     def screen_waiting(self, now: datetime) -> None:
-        """Check the friends' notes waiting to be checked, oldest first, before the
-        resident can find them (see screening). When one cannot be checked yet, the
-        rest wait with it, and none is tried again until SCREEN_AGAIN_AFTER has
-        passed (`now` is real time)."""
+        """Check the friends' notes waiting, oldest first (`now` is real time). One
+        that cannot be checked holds the rest until SCREEN_AGAIN_AFTER."""
         if self.screener is None or self.letters is None:
             return
         if self._screen_after is not None and now < self._screen_after:
@@ -91,8 +76,7 @@ class Mail:
         self._screen_after = None
 
     def write_letter(self, at: datetime, place: str) -> None:
-        """Write back to the conversation whose letters have waited longest since
-        they were read, or let it rest."""
+        """Answer, or let rest, the conversation read longest ago."""
         if self.writer is None or self.letters is None:
             return
         waiting = self.letters.unanswered()
@@ -104,8 +88,7 @@ class Mail:
             letter for letter in waiting if letter.conversation == conversation
         ]
         person = answering[0].person
-        # The rest of the conversation, which it can carry on from, and the pin it
-        # began with, if it did.
+        # The rest of the conversation, and the pin it began with, if any.
         whole = self.letters.conversation(conversation) if conversation else answering
         answered = {letter.id for letter in answering}
         earlier = [letter for letter in whole if letter.id not in answered]
@@ -117,16 +100,13 @@ class Mail:
             now=at,
             sender=sender,
             letters=answering,
-            # What they wrote brings back earlier days it touches on, and so do its
-            # promises to them.
+            # What they wrote, and its promises to them, bring back earlier days.
             recollections=self._recall_for_letter(person, answering, at),
             feelings=self.life.needs.describe(),
             today=self.life.feed_today(at),
             promises=([t.text for t in threads.promises_to(person)] if threads else ()),
             interests=self.life.described_interests(at),
-            # What they wrote, and who they are, bring up what it knows; the letters
-            # it is answering are already in front of it, and so are the earlier ones
-            # in their conversation.
+            # What it knows of them and their words, but the letters shown already.
             known=self.life.knowledge.known(
                 Moment(
                     text="\n".join(letter.text for letter in answering),
@@ -137,18 +117,16 @@ class Mail:
                 ),
                 at,
             ),
-            # Reading mail asks no model, so it is told how well it knows a friend
-            # as it writes back to them.
+            # Told here, as reading mail asks no model.
             friendship=None if friendship is None else told(sender, friendship),
             earlier=earlier,
             pin=pin,
         )
         written = self.writer.write_letter(context)
-        # The reply, and what it makes of writing it, go in together.
+        # The reply and what it makes of it go in together.
         with transaction(self.life.conn):
             if written is not None and written.text is None:
-                # It lets the conversation rest; taking the letter down takes what it
-                # made of it too (see hiding).
+                # Hiding the letter hides this too.
                 self.letters.rest(answering, at)
                 memory.add_feed(
                     at,
@@ -167,7 +145,7 @@ class Mail:
             if reply is None:
                 memory.add_feed(at, "did", "sat down to write back but found no words")
                 return
-            # Both come from the reply, so taking it down takes them too (see hiding).
+            # Tied to the reply, so hiding it hides them.
             memory.add_feed(at, "did", f"wrote back to {sender}", letter=reply.id)
             memory.remember(
                 at,
@@ -182,8 +160,8 @@ class Mail:
     def _recall_for_letter(
         self, person: str, answering: Sequence[Letter], at: datetime
     ) -> list[Recollection]:
-        """What it remembers when writing back to someone: memories about them,
-        those their letters touch on, and those linked to its promises to them."""
+        """What it remembers as it writes back: about them, what their letters
+        touch on, and its promises to them."""
         memory, threads = self.life.memory, self.life.threads
         recalled = memory.recall_about(
             person, at, cue="\n".join(letter.text for letter in answering)
@@ -198,9 +176,8 @@ class Mail:
         return sorted(recalled, key=lambda recollection: recollection.at)
 
     def read_mail(self, at: datetime, place: str) -> None:
-        """Read every letter waiting in the mailbox, and remember each one, all at
-        once: if it fails partway, none is read, and they are read on the next visit
-        as if for the first time."""
+        """Read and remember every waiting letter, all at once: if it fails
+        partway, none is read."""
         if self.letters is None:
             return
         memory = self.life.memory
@@ -224,13 +201,13 @@ class Mail:
                     )
                     self.board.answered(pin.id, at)
                 elif letter.in_reply_to is not None:
-                    # More in a conversation they are in the middle of.
+                    # A conversation going on.
                     read = f'read {sender}\'s next letter: "{letter.text}"'
                     remembered = f'{sender} wrote again: "{excerpt(letter.text)}"'
                 else:
                     read = f'read a note from {sender}: "{letter.text}"'
                     remembered = f'{sender} wrote: "{excerpt(letter.text)}"'
-                # Both come from the letter, so taking it down takes them too.
+                # Tied to the letter, so hiding it hides them.
                 memory.add_feed(at, "noticed", read, letter=letter.id)
                 memory.remember(
                     at,
@@ -245,21 +222,19 @@ class Mail:
         log.info("Read %d letters.", len(waiting))
 
     def reread_notes(self, at: datetime, place: str) -> None:
-        """Reread one of the notes it has had, from anyone, at random, and think of who
-        wrote it."""
+        """Reread a note from anyone, at random, and think of who wrote it."""
         if self.letters is None:
             return
-        notes = self.letters.read_notes()
-        if not notes:
+        note = self.letters.one_read_note(self.life.rng)
+        if note is None:
             return
-        note = self.life.rng.choice(notes)
         text = (
             f"reread a note from {name_of(note.person, self.life.known_people())}: "
             f'"{excerpt(note.text)}"'
         )
         with transaction(self.life.conn):
             self.life.reread(at, place, text, person=note.person, letter=note.id)
-            # What it remembers of them comes back, which counts as being reminded.
+            # Its memories of them come back, as being reminded.
             self.life.memory.recall_about(note.person, at, cue=note.text)
 
     def _pin_answered_by(self, about_wish: int | None) -> Pin | None:
@@ -281,8 +256,7 @@ class Mail:
             feelings=self.life.needs.describe(),
             today=today,
             interests=self.life.described_interests(at),
-            # What it noticed today, what is pinned already, and where it is bring up
-            # what it knows; anyone may read the board, so nothing tied to a person.
+            # Anyone may read the board, so nothing it knows tied to a person.
             known=self.life.knowledge.known(
                 Moment(
                     text="\n".join(noticed + [pin.text for pin in pinned]),
@@ -294,7 +268,7 @@ class Mail:
             ),
         )
         written = self.writer.write_pin(context)
-        # The pin, and what it makes of pinning it, go in together.
+        # The pin and what it makes of it go in together.
         with transaction(self.life.conn):
             pin = None
             if written is not None:
@@ -320,9 +294,8 @@ class Mail:
             self._took_down(self.board.take_down(at), at, place)
 
     def take_down_long_answered(self, at: datetime, now: datetime) -> None:
-        """Take down every pin whose first answer it read PIN_UP_ONCE_ANSWERED ago or
-        more (`now` is real time), if it has not taken it down itself: it has heard
-        enough about it."""
+        """Take down every pin whose first answer was read PIN_UP_ONCE_ANSWERED ago
+        or more (`now` is real time)."""
         if self.board is None:
             return
         clock = self.life.clock
