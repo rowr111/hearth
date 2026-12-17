@@ -1,23 +1,51 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { putOn, toggleSound } from "./town";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { type FakeEar, freshEar } from "../testing/audio";
+import { setSound, soundNow } from "./ear";
+import { door, putOn, toggleSound } from "./town";
 import { playTune, tunePlaying } from "./tunes";
 
-// jsdom has no sound: here it is awake, as after a click, but turning it on never
-// finishes, so the door never plays. The sound starts off.
-const sound = vi.hoisted(() => ({ on: false }));
-vi.mock("./ear", () => ({
-  earNow: () => ({ state: "running" }),
-  earOut: vi.fn(),
-  setSound: (on: boolean) => {
-    sound.on = on;
-  },
-  soundNow: () => (sound.on ? "on" : "off"),
-  wakeEar: () => new Promise(() => {}),
-}));
 vi.mock("./tunes");
 
+let ear: FakeEar;
+
+beforeEach(async () => {
+  ear = await freshEar();
+});
+
 afterEach(() => {
-  sound.on = false;
+  setSound(false);
+  Reflect.deleteProperty(document, "hidden");
+});
+
+// What the door played: when the creak's rough tone and the thump's noise start.
+function played() {
+  return {
+    creak: ear.oscillators
+      .filter((tone) => tone.type === "sawtooth")
+      .map((tone) => tone.started),
+    thump: ear.bursts.map((burst) => burst.started),
+  };
+}
+
+it("plays the door, a creak then a thump, only while the sound is on and heard", () => {
+  door();
+  setSound(true);
+  // Not yet let play by the browser.
+  ear.state = "suspended";
+  door();
+  ear.state = "running";
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    value: true,
+  });
+  door();
+  expect(played()).toEqual({ creak: [], thump: [] });
+  Reflect.deleteProperty(document, "hidden");
+  door();
+  const { creak, thump } = played();
+  expect(creak).toHaveLength(1);
+  expect(thump).toHaveLength(1);
+  expect(thump[0]).toBeGreaterThan(creak[0] ?? Number.POSITIVE_INFINITY);
 });
 
 it("puts on a tune from the jukebox whenever it can play, heard or not, never over one playing", () => {
@@ -30,9 +58,12 @@ it("puts on a tune from the jukebox whenever it can play, heard or not, never ov
   expect(playTune).toHaveBeenCalledOnce();
 });
 
-it("turns the sound on and off at the speaker", () => {
+it("turns the sound on and off at the speaker, the door playing once as it comes on", async () => {
   toggleSound();
-  expect(sound.on).toBe(true);
+  expect(soundNow()).toBe("on");
+  await vi.waitFor(() => expect(played().thump).toHaveLength(1));
+  expect(played().creak).toHaveLength(1);
   toggleSound();
-  expect(sound.on).toBe(false);
+  expect(soundNow()).toBe("off");
+  expect(played().thump).toHaveLength(1);
 });

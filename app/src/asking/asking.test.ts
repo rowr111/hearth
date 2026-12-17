@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { wait } from "../testing/testing";
 import {
+  ANSWER_EVERY_MS,
   ASK_AGAIN_MS,
   ASK_WAIT_MS,
   askAgain,
@@ -8,6 +10,7 @@ import {
   forgetAnswers,
   send,
   useAsked,
+  useLoaded,
 } from "./asking";
 
 // Whether the tab is hidden, and how many times hearth has answered.
@@ -35,13 +38,6 @@ afterEach(() => {
   vi.useRealTimers();
   Reflect.deleteProperty(document, "hidden");
 });
-
-// Let the time go by, and whatever it sets off finish.
-async function wait(ms: number) {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
-}
 
 async function setHidden(isHidden: boolean) {
   hidden = isHidden;
@@ -331,6 +327,19 @@ it("waits at the front door for a page's data asked with a search", async () => 
   expect(result.current).toEqual({ answered: 7 });
 });
 
+it("stops waiting at the front door once the page that asked is gone", async () => {
+  const fetching = queuedAtTheDoor(Number.POSITIVE_INFINITY, 200, {});
+  const { unmount } = renderHook(() =>
+    useAsked<{ answered: number }>("/api/friends?q=moss", 2000),
+  );
+  await wait(ANSWER_EVERY_MS);
+  const asked = fetching.mock.calls.length;
+  expect(asked).toBe(2);
+  unmount();
+  await wait(20_000);
+  expect(fetching).toHaveBeenCalledTimes(asked);
+});
+
 it("gives up on an answer that has not begun to come in time, and asks again", async () => {
   // The first request is held up, as behind another at a server that answers one at
   // a time: it never answers, unless it is stopped.
@@ -367,5 +376,30 @@ it("does not cut off an answer that has begun to come, however slowly", async ()
   const { result } = askEvery2s();
   await wait(ASK_WAIT_MS * 2);
   expect(result.current).toEqual({ answered: 1 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+function loadIn2s() {
+  return renderHook(() => useLoaded<{ answered: number }>("/api/x", 2000));
+}
+
+it("loads what does not change once, trying again a while after hearth cannot answer", async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const { result } = loadIn2s();
+  await wait(1999);
+  expect(result.current).toBeUndefined();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await wait(1);
+  expect(result.current).toEqual({ answered: 1 });
+  await wait(10_000);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("stops trying to load once the page that asked is gone", async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const { unmount } = loadIn2s();
+  await wait(0);
+  unmount();
+  await wait(10_000);
   expect(fetch).toHaveBeenCalledTimes(1);
 });

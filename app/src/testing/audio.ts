@@ -3,6 +3,7 @@
 // are the test's to set.
 
 import { vi } from "vitest";
+import { wakeEar } from "../sound/ear";
 
 class FakeParam {
   value = 0;
@@ -111,4 +112,19 @@ export function earMade(): FakeEar {
     throw new Error("No sound has been made.");
   }
   return made;
+}
+
+// The page's sound, woken on the stand-in and as new: the page makes it once and
+// keeps it, so what an earlier test set or played is cleared.
+export async function freshEar(): Promise<FakeEar> {
+  fakeEar();
+  await wakeEar();
+  const ear = earMade();
+  ear.currentTime = 0;
+  ear.state = "running";
+  ear.gains = [];
+  ear.oscillators = [];
+  ear.filters = [];
+  ear.bursts = [];
+  return ear;
 }

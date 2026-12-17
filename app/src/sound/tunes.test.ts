@@ -1,8 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { earMade, type FakeEar, fakeEar } from "../testing/audio";
+import { type FakeEar, freshEar } from "../testing/audio";
 import { fakeHearth } from "../testing/testing";
 import { tuneNotes } from "../testing/works";
-import { wakeEar } from "./ear";
 import { askTune, hertz, playTune, stopTune, tunePath } from "./tunes";
 
 // Tune 7, the one hearth has: the melody on the organ, the under part on the bell.
@@ -36,14 +35,8 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
-  fakeEar();
   asked = fakeHearth((path) => (path === tunePath(NUMBER) ? TUNE : undefined));
-  // The page makes its sound once and keeps it: here it is as new for each test.
-  await wakeEar();
-  ear = earMade();
-  ear.currentTime = 0;
-  ear.state = "running";
-  ear.oscillators = [];
+  ear = await freshEar();
 });
 
 afterEach(() => {

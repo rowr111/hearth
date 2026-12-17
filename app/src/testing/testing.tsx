@@ -1,8 +1,8 @@
 // What the app's tests share: hearth's values (moments, lists, letters), a stand-in
-// hearth, and a page rendered in the app. The town's and what the resident made
-// are beside it (see town and works).
+// hearth, a page rendered in the app, and time let go by. The town's and what the
+// resident made are beside it (see town and works).
 
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { vi } from "vitest";
@@ -170,6 +170,13 @@ export function sent(asked: ReturnType<typeof fakeHearth>) {
   return asked.mock.calls
     .filter(([, init]) => init?.method === "POST")
     .map(([path, init]) => [path, JSON.parse(String(init?.body))]);
+}
+
+// Let `ms` go by on Vitest's fake timers, and whatever that sets off finish.
+export async function wait(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 }
 
 // `page` rendered in a router at `path` (its route is the path without the query),

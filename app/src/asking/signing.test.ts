@@ -1,21 +1,26 @@
-import { expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import {
   codeKey,
   deviceKeys,
+  keepPairing,
+  keptPairing,
+  type Pairing,
   publicKey,
+  SIGNED,
   signature,
+  signedFields,
   signedText,
   typedCode,
 } from "./signing";
 
-// The same example as hearth's own test (tests/frontdoor/test_devices.py): a note
-// with Japanese in it, its fields not in the order they are signed in.
+// hearth's own test's example (tests/frontdoor/test_devices.py): a note with
+// Japanese in it, its fields not in the order they are signed in.
 const HELLO = String.fromCodePoint(0x3053, 0x3093, 0x306b, 0x3061, 0x306f);
 const FIELDS = { note: `Hello, Juniper! ${HELLO}`, from: "keeper", about: "" };
 const AT = 1764590400000;
 const NONCE = "AAECAwQFBgcICQoLDA0ODw";
-// And its signature by device 1, with the key of the device hearth's tests pair
-// (tests/front_door.py), with that key's public half.
+// Its signature by device 1, with the key hearth's tests pair (tests/front_door.py),
+// and that key's public half.
 const DEVICE_SIGNATURE =
   "d2jnQaWdzoUSpzA44T09kOOw10yRjRlQU-0QbqvLpfmNLQkERo6_P2w-0NnmxY3YGT4DUTwolz9AFRYXxc0pRw";
 const DEVICE_PUBLIC_KEY =
@@ -25,8 +30,8 @@ const DEVICE_PUBLIC_KEY =
 const DEVICE_KEY = { name: "ECDSA", namedCurve: "P-256" };
 const DEVICE_SIGNING = { name: "ECDSA", hash: "SHA-256" };
 
-// Whether `signed`, a device's signature in base64url, is `text`'s, by the device
-// whose public key is `key`, as a browser checks it.
+// Whether `signed` (base64url) is `text`'s signature by the device whose public key
+// is `key`.
 async function checks(
   key: string,
   text: Uint8Array<ArrayBuffer>,
@@ -47,11 +52,57 @@ async function checks(
   );
 }
 
-// The bytes `text` is in base64url, with no padding.
+// The bytes of unpadded base64url `text`.
 function unbase64url(text: string): Uint8Array<ArrayBuffer> {
   const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
+
+// The browser's database for pages (IndexedDB) stood in for, as jsdom has none: its
+// stores kept in memory, each request answered a moment later, as a browser does.
+function fakeIndexedDB() {
+  const stores = new Map<string, Map<unknown, unknown>>();
+  const later = (then: () => void) => setTimeout(then);
+  const database = {
+    createObjectStore: (name: string) => stores.set(name, new Map()),
+    transaction(name: string) {
+      const kept = stores.get(name) ?? new Map();
+      const transaction = {
+        oncomplete: () => {},
+        objectStore: () => ({
+          get: (key: unknown) => ({ result: kept.get(key) }),
+          put(value: unknown, key: unknown) {
+            kept.set(key, value);
+            return { result: key };
+          },
+        }),
+      };
+      later(() => transaction.oncomplete());
+      return transaction;
+    },
+    close: () => {},
+  };
+  return {
+    open() {
+      const opening = {
+        result: database,
+        onupgradeneeded: () => {},
+        onsuccess: () => {},
+      };
+      later(() => {
+        if (stores.size === 0) {
+          opening.onupgradeneeded();
+        }
+        opening.onsuccess();
+      });
+      return opening;
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", fakeIndexedDB());
+});
 
 it("signs a form as hearth checks it", async () => {
   const key = await codeKey("MZXW6YTBOI2DMNBVGQ3TQOJQG");
@@ -110,4 +161,40 @@ it("signs with a key of the device's own, its private half never read back", asy
   await expect(
     crypto.subtle.exportKey("pkcs8", keys.privateKey),
   ).rejects.toThrow();
+});
+
+it("keeps the device's pairing and gives it back", async () => {
+  expect(await keptPairing()).toBeNull();
+  const keys = await deviceKeys();
+  await keepPairing({ device: "4", key: keys.privateKey });
+  const kept = await keptPairing();
+  expect(kept?.device).toBe("4");
+  expect(kept?.key).toBe(keys.privateKey);
+});
+
+it("gives back nothing kept but a device and a key of its own", async () => {
+  const code = await codeKey("MZXW6YTBOI2DMNBVGQ3TQOJQG");
+  await keepPairing({ device: "4", key: code });
+  expect(await keptPairing()).toBeNull();
+  const keys = await deviceKeys();
+  await keepPairing({ key: keys.privateKey } as unknown as Pairing);
+  expect(await keptPairing()).toBeNull();
+});
+
+it("sends a form's fields as they are from a device not paired", async () => {
+  expect(await signedFields("/api/note", FIELDS)).toEqual(FIELDS);
+});
+
+it("signs a form's fields from a paired device, as hearth checks them", async () => {
+  const keys = await deviceKeys();
+  await keepPairing({ device: "4", key: keys.privateKey });
+  const { [SIGNED]: signed = "", ...sent } = await signedFields(
+    "/api/note",
+    FIELDS,
+  );
+  expect(sent).toEqual(FIELDS);
+  const [device, at, nonce = "", signedBy = ""] = signed.split(".");
+  expect(device).toBe("4");
+  const text = signedText("/api/note", "4", Number(at), nonce, FIELDS);
+  expect(await checks(await publicKey(keys), text, signedBy)).toBe(true);
 });

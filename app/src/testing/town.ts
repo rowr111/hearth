@@ -1,7 +1,40 @@
-// The town as hearth gives it: its words, its map and state, and the gift form.
+// The town as hearth gives it (its words, its map and state, and the gift form), and
+// a canvas it can be drawn on.
 
+import { vi } from "vitest";
 import type { GiftForm, TownWords } from "../data/town";
 import type { TownMap, TownState } from "../town/canvas/types";
+
+// A canvas's pen (its 2D context) that draws nothing: whatever is asked of it, or of
+// anything it gives, does nothing and gives the same again.
+const NOTHING: unknown = new Proxy(() => {}, {
+  get: (_, name) =>
+    typeof name === "symbol" || name === "then" ? undefined : NOTHING,
+  set: () => true,
+  apply: () => NOTHING,
+});
+
+// Until the test ends, canvases give that pen, and pixels can be made (the browser's
+// ImageData, which jsdom lacks): the town is drawn as on a page, though nothing
+// shows, so a click finds what was drawn where it lands.
+export function drawableTown() {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+    NOTHING as RenderingContext,
+  );
+  vi.stubGlobal(
+    "ImageData",
+    class {
+      width: number;
+      height: number;
+      data: Uint8ClampedArray;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+        this.data = new Uint8ClampedArray(width * height * 4);
+      }
+    },
+  );
+}
 
 // What the town's own parts say, as hearth sends them with the Town page.
 export const TOWN_WORDS: TownWords = {
