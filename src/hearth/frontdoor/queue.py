@@ -22,9 +22,10 @@ import logging
 import re
 import sqlite3
 from collections.abc import Iterable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from http import HTTPStatus
+from typing import Self
 
 from hearth import storage
 from hearth.frontdoor.devices import PAIR, Device, Devices, NotTaken, Unsigned
@@ -125,86 +126,143 @@ class Answers:
             )
 
 
-def do_item(context: PageContext, conn: sqlite3.Connection, item: object) -> None:
+@dataclass(frozen=True, slots=True)
+class Ask:
+    """What an item hearth can do asks: `kind`, one of the app's actions, the front
+    door's own or PAIR, or for the owner one of READS (`reads`, a GET); by `person`,
+    KEEPER, SOMEONE or a friend's id; with a form's `fields`."""
+
+    kind: str
+    person: str
+    reads: bool
+    fields: Mapping[str, str]
+
+    @classmethod
+    def read(cls, given: Mapping[str, object]) -> Self | None:
+        """What `given` asks, or None if hearth cannot do it (see the module)."""
+        kind, person = given.get("kind"), given.get("person")
+        fields, language = given.get("fields"), given.get("language")
+        method = given.get("method", "POST")
+        if not (
+            isinstance(language, str)
+            and language in LANGUAGES
+            and method in ("POST", "GET")
+            and isinstance(kind, str)
+            and isinstance(person, str)
+            and is_form(fields)
+            # No longer than a form could be, as JSON.
+            and len(json.dumps(fields).encode("utf-8")) <= MAX_BODY_BYTES
+        ):
+            return None
+        asks = cls(kind, person, method == "GET", fields)
+        return asks if asks.allowed else None
+
+    @property
+    def action(self) -> tuple[Action, str] | None:
+        """What doing it is, one of the app's actions or the front door's own, with
+        what it is, for the log; None for a read or a pairing."""
+        if self.reads:
+            return None
+        return APP_ACTIONS.get(self.kind) or DOOR_ACTIONS.get(self.kind)
+
+    @property
+    def pairs(self) -> bool:
+        return self.kind == PAIR and not self.reads
+
+    @property
+    def allowed(self) -> bool:
+        """Whether it is one hearth does, and its person may ask it."""
+        if self.reads:
+            known = self.kind in READS
+        else:
+            known = self.action is not None or self.pairs
+        theirs = self.person == KEEPER or (
+            not self.reads and self.kind in _friends_actions(self.person)
+        )
+        return known and theirs
+
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    """An item from the front door's queue, read once: its `id` to answer it by,
+    the `language` to answer in (ENGLISH if it names none the pages have), and what
+    it `asks`, or None if hearth cannot do it, and it is refused. `kind` and
+    `person` are as given, if text, for the log."""
+
+    id: str
+    language: str
+    asks: Ask | None
+    kind: str | None = None
+    person: str | None = None
+
+    @classmethod
+    def read(cls, given: object) -> Self | None:
+        """`given`, as the front door gave it; None if it has no id to answer it
+        by."""
+        if not isinstance(given, dict):
+            return None
+        item_id, language = given.get("id"), given.get("language")
+        if not (isinstance(item_id, str) and ITEM_ID.fullmatch(item_id)):
+            return None
+        if not (isinstance(language, str) and language in LANGUAGES):
+            language = ENGLISH
+        kind, person = given.get("kind"), given.get("person")
+        return cls(
+            item_id,
+            language,
+            Ask.read(given),
+            kind if isinstance(kind, str) else None,
+            person if isinstance(person, str) else None,
+        )
+
+
+def do_item(context: PageContext, conn: sqlite3.Connection, item: Item) -> None:
     """Do `item` as its asker's page would, and keep its answer to send, in one
     transaction; or, if it was done before, send its answer again. Raises
     sqlite3.Error, having done nothing, if the database cannot be written just now,
     so it is done when given again."""
-    item_id = item.get("id") if isinstance(item, dict) else None
-    if (
-        not isinstance(item, dict)
-        or not isinstance(item_id, str)
-        or not ITEM_ID.fullmatch(item_id)
-    ):
-        log.warning(
-            "The front door gave hearth an item with no id to answer it by; it is "
-            "left be."
-        )
-        return
-    language = item.get("language")
-    if not (isinstance(language, str) and language in LANGUAGES):
-        language = ENGLISH
-    person = item.get("person")
     # As the asker's own page at the front door: what a friend's says is said to
-    # them, and someone's is the public view's. One naming no one is refused.
-    viewer = Viewer.at_front_door(person) if isinstance(person, str) else context.viewer
-    asked = replace(context, viewer=viewer, language=language)
+    # them, and someone's is the public view's.
+    asks = item.asks
+    viewer = context.viewer if asks is None else Viewer.at_front_door(asks.person)
+    asked = replace(context, viewer=viewer, language=item.language)
     answers = Answers(conn)
     with storage.transaction(conn):
-        if answers.answer(item_id) is not None:
-            answers.send_again(item_id)
+        if answers.answer(item.id) is not None:
+            answers.send_again(item.id)
             return
-        answer = _answer(asked, conn, item)
+        answer = _answer(asked, conn, asks)
         if len(json.dumps(answer)) > MOST_ANSWER_BYTES:
             # Too big for the front door to take, it would stop every answer
             # after it: what it did stays done, and it says it is too big.
             log.warning(
                 "The answer to %r from the front door is too big to send back; it "
                 "says so in its place.",
-                item.get("kind"),
+                item.kind,
             )
             answer = _refused(
                 refusal(asked.words, HTTPStatus.INTERNAL_SERVER_ERROR, "too_big")
             )
-        answers.keep(item_id, answer, real_clock(context.clock).now())
-    asker = {KEEPER: "the owner", SOMEONE: "someone"}.get(person, "a friend")
-    log.info(
-        "From the front door, %r for %s: %s.", item.get("kind"), asker, answer["status"]
-    )
+        answers.keep(item.id, answer, real_clock(context.clock).now())
+    asker = {KEEPER: "the owner", SOMEONE: "someone"}.get(item.person, "a friend")
+    log.info("From the front door, %r for %s: %s.", item.kind, asker, answer["status"])
 
 
-def _answer(
-    context: PageContext, conn: sqlite3.Connection, item: Mapping[str, object]
-) -> Answer:
-    """The answer to `item`, done or made as the page would; or refused, and not
-    done, if it is not an item hearth can do (see the module)."""
-    kind, person, fields = item.get("kind"), item.get("person"), item.get("fields")
-    language, method = item.get("language"), item.get("method", "POST")
-    reads = method == "GET"
-    action = _action(kind) if isinstance(kind, str) and not reads else None
-    pairs = kind == PAIR and not reads
-    if not (
-        isinstance(language, str)
-        and language in LANGUAGES
-        and method in ("POST", "GET")
-        and isinstance(kind, str)
-        and (kind in READS if reads else action is not None or pairs)
-        and isinstance(person, str)
-        and (person == KEEPER or (not reads and kind in _friends_actions(person)))
-        and is_form(fields)
-        # No longer than a form could be, as JSON.
-        and len(json.dumps(fields).encode("utf-8")) <= MAX_BODY_BYTES
-    ):
+def _answer(context: PageContext, conn: sqlite3.Connection, asks: Ask | None) -> Answer:
+    """The answer to what an item `asks`, done or made as the page would; or
+    refused, and not done, if hearth cannot do it."""
+    if asks is None:
         return _refused(refusal(context.words, HTTPStatus.BAD_REQUEST, "status.400"))
-    if person == KEEPER and not reads:
+    person, fields = asks.person, asks.fields
+    if person == KEEPER and not asks.reads:
         # Only what a device of the owner's signed is theirs (see devices).
         now = real_clock(context.clock).now()
         try:
-            device, fields = Devices(conn).signer(kind, fields, now)
+            device, fields = Devices(conn).signer(asks.kind, fields, now)
         except NotTaken as error:
             status, key = NOT_TAKEN[error.why]
             return _refused(refusal(context.words, status, key))
-        if pairs:
+        if asks.pairs:
             return {
                 "status": int(HTTPStatus.OK),
                 "body": _paired(context.words, device),
@@ -218,12 +276,12 @@ def _answer(
         # trying friends' notes on this machine, and a note in a friend's name from
         # the door would not be theirs.
         fields = {**fields, "from": KEEPER}
-    act, what = action if action is not None else (None, "make the page's data")
+    act, what = asks.action or (None, "make the page's data")
     try:
         with storage.transaction(conn):
             if act is None:
                 query = {name: [value] for name, value in fields.items()}
-                body = APP_DATA[kind](context, query)
+                body = APP_DATA[asks.kind](context, query)
             else:
                 body = act(context, conn, fields)
     except Refused as refused:
@@ -258,9 +316,3 @@ def _friends_actions(person: str) -> frozenset[str]:
     """What `person`, not the owner, may ask: a friend, FRIEND_ACTIONS; someone the
     front door does not name, ANONYMOUS_ACTIONS."""
     return ANONYMOUS_ACTIONS if person == SOMEONE else FRIEND_ACTIONS
-
-
-def _action(kind: str) -> tuple[Action, str] | None:
-    """What doing an item of `kind` is: one of the app's actions, or of those asked
-    at the front door alone, with what it is, for the log; or None."""
-    return APP_ACTIONS.get(kind) or DOOR_ACTIONS.get(kind)

@@ -14,7 +14,7 @@ from gifting import BELL, CAKE
 
 from hearth import storage
 from hearth.frontdoor.devices import PAIR, Devices
-from hearth.frontdoor.queue import MOST_ANSWER_BYTES, Answers, do_item
+from hearth.frontdoor.queue import MOST_ANSWER_BYTES, Answers, Item, do_item
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.resident.crafts import Crafts, ProposedCraft
@@ -43,6 +43,11 @@ def town(tmp_path):
     paired_device(conn)
     yield conn, load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
     conn.close()
+
+
+def do(context, conn, given):
+    """Do the item `given` as the Sender does: read, then done."""
+    do_item(context, conn, Item.read(given))
 
 
 def answered(conn, given):
@@ -112,7 +117,7 @@ def test_each_of_the_owner_s_actions_is_done_as_the_page_does_it(
 ):
     conn, owner = town
     given = item(fields(conn), kind=kind)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == {"status": 200, "body": {"said": said}}
     assert Answers(conn).to_send() == {given["id"]: answered(conn, given)}
 
@@ -120,7 +125,7 @@ def test_each_of_the_owner_s_actions_is_done_as_the_page_does_it(
 def test_the_owner_at_the_door_leaves_notes_only_as_themselves(town):
     conn, owner = town
     mossy = People(conn).add("Mossy", NOW)
-    do_item(owner, conn, item({"note": "From the door.", "from": mossy.id}))
+    do(owner, conn, item({"note": "From the door.", "from": mossy.id}))
     assert letters(conn) == [(KEEPER, "From the door.")]
     # Their note page at the door offers no one else to write as.
     door = replace(owner, viewer=Viewer.at_front_door(KEEPER), token="")
@@ -133,7 +138,7 @@ def test_a_friend_may_leave_a_note_only_as_themselves(town):
     mossy = People(conn).add("Mossy", NOW)
     bea = People(conn).add("Bea", NOW)
     given = item({"note": "Hi Juniper!", "from": bea.id}, person=mossy.id)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     [sent] = Letters(conn).waiting_to_screen()
     # Said to them, with their note.
     assert answered(conn, given) == {
@@ -151,7 +156,7 @@ def test_a_friend_may_leave_a_note_only_as_themselves(town):
         ("/api/hide", {"letter": str(sent.id)}),
     ):
         given = item(fields, kind=kind, person=mossy.id)
-        do_item(owner, conn, given)
+        do(owner, conn, given)
         assert answered(conn, given) == BAD_REQUEST
     assert People(conn).get(bea.id).revoked_at is None
     assert letters(conn) == [(mossy.id, "Hi Juniper!")]
@@ -165,7 +170,7 @@ def test_a_friend_writes_back_only_in_their_own_conversation(town):
     beas = store.leave(bea.id, NOW, "Hello!")
     for conversation in (theirs.conversation, beas.conversation):
         fields = {"note": "Me again.", "conversation": str(conversation)}
-        do_item(owner, conn, item(fields, person=mossy.id))
+        do(owner, conn, item(fields, person=mossy.id))
     first = {theirs.id, beas.id}
     again = [
         (letter.person, letter.conversation)
@@ -181,7 +186,7 @@ def test_a_friend_leaves_a_gift_as_themselves(town):
     bea = People(conn).add("Bea", NOW)
     fields = {**gift_offered(conn, mossy.id), "from": bea.id}
     given = item(fields, kind="/api/gift", person=mossy.id)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     said = "You left a brass bell in the willow's hollow for Juniper to find."
     assert answered(conn, given) == {"status": 200, "body": {"said": said}}
     [waiting] = Finds(conn, ()).waiting()
@@ -195,14 +200,14 @@ def test_someone_the_front_door_does_not_name_may_only_leave_a_gift_anonymously(
     mossy = People(conn).add("Mossy", NOW)
     chosen = gift_offered(conn, mossy.id)
     given = item({**chosen, "anonymous": "1"}, kind="/api/gift", person=SOMEONE)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given)["status"] == 200
     [waiting] = Finds(conn, ()).waiting()
     assert waiting.given_by is None
     # Not a gift by name, nor a note.
     for kind, fields in (("/api/gift", chosen), ("/api/note", {"note": "Hi!"})):
         given = item(fields, kind=kind, person=SOMEONE)
-        do_item(owner, conn, given)
+        do(owner, conn, given)
         assert answered(conn, given) == BAD_REQUEST
     assert letters(conn) == []
     assert len(Finds(conn, ()).waiting()) == 1
@@ -212,9 +217,9 @@ def test_a_friend_who_has_left_the_day_s_notes_is_told_in_hours(town):
     conn, owner = town
     mossy = People(conn).add("Mossy", NOW)
     for number in range(3):
-        do_item(owner, conn, item({"note": f"Note {number}."}, person=mossy.id))
+        do(owner, conn, item({"note": f"Note {number}."}, person=mossy.id))
     given = item({"note": "One more!"}, person=mossy.id, language="ja")
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     ja = owner.assets.wording["ja"]
     when = ja.say("time.in_hours", count=24)
     assert answered(conn, given) == {
@@ -241,7 +246,7 @@ def test_a_friend_who_has_left_the_day_s_notes_is_told_in_hours(town):
 )
 def test_what_hearth_cannot_do_is_refused_and_not_done(town, given):
     conn, owner = town
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == BAD_REQUEST
     assert letters(conn) == []
 
@@ -249,26 +254,22 @@ def test_what_hearth_cannot_do_is_refused_and_not_done(town, given):
 @pytest.mark.parametrize(
     "given", ["Hi", {"id": "../store"}, {"id": 5}, {**item({"note": "Hi"}), "id": None}]
 )
-def test_an_item_with_no_id_to_answer_by_is_left_be(town, given, caplog):
-    conn, owner = town
-    do_item(owner, conn, given)
-    assert Answers(conn).to_send() == {}
-    assert letters(conn) == []
-    assert "no id to answer it by" in caplog.text
+def test_an_item_with_no_id_to_answer_by_is_not_read(given):
+    assert Item.read(given) is None
 
 
 def test_an_item_is_done_once_and_its_answer_sent_until_the_front_door_has_it(town):
     conn, owner = town
     given = item({"note": "Hello!"})
-    do_item(owner, conn, given)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
+    do(owner, conn, given)
     assert letters(conn) == [(KEEPER, "Hello!")]
     answers = Answers(conn)
     assert list(answers.to_send()) == [given["id"]]
     answers.delivered([given["id"]], NOW)
     assert answers.to_send() == {}
     # Given again, it does not have it after all: the answer goes again.
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert list(answers.to_send()) == [given["id"]]
     assert letters(conn) == [(KEEPER, "Hello!")]
 
@@ -276,8 +277,8 @@ def test_an_item_is_done_once_and_its_answer_sent_until_the_front_door_has_it(to
 def test_an_answer_the_front_door_has_is_forgotten_a_day_on(town):
     conn, owner = town
     first, second = item({"note": "One."}), item({"note": "Two."})
-    do_item(owner, conn, first)
-    do_item(owner, conn, second)
+    do(owner, conn, first)
+    do(owner, conn, second)
     answers = Answers(conn)
     answers.delivered([first["id"]], NOW)
     answers.delivered([], NOW + timedelta(days=1) - timedelta(seconds=1))
@@ -292,13 +293,13 @@ def test_the_answer_is_in_the_asker_s_language_and_says_why_it_was_refused(town)
     conn, owner = town
     japanese = replace(owner, language="ja").words
     given = item({"note": "Hello!"}, language="ja")
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == {
         "status": 200,
         "body": {"said": japanese.say("note.sent")},
     }
     given = item({"letter": "99"}, kind="/api/hide", language="ja")
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == {
         "status": 409,
         "body": {"refused": [japanese.say("errors.letter_gone")]},
@@ -314,7 +315,7 @@ def test_an_item_hearth_fails_at_is_answered_not_given_again(town, monkeypatch):
 
     monkeypatch.setitem(web.APP_ACTIONS, "/api/note", (broken, "save the note"))
     given = item({"note": "Hello!"})
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == {
         "status": 500,
         "body": {"refused": ["Internal Server Error."]},
@@ -333,10 +334,10 @@ def test_when_the_database_cannot_be_written_the_item_is_done_later(town, monkey
     monkeypatch.setitem(web.APP_ACTIONS, "/api/note", (locked, "save the note"))
     given = item({"note": "Hello!"})
     with pytest.raises(sqlite3.OperationalError):
-        do_item(owner, conn, given)
+        do(owner, conn, given)
     assert answered(conn, given) is None
     monkeypatch.setitem(web.APP_ACTIONS, "/api/note", note)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given)["status"] == 200
     assert letters(conn) == [(KEEPER, "Hello!")]
 
@@ -352,23 +353,23 @@ def test_what_an_item_wrote_goes_in_only_with_the_record_of_its_answer(
     monkeypatch.setattr(Answers, "keep", full)
     given = item({"note": "Hello!"})
     with pytest.raises(sqlite3.OperationalError):
-        do_item(owner, conn, given)
+        do(owner, conn, given)
     # Done again when it is given again, not twice.
     assert letters(conn) == []
     monkeypatch.undo()
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert letters(conn) == [(KEEPER, "Hello!")]
 
 
 def test_each_item_done_is_logged(town, caplog):
     conn, owner = town
     caplog.set_level(logging.INFO, logger="hearth.frontdoor.queue")
-    do_item(owner, conn, item({"note": "Hello!"}))
+    do(owner, conn, item({"note": "Hello!"}))
     assert "From the front door, '/api/note' for the owner: 200." in caplog.text
     # What the front door names an item is logged as written, so no line it sends
     # can pass for another.
     caplog.clear()
-    do_item(owner, conn, item({}, kind="/api/x\n[made up] line"))
+    do(owner, conn, item({}, kind="/api/x\n[made up] line"))
     assert "'/api/x\\n[made up] line'" in caplog.text
     assert "\n[made up]" not in caplog.text
 
@@ -381,7 +382,7 @@ def test_an_answer_too_big_to_send_back_is_kept_as_a_refusal(town, monkeypatch):
 
     monkeypatch.setitem(web.APP_ACTIONS, "/api/note", (huge, "say a lot"))
     given = item({"note": "Hello!"})
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == {
         "status": 500,
         "body": {
@@ -407,7 +408,7 @@ def test_the_owner_s_page_asked_with_a_search_or_a_question_is_made_here(town):
             note(door, hiding=str(letter.id)),
         ),
     ):
-        do_item(owner, conn, given)
+        do(owner, conn, given)
         # As it is kept, as JSON.
         assert answered(conn, given) == {
             "status": 200,
@@ -428,14 +429,14 @@ def test_the_owner_s_page_asked_with_a_search_or_a_question_is_made_here(town):
 )
 def test_only_the_owner_s_pages_may_be_asked_for_and_only_by_the_owner(town, given):
     conn, owner = town
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == BAD_REQUEST
 
 
 def test_the_owner_invites_and_asks_new_links_at_the_front_door_alone(town):
     conn, owner = town
     given = item({"username": "Moss"}, kind="/api/invite")
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     (moss,) = People(conn).everyone()
     body = {"person": moss.id, "name": "Moss"}
     assert answered(conn, given)["body"] == {
@@ -443,7 +444,7 @@ def test_the_owner_invites_and_asks_new_links_at_the_front_door_alone(town):
         **body,
     }
     given = item({"person": moss.id}, kind="/api/link")
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given)["status"] == 200
     assert {key: answered(conn, given)["body"][key] for key in body} == body
     # A friend may do neither.
@@ -452,7 +453,7 @@ def test_the_owner_invites_and_asks_new_links_at_the_front_door_alone(town):
         ("/api/link", {"person": moss.id}),
     ):
         given = item(fields, kind=kind, person=moss.id)
-        do_item(owner, conn, given)
+        do(owner, conn, given)
         assert answered(conn, given) == BAD_REQUEST
     assert [person.username for person in People(conn).everyone()] == ["Moss"]
 
@@ -464,7 +465,7 @@ def test_the_owner_invites_and_asks_new_links_at_the_front_door_alone(town):
 def test_the_owner_s_form_not_signed_by_a_device_of_theirs_is_refused(town, fields):
     conn, owner = town
     given = item(fields, signed_at=None)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == {
         "status": 403,
         "body": {"refused": [owner.words.say("errors.device.unpaired")]},
@@ -476,15 +477,15 @@ def test_a_device_is_paired_at_the_front_door_and_said_so(town):
     conn, owner = town
     code = Devices(conn).new_code("phone", NOW)
     given = item(pairing(code), kind=PAIR, signed_at=None)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == {
         "status": 200,
         "body": {"said": "This device is paired as phone.", "device": "2"},
     }
     # Only by the owner, and only with a code waiting.
     given = item(pairing(code), kind=PAIR, signed_at=None)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given)["status"] == 403
     given = item({}, kind=PAIR, person=FRIEND)
-    do_item(owner, conn, given)
+    do(owner, conn, given)
     assert answered(conn, given) == BAD_REQUEST

@@ -1,19 +1,15 @@
-"""Sending the front door what it serves, made here, so browsers never reach this
-machine.
+"""Sending the front door what it serves, so browsers never reach this machine.
 
 The shell (the app, stylesheet, art and map) goes whenever the front door has
-another version. The data goes in rounds, the town's state every second and the
-rest every other: only what changed, or what has not gone for RESEND_AFTER. After
-any failure everything goes again. Paintings' pictures and tunes' notes go once
-each, before the data that names them.
+another version; the data in rounds, only what changed or has not gone for
+RESEND_AFTER, and all of it after a failure; paintings and tunes once each, before
+the data naming them. Then hearth takes its turn at the queue: it brings its
+answers and the revoked friends, and is given what came in, who is watching (each
+has their view sent beside the public view) and what is wanted.
 
-Then hearth takes its turn at the front door's queue: it brings its answers and the
-revoked friends, and is given what came in, who is watching and what is wanted.
-Each one watching has their view sent beside the public view while they are there.
-
-Every request is signed (HMAC-SHA256 over its time, path and body, each time later
-than the last), packed into letters and digits alone, so a host's web firewall
-finds nothing in it to turn away, and sent over one connection kept open.
+Every request is signed (HMAC-SHA256 over its time, path and body, each later than
+the last) and packed into letters and digits, so a host's web firewall finds
+nothing to turn away.
 """
 
 import base64
@@ -27,12 +23,13 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from functools import partial
+from typing import Self
 from urllib.parse import urlsplit
 
 from hearth import storage
-from hearth.frontdoor.queue import ITEM_ID, Answers, do_item
+from hearth.frontdoor.queue import Answers, Item, do_item
 from hearth.languages import LANGUAGES
 from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.making.paintings import picture_file
@@ -115,6 +112,65 @@ class NotTaken(Exception):
     refused it."""
 
 
+@dataclass(slots=True, eq=False)
+class _View:
+    """A view the front door is sent, by its name for it (`person`): the public
+    view (ANYONE), the owner's (KEEPER) or a friend's (their id), made from
+    `context`. `sent` is what was last sent of it, `wanted` what else is wanted in
+    it, and `whole` whether all of it goes next round."""
+
+    person: str
+    context: PageContext
+    sent: Sent = field(default_factory=dict)
+    wanted: ViewData = field(default_factory=dict)
+    whole: bool = True
+
+    @classmethod
+    def of(cls, person: str, context: PageContext) -> Self:
+        """The view of `person`, made from `context` as they see it at the front
+        door."""
+        viewer = Viewer.at_front_door(SOMEONE if person == ANYONE else person)
+        return cls(person, replace(context, viewer=viewer))
+
+    @property
+    def pages(self) -> ViewData:
+        """The data its person may be sent: the public's, the owner's or a
+        friend's."""
+        if self.person == ANYONE:
+            return PUBLIC_DATA
+        return OWNER_DATA if self.person == KEEPER else FRIEND_DATA
+
+    @property
+    def data(self) -> ViewData:
+        """Its pages, with what is wanted in it."""
+        return {**self.pages, **self.wanted}
+
+    def due(self, made: Made, now: float) -> Made:
+        """What of `made` is new, changed, or due again after RESEND_AFTER."""
+        due: Made = {}
+        for key, (text, said) in made.items():
+            sent = self.sent.get(key)
+            if sent is None or sent[0] != said or now - sent[1] >= RESEND_AFTER:
+                due[key] = (text, said)
+        return due
+
+    def note_sent(self, made: Made, at: float) -> None:
+        """`made` was sent `at`."""
+        for key, (_, said) in made.items():
+            self.sent[key] = (said, at)
+
+    def want(self, wanted: ViewData) -> None:
+        """Want `wanted` in it from now: all of it goes next round if any of it is
+        new, and what is no longer wanted is forgotten as sent, to go again if it
+        is wanted again."""
+        if set(wanted) - set(self.wanted):
+            self.whole = True
+        for path in set(self.wanted) - set(wanted):
+            for language in LANGUAGES:
+                self.sent.pop((language, path), None)
+        self.wanted = wanted
+
+
 class Sender:
     """Sends the front door at `address` what it serves, signed with `secret`, and
     does what came in at the door as the owner's page would. `clock` tells when to
@@ -131,14 +187,14 @@ class Sender:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         context = served(context, app)
-        # Anyone's view and the owner's, without hearth's own page's form token: the
-        # front door checks its own forms. The owner's also does what came in.
-        anyone = Viewer.at_front_door(SOMEONE)
-        self._context = replace(context, viewer=anyone, token="")
+        # Without hearth's own page's form token: the front door checks its own
+        # forms. The owner's context also does what came in, and every view is
+        # made from it.
         owner = Viewer.at_front_door(KEEPER)
         self._owner = replace(context, viewer=owner, token="")
+        public = _View.of(ANYONE, self._owner)
         self._version = context.assets.version
-        self._shell = as_json(shell(self._context, app)).encode("utf-8")
+        self._shell = as_json(shell(public.context, app)).encode("utf-8")
         self._secret = secret.encode("utf-8")
         self._connection = Connection(address)
         self._post = post or self._connection.post
@@ -147,16 +203,12 @@ class Sender:
         # one to do what comes in, and one the pages read through.
         self._conn: sqlite3.Connection | None = None
         self._reader: sqlite3.Connection | None = None
-        # What was last sent of the public view and of each view watched, and who
-        # has just come, so all of their view goes next round.
-        self._sent: Sent = {}
-        self._sent_views: dict[str, Sent] = {}
-        self._came: set[str] = set()
+        # Each view sent, by the front door's name for it: the public view always,
+        # first, and the owner's and each friend's while they watch.
+        self._views: dict[str, _View] = {ANYONE: public}
         # Who was watching at the last turn; replaced whole, as another thread reads
         # it.
         self._watching: frozenset[str] = frozenset()
-        # What was wanted at the last turn, by whose view it is in.
-        self._wanted: dict[str, ViewData] = {}
         # The shell the front door has (None if not known), and the paintings and
         # tunes it has, by kind (a kind not known is left out).
         self._front_door_shell: str | None = None
@@ -202,22 +254,15 @@ class Sender:
         self._rounds += 1
         once: Once = {}
         try:
-            made = self._make(
-                self._context,
-                self._data_for(ANYONE),
-                everything or ANYONE in self._came,
-                once,
-            )
-            views = {
-                person: self._make(
-                    *self._view_of(person), everything or person in self._came, once
-                )
-                for person in self._sent_views
+            made = {
+                person: self._make(view, everything or view.whole, once)
+                for person, view in self._views.items()
             }
-            self._came.clear()
         except sqlite3.Error:
             log.exception("Could not read the database for the front door.")
             return
+        for view in self._views.values():
+            view.whole = False
         try:
             if self._front_door_shell != self._version:
                 said = self._push(SHELL_PATH, self._shell)
@@ -225,22 +270,18 @@ class Sender:
                 self._front_door_works = _held_of(said)
             if everything:
                 self._send_works()
-            due = self._due(made, self._sent)
-            views_due = {
+            now = self._clock()
+            due = {
                 person: view_due
-                for person, view in views.items()
-                if (view_due := self._due(view, self._sent_views[person]))
+                for person, view in self._views.items()
+                if (view_due := view.due(made[person], now))
             }
-            if due or views_due:
-                for body in _pushes(due, views_due):
+            if due:
+                for body in _pushes(due):
                     self._front_door_shell = _shell_of(self._push(DATA_PATH, body))
                 sent_at = self._clock()
-                for kept, sending in (
-                    (self._sent, due),
-                    *((self._sent_views[p], v) for p, v in views_due.items()),
-                ):
-                    for key, (_, compared) in sending.items():
-                        kept[key] = (compared, sent_at)
+                for person, sending in due.items():
+                    self._views[person].note_sent(sending, sent_at)
             self._take_turns()
         except NotTaken as why:
             self._lost(str(why))
@@ -280,28 +321,15 @@ class Sender:
             self._reader = open_read_only(self._owner.database)
         return self._reader
 
-    def _view_of(self, person: str) -> tuple[PageContext, ViewData]:
-        """The view of `person`, watching: the context it is made from, and its
-        data."""
-        if person == KEEPER:
-            return self._owner, self._data_for(person)
-        friend = replace(self._context, viewer=Viewer.at_front_door(person))
-        return friend, self._data_for(person)
-
-    def _data_for(self, who: str) -> ViewData:
-        """The data of the view of `who`, with what is wanted in it."""
-        return {**_data_of(who), **self._wanted.get(who, {})}
-
-    def _make(
-        self, context: PageContext, data: ViewData, everything: bool, once: Once
-    ) -> Made:
-        """`data` made in every language (only the town's state, unless
+    def _make(self, view: _View, everything: bool, once: Once) -> Made:
+        """`view`'s data made in every language (only the town's state, unless
         `everything`): as sent, and as compared. What is the same for everyone is
         taken from `once`, or made and kept there."""
+        data = view.data
         paths: Iterable[str] = (
             data if everything else [path for path in (TOWN_STATE,) if path in data]
         )
-        context = replace(context, reader=self._read_only())
+        context = replace(view.context, reader=self._read_only())
         made: Made = {}
         for language in LANGUAGES:
             context_in = replace(context, language=language)
@@ -314,16 +342,6 @@ class Sender:
                 if path in SAME_FOR_EVERYONE:
                     once[path] = made[language, path]
         return made
-
-    def _due(self, made: Made, sent_before: Sent) -> Made:
-        """What of `made` is new, changed, or due again after RESEND_AFTER."""
-        now = self._clock()
-        due: Made = {}
-        for key, (text, said) in made.items():
-            sent = sent_before.get(key)
-            if sent is None or sent[0] != said or now - sent[1] >= RESEND_AFTER:
-                due[key] = (text, said)
-        return due
 
     def _send_works(self) -> None:
         """Send the paintings and tunes the front door does not have yet, oldest
@@ -356,7 +374,7 @@ class Sender:
 
     def _picture(self, number: int) -> str | None:
         """The picture of the painting `number`, as base64, or None if missing."""
-        folder = self._context.paintings_folder
+        folder = self._owner.paintings_folder
         if folder is None:
             return None
         try:
@@ -388,11 +406,14 @@ class Sender:
             # Not as the front door gives them: none of it is done.
             if len(waiting) > MOST_ITEMS:
                 raise NotTaken(f"it gave {len(waiting)} items at once")
-            if not all(_answerable(item) for item in waiting):
+            items = [
+                item for given in waiting if (item := Item.read(given)) is not None
+            ]
+            if len(items) < len(waiting):
                 raise NotTaken("it gave an item with no id to answer it by")
-            if not waiting and len(sending) == len(to_send):
+            if not items and len(sending) == len(to_send):
                 return
-            for item in waiting:
+            for item in items:
                 do_item(self._owner, conn, item)
 
     def _watched(self, watching: object, friends: set[str]) -> None:
@@ -404,11 +425,10 @@ class Sender:
             for person in named
             if isinstance(person, str) and (person == KEEPER or person in friends)
         }
-        for person in set(self._sent_views) - now:
-            del self._sent_views[person]
-        for person in now - set(self._sent_views):
-            self._sent_views[person] = {}
-            self._came.add(person)
+        for person in set(self._views) - now - {ANYONE}:
+            del self._views[person]
+        for person in now - set(self._views):
+            self._views[person] = _View.of(person, self._owner)
         self._watching = frozenset(now)
 
     def _wants(self, wanted: object) -> None:
@@ -422,21 +442,15 @@ class Sender:
             asked = entry.get("path") if isinstance(entry, dict) else None
             if not isinstance(who, str) or not isinstance(asked, str):
                 continue
-            if who != ANYONE and who not in self._sent_views:
+            view = self._views.get(who)
+            if view is None:
                 continue
-            make = asked_data(asked, _data_of(who))
-            view = now.setdefault(who, {})
-            if make is not None and len(view) < MOST_WANTED:
-                view[asked] = make
-        for who, view in now.items():
-            if set(view) - set(self._wanted.get(who, {})):
-                self._came.add(who)
-        for who, view in self._wanted.items():
-            sent = self._sent if who == ANYONE else self._sent_views.get(who, {})
-            for asked in set(view) - set(now.get(who, {})):
-                for language in LANGUAGES:
-                    sent.pop((language, asked), None)
-        self._wanted = {who: view for who, view in now.items() if view}
+            make = asked_data(asked, view.pages)
+            wants = now.setdefault(who, {})
+            if make is not None and len(wants) < MOST_WANTED:
+                wants[asked] = make
+        for who, view in self._views.items():
+            view.want(now.get(who, {}))
 
     def _push(self, path: str, body: bytes) -> dict[str, object]:
         """Send `body` to `path`, packed and signed: the answer. Raises NotTaken."""
@@ -474,9 +488,8 @@ class Sender:
                 why,
             )
         self._failing = why
-        self._sent.clear()
-        for sent in self._sent_views.values():
-            sent.clear()
+        for view in self._views.values():
+            view.sent.clear()
         self._front_door_shell = None
         self._front_door_works = {}
 
@@ -578,14 +591,13 @@ class Connection:
         return answer.status, said
 
 
-def _pushes(due: Made, views_due: Mapping[str, Made]) -> list[bytes]:
-    """What is due, in as many requests as keep each to MOST_PUSH_BYTES. A piece
-    too big alone is left out and logged."""
-    pieces = [(None, key, text) for key, (text, _) in due.items()]
-    pieces += [
+def _pushes(due: Mapping[str, Made]) -> list[bytes]:
+    """What is due, by view, in as many requests as keep each to MOST_PUSH_BYTES.
+    A piece too big alone is left out and logged."""
+    pieces = [
         (person, key, text)
-        for person, view in views_due.items()
-        for key, (text, _) in view.items()
+        for person, made in due.items()
+        for key, (text, _) in made.items()
     ]
     bodies: list[bytes] = []
     sent: dict[str, dict] = {}
@@ -601,7 +613,7 @@ def _pushes(due: Made, views_due: Mapping[str, Made]) -> list[bytes]:
             sent, size = {}, 0
         at = (
             sent.setdefault("data", {})
-            if person is None
+            if person == ANYONE
             else sent.setdefault("views", {}).setdefault(person, {})
         )
         at.setdefault(language, {})[path] = text
@@ -627,13 +639,6 @@ def _fitting(answers: Mapping[str, dict[str, object]]) -> dict[str, dict[str, ob
 def _bytes(data: object) -> int:
     """How many bytes `data` takes, sent as JSON."""
     return len(as_json(data).encode("utf-8"))
-
-
-def _data_of(who: str) -> ViewData:
-    """The data of the view of `who`: the public's, the owner's or a friend's."""
-    if who == ANYONE:
-        return PUBLIC_DATA
-    return OWNER_DATA if who == KEEPER else FRIEND_DATA
 
 
 def _shell_of(said: Mapping[str, object]) -> str | None:
@@ -679,9 +684,3 @@ def _answer(answer: bytes) -> dict[str, object] | None:
     except ValueError, RecursionError:
         return None
     return said if isinstance(said, dict) else None
-
-
-def _answerable(item: object) -> bool:
-    """Whether `item` has an id its answer can go back by."""
-    item_id = item.get("id") if isinstance(item, dict) else None
-    return isinstance(item_id, str) and ITEM_ID.fullmatch(item_id) is not None

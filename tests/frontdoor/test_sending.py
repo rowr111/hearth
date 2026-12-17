@@ -902,7 +902,7 @@ def test_a_piece_is_measured_in_bytes_as_sent(monkeypatch, letter, goes):
     # 300 letters fit in characters; in bytes, Japanese takes three each.
     monkeypatch.setattr(sending_module, "MOST_PUSH_BYTES", 600)
     text = as_json({"said": letter * 300})
-    pushes = sending_module._pushes({("ja", "/api/days"): (text, text)}, {})
+    pushes = sending_module._pushes({ANYONE: {("ja", "/api/days"): (text, text)}})
     assert bool(pushes) is goes
 
 
