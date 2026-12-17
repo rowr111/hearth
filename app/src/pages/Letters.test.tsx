@@ -291,6 +291,39 @@ it("writes back in a friend's own conversation and says so there", async () => {
   expect(box.value).toBe("");
 });
 
+it("keeps a reply being written when its conversation moves to an earlier month", async () => {
+  let page: LettersPage = FRIENDS;
+  fakeHearth(() => page);
+  inApp(<Letters />, "/letters");
+  fireEvent.click(await screen.findByText("Write back"));
+  fireEvent.change(screen.getByLabelText("Write back"), {
+    target: { value: "Me again." },
+  });
+  // A newer conversation takes its place among the latest; it goes to an open
+  // month.
+  const newer = conversationOf(11, [
+    letterItem({ id: 11, said: { text: "Newer." } }),
+  ]);
+  page = {
+    ...FRIENDS,
+    yours: conversationList(
+      YOURS.heading,
+      [newer],
+      YOURS.nothing,
+      earlierLetters([THEIRS]),
+    ),
+  };
+  await act(async () => {
+    askAgain("/api/letters");
+  });
+  await screen.findByText("Newer.");
+  const moved = document.getElementById("conversation-9") as HTMLElement;
+  expect(moved.closest(".archive")).not.toBeNull();
+  const box = within(moved).getByLabelText("Write back") as HTMLTextAreaElement;
+  expect(box.value).toBe("Me again.");
+  expect(box.closest("details")?.open).toBe(true);
+});
+
 it("tells a friend who has left the day's notes when they can write again", async () => {
   const again = "You can write again in about 4 hours.";
   const back = "You can write back in about 4 hours.";

@@ -24,17 +24,23 @@ import { withParam } from "../paths";
 import { Fold, FormOutcome, Items, SaidText, Status, When } from "./shown";
 
 // The forms on a page of letters: the one to leave a note (null), and the one to
-// write back in each conversation (its id).
-export type LetterForms = SeveralForms<number | null>;
+// write back in each conversation (its id), with what is typed in each so far.
+export type LetterForms = SeveralForms<number | null> & {
+  draftIn: (conversation: number) => string;
+  setDraft: (conversation: number, text: string) => void;
+};
 
 // The letter forms of a page showing `lists`, whose conversations tell how a
-// friend's note went once it is checked (see checkedYet).
+// friend's note went once it is checked.
 export function useLetterForms(
   data: PageData,
   page: FormsPage | undefined,
   lists: (ConversationList | null)[],
 ): LetterForms {
   const forms = useSeveralForms<number | null>(data, page);
+  // Kept here, not in each form: a conversation moves between the latest ten and
+  // a month of the archive as letters come, and its form starts over there.
+  const [drafts, setDrafts] = useState<ReadonlyMap<number, string>>(new Map());
   const conversations = lists.flatMap(shownConversations);
   return {
     ...forms,
@@ -42,6 +48,17 @@ export function useLetterForms(
       const outcome = forms.saidTo(form);
       return outcome && checkedYet(outcome, conversations);
     },
+    draftIn: (conversation) => drafts.get(conversation) ?? "",
+    setDraft: (conversation, text) =>
+      setDrafts((now) => {
+        const next = new Map(now);
+        if (text) {
+          next.set(conversation, text);
+        } else {
+          next.delete(conversation);
+        }
+        return next;
+      }),
   };
 }
 
@@ -58,8 +75,8 @@ function shownConversations(listed: ConversationList | null): Conversation[] {
   ];
 }
 
-// A card of conversations: the list's heading, what `children` say of it, and the
-// conversations, or what the list says with none, then the ones before them.
+// A card of conversations: the list's heading, `children`, its latest
+// conversations, then the ones before them.
 export function ConversationsSection({
   className,
   listed,
@@ -116,9 +133,9 @@ function ConversationItems({
   );
 }
 
-// The conversations before a list's latest, by year (folded, unless it starts open)
-// and month: a month's link opens its conversations under it, or closes them,
-// keeping the rest of the address and the place on the page.
+// The conversations before a list's latest, by year and month; a month's link
+// opens or closes its conversations, keeping the rest of the address and the place
+// on the page.
 function Earlier({
   earlier,
   hide,
@@ -168,9 +185,8 @@ function Earlier({
   );
 }
 
-// A conversation, which the noticeboard links to ("#conversation-3"): what it
-// answers on the noticeboard, its earlier letters folded away, its latest, where it
-// stands, and the form to write back for the person whose it is.
+// A conversation, which the noticeboard links to ("#conversation-3"), with the
+// form to write back for the person whose it is.
 function ConversationItem({
   conversation,
   hide,
@@ -212,8 +228,8 @@ function ConversationItem({
   );
 }
 
-// A letter: who wrote it, when, what is said of it (waiting to be checked), a link
-// to take it down given `hide`, and what it says; the resident's replies set apart.
+// A letter, with a link to take it down given `hide`; the resident's replies set
+// apart.
 function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
   return (
     <li className={letter.reply ? "reply" : undefined}>
@@ -235,7 +251,7 @@ function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
 }
 
 // The form to write back, folded until opened, or when its writer can write again.
-// What hearth said to it is above it; once a note is left, the box empties.
+// Once a note is left, the box empties.
 function WriteBackForm({
   conversation,
   write,
@@ -245,7 +261,9 @@ function WriteBackForm({
   write: WriteBack;
   forms: LetterForms;
 }) {
-  const [draft, setDraft] = useState("");
+  const draft = forms.draftIn(conversation);
+  // Open from the start if something is typed in it already.
+  const [unfolded] = useState(draft !== "");
   const outcome = forms.saidTo(conversation);
 
   async function leave(event: FormEvent) {
@@ -259,7 +277,7 @@ function WriteBackForm({
       fields.from = write.from;
     }
     if (await forms.actFrom(conversation)(LEAVE_NOTE, fields)) {
-      setDraft("");
+      forms.setDraft(conversation, "");
     }
   }
 
@@ -269,7 +287,7 @@ function WriteBackForm({
       {write.again !== null ? (
         <p className="status">{write.again}</p>
       ) : (
-        <details className="write-back">
+        <details className="write-back" open={unfolded}>
           <summary>{write.label}</summary>
           <form onSubmit={leave}>
             <textarea
@@ -278,7 +296,9 @@ function WriteBackForm({
               maxLength={write.max}
               required
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) =>
+                forms.setDraft(conversation, event.target.value)
+              }
             />
             <button type="submit" disabled={forms.sending}>
               {write.send}
@@ -312,9 +332,8 @@ function checkedYet(outcome: Outcome, conversations: Conversation[]): Outcome {
 }
 
 // The form to leave a note: whom it is from, the pin it answers (at first the one
-// the address names, if it can be chosen), and the note. Once left, the box empties
-// but the sender stays; refused, it keeps what was written. A friend out of the
-// day's notes is told when they can write again instead.
+// the address names), and the note. Once left, the box empties but the sender
+// stays; refused, it keeps what was written.
 export function Write({
   write,
   asked,
@@ -328,8 +347,8 @@ export function Write({
   const [sender, setSender] = useState(KEEPER);
   const [about, setAbout] = useState<string | null>(null);
   const outcome = forms.saidTo(null);
-  // A friend who can no longer be chosen (one who has left today's notes) gives
-  // way to the owner, and a pin taken down to just a note.
+  // A friend who can no longer be chosen gives way to the owner, and a pin taken
+  // down to just a note.
   const from = write.from?.options.some(
     (option) => option.value === sender && option.able,
   )
