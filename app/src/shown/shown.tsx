@@ -109,15 +109,17 @@ type Shown<T> =
   | { show: (item: T) => ReactNode; each?: never }
   | { each: (item: T) => ReactElement; show?: never };
 
-// A section that lists things: its heading, and its list (with what to say when
-// there is nothing in it, if anything).
+// A section that lists things: its heading, its list (with what to say when there
+// is nothing in it, if anything), and what follows the list (`children`).
 export function ListedSection<T>({
   className,
   listed,
+  children,
   ...shown
 }: {
   className: string;
   listed: Omit<Listed<T>, "nothing"> & { nothing?: string };
+  children?: ReactNode;
 } & Shown<T>) {
   return (
     <section className={className}>
@@ -125,6 +127,7 @@ export function ListedSection<T>({
       <ul>
         <Items items={listed.items} nothing={listed.nothing} {...shown} />
       </ul>
+      {children}
     </section>
   );
 }

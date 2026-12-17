@@ -46,32 +46,24 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
             show={(note) => <SaidText said={note} />}
           />
         )}
-        <section className="into">
-          <h2>{into.heading}</h2>
-          <ul>
-            <Items
-              items={into.items}
-              nothing={into.nothing}
-              show={(interest) => <InterestItem interest={interest} />}
-            />
-          </ul>
+        <ListedSection
+          className="into"
+          listed={into}
+          show={(interest) => <InterestItem interest={interest} />}
+        >
           {into.former && <p className="status">{into.former}</p>}
-        </section>
-        <section className="practice">
-          <h2>{practice.heading}</h2>
-          <ul>
-            <Items
-              items={practice.items}
-              nothing={practice.nothing}
-              show={(craft) => <CraftItem craft={craft} />}
-            />
-          </ul>
+        </ListedSection>
+        <ListedSection
+          className="practice"
+          listed={practice}
+          show={(craft) => <CraftItem craft={craft} />}
+        >
           {practice.asking && (
             <p className="status">
               <Sentence parts={practice.asking} />
             </p>
           )}
-        </section>
+        </ListedSection>
       </div>
       <div className="column">
         <section className="sheet">
@@ -135,15 +127,11 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
           listed={shown.settled}
           show={(statement) => <NotedItem noted={statement} />}
         />
-        <section className="views">
-          <h2>{thinks.heading}</h2>
-          <ul>
-            <Items
-              items={thinks.items}
-              nothing={thinks.nothing}
-              show={(view) => <NotedItem noted={view} />}
-            />
-          </ul>
+        <ListedSection
+          className="views"
+          listed={thinks}
+          show={(view) => <NotedItem noted={view} />}
+        >
           {thinks.usedTo && (
             <>
               <h3>{thinks.usedTo.heading}</h3>
@@ -155,7 +143,7 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
               </ul>
             </>
           )}
-        </section>
+        </ListedSection>
         {spending && (
           <section className="spending">
             <h2>{spending.heading}</h2>
@@ -181,7 +169,7 @@ function NotedItem({ noted }: { noted: Noted }) {
 }
 
 // An interest, its stage, and a strip of the last few nights, those that fed it
-// filled in, each night's day in its tooltip.
+// filled in.
 function InterestItem({ interest }: { interest: Interest }) {
   return (
     <>
@@ -200,8 +188,7 @@ function InterestItem({ interest }: { interest: Interest }) {
   );
 }
 
-// A craft: how it stands at it, its latest note on it, and what it has worked out
-// about it, hazy tips marked.
+// A craft: how it stands at it, its latest note, and its tips, hazy ones marked.
 function CraftItem({ craft }: { craft: Craft }) {
   return (
     <>

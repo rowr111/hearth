@@ -4,6 +4,7 @@ import { fakeHearth, inApp } from "../testing/testing";
 import {
   AskedPage,
   Items,
+  ListedSection,
   Page,
   Question,
   Sentence,
@@ -54,6 +55,21 @@ it("lists things that make their own item as they make it", () => {
   );
   expect(container.innerHTML).toBe(
     '<ol><li class="reply">a robin sang</li></ol>',
+  );
+});
+
+it("shows what follows a section's list after it, in the section", () => {
+  const { container } = render(
+    <ListedSection
+      className="into"
+      listed={{ heading: "Into", items: ["moss"] }}
+      show={(name) => name}
+    >
+      <p>Once into ferns.</p>
+    </ListedSection>,
+  );
+  expect(container.innerHTML).toBe(
+    '<section class="into"><h2>Into</h2><ul><li>moss</li></ul><p>Once into ferns.</p></section>',
   );
 });
 
