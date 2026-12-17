@@ -1,21 +1,15 @@
 // The Friends page, the owner's alone (hearth leaves it out of the public view), in
-// up to three columns: what needs the owner (the question whether to revoke an
-// invite, when the address asks it, "?revoke="); everyone with an invite, each with
-// how well the resident knows them, with a search by name that the address keeps
-// ("?q=moss"); and the friends whose invites are revoked. A column is there only
-// when it has a card, and the page with only the friends' card shows it in the
-// middle. It is asked for every few seconds, as every
-// page is, and what is typed in the search stays as it is. What hearth says to a
-// form is said on the friends' card. At the front door, the first column also has a
-// card to invite someone new, where a new link for a friend is shown too, with
-// what hearth says to either: the link, shown once, with a way to copy it; and a
-// card saying whether the device the owner is on is paired, so hearth takes their
-// forms from it, with a way to pair it if not (see signing).
+// up to three columns: the question whether to revoke an invite, when the address
+// asks it ("?revoke="); everyone with an invite, with how well the resident knows
+// them and a search by name the address keeps ("?q=moss"); and the friends whose
+// invites are revoked. At the front door, the first column also has a card to
+// invite someone new or give a friend a new link, showing the link once, and a card
+// saying whether this device is paired, so hearth takes the owner's forms from it.
 
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { dataPath, type PageData } from "../asking/asking";
-import { type Act, type Outcome, send, useForms } from "../asking/forms";
+import { type Act, type Outcome, send, useSeveralForms } from "../asking/forms";
 import {
   canSign,
   codeKey,
@@ -58,15 +52,10 @@ export function Friends() {
 function FriendsCards({ shown }: { shown: FriendsPage }) {
   const [search, setSearch] = useSearchParams();
   const words = search.get("q") ?? "";
-  const { outcome, sending, act } = useForms(DATA, shown);
-  // Whether the last form was an invite or a new link, shown on the invite's card.
-  const [inviting, setInviting] = useState(false);
-  const acting =
-    (invites: boolean): Act =>
-    (to, fields, then) => {
-      setInviting(invites);
-      return act(to, fields, then);
-    };
+  // What hearth said to an invite or a new link is shown on the invite's card; to
+  // a revoke, on everyone's.
+  const forms = useSeveralForms<"invite" | "everyone">(DATA, shown);
+  const { sending } = forms;
 
   // Search for `found` (everyone, for nothing), keeping the question, if it asks.
   function find(found: string) {
@@ -78,8 +67,7 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
     }
     setSearch(next);
   }
-  // The page as it is, without the question: where it goes once the question is
-  // answered, or kept.
+  // The page without the question, where answering or keeping it goes.
   const settled = words
     ? `${FRIENDS}?${new URLSearchParams({ q: words })}`
     : FRIENDS;
@@ -91,16 +79,16 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
           {invite && (
             <Invite
               invite={invite}
-              act={acting(true)}
+              act={forms.actFrom("invite")}
               sending={sending}
-              outcome={inviting ? outcome : null}
+              outcome={forms.saidTo("invite")}
             />
           )}
           {confirm && (
             <RevokeQuestion
               confirm={confirm}
               settled={settled}
-              act={acting(false)}
+              act={forms.actFrom("everyone")}
               sending={sending}
             />
           )}
@@ -115,7 +103,7 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
       )}
       <Everyone
         friends={shown.friends}
-        outcome={inviting ? null : outcome}
+        outcome={forms.saidTo("everyone")}
         words={words}
         find={find}
         newLink={
@@ -124,7 +112,7 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
                 label: invite.newLink,
                 labelOut: invite.newLinkOut,
                 ask: (person, logOut) =>
-                  acting(true)(
+                  forms.actFrom("invite")(
                     "/api/link",
                     logOut ? { person, devices: "log_out" } : { person },
                   ),

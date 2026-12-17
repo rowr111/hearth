@@ -1,37 +1,21 @@
-// How the app shows hearth's values (see data/): what was written, times, sentences
-// with something in them, links to hearth's pages, folds, lists, thoughts, lines of
-// the feed, diary entries, conversations of letters with the form to write back in
-// each, and the ones before the latest by year and month, the question whether to
-// do something that cannot be undone, what hearth
-// said to a form, the form to leave a note, and a page's body under the frame, made
-// from what hearth says.
+// How every page shows hearth's values (see data/): text, times, sentences, links,
+// folds, lists, thoughts, feed lines, diary entries, the question before something
+// that cannot be undone, what hearth said to a form, and a page's own part. The
+// letters are beside it (see letters).
 
-import {
-  type FormEvent,
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { Link, useSearchParams } from "react-router";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import { Link } from "react-router";
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
-import type { Act, Outcome } from "../asking/forms";
+import type { Outcome } from "../asking/forms";
 import type {
-  Conversation,
-  ConversationList,
   DiaryEntry,
-  EarlierLetters,
   FeedLine,
-  LetterItem,
   Listed,
   PageLink,
   Part,
   Said,
   Thought,
   Time,
-  WriteBack,
-  WriteCard,
 } from "../data/shared";
 import { APP_PAGES } from "../paths";
 
@@ -50,9 +34,8 @@ export function When({ time }: { time: Time }) {
   );
 }
 
-// A link to one of hearth's pages: one of the app's own (whatever follows its path,
-// as a place on it, "#feed", or what it asks, "?about=3") is shown without loading
-// anything; any other loads as a page.
+// A link to one of hearth's pages: one of the app's own ("/days#feed" too) opens
+// without a load; any other loads as a page.
 export function ToPage({ link }: { link: PageLink }) {
   const path = link.href.split(/[?#]/)[0] ?? "";
   if (APP_PAGES.has(path)) {
@@ -95,9 +78,8 @@ export function Status({ text }: { text: string | null }) {
   );
 }
 
-// A fold: its `heading`, with how many things it holds (`count`), quieter, opening
-// to them (`children`); open from the start if `open`, as the newest of several
-// is. A year of earlier letters is one, and a book in the notebook.
+// A fold: its `heading` and how many it holds (`count`), opening to `children`;
+// open from the start if `open`, as the newest year of letters is.
 export function Fold({
   heading,
   count,
@@ -120,9 +102,8 @@ export function Fold({
   );
 }
 
-// How each thing in a list is shown: what goes in an item of its own (`show`); or,
-// for things that make their own item, as a thought, a line of the feed or a letter
-// does, that item itself, an <li> with its key (`each`).
+// How each thing in a list is shown: what goes in an item of its own (`show`), or
+// the <li> itself, with its key, for things that make their own (`each`).
 type Shown<T> =
   | { show: (item: T) => ReactNode; each?: never }
   | { each: (item: T) => ReactElement; show?: never };
@@ -216,310 +197,9 @@ export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
   );
 }
 
-// A letter in a conversation: who wrote it, at its front, so it is clear who is
-// talking; when; what is said of it (that it is waiting to be checked), if
-// anything; and, given `hide` (the note page's word for it), a link to take it
-// down; and what it says. The resident's replies are set apart.
-function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
-  return (
-    <li className={letter.reply ? "reply" : undefined}>
-      <strong className="who">{letter.who}</strong> <When time={letter.at} />
-      {letter.status && (
-        <>
-          {" "}
-          <span className="status">{letter.status}</span>
-        </>
-      )}
-      {hide && (
-        <>
-          {" "}
-          <Link className="hide" to={`?hide=${letter.id}`}>
-            {hide}
-          </Link>
-        </>
-      )}
-      <p className="entry">
-        <SaidText said={letter.said} />
-      </p>
-    </li>
-  );
-}
-
-// The forms on a page of letters (the note page, and Letters for a friend): the
-// one to leave a note (null) or to write back in a conversation (its id).
-// `actFrom` is a form's way to send, `saidTo` what hearth said to it if it was sent
-// last; with the page's conversations, to tell how a friend's note went once
-// checked.
-export type LetterForms = {
-  actFrom: (form: number | null) => Act;
-  saidTo: (form: number | null) => Outcome | null;
-  sending: boolean;
-  conversations: Conversation[];
-};
-
-// The forms on a page of letters, from the page's useForms and its conversations.
-export function useLetterForms(
-  outcome: Outcome | null,
-  act: Act,
-  sending: boolean,
-  conversations: Conversation[],
-): LetterForms {
-  const [sentFrom, setSentFrom] = useState<number | null>(null);
-  return {
-    actFrom: (form) => (path, fields, then) => {
-      setSentFrom(form);
-      return act(path, fields, then);
-    },
-    saidTo: (form) => (form === sentFrom ? outcome : null),
-    sending,
-    conversations,
-  };
-}
-
-// Every conversation a list shows: its latest, and those of the month open among
-// the ones before them, if any (for LetterForms).
-export function shownConversations(
-  listed: ConversationList | null,
-): Conversation[] {
-  const months = listed?.earlier?.years.flatMap((year) => year.months) ?? [];
-  return [
-    ...(listed?.items ?? []),
-    ...months.flatMap((month) => month.items ?? []),
-  ];
-}
-
-// Conversations, as the note page and Letters list them (see ConversationItem), or
-// what the list says with none; and the ones before them, by year and month (see
-// Earlier), if there are any.
-export function Conversations({
-  listed,
-  hide,
-  forms,
-}: {
-  listed: ConversationList;
-  hide?: string;
-  forms?: LetterForms;
-}) {
-  return (
-    <>
-      <ConversationItems
-        conversations={listed.items}
-        nothing={listed.nothing}
-        hide={hide}
-        forms={forms}
-      />
-      {listed.earlier && (
-        <Earlier earlier={listed.earlier} hide={hide} forms={forms} />
-      )}
-    </>
-  );
-}
-
-// Conversations in a list (see ConversationItem), or `nothing`, if given, with
-// none.
-function ConversationItems({
-  conversations,
-  nothing,
-  hide,
-  forms,
-}: {
-  conversations: Conversation[];
-  nothing?: string;
-  hide?: string;
-  forms?: LetterForms;
-}) {
-  return (
-    <ul className="conversations">
-      <Items
-        items={conversations}
-        nothing={nothing}
-        each={(conversation) => (
-          <ConversationItem
-            key={conversation.id}
-            conversation={conversation}
-            hide={hide}
-            forms={forms}
-          />
-        )}
-      />
-    </ul>
-  );
-}
-
-// The conversations before a list's latest, under their heading, by year and month
-// (see EarlierLetters): each year folded away behind its name and how many it has,
-// unless it starts open; and each month in it a link, with how many it has, that
-// opens its conversations under it, or, once they are open, closes them again,
-// keeping the rest of the page's address and where the page is.
-function Earlier({
-  earlier,
-  hide,
-  forms,
-}: {
-  earlier: EarlierLetters;
-  hide?: string;
-  forms?: LetterForms;
-}) {
-  const [search] = useSearchParams();
-  // The page's address with the month `month` names open, or none if null.
-  function opening(month: string | null) {
-    const next = new URLSearchParams(search);
-    if (month === null) {
-      next.delete("month");
-    } else {
-      next.set("month", month);
-    }
-    return { search: next.size ? `?${next}` : "" };
-  }
-  return (
-    <div className="archive">
-      <h3>{earlier.heading}</h3>
-      {earlier.years.map((year) => (
-        <Fold
-          key={year.year}
-          heading={year.year}
-          count={year.count}
-          open={year.open}
-        >
-          <ul className="months">
-            {year.months.map((month) => (
-              <li key={month.month}>
-                <Link
-                  to={opening(month.items ? null : month.month)}
-                  preventScrollReset
-                >
-                  {month.name}
-                </Link>{" "}
-                <span className="status">{month.count}</span>
-                {month.items && (
-                  <ConversationItems
-                    conversations={month.items}
-                    hide={hide}
-                    forms={forms}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </Fold>
-      ))}
-    </div>
-  );
-}
-
-// A conversation: who it is between, where the noticeboard's link to it goes
-// ("#conversation-3"); what it began by answering on the noticeboard, if anything;
-// its earlier letters, folded away behind how many there are; its latest letters
-// (each with a link to take it down, given `hide`); where it stands; and, for the
-// person whose it is, the form to write back in it.
-function ConversationItem({
-  conversation,
-  hide,
-  forms,
-}: {
-  conversation: Conversation;
-  hide?: string;
-  forms?: LetterForms;
-}) {
-  const { earlier, write } = conversation;
-  return (
-    <li className="conversation" id={`conversation-${conversation.id}`}>
-      <h3>{conversation.heading}</h3>
-      {conversation.answering && (
-        <p className="about">{conversation.answering}</p>
-      )}
-      {earlier && (
-        <details className="earlier">
-          <summary>{earlier.summary}</summary>
-          <ul>
-            {earlier.items.map((letter) => (
-              <LetterLine key={letter.id} letter={letter} hide={hide} />
-            ))}
-          </ul>
-        </details>
-      )}
-      <ul>
-        {conversation.items.map((letter) => (
-          <LetterLine key={letter.id} letter={letter} hide={hide} />
-        ))}
-      </ul>
-      {conversation.stands && <p className="status">{conversation.stands}</p>}
-      {write && forms && (
-        <WriteBackForm
-          conversation={conversation.id}
-          write={write}
-          forms={forms}
-        />
-      )}
-    </li>
-  );
-}
-
-// The form to write back in a conversation, folded away behind what it says until
-// it is opened; or, once its writer cannot write again for now, when they can, in
-// its place. What hearth said to it is said above it; once a note is left, the box
-// is emptied.
-function WriteBackForm({
-  conversation,
-  write,
-  forms,
-}: {
-  conversation: number;
-  write: WriteBack;
-  forms: LetterForms;
-}) {
-  const [draft, setDraft] = useState("");
-  const outcome = forms.saidTo(conversation);
-
-  async function leave(event: FormEvent) {
-    event.preventDefault();
-    const fields: Record<string, string> = {
-      note: draft,
-      conversation: String(conversation),
-    };
-    // Whom it is from goes only when it is not the one writing.
-    if (write.from !== null) {
-      fields.from = write.from;
-    }
-    if (await forms.actFrom(conversation)("/api/note", fields)) {
-      setDraft("");
-    }
-  }
-
-  return (
-    <>
-      {outcome && (
-        <FormOutcome outcome={checkedYet(outcome, forms.conversations)} />
-      )}
-      {write.again !== null ? (
-        <p className="status">{write.again}</p>
-      ) : (
-        <details className="write-back">
-          <summary>{write.label}</summary>
-          <form onSubmit={leave}>
-            <textarea
-              aria-label={write.label}
-              rows={4}
-              maxLength={write.max}
-              required
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <button type="submit" disabled={forms.sending}>
-              {write.send}
-            </button>
-          </form>
-        </details>
-      )}
-    </>
-  );
-}
-
-// The question whether to do something that cannot be undone, as a card: what it
-// asks (`heading`) and what doing it does (`children`); a button to do it
-// (`answer`, which `onAnswer` sends, the page going back to `settled` once it is
-// done, no longer asking); and a link to keep things as they are (`keep`, back to
-// `settled` too).
+// The question before something that cannot be undone, as a card: `heading`, what
+// doing it does (`children`), a button to do it (`answer`, sending `onAnswer`), and
+// a link to keep things as they are (`keep`) back to `settled`, no longer asking.
 export function Question({
   heading,
   answer,
@@ -563,159 +243,9 @@ export function FormOutcome({ outcome }: { outcome: Outcome }) {
   );
 }
 
-// Whom a note is from, unless a friend is chosen: the owner.
-const KEEPER = "keeper";
-
-// What to say of a note just sent: once it is checked (in `conversations`, no
-// longer waiting), what hearth said it would say then, or that it was not passed
-// on; until then, what hearth said.
-function checkedYet(outcome: Outcome, conversations: Conversation[]): Outcome {
-  if (!("said" in outcome) || outcome.checked === undefined) {
-    return outcome;
-  }
-  const sent = conversations
-    .flatMap((conversation) => [
-      ...(conversation.earlier?.items ?? []),
-      ...conversation.items,
-    ])
-    .find((letter) => letter.id === outcome.letter);
-  if (sent?.discarded) {
-    return { said: sent.said.text };
-  }
-  return sent && !sent.waiting ? { said: outcome.checked } : outcome;
-}
-
-// The form to leave a note (the note page's, and Letters' for a friend, who writes
-// only as themselves): whom it is from, what it answers on the noticeboard (at
-// first the pin the address names, if it can be chosen), and the note. Once left,
-// the box empties but the sender stays; one refused keeps what was written. A
-// friend out of the day's notes is told when they can write again instead. What
-// hearth said of a friend's note changes once it is checked (see checkedYet).
-export function Write({
-  write,
-  asked,
-  forms,
-}: {
-  write: WriteCard;
-  asked: string | null;
-  forms: LetterForms;
-}) {
-  const [draft, setDraft] = useState("");
-  const [sender, setSender] = useState(KEEPER);
-  const [about, setAbout] = useState<string | null>(null);
-  const outcome = forms.saidTo(null);
-  // A friend who can no longer be chosen (one who has left today's notes) gives
-  // way to the owner, and a pin taken down to just a note.
-  const from = write.from?.options.some(
-    (option) => option.value === sender && option.able,
-  )
-    ? sender
-    : KEEPER;
-  // A pin the page's own writer answered already (the owner, or on Letters the
-  // friend, who writes only as themselves) cannot be chosen by them; the owner
-  // writing as a friend here may choose it.
-  const choosable = (choice: { able: boolean }) =>
-    choice.able || from !== KEEPER;
-  const pins = new Set(
-    write.about?.choices
-      .filter((choice) => choosable(choice))
-      .map((choice) => choice.value),
-  );
-  const wanted = about ?? asked ?? "";
-  const pin = pins.has(wanted) ? wanted : "";
-
-  async function leave(event: FormEvent) {
-    event.preventDefault();
-    // Whom it is from goes only with a choice of whom.
-    const fields: Record<string, string> = { note: draft, about: pin };
-    if (write.from) {
-      fields.from = from;
-    }
-    if (await forms.actFrom(null)("/api/note", fields)) {
-      setDraft("");
-      setAbout("");
-    }
-  }
-
-  return (
-    <section className="write">
-      <h2>{write.heading}</h2>
-      <p className="status">{write.again ?? write.status}</p>
-      {outcome && (
-        <FormOutcome outcome={checkedYet(outcome, forms.conversations)} />
-      )}
-      {write.again === null && (
-        <form onSubmit={leave}>
-          {write.from && (
-            <>
-              <label htmlFor="from">{write.from.label}</label>
-              <select
-                id="from"
-                value={from}
-                onChange={(event) => setSender(event.target.value)}
-              >
-                {write.from.options.map((option) => (
-                  <option
-                    key={option.value}
-                    value={option.value}
-                    disabled={!option.able}
-                  >
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-          {write.about && (
-            <fieldset className="answering">
-              <legend>{write.about.legend}</legend>
-              {write.about.choices.map((choice) => (
-                <label key={choice.value}>
-                  <input
-                    type="radio"
-                    name="about"
-                    value={choice.value}
-                    checked={pin === choice.value}
-                    disabled={!choosable(choice)}
-                    onChange={() => setAbout(choice.value)}
-                  />{" "}
-                  <span>
-                    {choice.label}
-                    {choice.answered && (
-                      <>
-                        {" "}
-                        <span className="status">{choice.answered}</span>
-                      </>
-                    )}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <label htmlFor="note">{write.label}</label>
-          <textarea
-            id="note"
-            name="note"
-            rows={6}
-            maxLength={write.max}
-            required
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button type="submit" disabled={forms.sending}>
-            {write.send}
-          </button>
-        </form>
-      )}
-    </section>
-  );
-}
-
-// A page's own part, under the frame: what it shows, and when hearth made it, at
-// its foot (unless `footed` is false, for a page that says it in a place of its
-// own, as the Town page does). Until hearth has answered, empty. Once it has, a
-// place on the page that the address names ("#feed") is scrolled to, once for each
-// address.
+// A page's own part, under the frame: what it shows, and when hearth made it at its
+// foot (unless not `footed`, as the Town page). Once hearth has answered, the place
+// the address names ("#feed") is scrolled to, once for each address.
 export function Page({
   updated,
   children,
@@ -744,9 +274,8 @@ export function Page({
   );
 }
 
-// A page made from what hearth says at `path`, asked for every `everyMs` (see
-// useAsked): empty until hearth has answered, then what `children` makes of its
-// answer, with when hearth made it at its foot.
+// A page made from what hearth says at `path`, asked for every `everyMs`: empty
+// until hearth answers, then what `children` makes of it.
 export function AskedPage<T extends { updated: string }>({
   path,
   everyMs = ASK_EVERY_MS,

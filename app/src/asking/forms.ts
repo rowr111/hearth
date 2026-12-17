@@ -34,16 +34,17 @@ export type Act = (
   then?: string,
 ) => Promise<boolean>;
 
+// What a page's forms take from its data: its token, what to say when hearth cannot
+// be reached, and whether they are signed.
+export type FormsPage = { token: string; trouble: string; signs?: boolean };
+
 // A page's forms: what hearth said to the last one (`outcome`), whether one is
 // being sent, and `act`, which sends one with the page's token, signed if the page
 // `signs` (the owner's, at the front door). Once one is done, the page's saved data
 // is forgotten and asked again, or, with `then`, the data there is fetched before
 // the page goes there, if the visitor is still where they sent it. What hearth said
 // stays through that move, and goes with any other.
-export function useForms(
-  data: PageData,
-  page: { token: string; trouble: string; signs?: boolean } | undefined,
-) {
+export function useForms(data: PageData, page: FormsPage | undefined) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [sending, setSending] = useState(false);
   const navigate = useNavigate();
@@ -100,6 +101,30 @@ export function useForms(
     return done;
   };
   return { outcome, sending, act };
+}
+
+// A page's several forms, each by its `key`: `actFrom(key)` sends from one, and
+// `saidTo(key)` is what hearth said to it, if it was the one sent last.
+export type SeveralForms<K> = {
+  actFrom: (key: K) => Act;
+  saidTo: (key: K) => Outcome | null;
+  sending: boolean;
+};
+
+export function useSeveralForms<K>(
+  data: PageData,
+  page: FormsPage | undefined,
+): SeveralForms<K> {
+  const { outcome, sending, act } = useForms(data, page);
+  const [sentFrom, setSentFrom] = useState<{ key: K }>();
+  return {
+    actFrom: (key) => (path, fields, then) => {
+      setSentFrom({ key });
+      return act(path, fields, then);
+    },
+    saidTo: (key) => (sentFrom?.key === key ? outcome : null),
+    sending,
+  };
 }
 
 // POST a form's `fields` to `path` as JSON, and give what hearth said, or `trouble`
