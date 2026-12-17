@@ -1,10 +1,6 @@
-"""Writing something of its own at the desk in the den: the prompts that ask for it,
-and reading the answer (PIECE_SCHEMA).
-
-It is shown its day, the last thing it wrote and one older thing at random, both in
-full, the titles of the rest, its notes on writing, and its open serials. Whether it
-writes a piece on its own, begins a serial or goes on with one is its own choice;
-the limits on what is kept are in making.works.
+"""Writing something of its own at the desk: shown its day, its last piece and one
+older at random in full, the rest's titles, its notes on writing and open serials, it
+writes a piece on its own, or begins or goes on with a serial, as it chooses.
 """
 
 from collections.abc import Collection, Sequence
@@ -16,15 +12,19 @@ from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
-from hearth.thinking.answers import BOOLEAN, STRING, json_object, object_schema, texts
+from hearth.thinking.answers import (
+    BOOLEAN,
+    NONE,
+    STRING,
+    json_object,
+    object_schema,
+    texts,
+)
 from hearth.thinking.prompts import bulleted, day_lines, introduction
 from hearth.town.clock import town_moment
 
-# The piece's form, title and text; the serial it goes on with ("none", "new", named
-# in serial_title, or an open one's number), that serial's summary so far, whether
-# this part finishes it, which open serial it puts down ("none" for none), and what
-# it is about.
-NONE = "none"
+# The serial it goes on with is NONE, NEW (named in serial_title) or an open one's
+# number; the one it puts down is an open one's number, or NONE.
 NEW = "new"
 PIECE_SCHEMA = object_schema(
     {
@@ -52,12 +52,10 @@ class OpenSerial:
 
 @dataclass(frozen=True, slots=True)
 class PieceContext:
-    """What the resident has to go on at the desk (see the module). `doing` is how
-    the sitting reads ("writing at the desk"); `today` is today's feed;
-    `practice_notes` are its latest notes on writing; `serials` are those still
-    open, and `may_begin` whether it may begin another (it may not while MOST_OPEN
-    are open); `last` is the last thing it wrote, `older` one older thing at random,
-    and `titles` the titles of the rest of what it wrote lately."""
+    """What the resident has to go on at the desk: `doing`, how the sitting reads;
+    `today`'s feed; its latest `practice_notes` on writing; its open `serials`, and
+    whether it `may_begin` another (not while MOST_OPEN are open); its `last` piece,
+    an `older` one at random, and the `titles` of the rest lately."""
 
     now: datetime
     today: Sequence[FeedEntry]
@@ -76,12 +74,10 @@ class PieceContext:
 
 @dataclass(frozen=True, slots=True)
 class PieceText:
-    """What the resident wrote at the desk: its form ("a poem"), title and text;
-    the open serial it goes on with (`serial`), or the title of one it begins
-    (`new_serial`), or neither, for a piece on its own; for a serial, the summary of
-    it so far with this part, and whether this part finishes it; an open serial it
-    puts down, if any; and the name of what it is into that it is about, if any
-    (`about`, see thinking.about)."""
+    """What it wrote at the desk: its form ("a poem"), title and text; the `serial` it
+    goes on with, or the `new_serial` it begins, or neither; a serial's summary so far
+    and whether this part finishes it; any open serial it puts down; and the interest
+    it is `about`, if any."""
 
     form: str
     title: str

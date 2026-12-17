@@ -11,7 +11,7 @@ from fakes import PRICES, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
-from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS, describe, read_tune
+from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS, read_tune
 from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
 from hearth.thinking.brain import Brain
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
@@ -60,7 +60,7 @@ def context(**more):
 
 def listening():
     tune, unread = read_tune(TEXT + "\nmelody C9:1")
-    return ListenContext(COMPOSED, tune, unread, describe(tune))
+    return ListenContext(COMPOSED, tune, unread, tune.describe())
 
 
 def make(conn, client, allowance=3.0):

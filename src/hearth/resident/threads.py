@@ -1,7 +1,6 @@
-"""What the resident is in the middle of: open threads, each a project, a question or
-a promise, lasting until done or given up. Nightly reflection opens, moves on and
-closes them, each change but giving up with evidence from the day; at most MAX_OPEN
-are open, no two of a kind alike, and one untouched for DRIFTS_AFTER drifts closed.
+"""What the resident is in the middle of: projects, questions and promises, moved on
+and closed by nightly reflection, with evidence but for giving up; at most MAX_OPEN,
+no two alike, and one untouched for DRIFTS_AFTER drifts closed.
 """
 
 import sqlite3
@@ -18,12 +17,10 @@ from hearth.words import line_within
 
 type ThreadKind = Literal["project", "question", "promise"]
 
-# What reflection can say of a thread: still open (opened, or moved on), done, or
-# given up.
+# What reflection says of a thread: open (opened or moved on), done, or given up.
 type Outcome = Literal["open", "done", "given up"]
 OUTCOMES: tuple[Outcome, ...] = literal_values(Outcome)
-# How a thread ended: done or given up, as reflection says, or drifted, left too
-# long without moving on.
+# How a thread ended: done or given up, as reflection said, or drifted, left too long.
 type Ending = Literal["done", "given up", "drifted"]
 
 MAX_OPEN = 5
@@ -47,6 +44,19 @@ class Thread:
     nights: int
     closed_at: datetime | None = None
     outcome: Ending | None = None
+
+    def describe(self, people: Mapping[str, str]) -> str:
+        """The thread as the resident is shown it: its words, and what kind it is.
+        `people` names the people it knows by their internal keys."""
+        if self.kind == "project":
+            kind = f"a {self.craft} project" if self.craft else "a project"
+        elif self.kind == "question":
+            kind = "a question"
+        elif self.person is None:
+            kind = "a promise to yourself"
+        else:
+            kind = f"a promise to {people.get(self.person, 'someone')}"
+        return f"{self.text} ({kind})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,20 +83,6 @@ class ThreadChanges:
     done: tuple[Thread, ...] = ()
     given_up: tuple[Thread, ...] = ()
     moved: tuple[Thread, ...] = ()
-
-
-def describe(thread: Thread, people: Mapping[str, str]) -> str:
-    """A thread as the resident is shown it: its words, and what kind it is.
-    `people` names the people it knows by their internal keys."""
-    if thread.kind == "project":
-        kind = f"a {thread.craft} project" if thread.craft else "a project"
-    elif thread.kind == "question":
-        kind = "a question"
-    elif thread.person is None:
-        kind = "a promise to yourself"
-    else:
-        kind = f"a promise to {people.get(thread.person, 'someone')}"
-    return f"{thread.text} ({kind})"
 
 
 class Threads:

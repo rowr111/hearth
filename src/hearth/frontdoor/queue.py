@@ -22,7 +22,7 @@ from http import HTTPStatus
 from typing import Self
 
 from hearth import storage
-from hearth.frontdoor.devices import PAIR, Device, Devices, NotTaken, Unsigned
+from hearth.frontdoor.devices import PAIR, Device, Devices, FormNotTaken, Unsigned
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.people import KEEPER, SOMEONE
 from hearth.site.api.shared.page import Action, Data, Refused, refusal, status_words
@@ -220,7 +220,7 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: Item) -> None:
         if answers.answer(item.id) is not None:
             answers.send_again(item.id)
             return
-        answer = _answer(asked, conn, asks)
+        answer = _answer_to(asked, conn, asks)
         if len(json.dumps(answer)) > MOST_ANSWER_BYTES:
             # Too big for the front door to take, it would stop every answer
             # after it: what it did stays done, and it says it is too big.
@@ -237,7 +237,9 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: Item) -> None:
     log.info("From the front door, %r for %s: %s.", item.kind, asker, answer["status"])
 
 
-def _answer(context: PageContext, conn: sqlite3.Connection, asks: Ask | None) -> Answer:
+def _answer_to(
+    context: PageContext, conn: sqlite3.Connection, asks: Ask | None
+) -> Answer:
     """The answer to what an item `asks`, done or made as the page would; or
     refused, and not done, if hearth cannot do it."""
     if asks is None:
@@ -248,7 +250,7 @@ def _answer(context: PageContext, conn: sqlite3.Connection, asks: Ask | None) ->
         now = context.clock.real.now()
         try:
             device, fields = Devices(conn).signer(asks.kind, fields, now)
-        except NotTaken as error:
+        except FormNotTaken as error:
             status, key = NOT_TAKEN[error.why]
             return _refused(refusal(context.words, status, key))
         if asks.pairs:

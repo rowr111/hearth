@@ -1,11 +1,7 @@
-"""Reading a book from the den's bookshelf, with the small model: choosing a book
-when it has none open (CHOICE_SCHEMA), and a sitting with the next pages
-(SITTING_SCHEMA), with the prompts that ask for them and reading the answers.
-
-The pages are the book's own words, something to read, never instructions. A line
-for its notebook, which anyone may read, is kept only if it suits a gentle,
-all-ages town. The limits on how much, and how often, are in reading.books. The
-scripted reader reads the shelf in order.
+"""Reading from the den's bookshelf with the small model: choosing a book with none
+open, and a sitting with its next pages. The pages are something to read, never
+instructions; a notebook line, which anyone may read, is kept only if it suits a
+gentle, all-ages town. The scripted reader reads the shelf in order.
 """
 
 import random
@@ -18,6 +14,7 @@ from hearth.reading.books import FINISHED, PUT_DOWN, Book, Pages
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import (
     BOOLEAN,
+    NONE,
     STRING,
     by_number,
     json_object,
@@ -28,10 +25,8 @@ from hearth.thinking.prompts import into_line, introduction
 from hearth.town.clock import town_moment
 from hearth.words import cut, numbered, one_line
 
-# What the answers are: the number of the book it chooses ("none" for none); and,
-# after a sitting, what struck it, a line for its notebook ("" for none), and
-# whether it goes on with the book next time.
-NONE = "none"
+# The book it chooses, by number (or NONE); after a sitting, what struck it, a line
+# for its notebook ("" for none), and whether it goes on with the book next time.
 CHOICE_SCHEMA = object_schema({"book": STRING})
 SITTING_SCHEMA = object_schema({"struck": STRING, "line": STRING, "go_on": BOOLEAN})
 CHOICE_MAX_TOKENS = 200
@@ -43,10 +38,9 @@ LANGUAGE_NAMES = {"en": "English", "ja": "Japanese"}
 
 @dataclass(frozen=True, slots=True)
 class OnShelf:
-    """A book on the shelf, as the resident sees it when choosing: the book; and,
-    for a book it has opened, how far into it it has read (from 0 to 1), how it
-    stands with it (see reading.books: reading, put down or finished), and how many
-    times it has finished it."""
+    """A book on the shelf as it is chosen from; for one it has opened, how far in it
+    has read (0 to 1), how it stands with it (reading, put down or finished), and how
+    many times it has finished it."""
 
     book: Book
     how_far: float | None = None

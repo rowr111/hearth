@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 from hearth.remembering.nights import Nights
 from hearth.resident.beliefs import Beliefs
-from hearth.resident.character import UNSUPPORTED_FOR, Character, Line, how_it_ended
+from hearth.resident.character import UNSUPPORTED_FOR, Character, Line
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import HOBBY_WITHIN, FormerInterest, Interest, Interests
 from hearth.resident.knowhow import KnowHow
@@ -219,7 +219,7 @@ def _changes(
         evidence = said.text(line.evidence)
         borne_out = words.say("self.changes.borne_out_by", evidence=evidence)
         events.append((line.formed_at, "added", line.text, borne_out))
-        ended = how_it_ended(line)
+        ended = line.how_it_ended
         if line.dropped_at is not None and ended == "faded":
             detail = words.say(
                 "self.changes.nothing_bore_it_out", count=UNSUPPORTED_FOR.days

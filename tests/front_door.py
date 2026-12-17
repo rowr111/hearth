@@ -31,7 +31,7 @@ from hearth.frontdoor.devices import (
     NUMBER_BYTES,
     PAIR,
     SIGNED,
-    sign,
+    pairing_signature,
     signed_text,
 )
 from hearth.frontdoor.local import find_php, sqlite_options
@@ -261,7 +261,7 @@ def signed(fields, kind, device=1, at=NOW, key=DEVICE_KEY, nonce=None):
     ms = int(at.timestamp() * 1000)
     text = signed_text(kind, device, ms, nonce, fields)
     if isinstance(key, str):
-        signature = sign(key, text)
+        signature = pairing_signature(key, text)
     else:
         numbers = decode_dss_signature(key.sign(text, ec.ECDSA(hashes.SHA256())))
         signature = _base64url(b"".join(n.to_bytes(NUMBER_BYTES) for n in numbers))

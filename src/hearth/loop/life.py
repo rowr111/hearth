@@ -17,9 +17,8 @@ from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.nights import Night, Nights
 from hearth.resident.growth import Growth
 from hearth.resident.interests import Interests
-from hearth.resident.interests import describe as describe_interest
 from hearth.resident.needs import Needs
-from hearth.resident.threads import Threads, describe
+from hearth.resident.threads import Threads
 from hearth.situation import Able, Situation
 from hearth.state import load_state
 from hearth.storage import transaction
@@ -128,7 +127,7 @@ class Life:
     def described_interests(self, at: datetime) -> list[str]:
         if self.interests is None:
             return []
-        return [describe_interest(i) for i in self.interests.active(reflection_day(at))]
+        return [i.describe() for i in self.interests.active(reflection_day(at))]
 
     def interest_named(self, at: datetime, name: str | None) -> int | None:
         """The id of the interest held at `at` that `name` names, or None."""
@@ -142,7 +141,7 @@ class Life:
     def described_threads(self) -> list[str]:
         if self.threads is None:
             return []
-        return [describe(t, self.known_people()) for t in self.threads.open_threads()]
+        return [t.describe(self.known_people()) for t in self.threads.open_threads()]
 
     def known_in_public(
         self, today: Sequence[FeedEntry], place: str, at: datetime

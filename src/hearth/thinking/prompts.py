@@ -40,10 +40,9 @@ FEED_LINES = 60
 
 
 @dataclass(frozen=True, slots=True)
-class Answer:
-    """`remember` is a moment it wants to remember, in its own words, if any, and
-    `let_go` what it would let go from its full collection to keep what it is
-    holding, by name, if it was asked and said."""
+class Plan:
+    """What the model mind answered: what it considered, its moves and why, a moment
+    to `remember` in its own words, and what it would `let_go` of a full collection."""
 
     consider: str
     moves: tuple[str, ...]
@@ -179,11 +178,9 @@ def day_lines(context: AtWork, craft: str) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class Surroundings:
-    """Where the resident is and how things stand, for what it comes across and
-    what happens to it: the place's internal key (never shown) and how it is named
-    and described, with what is in it; the part of the day and the time; the
-    weather in words (empty when it is not known); and what it is doing (empty for
-    nothing in particular)."""
+    """Where the resident is and how things stand, for what it comes across: the
+    place's internal key (never shown), name, description and what is in it; the part
+    of the day and the time; the weather and what it is doing in words, or empty."""
 
     place: str
     place_name: str
@@ -366,10 +363,10 @@ def answer_schema(labels: Sequence[str], let_go: Sequence[str] = ()) -> dict[str
     return object_schema(properties)
 
 
-def parse_answer(
+def parse_plan(
     text: str, labels: Sequence[str], let_go: Sequence[str] = ()
-) -> Answer | None:
-    """An answer, keeping only moves on offer (at most three), and what it would let
+) -> Plan | None:
+    """Its plan, keeping only moves on offer (at most three), and what it would let
     go only if it is one of `let_go`; or None if it cannot be used."""
     data = json_object(text, "choice")
     if data is None:
@@ -387,7 +384,7 @@ def parse_answer(
         line_within(remember, MAX_REMEMBER_CHARS) if isinstance(remember, str) else None
     )
     chosen = data.get("let_go")
-    return Answer(
+    return Plan(
         consider,
         kept[:MAX_MOVES_PER_CHOICE],
         because,

@@ -19,7 +19,6 @@ from hearth.resident.interests import (
     Fadings,
     Interests,
     ProposedInterest,
-    describe,
 )
 
 DAY = date(2026, 11, 27)
@@ -64,7 +63,7 @@ def test_an_interest_its_day_bears_out_is_new_and_a_spark(interests):
         DAY,
         False,
     )
-    assert describe(moths) == "moths (a spark)"
+    assert moths.describe() == "moths (a spark)"
     assert interests.active(DAY) == [moths]
 
 
@@ -123,7 +122,7 @@ def test_an_interest_fed_on_enough_nights_becomes_a_hobby(interests):
     assert [i.name for i in hobbies] == ["moths"]  # once, when it became one
     [now] = interests.active(DAY + timedelta(days=HOBBY_NIGHTS - 1))
     assert (now.stage, now.recent_nights) == ("hobby", HOBBY_NIGHTS)
-    assert describe(now) == "moths (a hobby)"
+    assert now.describe() == "moths (a hobby)"
 
 
 def test_feeding_twice_in_one_night_counts_once(interests):
@@ -153,7 +152,7 @@ def test_an_interest_nothing_feeds_fades_and_then_goes(interests):
     assert soon.stage == "curious"
     [quiet] = interests.active(last + FADING_AFTER)
     assert quiet.stage == "fading"
-    assert describe(quiet) == "moths (fading)"
+    assert quiet.describe() == "moths (fading)"
     almost = last + DROPPED_AFTER - timedelta(days=1)
     assert interests.fade(almost, night(almost)) == Fadings()
     gone = last + DROPPED_AFTER
@@ -209,7 +208,7 @@ def test_a_spark_fed_again_soon_catches_and_becomes_curious(interests):
     changes = feed_on(interests, later, fed(moths))
     [caught] = changes.caught
     assert (caught.name, caught.stage) == ("moths", "curious")
-    assert describe(caught) == "moths"
+    assert caught.describe() == "moths"
 
 
 def test_a_spark_nothing_feeds_again_goes_out(interests):
@@ -272,7 +271,7 @@ def test_an_interest_its_activities_stop_lifting_is_unfulfilling(interests):
     [now] = interests.active(DAY + timedelta(days=5))
     assert [i.name for i in turned] == ["moths"]
     assert now.unfulfilling
-    assert describe(now) == "moths (no longer lifting you)"
+    assert now.describe() == "moths (no longer lifting you)"
 
 
 def test_an_unfulfilling_interest_counts_only_feeds_that_lifted_it_and_fades_sooner(
@@ -386,7 +385,7 @@ def test_a_hobby_with_enough_works_gone_out_is_mastered(interests):
         "mastered",
         True,
     )
-    assert describe(mastered) == "moths (mastered)"
+    assert mastered.describe() == "moths (mastered)"
     # Mastered once, it is not mastered again.
     assert interests.master(day, night(day), works_out(MASTERED_WORKS)) == []
 
@@ -405,7 +404,7 @@ def test_a_mastered_interest_fades_and_goes_more_slowly(interests):
     [quiet] = interests.active(day + FADING_AFTER * MASTERED_SLOWER)
     assert quiet.stage == "fading"
     assert quiet.mastered
-    assert describe(quiet) == "moths (mastered, fading)"
+    assert quiet.describe() == "moths (mastered, fading)"
     later = day + DROPPED_AFTER
     assert interests.fade(later, night(later)) == Fadings()
     gone = day + DROPPED_AFTER * MASTERED_SLOWER

@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
 BOOLEAN = {"type": "boolean"}
+# What an answer says for none of what it was offered.
+NONE = "none"
 
 
 def one_of(values: Iterable[str]) -> dict[str, Any]:

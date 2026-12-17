@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
+from typing import NamedTuple
 
 from hearth.languages import LANGUAGES
 from hearth.mail.people import KEEPER
@@ -315,8 +316,13 @@ DIARY_KIND = "an entry in {resident}'s diary"
 PRACTICE_KIND = "something {resident} can do: practice a craft of its own"
 PRACTICING_KIND = "what {resident} is doing while it practices a craft of its own"
 
-# A text, with when it was written and what kind of text it is.
-type Written = tuple[datetime, str, str]
+
+class Untranslated(NamedTuple):
+    """A text waiting to be translated: when it was written, and its kind."""
+
+    at: datetime
+    text: str
+    kind: str
 
 
 class Translations:
@@ -383,9 +389,11 @@ class Translations:
             (MAX_TRIES,),
         )
         with closing(queued):
-            texts = ((parse_db_time(at), text, kind) for at, text, kind in queued)
+            texts = (
+                Untranslated(parse_db_time(at), text, kind) for at, text, kind in queued
+            )
             for _, text, kind in heapq.merge(
-                texts, self._unqueued(), key=lambda w: w[0], reverse=True
+                texts, self._unqueued(), key=lambda w: w.at, reverse=True
             ):
                 if text in seen:
                     continue
@@ -466,19 +474,23 @@ class Translations:
                 [(DIARY_KIND, db_time(entry.at), entry.text) for entry in entries],
             )
 
-    def _unqueued(self) -> list[Written]:
+    def _unqueued(self) -> list[Untranslated]:
         """The waiting texts in no queue, newest first: what the mind was last told,
         and its own crafts' activities."""
         written = told_lines(self.conn)
         if self.crafts is not None:
             for craft in self.crafts.own():
                 activity = practice_activity(craft)
-                written.append((craft.asked_at, activity.label, PRACTICE_KIND))
-                written.append((craft.asked_at, activity.doing, PRACTICING_KIND))
-        settled = self._settled([text for _, text, _ in written])
+                written.append(
+                    Untranslated(craft.asked_at, activity.label, PRACTICE_KIND)
+                )
+                written.append(
+                    Untranslated(craft.asked_at, activity.doing, PRACTICING_KIND)
+                )
+        settled = self._settled([w.text for w in written])
         return sorted(
-            (w for w in written if w[1].strip() and w[1] not in settled),
-            key=lambda w: w[0],
+            (w for w in written if w.text.strip() and w.text not in settled),
+            key=lambda w: w.at,
             reverse=True,
         )
 
@@ -502,13 +514,13 @@ class Translations:
         return settled
 
 
-def told_lines(conn: sqlite3.Connection) -> list[Written]:
+def told_lines(conn: sqlite3.Connection) -> list[Untranslated]:
     """What the mind was last told, line by line, and how it feels, each with when."""
     told = TOLD.load(conn)
     if told is None:
         return []
     lines = [line for line in told.observation.splitlines() if line.strip()]
-    written = [(told.at, line, TOLD_KIND) for line in lines]
+    written = [Untranslated(told.at, line, TOLD_KIND) for line in lines]
     if told.feelings:
-        written.append((told.at, told.feelings, FEELINGS_KIND))
+        written.append(Untranslated(told.at, told.feelings, FEELINGS_KIND))
     return written

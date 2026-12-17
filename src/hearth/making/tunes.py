@@ -11,20 +11,13 @@ A tune is plain text, a line at a time:
     melody C5:2 D5:1 E5:1 C5:4
     under [C3 G3]:4 [A2 E3]:4 [F2 C3]:4 [G2 D3]:4
 
-`sound` and `under sound` are from SOUNDS (DEFAULT_SOUND unless given), and `tempo`
-is beats a minute (SLOWEST to FASTEST); each at most once. `melody` lines play in
-order, and `under` lines under them from the start. A note is a pitch (A to G, a # or
-b, an octave from LOWEST to HIGHEST; C4 is middle C), `rest`, or a chord of at most
-MOST_CHORD pitches in brackets, then a colon and its beats (1, 1/2, 1.5), SHORTEST to
-LONGEST in steps of LENGTH_STEP. A line starting with # is a remark, never played.
+Sounds are from SOUNDS, the tempo in beats a minute; `melody` lines play in order, and
+`under` lines under them from the start. A note is a pitch (C4 is middle C), `rest`,
+or a chord in brackets, then a colon and its beats (1, 1/2, 1.5); a # line is a remark.
 
-Kept here, in code, whatever it writes: read_tune keeps every line it can and says
-why it could not keep the rest; at most MOST_NOTES notes, MOST_PHRASES phrases and
-MOST_REMARKS remarks; its melody at most MOST_SECONDS long, its under part no longer.
-What is kept is written back one way (Tune.text) and played from that alone, in the
-browser; nothing it writes is run. It takes a tune in as its notes and a description
-(describe), and is never told how to play. At most MOST_A_DAY goes a real day and one
-a town day, MOST_REWORKINGS reworkings of a tune, and IN_JUKEBOX in the jukebox.
+read_tune keeps every line it can within the limits below, and says why not of the
+rest. What is kept is written back one way (Tune.text), played from that alone in the
+browser, never run; the resident takes it in as notes and a description.
 """
 
 import re
@@ -50,8 +43,7 @@ DEFAULT_TEMPO = 100
 LOWEST = "C2"
 HIGHEST = "C7"
 MOST_CHORD = 4
-# How long a note or a rest lasts, in beats: at least, at most, and the step it
-# keeps to (a 24th of a beat, so halves, thirds, quarters, sixths and eighths).
+# A note's or rest's beats: at least, at most, and in steps of a 24th of a beat.
 SHORTEST = Fraction(1, 8)
 LONGEST = Fraction(8)
 LENGTH_STEP = Fraction(1, 24)
@@ -74,12 +66,10 @@ MELODY: Part = "melody"
 UNDER: Part = "under"
 REST = "rest"
 
-# The tempo, as the description puts it: the first word whose beats a minute it is
-# under, or the last.
+# The tempo in words: the first whose beats a minute it is under, else the last.
 PACES = ((60, "a slow"), (90, "a gentle"), (120, "an easy"), (150, "a lively"))
 FASTEST_PACE = "a quick"
-# How far apart two pitches next to each other are, in semitones, at most, to be a
-# step, or a small skip; any further is a leap.
+# Semitones between neighboring pitches, at most: a step, a small skip; more leaps.
 STEP = 2
 SKIP = 4
 
@@ -177,6 +167,20 @@ class Tune:
         lines += [line if isinstance(line, str) else line.text() for line in self.lines]
         return "\n".join(lines)
 
+    def describe(self) -> list[str]:
+        """The tune as the resident, who cannot hear, takes it in: a few plain lines on
+        its length and pace, sounds, range, repeated phrases and shapes, steps, long
+        notes."""
+        melody = self.melody
+        return [
+            _how_long(self),
+            _how_high(self),
+            _phrases_alike(melody),
+            "The shape of each phrase: " + ", ".join(map(_shape, melody)) + ".",
+            _moves(melody),
+            _longest(melody),
+        ]
+
     def _phrases(self, part: Part) -> tuple[Phrase, ...]:
         return tuple(
             line
@@ -228,11 +232,9 @@ def read_tune(text: str) -> tuple[Tune, list[Unread]]:
 def revised(
     tune: Tune, changes: Mapping[int, str], add: str
 ) -> tuple[Tune, list[Unread]]:
-    """`tune` mended: each line numbered in `changes` (from 1, as Tune.lines) becomes
-    what it says, or goes if that is empty, and `add`'s lines play after the rest.
-    With each line not taken and why, by its number (a changed line stays as it was).
-    A tempo leaving the melody over MOST_SECONDS is not taken. Raises TuneError if no
-    melody would be left."""
+    """`tune` mended: each line numbered in `changes` (from 1) becomes what it says, or
+    goes if empty, and `add`'s lines play after; with each line not taken (left as it
+    was) and why, by number. Raises TuneError if no melody would be left."""
     unread: list[Unread] = []
     kept: list[tuple[int, Phrase | str]] = []
     for number, line in enumerate(tune.lines, start=1):
@@ -278,18 +280,6 @@ def revised(
             "A tune needs a melody with at least one note that can be read."
         )
     return mended, unread + added_unread + over
-
-
-def describe(tune: Tune) -> list[str]:
-    """A tune as the resident, who cannot hear, takes it in: a few plain lines on its
-    length and pace, sounds, range, repeated phrases and shapes, steps, long notes."""
-    lines = [_how_long(tune), _how_high(tune)]
-    melody = tune.melody
-    lines.append(_phrases_alike(melody))
-    lines.append("The shape of each phrase: " + ", ".join(map(_shape, melody)) + ".")
-    lines.append(_moves(melody))
-    lines.append(_longest(melody))
-    return lines
 
 
 def timed(tune: Tune) -> list[Timed]:

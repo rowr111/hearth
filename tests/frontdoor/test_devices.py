@@ -26,8 +26,8 @@ from hearth.frontdoor.devices import (
     SIGNED_WITHIN,
     DeviceError,
     Devices,
-    NotTaken,
-    sign,
+    FormNotTaken,
+    pairing_signature,
     signed_text,
 )
 
@@ -51,7 +51,7 @@ def devices(tmp_path):
 
 def refused(devices, kind, fields, at=NOW):
     """Why `fields`, sent to `kind`, are not taken at `at`, in a word."""
-    with pytest.raises(NotTaken) as refusal:
+    with pytest.raises(FormNotTaken) as refusal:
         devices.signer(kind, fields, at)
     return refusal.value.why
 
@@ -72,7 +72,7 @@ def test_signing_is_as_the_app_signs():
         b"hearth owner form\n/api/note\n3\n1764590400000\nAAECAwQFBgcICQoLDA0ODw\n"
         b"5:about0:4:from6:keeper4:note31:Hello, Juniper! " + HELLO.encode()
     )
-    signature = sign("MZXW6YTBOI2DMNBVGQ3TQOJQG", text)
+    signature = pairing_signature("MZXW6YTBOI2DMNBVGQ3TQOJQG", text)
     assert signature == "kx0Y3aJuETVq_ApuBewDNmBVGeS8GYoqMiHojdvE8_I"
 
 

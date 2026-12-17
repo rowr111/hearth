@@ -14,10 +14,9 @@ from hearth.records import Records
 from hearth.remembering.keys import craft_key, place_key
 from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import Memory
+from hearth.remembering.thoughts import AUTOPILOT_MIND, SCRIPTED_MIND
 from hearth.resident.identity import Identity
-from hearth.resident.interests import describe as interest_text
 from hearth.resident.needs import NEED_RULES, STRENGTHS, Needs
-from hearth.resident.threads import describe
 from hearth.thinking import prompts
 from hearth.thinking.brain import Brain
 from hearth.thinking.providers.request import Request
@@ -43,7 +42,7 @@ class Decision:
     moves: tuple[str, ...]
     because: str
     remember: str | None = None
-    made_by: MadeBy = "scripted"
+    made_by: MadeBy = SCRIPTED_MIND
     let_go: str | None = None
 
     def __post_init__(self) -> None:
@@ -197,11 +196,11 @@ class ModelMind:
         text = self.brain.ask_or_none(request, "choose")
         if text is None:
             return self._carry_on(world, needs, FOGGY)
-        answer = prompts.parse_answer(text, labels, let_go)
-        if answer is None:
-            log.warning("The answer could not be used.")
+        plan = prompts.parse_plan(text, labels, let_go)
+        if plan is None:
+            log.warning("The plan could not be used.")
             return self._carry_on(world, needs, FOGGY)
-        return self._follow(world, needs, scene, answer, request.model)
+        return self._follow(world, needs, scene, plan, request.model)
 
     def _people(self) -> Mapping[str, str]:
         """The people it knows, by internal key; just the owner without the table."""
@@ -217,12 +216,12 @@ class ModelMind:
         beliefs = records.beliefs.texts() if records.beliefs else []
         night = records.nights.latest() if records.nights else None
         threads = (
-            [describe(t, people) for t in records.threads.open_threads()]
+            [t.describe(people) for t in records.threads.open_threads()]
             if records.threads
             else []
         )
         interests = (
-            [interest_text(i) for i in records.interests.active(reflection_day(now))]
+            [i.describe() for i in records.interests.active(reflection_day(now))]
             if records.interests
             else []
         )
@@ -264,31 +263,29 @@ class ModelMind:
         world: World,
         needs: Needs,
         scene: prompts.Scene,
-        answer: prompts.Answer,
+        plan: prompts.Plan,
         model: str,
     ) -> Decision:
         """As much of its plan as can be followed, and its moment to remember if the
         scene shows it; on autopilot when none of the plan can be followed."""
-        moves = world.possible_plan(answer.moves)
+        moves = world.possible_plan(plan.moves)
         if not moves:
-            log.warning(
-                "None of the plan can be followed: %s.", "; ".join(answer.moves)
-            )
+            log.warning("None of the plan can be followed: %s.", "; ".join(plan.moves))
             return self._carry_on(world, needs, FOGGY)
-        if moves != answer.moves:
+        if moves != plan.moves:
             log.info(
                 "The plan as it can be followed: %s (it chose %s).",
                 "; ".join(moves),
-                "; ".join(answer.moves),
+                "; ".join(plan.moves),
             )
-        remember = answer.remember
+        remember = plan.remember
         return Decision(
-            consider=answer.consider,
+            consider=plan.consider,
             moves=moves,
-            because=answer.because,
+            because=plan.because,
             remember=remember if remember and scene.shows(remember) else None,
             made_by=model,
-            let_go=answer.let_go,
+            let_go=plan.let_go,
         )
 
     def _voice(self) -> list[str]:
@@ -338,12 +335,12 @@ class ModelMind:
                 consider=f"{why}.",
                 moves=(last,),
                 because=f"{why}, so I'll {last} again.",
-                made_by="autopilot",
+                made_by=AUTOPILOT_MIND,
             )
         fallback = self.autopilot.decide(world, needs)
         return Decision(
             consider=f"{why}.",
             moves=fallback.moves,
             because=fallback.because,
-            made_by="autopilot",
+            made_by=AUTOPILOT_MIND,
         )

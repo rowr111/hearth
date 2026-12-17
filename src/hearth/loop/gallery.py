@@ -11,7 +11,7 @@ from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life
 from hearth.making.cabinet import IN_CABINET, Cabinet, Folder, Kept
 from hearth.making.paintings import PICTURE_TYPE, picture_file
-from hearth.making.tunes import TuneError, describe, read_tune
+from hearth.making.tunes import TuneError, read_tune
 from hearth.making.works import PAINTING, Work, WorkError, Works
 from hearth.state import OnTheBench, on_the_bench
 from hearth.storage import transaction
@@ -46,11 +46,10 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class Bench:
-    """Sitting on the gallery's bench with one kind of its work: `on_show`, how
-    that kind is told of (see thinking.revisiting); `craft`, the craft its note on
-    what it noticed is on; `remembered`, how taking one in reads in its feed and
-    memory, with {title}, {when} and {impression}; `noted`, its note, with {title}
-    and {impression}; and `nothing`, what the feed says when it chose none."""
+    """Sitting on the gallery's bench with one kind of its work: how that kind is told
+    of (`on_show`), the `craft` its note is on, the formats for how taking one in is
+    `remembered` and `noted` ({title}, {impression}, and {when} if remembered), and
+    what the feed says when it chose `nothing`."""
 
     on_show: OnShow
     craft: str
@@ -101,9 +100,8 @@ class Gallery:
         self.tidier = tidier if tidier is not None else ScriptedTidier()
         self.revisiter = revisiter if revisiter is not None else ScriptedRevisiter()
         self.paintings_folder = paintings_folder
-        # What it chose to take in from the bench, as the activity under way
-        # began, if it is on the bench: kept with the state, so a restart carries
-        # on with it, and the Town page knows which tune plays.
+        # What it chose from the bench as the activity began, kept with the state, so
+        # a restart carries on with it and the Town page knows which tune plays.
         self.chosen = on_the_bench(life.conn, life.world.state.underway)
 
     def saved(self) -> OnTheBench | None:
@@ -202,7 +200,7 @@ class Gallery:
         except TuneError as error:
             log.info("A tune in the jukebox could not be read: %s", error)
             return None
-        return replace(context, read_back=read_back(tune), how_it_goes=describe(tune))
+        return replace(context, read_back=read_back(tune), how_it_goes=tune.describe())
 
     def look_over_work(self, at: datetime, place: str) -> None:
         """Look over its work at the gallery: reread something of its own (see

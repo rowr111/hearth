@@ -1,16 +1,14 @@
-"""What the resident is into ("moths", "old clocks"), found in nightly reflection or
-given by the identity file, on a ladder plain code moves by how often it was fed:
+"""What the resident is into ("moths", "old clocks"), on a ladder moved by its feeds:
 
 - spark: new; curious if fed on SPARK_NIGHTS nights within SPARK_WITHIN, else out;
 - curious: given, or a spark fed again;
 - hobby: fed on HOBBY_NIGHTS nights within HOBBY_WITHIN;
-- mastered: a hobby with MASTERED_WORKS works gone out (see master), kept for good;
+- mastered: a hobby with MASTERED_WORKS works gone out, kept for good;
 - fading: unfed for FADING_AFTER, or set fading when too tired;
 - dropped: unfed for DROPPED_AFTER, or FADED_DROPPED_AFTER after fading.
 
-Once its latest UNFULFILLING_FROM feeds did not lift its mood, only lifting ones count.
-At most MAX_INTERESTS are held; TIRED_CAP after TIRED_DAYS days of rest at TIRED_REST
-or more. No word may run through too many (see fixation). Nothing is deleted.
+Feeds that do not lift its mood stop counting; at most MAX_INTERESTS are held (fewer
+when tired), no word runs through too many, and none is deleted.
 """
 
 import sqlite3
@@ -66,12 +64,11 @@ type Stage = Literal["spark", "curious", "hobby", "mastered", "fading"]
 
 @dataclass(frozen=True, slots=True)
 class Interest:
-    """An interest as it stands on a given day. `last_fed` is the last night it was
-    fed, `first_fed` the first (a spark has SPARK_WITHIN from it to catch), and
-    `recent_nights` how many nights within HOBBY_WITHIN it was fed (only feeds that
-    lifted its mood, while `unfulfilling`). `faded_on` is the day it was set fading
-    for being too tired, if nothing fed it since; `caught` is False for a spark not
-    fed again; `mastered` whether it ever was. `id` is internal and never shown."""
+    """An interest on a given day: the nights it was `first_fed` (a spark has
+    SPARK_WITHIN from then to catch) and `last_fed`; `recent_nights` fed within
+    HOBBY_WITHIN (lifting feeds only, while `unfulfilling`); `faded_on`, set fading
+    when tired, unfed since; `caught`, False for a spark not fed again. `id` is
+    internal, never shown."""
 
     id: int
     name: str
@@ -85,6 +82,20 @@ class Interest:
     caught: bool = True
     first_fed: date | None = None
     mastered: bool = False
+
+    def describe(self) -> str:
+        """The interest as the resident is shown it, with where it stands."""
+        if self.stage == "fading":
+            mastered = "mastered, " if self.mastered else ""
+            return f"{self.name} ({mastered}fading)"
+        notes = {
+            "spark": ["a spark"],
+            "hobby": ["a hobby"],
+            "mastered": ["mastered"],
+        }.get(self.stage, [])
+        if self.unfulfilling:
+            notes.append("no longer lifting you")
+        return f"{self.name} ({', '.join(notes)})" if notes else self.name
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,19 +140,6 @@ class Fadings:
 
     dropped: tuple[Interest, ...] = ()
     went_out: tuple[Interest, ...] = ()
-
-
-def describe(interest: Interest) -> str:
-    """An interest as the resident is shown it, with where it stands."""
-    if interest.stage == "fading":
-        mastered = "mastered, " if interest.mastered else ""
-        return f"{interest.name} ({mastered}fading)"
-    notes = {"spark": ["a spark"], "hobby": ["a hobby"], "mastered": ["mastered"]}.get(
-        interest.stage, []
-    )
-    if interest.unfulfilling:
-        notes.append("no longer lifting you")
-    return f"{interest.name} ({', '.join(notes)})" if notes else interest.name
 
 
 class Interests:
@@ -314,10 +312,9 @@ class Interests:
         return [interest for interest in self.active(day) if interest.id in mastered]
 
     def fade(self, day: date, at: datetime) -> Fadings:
-        """As of `day`, put out every spark not fed again within SPARK_WITHIN, and
-        drop every interest nothing has fed for DROPPED_AFTER (half that while it is
-        unfulfilling) or for FADED_DROPPED_AFTER since it was set fading (each
-        MASTERED_SLOWER times as long once it is mastered, see _waits)."""
+        """As of `day`, put out sparks not fed again within SPARK_WITHIN, and drop what
+        nothing fed for DROPPED_AFTER (half while unfulfilling), or FADED_DROPPED_AFTER
+        since set fading; each MASTERED_SLOWER times as long once mastered."""
         dropped, went_out = [], []
         for interest in self.active(day):
             if not interest.caught:

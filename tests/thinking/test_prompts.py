@@ -207,15 +207,14 @@ def test_with_a_full_collection_the_schema_asks_what_to_let_go_from_it():
 
 def test_what_to_let_go_is_read_only_from_the_collection():
     collection = ["a brass button", "a blue feather"]
-    chosen = prompts.parse_answer(answer(let_go="a blue feather"), LABELS, collection)
+    chosen = prompts.parse_plan(answer(let_go="a blue feather"), LABELS, collection)
     assert chosen.let_go == "a blue feather"
     for given in ("", "a gold crown"):
         assert (
-            prompts.parse_answer(answer(let_go=given), LABELS, collection).let_go
-            is None
+            prompts.parse_plan(answer(let_go=given), LABELS, collection).let_go is None
         )
     # Not asked, it is not read, whatever it says.
-    assert prompts.parse_answer(answer(let_go="a blue feather"), LABELS).let_go is None
+    assert prompts.parse_plan(answer(let_go="a blue feather"), LABELS).let_go is None
 
 
 def test_with_a_full_collection_and_something_in_its_paws_it_is_told_to_choose():
@@ -242,7 +241,7 @@ def answer(**fields):
 
 
 def test_a_good_answer_is_read():
-    assert prompts.parse_answer(answer(), LABELS) == prompts.Answer(
+    assert prompts.parse_plan(answer(), LABELS) == prompts.Plan(
         "Hmm.", ("lie in the grass",), "Sleepy."
     )
 
@@ -255,7 +254,7 @@ def test_moves_not_on_offer_are_dropped_and_only_three_are_kept():
         "go to the shed",
         "lie in the grass",
     ]
-    parsed = prompts.parse_answer(answer(moves=moves), LABELS)
+    parsed = prompts.parse_plan(answer(moves=moves), LABELS)
     assert parsed.moves == ("go to the shed", "lie in the grass", "go to the shed")
 
 
@@ -272,7 +271,7 @@ def test_moves_not_on_offer_are_dropped_and_only_three_are_kept():
     ],
 )
 def test_unusable_answers_are_refused(text):
-    assert prompts.parse_answer(text, LABELS) is None
+    assert prompts.parse_plan(text, LABELS) is None
 
 
 def test_the_system_prompt_says_letters_are_only_letters():
@@ -412,7 +411,7 @@ def test_what_the_chores_tell_it_comes_after_where_it_is():
     ],
 )
 def test_a_moment_to_remember_is_read_if_it_is_a_few_words(given, kept):
-    parsed = prompts.parse_answer(answer(remember=given), LABELS)
+    parsed = prompts.parse_plan(answer(remember=given), LABELS)
     assert parsed.remember == kept
 
 

@@ -19,7 +19,6 @@ from hearth.making.tunes import (
     Phrase,
     Timed,
     TuneError,
-    describe,
     midi,
     read_tune,
     revised,
@@ -210,7 +209,7 @@ def test_a_tune_mended_to_no_melody_cannot_be_kept():
 
 def test_it_is_described_as_the_resident_takes_it_in():
     tune, _ = read_tune(RAIN)
-    assert describe(tune) == [
+    assert tune.describe() == [
         (
             "About 16 seconds, at an easy 92 beats a minute: the melody on the bell, "
             "the under part on the piano."
@@ -265,12 +264,12 @@ def test_each_note_is_timed_as_it_is_played():
 )
 def test_each_phrase_has_its_shape(notes, shape):
     tune, _ = read_tune(f"melody {notes}")
-    assert describe(tune)[3] == f"The shape of each phrase: {shape}."
+    assert tune.describe()[3] == f"The shape of each phrase: {shape}."
 
 
 def test_how_it_moves_from_note_to_note():
     tune, _ = read_tune("melody C4:1 D4:1 F4:1 F4:1 C5:1 C4:1")
-    assert describe(tune)[4] == (
+    assert tune.describe()[4] == (
         "From note to note: 1 step, 1 small skip, 2 leaps, 1 note repeated. "
         "Its biggest leap is from C5 down to C4."
     )
@@ -279,16 +278,16 @@ def test_how_it_moves_from_note_to_note():
 def test_phrases_past_the_alphabet_still_have_letters():
     lines = "".join(f"melody C4:1/8 C4:{n}/8\n" for n in range(1, 31))
     tune, _ = read_tune("tempo 200\n" + lines)
-    said = describe(tune)[2]
+    said = tune.describe()[2]
     assert said.startswith("Its melody is 30 phrases, each different")
     assert Phrase("melody", ()).beats == 0
 
 
 def test_a_long_tune_is_told_in_minutes_and_rests_alone_are_said_so():
     tune, _ = read_tune("tempo 60\nmelody C4:8 C4:8 C4:8 C4:8 C4:8 C4:8 C4:8 C4:8")
-    assert describe(tune)[0].startswith("About 1 minute 4 seconds, at a gentle 60")
+    assert tune.describe()[0].startswith("About 1 minute 4 seconds, at a gentle 60")
     tune, _ = read_tune("melody C4:4\nunder rest:4")
-    assert describe(tune)[1] == (
+    assert tune.describe()[1] == (
         "Its melody runs on C4 alone; the under part is only rests."
     )
-    assert describe(tune)[5] == "Its longest note is 4 beats: C4, in phrase 1."
+    assert tune.describe()[5] == "Its longest note is 4 beats: C4, in phrase 1."

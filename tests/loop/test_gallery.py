@@ -13,7 +13,7 @@ from loop_town import (
 
 from hearth.making.cabinet import MOST_TOP_FOLDERS, Cabinet
 from hearth.making.paintings import PICTURE_TYPE, picture_file
-from hearth.making.tunes import describe, read_tune
+from hearth.making.tunes import read_tune
 from hearth.making.works import MUSIC, PAINTING, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.state import OnTheBench, on_the_bench
@@ -301,7 +301,7 @@ def test_on_the_bench_it_puts_a_tune_on_as_it_sits_down_and_takes_it_in(conn):
     tune, _ = read_tune(RAIN)
     assert (taking_in.work.id, taking_in.picture) == (rain.id, None)
     assert taking_in.read_back == read_back(tune)
-    assert taking_in.how_it_goes == describe(tune)
+    assert taking_in.how_it_goes == tune.describe()
     remembered = 'put "Rain" on the jukebox, made up 3 days ago: "The ending lifts."'
     assert feed(conn, "noticed") == [remembered]
     assert conn.execute(

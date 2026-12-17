@@ -7,7 +7,7 @@ from datetime import datetime
 from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life, PutUpWords
 from hearth.loop.making import Maker
-from hearth.making.tunes import TuneError, describe, read_tune, revised
+from hearth.making.tunes import TuneError, read_tune, revised
 from hearth.making.works import MUSIC, Occasion, Work, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.answers import by_number
@@ -53,14 +53,11 @@ class Keyboard(Maker):
         return self.composer is not None and self.composer.can_play()
 
     def make(self, at: datetime, place: str, doing: str) -> None:
-        """Make up a tune of its own at the keyboard (see making.tunes and
-        thinking.composing), from its day and its own earlier tunes, or rework one
-        of those it is offered, then go back over it, and mend it if it likes. It
-        is kept if its title is not one used lately (see making.works), a reworking
-        as a new version of its tune, and goes in its memory as it is kept, and in
-        the gallery's jukebox if it chose so, going back over it (see PUT_IN); a
-        reworking of a tune in the jukebox takes its place there. `doing` is how
-        the sitting reads ("making up a tune at the old keyboard")."""
+        """Make up a tune of its own at the keyboard, from its day and earlier tunes, or
+        rework one offered; go back over it and mend it if it likes. It is kept unless
+        its title was used lately (a reworking as a new version), remembered, and put
+        in the jukebox if it chose so, a reworking taking its tune's place there.
+        `doing` is how the sitting reads."""
         self.made = None
         self.reworked = None
         self.listened = None
@@ -111,7 +108,7 @@ class Keyboard(Maker):
         title = made.title
         listened = composer.listen(
             ListenContext(
-                made, tune, unread, describe(tune), reworks, works.shown(MUSIC)
+                made, tune, unread, tune.describe(), reworks, works.shown(MUSIC)
             )
         )
         if listened is not None:

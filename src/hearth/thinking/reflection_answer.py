@@ -20,6 +20,7 @@ from hearth.resident.views import ProposedView, SubjectKind
 from hearth.thinking.answers import (
     BOOLEAN,
     INTEGER,
+    NONE,
     STRING,
     array_of,
     by_number,
@@ -41,10 +42,9 @@ MAX_DAY_MEMORIES = 40
 
 @dataclass(frozen=True, slots=True)
 class OnMind:
-    """A place, craft or interest on its mind lately, for a view. `subject` is its
-    internal key; `said` what it said of it each day, the latest first; `view` what
-    it thinks of it now, if anything ('you think so: "..."'); `activities` what it
-    can do at a place."""
+    """A place, craft or interest on its mind lately, for a view: its internal key
+    (`subject`), what it `said` of it each day, latest first, its `view` now, if any,
+    and the `activities` it can do at a place."""
 
     subject: str
     kind: SubjectKind
@@ -56,12 +56,11 @@ class OnMind:
 
 @dataclass(frozen=True, slots=True)
 class Shown:
-    """What a reflection is shown that its answer is read against: the activities
-    it may form beliefs about, and the memories, lines, threads, interests, tips,
-    faded memories and subjects on its mind, each by its number as shown. `people`
-    are who it knows, by internal key; `crafts` the crafts a project can be in;
-    `places` where a new craft could be; `set_aside` the crafts it can take up
-    again; `done` the activities finished today."""
+    """What a reflection is shown that its answer is read against, each by its number
+    as shown (activities, memories, lines, threads, interests, tips, faded memories,
+    subjects on its mind); the `people` it knows by key, the `crafts` a project can
+    be in, `places` for a new craft, `set_aside` crafts, and the activities `done`
+    today."""
 
     activities: Sequence[str] = ()
     memories: Sequence[StoredMemory] = ()
@@ -89,11 +88,9 @@ class Keep:
 
 @dataclass(frozen=True, slots=True)
 class Reflection:
-    """What came of a night's reflection. `beliefs` is None to leave them as they
-    are; `let_go` and `let_go_interests` are what it let go of, by internal id;
-    `new_craft` a craft it asks to learn and `take_up` a set-aside one it takes up
-    again, if any; `half_remembered` the words faded memories are now half
-    remembered as; `views` what it now thinks of what is on its mind."""
+    """What came of a night's reflection: `beliefs` None leaves them be; `let_go` and
+    `let_go_interests` by internal id; a `new_craft` to learn or one to `take_up` again;
+    `half_remembered` words for faded memories; and its new `views`."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -155,7 +152,7 @@ def reflection_schema(shown: Shown) -> dict[str, Any]:
         {
             "thread": INTEGER,
             "kind": one_of(thread_kinds(shown.people)),
-            "craft": one_of(["none", *shown.crafts]),
+            "craft": one_of([NONE, *shown.crafts]),
             "text": STRING,
             "evidence": STRING,
             "outcome": one_of(OUTCOMES),
@@ -166,7 +163,7 @@ def reflection_schema(shown: Shown) -> dict[str, Any]:
             "interest": INTEGER,
             "name": STRING,
             "evidence": STRING,
-            "activity": one_of([*shown.done, "none"]),
+            "activity": one_of([*shown.done, NONE]),
         }
     )
     properties["let_go_interests"] = array_of(INTEGER)

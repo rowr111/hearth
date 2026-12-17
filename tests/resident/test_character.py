@@ -13,7 +13,6 @@ from hearth.resident.character import (
     Character,
     LetGo,
     ProposedLine,
-    how_it_ended,
 )
 from hearth.resident.identity import CharacterLine
 
@@ -225,7 +224,7 @@ def test_letting_go_of_an_owner_s_line_needs_evidence_and_keeps_it(unseeded):
     assert unseeded.texts() == ["Juniper decides its own day."]
     [gone] = [line for line in unseeded.history() if line.dropped_at is not None]
     assert gone.evidence == "the rain on the roof"
-    assert how_it_ended(gone) == "let go"
+    assert gone.how_it_ended == "let go"
 
 
 def test_the_owner_s_lines_never_fade_nor_count_toward_the_cap(unseeded):

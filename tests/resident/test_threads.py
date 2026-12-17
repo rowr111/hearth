@@ -12,7 +12,6 @@ from hearth.resident.threads import (
     ProposedThread,
     ThreadChanges,
     Threads,
-    describe,
 )
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
@@ -192,7 +191,7 @@ def test_a_thread_left_untouched_drifts_closed_but_stays_on_record(threads):
 )
 def test_a_thread_is_described_by_its_kind(threads, kind, words):
     thread = opened(threads, "mending the watch", **kind)
-    assert describe(thread, PEOPLE) == words
+    assert thread.describe(PEOPLE) == words
 
 
 def test_threads_of_different_kinds_may_share_an_idea_but_only_two_of_them(threads):

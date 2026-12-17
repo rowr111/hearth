@@ -3,7 +3,7 @@ from datetime import timedelta
 from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed, make_loop
 
 from hearth.loop.keyboard import TUNES_OFFERED
-from hearth.making.tunes import IN_JUKEBOX, describe, read_tune
+from hearth.making.tunes import IN_JUKEBOX, read_tune
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
 from hearth.making.works import MUSIC, Occasion, Works
 from hearth.resident.crafts import Crafts
@@ -90,7 +90,7 @@ def test_at_the_keyboard_it_composes_listens_mends_and_keeps_its_tune(conn):
     # It went back over the tune as first written, with its description.
     [listen] = composer.listens
     tune, _ = read_tune(RAIN)
-    assert (listen.tune, listen.description) == (tune, describe(tune))
+    assert (listen.tune, listen.description) == (tune, tune.describe())
     assert 'made up a lullaby, "Rain on the Roof"' in feed(conn, "did")
     assert conn.execute(
         "SELECT 1 FROM memories WHERE text = 'made up a lullaby, \"Rain on the Roof\"'"

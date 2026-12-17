@@ -1,13 +1,9 @@
-"""Nightly reflection: as the resident falls asleep, it looks back on its day.
-
-From its diary, how its activities tend to leave it and what it believed before, it
-says what it now believes; each belief is checked against the measurements before it
-is kept, so it can be worded freely but never made up. It also keeps a few of the
-day's moments for good, writes or lets go of lines about who it is, moves its threads
-and interests on, settles what it said about itself, forms views, and sums up its day
-with notes for tomorrow. The scripted reflection forms beliefs straight from the
-measurements; the model reflection uses the big model, then the small one, and skips
-the night when the allowance allows neither.
+"""Nightly reflection: falling asleep, the resident looks back on its day and says what
+it now believes, each belief checked against the measurements, so worded freely but
+never made up. It also keeps a few moments, changes its lines, threads and interests,
+settles what it said of itself, forms views and leaves notes for tomorrow. The scripted
+reflection forms beliefs from the measurements; the model one uses the big model, then
+the small one, or skips the night.
 """
 
 import logging
@@ -44,7 +40,7 @@ from hearth.resident.interests import (
 )
 from hearth.resident.knowhow import MAX_PER_CRAFT, Tip
 from hearth.resident.settled import SETTLED_A_NIGHT, Statement
-from hearth.resident.threads import DRIFTS_AFTER, MAX_OPEN, Thread, describe
+from hearth.resident.threads import DRIFTS_AFTER, MAX_OPEN, Thread
 from hearth.resident.views import VIEWS_A_NIGHT
 from hearth.thinking.brain import Brain
 from hearth.thinking.prompts import (
@@ -114,17 +110,13 @@ class Written:
 
 @dataclass(frozen=True, slots=True)
 class ReflectionContext:
-    """What the resident looks back on. `people` names who it knows by internal key,
-    for promises; `crafts` are the crafts a project can be in, `own_crafts` those the
-    owner said yes to, and `asking` an ask still waiting. `places` names the town's
-    places by key, for a new craft; `practice` is how it stands at each craft, in
-    words; `set_aside` its own crafts set aside. `know_how` holds its tips for the
-    crafts practiced today and `practice_notes` its notes after them. `faded` are old
-    memories to half remember; `written` its replies and pins today; `settled` what
-    it holds to about itself; `on_mind` what it may form a view of; `done` the
-    activities finished today; `year_ago` its look back a year ago. `lines` are the
-    lines it may change, by number, and `locked` the owner's locked lines.
-    """
+    """What the resident looks back on: `people` it knows, by key, for promises; the
+    `crafts` a project can be in, `own_crafts` the owner said yes to, an `asking` still
+    waiting, `places` by key for a new craft, its `practice` at each, and those
+    `set_aside`; today's `know_how` and `practice_notes`; `faded` memories to half
+    remember; its replies and pins `written` today; what it has `settled` about itself;
+    what is `on_mind`; activities `done`; its `year_ago` look back; the `lines` it may
+    change, by number, and the owner's `locked` lines."""
 
     day: date
     diary_entries: Sequence[Entry]
@@ -577,7 +569,7 @@ def _thread_now(thread: Thread, day: date, people: Mapping[str, str]) -> str:
     opened = (day - reflection_day(thread.opened_at)).days
     moved = (day - reflection_day(thread.moved_at)).days
     return (
-        f"{describe(thread, people)}: opened {_nights_ago(opened)}, moved on "
+        f"{thread.describe(people)}: opened {_nights_ago(opened)}, moved on "
         f"{times(thread.nights)}, the last time {_nights_ago(moved)}"
     )
 

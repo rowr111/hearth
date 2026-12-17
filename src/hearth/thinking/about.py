@@ -1,18 +1,11 @@
-"""Which of what the resident is into a work is about, as it says as it makes
-something at the desk, the easel or the keyboard (see thinking.pieces,
-thinking.painting and thinking.composing): the answer's field (ABOUT_PROPERTY), the
-line that asks for it (about_ask), reading the answer (read_about), and whether it
-names an interest (names_it). Whether the name is one of the interests it holds is
-for where the work is kept to say (see loop.life's interest_named): one that is not
-is about none of them."""
+"""Which of what the resident is into a work it makes is about: the answer's field
+(ABOUT_PROPERTY), the line asking for it, reading it, and whether it names an interest.
+Whether that is one it holds is for where the work is kept; if not, it is about none."""
 
 from collections.abc import Sequence
 
-from hearth.thinking.answers import STRING
+from hearth.thinking.answers import NONE, STRING
 from hearth.words import one_line
-
-# What it answers for a work about none of what it is into.
-NONE = "none"
 
 # The answer's field, as each schema has it, and requires.
 ABOUT_PROPERTY = {"about": STRING}

@@ -438,13 +438,15 @@ class Sender:
         headers = {
             "Content-Type": PACKED_TYPE,
             "X-Hearth-Time": str(signed_at),
-            "X-Hearth-Signature": sign(self._secret, signed_at, path, sent),
+            "X-Hearth-Signature": request_signature(
+                self._secret, signed_at, path, sent
+            ),
         }
         try:
             status, answer = self._post(path, sent, headers)
         except (OSError, http.client.HTTPException) as error:
             raise NotTaken(f"it cannot be reached ({error})") from error
-        said = _answer(answer)
+        said = _read_answer(answer)
         if status != 200:
             refused = said.get("refused") if said is not None else None
             # Quoted, so its words cannot pass for a line of the log.
@@ -511,7 +513,7 @@ def compared(data: object) -> str:
     return json.dumps(data)
 
 
-def sign(secret: bytes, signed_at: int, path: str, body: bytes) -> str:
+def request_signature(secret: bytes, signed_at: int, path: str, body: bytes) -> str:
     """The signature of a request to the front door, in hex."""
     signed = f"{signed_at}\n{path}\n".encode() + body
     return hmac.new(secret, signed, hashlib.sha256).hexdigest()
@@ -654,7 +656,7 @@ def _new[T](
     return new
 
 
-def _answer(answer: bytes) -> dict[str, object] | None:
+def _read_answer(answer: bytes) -> dict[str, object] | None:
     """The front door's answer as a JSON object, or None if it is not one."""
     try:
         said = json.loads(answer)

@@ -1,7 +1,6 @@
-"""Its running thoughts: what the resident considered each time it chose what to do
-next, what it chose and why, and which mind chose (see mind). Every one is kept, for
-the pages to show as a stream and by day; a model's hidden reasoning never is, and
-nothing reads them back to the resident.
+"""Its running thoughts: what the resident considered each time it chose, what it
+chose and why, and which mind chose; all kept for the pages, never read back to it,
+and never a model's hidden reasoning.
 """
 
 import json
@@ -11,8 +10,10 @@ from datetime import datetime
 
 from hearth.storage import columns, db_time, from_row, how_many, transaction
 
-# The minds that follow rules instead of asking a model (see mind).
-RULE_MINDS = frozenset({"autopilot", "scripted"})
+# The minds that follow rules instead of asking a model, by the names they go by.
+AUTOPILOT_MIND = "autopilot"
+SCRIPTED_MIND = "scripted"
+RULE_MINDS = frozenset({AUTOPILOT_MIND, SCRIPTED_MIND})
 
 
 @dataclass(frozen=True, slots=True)

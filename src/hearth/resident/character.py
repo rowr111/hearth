@@ -1,7 +1,6 @@
 """The resident's character: the owner's lines, written in once, and its own. Nightly
-reflection may add, reword or let go of any but the locked ones, with evidence from
-the day; its own fade unsupported, and are capped by count, as only a count catches
-one trait reworded many ways.
+reflection may add, reword or let go of any not locked, with evidence; its own fade
+unsupported and are capped by count, as only a count catches a trait reworded.
 """
 
 import logging
@@ -47,14 +46,17 @@ class Line:
         """Whether the line is one of the owner's."""
         return self.given is not None
 
-
-def how_it_ended(line: Line) -> str | None:
-    """How a line ended: "faded" (only its own can), "let go", or None if it holds."""
-    if line.dropped_at is None:
-        return None
-    if not line.from_owner and line.dropped_at - line.borne_out_at > UNSUPPORTED_FOR:
-        return "faded"
-    return "let go"
+    @property
+    def how_it_ended(self) -> str | None:
+        """How it ended: "faded" (only its own can), "let go", or None if it holds."""
+        if self.dropped_at is None:
+            return None
+        if (
+            not self.from_owner
+            and self.dropped_at - self.borne_out_at > UNSUPPORTED_FOR
+        ):
+            return "faded"
+        return "let go"
 
 
 @dataclass(frozen=True, slots=True)

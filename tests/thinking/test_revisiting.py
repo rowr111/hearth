@@ -11,7 +11,7 @@ from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
-from hearth.making.tunes import describe, read_tune
+from hearth.making.tunes import read_tune
 from hearth.making.works import MUSIC, PAINTING, Work
 from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
@@ -80,7 +80,7 @@ def taking_in(work=RAIN):
         TUNES,
         work,
         read_back=read_back(tune),
-        how_it_goes=describe(tune),
+        how_it_goes=tune.describe(),
     )
 
 

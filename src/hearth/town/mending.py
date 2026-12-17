@@ -1,10 +1,7 @@
-"""The workshop's shelf of half-mended things.
-
-A broken find can go on the shelf while it has room (SHELF_ROOM). Plain code gives
-each thing LEAST_GOES to MOST_GOES goes at the workbench; the resident works on one
-at a time (see next_up_on), and the last go mends it into its collection. It may
-instead put a thing in storage (throwing it away, said kindly), to give up on it or
-to make room for another.
+"""The workshop's shelf of half-mended things: a broken find goes on it while there is
+room, takes LEAST_GOES to MOST_GOES goes at the workbench, one thing at a time, and
+is mended into its collection, unless stored (thrown away, said kindly) to give up on
+it or make room.
 """
 
 import random
@@ -43,7 +40,7 @@ class HalfMended:
 
 
 @dataclass(frozen=True, slots=True)
-class Go:
+class MendingGo:
     """A go at mending something: the thing as it is after it, and what was let go
     from its collection to make room for it, if anything."""
 
@@ -148,11 +145,10 @@ class Mending:
         note: str | None,
         at: datetime,
         let_go: str | None = None,
-    ) -> Go:
-        """A go at mending `thing`, with its note on it, if it wrote one. Its last
-        go mends it: it is kept in its collection, which lets one go if it is full
-        (the one named `let_go`, if it is there, else the one it has paid least mind
-        to: see finds). Raises ValueError for a thing not on the shelf."""
+    ) -> MendingGo:
+        """A go at mending `thing`, with its note, if it wrote one; the last go mends it
+        into its collection, letting go of `let_go` (else the least minded) if full.
+        Raises ValueError for a thing not on the shelf."""
         going = None
         with transaction(self.conn):
             current = self._one(thing.found.id)
@@ -175,7 +171,7 @@ class Mending:
             if mended:
                 going = self.finds.make_room(at, let_go)
                 found = self.finds.keep_mended(current.found, at)
-        return Go(from_row(HalfMended, row, found=found), going)
+        return MendingGo(from_row(HalfMended, row, found=found), going)
 
     def mended(self) -> list[HalfMended]:
         """Everything it has mended, the one mended longest ago first."""
