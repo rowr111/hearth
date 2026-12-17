@@ -18,6 +18,7 @@ from hearth import storage
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.languages import LANGUAGES
+from hearth.literals import literal_values
 from hearth.storage import columns, db_time, from_row, how_many, parse_db_time
 from hearth.toml_files import Entry, entries, load_toml, repeated, same_keys
 from hearth.town.clock import today_span
@@ -26,7 +27,7 @@ from hearth.words import QUOTES, fold_quotes, one_line
 BOOKS_FILE = CONTENT_DIR / "books.toml"
 # The books' words in Japanese (see load_book_words).
 JAPANESE_BOOKS_FILE = CONTENT_DIR / "ja" / "books.toml"
-type Kind = Literal[
+type BookKind = Literal[
     "nature",
     "childrens",
     "poetry",
@@ -36,16 +37,7 @@ type Kind = Literal[
     "essays",
     "fiction",
 ]
-KINDS: tuple[Kind, ...] = (
-    "nature",
-    "childrens",
-    "poetry",
-    "tales",
-    "crafts",
-    "adventure",
-    "essays",
-    "fiction",
-)
+BOOK_KINDS: tuple[BookKind, ...] = literal_values(BookKind)
 # Where the books come from (see fetching).
 STANDARD_EBOOKS = "standardebooks.org"
 AOZORA = "www.aozora.gr.jp"
@@ -82,7 +74,7 @@ class Book:
     title: str
     author: str
     about: str
-    kind: Kind
+    kind: BookKind
     language: str
     source: str
     translator: str | None = None
@@ -246,7 +238,7 @@ def load_book_words(
 
 
 def _parse_book(entry: Entry) -> Book:
-    kind = entry.choice("kind", KINDS)
+    kind = entry.choice("kind", BOOK_KINDS)
     language = entry.choice("language", LANGUAGES)
     source = entry.text("source")
     return Book(

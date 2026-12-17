@@ -1,13 +1,8 @@
 """Views: what the resident thinks of the places, crafts and interests in its life.
 
-One is on its mind on a day its own words name it (see knowledge). Once on its mind
-on ON_MIND_DAYS days within ON_MIND_WITHIN, reflection may say what it thinks of it,
-in one sentence, from what it said about it. A view starts at FIRST_FIRMNESS and
-grows HOLDS_UP_SHARE of the way to 1 each day it holds; a changed mind starts at
-CHANGED_SHARE of the old firmness (never below LAPSES_UNDER), keeping the old view
-with why. Unthought past UNTHOUGHT_AFTER, it weakens by WEAKENS_BY a day and lapses
-under LAPSES_UNDER or after LAPSES_AFTER. Never about people or itself (see
-character and settled); one view a subject at most.
+One on its mind (named in its own words, see knowledge) may get a view, one sentence
+from what it said of it, which firms up as it holds and fades unthought; a changed
+mind keeps the old view and why. Never about people or itself; one a subject at most.
 """
 
 import sqlite3
@@ -31,7 +26,10 @@ VIEWS_A_NIGHT = 3
 SUBJECTS_SHOWN = 6
 SAID_SHOWN = 3
 
-# How firm a view is, from 0 to 1: see above.
+# How firm a view is, from 0 to 1: it starts at FIRST_FIRMNESS and grows
+# HOLDS_UP_SHARE of the way to 1 each day it holds; a changed mind starts at
+# CHANGED_SHARE of the old (never below LAPSES_UNDER). Unthought past UNTHOUGHT_AFTER
+# it weakens WEAKENS_BY a day, and lapses under LAPSES_UNDER or after LAPSES_AFTER.
 FIRST_FIRMNESS = 0.3
 HOLDS_UP_SHARE = 0.25
 CHANGED_SHARE = 0.5
@@ -50,19 +48,17 @@ MAX_VIEW_CHARS = 200
 MAX_WHY_CHARS = 160
 MAX_SAID_CHARS = 300
 
-type Kind = Literal["place", "craft", "interest"]
+type SubjectKind = Literal["place", "craft", "interest"]
 type Ending = Literal["changed", "lapsed"]
 
 
 @dataclass(frozen=True, slots=True)
 class Subject:
-    """Something a view can be about. `key` is internal and never shown (the same
-    key as in what it knows, for places and crafts); `name` is how it is named ("the
-    path by the stream"). `activities` are the labels of what can be done at a
-    place."""
+    """Something a view can be about: `key` is internal (as in what it knows), `name`
+    how it is named, and `activities` the labels of what can be done at a place."""
 
     key: str
-    kind: Kind
+    kind: SubjectKind
     name: str
     activities: tuple[str, ...] = ()
 

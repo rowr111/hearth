@@ -21,7 +21,7 @@ from hearth.thinking.made_up import (
 )
 from hearth.thinking.prompts import Surroundings, bulleted, town_named
 from hearth.thinking.providers.request import Request
-from hearth.town.finds import Find, Finds, Kind
+from hearth.town.finds import Find, FindKind, Finds
 
 MAX_TOKENS = 1024
 # The rest of its line is short enough that the whole line is, whatever its name.
@@ -37,7 +37,7 @@ class FindContext:
 
     around: Surroundings
     at: datetime
-    kind: Kind
+    kind: FindKind
     avoid: tuple[str, ...]
     broken: bool = False
 

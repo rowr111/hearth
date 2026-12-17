@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
+from hearth.literals import literal_values
 from hearth.remembering.fixation import too_close
 from hearth.storage import columns, db_day, db_time, from_row, transaction
 from hearth.toml_files import Entry, entries, load_toml, repeated
@@ -24,7 +25,7 @@ from hearth.toml_files import Entry, entries, load_toml, repeated
 GIFTS_FILE = CONTENT_DIR / "gifts.toml"
 
 type GiftKind = Literal["food", "trinket", "mend"]
-GIFT_KINDS: tuple[GiftKind, ...] = ("food", "trinket", "mend")
+GIFT_KINDS: tuple[GiftKind, ...] = literal_values(GiftKind)
 
 # How many of each kind are offered each real day.
 EACH_KIND = 2

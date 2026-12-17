@@ -15,10 +15,8 @@ from hearth.resident.crafts import ProposedCraft
 from hearth.resident.interests import Interest, ProposedInterest
 from hearth.resident.knowhow import ProposedTip, Tip
 from hearth.resident.settled import ProposedStatement
-from hearth.resident.threads import OUTCOMES, ProposedThread, Thread
-from hearth.resident.threads import Kind as ThreadKind
-from hearth.resident.views import Kind as SubjectKind
-from hearth.resident.views import ProposedView
+from hearth.resident.threads import OUTCOMES, ProposedThread, Thread, ThreadKind
+from hearth.resident.views import ProposedView, SubjectKind
 from hearth.thinking.answers import (
     BOOLEAN,
     INTEGER,

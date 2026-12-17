@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
+from hearth.literals import literal_values
 from hearth.storage import (
     columns,
     db_time,
@@ -33,8 +34,8 @@ from hearth.town.world import Town
 # The town's things to find.
 FINDS_FILE = CONTENT_DIR / "finds.toml"
 
-type Kind = Literal["object", "sight"]
-KINDS: tuple[Kind, ...] = ("object", "sight")
+type FindKind = Literal["object", "sight"]
+FIND_KINDS: tuple[FindKind, ...] = literal_values(FindKind)
 
 type Status = Literal[
     "waiting", "held", "kept", "left", "seen", "mending", "stored", "eaten"
@@ -72,7 +73,7 @@ class Find:
 
     name: str
     place: str
-    kind: Kind
+    kind: FindKind
     text: str
     when: frozenset[str] = frozenset()
     wrong: str | None = None
@@ -90,7 +91,7 @@ class Found:
     id: int
     name: str
     place: str
-    kind: Kind
+    kind: FindKind
     text: str
     wrong: str | None
     made_up: bool
@@ -102,7 +103,7 @@ class Found:
     given_by: str | None
 
 
-def kind_to_find(holding: bool, rng: random.Random) -> Kind:
+def kind_to_find(holding: bool, rng: random.Random) -> FindKind:
     """Which kind of thing to come across: only a sight while something is held,
     else an object about OBJECT_SHARE of the time."""
     if holding or rng.random() >= OBJECT_SHARE:
@@ -110,7 +111,7 @@ def kind_to_find(holding: bool, rng: random.Random) -> Kind:
     return "object"
 
 
-def broken_to_find(kind: Kind, rng: random.Random) -> bool:
+def broken_to_find(kind: FindKind, rng: random.Random) -> bool:
     """Whether the thing to come across is broken: only an object, about
     BROKEN_SHARE of the time."""
     return kind == "object" and rng.random() < BROKEN_SHARE
@@ -135,7 +136,7 @@ def _parse_find(entry: Entry, town: Town) -> Find:
     return Find(
         name=entry.text("name"),
         place=entry.choice("place", town.places),
-        kind=entry.choice("kind", KINDS),
+        kind=entry.choice("kind", FIND_KINDS),
         text=entry.text("text"),
         when=parts_of_day(entry),
     )
@@ -161,7 +162,7 @@ class Finds:
         return find
 
     def pick_listed(
-        self, place: str, at: datetime, rng: random.Random, kind: Kind | None = None
+        self, place: str, at: datetime, rng: random.Random, kind: FindKind | None = None
     ) -> Find | None:
         """Something listed that could be come across in a place now, of `kind`
         when one can be, else of any kind that can (never an object while one is

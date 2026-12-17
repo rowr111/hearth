@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
+from hearth.literals import literal_values
 from hearth.toml_files import Entry, is_number
 from hearth.town.content import fits_part
 
@@ -34,9 +35,9 @@ def need_amounts(
 # What an activity can write, or read, when it is finished: a painting or a tune
 # counts as something it makes, as a work written at the desk does.
 type Making = Literal["work", "painting", "tune"]
-MAKINGS: tuple[Making, ...] = ("work", "painting", "tune")
+MAKINGS: tuple[Making, ...] = literal_values(Making)
 type Writing = Literal["diary", "letter", "pin"] | Making
-WRITINGS: tuple[Writing, ...] = ("diary", "letter", "pin", *MAKINGS)
+WRITINGS: tuple[Writing, ...] = literal_values(Writing)
 type Reading = Literal[
     "diary",
     "mail",
@@ -50,30 +51,18 @@ type Reading = Literal[
     "jukebox",
     "hollow",
 ]
-READINGS: tuple[Reading, ...] = (
-    "diary",
-    "mail",
-    "finds",
-    "notes",
-    "web",
-    "works",
-    "book",
-    "mending",
-    "paintings",
-    "jukebox",
-    "hollow",
-)
+READINGS: tuple[Reading, ...] = literal_values(Reading)
 type Removal = Literal["pin"]
-REMOVALS: tuple[Removal, ...] = ("pin",)
+REMOVALS: tuple[Removal, ...] = literal_values(Removal)
 
 # What an activity can do with a find it is holding: keep it, put it back, put it on
 # the shelf of half-mended things, or, if it is food, eat it.
 type WithFind = Literal["keep", "leave", "mend", "eat"]
-WITH_FIND: tuple[WithFind, ...] = ("keep", "leave", "mend", "eat")
+WITH_FIND: tuple[WithFind, ...] = literal_values(WithFind)
 
 # The crafts an activity can be practice at.
 type Skill = Literal["tinkering", "writing", "painting", "music"]
-SKILLS: tuple[Skill, ...] = ("tinkering", "writing", "painting", "music")
+SKILLS: tuple[Skill, ...] = literal_values(Skill)
 
 # Things that can be true or not, depending on what has happened, and the reason an
 # activity that needs one is refused while it is not true.

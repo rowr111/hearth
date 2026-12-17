@@ -1,8 +1,6 @@
-"""Beliefs: what the resident believes of how its activities leave it.
-
-Beliefs are formed in nightly reflection, but a belief is only kept while the
-measurements (see resident.growth) bear it out, and its evidence is counted here from
-what really happened, never taken from the model.
+"""Beliefs: what the resident believes of how its activities leave it. Formed in
+nightly reflection, one is kept only while the measurements (see resident.growth)
+bear it out, its evidence counted here, never taken from the model.
 """
 
 import sqlite3
@@ -11,16 +9,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from hearth.literals import literal_values
 from hearth.resident.growth import ActivityStats, Growth
 from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import one_line
 
 type Effect = Literal["lifts", "lowers"]
-EFFECTS: tuple[Effect, ...] = ("lifts", "lowers")
+EFFECTS: tuple[Effect, ...] = literal_values(Effect)
 
-# A belief needs at least this many measurements that agree with it, and at least
-# AGREEMENT of all the goes at that activity must agree. Counting goes, rather than
-# averaging the change in mood, matters because single changes in mood are small.
+# A belief needs this many agreeing measurements, and AGREEMENT of all the goes at
+# that activity; goes are counted, not moods averaged, as each change is small.
 MIN_EVIDENCE = 3
 AGREEMENT = 2 / 3
 

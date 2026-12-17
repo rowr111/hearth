@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hearth.errors import HearthError
+from hearth.literals import unaliased
 
 MIGRATIONS: tuple[str, ...] = (
     # Version 1: a small key/value table for facts about the database itself,
@@ -942,9 +943,8 @@ def parse_db_day(text: str) -> date:
     return date.fromisoformat(text)
 
 
-# How a column is read into a field of each type (see from_row). A field of any
-# other type is read as stored if it is a plain value (see _plain), and otherwise
-# must be given.
+# How a column is read into a field of each type (see from_row); any other type is
+# read as stored if plain (see _plain), or else must be given.
 _READERS: dict[object, Callable[[Any], object]] = {
     datetime: parse_db_time,
     datetime | None: parse_db_time_or_none,
@@ -1014,7 +1014,7 @@ def _readers(cls: type) -> tuple[tuple[str, Callable[[Any], object] | None], ...
 
 
 def _reader(hint: object) -> Callable[[Any], object] | None:
-    hint = _unaliased(hint)
+    hint = unaliased(hint)
     if hint in _READERS:
         return _READERS[hint]
     return _as_stored if _plain(hint) else None
@@ -1023,20 +1023,13 @@ def _reader(hint: object) -> Callable[[Any], object] | None:
 def _plain(hint: object) -> bool:
     """Whether a field of type `hint` is stored as it is: a number, text, a Literal
     kind, or one of those or None."""
-    hint = _unaliased(hint)
+    hint = unaliased(hint)
     origin = typing.get_origin(hint)
     if origin is typing.Literal:
         return True
     if origin is types.UnionType:
         return all(_plain(arg) for arg in typing.get_args(hint))
     return hint in (int, float, str, types.NoneType)
-
-
-def _unaliased(hint: object) -> object:
-    """`hint`, through any type aliases (`type Kind = Literal[...]`)."""
-    while isinstance(hint, typing.TypeAliasType):
-        hint = hint.__value__
-    return hint
 
 
 def _as_stored(value: object) -> object:

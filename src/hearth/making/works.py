@@ -1,8 +1,6 @@
-"""What the resident makes, kept as works: writing from the den's desk, kept in the
-gallery's cabinet; paintings from the workshop's easel, each a WebP named by its
-number; and tunes from its keyboard. A piece may be part of a serial; a reworked
-tune is a new version linked to the one before. A work counts toward mastering its
-interest once it has gone out into the world.
+"""What the resident makes, kept as works: writing from the den's desk, paintings from
+the workshop's easel and tunes from its keyboard; a piece may be part of a serial. One
+counts toward mastering its interest once it has gone out into the world.
 """
 
 import random
@@ -31,10 +29,10 @@ from hearth.town.clock import reflection_span, to_local, today_span
 from hearth.words import cut, fold, one_line
 
 # The kinds of work, and the ways a serial ends.
-type Kind = Literal["writing", "painting", "music"]
-WRITING: Kind = "writing"
-PAINTING: Kind = "painting"
-MUSIC: Kind = "music"
+type WorkKind = Literal["writing", "painting", "music"]
+WRITING: WorkKind = "writing"
+PAINTING: WorkKind = "painting"
+MUSIC: WorkKind = "music"
 type Ending = Literal["finished", "put down", "let go"]
 FINISHED: Ending = "finished"
 PUT_DOWN: Ending = "put down"
@@ -69,7 +67,7 @@ class Work:
     `reworked` how many times; `folder` and `archived` place writing in the cabinet."""
 
     id: int
-    kind: Kind
+    kind: WorkKind
     form: str
     title: str
     body: str
@@ -142,7 +140,7 @@ class Works:
         """Its last `limit` paintings, newest first."""
         return self._newest(PAINTING, limit)
 
-    def shown(self, kind: Kind) -> dict[int, Work]:
+    def shown(self, kind: WorkKind) -> dict[int, Work]:
         """What of `kind` is shown at the gallery, by its slot."""
         rows = self.conn.execute(
             f"{WORKS} WHERE kind = ? AND slot IS NOT NULL", (kind,)
@@ -150,10 +148,10 @@ class Works:
         works = (from_row(Work, row) for row in rows)
         return {work.slot: work for work in works if work.slot}
 
-    def any_shown(self, kind: Kind) -> bool:
+    def any_shown(self, kind: WorkKind) -> bool:
         return exists(self.conn, "works", "kind = ? AND slot IS NOT NULL", (kind,))
 
-    def put_away(self, kind: Kind) -> list[Work]:
+    def put_away(self, kind: WorkKind) -> list[Work]:
         """What of `kind` is put away, newest first, a tune by its latest version."""
         rows = self.conn.execute(
             f"{WORKS} WHERE kind = ? AND slot IS NULL AND {LATEST} "
@@ -162,7 +160,7 @@ class Works:
         )
         return [from_row(Work, row) for row in rows]
 
-    def put_up(self, work_id: int, kind: Kind, slot: int) -> Work | None:
+    def put_up(self, work_id: int, kind: WorkKind, slot: int) -> Work | None:
         """Show a work in `slot`, taking down what was there: what came down. Raises
         WorkError for no such work or slot (a tune's earlier version is none)."""
         most = SLOTS.get(kind)
@@ -188,7 +186,7 @@ class Works:
             )
         return down if down is not None and down.id != work_id else None
 
-    def numbers(self, kind: Kind) -> list[int]:
+    def numbers(self, kind: WorkKind) -> list[int]:
         """The numbers of everything of `kind`, each tune version too, oldest first."""
         rows = self.conn.execute(
             "SELECT id FROM works WHERE kind = ? ORDER BY id", (kind,)
@@ -297,7 +295,7 @@ class Works:
             MUSIC, MOST_PLAYED_A_DAY, now, real_time
         )
 
-    def went(self, kind: Kind, at: datetime) -> None:
+    def went(self, kind: WorkKind, at: datetime) -> None:
         """Keep a go at making something of `kind`, whatever comes of it."""
         with storage.transaction(self.conn):
             self.conn.execute(
@@ -509,7 +507,7 @@ class Works:
         folded = fold(title)
         return any(fold(row["title"]) == folded for row in rows)
 
-    def _newest(self, kind: Kind, limit: int) -> list[Work]:
+    def _newest(self, kind: WorkKind, limit: int) -> list[Work]:
         """Its last `limit` works of `kind`, newest, a tune by its latest version."""
         rows = self.conn.execute(
             f"{WORKS} WHERE kind = ? AND {LATEST} ORDER BY made_at DESC, id DESC "
@@ -518,7 +516,7 @@ class Works:
         )
         return [from_row(Work, row) for row in rows]
 
-    def _made_on(self, kind: Kind, day: date) -> list[Work]:
+    def _made_on(self, kind: WorkKind, day: date) -> list[Work]:
         """Its works of `kind` made on the town day `day`, in order."""
         start, end = reflection_span(day)
         rows = self.conn.execute(
@@ -528,7 +526,9 @@ class Works:
         )
         return [from_row(Work, row) for row in rows]
 
-    def _titled_lately(self, kind: Kind, title: str, but: int | None = None) -> bool:
+    def _titled_lately(
+        self, kind: WorkKind, title: str, but: int | None = None
+    ) -> bool:
         """Whether `title` folds to one of the last TITLES_COMPARED works of `kind`,
         but `but` (a reworked tune may keep its own)."""
         rows = self.conn.execute(
@@ -539,7 +539,7 @@ class Works:
         folded = fold(title)
         return any(fold(row["title"]) == folded for row in rows)
 
-    def _room_in_a_town_day(self, kind: Kind, now: datetime) -> bool:
+    def _room_in_a_town_day(self, kind: WorkKind, now: datetime) -> bool:
         """Whether it has had fewer than MOST_A_TOWN_DAY goes at `kind` today."""
         start, end = today_span(now)
         goes = how_many(
@@ -552,7 +552,7 @@ class Works:
 
     def _room_in_a_real_day(
         self,
-        kind: Kind,
+        kind: WorkKind,
         most: int,
         now: datetime,
         real_time: Callable[[datetime], datetime],
@@ -565,7 +565,7 @@ class Works:
         goes = [parse_db_time(row["at"]) for row in rows]
         return room_in_a_real_day(goes, most, now, real_time)
 
-    def _add(self, kind: Kind, occasion: Occasion, **values: object) -> Work:
+    def _add(self, kind: WorkKind, occasion: Occasion, **values: object) -> Work:
         """A new work of `kind` made on `occasion`, its other columns from `values`."""
         return insert(
             self.conn,

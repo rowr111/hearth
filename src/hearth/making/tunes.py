@@ -1,8 +1,7 @@
-"""Making up tunes at the workshop's keyboard: what a tune is, how it is read and
-checked, mended, and described, so the resident, who cannot hear, can take in what it
-played.
+"""Making up tunes at the workshop's keyboard: what a tune is, how it is read, checked,
+mended and described, so the resident, who cannot hear, can take in what it played.
 
-A tune is written as plain text, a line at a time:
+A tune is plain text, a line at a time:
 
     sound bell
     under sound piano
@@ -12,40 +11,20 @@ A tune is written as plain text, a line at a time:
     melody C5:2 D5:1 E5:1 C5:4
     under [C3 G3]:4 [A2 E3]:4 [F2 C3]:4 [G2 D3]:4
 
-`sound` is which of the keyboard's SOUNDS it plays on (DEFAULT_SOUND unless it
-says), and `under sound` the under part's, if that is another; `tempo` is how many
-beats a minute (SLOWEST to FASTEST, DEFAULT_TEMPO unless it says); each at most once.
-Each `melody` line is a phrase of the melody, played in order, and each `under` line
-a phrase of the part played under it, from the start, at the same time. A phrase is
-its notes in order, each a pitch and how many beats it lasts, after a colon: a pitch
-is a letter, A to G, a sharp (#) or a flat (b) if it has one, and its octave, from
-LOWEST to HIGHEST (C4 is the middle C); `rest` is a rest, and a chord is its pitches
-in brackets, at most MOST_CHORD. A length is a whole number of beats, a fraction or
-a decimal (1, 1/2, 1.5, 1/3), from SHORTEST to LONGEST, in steps of LENGTH_STEP. A
-line beginning with # is a remark to itself, kept with the tune but never played.
+`sound` and `under sound` are from SOUNDS (DEFAULT_SOUND unless given), and `tempo`
+is beats a minute (SLOWEST to FASTEST); each at most once. `melody` lines play in
+order, and `under` lines under them from the start. A note is a pitch (A to G, a # or
+b, an octave from LOWEST to HIGHEST; C4 is middle C), `rest`, or a chord of at most
+MOST_CHORD pitches in brackets, then a colon and its beats (1, 1/2, 1.5), SHORTEST to
+LONGEST in steps of LENGTH_STEP. A line starting with # is a remark, never played.
 
-Reading a tune (read_tune) keeps every line it can, and says which it could not, and
-why, so the resident can be shown and mend them; within limits kept here, in code,
-whatever it writes: at most MOST_NOTES notes, rests and chords in all, its melody at
-most MOST_SECONDS long at its tempo, its under part no longer than its melody, and
-at most MOST_PHRASES phrases and MOST_REMARKS remarks. What is kept is written back
-the same way, the one way each line is written (Tune.text), and played from that
-alone, in the browser, each note timed here first (timed). Nothing it writes is ever
-run.
-
-The resident cannot hear, so it takes a tune in as its notes, and as a plain
-description worked out here (describe): how long it lasts and at what pace, on which
-sounds, how high and low it goes, which phrases are the same, the shape of each, how
-it moves from note to note, and its longest notes. No way of playing is asked of it:
-its sounds, its tempo and its notes are its own.
-
-Some limits are on making up tunes itself, also kept here: at most MOST_A_DAY goes
-at the keyboard in a real day, and one in a town day (see making.works'
-room_to_play), kept or not, as each costs; a tune may be reworked at most
-MOST_REWORKINGS times, a new version each time (see making.works' tune), never the
-same tune on two goes running (see making.works' to_rework); and the gallery's
-jukebox holds at most IN_JUKEBOX tunes, the rest kept in the record crate beside it
-(see making.works' put_up).
+Kept here, in code, whatever it writes: read_tune keeps every line it can and says
+why it could not keep the rest; at most MOST_NOTES notes, MOST_PHRASES phrases and
+MOST_REMARKS remarks; its melody at most MOST_SECONDS long, its under part no longer.
+What is kept is written back one way (Tune.text) and played from that alone, in the
+browser; nothing it writes is run. It takes a tune in as its notes and a description
+(describe), and is never told how to play. At most MOST_A_DAY goes a real day and one
+a town day, MOST_REWORKINGS reworkings of a tune, and IN_JUKEBOX in the jukebox.
 """
 
 import re
@@ -55,12 +34,13 @@ from fractions import Fraction
 from itertools import pairwise
 from typing import Literal
 
+from hearth.literals import literal_values
 from hearth.making.unread import Unread, numbered_lines
 from hearth.words import count_of
 
 # The keyboard's sounds, and the one played unless the tune says.
 type Sound = Literal["piano", "organ", "bell", "pluck", "flute"]
-SOUNDS: tuple[Sound, ...] = ("piano", "organ", "bell", "pluck", "flute")
+SOUNDS: tuple[Sound, ...] = literal_values(Sound)
 DEFAULT_SOUND: Sound = "piano"
 # How many beats a minute: at least, at most, and unless the tune says.
 SLOWEST = 40
@@ -248,14 +228,11 @@ def read_tune(text: str) -> tuple[Tune, list[Unread]]:
 def revised(
     tune: Tune, changes: Mapping[int, str], add: str
 ) -> tuple[Tune, list[Unread]]:
-    """`tune` mended: each of its lines numbered in `changes` (counting from 1, as
-    Tune.lines are, its sounds and tempo not counted) changed in its place to what
-    `changes` says it becomes, or taken out if that is empty; and the lines of `add`
-    played after all the rest, a sound or a tempo among them changing the tune's.
-    With each line that could not be read, or kept, and why: a change by the number
-    of the line it was to change (which then stays as it was), and an added line
-    numbered as in `add`. A tempo that would leave its melody over MOST_SECONDS long
-    is not taken. Raises TuneError if no melody would be left."""
+    """`tune` mended: each line numbered in `changes` (from 1, as Tune.lines) becomes
+    what it says, or goes if that is empty, and `add`'s lines play after the rest.
+    With each line not taken and why, by its number (a changed line stays as it was).
+    A tempo leaving the melody over MOST_SECONDS is not taken. Raises TuneError if no
+    melody would be left."""
     unread: list[Unread] = []
     kept: list[tuple[int, Phrase | str]] = []
     for number, line in enumerate(tune.lines, start=1):
@@ -304,10 +281,8 @@ def revised(
 
 
 def describe(tune: Tune) -> list[str]:
-    """A tune as the resident takes it in, as it cannot hear it: a few plain lines
-    on how long it lasts and at what pace, on which sounds, how high and low it goes,
-    which of its phrases are the same and the shape of each, how it moves from note
-    to note, and its longest notes."""
+    """A tune as the resident, who cannot hear, takes it in: a few plain lines on its
+    length and pace, sounds, range, repeated phrases and shapes, steps, long notes."""
     lines = [_how_long(tune), _how_high(tune)]
     melody = tune.melody
     lines.append(_phrases_alike(melody))

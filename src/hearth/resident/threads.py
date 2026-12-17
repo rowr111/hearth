@@ -1,10 +1,7 @@
-"""What the resident is in the middle of: open threads.
-
-A thread lasts across days until it is done or given up: a project, a question it
-wonders about, or a promise, to someone or to itself. Nightly reflection opens,
-moves on and closes them, each change but giving up needing a quote from that day
-as evidence. At most MAX_OPEN are open at once, no two of a kind about much the same
-thing, and one left untouched for DRIFTS_AFTER drifts closed.
+"""What the resident is in the middle of: open threads, each a project, a question or
+a promise, lasting until done or given up. Nightly reflection opens, moves on and
+closes them, each change but giving up with evidence from the day; at most MAX_OPEN
+are open, no two of a kind alike, and one untouched for DRIFTS_AFTER drifts closed.
 """
 
 import sqlite3
@@ -13,18 +10,18 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
+from hearth.literals import literal_values
 from hearth.remembering.fixation import LINE_CEILING, THREAD_CEILING, over_ceiling
 from hearth.resident.evidence import quoted
 from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import line_within
 
-type Kind = Literal["project", "question", "promise"]
-KINDS: tuple[Kind, ...] = ("project", "question", "promise")
+type ThreadKind = Literal["project", "question", "promise"]
 
 # What reflection can say of a thread: still open (opened, or moved on), done, or
 # given up.
 type Outcome = Literal["open", "done", "given up"]
-OUTCOMES: tuple[Outcome, ...] = ("open", "done", "given up")
+OUTCOMES: tuple[Outcome, ...] = literal_values(Outcome)
 # How a thread ended: done or given up, as reflection says, or drifted, left too
 # long without moving on.
 type Ending = Literal["done", "given up", "drifted"]
@@ -40,7 +37,7 @@ class Thread:
     `outcome` ("done", "given up" or "drifted") say how it ended, once it has."""
 
     id: int
-    kind: Kind
+    kind: ThreadKind
     person: str | None
     craft: str | None
     text: str
@@ -62,7 +59,7 @@ class ProposedThread:
     evidence: str
     outcome: Outcome = "open"
     thread_id: int | None = None
-    kind: Kind = "project"
+    kind: ThreadKind = "project"
     person: str | None = None
     craft: str | None = None
 
@@ -218,7 +215,7 @@ class Threads:
         return drifted
 
     def _crowded(
-        self, text: str, kind: Kind, others: Sequence[tuple[Kind, str]]
+        self, text: str, kind: ThreadKind, others: Sequence[tuple[ThreadKind, str]]
     ) -> bool:
         """Whether `text` would go over the fixation ceiling: the tight one among
         open threads of the same kind, the looser one among all of them."""

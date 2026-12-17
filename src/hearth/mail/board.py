@@ -1,8 +1,6 @@
-"""The noticeboard: wishes and questions the resident pins up for others to read.
-
-It holds only a few, so the resident has to choose. Answers come by letter, each
-beginning that person's own conversation (see letters). Taking one down takes the
-one asked for, or else an answered pin, then the oldest; pins taken down are kept.
+"""The noticeboard: wishes and questions the resident pins up for others to read. It
+holds only a few; answers come by letter, each beginning a conversation (see
+letters), and taking one down takes the one asked for, or an answered pin, the oldest.
 """
 
 import sqlite3
@@ -11,16 +9,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from hearth.literals import literal_values
 from hearth.mail.letters import LetterError, clean_letter_text
 from hearth.storage import columns, db_time, from_row, how_many, transaction
 
 BOARD_SIZE = 5
 MAX_PIN_CHARS = 200
-PIN_KINDS = ("wish", "question")
 # In SQL: what is on the board now.
 _UP = "taken_down_at IS NULL"
 
 type PinKind = Literal["wish", "question"]
+PIN_KINDS: tuple[PinKind, ...] = literal_values(PinKind)
 
 
 class BoardError(ValueError):

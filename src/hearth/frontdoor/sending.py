@@ -1,15 +1,9 @@
-"""Sending the front door what it serves, so browsers never reach this machine.
-
-The shell (the app, stylesheet, art and map) goes whenever the front door has
-another version; the data in rounds, only what changed or has not gone for
-RESEND_AFTER, and all of it after a failure; paintings and tunes once each, before
-the data naming them. Then hearth takes its turn at the queue: it brings its
-answers and the revoked friends, and is given what came in, who is watching (each
-has their view sent beside the public view) and what is wanted.
-
-Every request is signed (HMAC-SHA256 over its time, path and body, each later than
-the last) and packed into letters and digits, so a host's web firewall finds
-nothing to turn away.
+"""Sending the front door what it serves, so browsers never reach this machine: the
+shell when the door has another version, the data in rounds (what changed, or all of
+it after a failure), and paintings and tunes once each, before the data naming them.
+Then hearth takes its turn at the queue, bringing its answers and given what came in.
+Every request is signed (HMAC-SHA256) and packed into letters and digits, so a host's
+web firewall finds nothing to turn away.
 """
 
 import base64
@@ -33,7 +27,7 @@ from hearth.frontdoor.queue import Answers, Item, do_item
 from hearth.languages import LANGUAGES
 from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.making.paintings import picture_file
-from hearth.making.works import MUSIC, PAINTING, Kind, Works
+from hearth.making.works import MUSIC, PAINTING, WorkKind, Works
 from hearth.site.api.tunes import tune_notes
 from hearth.site.context import PageContext, Viewer, open_read_only
 from hearth.site.routes import FRIEND_DATA, OWNER_DATA, PUBLIC_DATA, asked_data
@@ -51,7 +45,7 @@ PAINTING_PATH = "/from-hearth/painting"
 MOST_PAINTINGS_A_ROUND = 3
 TUNES_PATH = "/from-hearth/tunes"
 MOST_TUNES_A_ROUND = 20
-HELD: dict[Kind, str] = {PAINTING: "paintings", MUSIC: "tunes"}
+HELD: dict[WorkKind, str] = {PAINTING: "paintings", MUSIC: "tunes"}
 # The most turns at the queue in a round.
 MOST_TURNS = 5
 # As the front door has them: the most items a turn gives (a turn giving more is
@@ -107,10 +101,9 @@ class NotTaken(Exception):
 
 @dataclass(slots=True, eq=False)
 class _View:
-    """A view the front door is sent, by its name for it (`person`): the public
-    view (ANYONE), the owner's (KEEPER) or a friend's (their id), made from
-    `context`. `sent` is what was last sent of it, `wanted` what else is wanted in
-    it, and `whole` whether all of it goes next round."""
+    """A view the front door is sent, by its name for it (`person`): ANYONE, KEEPER
+    or a friend's id, made from `context`. `sent` is what last went, `wanted` what
+    else is wanted, and `whole` whether all of it goes next round."""
 
     person: str
     context: PageContext
@@ -166,9 +159,8 @@ class _View:
 
 class Sender:
     """Sends the front door at `address` what it serves, signed with `secret`, and
-    does what came in at the door as the owner's page would. `clock` tells when to
-    send again what has not changed. Call start() to begin and stop() to stop; one
-    used without start() is closed with close()."""
+    does what came in at the door as the owner's page would. Call start() and stop(),
+    or close() one never started."""
 
     def __init__(
         self,
@@ -180,9 +172,8 @@ class Sender:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         context = served(context, app)
-        # Without hearth's own page's form token: the front door checks its own
-        # forms. The owner's context also does what came in, and every view is
-        # made from it.
+        # No form token (the front door checks its own forms); the owner's context
+        # does what came in, and every view is made from it.
         owner = Viewer.at_front_door(KEEPER)
         self._owner = replace(context, viewer=owner, token="")
         public = _View.of(ANYONE, self._owner)
@@ -199,13 +190,11 @@ class Sender:
         # Each view sent, by the front door's name for it: the public view always,
         # first, and the owner's and each friend's while they watch.
         self._views: dict[str, _View] = {ANYONE: public}
-        # Who was watching at the last turn; replaced whole, as another thread reads
-        # it.
+        # Who watched at the last turn; replaced whole, as another thread reads it.
         self._watching: frozenset[str] = frozenset()
-        # The shell the front door has (None if not known), and the paintings and
-        # tunes it has, by kind (a kind not known is left out).
+        # The door's shell (None if not known), and its paintings and tunes by kind.
         self._front_door_shell: str | None = None
-        self._front_door_works: dict[Kind, set[int]] = {}
+        self._front_door_works: dict[WorkKind, set[int]] = {}
         self._rounds = 0
         self._signed_at = 0
         # Why the front door last refused, while it still does.
@@ -553,10 +542,9 @@ class Connection:
     def post(
         self, path: str, body: bytes, headers: Mapping[str, str]
     ) -> tuple[int, bytes]:
-        """Send `body` to `path`, waiting TIMEOUT at most, redirects not followed:
-        the answer's status and body. If the front door closed the connection
-        meanwhile, it is opened again and sent the same request once more, which
-        the front door never takes twice."""
+        """Send `body` to `path` within TIMEOUT, no redirects: the answer's status and
+        body. A closed connection is reopened and the request sent once more (the
+        front door never takes one twice)."""
         reused = self._connection.sock is not None
         try:
             return self._send(path, body, headers)
@@ -640,10 +628,10 @@ def _shell_of(said: Mapping[str, object]) -> str | None:
     return version if isinstance(version, str) else None
 
 
-def _held_of(said: Mapping[str, object]) -> dict[Kind, set[int]]:
+def _held_of(said: Mapping[str, object]) -> dict[WorkKind, set[int]]:
     """The paintings and tunes the front door says it has, by kind; a kind it says
     nothing of is left out, so none of it is sent."""
-    held: dict[Kind, set[int]] = {}
+    held: dict[WorkKind, set[int]] = {}
     for kind, named in HELD.items():
         numbers = said.get(named)
         if isinstance(numbers, list):

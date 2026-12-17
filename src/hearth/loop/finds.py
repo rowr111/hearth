@@ -8,7 +8,7 @@ from hearth.loop.life import Life
 from hearth.storage import transaction
 from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
 from hearth.town.clock import reflection_day
-from hearth.town.finds import Finds, Found, Kind, broken_to_find, kind_to_find
+from hearth.town.finds import FindKind, Finds, Found, broken_to_find, kind_to_find
 from hearth.town.gifts import from_whom
 from hearth.town.moves import Activity
 
@@ -173,7 +173,7 @@ class Finding:
             )
 
     def _find_context(
-        self, at: datetime, key: str, activity: Activity, kind: Kind, broken: bool
+        self, at: datetime, key: str, activity: Activity, kind: FindKind, broken: bool
     ) -> FindContext:
         """Where it is and how things stand, for what it comes across now, and
         whether it is broken."""

@@ -1,11 +1,8 @@
 """Looking things up at the old terminal: what to look up next, and what was found.
 
-Plain code picks one thing at a time: the question it has wondered about longest,
-then the interest it looked up longest ago, or never; one looked up, or thought
-better of, within LOOK_AGAIN_AFTER waits. Every sitting is kept and counts, even
-when the terminal would not wake: at most MAX_PER_DAY in a town day, none within
-BREATHER of the last. What it found is kept with where it read it, and goes with
-the topic next time.
+Plain code picks the question wondered about longest, then the interest looked up
+longest ago, each waiting LOOK_AGAIN_AFTER; at most MAX_PER_DAY sittings a town day,
+BREATHER apart. What it found is kept, with where, for next time.
 """
 
 import json
@@ -21,7 +18,7 @@ from hearth.resident.threads import Threads
 from hearth.storage import columns, db_time, from_row, parse_db_time, transaction
 from hearth.town.clock import reflection_day, reflection_span, today_span
 
-type Kind = Literal["question", "interest"]
+type LookupKind = Literal["question", "interest"]
 # How a sitting went: it found something, thought better of it, or the terminal would
 # not wake and only hummed.
 type Outcome = Literal["found", "declined", "hummed"]
@@ -39,7 +36,7 @@ class Topic:
     thread id or the interest's id, as text. `text` is the question, or the
     interest's name."""
 
-    kind: Kind
+    kind: LookupKind
     key: str
     text: str
 
@@ -63,7 +60,7 @@ class Lookup:
     nothing (see `outcome`). `key` is internal and never shown."""
 
     at: datetime
-    kind: Kind
+    kind: LookupKind
     key: str
     topic: str
     outcome: Outcome

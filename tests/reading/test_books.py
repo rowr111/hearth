@@ -8,8 +8,8 @@ import pytest
 
 from hearth.languages import LANGUAGES
 from hearth.reading.books import (
+    BOOK_KINDS,
     FINISHED,
-    KINDS,
     MOST_A_DAY,
     MOST_LINE_CHARS,
     PAGE_CHARS,
@@ -75,7 +75,7 @@ def test_the_real_list_has_sixty_one_books_each_with_its_own_key():
     assert len(books) == 61
     assert sum(book.language == "en" for book in books) == 46
     assert len({book.key for book in books}) == 61
-    assert {book.kind for book in books} <= set(KINDS)
+    assert {book.kind for book in books} <= set(BOOK_KINDS)
     assert {book.language for book in books} == set(LANGUAGES)
 
 
