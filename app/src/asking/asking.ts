@@ -20,20 +20,36 @@ export function dataPath(data: PageData, search: URLSearchParams): string {
   return passed.size ? `${data.path}?${passed}` : data.path;
 }
 
+// How often a page asks for what it shows, in ms; and while hearth cannot answer,
+// how soon at most it asks again at first, and how long its wait may grow to.
+export const ASK_EVERY_MS = 2000;
+export const ASK_AGAIN_MS = 1000;
+const ASK_AGAIN_MOST_MS = 30_000;
+
+// How long to wait after `failed` failures in a row: `first`, doubled after each
+// failure since, up to `most`.
+function afterFailing(failed: number, first: number, most: number): number {
+  return Math.min(most, first * 2 ** (failed - 1));
+}
+
 // What hearth says at `path` that never changes while it runs (the town's art and
-// map), asked for once, and again after `retryMs` while hearth cannot answer.
+// map), asked for once; while hearth cannot answer, again after `retryMs`, then
+// twice as long each time, up to ASK_AGAIN_MOST_MS.
 export function useLoaded<T>(path: string, retryMs: number): T | undefined {
   const [loaded, setLoaded] = useState<T>();
   useEffect(() => {
     const stop = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let failed = 0;
     async function load() {
       const said = await askOnce<T>(path, stop.signal);
       if (stop.signal.aborted) {
         return;
       }
       if (said === null) {
-        retry = setTimeout(load, retryMs);
+        failed += 1;
+        const most = Math.max(retryMs, ASK_AGAIN_MOST_MS);
+        retry = setTimeout(load, afterFailing(failed, retryMs, most));
       } else {
         setLoaded(said);
       }
@@ -46,11 +62,6 @@ export function useLoaded<T>(path: string, retryMs: number): T | undefined {
   }, [path, retryMs]);
   return loaded;
 }
-
-// How often a page asks for what it shows, and how soon at most it asks again when
-// hearth could not answer, in ms.
-export const ASK_EVERY_MS = 2000;
-export const ASK_AGAIN_MS = 1000;
 
 // What hearth said last at each path, shown at once when a page is shown again.
 const remembered = new Map<string, unknown>();
@@ -90,8 +101,9 @@ export function askAgain(...paths: string[]) {
 // shows. Until the first answer, the saved one if any, or else what was shown
 // before. While hearth cannot answer, the last answer stays and it asks again
 // within ASK_AGAIN_MS (at the front door, the owner's view comes a moment after
-// logging in). Told to ask again while asking, it asks once more when that answer
-// comes, which may predate the change.
+// logging in), then twice as long after each failure in a row, up to
+// ASK_AGAIN_MOST_MS (or `everyMs`, if longer). Told to ask again while asking, it
+// asks once more when that answer comes, which may predate the change.
 export function useAsked<T>(path: string, everyMs: number): T | undefined {
   // The answer shown, with the path it is from.
   const [answer, setAnswer] = useState<{ path: string; said: T } | undefined>(
@@ -110,6 +122,7 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
     let next: ReturnType<typeof setTimeout> | undefined;
     let busy = false;
     let again = false;
+    let failed = 0;
 
     async function ask() {
       next = undefined;
@@ -134,8 +147,15 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
       } finally {
         busy = false;
       }
+      failed = answered ? 0 : failed + 1;
       if (!stop.signal.aborted && !document.hidden) {
-        const after = answered ? everyMs : Math.min(everyMs, ASK_AGAIN_MS);
+        const after = answered
+          ? everyMs
+          : afterFailing(
+              failed,
+              Math.min(everyMs, ASK_AGAIN_MS),
+              Math.max(everyMs, ASK_AGAIN_MOST_MS),
+            );
         next = setTimeout(ask, again ? 0 : after);
         again = false;
       }

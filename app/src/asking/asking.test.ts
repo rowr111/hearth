@@ -102,6 +102,38 @@ it("asks again within a second when hearth could not answer, however seldom it a
   expect(answered).toBe(1);
 });
 
+// Has hearth not answer for `downMs` from now, then answer; gives the time between
+// each request and the one before it, in ms, as they come.
+function downFor(downMs: number): number[] {
+  const start = Date.now();
+  let last: number | undefined;
+  const gaps: number[] = [];
+  vi.mocked(fetch).mockImplementation(async () => {
+    const now = Date.now();
+    if (last !== undefined) {
+      gaps.push(now - last);
+    }
+    last = now;
+    if (now - start < downMs) {
+      throw new TypeError("Failed to fetch");
+    }
+    answered += 1;
+    return { ok: true, json: async () => ({ answered }) } as Response;
+  });
+  return gaps;
+}
+
+it.each([2000, 30_000])(
+  "waits longer each time hearth cannot answer, then asks every %i ms again",
+  async (everyMs) => {
+    const gaps = downFor(91_000);
+    renderHook(() => useAsked<{ answered: number }>("/api/x", everyMs));
+    await wait(91_000 + everyMs);
+    const waits = [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000];
+    expect(gaps).toEqual([...waits, everyMs]);
+  },
+);
+
 it("stops asking once the page that asked is gone", async () => {
   const { unmount } = askEvery2s();
   await wait(0);
@@ -289,6 +321,16 @@ it("loads what does not change once, trying again a while after hearth cannot an
   expect(result.current).toEqual({ answered: 1 });
   await wait(10_000);
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("tries to load again less often each time hearth cannot answer, up to a limit", async () => {
+  const gaps = downFor(60_000);
+  const { result } = loadIn2s();
+  await wait(60_000);
+  expect(gaps).toEqual([2000, 4000, 8000, 16_000, 30_000]);
+  expect(result.current).toEqual({ answered: 1 });
+  await wait(60_000);
+  expect(gaps).toHaveLength(5);
 });
 
 it("stops trying to load once the page that asked is gone", async () => {
