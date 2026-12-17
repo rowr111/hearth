@@ -1,13 +1,8 @@
 // The Town page, the home page: the town, drawn in pixels (see TownView), with its
-// panels around it: the day and the weather above (on a wide window, above the
-// column beside it, so the town has the window's height), how its needs are met, its
-// newest thought and what has happened just now beside it (with a way to where a
-// note is left under them, and, for the owner and a friend at the front door, a way
-// to leave it a gift, and when hearth made the page at the column's end, in place of
-// the page's foot), and what it is doing
-// under it. The panels are asked for every few seconds and only what changed is
-// redrawn, so the town itself is never interrupted. Its speaker goes in the header's
-// corner (see Speaker).
+// panels around it: the day and the weather above, how its needs are met, its
+// newest thought and what just happened beside it (with the ways to leave a note or
+// a gift, and when hearth made the page), and what it is doing under it. Only what
+// changed in the panels is redrawn, so the town itself is never interrupted.
 
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { TownPanels } from "../data/town";
@@ -17,6 +12,7 @@ import {
   Items,
   Page,
   Sentence,
+  Status,
   ThoughtItem,
   ToPage,
 } from "../shown/shown";
@@ -66,10 +62,10 @@ function Top({ top }: { top: TownPanels["top"] }) {
       </p>
       {top.weather && (
         <p className="weather">
-          {top.weather.brief}{" "}
-          <span className="status">
+          {top.weather.brief}
+          <Status>
             <Sentence parts={top.weather.credit} />
-          </span>
+          </Status>
         </p>
       )}
       {top.birthday && <p className="birthday">{top.birthday}</p>}
@@ -100,11 +96,9 @@ function Needs({ needs }: { needs: NonNullable<TownPanels["needs"]> }) {
   );
 }
 
-// Its newest thought, and what has happened just now, each with a link to the whole
-// of it on the Details page; and under them, in a box of their own, the link to
-// where a note is left (the owner's note page, or Letters for anyone else), and
-// under it, for the owner and a friend at the front door, the link that opens the
-// form to leave a gift in the willow's hollow (see LeaveGift).
+// Its newest thought and what just happened, each linking to the Details page;
+// under them, the link to leave a note, and for the owner and a friend at the front
+// door, the one to leave a gift (see LeaveGift).
 function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
   const { thinking, lately, note, gift } = right;
   return (

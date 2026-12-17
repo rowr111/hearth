@@ -65,15 +65,16 @@ function SentencePart({ part }: { part: Part }) {
   return <ToPage link={part.link} />;
 }
 
-// A word on something, quieter, after a space; nothing if there is none.
-export function Status({ text }: { text: string | null }) {
-  if (!text) {
+// A word on something, quieter, after a space: some text, a sentence or a time;
+// nothing if there is none.
+export function Status({ children }: { children: ReactNode }) {
+  if (!children) {
     return null;
   }
   return (
     <>
       {" "}
-      <span className="status">{text}</span>
+      <span className="status">{children}</span>
     </>
   );
 }
@@ -95,7 +96,7 @@ export function Fold({
     <details className="fold" open={open}>
       <summary>
         {heading}
-        <Status text={count} />
+        <Status>{count}</Status>
       </summary>
       {children}
     </details>
@@ -159,7 +160,7 @@ export function ThoughtItem({ thought }: { thought: Thought }) {
           <span className="kind">{thought.madeBy}</span>
         </>
       )}
-      <Status text={thought.where} />
+      <Status>{thought.where}</Status>
       <p className="considered">
         <SaidText said={thought.considered} />
       </p>
@@ -189,7 +190,7 @@ export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
   return (
     <article>
       <When time={entry.at} />
-      <Status text={entry.written} />
+      <Status>{entry.written}</Status>
       <p className="entry">
         <SaidText said={entry.said} />
       </p>

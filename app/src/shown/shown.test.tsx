@@ -1,7 +1,15 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeHearth, inApp } from "../testing/testing";
-import { AskedPage, Items, Page, Question, ToPage } from "./shown";
+import {
+  AskedPage,
+  Items,
+  Page,
+  Question,
+  Sentence,
+  Status,
+  ToPage,
+} from "./shown";
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
@@ -47,6 +55,36 @@ it("lists things that make their own item as they make it", () => {
   expect(container.innerHTML).toBe(
     '<ol><li class="reply">a robin sang</li></ol>',
   );
+});
+
+it("says a word on something after a space, quieter, or nothing with none", () => {
+  const { container, rerender } = render(
+    <p>
+      Moss<Status>twice</Status>
+    </p>,
+  );
+  expect(container.innerHTML).toBe(
+    '<p>Moss <span class="status">twice</span></p>',
+  );
+  // A sentence, with a time in it, the same way.
+  const time = { shown: "today", datetime: "2026-12-18" };
+  rerender(
+    <p>
+      Moss
+      <Status>
+        <Sentence parts={["kept ", { time }]} />
+      </Status>
+    </p>,
+  );
+  expect(container.innerHTML).toBe(
+    '<p>Moss <span class="status">kept <time datetime="2026-12-18">today</time></span></p>',
+  );
+  rerender(
+    <p>
+      Moss<Status>{null}</Status>
+    </p>,
+  );
+  expect(container.innerHTML).toBe("<p>Moss</p>");
 });
 
 it("asks whether to do something that cannot be undone, with a way to keep it", () => {

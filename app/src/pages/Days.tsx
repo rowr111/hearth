@@ -1,6 +1,5 @@
-// The Its days page, in three columns: looking back, today, and its things.
-// Today's thoughts can number a few hundred, so they open with a link, kept in the
-// page's address, and hearth sends them only while they are open.
+// The Its days page, in three columns: looking back, today, and its things. Today's
+// thoughts (up to a few hundred) open from a link and are sent only while open.
 
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -112,7 +111,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
             <>
               <span className={`kind kind-${pin.kind}`}>{pin.kindShown}</span>{" "}
               <SaidText said={pin.said} />
-              <Status text={pin.answered} />
+              <Status>{pin.answered}</Status>
             </>
           )}
         />

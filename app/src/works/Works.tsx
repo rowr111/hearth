@@ -1,9 +1,8 @@
-// What it wrote, listed by title, each opening in a popup that asks hearth for its
-// text then.
+// What it wrote, by title, each opening in a popup that asks hearth for its text.
 
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { WorksWords, WorkText, WrittenWork } from "../data/shared";
-import { SaidText, Sentence } from "../shown/shown";
+import { SaidText, Sentence, Status } from "../shown/shown";
 
 // Where hearth gives what it wrote, whole, by its number.
 export function writingPath(number: number): string {
@@ -28,10 +27,10 @@ export function WorkTitles({
             onClick={() => open(work)}
           >
             <SaidText said={work.title} />
-          </button>{" "}
-          <span className="status">
+          </button>
+          <Status>
             <Sentence parts={work.status} />
-          </span>
+          </Status>
         </li>
       ))}
     </ul>

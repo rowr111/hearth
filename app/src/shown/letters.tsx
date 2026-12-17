@@ -19,7 +19,7 @@ import type {
   WriteBack,
   WriteCard,
 } from "../data/shared";
-import { Fold, FormOutcome, Items, SaidText, When } from "./shown";
+import { Fold, FormOutcome, Items, SaidText, Status, When } from "./shown";
 
 // The forms on a page of letters: the one to leave a note (null), and the one to
 // write back in each conversation (its id).
@@ -153,8 +153,8 @@ function Earlier({
                   preventScrollReset
                 >
                   {month.name}
-                </Link>{" "}
-                <span className="status">{month.count}</span>
+                </Link>
+                <Status>{month.count}</Status>
                 {month.items && (
                   <ConversationItems
                     conversations={month.items}
@@ -221,12 +221,7 @@ function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
   return (
     <li className={letter.reply ? "reply" : undefined}>
       <strong className="who">{letter.who}</strong> <When time={letter.at} />
-      {letter.status && (
-        <>
-          {" "}
-          <span className="status">{letter.status}</span>
-        </>
-      )}
+      <Status>{letter.status}</Status>
       {hide && (
         <>
           {" "}
@@ -410,12 +405,7 @@ export function Write({
                   />{" "}
                   <span>
                     {choice.label}
-                    {choice.answered && (
-                      <>
-                        {" "}
-                        <span className="status">{choice.answered}</span>
-                      </>
-                    )}
+                    <Status>{choice.answered}</Status>
                   </span>
                 </label>
               ))}

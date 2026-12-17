@@ -1,11 +1,8 @@
-// The Who it is page, in three columns: what it is up to (what is on its mind, the
-// notes it left itself for tomorrow, if any, what it is into, and its practice,
-// with its latest note on each craft and any ask to learn a new one); who it is
-// (its character sheet, the owner's lines beside its own, and how its lines and
-// beliefs have changed); and what it believes (what it
-// has decided, what it has said about itself, what it thinks, and used to think),
-// with, for the owner alone (hearth leaves it out of the public view), what today
-// has cost.
+// The Who it is page, in three columns: what it is up to (what is on its mind,
+// notes for tomorrow, what it is into, and its practice at each craft); who it is
+// (its character sheet, the owner's lines beside its own, and how it has changed);
+// and what it believes, with what today has cost for the owner alone (hearth
+// leaves that out of the public view).
 
 import type { Noted } from "../data/shared";
 import type { Craft, Interest, WhoItIs as WhoItIsData } from "../data/whoItIs";
@@ -38,7 +35,7 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
           show={(thread) => (
             <>
               {thread.text}
-              <Status text={thread.since} />
+              <Status>{thread.since}</Status>
             </>
           )}
         />
@@ -90,7 +87,7 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
                   show={(line) => (
                     <>
                       <SaidText said={line.said} />
-                      <Status text={line.locked} />
+                      <Status>{line.locked}</Status>
                       {line.first && <p className="evidence">{line.first}</p>}
                     </>
                   )}
@@ -178,7 +175,7 @@ function NotedItem({ noted }: { noted: Noted }) {
   return (
     <>
       <SaidText said={noted.said} />
-      <Status text={noted.status} />
+      <Status>{noted.status}</Status>
     </>
   );
 }
@@ -189,7 +186,7 @@ function InterestItem({ interest }: { interest: Interest }) {
   return (
     <>
       <SaidText said={interest.said} />
-      <Status text={interest.stage} />
+      <Status>{interest.stage}</Status>
       <span className="nights" role="img" aria-label={interest.label}>
         {interest.nights.map((night) => (
           <span
@@ -209,7 +206,7 @@ function CraftItem({ craft }: { craft: Craft }) {
   return (
     <>
       <SaidText said={craft.said} />
-      <Status text={craft.status} />
+      <Status>{craft.status}</Status>
       {craft.note && (
         <p className="entry">
           <SaidText said={craft.note} />
@@ -222,7 +219,7 @@ function CraftItem({ craft }: { craft: Craft }) {
             show={(tip) => (
               <>
                 <SaidText said={tip.said} />
-                <Status text={tip.hazy} />
+                <Status>{tip.hazy}</Status>
               </>
             )}
           />

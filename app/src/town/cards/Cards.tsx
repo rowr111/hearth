@@ -60,9 +60,8 @@ export function TownCard({
   }
 }
 
-// The gallery's cabinet: its folders down one side and the chosen one's pieces
-// beside them; a title opens the piece, its text asked for then. It opens at its
-// first folder again next time.
+// The gallery's cabinet: its folders down one side, the chosen one's pieces beside
+// them, a title opening to its text. It opens at the first folder each time.
 export function WritingPopup({
   card,
   onClose,
@@ -170,8 +169,7 @@ export function WritingPopup({
 // The pieces not filed yet, or a folder with pieces of its own.
 type Drawer = { key: string; name: ReactNode; items: WrittenWork[] };
 
-// The cabinet's drawers: the pieces not filed yet first, then each folder and
-// those inside it.
+// The cabinet's drawers: the pieces not filed yet, then each folder and its own.
 function drawersOf(card: TownCards["writing"]): Drawer[] {
   const drawers: Drawer[] = [];
   if (card.loose.items.length) {
@@ -200,8 +198,7 @@ function drawerKey(...folders: WritingFolder[]): string {
   return JSON.stringify(folders.map((folder) => folder.name.text));
 }
 
-// The cabinet's folders as buttons, those inside set in under; a folder with
-// nothing of its own shows by name alone.
+// The folders as buttons, those inside set in; one with no pieces is a name alone.
 function CabinetFolders({
   card,
   chosen,
@@ -280,8 +277,7 @@ export function FramePopup({
   );
 }
 
-// The gallery's art storage: the paintings not hanging, by month, as previews
-// that open large.
+// The gallery's art storage: the paintings not hanging, by month, opening large.
 export function StoragePopup({
   card,
   onClose,
@@ -318,8 +314,7 @@ export function StoragePopup({
   );
 }
 
-// What the gallery keeps put away: this month's open, earlier months as links,
-// and the way back from an open month.
+// Things put away: this month's open, earlier months as links, and the way back.
 function byMonth<T>(
   card: ByMonth<T> | null,
   month: string | null,
@@ -408,8 +403,7 @@ export function JukeboxPopup({
   );
 }
 
-// The record crate: the tunes not in the jukebox, by month; closing it stops what
-// plays.
+// The record crate: the tunes not in the jukebox, by month; closing it stops them.
 export function CratePopup({
   card,
   onClose,
@@ -446,8 +440,8 @@ export function CratePopup({
   );
 }
 
-// The mailbox: what waits, and the latest letters, each folded to its start,
-// which shows only while it is folded (.start in style.css).
+// The mailbox: what waits, and the latest letters, each folded to its start, which
+// shows only while folded (.start in style.css).
 function MailCard({ card }: { card: TownCards["mail"] }) {
   return (
     <>
@@ -495,7 +489,7 @@ function BoardCard({ card }: { card: TownCards["board"] }) {
               <>
                 <span className={`kind kind-${pin.kind}`}>{pin.kindShown}</span>{" "}
                 <SaidText said={pin.said} />
-                <Status text={pin.answered} />
+                <Status>{pin.answered}</Status>
                 {pin.answer && (
                   <>
                     {" "}
@@ -524,10 +518,10 @@ function FindsCard({ card }: { card: TownCards["finds"] }) {
             items={card.items}
             show={(found) => (
               <>
-                {found.text}{" "}
-                <span className="status">
+                {found.text}
+                <Status>
                   <When time={found.at} />
-                </span>
+                </Status>
               </>
             )}
           />
@@ -561,8 +555,7 @@ function DiaryCard({ card }: { card: TownCards["diary"] }) {
 }
 
 // The den's bookshelf: what it reads now, what it finished, and its notebook of
-// loved lines by book. It keeps one size (.bookshelf in style.css), so opening a
-// book never changes it.
+// loved lines by book, at one size (.bookshelf in style.css).
 export function BookshelfPopup({
   card,
   onClose,
@@ -578,8 +571,8 @@ export function BookshelfPopup({
           <h3>{card.readingHeading}</h3>
           {card.reading ? (
             <p className="book">
-              <span className="book-title">{card.reading.title}</span>{" "}
-              <span className="status">{card.reading.by}</span>
+              <span className="book-title">{card.reading.title}</span>
+              <Status>{card.reading.by}</Status>
               <br />
               <span className="status">{card.reading.howFar}</span>
             </p>
@@ -591,9 +584,9 @@ export function BookshelfPopup({
             <ul>
               {card.finished.map((book) => (
                 <li key={book.title}>
-                  <span className="book-title">{book.title}</span>{" "}
-                  <span className="status">{book.by}</span>
-                  <Status text={book.times} />
+                  <span className="book-title">{book.title}</span>
+                  <Status>{book.by}</Status>
+                  <Status>{book.times}</Status>
                 </li>
               ))}
             </ul>
@@ -635,8 +628,8 @@ export function BookshelfPopup({
   );
 }
 
-// What it looked up lately, opening to what it found and the titles it read,
-// never their links.
+// What it looked up lately, opening to what it found and the titles it read, with
+// no links.
 function TerminalCard({ card }: { card: TownCards["terminal"] }) {
   return (
     <>
@@ -658,7 +651,7 @@ function TerminalCard({ card }: { card: TownCards["terminal"] }) {
                 return (
                   <>
                     {head}
-                    <Status text={lookup.outcome} />
+                    <Status>{lookup.outcome}</Status>
                   </>
                 );
               }
@@ -690,8 +683,7 @@ function TerminalCard({ card }: { card: TownCards["terminal"] }) {
   );
 }
 
-// The shelf of half-mended things, how far along each is, then what it mended
-// lately.
+// The half-mended things, how far along each is, then what it mended lately.
 function MendingCard({ card }: { card: TownCards["mending"] }) {
   return (
     <>
@@ -724,10 +716,10 @@ function MendingCard({ card }: { card: TownCards["mending"] }) {
               items={card.mended}
               show={(thing) => (
                 <>
-                  {thing.name}{" "}
-                  <span className="status">
+                  {thing.name}
+                  <Status>
                     <When time={thing.at} />
-                  </span>
+                  </Status>
                 </>
               )}
             />
@@ -738,8 +730,7 @@ function MendingCard({ card }: { card: TownCards["mending"] }) {
   );
 }
 
-// The willow's hollow: the gifts waiting, and for a friend, how well it knows
-// them.
+// The willow's hollow: the gifts waiting, and for a friend, how well it knows them.
 function HollowCard({ card }: { card: TownCards["hollow"] }) {
   return (
     <>

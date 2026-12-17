@@ -1,7 +1,6 @@
-// The Memories page: what it keeps for good, and what it remembers most just now,
-// each with how strong it is in a word ("vivid"), and for the owner as a number
-// too (hearth leaves the number out of the public view). Looking does not count as
-// recalling.
+// The Memories page: what it keeps for good and what it remembers most just now,
+// each with how strong it is ("vivid"; for the owner a number too, which hearth
+// leaves out of the public view). Looking does not count as recalling.
 
 import type { Memories as MemoriesData, MemoryItem } from "../data/memories";
 import { AskedPage, ListedSection, Sentence, Status } from "../shown/shown";
@@ -39,8 +38,8 @@ function Memory({ memory }: { memory: MemoryItem }) {
       )}
       <span className="hint">{memory.hint}</span>{" "}
       <Sentence parts={memory.parts} />
-      <Status text={memory.notes} />
-      <Status text={memory.gist} />
+      <Status>{memory.notes}</Status>
+      <Status>{memory.gist}</Status>
     </>
   );
 }

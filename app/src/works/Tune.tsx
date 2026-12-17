@@ -1,9 +1,8 @@
-// Tunes it made up, as Its days and the gallery list them: each with a Play button,
-// and a reworked one with its earlier versions under it.
+// Tunes it made up, each with a Play button, and a reworked one's earlier versions.
 
 import { useEffect, useState } from "react";
 import type { PlayedWork } from "../data/shared";
-import { SaidText, Sentence } from "../shown/shown";
+import { SaidText, Sentence, Status } from "../shown/shown";
 import { setSound, soundNow } from "../sound/ear";
 import { playTune, stopTune } from "../sound/tunes";
 
@@ -86,10 +85,10 @@ export function TuneItem({
         onClick={() => toggle(tune)}
       >
         {pressed ? stop : play}
-      </button>{" "}
-      <span className="status">
+      </button>
+      <Status>
         <Sentence parts={tune.status} />
-      </span>
+      </Status>
       {tune.earlierLabel !== null && (
         <details className="earlier">
           <summary>{tune.earlierLabel}</summary>

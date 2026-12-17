@@ -1,15 +1,9 @@
 // The owner's way, and a friend's at the front door, to leave a gift in the old
-// willow's hollow (see hearth's api/hollow.py), in a box under its newest thought
-// and the feed beside the town, under where a note is left: a link that opens the
-// form in a popup, which is open while the page's address says so (as the phone
-// menu's link to it does: see hearth's paths.py), so closing it takes that away. The
-// day's gifts are offered by kind, each kind a group of choices as the note form's
-// pins are (see Write), one chosen at a time, with whom it says a gift is from and
-// the choice to leave it anonymously; each may be left once, so one left already
-// cannot be chosen, and says so. A friend who has left as many as a friend may in a
-// day is told so in the form's place. Once one is left, what hearth said takes the
-// form's place until the popup is closed; each time the popup opens, it opens at the
-// form.
+// willow's hollow (see hearth's api/hollow.py): a link that opens the form in a
+// popup, open while the page's address says so. The day's gifts are offered by
+// kind, one chosen at a time, with whom it is from or the choice to leave it
+// anonymously; each may be left once. A friend who has left a day's worth is told
+// so in the form's place, as is what hearth said once one is left.
 
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -17,7 +11,7 @@ import type { PageData } from "../asking/asking";
 import { useForms } from "../asking/forms";
 import type { GiftForm } from "../data/town";
 import { Popup } from "../shown/Popup";
-import { FormOutcome, Sentence } from "../shown/shown";
+import { FormOutcome, Sentence, Status } from "../shown/shown";
 
 // Where the form comes from: the Town page's panels, asked again once a gift is
 // left.
@@ -31,9 +25,9 @@ const OPEN = "gift";
 export function LeaveGift({ form }: { form: GiftForm }) {
   const [search, setSearch] = useSearchParams();
   const open = search.has(OPEN);
-  // Open or close the popup, in the address, in place of the address it had, so
-  // going back leaves the page rather than the popup. The popup says it closed
-  // once more as the browser closes it, which changes nothing.
+  // Open or close the popup in the address, replacing it, so going back leaves the
+  // page rather than the popup. The popup says it closed twice; the second does
+  // nothing.
   function opening(shown: boolean) {
     if (search.has(OPEN) === shown) {
       return;
@@ -46,8 +40,7 @@ export function LeaveGift({ form }: { form: GiftForm }) {
     }
     setSearch(next, { replace: true });
   }
-  // The popup makes what it shows afresh each time it opens (see Popup), so the
-  // form starts again from nothing chosen.
+  // The popup makes its form afresh each time it opens, with nothing chosen.
   return (
     <>
       <p>
@@ -116,12 +109,7 @@ function GiftChoices({ form }: { form: GiftForm }) {
                     />{" "}
                     <span>
                       <Sentence parts={gift.said} />
-                      {gift.left && (
-                        <>
-                          {" "}
-                          <span className="status">{form.leftToday}</span>
-                        </>
-                      )}
+                      <Status>{gift.left && form.leftToday}</Status>
                     </span>
                   </label>
                 ))}
