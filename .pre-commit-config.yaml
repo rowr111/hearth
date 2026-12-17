@@ -22,18 +22,19 @@ repos:
     hooks:
       - id: uv-lock
 
-  # The app's code (app/), checked and formatted as biome.json says.
-  - repo: https://github.com/biomejs/pre-commit
-    rev: v2.6.9
-    hooks:
-      - id: biome-check
-        files: ^app/
-        additional_dependencies: ["@biomejs/biome@2.6.9"]
-
-  # The app's types, checked as its typecheck script does when anything in app/
-  # changes; it needs the app's packages installed.
+  # The app's code (app/), checked and formatted as biome.json says, by the app's
+  # own Biome, so its version is the one in app/package.json; and the app's types,
+  # checked as its typecheck script does when anything in app/ changes. Both need
+  # the app's packages installed.
   - repo: local
     hooks:
+      - id: biome-check
+        name: biome check
+        entry: node app/node_modules/@biomejs/biome/bin/biome check --write --files-ignore-unknown=true --no-errors-on-unmatched
+        language: system
+        types: [text]
+        files: ^app/
+        require_serial: true
       - id: app-typecheck
         name: app typecheck
         entry: npm --prefix app run typecheck

@@ -14,10 +14,7 @@ export type PageLink = { href: string; text: string };
 // A sentence in parts: its own words, and what goes into it, such as a time,
 // something written, or a link.
 export type Part =
-  | string
-  | { time: Time }
-  | { said: Said }
-  | { link: PageLink };
+  string | { time: Time } | { said: Said } | { link: PageLink };
 
 // A section that lists things, and what it says when there is nothing to list.
 export type Listed<T> = { heading: string; items: T[]; nothing: string };

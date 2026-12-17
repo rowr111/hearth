@@ -22,7 +22,7 @@ The tests never call a model's API or the weather service. The front door's test
 uv run prek install
 ```
 
-The hooks format and check the code before each commit: ruff for Python, Biome and a type check for the app (which needs the app's packages, from `npm ci` in `app/`). To run them on everything now, use `uv run prek run --all-files`; files git does not track yet are left out of that, so name them with `--files` instead.
+The hooks format and check the code before each commit: ruff for Python, Biome and a type check for the app (both need the app's packages, from `npm ci` in `app/`). To run them on everything now, use `uv run prek run --all-files`; files git does not track yet are left out of that, so name them with `--files` instead.
 
 ## Work on the pages
 
