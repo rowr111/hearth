@@ -7,9 +7,10 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc -b && vite build",
     "test": "vitest run",
-    "check": "biome check ."
+    "check": "biome check .",
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "react": "^19.3.1",

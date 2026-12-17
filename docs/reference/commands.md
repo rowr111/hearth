@@ -41,4 +41,5 @@ Run these in `app/`.
 | `npm run build` | Builds the app, for hearth to serve. |
 | `npm test` | Runs the app's tests. |
 | `npm run check` | Checks the app's code with Biome. |
+| `npm run typecheck` | Checks the app's types with TypeScript. |
 | `npm run dev` | Serves the app at <http://localhost:5173/> while you work on it (see [Work on hearth](../how-to/work-on-hearth.md)). |

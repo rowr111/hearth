@@ -29,3 +29,14 @@ repos:
       - id: biome-check
         files: ^app/
         additional_dependencies: ["@biomejs/biome@2.6.9"]
+
+  # The app's types, checked as its typecheck script does when anything in app/
+  # changes; it needs the app's packages installed.
+  - repo: local
+    hooks:
+      - id: app-typecheck
+        name: app typecheck
+        entry: npm --prefix app run typecheck
+        language: system
+        files: ^app/
+        pass_filenames: false
