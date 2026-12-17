@@ -45,7 +45,7 @@ from hearth.state import (
 from hearth.storage import transaction
 from hearth.thinking.mind import Decision
 from hearth.thinking.thinkers import Thinkers
-from hearth.town.clock import Clock, day_start, real_clock
+from hearth.town.clock import Clock, day_start
 from hearth.town.moves import Activity, Go, Making, Move, Reading
 from hearth.town.weather import WeatherSource
 from hearth.town.world import Event, Town, World
@@ -197,11 +197,11 @@ class Loop:
         """One tick of the world."""
         clock = self.life.clock
         # Friends' notes are checked first, so nothing after finds an unchecked one.
-        self.mail.screen_waiting(real_clock(clock).now())
+        self.mail.screen_waiting(clock.real.now())
         # A pin answered a while ago comes down.
-        self.mail.take_down_long_answered(clock.now(), real_clock(clock).now())
+        self.mail.take_down_long_answered(clock.now(), clock.real.now())
         # The weather is asked for by real time, however fast the town runs.
-        changed = self.outdoors.check_weather(real_clock(clock).now())
+        changed = self.outdoors.check_weather(clock.real.now())
         changed |= self._catch_up()
         changed |= self.finding.keep_what_is_still_held(clock.now())
         changed |= self.gifting.offer_today(clock.now())
@@ -219,8 +219,8 @@ class Loop:
             self.save()
         # The backups go by real days, however fast the town runs.
         if self.backups is not None:
-            self.backups.back_up_if_due(self.life.conn, real_clock(clock).now())
-        self.translating.translate_if_due(real_clock(clock).now())
+            self.backups.back_up_if_due(self.life.conn, clock.real.now())
+        self.translating.translate_if_due(clock.real.now())
 
     def run(self, sleep: Callable[[float], None] = time.sleep) -> None:
         """Tick until stopped with Ctrl+C, saving the state however it stops. A tick
@@ -243,7 +243,7 @@ class Loop:
     def save(self) -> None:
         conn = self.life.conn
         now = self.life.clock.now()
-        real = real_clock(self.life.clock).now()
+        real = self.life.clock.real.now()
         reflected_day = self.reflecting.reflected_day
         bench = self.gallery.saved()
         happenings = self.outdoors.saved()
@@ -482,7 +482,7 @@ class Loop:
         """Whether SAVE_EVERY has passed, in real time, since the state was saved."""
         if self._saved_at is None:
             return True
-        return real_clock(self.life.clock).now() - self._saved_at >= SAVE_EVERY
+        return self.life.clock.real.now() - self._saved_at >= SAVE_EVERY
 
 
 def _locked(error: sqlite3.OperationalError) -> bool:

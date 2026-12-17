@@ -1,9 +1,6 @@
 """Sending the front door what it serves, so browsers never reach this machine: the
-shell when the door has another version, the data in rounds (what changed, or all of
-it after a failure), and paintings and tunes once each, before the data naming them.
-Then hearth takes its turn at the queue, bringing its answers and given what came in.
-Every request is signed (HMAC-SHA256) and packed into letters and digits, so a host's
-web firewall finds nothing to turn away.
+shell, the data in rounds, paintings and tunes once each, then a turn at its queue.
+Each request is signed (HMAC-SHA256) and sent as letters and digits a firewall lets by.
 """
 
 import base64
@@ -33,7 +30,6 @@ from hearth.site.context import PageContext, Viewer, open_read_only
 from hearth.site.routes import FRIEND_DATA, OWNER_DATA, PUBLIC_DATA, asked_data
 from hearth.site.web import BuiltApp, as_json, served
 from hearth.toml_files import is_whole
-from hearth.town.clock import real_clock
 
 # Where the front door takes what hearth sends.
 SHELL_PATH = "/from-hearth/shell"
@@ -379,7 +375,7 @@ class Sender:
             sending = _fitting(to_send)
             turn = {"answers": sending, "revoked": revoked}
             said = self._push(QUEUE_PATH, as_json(turn).encode("utf-8"))
-            answers.delivered(sending, real_clock(self._owner.clock).now())
+            answers.delivered(sending, self._owner.clock.real.now())
             self._watched(said.get("watching"), friends)
             self._wants(said.get("wanted"))
             waiting = said.get("waiting")

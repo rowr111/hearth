@@ -20,7 +20,6 @@ from hearth.site.context import PageContext
 from hearth.situation import Situation
 from hearth.state import TOLD, Told, known_weather, load_state
 from hearth.town.chores import Chores
-from hearth.town.clock import real_clock
 from hearth.town.finds import Finds
 from hearth.town.mending import Mending
 from hearth.town.world import World
@@ -62,7 +61,7 @@ def what_it_is_told(page: Page) -> Told:
     world_state, needs = load_state(conn, context.town)
     if world_state is None or needs is None:
         return Told(page.words.say("panels.waking", name=page.names.name), "")
-    weather = known_weather(conn, real_clock(context.clock).now())
+    weather = known_weather(conn, context.clock.real.now())
     # Built as the loop builds its own, so it is told the same here.
     town = context.town
     books = context.books_folder

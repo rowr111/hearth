@@ -27,7 +27,7 @@ from hearth.resident.settled import Settled
 from hearth.resident.threads import Threads
 from hearth.resident.views import Views
 from hearth.town.chores import Chores
-from hearth.town.clock import TownClock
+from hearth.town.clock import Clock
 from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
 from hearth.town.mending import Mending
@@ -69,7 +69,7 @@ class Records:
         paths: DataPaths,
         content: Content,
         resident: Identity,
-        clock: TownClock,
+        clock: Clock,
     ) -> Self:
         """Every table, with the content's finds and books."""
         # Names no one may take, never counted toward the fixation ceilings.

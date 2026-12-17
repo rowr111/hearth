@@ -19,7 +19,7 @@ from hearth.site.context import PageContext
 from hearth.site.paths import NOTE
 from hearth.site.when import day_in_sentence_of, day_label, day_label_of
 from hearth.thinking.budget import Budget
-from hearth.town.clock import day_of, real_clock
+from hearth.town.clock import day_of
 
 CHANGES_SHOWN = 30
 FORMER_SHOWN = 10
@@ -387,7 +387,7 @@ def _spending(page: Page) -> Data:
     """What the real day has cost so far, and translating's share, of the allowance
     when it is known."""
     words, allowance = page.words, page.context.allowance
-    budget = Budget(page.conn, real_clock(page.context.clock), allowance or 0.0)
+    budget = Budget(page.conn, page.context.clock.real, allowance or 0.0)
     spent = f"${budget.spent_today():.2f}"
     translating = None
     if allowance is not None:

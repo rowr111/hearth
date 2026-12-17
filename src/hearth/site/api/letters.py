@@ -14,7 +14,6 @@ from hearth.site.api.shared.mail import (
 from hearth.site.api.shared.page import Data, Page, forms, page_data
 from hearth.site.context import PageContext
 from hearth.site.when import real_in
-from hearth.town.clock import real_clock
 
 
 def letters(context: PageContext, month: str = "") -> Data:
@@ -66,5 +65,5 @@ def _said_again(page: Page, again: datetime | None, key: str) -> str | None:
     may live in another time zone), as `key` words it."""
     if again is None:
         return None
-    now = real_clock(page.context.clock).now()
+    now = page.context.clock.real.now()
     return page.words.say(key, when=real_in(page.words, again, now))

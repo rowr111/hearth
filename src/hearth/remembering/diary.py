@@ -1,11 +1,7 @@
-"""The diary: plain-text files, one per town day, in diary/<year>/day-0012.txt.
-
-The town's days are numbered, not dated (see clock), and begin at 4 am; each file
-sits in a folder for the real year its day fell in. Each entry starts with a heading
-line giving the local time it was written in the town, and the real moment, in UTC,
-so the files read naturally on their own and the pages can show when it really was.
-A line inside an entry that looks like a heading is changed slightly when written, so
-entries always read back as they were meant.
+"""The diary: plain-text files, one per town day, in diary/<year>/day-0012.txt (the
+real year the day fell in). Each entry's heading gives the town's local time and the
+real moment in UTC; a line that looks like a heading is changed slightly when
+written, so entries read back as meant.
 """
 
 import random
@@ -23,6 +19,7 @@ from hearth.town.clock import (
     day_of,
     reflection_day,
     reflection_span,
+    same_moment,
     to_local,
 )
 
@@ -46,7 +43,7 @@ class Diary:
     def __init__(
         self,
         folder: Path,
-        real_time: Callable[[datetime], datetime] | None = None,
+        real_time: Callable[[datetime], datetime] = same_moment,
     ) -> None:
         """`real_time` gives the real moment of a town moment (see clock), for the
         year folder a day's file goes in; without it, the two are the same."""
@@ -60,7 +57,7 @@ class Diary:
             f"- {line}" if HEADING.match(line) else line
             for line in text.strip().splitlines()
         )
-        real = (self._real_time(at) if self._real_time else at).astimezone(UTC)
+        real = self._real_time(at).astimezone(UTC)
         real = real.replace(second=0, microsecond=0)
         path = self._path(reflection_day(at))
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -128,7 +125,7 @@ class Diary:
     def _path(self, day: date) -> Path:
         """Where a day's file goes: in a folder for the real year the day began in."""
         began, _ = reflection_span(day)
-        real = self._real_time(began) if self._real_time else began
+        real = self._real_time(began)
         return self.folder / f"{to_local(real):%Y}" / f"day-{day_of(day):04d}.txt"
 
     def _found(self, day: date) -> Path | None:

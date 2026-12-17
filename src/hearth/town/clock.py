@@ -4,30 +4,57 @@ the resident awake, standing still while hearth is stopped (see TownClock). A fe
 things keep real time: the allowance's day, the weather and times shown to the owner.
 """
 
+from abc import ABC, abstractmethod
 from bisect import bisect_right
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, Protocol, Self
+from typing import Any, Self
 
 # A reflection day runs 4 am to 4 am, so a late night still looks back on that day.
 DAY_STARTS_AT = timedelta(hours=4)
 
 
-class Clock(Protocol):
+class Clock(ABC):
+    """Where the time comes from: real time, unless it is the town's (see TownClock),
+    so a moment is the same in the town and in real time."""
+
+    @abstractmethod
     def now(self) -> datetime:
         """The current moment, as an aware datetime in UTC."""
-        ...
+
+    @property
+    def real(self) -> Clock:
+        """The real clock behind this one: itself, unless it is the town's."""
+        return self
+
+    @property
+    def pace(self) -> float:
+        """How many times as fast as real time it runs now."""
+        return 1.0
+
+    def real_of(self, town: datetime) -> datetime:
+        """The real moment a town moment was."""
+        return town
+
+    def town_of(self, real: datetime) -> datetime:
+        """The town's time at a real moment."""
+        return real
 
 
-class SystemClock:
+def same_moment(moment: datetime) -> datetime:
+    """A town moment as its real moment, as a clock that keeps real time has it."""
+    return moment
+
+
+class SystemClock(Clock):
     """Real time."""
 
     def now(self) -> datetime:
         return datetime.now(UTC)
 
 
-class ManualClock:
+class ManualClock(Clock):
     """A clock that only moves when told to, for tests."""
 
     def __init__(self, start: datetime) -> None:
@@ -76,14 +103,14 @@ class Pace:
         )
 
 
-class TownClock:
+class TownClock(Clock):
     """The town's time: real time run faster, at the owner's pace, never jumping at
     a change of pace and standing still while hearth is stopped (see carry_on)."""
 
     def __init__(self, real: Clock, paces: Sequence[Pace]) -> None:
         if not paces:
             raise ValueError("A town clock needs at least one pace.")
-        self.real = real
+        self._real = real
         self.paces = tuple(paces)
         # When each pace began, in real and in town time, in order, to search.
         self._reals = [pace.real for pace in self.paces]
@@ -111,8 +138,16 @@ class TownClock:
             clock = cls(real, [*paces, Pace(now, clock.now(), pace)])
         return clock
 
+    @property
+    def real(self) -> Clock:
+        return self._real
+
+    @property
+    def pace(self) -> float:
+        return self.paces[-1].pace
+
     def now(self) -> datetime:
-        return self.town_of(self.real.now())
+        return self.town_of(self._real.now())
 
     def town_of(self, real: datetime) -> datetime:
         """The town's time at a real moment (while stopped, the time it stopped at)."""
@@ -127,21 +162,6 @@ class TownClock:
         """The real moment the town's time was `town`."""
         pace = self.paces[max(0, bisect_right(self._towns, town) - 1)]
         return pace.real + (town - pace.town) / pace.pace
-
-
-def real_clock(clock: Clock) -> Clock:
-    """The real clock behind a town clock, or the clock itself."""
-    return clock.real if isinstance(clock, TownClock) else clock
-
-
-def real_time(clock: Clock, moment: datetime) -> datetime:
-    """The real moment a town moment was, by a town clock; otherwise the moment."""
-    return clock.real_of(moment) if isinstance(clock, TownClock) else moment
-
-
-def town_at(clock: Clock, real: datetime) -> datetime:
-    """The town's time at a real moment, by a town clock; otherwise the moment."""
-    return clock.town_of(real) if isinstance(clock, TownClock) else real
 
 
 def day_number(moment: datetime) -> int:
@@ -206,7 +226,7 @@ def to_local(moment: datetime) -> datetime:
 
 def real_day(clock: Clock, moment: datetime) -> date:
     """The local real day a town moment was on, by the town's `clock`."""
-    return date.fromtimestamp(real_time(clock, moment).timestamp())
+    return date.fromtimestamp(clock.real_of(moment).timestamp())
 
 
 def reflection_day(moment: datetime) -> date:

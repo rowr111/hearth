@@ -1,20 +1,14 @@
-"""Doing what came in at the front door: the items hearth is given at its turns at
-the front door's queue (see sending), each done as the asker's page does it, with
-the same checks, in their language, and answered as the page is.
+"""Doing what came in at the front door's queue (see sending): each item as the
+asker's page does it, with the same checks, in their language.
 
-Everything from the front door is checked first. An item has an id as the front door
-makes them; it is one of the app's actions (APP_ACTIONS, POST), of the front door's
-own (DOOR_ACTIONS), or one of OWNERS_DATA (GET, the owner's alone); its language is
-one the pages have, and its fields no more than a form sends. A friend may only
-leave a note or a gift (FRIEND_ACTIONS), as themselves, as the owner at the door
-writes only as the owner; someone the front door does not name (SOMEONE), only a
-gift a friend left anonymously (ANONYMOUS_ACTIONS). The owner's forms are done only
-if a device of theirs signed them, and PAIR pairs one (see devices). Anything else
-is refused and never done; an item with no id to answer it by is left be.
-
-Each item is done once: what it wrote and its answer go in together, so one given
-again, as after an answer that went astray, is answered as before. An answer is
-sent until the front door has it, and forgotten a day after that.
+Every item is checked first: an id as the door makes them; one of the app's actions
+(APP_ACTIONS), the door's own (DOOR_ACTIONS) or OWNERS_DATA (the owner's alone); a
+language the pages have; no more fields than a form sends. A friend may only leave a
+note or a gift (FRIEND_ACTIONS), as themselves; someone the door does not name
+(SOMEONE), only a gift a friend left anonymously (ANONYMOUS_ACTIONS); the owner's
+forms only if a device of theirs signed them (PAIR pairs one). Anything else is
+refused. Each item is done once, its writes and answer together, so one given again
+is answered as before; an answer is sent until the door has it, then kept a day.
 """
 
 import json
@@ -44,7 +38,6 @@ from hearth.site.routes import (
 from hearth.site.web import MAX_BODY_BYTES, is_form
 from hearth.site.words import Words
 from hearth.storage import db_time
-from hearth.town.clock import real_clock
 
 # What an item's id looks like, as the front door makes them; and how long an
 # answer the front door has is remembered.
@@ -182,10 +175,9 @@ class Ask:
 
 @dataclass(frozen=True, slots=True)
 class Item:
-    """An item from the front door's queue, read once: its `id` to answer it by,
-    the `language` to answer in (ENGLISH if it names none the pages have), and what
-    it `asks`, or None if hearth cannot do it, and it is refused. `kind` and
-    `person` are as given, if text, for the log."""
+    """An item from the front door's queue, read once: its `id`, the `language` to
+    answer in (ENGLISH if unknown), and what it `asks`, or None if hearth cannot do
+    it and refuses it; `kind` and `person` are as given, if text, for the log."""
 
     id: str
     language: str
@@ -215,10 +207,9 @@ class Item:
 
 
 def do_item(context: PageContext, conn: sqlite3.Connection, item: Item) -> None:
-    """Do `item` as its asker's page would, and keep its answer to send, in one
-    transaction; or, if it was done before, send its answer again. Raises
-    sqlite3.Error, having done nothing, if the database cannot be written just now,
-    so it is done when given again."""
+    """Do `item` as its asker's page would and keep its answer to send, in one
+    transaction, or send the answer again if it was done before. Raises
+    sqlite3.Error, having done nothing, if the database cannot be written just now."""
     # As the asker's own page at the front door: what a friend's says is said to
     # them, and someone's is the public view's.
     asks = item.asks
@@ -241,7 +232,7 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: Item) -> None:
             answer = _refused(
                 refusal(asked.words, HTTPStatus.INTERNAL_SERVER_ERROR, "too_big")
             )
-        answers.keep(item.id, answer, real_clock(context.clock).now())
+        answers.keep(item.id, answer, context.clock.real.now())
     asker = {KEEPER: "the owner", SOMEONE: "someone"}.get(item.person, "a friend")
     log.info("From the front door, %r for %s: %s.", item.kind, asker, answer["status"])
 
@@ -254,7 +245,7 @@ def _answer(context: PageContext, conn: sqlite3.Connection, asks: Ask | None) ->
     person, fields = asks.person, asks.fields
     if person == KEEPER and not asks.reads:
         # Only what a device of the owner's signed is theirs (see devices).
-        now = real_clock(context.clock).now()
+        now = context.clock.real.now()
         try:
             device, fields = Devices(conn).signer(asks.kind, fields, now)
         except NotTaken as error:

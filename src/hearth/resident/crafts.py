@@ -1,12 +1,7 @@
-"""Crafts the resident chooses to learn, with the owner's approval.
-
-In nightly reflection it may ask to learn a craft: a short name, a reason, a quote
-from its day as evidence, and a place in town to practice it. The owner answers on
-the note page; a yes makes it an activity there ("practice whittling"). After a go
-that leaves no work of its own, it writes itself a short note on how it went (see
-writer). A craft unpracticed for SET_ASIDE_AFTER is set aside, freeing its place
-under MAX_OWN_CRAFTS; reflection can take it up again, when there is room, without
-asking the owner again.
+"""Crafts the resident chooses to learn, with the owner's approval: asked for in
+nightly reflection (a name, a reason, evidence from its day, a place to practice it)
+and answered on the note page, where a yes makes it an activity there. One left
+unpracticed for SET_ASIDE_AFTER is set aside, and can be taken up again unasked.
 """
 
 import re
@@ -18,6 +13,7 @@ from typing import Literal
 
 from hearth.resident.evidence import quoted
 from hearth.storage import columns, db_time, from_row, transaction
+from hearth.town.clock import same_moment
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
 from hearth.words import line_within, one_line, whole_sentences
@@ -50,10 +46,9 @@ MAX_NOTE_CHARS = 300
 
 @dataclass(frozen=True, slots=True)
 class Craft:
-    """A craft the resident asked to learn. `id` and `place` are internal and never
-    shown. `answer` is None while it waits for one, then "yes" or "no". `set_aside_at`
-    is when a craft of its own was set aside, if it is, and `taken_up_at` when it
-    was last taken up again after being set aside, if ever."""
+    """A craft the resident asked to learn; `id` and `place` are internal. `answer` is
+    None while waiting, then "yes" or "no"; `set_aside_at` and `taken_up_at` are when
+    it was last set aside and taken up again, if ever."""
 
     id: int
     name: str
@@ -107,7 +102,7 @@ class Crafts:
         self,
         conn: sqlite3.Connection,
         town: Town,
-        real_time: Callable[[datetime], datetime] | None = None,
+        real_time: Callable[[datetime], datetime] = same_moment,
     ) -> None:
         """`real_time` gives the real moment of a town moment (see clock): the wait
         before asking again after a no is a real week, since it is about the owner."""
@@ -169,10 +164,9 @@ class Crafts:
     def set_aside_idle(
         self, at: datetime, last_go: Callable[[str], datetime | None]
     ) -> list[Craft]:
-        """Set aside each craft of its own with no go (`last_go` says when its last
-        was, if ever) for SET_ASIDE_AFTER since its last go, since it was last taken
-        up again, or since the owner said yes, whichever was latest. Returns the
-        crafts set aside now."""
+        """Set aside each craft of its own with no go for SET_ASIDE_AFTER since its
+        last (`last_go`), since it was taken up again or since the owner said yes,
+        whichever was latest. Returns the crafts set aside now."""
         idle = []
         for craft in self.own():
             since = max(
@@ -282,7 +276,7 @@ class Crafts:
         return [from_row(PracticeNote, row) for row in rows]
 
     def _said_no_lately(self, name: str, at: datetime) -> bool:
-        real = self._real_time or (lambda moment: moment)
+        real = self._real_time
         return any(
             craft.answered_at is not None
             and real(at) - real(craft.answered_at) < ASK_AGAIN_AFTER

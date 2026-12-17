@@ -37,8 +37,6 @@ from hearth.state import known_weather, load_state
 from hearth.town.clock import (
     day_number,
     is_night,
-    real_clock,
-    real_time,
     years_here,
 )
 from hearth.town.mending import HalfMended, Mending, next_up_on, stage
@@ -103,7 +101,7 @@ def _cards(page: Page) -> Data:
 def _panels(page: Page) -> Data:
     context, conn = page.context, page.conn
     world_state, needs = load_state(conn, context.town)
-    weather = known_weather(conn, real_clock(context.clock).now())
+    weather = known_weather(conn, context.clock.real.now())
     top, words = _top(page, weather), _words(context)
     if world_state is None or needs is None:
         waking = page.words.say("panels.waking", name=page.names.name)
@@ -557,10 +555,10 @@ def _by_month(
     """What the gallery keeps put away, by the real month it was made in, newest
     first; this month open, the earlier ones by their links."""
     words = context.words
-    this_month = real_month(words, real_clock(context.clock).now())
+    this_month = real_month(words, context.clock.real.now())
     months: dict[str, list[Data]] = {}
     for work, item in shown:
-        month = real_month(words, real_time(context.clock, work.made_at))
+        month = real_month(words, context.clock.real_of(work.made_at))
         months.setdefault(month, []).append(item)
     return {
         "title": words.say(f"cards.{card}.title"),

@@ -14,7 +14,7 @@ from hearth.site.api.shared.page import Data, Page, listed, real_moment_of, writ
 from hearth.site.context import PageContext
 from hearth.site.when import real_month_name, real_when, real_year
 from hearth.site.words import Words
-from hearth.town.clock import real_clock, real_time, to_local, town_at
+from hearth.town.clock import to_local
 
 # Latest conversations a list shows; earlier ones go by year and month.
 CONVERSATIONS_SHOWN = 10
@@ -71,7 +71,7 @@ class Conversations:
         months: dict[str, list[int]] = {}
         named_by: dict[str, datetime] = {}
         for conversation, latest in earlier:
-            moment = real_time(clock, latest)
+            moment = clock.real_of(latest)
             key = f"{to_local(moment):%Y-%m}"
             months.setdefault(key, []).append(conversation)
             named_by.setdefault(key, moment)
@@ -188,7 +188,7 @@ class Conversations:
                 return words.say("conversations.resting", name=name)
             return None
         if latest.read_at is not None:
-            when = real_when(words, real_time(self.page.context.clock, latest.read_at))
+            when = real_when(words, self.page.context.clock.real_of(latest.read_at))
             return words.say("conversations.read", name=name, when=when)
         return words.say("conversations.in_the_mailbox", name=name)
 
@@ -288,11 +288,11 @@ def notes_again(
     """When `friend` may leave a note again, as a real moment, once they have left
     a day's worth in the last NOTES_COUNTED_FOR; None if they may now."""
     clock, most = context.clock, context.friends.notes
-    now = real_clock(clock).now()
-    left = Letters(conn).notes_since(friend, town_at(clock, now - NOTES_COUNTED_FOR))
+    now = clock.real.now()
+    left = Letters(conn).notes_since(friend, clock.town_of(now - NOTES_COUNTED_FOR))
     if len(left) < most:
         return None
-    again = real_time(clock, left[-most]) + NOTES_COUNTED_FOR
+    again = clock.real_of(left[-most]) + NOTES_COUNTED_FOR
     # One just that long ago no longer counts.
     return again if again > now else None
 

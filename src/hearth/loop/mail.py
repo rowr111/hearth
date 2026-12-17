@@ -16,7 +16,6 @@ from hearth.remembering.memory import Recollection
 from hearth.storage import transaction
 from hearth.thinking.screening import Screener
 from hearth.thinking.writer import LetterContext, PinContext, Writer
-from hearth.town.clock import real_time
 from hearth.words import excerpt
 
 # Real time to wait before checking the waiting notes again, after a check failed.
@@ -303,7 +302,7 @@ class Mail:
             pin
             for pin in self.board.pinned()
             if pin.answered_at is not None
-            and now - real_time(clock, pin.answered_at) >= PIN_UP_ONCE_ANSWERED
+            and now - clock.real_of(pin.answered_at) >= PIN_UP_ONCE_ANSWERED
         ]
         if not due:
             return

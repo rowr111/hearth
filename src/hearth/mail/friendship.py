@@ -1,18 +1,9 @@
 """Friendship: how well the resident knows each friend, from steady contact.
 
-It grows with the real days on which a friend wrote a note the resident read (one
-that passed its check; an answer to a pin on the noticeboard is a note too) or left
-it a gift by name: each day counted once,
-however much happened on it, in a row or not, and never by how much the resident
-liked or kept anything, so no one can play to its taste. A gift left anonymously is
-no one's, so it never counts. Nothing is lost for GRACE_DAYS away; after that, one
-day's worth for each FADE_DAYS, and what fades is gone, so a friend who comes back
-goes on from what is left.
-
-It is said in words, never a number, by the level it has reached (see LEVELS): to
-the friend on their own pages, to the owner on the Friends page (see the site's
-friendship_said), and to the resident when it writes back to them (see told). It
-unlocks nothing. The owner is not a friend, so has none.
+It grows with the real days a friend wrote a note it read or left it a gift by name,
+each day counted once and never by what it liked, so no one can play to its taste.
+Nothing fades for GRACE_DAYS away, then a day's worth each FADE_DAYS. It is said in
+words by its level (see LEVELS), never a number, and unlocks nothing.
 """
 
 import sqlite3
@@ -22,7 +13,7 @@ from datetime import date, datetime
 
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
-from hearth.town.clock import Clock, real_clock, real_day, to_local
+from hearth.town.clock import Clock, real_day, to_local
 from hearth.town.finds import Finds
 
 # How many days a friend can be away before anything fades, and then how many days
@@ -78,7 +69,7 @@ class Friendships:
         """Each friendship, or only `person`'s, if given."""
         wrote = self._days(Letters(self.conn).read_note_times(person))
         gave = self._days(Finds(self.conn, ()).gift_times(person))
-        today = to_local(real_clock(self.clock).now()).date()
+        today = to_local(self.clock.real.now()).date()
         return {
             key: Friendship(
                 standing(wrote.get(key, set()) | gave.get(key, set()), today),
@@ -114,10 +105,9 @@ def faded(since: date, until: date) -> int:
 
 
 def told(friend: str, friendship: Friendship) -> str | None:
-    """What the resident is told of its friendship with `friend` (their name) when
-    it writes back to them: how well it knows them, and what they did, roughly how
-    often ("Mossy is your friend: they have written to you on many days and left you
-    gifts on a few days."). None once all of it faded."""
+    """What the resident is told, writing back to `friend` (their name), of how well
+    it knows them and how often they wrote or left gifts ("Mossy is your friend: they
+    have written to you on many days."); None once it all faded."""
     level = friendship.level
     if level is None:
         return None

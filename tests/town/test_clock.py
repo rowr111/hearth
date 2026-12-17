@@ -20,9 +20,7 @@ from hearth.town.clock import (
     is_night,
     next_dawn,
     part_of_day,
-    real_clock,
     real_day,
-    real_time,
     reflection_day,
     reflection_span,
     to_local,
@@ -273,15 +271,21 @@ def test_no_time_is_not_cut_at_all():
     assert list(by_the_hour(moment, moment - timedelta(minutes=5))) == []
 
 
-def test_real_time_comes_from_the_clock_behind_a_town_clock():
+def test_a_town_clock_turns_its_moments_into_real_ones_and_back():
     real = ManualClock(REAL)
     town = TownClock.carry_on(real, 4)
     real.advance(timedelta(hours=1))
-    assert real_clock(town) is real
-    assert real_time(town, town.now()) == real.now()
+    assert town.real is real
+    assert town.real_of(town.now()) == real.now()
+    assert town.town_of(real.now()) == town.now()
+    assert town.pace == 4
+
+
+def test_any_other_clock_keeps_real_time():
     plain = ManualClock(REAL)
-    assert real_clock(plain) is plain
-    assert real_time(plain, REAL) == REAL
+    assert plain.real is plain
+    assert plain.real_of(REAL) == plain.town_of(REAL) == REAL
+    assert plain.pace == 1
 
 
 def test_a_real_day_is_the_local_date_every_hour_of_a_year():

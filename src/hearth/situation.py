@@ -5,7 +5,6 @@ had enough of. The loop's world and the Details page both go by it.
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import date, datetime, timedelta
-from functools import partial
 from typing import Protocol
 
 from hearth.mail.board import BOARD_SIZE, Board
@@ -19,7 +18,6 @@ from hearth.resident.needs import Needs
 from hearth.resident.threads import Threads
 from hearth.town.clock import (
     Clock,
-    real_time,
     reflection_day,
     reflection_span,
     when_text,
@@ -274,7 +272,7 @@ class Situation:
             yield "room to read"
         if works is None:
             return
-        real = partial(real_time, self.clock)
+        real = self.clock.real_of
         if works.room_today(now):
             yield "room to write"
         if works.any_writing():

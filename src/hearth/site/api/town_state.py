@@ -1,7 +1,5 @@
-"""What the Town page is told every second or so: where the resident is, what it
-is doing, what waits for it, and what the town and its rooms show. Moments are in
-real time (milliseconds since 1970, as the browser counts), so the page can move a
-walk smoothly between one asking and the next.
+"""What the Town page is told every second or so: where the resident is, what it does,
+what waits and what the town shows, its moments in real milliseconds, as browsers count.
 """
 
 from datetime import datetime
@@ -15,18 +13,16 @@ from hearth.site.api.shared.works import in_frames, picture_address
 from hearth.site.context import PageContext, read_only
 from hearth.state import known_weather, load_state, on_the_bench
 from hearth.town.chores import Chores
-from hearth.town.clock import Clock, real_clock, real_time, to_local
+from hearth.town.clock import Clock, to_local
 from hearth.town.finds import Finds
 from hearth.town.moves import Activity, Go
 from hearth.town.world import Town
 
 
 def town_state(context: PageContext) -> dict[str, Any]:
-    """The resident's state as the Town page draws it, the same in every language
-    and view. While it walks, `place` is where it set out from and `inside` is
-    None; `hour` has its fraction; `thought` is when it last chose what to do, for
-    the thought bubble; and `jukebox` is the tune put on from the gallery's bench,
-    with when it sat down, so the page plays it once."""
+    """The resident's state as the Town page draws it, the same in every language and
+    view: while it walks, `place` is where it set out from and `inside` None; `hour`
+    has its fraction; `thought` is its latest choice; `jukebox`, the bench's tune."""
     now = context.clock.now()
     with read_only(context) as conn:
         world_state, _ = load_state(conn, context.town)
@@ -34,7 +30,7 @@ def town_state(context: PageContext) -> dict[str, Any]:
         chosen = on_the_bench(conn, underway)
         mail = Letters(conn).any_unread()
         pins = [pin.id for pin in Board(conn).pinned()]
-        weather = known_weather(conn, real_clock(context.clock).now())
+        weather = known_weather(conn, context.clock.real.now())
         latest = Thoughts(conn).latest(1)
         chores = Chores(conn, context.town).states(now)
         found = Finds(conn, ())
@@ -99,4 +95,4 @@ def _indoors(town: Town, key: str) -> str | None:
 
 def _real_ms(clock: Clock, moment: datetime) -> int:
     """A town moment as the real moment it was or will be, in milliseconds."""
-    return round(real_time(clock, moment).timestamp() * 1000)
+    return round(clock.real_of(moment).timestamp() * 1000)

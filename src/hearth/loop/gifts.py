@@ -1,8 +1,6 @@
-"""Gifts from visitors (see town.gifts and thinking.offering): offered each real day,
-to the owner at its first tick and to each friend the first time they are seen
-watching, one friend a tick, from the day's ideas (the latest kept, if none could be
-made). Once taken out of the willow's hollow, a gift is kept or put back as any find
-is (see loop.finds), and eases its need for company a little (GIFT_COMPANY)."""
+"""Gifts from visitors (see town.gifts): offered each real day, to the owner first and
+to each friend when first seen watching, from the day's ideas; once taken out of the
+willow's hollow, kept or put back as any find is, easing company (GIFT_COMPANY)."""
 
 import logging
 from collections.abc import Callable, Collection
@@ -14,7 +12,7 @@ from hearth.mail.people import KEEPER
 from hearth.storage import transaction
 from hearth.thinking.gift_ideas import IdeaMaker
 from hearth.thinking.offering import Offerer
-from hearth.town.clock import real_clock, to_local
+from hearth.town.clock import to_local
 from hearth.town.gifts import GiftIdeas, Offerings, from_whom
 
 # How much taking a gift out eases its need for company.
@@ -118,7 +116,7 @@ class Gifting:
 
     def _today(self) -> date:
         """The real day it is, where hearth runs."""
-        return to_local(real_clock(self.life.clock).now()).date()
+        return to_local(self.life.clock.real.now()).date()
 
     def look_in_hollow(self, at: datetime, place: str) -> None:
         """Take the gift that has waited longest out of the willow's hollow, into

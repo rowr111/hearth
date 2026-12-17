@@ -17,7 +17,7 @@ from hearth.site.context import PageContext, Viewer, read_only
 from hearth.site.translated import Translated
 from hearth.site.when import real_when, town_clock, town_when
 from hearth.site.words import Words
-from hearth.town.clock import Clock, real_clock, real_time, reflection_day, to_local
+from hearth.town.clock import Clock, reflection_day, to_local
 from hearth.town.mending import HalfMended, Mending
 
 # An id in a form or question: digits, no leading zero, within SQLite's integers.
@@ -124,7 +124,7 @@ def page_data[**P](
 
 def updated(context: PageContext) -> str:
     """When this was made, in real time, for a page's foot."""
-    when = real_when(context.words, real_clock(context.clock).now(), seconds=True)
+    when = real_when(context.words, context.clock.real.now(), seconds=True)
     return context.words.say("layout.updated", time=when)
 
 
@@ -157,7 +157,7 @@ def town_moment(
 ) -> dict[str, str]:
     """A town moment in full, or its time of day alone, with the real moment it
     was, for machines and the reader's tooltip."""
-    real = real_time(clock, moment)
+    real = clock.real_of(moment)
     return {
         "shown": town_clock(words, moment) if time_only else town_when(words, moment),
         "datetime": to_local(real).isoformat(),
@@ -172,4 +172,4 @@ def real_moment(words: Words, moment: datetime) -> dict[str, str]:
 
 def real_moment_of(words: Words, clock: Clock, at: datetime) -> dict[str, str]:
     """A town moment as the real moment it was: the reader lives in real time."""
-    return real_moment(words, real_time(clock, at))
+    return real_moment(words, clock.real_of(at))

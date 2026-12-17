@@ -10,7 +10,6 @@ from hearth.state import HAPPENINGS, WEATHER, Happenings
 from hearth.storage import transaction
 from hearth.thinking.happener import Happener, HappeningContext
 from hearth.town.chores import Chores
-from hearth.town.clock import real_clock
 from hearth.town.happenings import REPEAT_WITHIN, next_moment
 from hearth.town.moves import Activity, Move
 from hearth.town.weather import (
@@ -49,7 +48,7 @@ class Outdoors:
         self.weather_source = weather
         # The weather heard before a restart, if recent, so a turn can be told.
         self.weather: Weather | None = (
-            still_counts(weather.known, real_clock(life.clock).now())
+            still_counts(weather.known, life.clock.real.now())
             if weather is not None
             else None
         )

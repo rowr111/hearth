@@ -1,12 +1,10 @@
-"""The About page: what anyone watching may want to know, as questions with their
-answers, from who the resident is to what is kept about whoever watches. That last
-one points friends to how logging in works; the app shows that sentence at the front
-door alone, the only place that page is, and elsewhere its link as words alone."""
+"""The About page: what anyone watching may want to know, as questions and answers,
+from who the resident is to what is kept about them; that last links to how logging
+in works only at the front door, the one place that page is."""
 
 from hearth.site.api.shared.page import Data, updated
 from hearth.site.context import PageContext
 from hearth.site.paths import HOW_LOGGING_IN_WORKS, WHO_IT_IS
-from hearth.town.clock import TownClock
 
 # The questions, in the order they show, each by its table in the wording
 # ([about.<question>]), with the entries that are its answer's paragraphs.
@@ -99,11 +97,10 @@ def _weather(context: PageContext) -> tuple[str, ...]:
 
 
 def _day(context: PageContext) -> str:
-    """How long a day in the town takes here, in real time, at its pace now (a clock
-    that is not the town's runs at real time), to the nearest minute."""
-    clock, words = context.clock, context.words
-    pace = clock.paces[-1].pace if isinstance(clock, TownClock) else 1.0
-    hours, minutes = divmod(max(1, round(DAY_MINUTES / pace)), 60)
+    """How long a town day takes here in real time, at its pace now, to the nearest
+    minute."""
+    words = context.words
+    hours, minutes = divmod(max(1, round(DAY_MINUTES / context.clock.pace)), 60)
     if not minutes:
         return words.say("about.time.hours", count=hours)
     if not hours:

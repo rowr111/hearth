@@ -1,7 +1,6 @@
-"""The note page, the owner's alone: the resident's ask to learn a craft, if one is
-waiting; the form to leave a note, from the owner or, to try friends' notes on this
-machine, as a friend; the conversations, the owner's first; whether to take a letter
-down; and what its forms do."""
+"""The note page, the owner's alone: a craft the resident asks to learn, the form to
+leave a note (as the owner, or as a friend to try friends' notes here), the
+conversations, whether to take a letter down, and what its forms do."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -33,7 +32,6 @@ from hearth.site.api.shared.page import (
 from hearth.site.context import PageContext
 from hearth.site.when import real_in, real_when
 from hearth.site.words import Words
-from hearth.town.clock import real_clock
 
 # The answers the owner can give an ask to learn a craft.
 ANSWERS = {"yes": True, "no": False}
@@ -177,13 +175,10 @@ def _sender_choice(
 def leave_note(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Leave a note (`note`) from `from` (the Keeper by default, or a friend by id):
-    in the conversation `conversation` names, or else beginning one, answering the
-    pin `about` names if they have not already. A friend's invite must stand, and a
-    friend may leave only so many notes a real day (see notes_again). Says it is in
-    the mailbox, or, for a friend's, that it will be once checked; a friend at the
-    front door is also given the note's id and what to say once it is checked.
-    Raises Refused, saying why, if it cannot be left."""
+    """Leave a note (`note`) from `from` (the Keeper, or a friend by id) in the
+    conversation `conversation` names or a new one, answering the pin `about` names
+    if not yet; a friend's invite must stand, with room under notes_again. Says it is
+    in the mailbox or will be once checked, or raises Refused saying why."""
     sender = fields.get("from", KEEPER)
     words = context.words
     try:
@@ -267,7 +262,7 @@ def _refused(
     if reason is None:
         return refusal(words, HTTPStatus.BAD_REQUEST, "status.400")
     if reason == "daily_limit":
-        now = real_clock(context.clock).now()
+        now = context.clock.real.now()
         again = notes_again(context, conn, sender) or now
         if context.viewer.friend == sender:
             return Refused(
