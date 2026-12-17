@@ -1,10 +1,7 @@
-"""What the resident knows, filed by thing, and which of it matters right now.
-
-Each thing is one line, linked to those one step from it (a find to where it was
-found). A thing named, present, or sharing telling words with the moment is relevant,
-and passes part of that on; only the most relevant few are handed over. Writing to
-someone, nothing tied to anyone else goes; writing for anyone, nothing tied to a
-person.
+"""What the resident knows, one line a thing, linked to those a step away. What is
+named, present or shares telling words with the moment matters, and passes some on
+to its links; the few that matter most go over. A letter gets nothing tied to anyone
+else, and what anyone may read, nothing tied to a person.
 """
 
 from collections import defaultdict
@@ -197,7 +194,7 @@ class Knowledge:
         now: datetime,
     ) -> Thing:
         """Someone who writes to it: notes read, since when, and its last reply."""
-        replies = [letter for letter in letters if letter.direction == "from resident"]
+        replies = [letter for letter in letters if letter.from_resident]
         said = []
         if tally is not None:
             said.append(_notes_from(tally, now))
@@ -216,7 +213,7 @@ class Knowledge:
     def _letter(self, letter: Letter, name: str, now: datetime) -> Thing:
         when = when_text(letter.at, now)
         opening = _opening(letter.text)
-        if letter.direction == "to resident":
+        if not letter.from_resident:
             text = f'a note from {name}, {when}: "{opening}"'
         else:
             text = f'what you wrote back to {name}, {when}: "{opening}"'

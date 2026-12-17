@@ -1,10 +1,7 @@
-"""Letters: notes people leave for the resident, and its replies.
-
-A person is an internal key ('keeper' or a person's id), never shown. A note may
-hold no link, as anything said in hearth can be read by everyone. A friend's note is
-checked before the resident can read it, and discarded if it fails. Letters go in
-conversations, each between the resident and one person; a note answering a pin
-always begins one, so each person who answers has their own.
+"""Letters: notes people leave for the resident, and its replies, in conversations
+each with one person ('keeper' or a person's id, never shown); a note answering a pin
+begins a new one. Notes hold no links, as anyone can read what hearth says, and a
+friend's is checked before the resident reads it, and discarded if it fails.
 """
 
 import random
@@ -69,6 +66,23 @@ class Letter:
     screening: Screening | None = None
     answered_by: int | None = None
     conversation: int | None = None
+
+    @property
+    def from_resident(self) -> bool:
+        return self.direction == "from resident"
+
+    @property
+    def waiting(self) -> bool:
+        """A friend's note not yet checked."""
+        return self.screening == "waiting"
+
+    @property
+    def passed(self) -> bool:
+        return self.screening == "passed"
+
+    @property
+    def discarded(self) -> bool:
+        return self.screening == "discarded"
 
 
 @dataclass(frozen=True, slots=True)

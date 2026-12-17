@@ -1,16 +1,9 @@
-"""Writing: the resident's diary entries and letters.
+"""Writing: the resident's diary entries, letters and own pieces at the desk.
 
-The scripted writer makes a plain summary of the day from the feed, at no cost. The
-model writer asks the big model for an entry in the resident's own voice, built from
-what actually happened today, how it feels, what it remembers, and a few of its own
-earlier entries, so its voice builds on itself. When the big model is no longer within
-the day's allowance it uses the small one, and when nothing is, it writes nothing.
-Letters are written the same way, from the letters being answered and what the
-resident remembers about the person who wrote them, with their conversation so far
-and the pin it began with, if it did; answered as a form, whether it writes back or
-lets the letters rest, and its letter. So is what it writes of its own
-at the desk (see pieces), answered as a form, a title and the text, with which
-serial it goes on with, if any.
+The scripted writer summarizes the day's feed at no cost. The model writer asks the
+big model (past the allowance, the small one, then nothing) to write in the resident's
+own voice from its day, feelings, memories and a few earlier entries, so its voice
+builds on itself; a letter also from those it answers and the conversation so far.
 """
 
 from collections import Counter
@@ -68,17 +61,11 @@ LETTER_SCHEMA = object_schema({"write_back": BOOLEAN, "text": STRING})
 
 @dataclass(frozen=True, slots=True)
 class DiaryContext:
-    """What the resident has to go on when it sits down to write.
-
-    `writing` is how the writing itself reads in the feed ("writing in the diary"),
-    so a summary of the day can leave it out. `earlier_nights` are its latest looks
-    back, oldest first: the days before in brief, and the notes it left itself.
-    `threads` are what it is in the middle of, and `interests` what it is into, each
-    described. `practice_notes` are the notes it wrote itself after practicing today,
-    and `know_how` the tips it has for each craft it practiced today, in words.
-    `known` are the lines of what it knows that matter most to today. `year_ago` is
-    its look back on this day a year ago, if there was one.
-    """
+    """What the resident has to go on when it sits down to write. `writing` is how
+    writing reads in the feed, so a summary can leave it out; `earlier_nights`, its
+    latest looks back, oldest first; `threads` and `interests`, described;
+    `practice_notes` and `know_how`, from today's crafts; `known`, what it knows that
+    matters most today; `year_ago`, its look back on this day a year ago, if any."""
 
     now: datetime
     today: Sequence[FeedEntry]
@@ -97,15 +84,11 @@ class DiaryContext:
 
 @dataclass(frozen=True, slots=True)
 class PracticeContext:
-    """What the resident has to go on for a note after a go at a craft: the craft,
-    how the go reads ("tinkering at the workbench"), its latest notes on that craft,
-    and its open projects in it, each described. `standing` is how it stands at the
-    craft now, in words ("getting the hang of it"), and `away_days` how many days it
-    had been since its last go, if long enough to have gone rusty. `know_how` holds
-    what it has worked out about the craft, hazy tips marked. `made` is what the go
-    made or mended, if anything, as it is to be told it ("the poem "Moss" you just
-    wrote", then its text; or the thing on the workbench, what is wrong with it and
-    how far along it is), so the note can say what it thinks of it."""
+    """What the resident has to go on for a note after a go at a craft: the craft, how
+    the go reads, its latest notes and open projects in it; `standing`, in words
+    ("getting the hang of it"); `away_days` since its last go, if enough to go rusty;
+    `know_how`, hazy tips marked; and `made`, what the go made or mended, if anything,
+    so the note can say what it thinks of it."""
 
     now: datetime
     craft: str
@@ -121,15 +104,11 @@ class PracticeContext:
 
 @dataclass(frozen=True, slots=True)
 class LetterContext:
-    """What the resident has to go on when it writes back to someone. `promises` are
-    its open promises to that person, and only to them, since every conversation is
-    private. `interests` are what it is into, each described, and `known` the lines
-    of what it knows that matter most to what they wrote, none tied to anyone else.
-    `friendship` is how well it knows them, for a friend (see friendship.told).
-    `letters` are the letters it is answering; `earlier` the latest of the letters
-    before them in their conversation, either way, oldest first; and `pin` what the
-    conversation began with, if it was their answer to something on the noticeboard.
-    """
+    """What the resident has to go on when it writes back to someone: `promises` to
+    them alone, as every conversation is private; `interests`; `known`, what matters
+    most to what they wrote, tied to no one else; `friendship`, how well it knows a
+    friend; the `letters` it answers and the `earlier` ones in the conversation,
+    oldest first; and the `pin` it began with, if it answered one."""
 
     now: datetime
     sender: str
@@ -147,10 +126,9 @@ class LetterContext:
 
 @dataclass(frozen=True, slots=True)
 class PinContext:
-    """What the resident has to go on when it pins something on the noticeboard.
-    `interests` are what it is into, each described, and `known` the lines of what
-    it knows that matter most to today, none tied to any person, since anyone may
-    read the board."""
+    """What the resident has to go on when it pins something on the noticeboard:
+    `interests`, described, and `known`, what matters most today, tied to no person,
+    since anyone may read the board."""
 
     now: datetime
     keeper: str
@@ -472,7 +450,7 @@ def letter_prompt(context: LetterContext) -> str:
     if context.earlier:
         parts.append(f"Your letters with {context.sender} so far:")
         for letter in context.earlier:
-            who = "you" if letter.direction == "from resident" else context.sender
+            who = "you" if letter.from_resident else context.sender
             parts += [f"--- {town_moment(letter.at)}, {who} ---", letter.text]
         parts += ["--- end of the letters so far ---", ""]
         parts.append(f"Then {context.sender} wrote to you:")

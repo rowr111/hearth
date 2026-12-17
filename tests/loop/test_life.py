@@ -6,7 +6,7 @@ from loop_town import AFTERNOON, TOWN, Prefer, feed, live, local, make_loop
 from hearth import storage
 from hearth.loop.life import STALE_EASE
 from hearth.resident.growth import Growth, Snapshot
-from hearth.resident.needs import NIGHT_RISES
+from hearth.resident.needs import NEED_RULES
 from hearth.situation import ENOUGH_IN_A_ROW
 from hearth.town.clock import ManualClock
 
@@ -26,7 +26,7 @@ def test_staying_up_at_night_tires_it_faster_than_the_afternoon(tmp_path):
 
     afternoon = rest_after_an_hour(AFTERNOON)
     night = rest_after_an_hour(local(2026, 11, 27, 22))
-    assert night == pytest.approx(afternoon + NIGHT_RISES["rest"], abs=0.01)
+    assert night == pytest.approx(afternoon + NEED_RULES["rest"].night_rise, abs=0.01)
 
 
 # --- The repetition guard ---------------------------------------------------------

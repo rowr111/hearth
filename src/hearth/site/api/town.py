@@ -170,7 +170,7 @@ def weather_shown(words: Words, weather: Weather | None, daylight: bool) -> Data
     """The weather in a few words, while it is known, and its credit."""
     if weather is None:
         return None
-    sky = "sunny" if weather.kind == "clear" and daylight else weather.kind
+    sky = "sunny" if weather.sunny(daylight) else weather.kind
     parts = [
         words.say(f"weather.sky.{sky}"),
         words.say("weather.degrees", degrees=round(weather.temperature)),
@@ -291,7 +291,7 @@ def _mail_card(page: Page) -> Data:
         # Anyone but the owner sees the owner named, not "you".
         if friend is None and not page.viewer.owner:
             friend = page.names.keeper
-        if letter.direction == "to resident":
+        if not letter.from_resident:
             who = (
                 words.say("cards.mail.from_you")
                 if friend is None

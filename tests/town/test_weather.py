@@ -16,7 +16,7 @@ from hearth.town.weather import (
     KEEP_FOR,
     REFRESH_EVERY,
     RETRY_AFTER,
-    STORM_FACTOR,
+    SKIES,
     WET_RISES,
     Weather,
     WeatherError,
@@ -77,6 +77,11 @@ def test_an_answer_becomes_plain_weather():
 )
 def test_weather_codes_become_kinds(code, kind):
     assert parse_forecast(answer(code=code), NOW).kind == kind
+
+
+def test_no_weather_code_is_two_kinds():
+    codes = [code for sky in SKIES.values() for code in sky.codes]
+    assert len(codes) == len(set(codes))
 
 
 def test_without_gusts_the_wind_stands_in():
@@ -152,7 +157,7 @@ def test_only_wet_weather_wears_on_it_outdoors():
     assert outdoor_rises(sky("overcast")) == {}
     assert outdoor_rises(sky("rain")) == WET_RISES
     assert outdoor_rises(sky("storm")) == {
-        need: rise * STORM_FACTOR for need, rise in WET_RISES.items()
+        need: rise * SKIES["storm"].soaks for need, rise in WET_RISES.items()
     }
 
 

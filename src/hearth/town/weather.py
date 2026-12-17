@@ -28,43 +28,64 @@ REFRESH_EVERY = timedelta(hours=1)
 RETRY_AFTER = timedelta(minutes=10)
 KEEP_FOR = timedelta(hours=3)
 
-# The WMO weather codes Open-Meteo gives, as plain kinds of weather.
-KINDS: Mapping[int, str] = {
-    0: "clear",
-    1: "clear",
-    2: "partly cloudy",
-    3: "overcast",
-    45: "fog",
-    48: "fog",
-    **dict.fromkeys((51, 53, 55, 56, 57), "drizzle"),
-    **dict.fromkeys((61, 63, 65, 66, 67, 80, 81, 82), "rain"),
-    **dict.fromkeys((71, 73, 75, 77, 85, 86), "snow"),
-    **dict.fromkeys((95, 96, 97, 99), "storm"),
-}
-WET = frozenset({"drizzle", "rain", "snow", "storm"})
-CLEAR = frozenset({"clear", "partly cloudy"})
 
-# How each kind of weather reads ("Outside it is raining"), and how it reads when the
-# weather turns to it ("it began to rain").
-SKY = {
-    "clear": "clear",
-    "partly cloudy": "partly cloudy",
-    "overcast": "overcast",
-    "fog": "foggy",
-    "drizzle": "drizzling",
-    "rain": "raining",
-    "snow": "snowing",
-    "storm": "stormy",
+@dataclass(frozen=True, slots=True)
+class Sky:
+    """A kind of weather: Open-Meteo's WMO `codes` for it; how it `reads` ("Outside it
+    is raining") and how its coming `turns` in the feed ("it began to rain"); if it
+    wets the resident outdoors, how that reads (`wets`) and how many times WET_RISES
+    it `soaks`; if it wakes it in the night itself, how that reads (`wakes`); and
+    whether it is `clear`, and `sunny` by day."""
+
+    codes: tuple[int, ...]
+    reads: str
+    turns: str
+    wets: str | None = None
+    soaks: float = 1.0
+    wakes: str | None = None
+    clear: bool = False
+    sunny: bool = False
+
+
+SKIES: Mapping[str, Sky] = {
+    "clear": Sky(
+        codes=(0, 1), reads="clear", turns="the sky cleared", clear=True, sunny=True
+    ),
+    "partly cloudy": Sky(
+        codes=(2,), reads="partly cloudy", turns="the clouds broke up", clear=True
+    ),
+    "overcast": Sky(codes=(3,), reads="overcast", turns="clouds covered the sky"),
+    "fog": Sky(codes=(45, 48), reads="foggy", turns="fog rolled in"),
+    "drizzle": Sky(
+        codes=(51, 53, 55, 56, 57),
+        reads="drizzling",
+        turns="a drizzle began",
+        wets="got damp in the drizzle",
+    ),
+    "rain": Sky(
+        codes=(61, 63, 65, 66, 67, 80, 81, 82),
+        reads="raining",
+        turns="it began to rain",
+        wets="got wet in the rain",
+    ),
+    "snow": Sky(
+        codes=(71, 73, 75, 77, 85, 86),
+        reads="snowing",
+        turns="it began to snow",
+        wets="got snow in its fur",
+    ),
+    "storm": Sky(
+        codes=(95, 96, 97, 99),
+        reads="stormy",
+        turns="a storm blew in",
+        wets="got soaked in the storm",
+        soaks=2.0,
+        wakes="woke in the night to thunder",
+    ),
 }
-TURNS = {
-    "clear": "the sky cleared",
-    "partly cloudy": "the clouds broke up",
-    "overcast": "clouds covered the sky",
-    "fog": "fog rolled in",
-    "drizzle": "a drizzle began",
-    "rain": "it began to rain",
-    "snow": "it began to snow",
-    "storm": "a storm blew in",
+# Each WMO code Open-Meteo gives, as its kind of weather.
+KINDS: Mapping[int, str] = {
+    code: kind for kind, sky in SKIES.items() for code in sky.codes
 }
 
 # How warm it feels: at least this many degrees Celsius, warmest first.
@@ -77,22 +98,11 @@ BREEZE = 20
 WINDY = 40
 GUSTY = 60
 
-# Out in rain or snow, these needs rise this much faster per hour; in a storm, twice
-# as fast.
+# Out in wet weather, these needs rise this much faster per hour (more in a storm).
 WET_RISES: Mapping[str, float] = {"rest": 0.04, "quiet": 0.08}
-STORM_FACTOR = 2.0
 
-# How being woken in the night, and getting wet, read in the feed.
-WOKEN = {
-    "storm": "woke in the night to thunder",
-    "wind": "woke in the night to the wind",
-}
-WETTED = {
-    "drizzle": "got damp in the drizzle",
-    "rain": "got wet in the rain",
-    "snow": "got snow in its fur",
-    "storm": "got soaked in the storm",
-}
+# How being woken in the night by a strong wind reads in the feed.
+WOKEN_BY_WIND = "woke in the night to the wind"
 
 
 class WeatherError(Exception):
@@ -111,17 +121,25 @@ class Weather:
     gusts: float
 
     @property
+    def sky(self) -> Sky:
+        return SKIES[self.kind]
+
+    @property
     def wet(self) -> bool:
-        return self.kind in WET
+        return self.sky.wets is not None
 
     @property
     def clear(self) -> bool:
-        return self.kind in CLEAR
+        return self.sky.clear
 
     @property
     def wild(self) -> bool:
         """Stormy or very windy: enough to wake the resident in the night."""
-        return self.kind == "storm" or self.wind >= WINDY or self.gusts >= GUSTY
+        return self.sky.wakes is not None or self.wind >= WINDY or self.gusts >= GUSTY
+
+    def sunny(self, daylight: bool) -> bool:
+        """Whether its sky reads as sunny: a clear one by day."""
+        return daylight and self.sky.sunny
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -135,7 +153,7 @@ class Weather:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Self | None:
         """The weather as saved, or None for a kind no longer known."""
-        if data.get("kind") not in SKY:
+        if data.get("kind") not in SKIES:
             return None
         return cls(
             at=datetime.fromisoformat(data["at"]),
@@ -147,9 +165,8 @@ class Weather:
 
     def describe(self, daylight: bool = True) -> str:
         """In plain words: "Outside it is raining and cold (5 degrees Celsius), with
-        a strong wind." `daylight` is whether it is day in the town, so a clear sky
-        reads as sunny."""
-        sky = "sunny" if self.kind == "clear" and daylight else SKY[self.kind]
+        a strong wind."; `daylight` is whether it is day in the town."""
+        sky = "sunny" if self.sunny(daylight) else self.sky.reads
         warmth = next(
             (word for least, word in TEMPERATURES if self.temperature >= least),
             COLDEST,
@@ -174,8 +191,7 @@ def outdoor_rises(weather: Weather | None) -> Mapping[str, float]:
     """How much faster needs rise, per hour, while out in this weather."""
     if weather is None or not weather.wet:
         return {}
-    factor = STORM_FACTOR if weather.kind == "storm" else 1.0
-    return {need: rise * factor for need, rise in WET_RISES.items()}
+    return {need: rise * weather.sky.soaks for need, rise in WET_RISES.items()}
 
 
 def open_meteo(latitude: float, longitude: float) -> Callable[[], Any]:

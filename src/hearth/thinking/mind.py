@@ -1,6 +1,5 @@
-"""The mind: chooses one to three of the moves on offer, all minds alike. The scripted
-mind follows free simple rules; the model mind asks a model within the daily
-allowance, on autopilot when it cannot.
+"""The mind chooses one to three of the moves on offer: the scripted mind by simple
+rules at no cost, the model mind by asking a model, on autopilot past the allowance.
 """
 
 import logging
@@ -17,7 +16,7 @@ from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import Memory
 from hearth.resident.identity import Identity
 from hearth.resident.interests import describe as interest_text
-from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
+from hearth.resident.needs import NEED_RULES, STRENGTHS, Needs
 from hearth.resident.threads import describe
 from hearth.thinking import prompts
 from hearth.thinking.brain import Brain
@@ -108,7 +107,7 @@ class ScriptedMind:
         strength = next(
             word for threshold, word in STRENGTHS if needs.levels[need] >= threshold
         )
-        because = f"I feel {strength} {FEELINGS[need]}, so I'll {what}."
+        because = f"I feel {strength} {NEED_RULES[need].feels}, so I'll {what}."
         return Decision(
             consider=f"I could {join(ideas, last=' or ')}.",
             moves=tuple(move.label for move in plan),

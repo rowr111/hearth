@@ -3,12 +3,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from hearth.resident.needs import (
-    AWAKE_FLOORS,
+    NEED_RULES,
     NEW_RELIEF,
-    NIGHT_RISES,
     REPEAT_RISE,
-    RISE_PER_HOUR,
-    SETTLES_AT,
     SLEEP_RISE_FACTOR,
     Needs,
 )
@@ -16,6 +13,9 @@ from hearth.town.moves import NEEDS, Activity
 from hearth.town.world import load_town
 
 START = datetime(2026, 11, 27, 14, tzinfo=UTC)
+REST = NEED_RULES["rest"]
+CURIOSITY = NEED_RULES["curiosity"]
+COMPANY = NEED_RULES["company"]
 
 TINKER = Activity(
     label="tinker at the workbench",
@@ -43,10 +43,14 @@ def test_starting_needs_are_all_in_range():
     assert all(0 <= level <= 1 for level in needs.levels.values())
 
 
+def test_each_need_has_its_rules_in_the_order_of_needs():
+    assert tuple(NEED_RULES) == NEEDS
+
+
 def test_needs_rise_with_time():
     needs = needs_at(rest=0.2)
     needs.advance(later(hours=5), activity=None)
-    assert needs.levels["rest"] == pytest.approx(0.2 + 5 * RISE_PER_HOUR["rest"])
+    assert needs.levels["rest"] == pytest.approx(0.2 + 5 * REST.rises)
     assert needs.updated_at == later(hours=5)
 
 
@@ -63,7 +67,7 @@ def test_an_activity_eases_its_needs_and_pauses_their_rise():
     needs.advance(later(minutes=45), activity=TINKER)
     assert needs.levels["expression"] == pytest.approx(0.5 - 0.4)
     assert needs.levels["curiosity"] == pytest.approx(0.5 - 0.2)
-    assert needs.levels["rest"] == pytest.approx(0.5 + 0.75 * RISE_PER_HOUR["rest"])
+    assert needs.levels["rest"] == pytest.approx(0.5 + 0.75 * REST.rises)
 
 
 def test_part_of_an_activity_eases_part_of_the_need():
@@ -150,16 +154,16 @@ def test_company_rises_slowly():
     needs.advance(later(minutes=1), activity=None)
     first_minute = needs.levels["company"] - 0.2
     assert first_minute == pytest.approx(
-        RISE_PER_HOUR["company"] / 60 * (1 - 0.2 / SETTLES_AT["company"]), rel=0.01
+        COMPANY.rises / 60 * (1 - 0.2 / COMPANY.settles_at), rel=0.01
     )
-    assert 0 < RISE_PER_HOUR["company"] < RISE_PER_HOUR["rest"]
+    assert 0 < COMPANY.rises < REST.rises
 
 
 def test_loneliness_left_to_itself_levels_off():
     needs = needs_at(company=0.2)
     needs.advance(later(days=30), activity=None)
-    assert needs.levels["company"] == pytest.approx(SETTLES_AT["company"], abs=0.001)
-    assert needs.levels["company"] < SETTLES_AT["company"]
+    assert needs.levels["company"] == pytest.approx(COMPANY.settles_at, abs=0.001)
+    assert needs.levels["company"] < COMPANY.settles_at
 
 
 def test_a_long_stretch_comes_out_the_same_as_many_short_ones():
@@ -179,9 +183,7 @@ def test_loneliness_above_where_it_levels_off_does_not_rise_on_its_own():
 def test_other_needs_still_rise_steadily():
     needs = needs_at(curiosity=0.2)
     needs.advance(later(hours=4), activity=None)
-    assert needs.levels["curiosity"] == pytest.approx(
-        0.2 + 4 * RISE_PER_HOUR["curiosity"]
-    )
+    assert needs.levels["curiosity"] == pytest.approx(0.2 + 4 * CURIOSITY.rises)
 
 
 def test_other_needs_rise_slowly_while_asleep():
@@ -192,7 +194,7 @@ def test_other_needs_rise_slowly_while_asleep():
     needs.advance(later(hours=8), activity=sleep)
     assert needs.levels["rest"] == 0.0
     assert needs.levels["curiosity"] == pytest.approx(
-        0.2 + 8 * RISE_PER_HOUR["curiosity"] * SLEEP_RISE_FACTOR
+        0.2 + 8 * CURIOSITY.rises * SLEEP_RISE_FACTOR
     )
 
 
@@ -223,7 +225,7 @@ SLEEP = Activity(
 def test_resting_awake_eases_rest_only_down_to_the_floor():
     needs = needs_at(rest=0.5)
     needs.advance(later(hours=2), SIT)
-    assert needs.levels["rest"] == pytest.approx(AWAKE_FLOORS["rest"])
+    assert needs.levels["rest"] == pytest.approx(REST.awake_floor)
     assert needs.levels["quiet"] == 0.0
 
 
@@ -237,9 +239,7 @@ def test_awake_at_night_rest_rises_faster():
     day, night = needs_at(), needs_at()
     day.advance(later(hours=1), None)
     night.advance(later(hours=1), None, night=True)
-    assert night.levels["rest"] == pytest.approx(
-        day.levels["rest"] + NIGHT_RISES["rest"]
-    )
+    assert night.levels["rest"] == pytest.approx(day.levels["rest"] + REST.night_rise)
     assert {n: v for n, v in night.levels.items() if n != "rest"} == {
         n: v for n, v in day.levels.items() if n != "rest"
     }
@@ -248,7 +248,7 @@ def test_awake_at_night_rest_rises_faster():
 def test_resting_awake_at_night_does_not_ease_rest():
     needs = needs_at(rest=0.5)
     needs.advance(later(minutes=20), SIT, night=True)
-    rise = (RISE_PER_HOUR["rest"] + NIGHT_RISES["rest"]) / 3
+    rise = (REST.rises + REST.night_rise) / 3
     assert needs.levels["rest"] == pytest.approx(0.5 + rise)
     assert needs.levels["quiet"] == pytest.approx(0.5 - 0.3)
 
@@ -275,7 +275,7 @@ WALK = Activity(
 def test_an_activity_s_costs_raise_needs_over_its_length():
     needs = needs_at()
     needs.advance(later(minutes=15), WALK)
-    halfway = 0.5 + RISE_PER_HOUR["rest"] * 0.25 + 0.1 / 2
+    halfway = 0.5 + REST.rises * 0.25 + 0.1 / 2
     assert needs.levels["rest"] == pytest.approx(halfway)
     assert needs.levels["novelty"] == pytest.approx(0.5 - 0.3 / 2)
 

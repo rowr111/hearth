@@ -31,7 +31,7 @@ from hearth.records import Records
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.growth import Snapshot
 from hearth.resident.identity import DEFAULT_KEEPER
-from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
+from hearth.resident.needs import NEED_RULES, STRENGTHS, Needs
 from hearth.state import (
     HAPPENINGS,
     MEASURING,
@@ -495,5 +495,5 @@ def _strong_feeling(needs: Needs) -> str | None:
     need = needs.strongest()[0]
     for threshold, word in STRENGTHS:
         if needs.levels[need] >= threshold:
-            return f"{word} {FEELINGS[need]}"
+            return f"{word} {NEED_RULES[need].feels}"
     return None

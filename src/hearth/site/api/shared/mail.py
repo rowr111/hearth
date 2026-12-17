@@ -152,26 +152,24 @@ class Conversations:
         discarded."""
         page = self.page
         words = page.words
-        reply = letter.direction == "from resident"
+        reply = letter.from_resident
         if reply:
             who = page.names.name
         elif yours:
             who = words.say("conversations.you")
         else:
             who = name_of(letter.person, page.known)
-        waiting = letter.screening == "waiting"
-        discarded = letter.screening == "discarded"
         return {
             "id": letter.id,
             "who": who,
             "at": real_moment_of(words, page.context.clock, letter.at),
             "reply": reply,
-            "status": words.say("note.waiting") if waiting else None,
-            "waiting": waiting,
-            "discarded": discarded,
+            "status": words.say("note.waiting") if letter.waiting else None,
+            "waiting": letter.waiting,
+            "discarded": letter.discarded,
             "said": (
                 {"text": words.say("note.discarded")}
-                if discarded
+                if letter.discarded
                 else written(page.said, letter.text)
             ),
         }
@@ -180,7 +178,7 @@ class Conversations:
         """Where a conversation stands, if its latest letter is a note that passed:
         in the mailbox, read, or let rest; else None."""
         words, name = self.page.words, self.page.names.name
-        if latest.direction == "from resident" or latest.screening != "passed":
+        if not latest.passed:
             return None
         if latest.answered_at is not None:
             # Answered with no reply: let rest; a reply taken down says nothing.

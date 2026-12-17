@@ -13,9 +13,7 @@ from hearth.town.chores import Chores
 from hearth.town.happenings import REPEAT_WITHIN, next_moment
 from hearth.town.moves import Activity, Move
 from hearth.town.weather import (
-    TURNS,
-    WETTED,
-    WOKEN,
+    WOKEN_BY_WIND,
     Weather,
     WeatherSource,
     outdoor_rises,
@@ -93,7 +91,7 @@ class Outdoors:
             if turned:
                 # In the town's time, though the weather keeps real time.
                 self.life.memory.add_feed(
-                    self.life.clock.now(), "noticed", TURNS[self.weather.kind]
+                    self.life.clock.now(), "noticed", self.weather.sky.turns
                 )
         return True
 
@@ -111,7 +109,7 @@ class Outdoors:
             return
         if self.weather is None or not self.weather.wet:
             return
-        text = f"{WETTED[self.weather.kind]} {outside.where}"
+        text = f"{self.weather.sky.wets} {outside.where}"
         self.life.memory.note(at, "noticed", place, text, WET_MEMORY_STRENGTH)
 
     def wake_in_a_wild_night(self, now: datetime) -> bool:
@@ -128,7 +126,7 @@ class Outdoors:
         if self._woken_from == underway.started_at:
             return False
         self._woken_from = underway.started_at
-        text = WOKEN["storm" if self.weather.kind == "storm" else "wind"]
+        text = self.weather.sky.wakes or WOKEN_BY_WIND
         self.life.advance_needs(self.life.needs, now, underway.move)
         self.life.needs.nudge({"rest": WOKEN_REST})
         self.life.memory.note(

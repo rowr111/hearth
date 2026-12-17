@@ -102,7 +102,7 @@ def _hide_question(page: Page, letter: Letter) -> Data:
     """The question whether to take a letter down for good: what it is, what that
     does (a note's reply goes too), and the answers."""
     words, name = page.words, page.names.name
-    if letter.direction == "from resident":
+    if letter.from_resident:
         title = words.say("note.hide_reply", name=name)
     elif letter.person == KEEPER:
         title = words.say("note.hide_yours")
