@@ -3,13 +3,11 @@ import react from "@vitejs/plugin-react";
 import type { ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
 
-// The hearth `npm run dev` passes requests on to: its owner's view by default, or
-// another (its public view, say) named in HEARTH_URL.
+// The hearth to pass requests to: the owner's view, or one named in HEARTH_URL.
 const hearth = process.env.HEARTH_URL ?? "http://127.0.0.1:8765";
 
-// hearth takes a form only from its own address, so one the dev server's own page
-// sends is passed on as from hearth's (its token is still checked); one from
-// anywhere else is passed on as it came, and refused.
+// hearth takes forms only from its own address, so the dev page's forms pass as
+// from there (their token is still checked).
 const toHearth: ProxyOptions = {
   target: hearth,
   changeOrigin: true,
@@ -22,16 +20,21 @@ const toHearth: ProxyOptions = {
   },
 };
 
-// What hearth serves itself rather than the app: its data and what it is asked to
-// do, its language picker, and the stylesheet its error page loads.
-const HEARTH_PATHS = ["/api", "/language", "/style.css"];
+// What hearth serves rather than the app: data and forms, the language picker, the
+// stylesheet, paintings and tunes' notes.
+const HEARTH_PATHS = [
+  "/api",
+  "/language",
+  "/style.css",
+  "/paintings",
+  "/tunes",
+];
 
 export default defineConfig({
   plugins: [react()],
   server: {
     proxy: Object.fromEntries(HEARTH_PATHS.map((path) => [path, toHearth])),
-    // The stylesheet the app shares with hearth's pages lives in hearth's web
-    // folder, beside the app's own.
+    // The shared stylesheet is in hearth's web folder.
     fs: {
       allow: [
         fileURLToPath(new URL(".", import.meta.url)),
