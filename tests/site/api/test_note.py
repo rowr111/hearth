@@ -26,7 +26,8 @@ from hearth.mail.people import KEEPER, People
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.site.api.note import answer_craft, hide, leave_note, note
-from hearth.site.api.shared import real_moment, write_back
+from hearth.site.api.shared.mail import write_back
+from hearth.site.api.shared.page import real_moment
 from hearth.site.context import Viewer, load_page_context
 from hearth.site.when import real_when
 from hearth.town.clock import ManualClock, TownClock

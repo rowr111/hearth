@@ -1,8 +1,7 @@
-"""The resident's saved state, as JSON in the database's state table (see storage):
-the world (where it is, what is under way and what it planned), its needs, and how it
-was when the activity under way began, for measuring it; and what it chose to take
-in from the gallery's bench (see OnTheBench). Saved as it changes, so a restart
-carries on where it left off. The loop saves it, and the pages read it.
+"""The resident's saved state, as JSON in the database's state table: the world,
+its needs, how it was as the activity under way began (to measure it by) and what
+it chose from the gallery's bench. Saved as it changes, so a restart carries on
+where it left off.
 """
 
 import logging
@@ -16,20 +15,19 @@ from hearth.resident.growth import Snapshot
 from hearth.resident.needs import STARTING_LEVELS, Needs
 from hearth.storage import db_time, load_state_value, parse_db_time
 from hearth.town.moves import NEEDS, Activity, Go, Move
+from hearth.town.weather import Weather, still_counts, weather_from_json
 from hearth.town.world import Outcome, Town, Underway, WorldState
 
 log = logging.getLogger(__name__)
 
-# The name what it chose to take in from the gallery's bench is saved under.
+# The state entry its choice from the gallery's bench is saved under.
 ON_THE_BENCH = "bench"
 
 
 @dataclass(frozen=True, slots=True)
 class OnTheBench:
-    """What the resident chose to take in from the gallery's bench (see
-    loop.gallery): the work, by its number, chosen as it sat down at `at`, as the
-    activity under way began, which tells a choice for that activity from one for
-    an earlier one."""
+    """The work, by its number, it chose from the gallery's bench, and when it sat
+    down, as the activity under way began, which tells it from an earlier choice."""
 
     work: int
     at: datetime
@@ -131,14 +129,18 @@ def bench_to_json(chosen: OnTheBench) -> dict[str, Any]:
 def on_the_bench(
     conn: sqlite3.Connection, underway: Underway | None
 ) -> OnTheBench | None:
-    """What it chose to take in from the gallery's bench for the activity
-    `underway`, if it chose as that one began; None for none, or a choice saved
-    for an earlier one."""
+    """What it chose from the gallery's bench for the activity `underway`, or
+    None for none or a choice for an earlier one."""
     data = load_state_value(conn, ON_THE_BENCH)
     if underway is None or not isinstance(data, dict):
         return None
     chosen = OnTheBench(int(data["work"]), parse_db_time(data["at"]))
     return chosen if chosen.at == underway.started_at else None
+
+
+def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
+    """The weather it last heard, if it still counts at `now` (real time)."""
+    return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
 
 
 def needs_from_json(data: dict[str, Any]) -> Needs:
@@ -151,9 +153,8 @@ def needs_from_json(data: dict[str, Any]) -> Needs:
 
 
 # A move is saved whole, so something under way finishes as it began even if the
-# town's definition changes in the meantime. Every field of the move is saved, read
-# from the class itself, so a field added later is saved too; one missing from an
-# older save keeps its default.
+# town changes meanwhile. Every field is saved, so one added later is too; one
+# missing from an older save keeps its default.
 def _move_to_json(move: Move) -> dict[str, Any]:
     data: dict[str, Any] = {"kind": "go" if isinstance(move, Go) else "activity"}
     for field in fields(move):

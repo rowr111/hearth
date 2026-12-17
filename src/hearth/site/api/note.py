@@ -13,19 +13,21 @@ from hearth.mail.hiding import hide_letter
 from hearth.mail.letters import MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
-from hearth.site.api.shared import (
+from hearth.site.api.shared.mail import (
     Conversations,
+    note_form,
+    notes_again,
+    write_back,
+)
+from hearth.site.api.shared.page import (
     Data,
     Page,
     Refused,
     form_id,
     forms,
-    note_form,
-    notes_again,
     page_data,
     real_moment,
     refusal,
-    write_back,
     written,
 )
 from hearth.site.context import PageContext

@@ -15,7 +15,8 @@ from hearth.mail.board import Board
 from hearth.mail.letters import MAX_LETTER_CHARS, Letters
 from hearth.mail.people import KEEPER, People
 from hearth.site.api.letters import letters
-from hearth.site.api.shared import real_moment, write_back
+from hearth.site.api.shared.mail import write_back
+from hearth.site.api.shared.page import real_moment
 from hearth.site.context import Viewer
 
 

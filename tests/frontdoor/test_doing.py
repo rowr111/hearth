@@ -18,7 +18,7 @@ from hearth.frontdoor.queue import MOST_ANSWER_BYTES, Answers, Item, do_item
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.resident.crafts import Crafts, ProposedCraft
-from hearth.site import web
+from hearth.site import routes
 from hearth.site.api.friends import friends
 from hearth.site.api.note import note
 from hearth.site.context import Viewer, load_page_context
@@ -313,7 +313,7 @@ def test_an_item_hearth_fails_at_is_answered_not_given_again(town, monkeypatch):
         Letters(conn).leave(KEEPER, NOW, "Half done.")
         raise ValueError("a fault of hearth's own")
 
-    monkeypatch.setitem(web.APP_ACTIONS, "/api/note", (broken, "save the note"))
+    monkeypatch.setitem(routes.APP_ACTIONS, "/api/note", (broken, "save the note"))
     given = item({"note": "Hello!"})
     do(owner, conn, given)
     assert answered(conn, given) == {
@@ -330,13 +330,13 @@ def test_when_the_database_cannot_be_written_the_item_is_done_later(town, monkey
     def locked(context, conn, fields):
         raise sqlite3.OperationalError("database is locked")
 
-    note = web.APP_ACTIONS["/api/note"]
-    monkeypatch.setitem(web.APP_ACTIONS, "/api/note", (locked, "save the note"))
+    note = routes.APP_ACTIONS["/api/note"]
+    monkeypatch.setitem(routes.APP_ACTIONS, "/api/note", (locked, "save the note"))
     given = item({"note": "Hello!"})
     with pytest.raises(sqlite3.OperationalError):
         do(owner, conn, given)
     assert answered(conn, given) is None
-    monkeypatch.setitem(web.APP_ACTIONS, "/api/note", note)
+    monkeypatch.setitem(routes.APP_ACTIONS, "/api/note", note)
     do(owner, conn, given)
     assert answered(conn, given)["status"] == 200
     assert letters(conn) == [(KEEPER, "Hello!")]
@@ -380,7 +380,7 @@ def test_an_answer_too_big_to_send_back_is_kept_as_a_refusal(town, monkeypatch):
     def huge(context, conn, fields):
         return {"said": "x" * (MOST_ANSWER_BYTES + 1)}
 
-    monkeypatch.setitem(web.APP_ACTIONS, "/api/note", (huge, "say a lot"))
+    monkeypatch.setitem(routes.APP_ACTIONS, "/api/note", (huge, "say a lot"))
     given = item({"note": "Hello!"})
     do(owner, conn, given)
     assert answered(conn, given) == {

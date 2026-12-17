@@ -8,15 +8,8 @@ from collections.abc import Mapping
 from http import HTTPStatus
 
 from hearth.mail.people import KEEPER, SOMEONE, People
-from hearth.site.api.shared import (
-    Data,
-    Page,
-    form_id,
-    forms,
-    refusal,
-    written,
-    your_friendship,
-)
+from hearth.site.api.shared.mail import your_friendship
+from hearth.site.api.shared.page import Data, Page, form_id, forms, refusal, written
 from hearth.site.context import PageContext
 from hearth.site.translated import Translated
 from hearth.storage import transaction

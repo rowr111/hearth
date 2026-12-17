@@ -3,7 +3,8 @@ small. A version never changes, so the front door keeps each once."""
 
 from hearth.making.tunes import timed
 from hearth.making.works import MUSIC, Works
-from hearth.site.api.shared import Data, read_tune_once
+from hearth.site.api.shared.page import Data
+from hearth.site.api.shared.works import read_tune_once
 
 
 def tune_notes(works: Works, number: int) -> Data | None:

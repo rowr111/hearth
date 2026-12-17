@@ -1,7 +1,7 @@
 """What every page has around it, and who is logged in, for the top right corner."""
 
 from hearth.languages import LANGUAGES
-from hearth.site.api.shared import Data
+from hearth.site.api.shared.page import Data
 from hearth.site.context import PageContext
 from hearth.site.paths import (
     ABOUT,

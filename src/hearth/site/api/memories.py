@@ -3,7 +3,7 @@ each with how strong it is in a word ("vivid"), and for the owner as a number to
 Looking does not count as recalling."""
 
 from hearth.remembering.memory import Memory, StoredMemory, feeling
-from hearth.site.api.shared import Data, Page, listed, page_data, written
+from hearth.site.api.shared.page import Data, Page, listed, page_data, written
 from hearth.site.context import PageContext
 
 KEPT_SHOWN = 20

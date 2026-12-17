@@ -2,10 +2,10 @@
 the front door's queue (see sending), each done as the asker's page does it, with
 the same checks, in their language, and answered as the page is.
 
-Everything from the front door is checked first. An item has an id as the front
-door makes them; it is one of the app's actions (APP_ACTIONS, POST), of the front
-door's own (DOOR_ACTIONS), or one of READS (GET, the owner's alone); its language
-is one the pages have, and its fields no more than a form sends. A friend may only
+Everything from the front door is checked first. An item has an id as the front door
+makes them; it is one of the app's actions (APP_ACTIONS, POST), of the front door's
+own (DOOR_ACTIONS), or one of OWNERS_DATA (GET, the owner's alone); its language is
+one the pages have, and its fields no more than a form sends. A friend may only
 leave a note or a gift (FRIEND_ACTIONS), as themselves, as the owner at the door
 writes only as the owner; someone the front door does not name (SOMEONE), only a
 gift a friend left anonymously (ANONYMOUS_ACTIONS). The owner's forms are done only
@@ -31,26 +31,24 @@ from hearth import storage
 from hearth.frontdoor.devices import PAIR, Device, Devices, NotTaken, Unsigned
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.people import KEEPER, SOMEONE
-from hearth.site.api.shared import Action, Data, Refused, refusal, status_words
+from hearth.site.api.shared.page import Action, Data, Refused, refusal, status_words
 from hearth.site.context import PageContext, Viewer
-from hearth.site.web import (
+from hearth.site.routes import (
     ANONYMOUS_ACTIONS,
     APP_ACTIONS,
     APP_DATA,
     DOOR_ACTIONS,
     FRIEND_ACTIONS,
-    MAX_BODY_BYTES,
-    is_form,
+    OWNERS_DATA,
 )
+from hearth.site.web import MAX_BODY_BYTES, is_form
 from hearth.site.words import Words
 from hearth.storage import db_time
 from hearth.town.clock import real_clock
 
-# What an item's id looks like, as the front door makes them; the pages' data the
-# owner may ask for with a search or a question, by its path in APP_DATA; and how
-# long an answer the front door has is remembered.
+# What an item's id looks like, as the front door makes them; and how long an
+# answer the front door has is remembered.
 ITEM_ID = re.compile(r"[0-9a-f]{32}")
-READS = frozenset({"/api/note", "/api/friends"})
 DELIVERED_KEPT_FOR = timedelta(days=1)
 # The most an answer may take as JSON, in bytes: half what the front door takes
 # (its MOST_ANSWER_BYTES), as it measures an answer by its own JSON, which can be
@@ -129,8 +127,8 @@ class Answers:
 @dataclass(frozen=True, slots=True)
 class Ask:
     """What an item hearth can do asks: `kind`, one of the app's actions, the front
-    door's own or PAIR, or for the owner one of READS (`reads`, a GET); by `person`,
-    KEEPER, SOMEONE or a friend's id; with a form's `fields`."""
+    door's own or PAIR, or for the owner one of OWNERS_DATA (`reads`, a GET); by
+    `person`, KEEPER, SOMEONE or a friend's id; with a form's `fields`."""
 
     kind: str
     person: str
@@ -173,7 +171,7 @@ class Ask:
     def allowed(self) -> bool:
         """Whether it is one hearth does, and its person may ask it."""
         if self.reads:
-            known = self.kind in READS
+            known = self.kind in OWNERS_DATA
         else:
             known = self.action is not None or self.pairs
         theirs = self.person == KEEPER or (

@@ -8,7 +8,7 @@ from api_town import NOW
 
 from hearth.remembering.memory import Memory
 from hearth.site.api.memories import memories
-from hearth.site.api.shared import town_moment
+from hearth.site.api.shared.page import town_moment
 
 
 def memory_texts(section):

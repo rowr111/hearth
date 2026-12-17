@@ -18,7 +18,7 @@ from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth, Snapshot
 from hearth.site.api.details import THOUGHTS_SHOWN, details
-from hearth.site.api.shared import town_moment
+from hearth.site.api.shared.page import town_moment
 from hearth.site.api.who_it_is import who_it_is
 from hearth.site.context import Viewer
 from hearth.site.when import real_when, town_when

@@ -31,8 +31,8 @@ from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Source, Topic
 from hearth.remembering.memory import Memory
 from hearth.resident.threads import ProposedThread, Threads
-from hearth.site.api import shared
-from hearth.site.api.shared import real_moment, town_moment
+from hearth.site.api.shared.page import real_moment, town_moment
+from hearth.site.api.shared.works import read_tune_once
 from hearth.site.api.town import (
     GAUGE_HIGH,
     GAUGE_LOW,
@@ -1041,8 +1041,8 @@ def test_each_tune_is_read_once_however_often_the_cards_are_made(database, monke
         read.append(text)
         return read_tune(text)
 
-    shared.read_tune_once.cache_clear()
-    monkeypatch.setattr(shared, "read_tune", reading)
+    read_tune_once.cache_clear()
+    monkeypatch.setattr("hearth.site.api.shared.works.read_tune", reading)
     shown_cards(database)
     shown_cards(database)
     assert sorted(read) == ["melody D4:2", "melody F4:2"]

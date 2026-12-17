@@ -1,4 +1,4 @@
-"""hearth's data for the app (see web): the frame around every page, and each page
+"""hearth's data for the app (see routes): the frame around every page, and each page
 the app shows, a module each, as values ready to send as JSON.
 
 Each is made reading the database read-only, in the request's language, for whoever

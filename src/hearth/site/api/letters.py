@@ -5,17 +5,14 @@ conversations first, with their notes still waiting or discarded and a form to
 write back in each, then everyone else's, and a form to begin one."""
 
 from hearth.mail.people import Person
-from hearth.site.api.shared import (
+from hearth.site.api.shared.mail import (
     Conversations,
-    Data,
-    Page,
-    forms,
     note_form,
     notes_again,
-    page_data,
     write_back,
     your_friendship,
 )
+from hearth.site.api.shared.page import Data, Page, forms, page_data
 from hearth.site.context import PageContext
 from hearth.site.when import real_in
 from hearth.town.clock import real_clock

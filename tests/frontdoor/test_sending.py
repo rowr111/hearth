@@ -56,15 +56,8 @@ from hearth.making.works import Works
 from hearth.site.api.town_state import town_state
 from hearth.site.api.tunes import tune_notes
 from hearth.site.context import PageContext, Viewer, load_page_context, read_only
-from hearth.site.web import (
-    ASKED_DATA,
-    FRIEND_DATA,
-    OWNER_DATA,
-    PUBLIC_DATA,
-    BuiltApp,
-    as_json,
-    served,
-)
+from hearth.site.routes import ASKED_DATA, FRIEND_DATA, OWNER_DATA, PUBLIC_DATA
+from hearth.site.web import BuiltApp, as_json, served
 from hearth.town.clock import ManualClock
 
 EVERYTHING = {(language, path) for language in LANGUAGES for path in PUBLIC_DATA}
@@ -446,7 +439,7 @@ def test_one_town_state_a_round_goes_in_every_language_and_view(sending, monkeyp
         made.append(context)
         return town_state(context)
 
-    monkeypatch.setattr("hearth.site.web.town_state", counted)
+    monkeypatch.setattr("hearth.site.routes.town_state", counted)
     sending.door.watching = [KEEPER]
     sending.sender.send_round()
     sending.tick()

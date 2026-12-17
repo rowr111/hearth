@@ -14,7 +14,7 @@ import pytest
 from hearth import storage
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import CharacterLine, Identity
-from hearth.site.api.shared import Refused
+from hearth.site.api.shared.page import Refused
 from hearth.site.context import Viewer
 from hearth.thinking.budget import Prices, Rates
 from hearth.town.world import load_town

@@ -14,7 +14,7 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Thread, Threads
 from hearth.resident.views import FormerView, View, Views
-from hearth.site.api.shared import Data, Page, listed, page_data, written
+from hearth.site.api.shared.page import Data, Page, listed, page_data, written
 from hearth.site.context import PageContext
 from hearth.site.paths import NOTE
 from hearth.site.when import day_in_sentence_of, day_label, day_label_of

@@ -23,12 +23,12 @@ from hearth.mail.people import (
     Person,
     PersonError,
 )
-from hearth.site.api.shared import (
+from hearth.site.api.shared.mail import friendship_said
+from hearth.site.api.shared.page import (
     Data,
     Page,
     Refused,
     forms,
-    friendship_said,
     listed,
     page_data,
     real_moment_of,

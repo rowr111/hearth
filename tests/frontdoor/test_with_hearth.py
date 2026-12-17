@@ -34,7 +34,8 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.site.context import Viewer, load_page_context
 from hearth.site.paths import APP_PAGES
-from hearth.site.web import OWNERS_PAGES, PUBLIC_DATA, start_page_server
+from hearth.site.routes import OWNERS_PAGES, PUBLIC_DATA
+from hearth.site.web import start_page_server
 from hearth.town.clock import ManualClock
 
 pytestmark = NEEDS_PHP

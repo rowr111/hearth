@@ -13,7 +13,7 @@ from gifting import BELL, CAKE, FROG
 
 from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.site.api.hollow import ANONYMOUS, gift_form, leave_gift
-from hearth.site.api.shared import Page
+from hearth.site.api.shared.page import Page
 from hearth.site.api.town import cards, panels
 from hearth.site.context import Viewer
 from hearth.site.translated import Translated

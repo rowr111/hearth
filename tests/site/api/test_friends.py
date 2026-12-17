@@ -18,7 +18,7 @@ from hearth.mail.people import People
 from hearth.remembering.memory import Memory
 from hearth.site.api.friends import friends, invite, new_link, revoke
 from hearth.site.api.note import note
-from hearth.site.api.shared import real_moment
+from hearth.site.api.shared.page import real_moment
 from hearth.site.context import Viewer
 
 

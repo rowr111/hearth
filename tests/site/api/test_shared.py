@@ -22,7 +22,7 @@ from hearth.site.api.days import days
 from hearth.site.api.details import details
 from hearth.site.api.frame import frame
 from hearth.site.api.memories import memories
-from hearth.site.api.shared import form_id, real_moment, town_moment
+from hearth.site.api.shared.page import form_id, real_moment, town_moment
 from hearth.site.api.who_it_is import who_it_is
 from hearth.site.when import real_when, town_clock, town_when
 from hearth.town.clock import ManualClock, TownClock, to_local

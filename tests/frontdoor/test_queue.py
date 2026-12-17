@@ -19,7 +19,12 @@ from front_door import (
 
 from hearth.frontdoor.devices import PAIR
 from hearth.mail.people import SOMEONE
-from hearth.site.web import ANONYMOUS_ACTIONS, APP_ACTIONS, DOOR_ACTIONS, FRIEND_ACTIONS
+from hearth.site.routes import (
+    ANONYMOUS_ACTIONS,
+    APP_ACTIONS,
+    DOOR_ACTIONS,
+    FRIEND_ACTIONS,
+)
 
 pytestmark = NEEDS_PHP
 

@@ -1,9 +1,7 @@
-"""What the Town page is told every second or so: where the resident is and what it
-is doing, whether mail or a gift waits, the town's hour and weather, and what the
-rooms and the noticeboard show. It is read from what the loop saved and from the
-database, read-only, so watching never affects the resident. Moments are in real
-time (milliseconds since 1970, as the browser counts), so the page can move a walk
-smoothly between one asking and the next.
+"""What the Town page is told every second or so: where the resident is, what it
+is doing, what waits for it, and what the town and its rooms show. Moments are in
+real time (milliseconds since 1970, as the browser counts), so the page can move a
+walk smoothly between one asking and the next.
 """
 
 from datetime import datetime
@@ -13,9 +11,9 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.making.works import Works
 from hearth.remembering.thoughts import Thoughts
-from hearth.site.api.shared import in_frames, known_weather, picture_address
+from hearth.site.api.shared.works import in_frames, picture_address
 from hearth.site.context import PageContext, read_only
-from hearth.state import load_state, on_the_bench
+from hearth.state import known_weather, load_state, on_the_bench
 from hearth.town.chores import Chores
 from hearth.town.clock import Clock, real_clock, real_time, to_local
 from hearth.town.finds import Finds
@@ -25,17 +23,10 @@ from hearth.town.world import Town
 
 def town_state(context: PageContext) -> dict[str, Any]:
     """The resident's state as the Town page draws it, the same in every language
-    and view. `place` is where it is (where it set out from, while it walks), and
-    `walk` the walk under way, if any. `inside` is the indoor place it is in, or
-    None outdoors or walking, and `activity` what it is doing, or None. `mail` and
-    `gift` say whether mail, or a gift in the willow's hollow, waits; `hour` is the
-    town's local hour, with its fraction; `weather` the weather's kind and wind, or
-    None while not known; `thought` when it last chose what to do, for the thought
-    bubble. `chores` is how each chore stands, `finds` how many things it has kept,
-    `pins` the ids on the noticeboard, and `frames` the picture in each of the
-    gallery's frames, left to right, or None. `jukebox` is the tune it put on from
-    the gallery's bench, by number, and when it sat down, so the page plays it
-    once; or None."""
+    and view. While it walks, `place` is where it set out from and `inside` is
+    None; `hour` has its fraction; `thought` is when it last chose what to do, for
+    the thought bubble; and `jukebox` is the tune put on from the gallery's bench,
+    with when it sat down, so the page plays it once."""
     now = context.clock.now()
     with read_only(context) as conn:
         world_state, _ = load_state(conn, context.town)

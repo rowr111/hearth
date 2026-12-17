@@ -2,7 +2,8 @@
 small however much it writes."""
 
 from hearth.making.works import WRITING, Works
-from hearth.site.api.shared import Data, Page, form_id, page_data, part_of, written
+from hearth.site.api.shared.page import Data, Page, form_id, page_data, written
+from hearth.site.api.shared.works import part_of
 from hearth.site.context import PageContext
 
 

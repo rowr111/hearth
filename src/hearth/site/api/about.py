@@ -1,15 +1,9 @@
-"""The About page: what anyone watching may want to know, as questions, each with
-its answer: who the resident is, and that no one controls it; how it changes, with
-a link to the page on who it is now, and its needs; how to interact with it, what
-friends can do and how one becomes a friend, with how many notes and gifts each may
-leave in any 24 hours of real time; how the site is kept safe for all ages, and what the resident can do: look things up on the
-web, said only where it can, and nothing more than it makes; the town's daytime and
-weather: how long its day takes here, and where its weather is from; and what is
-kept about whoever watches, which ends by pointing friends to how logging in works.
-The app shows that sentence at the front door alone, the only place that page is,
-and elsewhere the link to it as its words alone."""
+"""The About page: what anyone watching may want to know, as questions with their
+answers, from who the resident is to what is kept about whoever watches. That last
+one points friends to how logging in works; the app shows that sentence at the front
+door alone, the only place that page is, and elsewhere its link as words alone."""
 
-from hearth.site.api.shared import Data, updated
+from hearth.site.api.shared.page import Data, updated
 from hearth.site.context import PageContext
 from hearth.site.paths import HOW_LOGGING_IN_WORKS, WHO_IT_IS
 from hearth.town.clock import TownClock
@@ -35,9 +29,8 @@ DAY_MINUTES = 24 * 60
 
 
 def about(context: PageContext) -> Data:
-    """The About page: each question with its answer's paragraphs, each in parts
-    (see _places); for the one on what is kept, the sentence pointing friends to
-    how logging in works, with its link (see how). And when this was made."""
+    """The About page: each question with its answer's paragraphs, in parts, and
+    for the one on what is kept, the sentence on how logging in works."""
     words = context.words
     places = _places(context)
     return {
@@ -57,18 +50,16 @@ def about(context: PageContext) -> Data:
 
 
 def how(context: PageContext) -> list[object]:
-    """The sentence pointing friends to the front door's page on how logging in
-    works, in parts, with the link to it, worded as that page's title."""
+    """The sentence pointing friends to how logging in works, with its link."""
     return context.words.parts(
         "about.kept.how", how=_how_link(context), **_names(context)
     )
 
 
 def _places(context: PageContext) -> dict[str, object]:
-    """What the answers' named places are filled with: the resident's names (see
-    _names); the link to the page on who it is now, worded as the menu has it; how
-    many notes and gifts a friend may leave in a day; how long a day in the town
-    takes here (see _day); and where its weather is from, if the owner has said."""
+    """What the answers' named places are filled with: the resident's names, a
+    link to who it is now, a friend's daily limits, the day's length and the
+    weather's place."""
     words, names, friends = context.words, context.names, context.friends
     who_it_is = {"href": WHO_IT_IS, "text": words.say("menu.self", name=names.name)}
     return {
@@ -82,8 +73,7 @@ def _places(context: PageContext) -> dict[str, object]:
 
 
 def _how_link(context: PageContext) -> dict[str, object]:
-    """The link to the front door's page on how logging in works, worded as that
-    page's title."""
+    """The link to the front door's page on how logging in works."""
     text = context.words.say("door.how_title")
     return {"link": {"href": HOW_LOGGING_IN_WORKS, "text": text}}
 
@@ -91,9 +81,8 @@ def _how_link(context: PageContext) -> dict[str, object]:
 def _paragraphs(
     context: PageContext, key: str, paragraphs: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """The entries that are a question's answer's paragraphs: without the one on
-    looking things up on the web where it cannot; for the town's time, with the one
-    on its weather after (see _weather)."""
+    """A question's answer's paragraphs: without the one on looking things up on
+    the web where it cannot, and for the town's time, with the weather's after."""
     if not context.searching:
         paragraphs = tuple(entry for entry in paragraphs if entry != SEARCH)
     if key == TIME:
@@ -111,9 +100,7 @@ def _weather(context: PageContext) -> tuple[str, ...]:
 
 def _day(context: PageContext) -> str:
     """How long a day in the town takes here, in real time, at its pace now (a clock
-    that is not the town's runs at real time): in whole hours, with the minutes if
-    it does not come to whole hours, or in minutes alone under an hour; to the
-    nearest minute, and never none."""
+    that is not the town's runs at real time), to the nearest minute."""
     clock, words = context.clock, context.words
     pace = clock.paces[-1].pace if isinstance(clock, TownClock) else 1.0
     hours, minutes = divmod(max(1, round(DAY_MINUTES / pace)), 60)
@@ -129,7 +116,6 @@ def _day(context: PageContext) -> str:
 
 
 def _names(context: PageContext) -> dict[str, str]:
-    """What the answers' named places are filled with: the resident's name and
-    species, and what it calls the owner."""
+    """The resident's name and species, and what it calls the owner."""
     names = context.names
     return {"name": names.name, "species": names.species, "keeper": names.keeper}
