@@ -26,4 +26,6 @@ afterEach(async () => {
   const { forgetAnswers } = await import("../asking/asking");
   forgetAnswers();
   window.localStorage.clear();
+  // The tab shown again, if a test hid it.
+  Reflect.deleteProperty(document, "hidden");
 });

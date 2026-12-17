@@ -9,8 +9,11 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, it, vi } from "vitest";
 import type { Frame as FrameData } from "../data/frame";
 import { ME_DATA, type Me } from "../data/me";
-import { fakeHearth } from "../testing/testing";
+import { tunePlaying } from "../sound/tunes";
+import { fakeHearth, setHidden } from "../testing/testing";
 import { Frame, useMe, useReloadWhenChanged, useSpeaker } from "./Frame";
+
+vi.mock("../sound/tunes");
 
 // A page that puts the speaker in the frame's corner, as the Town page does.
 function WithSpeaker() {
@@ -258,15 +261,51 @@ it("tells the page it shows who is logged in, once it knows", async () => {
   await screen.findByText("Logged in: Kit");
 });
 
-it("loads the page again once hearth gives another version", () => {
-  const reload = vi.fn();
-  const { rerender } = renderHook(
-    ({ version }) => useReloadWhenChanged(version, reload),
-    { initialProps: { version: undefined as string | undefined } },
+// The reload on a new version, with `reload` standing in for the browser's, at
+// `version` and `pathname` until rerendered with others.
+function reloading(reload: () => void) {
+  return renderHook(
+    ({ version, pathname }) => useReloadWhenChanged(version, pathname, reload),
+    {
+      initialProps: {
+        version: undefined as string | undefined,
+        pathname: "/",
+      },
+    },
   );
-  rerender({ version: "first" });
-  rerender({ version: "first" });
+}
+
+it("loads the page again once hearth gives another version, at the next page", () => {
+  const reload = vi.fn();
+  const { rerender } = reloading(reload);
+  rerender({ version: "first", pathname: "/" });
+  rerender({ version: "first", pathname: "/details" });
   expect(reload).not.toHaveBeenCalled();
-  rerender({ version: "second" });
+  rerender({ version: "second", pathname: "/details" });
+  rerender({ version: "second", pathname: "/details" });
+  expect(reload).not.toHaveBeenCalled();
+  rerender({ version: "second", pathname: "/" });
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("loads a new version once the tab is hidden, unless that would lose something", async () => {
+  const reload = vi.fn();
+  const { rerender } = reloading(reload);
+  rerender({ version: "first", pathname: "/" });
+  await setHidden(true);
+  await setHidden(false);
+  rerender({ version: "second", pathname: "/" });
+  // A note being written.
+  render(<textarea defaultValue="Dear Juniper," />);
+  await setHidden(true);
+  await setHidden(false);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
+  // A tune playing.
+  vi.mocked(tunePlaying).mockReturnValue(true);
+  await setHidden(true);
+  await setHidden(false);
+  expect(reload).not.toHaveBeenCalled();
+  vi.mocked(tunePlaying).mockReturnValue(false);
+  await setHidden(true);
   expect(reload).toHaveBeenCalledTimes(1);
 });

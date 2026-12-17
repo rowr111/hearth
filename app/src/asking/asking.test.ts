@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { queuedAtTheDoor, wait } from "../testing/testing";
+import { queuedAtTheDoor, setHidden, wait } from "../testing/testing";
 import {
   ASK_AGAIN_MS,
   askAgain,
@@ -11,18 +11,12 @@ import {
 } from "./asking";
 import { ANSWER_EVERY_MS, ASK_WAIT_MS } from "./fetching";
 
-// Whether the tab is hidden, and how many times hearth has answered.
-let hidden = false;
+// How many times hearth has answered.
 let answered = 0;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  hidden = false;
   answered = 0;
-  Object.defineProperty(document, "hidden", {
-    configurable: true,
-    get: () => hidden,
-  });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => {
@@ -34,15 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  Reflect.deleteProperty(document, "hidden");
 });
-
-async function setHidden(isHidden: boolean) {
-  hidden = isHidden;
-  await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-}
 
 function askEvery2s() {
   return renderHook(() => useAsked<{ answered: number }>("/api/x", 2000));

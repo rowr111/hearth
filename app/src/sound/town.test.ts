@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type FakeEar, freshEar } from "../testing/audio";
+import { setHidden } from "../testing/testing";
 import { setSound, soundNow } from "./ear";
 import { door, putOn, toggleSound } from "./town";
 import { playTune, tunePlaying } from "./tunes";
@@ -14,7 +15,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   setSound(false);
-  Reflect.deleteProperty(document, "hidden");
 });
 
 // What the door played: when the creak's rough tone and the thump's noise start.
@@ -27,20 +27,17 @@ function played() {
   };
 }
 
-it("plays the door, a creak then a thump, only while the sound is on and heard", () => {
+it("plays the door, a creak then a thump, only while the sound is on and heard", async () => {
   door();
   setSound(true);
   // Not yet let play by the browser.
   ear.state = "suspended";
   door();
   ear.state = "running";
-  Object.defineProperty(document, "hidden", {
-    configurable: true,
-    value: true,
-  });
+  await setHidden(true);
   door();
   expect(played()).toEqual({ creak: [], thump: [] });
-  Reflect.deleteProperty(document, "hidden");
+  await setHidden(false);
   door();
   const { creak, thump } = played();
   expect(creak).toHaveLength(1);

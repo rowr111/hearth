@@ -1,9 +1,10 @@
 // What every page has around it, from hearth's frame: the resident's name, the
 // menu, the language picker, the speaker on pages that make sound, and who is
 // logged in, with a way to log out at the front door. A new version of hearth
-// reloads the page. On a phone-sized screen the menu folds behind a button; going
-// to a page, a click elsewhere, or Escape closes it. Some links are only in the
-// folded menu, and some only for someone logged in (see MenuLink).
+// reloads the page once that loses nothing (see useReloadWhenChanged). On a
+// phone-sized screen the menu folds behind a button; going to a page, a click
+// elsewhere, or Escape closes it. Some links are only in the folded menu, and
+// some only for someone logged in (see MenuLink).
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -23,6 +24,7 @@ import {
 import { HOW_LOGGING_IN_WORKS, LOG_OUT, ME_DATA, type Me } from "../data/me";
 import { APP_PAGES } from "../paths";
 import { Speaker } from "../sound/Speaker";
+import { tunePlaying } from "../sound/tunes";
 
 // How often the frame is asked for again, in milliseconds. It seldom changes: most
 // often, the version of what hearth serves (see useReloadWhenChanged).
@@ -50,13 +52,17 @@ export function useMe(): Me | undefined {
   return useOutletContext<FrameSlots>().me;
 }
 
-// A page left open across a change to what hearth serves loads itself again: once a
-// `version` has been given, another one calls `reload`.
+// A page left open across a change to what hearth serves loads itself again, but
+// not under the visitor: once a `version` other than the first has come, `reload`
+// waits for the next change of page (`pathname`), or for the tab to be hidden with
+// nothing typed and no tune playing.
 export function useReloadWhenChanged(
   version: string | undefined,
+  pathname: string,
   reload: () => void,
 ) {
   const first = useRef<string | null>(null);
+  const waiting = useRef(false);
   useEffect(() => {
     if (version === undefined) {
       return;
@@ -64,9 +70,35 @@ export function useReloadWhenChanged(
     if (first.current === null) {
       first.current = version;
     } else if (version !== first.current) {
+      waiting.current = true;
+    }
+  }, [version]);
+
+  const page = useRef(pathname);
+  useEffect(() => {
+    if (pathname !== page.current && waiting.current) {
       reload();
     }
-  }, [version, reload]);
+    page.current = pathname;
+  }, [pathname, reload]);
+
+  useEffect(() => {
+    function hidden() {
+      if (waiting.current && document.hidden && !typed() && !tunePlaying()) {
+        reload();
+      }
+    }
+    document.addEventListener("visibilitychange", hidden);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, [reload]);
+}
+
+// Whether any text box on the page has something in it, which a reload would lose.
+function typed(): boolean {
+  const boxes = document.querySelectorAll<
+    HTMLInputElement | HTMLTextAreaElement
+  >('textarea, input:not([type]), input[type="text"], input[type="search"]');
+  return [...boxes].some((box) => box.value !== "");
 }
 
 function reloadPage() {
@@ -79,7 +111,8 @@ export function Frame() {
   // again; asked again as the frame is, it shows a link stopped soon after.
   const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
   const [speaker, showSpeaker] = useState(false);
-  useReloadWhenChanged(frame?.version, reloadPage);
+  const { pathname } = useLocation();
+  useReloadWhenChanged(frame?.version, pathname, reloadPage);
 
   // The page says which language it is in, as hearth's error page does: the
   // stylesheet picks fonts for Japanese by it. Its title is the frame's.
@@ -101,9 +134,8 @@ export function Frame() {
   );
 }
 
-// What covers the page until the frame has come: three small dots that light in
-// turn, shown only if it takes a moment, so a quick load does not flash them. No
-// words, as the words come with the frame.
+// Three blinking dots over the page until the frame has come, shown only if it
+// takes a moment; no words, as those come with the frame.
 function Loading() {
   return (
     <div className="loading" aria-busy="true">
@@ -193,10 +225,8 @@ function Header({
   );
 }
 
-// Who is logged in on this device, by `name`. At the front door, the name links to
-// how logging in works, and a button beside it logs out: a plain form, which the
-// front door takes with no script, and answers by going to the town. At home, the
-// owner's name alone, as there is nothing to log out of.
+// Who is logged in. At the front door, the name links to how logging in works,
+// beside a plain form to log out; at home, the owner's name alone.
 function LoggedIn({ name, me }: { name: string; me: Me }) {
   if (me.logOut === undefined) {
     return <span className="me">{name}</span>;
@@ -211,13 +241,9 @@ function LoggedIn({ name, me }: { name: string; me: Me }) {
   );
 }
 
-// A page in the menu: one of the app's own is shown without loading anything, and
-// marked while it is the page shown (only that page: the Town page's "/" is not
-// marked on every other), unless it asks for something on it ("/?gift=1", the Town
-// page with the form to leave a gift open), which is never marked, as the page
-// itself is; any other is hearth's, and loads as a page. One only for a folded
-// menu (`phone`) is marked so for the stylesheet. Choosing one, the page shown too,
-// calls `onChoose`.
+// A page in the menu: one of the app's own opens without a load, marked while shown
+// (never one with a query, like "/?gift=1"); any other is hearth's, and loads. A
+// `phone` one is marked for the stylesheet. Choosing any calls `onChoose`.
 function MenuItem({
   link,
   onChoose,

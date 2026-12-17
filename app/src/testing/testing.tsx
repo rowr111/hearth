@@ -1,6 +1,6 @@
 // What the app's tests share: hearth's values (moments, lists, letters), a stand-in
-// hearth, a page rendered in the app, and time let go by. The town's and what the
-// resident made are beside it (see town and works).
+// hearth, a page rendered in the app, time let go by, and the tab hidden. The
+// town's and what the resident made are beside it (see town and works).
 
 import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -196,6 +196,18 @@ export function queuedAtTheDoor(times: number, status: number, body: unknown) {
 export async function wait(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+// The tab hidden or shown, and the page told, as a browser does (the shared setup
+// shows it again after each test).
+export async function setHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    value: hidden,
+  });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
   });
 }
 
