@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Literal
 
 from hearth.resident.growth import ActivityStats, Growth
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import one_line
 
 type Effect = Literal["lifts", "lowers"]
@@ -83,19 +83,15 @@ class Beliefs:
             stats = {s.activity: s for s in self.growth.stats()}
         rows = self.conn.execute(
             f"""
-            SELECT id, text, activity, effect, formed_at, dropped_at FROM beliefs
+            SELECT {columns(Belief, leave_out={"evidence"})} FROM beliefs
             {where} ORDER BY formed_at, id
             """
         ).fetchall()
         return [
-            Belief(
-                id=row["id"],
-                text=row["text"],
-                activity=row["activity"],
-                effect=row["effect"],
+            from_row(
+                Belief,
+                row,
                 evidence=_evidence(stats.get(row["activity"]), row["effect"]),
-                formed_at=parse_db_time(row["formed_at"]),
-                dropped_at=parse_db_time_or_none(row["dropped_at"]),
             )
             for row in rows
         ]

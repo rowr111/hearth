@@ -10,17 +10,19 @@ always begins one, so each person who answers has their own.
 import random
 import sqlite3
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 from hearth.mail.people import KEEPER
 from hearth.storage import (
+    columns,
     db_time,
     exists,
+    from_row,
     how_many,
     parse_db_time,
-    parse_db_time_or_none,
     random_offset,
     times_by_key,
     transaction,
@@ -154,12 +156,13 @@ class Letters:
             answering = None
             if conversation is not None:
                 answering = self._latest_in(conversation, person)
-            cursor = self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 INSERT INTO letters
                     (at, person, direction, text, in_reply_to, about_wish, screening,
                     screened_at, conversation)
                 VALUES (?, ?, 'to resident', ?, ?, ?, ?, ?, ?)
+                RETURNING {columns(Letter)}
                 """,
                 (
                     db_time(at),
@@ -171,13 +174,14 @@ class Letters:
                     db_time(at),
                     conversation,
                 ),
-            )
+            ).fetchone()
             if conversation is None:
-                self.conn.execute(
-                    "UPDATE letters SET conversation = id WHERE id = ?",
-                    (cursor.lastrowid,),
-                )
-        return self._get(cursor.lastrowid)
+                row = self.conn.execute(
+                    "UPDATE letters SET conversation = id WHERE id = ? "
+                    f"RETURNING {columns(Letter)}",
+                    (row["id"],),
+                ).fetchone()
+        return from_row(Letter, row)
 
     def _latest_in(self, conversation: int, person: str) -> int | None:
         """The latest letter the resident may read in `person`'s `conversation`, if
@@ -279,11 +283,12 @@ class Letters:
         conversation = _one_conversation(answering)
         cleaned = clean_letter_text(text)
         with transaction(self.conn):
-            cursor = self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 INSERT INTO letters
                     (at, person, direction, text, in_reply_to, conversation)
                 VALUES (?, ?, 'from resident', ?, ?, ?)
+                RETURNING {columns(Letter)}
                 """,
                 (
                     db_time(at),
@@ -292,9 +297,9 @@ class Letters:
                     answering[-1].id,
                     conversation,
                 ),
-            )
-            self._answer(answering, at, cursor.lastrowid)
-        return self._get(cursor.lastrowid)
+            ).fetchone()
+            self._answer(answering, at, row["id"])
+        return from_row(Letter, row)
 
     def rest(self, answering: list[Letter], at: datetime) -> None:
         """Let a conversation rest: its letters answered, with no reply."""
@@ -387,14 +392,7 @@ class Letters:
             "SELECT person, COUNT(*) AS notes, MIN(at) AS first_at, "
             f"MAX(at) AS latest_at FROM letters WHERE {where} GROUP BY person"
         ).fetchall()
-        return {
-            row["person"]: Tally(
-                notes=row["notes"],
-                first_at=parse_db_time(row["first_at"]),
-                latest_at=parse_db_time(row["latest_at"]),
-            )
-            for row in rows
-        }
+        return {row["person"]: from_row(Tally, row) for row in rows}
 
     def latest_known(self, most: int) -> dict[str, list[Letter]]:
         """Each person's latest `most` letters it knows (its own and those read)."""
@@ -492,37 +490,16 @@ class Letters:
                 [(db_time(at), letter_id) for letter_id in ids],
             )
 
-    def _get(self, letter_id: int | None) -> Letter:
-        [letter] = self._select("id = ?", (letter_id,))
-        return letter
-
     def _any(self, where: str) -> bool:
         """Whether any letter is as `where` says, never a hidden one."""
         return exists(self.conn, "letters", f"hidden_at IS NULL AND {where}")
 
-    def _select(self, where: str, params: tuple = ()) -> list[Letter]:
+    def _select(self, where: str, values: Sequence[object] = ()) -> list[Letter]:
         """The letters `where` says, never hidden ones; `where` may end in ORDER BY,
         so any OR in it goes in brackets."""
         rows = self.conn.execute(
-            "SELECT id, at, person, direction, text, in_reply_to, read_at, answered_at, "
-            "about_wish, screening, answered_by, conversation FROM letters "
+            f"SELECT {columns(Letter)} FROM letters "
             f"WHERE hidden_at IS NULL AND {where}",
-            params,
+            values,
         ).fetchall()
-        return [
-            Letter(
-                id=row["id"],
-                at=parse_db_time(row["at"]),
-                person=row["person"],
-                direction=row["direction"],
-                text=row["text"],
-                in_reply_to=row["in_reply_to"],
-                read_at=parse_db_time_or_none(row["read_at"]),
-                answered_at=parse_db_time_or_none(row["answered_at"]),
-                about_wish=row["about_wish"],
-                screening=row["screening"],
-                answered_by=row["answered_by"],
-                conversation=row["conversation"],
-            )
-            for row in rows
-        ]
+        return [from_row(Letter, row) for row in rows]

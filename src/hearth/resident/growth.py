@@ -1,12 +1,7 @@
-"""Growth from experience: measurements and practice.
-
-Plain code measures what each finished activity did to the resident's mood and needs.
-Its effect is the mood it ended with compared with the mood it would have ended with
-had it done nothing for the same time, so a long activity is not blamed for needs that
-would have risen anyway. A count of goes at each craft can be had from those
-measurements (practice), but how the resident stands at its crafts, its level and any
-rust, is kept in hearth.resident.practice, and what it believes of them, borne
-out by them, in hearth.resident.beliefs.
+"""Growth from experience: what each finished activity did to the resident's mood and
+needs, compared with doing nothing for the same time, so a long activity is not
+blamed for needs that would have risen anyway. How it stands at its crafts is kept in
+hearth.resident.practice, and what it believes of them in hearth.resident.beliefs.
 """
 
 import json
@@ -16,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import islice
 
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import db_time, from_row, parse_db_time, transaction
 from hearth.town.moves import Activity
 
 
@@ -98,16 +93,7 @@ class Growth:
             ORDER BY count(*) DESC, activity
             """
         ).fetchall()
-        return [
-            ActivityStats(
-                activity=row["activity"],
-                goes=row["goes"],
-                mean_mood_change=row["mean_mood_change"],
-                lifted=row["lifted"],
-                lowered=row["lowered"],
-            )
-            for row in rows
-        ]
+        return [from_row(ActivityStats, row) for row in rows]
 
     def time_spent(self, start: datetime, end: datetime) -> dict[str, timedelta]:
         """How long each activity took, in all, of those finished from `start` up to

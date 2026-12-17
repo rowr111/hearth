@@ -1,18 +1,11 @@
 """Looking things up at the old terminal: what to look up next, and what was found.
 
-The resident looks one thing up at a time, and plain code picks what, as it does
-finds: first the question it has wondered about longest; then the interest it looked
-up longest ago, or never. A question or an interest looked up within
-LOOK_AGAIN_AFTER waits. One it thought better of looking up, as not suiting an
-all-ages town, waits the same. Nothing it looks up comes from a note: notes cannot
-hold links (see letters).
-
-Every time it sits at the terminal is kept, even when the terminal would not wake
-(the allowance was spent, or the web could not be reached), and counts: at most
-MAX_PER_DAY sittings in a town day, and none within BREATHER of the last, so it never
-spends its days there. What it found is kept with where it read it, and what it found
-before about a topic goes with it the next time, so it does not read the same thing
-twice.
+Plain code picks one thing at a time: the question it has wondered about longest,
+then the interest it looked up longest ago, or never; one looked up, or thought
+better of, within LOOK_AGAIN_AFTER waits. Every sitting is kept and counts, even
+when the terminal would not wake: at most MAX_PER_DAY in a town day, none within
+BREATHER of the last. What it found is kept with where it read it, and goes with
+the topic next time.
 """
 
 import json
@@ -25,7 +18,7 @@ from urllib.parse import urlsplit
 
 from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import columns, db_time, from_row, parse_db_time, transaction
 from hearth.town.clock import reflection_day, reflection_span, today_span
 
 type Kind = Literal["question", "interest"]
@@ -210,8 +203,8 @@ class Lookups:
         """Every sitting at the terminal on one of the town's days, oldest first."""
         start, end = reflection_span(day)
         rows = self.conn.execute(
-            """
-            SELECT at, kind, key, topic, outcome, text, sources, searches, pages
+            f"""
+            SELECT {columns(Lookup)}
             FROM lookups WHERE at >= ? AND at < ? ORDER BY at, id
             """,
             (db_time(start), db_time(end)),
@@ -221,8 +214,8 @@ class Lookups:
     def recent(self, limit: int) -> list[Lookup]:
         """The latest `limit` sittings at the terminal, newest first."""
         rows = self.conn.execute(
-            """
-            SELECT at, kind, key, topic, outcome, text, sources, searches, pages
+            f"""
+            SELECT {columns(Lookup)}
             FROM lookups ORDER BY at DESC, id DESC LIMIT ?
             """,
             (limit,),
@@ -248,16 +241,7 @@ def _waited(last: datetime | None, at: datetime) -> bool:
 
 def _lookup(row: sqlite3.Row) -> Lookup:
     """A sitting at the terminal, from its row."""
-    return Lookup(
-        at=parse_db_time(row["at"]),
-        kind=row["kind"],
-        key=row["key"],
-        topic=row["topic"],
-        outcome=row["outcome"],
-        text=row["text"],
-        sources=tuple(
-            Source(title=s["title"], url=s["url"]) for s in json.loads(row["sources"])
-        ),
-        searches=row["searches"],
-        pages=row["pages"],
+    sources = json.loads(row["sources"])
+    return from_row(
+        Lookup, row, sources=tuple(Source(s["title"], s["url"]) for s in sources)
     )

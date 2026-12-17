@@ -1,21 +1,12 @@
 """Crafts the resident chooses to learn, with the owner's approval.
 
-In nightly reflection the resident may ask to learn a new craft: a plain short name,
-a reason, a quote from its day as evidence (as its own lines need, see character),
-and a place in town to practice it. Plain code checks the ask, and the owner answers
-it on the note page. A yes turns the craft into an activity ("practice whittling") at
-that place, made from one template and kept in the database: never code, and never
-added without the owner's yes.
-
-After each go at a craft that leaves no written work of its own, the resident writes
-itself a short note on how it went (see writer). The notes are kept here, so later
-goes and its diary can build on them.
-
-A craft of its own it has not practiced for SET_ASIDE_AFTER is set aside: it leaves
-the town and frees its place under MAX_OWN_CRAFTS, but nothing about it is lost. In
-nightly reflection the resident can take one up again, when there is room, without
-asking the owner again, since they said yes once; it then has SET_ASIDE_AFTER from
-then before it can be set aside again.
+In nightly reflection it may ask to learn a craft: a short name, a reason, a quote
+from its day as evidence, and a place in town to practice it. The owner answers on
+the note page; a yes makes it an activity there ("practice whittling"). After a go
+that leaves no work of its own, it writes itself a short note on how it went (see
+writer). A craft unpracticed for SET_ASIDE_AFTER is set aside, freeing its place
+under MAX_OWN_CRAFTS; reflection can take it up again, when there is room, without
+asking the owner again.
 """
 
 import re
@@ -26,7 +17,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import columns, db_time, from_row, transaction
 from hearth.town.moves import SKILLS, Activity
 from hearth.town.world import Town
 from hearth.words import one_line, whole_sentences
@@ -107,6 +98,10 @@ def practice_activity(craft: Craft) -> Activity:
     )
 
 
+# The columns a craft is read from: its set_aside_at is the table's archived_at.
+_CRAFT_COLUMNS = columns(Craft, renamed={"set_aside_at": "archived_at"})
+
+
 class Crafts:
     def __init__(
         self,
@@ -150,14 +145,14 @@ class Crafts:
         if label in labels:
             return None
         with transaction(self.conn):
-            [(craft_id,)] = self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 INSERT INTO crafts (name, place, reason, evidence, asked_at)
-                VALUES (?, ?, ?, ?, ?) RETURNING id
+                VALUES (?, ?, ?, ?, ?) RETURNING {_CRAFT_COLUMNS}
                 """,
                 (name, place.key, reason, evidence, db_time(at)),
-            ).fetchall()
-        return Craft(craft_id, name, place.key, reason, evidence, at)
+            ).fetchone()
+        return from_row(Craft, row)
 
     def waiting(self) -> Craft | None:
         """The ask waiting for the owner's answer, if any."""
@@ -259,33 +254,34 @@ class Crafts:
         if not words:
             return None
         with transaction(self.conn):
-            self.conn.execute(
-                "INSERT INTO practice_notes (at, craft, text) VALUES (?, ?, ?)",
+            row = self.conn.execute(
+                "INSERT INTO practice_notes (at, craft, text) VALUES (?, ?, ?) "
+                f"RETURNING {columns(PracticeNote)}",
                 (db_time(at), craft, words),
-            )
-        return PracticeNote(at, craft, words)
+            ).fetchone()
+        return from_row(PracticeNote, row)
 
     def notes(self, craft: str, limit: int) -> list[PracticeNote]:
         """The latest notes on one craft, oldest first."""
         rows = self.conn.execute(
-            """
-            SELECT at, craft, text FROM practice_notes
+            f"""
+            SELECT {columns(PracticeNote)} FROM practice_notes
             WHERE craft = ? ORDER BY at DESC, id DESC LIMIT ?
             """,
             (craft, limit),
         ).fetchall()
-        return [_note(row) for row in reversed(rows)]
+        return [from_row(PracticeNote, row) for row in reversed(rows)]
 
     def notes_between(self, start: datetime, end: datetime) -> list[PracticeNote]:
         """Every note from `start` up to `end`, oldest first."""
         rows = self.conn.execute(
-            """
-            SELECT at, craft, text FROM practice_notes
+            f"""
+            SELECT {columns(PracticeNote)} FROM practice_notes
             WHERE at >= ? AND at < ? ORDER BY at, id
             """,
             (db_time(start), db_time(end)),
         ).fetchall()
-        return [_note(row) for row in rows]
+        return [from_row(PracticeNote, row) for row in rows]
 
     def _said_no_lately(self, name: str, at: datetime) -> bool:
         real = self._real_time or (lambda moment: moment)
@@ -297,29 +293,10 @@ class Crafts:
 
     def _select(self, where: str, values: Sequence[object] = ()) -> list[Craft]:
         rows = self.conn.execute(
-            f"""
-            SELECT id, name, place, reason, evidence, asked_at, answer, answered_at,
-                told_at, archived_at, taken_up_at
-            FROM crafts WHERE {where} ORDER BY asked_at, id
-            """,
+            f"SELECT {_CRAFT_COLUMNS} FROM crafts WHERE {where} ORDER BY asked_at, id",
             values,
         ).fetchall()
-        return [
-            Craft(
-                id=row["id"],
-                name=row["name"],
-                place=row["place"],
-                reason=row["reason"],
-                evidence=row["evidence"],
-                asked_at=parse_db_time(row["asked_at"]),
-                answer=row["answer"],
-                answered_at=parse_db_time_or_none(row["answered_at"]),
-                told_at=parse_db_time_or_none(row["told_at"]),
-                set_aside_at=parse_db_time_or_none(row["archived_at"]),
-                taken_up_at=parse_db_time_or_none(row["taken_up_at"]),
-            )
-            for row in rows
-        ]
+        return [from_row(Craft, row) for row in rows]
 
 
 def _plain_name(name: str) -> bool:
@@ -328,7 +305,3 @@ def _plain_name(name: str) -> bool:
         and len(name.split()) <= MAX_NAME_WORDS
         and _NAME.fullmatch(name) is not None
     )
-
-
-def _note(row: sqlite3.Row) -> PracticeNote:
-    return PracticeNote(parse_db_time(row["at"]), row["craft"], row["text"])

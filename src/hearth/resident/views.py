@@ -1,22 +1,13 @@
 """Views: what the resident thinks of the places, crafts and interests in its life.
 
-A place, craft or interest is on its mind on a day when its own words that day name it
-(by the last word of its name, as what it knows is named, see knowledge): in its
-diary, a reply or a pin, or, for a craft, a note it made after practicing it. Once one
-has been on its mind on ON_MIND_DAYS different days within ON_MIND_WITHIN, reflection
-may say what it thinks of it, in one sentence, from what it said about it: given only
-how its activities went, a view would be its measurements read back.
-
-A view starts at FIRST_FIRMNESS and grows firmer each day its subject is on its mind
-again and it holds: HOLDS_UP_SHARE of the way to 1. Changing its mind starts the new
-view at CHANGED_SHARE of the old one's firmness, but never below LAPSES_UNDER, and
-keeps the old one, with why. A view
-unthought for longer than UNTHOUGHT_AFTER weakens by WEAKENS_BY a day, and lapses once
-under LAPSES_UNDER or after LAPSES_AFTER unthought, kept as what it used to think.
-
-Views are never about people or about itself: its own lines and what it has settled
-cover those (see character and settled). Each subject holds one view at most, so no
-one idea can pile up as it can in what it keeps.
+One is on its mind on a day its own words name it (see knowledge). Once on its mind
+on ON_MIND_DAYS days within ON_MIND_WITHIN, reflection may say what it thinks of it,
+in one sentence, from what it said about it. A view starts at FIRST_FIRMNESS and
+grows HOLDS_UP_SHARE of the way to 1 each day it holds; a changed mind starts at
+CHANGED_SHARE of the old firmness (never below LAPSES_UNDER), keeping the old view
+with why. Unthought past UNTHOUGHT_AFTER, it weakens by WEAKENS_BY a day and lapses
+under LAPSES_UNDER or after LAPSES_AFTER. Never about people or itself (see
+character and settled); one view a subject at most.
 """
 
 import sqlite3
@@ -28,7 +19,7 @@ from typing import Literal
 from hearth.remembering.fixation import content_words, name_word
 from hearth.remembering.keys import craft_key
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_day, db_time, parse_db_day, parse_db_time, transaction
+from hearth.storage import columns, db_day, db_time, from_row, parse_db_day, transaction
 from hearth.words import one_line, sentences
 
 # On its mind on ON_MIND_DAYS different days within ON_MIND_WITHIN, a subject may get
@@ -195,29 +186,21 @@ class Views:
     def current(self) -> list[View]:
         """What it thinks now, the earliest formed first."""
         rows = self.conn.execute(
-            f"SELECT {_COLUMNS} FROM views WHERE ended IS NULL ORDER BY formed_at, id"
+            f"SELECT {columns(View)} FROM views WHERE ended IS NULL "
+            "ORDER BY formed_at, id"
         ).fetchall()
-        return [_view(row) for row in rows]
+        return [from_row(View, row) for row in rows]
 
     def former(self, limit: int) -> list[FormerView]:
         """The latest `limit` views it gave up or let lapse, the latest first."""
         rows = self.conn.execute(
-            """
-            SELECT name, text, ended, ended_at, why FROM views WHERE ended IS NOT NULL
+            f"""
+            SELECT {columns(FormerView)} FROM views WHERE ended IS NOT NULL
             ORDER BY ended_at DESC, id DESC LIMIT ?
             """,
             (limit,),
         ).fetchall()
-        return [
-            FormerView(
-                row["name"],
-                row["text"],
-                row["ended"],
-                parse_db_time(row["ended_at"]),
-                row["why"],
-            )
-            for row in rows
-        ]
+        return [from_row(FormerView, row) for row in rows]
 
     def revise(
         self,
@@ -323,15 +306,15 @@ class Views:
         at: datetime,
     ) -> View:
         with transaction(self.conn):
-            [(view_id,)] = self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 INSERT INTO views
                     (subject, name, text, evidence, firmness, formed_at, held_on)
-                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
+                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING {columns(View)}
                 """,
                 (subject, name, text, evidence, firmness, db_time(at), db_day(day)),
-            ).fetchall()
-        return View(view_id, subject, name, text, evidence, firmness, at, day)
+            ).fetchone()
+        return from_row(View, row)
 
     def _end(
         self, view: View, ended: Ending, at: datetime, why: str | None = None
@@ -341,22 +324,6 @@ class Views:
                 "UPDATE views SET ended = ?, ended_at = ?, why = ? WHERE id = ?",
                 (ended, db_time(at), why, view.id),
             )
-
-
-_COLUMNS = "id, subject, name, text, evidence, firmness, formed_at, held_on"
-
-
-def _view(row: sqlite3.Row) -> View:
-    return View(
-        id=row["id"],
-        subject=row["subject"],
-        name=row["name"],
-        text=row["text"],
-        evidence=row["evidence"],
-        firmness=row["firmness"],
-        formed_at=parse_db_time(row["formed_at"]),
-        held_on=parse_db_day(row["held_on"]),
-    )
 
 
 def _sentences(text: str) -> list[str]:

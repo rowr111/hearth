@@ -1,16 +1,10 @@
 """What the resident is in the middle of: open threads.
 
-A thread lasts across days until it is done or given up: a project (something it is
-making or mending, perhaps in one of its crafts), a question it wonders about, or a
-promise, to someone or to itself. Notes to self are only for the next day; anything
-meant to last belongs in a thread.
-
-Threads are opened, moved on and closed in nightly reflection, by number, and plain
-code checks each change. Opening, moving on and finishing a thread need evidence, a
-quote from that day (as its own lines do, see character); giving up is a decision and
-needs none. At most MAX_OPEN are open at once, no two of a kind about much the same
-thing and no more than two about any one idea (see fixation), and one left untouched
-for DRIFTS_AFTER drifts closed. Nothing is deleted.
+A thread lasts across days until it is done or given up: a project, a question it
+wonders about, or a promise, to someone or to itself. Nightly reflection opens,
+moves on and closes them, each change but giving up needing a quote from that day
+as evidence. At most MAX_OPEN are open at once, no two of a kind about much the same
+thing, and one left untouched for DRIFTS_AFTER drifts closed.
 """
 
 import sqlite3
@@ -21,7 +15,7 @@ from typing import Literal
 
 from hearth.remembering.fixation import LINE_CEILING, THREAD_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import one_line
 
 type Kind = Literal["project", "question", "promise"]
@@ -117,29 +111,9 @@ class Threads:
 
     def _select(self, where: str, values: Sequence[object] = ()) -> list[Thread]:
         rows = self.conn.execute(
-            f"""
-            SELECT id, kind, person, craft, text, evidence, opened_at, moved_at, nights,
-                closed_at, outcome
-            FROM threads WHERE {where}
-            """,
-            values,
+            f"SELECT {columns(Thread)} FROM threads WHERE {where}", values
         ).fetchall()
-        return [
-            Thread(
-                id=row["id"],
-                kind=row["kind"],
-                person=row["person"],
-                craft=row["craft"],
-                text=row["text"],
-                evidence=row["evidence"],
-                opened_at=parse_db_time(row["opened_at"]),
-                moved_at=parse_db_time(row["moved_at"]),
-                nights=row["nights"],
-                closed_at=parse_db_time_or_none(row["closed_at"]),
-                outcome=row["outcome"],
-            )
-            for row in rows
-        ]
+        return [from_row(Thread, row) for row in rows]
 
     def drift_promises_to(self, person: str, at: datetime) -> list[Thread]:
         """Let every open promise to a person drift, at `at`: someone whose invite was
@@ -264,16 +238,16 @@ class Threads:
     ) -> Thread:
         person = item.person if item.kind == "promise" else None
         craft = item.craft if item.kind == "project" else None
-        [(thread_id,)] = self.conn.execute(
-            """
+        row = self.conn.execute(
+            f"""
             INSERT INTO threads
                 (kind, person, craft, text, evidence, opened_at, moved_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-            RETURNING id
+            RETURNING {columns(Thread)}
             """,
             (item.kind, person, craft, text, evidence, db_time(at), db_time(at)),
-        ).fetchall()
-        return Thread(thread_id, item.kind, person, craft, text, evidence, at, at, 1)
+        ).fetchone()
+        return from_row(Thread, row)
 
     def _move_on(self, thread_id: int, text: str, evidence: str, at: datetime) -> None:
         self.conn.execute(

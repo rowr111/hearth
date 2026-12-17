@@ -9,7 +9,7 @@ from hearth.loop.finds import Finding
 from hearth.loop.life import Life
 from hearth.storage import transaction
 from hearth.thinking.mending import Mender, ScriptedMender
-from hearth.town.mending import HalfMended, Mending, goes_to_mend
+from hearth.town.mending import HalfMended, Mending, goes_to_mend, room_on
 
 # How strong the memories of shelving, storing and mending something start.
 SHELVE_MEMORY_STRENGTH = 0.5
@@ -47,7 +47,7 @@ class Workbench:
             return
         shelf = self.mending.shelf()
         making_room = None
-        if not self.mending.has_room():
+        if not room_on(shelf):
             number = self.mender.room_on_shelf(at, shelf, held)
             if number is None:
                 self.finding.put_back(at, full="the shelf of half-mended things")

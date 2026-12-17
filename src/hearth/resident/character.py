@@ -14,13 +14,7 @@ from datetime import datetime, timedelta
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by, normalized
 from hearth.resident.identity import CharacterLine, Identity
-from hearth.storage import (
-    db_time,
-    exists,
-    parse_db_time,
-    parse_db_time_or_none,
-    transaction,
-)
+from hearth.storage import columns, db_time, exists, from_row, transaction
 from hearth.words import one_line
 
 log = logging.getLogger(__name__)
@@ -137,26 +131,11 @@ class Character:
     def _lines(self, where: str) -> list[Line]:
         rows = self.conn.execute(
             f"""
-            SELECT id, text, evidence, given, locked, formed_at, borne_out_at,
-                nights, dropped_at
-            FROM character_lines {where}
+            SELECT {columns(Line)} FROM character_lines {where}
             ORDER BY formed_at, id
             """
         ).fetchall()
-        return [
-            Line(
-                id=row["id"],
-                text=row["text"],
-                evidence=row["evidence"],
-                formed_at=parse_db_time(row["formed_at"]),
-                borne_out_at=parse_db_time(row["borne_out_at"]),
-                nights=row["nights"],
-                dropped_at=parse_db_time_or_none(row["dropped_at"]),
-                given=row["given"],
-                locked=bool(row["locked"]),
-            )
-            for row in rows
-        ]
+        return [from_row(Line, row) for row in rows]
 
     def texts(self) -> list[str]:
         """What every line it holds says, the owner's and its own."""
@@ -246,16 +225,16 @@ class Character:
         return faded
 
     def _add(self, text: str, evidence: str, at: datetime) -> Line:
-        [(line_id,)] = self.conn.execute(
-            """
+        row = self.conn.execute(
+            f"""
             INSERT INTO character_lines
                 (text, evidence, formed_at, updated_at, borne_out_at)
             VALUES (?, ?, ?, ?, ?)
-            RETURNING id
+            RETURNING {columns(Line)}
             """,
             (text, evidence, db_time(at), db_time(at), db_time(at)),
-        ).fetchall()
-        return Line(line_id, text, evidence, at, at, nights=1)
+        ).fetchone()
+        return from_row(Line, row)
 
     def _bear_out(self, line_id: int, text: str, evidence: str, at: datetime) -> None:
         self.conn.execute(

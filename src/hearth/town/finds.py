@@ -1,15 +1,11 @@
 """Things to find in the town.
 
 An object is picked up and held until the resident keeps it or puts it back; a sight
-is only noticed. Exploring activities may come across one as they finish (their
-`may_find`), at most MAX_FINDS_PER_DAY a day. The model makes up what it is (see
-thinking.finder), or content/finds.toml lists one; about BROKEN_SHARE of made-up
-objects are broken, to keep as they are or mend at the workshop (see mending).
-
-Its collection, on the den's shelf, holds at most COLLECTION_SIZE things; keeping
-more means letting one go. A gift (see gifts) waits in the willow's hollow until it
-is taken out, then is held as any find; food is eaten or put back, never kept, and
-gifts do not count toward the day's finds.
+is only noticed. Exploring activities may come across one as they finish, at most
+MAX_FINDS_PER_DAY a day, made up by the model (see thinking.finder) or listed in
+content/finds.toml; about BROKEN_SHARE of made-up objects are broken. Its collection
+holds at most COLLECTION_SIZE things. A gift (see gifts) waits in the willow's hollow
+until taken out, then is held as any find; food is eaten or put back, never kept.
 """
 
 import random
@@ -23,11 +19,12 @@ from typing import Any, Literal
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.storage import (
+    columns,
     db_time,
     exists,
+    from_row,
     how_many,
-    parse_db_time,
-    parse_db_time_or_none,
+    marks,
     times_by_key,
     transaction,
 )
@@ -107,32 +104,6 @@ class Found:
     looked_at: datetime | None
     gift: GiftKind | None
     given_by: str | None
-
-
-# A find's columns, as found_from reads them.
-FOUND_COLUMNS = (
-    "id, name, place, kind, text, wrong, made_up, at, status, decided_at, looked_at, "
-    "gift, given_by"
-)
-
-
-def found_from(row: sqlite3.Row) -> Found:
-    """A find, from a row with its columns (FOUND_COLUMNS)."""
-    return Found(
-        id=row["id"],
-        name=row["name"],
-        place=row["place"],
-        kind=row["kind"],
-        text=row["text"],
-        wrong=row["wrong"],
-        made_up=bool(row["made_up"]),
-        at=parse_db_time(row["at"]),
-        status=row["status"],
-        decided_at=parse_db_time_or_none(row["decided_at"]),
-        looked_at=parse_db_time_or_none(row["looked_at"]),
-        gift=row["gift"],
-        given_by=row["given_by"],
-    )
 
 
 def kind_to_find(holding: bool, rng: random.Random) -> Kind:
@@ -221,53 +192,33 @@ class Finds:
     def record(self, find: Find, at: datetime, made_up: bool = False) -> Found:
         """Keep what it came across: an object is then held, broken or not; a
         sight is only seen."""
-        status: Status = "held" if find.kind == "object" else "seen"
-        with transaction(self.conn):
-            cursor = self.conn.execute(
-                """
-                INSERT INTO finds (name, place, kind, text, wrong, made_up, at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    find.name,
-                    find.place,
-                    find.kind,
-                    find.text,
-                    find.wrong,
-                    int(made_up),
-                    db_time(at),
-                    status,
-                ),
-            )
-        [found] = self._select("id = ?", (cursor.lastrowid,))
-        return found
+        return self._add(
+            name=find.name,
+            place=find.place,
+            kind=find.kind,
+            text=find.text,
+            wrong=find.wrong,
+            made_up=int(made_up),
+            at=db_time(at),
+            status="held" if find.kind == "object" else "seen",
+        )
 
     def leave_gift(self, offering: Offering, by: str | None, at: datetime) -> Found:
         """Leave one of the day's offerings in the willow's hollow, as a gift from
         `by` (an internal key, 'keeper' or a person's id), or anonymously (None).
         It waits there until the resident takes it out."""
-        with transaction(self.conn):
-            cursor = self.conn.execute(
-                """
-                INSERT INTO finds (
-                    name, place, kind, text, wrong, made_up, at, status, gift,
-                    given_by
-                )
-                VALUES (?, ?, 'object', ?, ?, ?, ?, 'waiting', ?, ?)
-                """,
-                (
-                    offering.name,
-                    HOLLOW_PLACE,
-                    offering.text,
-                    offering.wrong,
-                    int(offering.made_up),
-                    db_time(at),
-                    offering.kind,
-                    by,
-                ),
-            )
-        [found] = self._select("id = ?", (cursor.lastrowid,))
-        return found
+        return self._add(
+            name=offering.name,
+            place=HOLLOW_PLACE,
+            kind="object",
+            text=offering.text,
+            wrong=offering.wrong,
+            made_up=int(offering.made_up),
+            at=db_time(at),
+            status="waiting",
+            gift=offering.kind,
+            given_by=by,
+        )
 
     def collection_full(self) -> bool:
         """Whether its collection holds all it can, so keeping more means letting
@@ -368,9 +319,9 @@ class Finds:
         """Keep what it is holding, unless it is food, which is eaten or put back,
         never kept. Returns what it kept, if anything."""
         held = self.held()
-        if held is not None and held.gift == "food":
+        if held is None or held.gift == "food":
             return None
-        return self._decide("kept", at)
+        return self._decide(held, "kept", at)
 
     def eat_held(self, at: datetime) -> Found | None:
         """Eat what it is holding, if it is food. Returns what it ate, if
@@ -378,11 +329,12 @@ class Finds:
         held = self.held()
         if held is None or held.gift != "food":
             return None
-        return self._decide("eaten", at)
+        return self._decide(held, "eaten", at)
 
     def leave_held(self, at: datetime) -> Found | None:
         """Put back what it is holding. Returns what it put back, if anything."""
-        return self._decide("left", at)
+        held = self.held()
+        return self._decide(held, "left", at) if held is not None else None
 
     def take_held_to_mend(self, at: datetime) -> Found | None:
         """Take what it is holding to the shelf of half-mended things, if it is
@@ -390,29 +342,32 @@ class Finds:
         held = self.held()
         if held is None or held.wrong is None:
             return None
-        return self._decide("mending", at)
+        return self._decide(held, "mending", at)
 
-    def keep_mended(self, found: Found, at: datetime) -> None:
+    def keep_mended(self, found: Found, at: datetime) -> Found:
         """Keep something it mended, from the shelf of half-mended things, in its
-        collection (making room there is the caller's: see make_room)."""
-        self._from_mending(found, "kept", at)
+        collection (making room there is the caller's: see make_room), and return
+        it as kept."""
+        return self._from_mending(found, "kept", at)
 
     def store(self, found: Found, at: datetime) -> None:
         """Put something from the shelf of half-mended things in storage, for
         good."""
         self._from_mending(found, "stored", at)
 
-    def _from_mending(self, found: Found, status: Status, at: datetime) -> None:
+    def _from_mending(self, found: Found, status: Status, at: datetime) -> Found:
         with transaction(self.conn):
-            cursor = self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 UPDATE finds SET status = ?, decided_at = ?
                 WHERE id = ? AND status = 'mending'
+                RETURNING {columns(Found)}
                 """,
                 (status, db_time(at), found.id),
-            )
-        if cursor.rowcount != 1:
+            ).fetchone()
+        if row is None:
             raise ValueError(f"{found.name} is not on the shelf of half-mended things")
+        return from_row(Found, row)
 
     def kept(self) -> list[Found]:
         """Everything it has kept, oldest first."""
@@ -437,16 +392,15 @@ class Finds:
                 "UPDATE finds SET looked_at = ? WHERE id = ?", (db_time(at), found.id)
             )
 
-    def _decide(self, status: Status, at: datetime) -> Found | None:
-        held = self.held()
-        if held is None:
-            return None
+    def _decide(self, held: Found, status: Status, at: datetime) -> Found:
+        """What it was holding, `held`, given `status`, as it is then."""
         with transaction(self.conn):
-            self.conn.execute(
-                "UPDATE finds SET status = ?, decided_at = ? WHERE id = ?",
+            row = self.conn.execute(
+                "UPDATE finds SET status = ?, decided_at = ? WHERE id = ? "
+                f"RETURNING {columns(Found)}",
                 (status, db_time(at), held.id),
-            )
-        return held
+            ).fetchone()
+        return from_row(Found, row)
 
     def _findable(self, find: Find, at: datetime) -> bool:
         """Whether a find can turn up now, given what has happened to it before (a
@@ -478,9 +432,19 @@ class Finds:
             (db_time(start), db_time(end)),
         )
 
+    def _add(self, **values: object) -> Found:
+        """A new find, from its columns' `values` (as stored), as it is then."""
+        with transaction(self.conn):
+            row = self.conn.execute(
+                f"INSERT INTO finds ({', '.join(values)}) "
+                f"VALUES ({marks(len(values))}) RETURNING {columns(Found)}",
+                tuple(values.values()),
+            ).fetchone()
+        return from_row(Found, row)
+
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[Found]:
         rows = self.conn.execute(
-            f"SELECT {FOUND_COLUMNS} FROM finds WHERE {where} ORDER BY at, id",
+            f"SELECT {columns(Found)} FROM finds WHERE {where} ORDER BY at, id",
             values,
         ).fetchall()
-        return [found_from(row) for row in rows]
+        return [from_row(Found, row) for row in rows]

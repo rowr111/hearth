@@ -3,11 +3,15 @@ migration moves it up one version in one transaction, and is never edited once r
 data depends on it.
 """
 
+import dataclasses
+import functools
 import json
 import random
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator, Sequence
+import types
+import typing
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -936,6 +940,94 @@ def db_day(day: date) -> str:
 
 def parse_db_day(text: str) -> date:
     return date.fromisoformat(text)
+
+
+# How a column is read into a field of each type (see from_row). A field of any
+# other type is read as stored if it is a plain value (see _plain), and otherwise
+# must be given.
+_READERS: dict[object, Callable[[Any], object]] = {
+    datetime: parse_db_time,
+    datetime | None: parse_db_time_or_none,
+    date: parse_db_day,
+    bool: bool,
+    tuple[str, ...]: lambda text: tuple(json.loads(text)),
+}
+
+
+def from_row[T](cls: type[T], row: sqlite3.Row, **given: object) -> T:
+    """The dataclass `cls` from `row`: each field read from the column of its name
+    by its type (see _READERS), but for those `given`. Raises TypeError for a field
+    of another type that is not given."""
+    values: dict[str, object] = {}
+    for name, read in _readers(cls):
+        if name in given:
+            values[name] = given[name]
+        elif read is None:
+            raise TypeError(f"{cls.__name__}.{name} is not read as stored: give it")
+        else:
+            values[name] = read(row[name])
+    return cls(**values)
+
+
+def columns(
+    cls: type,
+    *,
+    of: str = "",
+    leave_out: Collection[str] = (),
+    renamed: Mapping[str, str] | None = None,
+) -> str:
+    """The columns a SELECT reads `cls` from (see from_row): a column for each field,
+    but for those in `leave_out`, which are not columns, and those `renamed`, read
+    from another column under the field's name; of the table `of`, if given."""
+    renamed = renamed or {}
+    table = f"{of}." if of else ""
+    return ", ".join(
+        f"{table}{renamed[name]} AS {name}" if name in renamed else f"{table}{name}"
+        for name, _ in _readers(cls)
+        if name not in leave_out
+    )
+
+
+@functools.cache
+def _readers(cls: type) -> tuple[tuple[str, Callable[[Any], object] | None], ...]:
+    """A dataclass's fields, each with how its column is read, or None if it is not
+    read as stored."""
+    hints = typing.get_type_hints(cls)
+    return tuple(
+        (field.name, _reader(hints[field.name]))
+        for field in dataclasses.fields(cls)
+        if field.init
+    )
+
+
+def _reader(hint: object) -> Callable[[Any], object] | None:
+    hint = _unaliased(hint)
+    if hint in _READERS:
+        return _READERS[hint]
+    return _as_stored if _plain(hint) else None
+
+
+def _plain(hint: object) -> bool:
+    """Whether a field of type `hint` is stored as it is: a number, text, a Literal
+    kind, or one of those or None."""
+    hint = _unaliased(hint)
+    origin = typing.get_origin(hint)
+    if origin is typing.Literal:
+        return True
+    if origin is types.UnionType:
+        return all(_plain(arg) for arg in typing.get_args(hint))
+    return hint in (int, float, str, types.NoneType)
+
+
+def _unaliased(hint: object) -> object:
+    """`hint`, through any type aliases (`type Kind = Literal[...]`)."""
+    while isinstance(hint, typing.TypeAliasType):
+        hint = hint.__value__
+    return hint
+
+
+def _as_stored(value: object) -> object:
+    return value
 
 
 def marks(count: int) -> str:

@@ -1,26 +1,16 @@
-"""What the resident is into: interests ("moths", "old clocks"), on a ladder that
-plain code moves them along.
+"""What the resident is into ("moths", "old clocks"), found in nightly reflection or
+given by the identity file, on a ladder plain code moves by how often it was fed:
 
-It finds its own in nightly reflection, which says which interests the day fed, each
-with a quote as evidence, and which activity fed it; its identity file may give a
-few to start. Code places each on the ladder by how often it was fed lately:
-
-- a spark: new; fed on SPARK_NIGHTS nights within SPARK_WITHIN it becomes curious,
-  else it goes out;
-- curious: given to start, or a spark fed again;
-- a hobby: fed on HOBBY_NIGHTS nights within HOBBY_WITHIN;
-- mastered: a hobby with MASTERED_WORKS works gone out (see master), kept for good,
-  fading MASTERED_SLOWER times slower, and mastered again at once if fed while
-  fading;
+- spark: new; curious if fed on SPARK_NIGHTS nights within SPARK_WITHIN, else out;
+- curious: given, or a spark fed again;
+- hobby: fed on HOBBY_NIGHTS nights within HOBBY_WITHIN;
+- mastered: a hobby with MASTERED_WORKS works gone out (see master), kept for good;
 - fading: unfed for FADING_AFTER, or set fading when too tired;
-- dropped: unfed for DROPPED_AFTER, or for FADED_DROPPED_AFTER after fading.
+- dropped: unfed for DROPPED_AFTER, or FADED_DROPPED_AFTER after fading.
 
-Once the latest UNFULFILLING_FROM measured feeds did not lift its mood on the whole,
-an interest is unfulfilling: only feeds that lift it count from then on, and it
-fades and drops in half the time. At most MAX_INTERESTS are held; after TIRED_DAYS
-days of being quite tired (rest at TIRED_REST or more), only TIRED_CAP are kept up,
-the weakest set fading, a mastered one last. No word may run through too many of
-them (see fixation). Nothing is deleted.
+Once its latest UNFULFILLING_FROM feeds did not lift its mood, only lifting ones count.
+At most MAX_INTERESTS are held; TIRED_CAP after TIRED_DAYS days of rest at TIRED_REST
+or more. No word may run through too many (see fixation). Nothing is deleted.
 """
 
 import sqlite3
@@ -32,9 +22,11 @@ from typing import Literal
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
 from hearth.storage import (
+    columns,
     db_day,
     db_time,
     exists,
+    from_row,
     how_many,
     parse_db_day,
     parse_db_time,
@@ -294,21 +286,15 @@ class Interests:
     def former(self, limit: int) -> list[FormerInterest]:
         """What it used to be into, the most recently dropped first."""
         rows = self.conn.execute(
-            """
-            SELECT name, formed_at, dropped_at, mastered_at FROM interests
+            f"""
+            SELECT {columns(FormerInterest, leave_out={"mastered"})},
+                mastered_at IS NOT NULL AS mastered
+            FROM interests
             WHERE dropped_at IS NOT NULL ORDER BY dropped_at DESC, id DESC LIMIT ?
             """,
             (limit,),
         ).fetchall()
-        return [
-            FormerInterest(
-                name=row["name"],
-                formed_at=parse_db_time(row["formed_at"]),
-                dropped_at=parse_db_time(row["dropped_at"]),
-                mastered=row["mastered_at"] is not None,
-            )
-            for row in rows
-        ]
+        return [from_row(FormerInterest, row) for row in rows]
 
     def master(
         self, day: date, at: datetime, works_out: Callable[[int], int]

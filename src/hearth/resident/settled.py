@@ -1,17 +1,11 @@
 """What the resident has settled about itself: the small things it has said about
 itself in its own writing, so it says the same next time.
 
-Each night, reflection may pick out up to SETTLED_A_NIGHT things it said about itself
-that day, in its diary, a reply or a pin: a favorite, something it likes or dislikes, a
-habit, the name it gave something. Each is one short sentence in the first person, with
-what it is about in a word or two, and needs evidence quoted from its own words that
-day (see character), never from what anyone wrote to it. No one idea may fill the list
-(see fixation). Saying something new about the same thing replaces what it said
-before, which is kept, with when, but no longer handed back.
-
-These are not who it is (its own lines are, see character): there can be many, each
-handed back only when what it is about comes up (see knowledge). They are about itself,
-so they are tied to nobody: what it told one person it may tell anyone.
+Each night, reflection may pick out up to SETTLED_A_NIGHT of them from that day (a
+favorite, a habit, the name it gave something), each one first-person sentence with
+what it is about and evidence quoted from its own words. Saying something new about
+the same thing replaces the old, which is kept. Each is handed back only when what
+it is about comes up (see knowledge), to anyone.
 """
 
 import sqlite3
@@ -21,7 +15,7 @@ from datetime import datetime
 
 from hearth.remembering.fixation import SETTLED_CEILING, content_words, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import one_line
 
 # At most SETTLED_A_NIGHT new or changed statements a night, and MOST_HELD held at a
@@ -72,12 +66,12 @@ class Settled:
     def held(self) -> list[Statement]:
         """What it holds to now, the earliest said first."""
         rows = self.conn.execute(
-            """
-            SELECT id, about, text, evidence, said_at FROM settled
+            f"""
+            SELECT {columns(Statement)} FROM settled
             WHERE replaced_at IS NULL ORDER BY said_at, id
             """
         ).fetchall()
-        return [_statement(row) for row in rows]
+        return [from_row(Statement, row) for row in rows]
 
     def revise(
         self,
@@ -129,14 +123,14 @@ class Settled:
 
     def _add(self, about: str, text: str, evidence: str, at: datetime) -> Statement:
         with transaction(self.conn):
-            [(statement_id,)] = self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 INSERT INTO settled (about, text, evidence, said_at)
-                VALUES (?, ?, ?, ?) RETURNING id
+                VALUES (?, ?, ?, ?) RETURNING {columns(Statement)}
                 """,
                 (about, text, evidence, db_time(at)),
-            ).fetchall()
-        return Statement(statement_id, about, text, evidence, at)
+            ).fetchone()
+        return from_row(Statement, row)
 
     def _replace(self, statement: Statement, at: datetime) -> None:
         with transaction(self.conn):
@@ -149,13 +143,3 @@ class Settled:
 def _same_thing(about: str, other: str) -> bool:
     """Whether two statements are about the same thing: the same content words."""
     return content_words(about) == content_words(other)
-
-
-def _statement(row: sqlite3.Row) -> Statement:
-    return Statement(
-        id=row["id"],
-        about=row["about"],
-        text=row["text"],
-        evidence=row["evidence"],
-        said_at=parse_db_time(row["said_at"]),
-    )

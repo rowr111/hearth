@@ -1,30 +1,17 @@
 """The owner's devices at the front door, and the forms they sign there.
 
-The front door runs on a web host hearth cannot vouch for, and anyone with the
-owner's cookie from it could ask hearth to do anything the owner's pages do. So
-each of the owner's forms that comes in at the front door is signed on the device
-it was sent from, with a key the front door never sees, and one hearth cannot
-check is refused, never done. Reads, and friends' notes, are not signed.
+The front door's web host cannot be vouched for, so each of the owner's forms that
+comes in there is signed on the device it was sent from, with a key the front door
+never sees, and refused if hearth cannot check it. Reads and friends' notes are not
+signed.
 
-A device is paired once: `hearth front-door pair-device NAME`, run here, makes a
-code (CODE_CHARACTERS of BASE32) that lasts CODE_LASTS. Typed into the "This
-device" card on the owner's Friends page at the front door, it signs the form that
-pairs the device (PAIR), so the code never leaves the device. That form carries,
-in its KEY field, the public half of a key the browser makes for the device, the
-private half kept where the app can sign with it but never read it. hearth keeps
-the public key in the code's place, and the code signs nothing more: every form
-after is signed with the device's own key (ECDSA on P-256, with SHA-256), which
-hearth can check but not make, so not even a copy of hearth's data can sign as the
-owner. hearth then knows the device by its id, and the owner by its name. A device
-forgotten (`front-door forget-device NAME`) signs nothing hearth takes again.
-
-A form is signed (see signed_text) with what it asks (its path and fields), the
-device, when (in milliseconds, by the device's clock) and a one-time number, all
-carried in its SIGNED field; it is taken only within SIGNED_WITHIN of hearth's
-clock, and each number only once.
-
-None of this guards against a front door that changes the app it serves while the
-owner visits, so that it signs what the front door wants.
+A device pairs once, with a code `hearth front-door pair-device NAME` makes here
+(it lasts CODE_LASTS), typed into the "This device" card on the owner's Friends
+page. That signs the form that pairs it (PAIR), which carries the public half of a
+key the browser makes; every form after is signed with that key (ECDSA, P-256,
+SHA-256). A signature covers the form (see signed_text), when (within SIGNED_WITHIN)
+and a one-time number. None of this guards against a front door that changes the
+app it serves.
 """
 
 import base64
@@ -33,7 +20,7 @@ import hmac
 import re
 import secrets
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -45,7 +32,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from hearth import storage
 from hearth.errors import HearthError
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
+from hearth.storage import columns, db_time, from_row
 
 # Where the form that pairs a device is sent, the field a form's signature is
 # carried in, and the field the form that pairs a device carries its public key in.
@@ -138,7 +125,7 @@ class Devices:
         code = "".join(secrets.choice(BASE32) for _ in range(CODE_CHARACTERS))
         with storage.transaction(self.conn):
             self._forget_unpaired(now)
-            named = self._select("name = ?", name)
+            named = self._select("name = ?", (name,))
             if named and named[0]["paired_at"] is not None:
                 raise DeviceError(
                     f'A device named "{name}" is paired already: forget it first, or '
@@ -157,13 +144,13 @@ class Devices:
         """Every device paired, and every one whose code still waits at `now`, by
         name."""
         rows = self._select(
-            "paired_at IS NOT NULL OR made_at > ?", db_time(now - CODE_LASTS)
+            "paired_at IS NOT NULL OR made_at > ?", (db_time(now - CODE_LASTS),)
         )
-        return [_device(row) for row in rows]
+        return [from_row(Device, row) for row in rows]
 
     def paired(self) -> list[Device]:
         """Every device paired, by name."""
-        return [_device(row) for row in self._select("paired_at IS NOT NULL")]
+        return [from_row(Device, row) for row in self._select("paired_at IS NOT NULL")]
 
     def forget(self, name: str) -> bool:
         """Forget the device named `name`, paired or waiting to be, so nothing it
@@ -230,37 +217,36 @@ class Devices:
                     "WHERE id = ?",
                     (key, db_time(now), signer.id),
                 )
-            self.conn.execute(
-                "UPDATE owner_devices SET used_at = ? WHERE id = ?",
+            row = self.conn.execute(
+                "UPDATE owner_devices SET used_at = ? WHERE id = ? "
+                f"RETURNING {columns(Device)}",
                 (db_time(now), signer.id),
-            )
-        [row] = self._select("id = ?", signer.id)
-        return _device(row), rest
+            ).fetchone()
+        return from_row(Device, row), rest
 
     def _waiting(self, text: bytes, signature: str, now: datetime) -> Device | None:
         """The device whose code, still waiting at `now`, signed `text` as
         `signature`, if any."""
         rows = self._select(
-            "paired_at IS NULL AND made_at > ?", db_time(now - CODE_LASTS)
+            "paired_at IS NULL AND made_at > ?", (db_time(now - CODE_LASTS),)
         )
         for row in rows:
             if _code_signs(row["code"], text, signature):
-                return _device(row)
+                return from_row(Device, row)
         return None
 
     def _paired(self, device: int, text: bytes, signature: str) -> Device | None:
         """The paired device `device`, if it signed `text` as `signature`."""
-        rows = self._select("id = ? AND paired_at IS NOT NULL", device)
+        rows = self._select("id = ? AND paired_at IS NOT NULL", (device,))
         if not rows or not _key_signs(rows[0]["key"], text, signature):
             return None
-        return _device(rows[0])
+        return from_row(Device, rows[0])
 
-    def _select(self, where: str, *values: object) -> list[sqlite3.Row]:
-        """The devices `where` picks, its places filled from `values`, by name, each
-        with its code or key."""
+    def _select(self, where: str, values: Sequence[object] = ()) -> list[sqlite3.Row]:
+        """The devices `where` picks, by name, each with its code or key."""
         return self.conn.execute(
-            "SELECT id, name, code, key, made_at, paired_at, used_at "
-            f"FROM owner_devices WHERE {where} ORDER BY name",
+            f"SELECT {columns(Device)}, code, key FROM owner_devices "
+            f"WHERE {where} ORDER BY name",
             values,
         ).fetchall()
 
@@ -335,13 +321,3 @@ def _key_signs(key: str, text: bytes, signature: str) -> bool:
 def _unbase64url(text: str) -> bytes:
     """The bytes `text` is in base64url, with no padding."""
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-def _device(row: sqlite3.Row) -> Device:
-    return Device(
-        id=row["id"],
-        name=row["name"],
-        made_at=parse_db_time(row["made_at"]),
-        paired_at=parse_db_time_or_none(row["paired_at"]),
-        used_at=parse_db_time_or_none(row["used_at"]),
-    )

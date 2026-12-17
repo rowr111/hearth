@@ -22,7 +22,7 @@ from hearth import storage
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.languages import LANGUAGES
-from hearth.storage import db_time, how_many, parse_db_time
+from hearth.storage import columns, db_time, from_row, how_many, parse_db_time
 from hearth.toml_files import (
     choice,
     entry_list,
@@ -307,7 +307,7 @@ class Shelf:
     def standing(self, book: Book) -> Standing | None:
         """How it stands with `book`, if it has opened it."""
         row = self.conn.execute(f"{BOOKMARKS} WHERE book = ?", (book.key,)).fetchone()
-        return _standing(row) if row is not None else None
+        return from_row(Standing, row) if row is not None else None
 
     def how_far(self, book: Book) -> float | None:
         """How far into `book` it has read, from 0 to 1, if it has opened it and its
@@ -351,7 +351,7 @@ class Shelf:
             f"{BOOKMARKS} WHERE finished > 0 ORDER BY read_at DESC"
         )
         return [
-            (self._by_key[row["book"]], _standing(row))
+            (self._by_key[row["book"]], from_row(Standing, row))
             for row in rows
             if row["book"] in self._by_key
         ]
@@ -458,12 +458,11 @@ class Shelf:
         started = at if before is None or pages.first else before.started_at
         kept = in_pages(line, pages.text)
         with storage.transaction(self.conn):
-            reading_id = self.conn.execute(
+            [(reading_id,)] = self.conn.execute(
                 "INSERT INTO readings (book, start, end, struck, read_at)"
-                " VALUES (?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?) RETURNING id",
                 (book.key, pages.start, pages.end, struck, db_time(at)),
-            ).lastrowid
-            assert reading_id is not None
+            ).fetchall()
             self.conn.execute(
                 "INSERT INTO bookmarks (book, place, status, started_at, read_at,"
                 " finished) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (book) DO UPDATE"
@@ -554,15 +553,4 @@ def _cut(whole: str, start: int, end: int, most: int, language: str) -> int:
 
 
 # What the queries read: how it stands with each book.
-BOOKMARKS = "SELECT book, place, status, started_at, read_at, finished FROM bookmarks"
-
-
-def _standing(row: sqlite3.Row) -> Standing:
-    return Standing(
-        book=row["book"],
-        place=row["place"],
-        status=row["status"],
-        started_at=parse_db_time(row["started_at"]),
-        read_at=parse_db_time(row["read_at"]),
-        finished=row["finished"],
-    )
+BOOKMARKS = f"SELECT {columns(Standing)} FROM bookmarks"

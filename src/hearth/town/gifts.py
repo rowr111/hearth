@@ -22,7 +22,7 @@ from typing import Any, Literal
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.remembering.fixation import too_close
-from hearth.storage import db_day, db_time, parse_db_day, transaction
+from hearth.storage import columns, db_day, db_time, from_row, transaction
 from hearth.toml_files import choice, entry_list, load_toml, repeated, text
 
 # The gifts to offer when the model cannot make them up.
@@ -198,27 +198,12 @@ def pick_listed(
     return picked + rng.sample(rest, min(count - len(picked), len(rest)))
 
 
-# An offering's columns, as _offering_from reads them.
-OFFERING_COLUMNS = "id, giver, day, kind, name, text, wrong, made_up"
 # Whether an offering is one of its giver's latest day's, the only ones that may be
 # left, as a condition on the offerings table.
 LATEST = (
     "day = (SELECT MAX(theirs.day) FROM offerings AS theirs "
     "WHERE theirs.giver = offerings.giver)"
 )
-
-
-def _offering_from(row: sqlite3.Row) -> Offering:
-    return Offering(
-        id=row["id"],
-        giver=row["giver"],
-        day=parse_db_day(row["day"]),
-        kind=row["kind"],
-        name=row["name"],
-        text=row["text"],
-        wrong=row["wrong"],
-        made_up=bool(row["made_up"]),
-    )
 
 
 class Offerings:
@@ -321,10 +306,10 @@ class Offerings:
 
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[Offering]:
         rows = self.conn.execute(
-            f"SELECT {OFFERING_COLUMNS} FROM offerings WHERE {where} ORDER BY id",
+            f"SELECT {columns(Offering)} FROM offerings WHERE {where} ORDER BY id",
             values,
         ).fetchall()
-        return [_offering_from(row) for row in rows]
+        return [from_row(Offering, row) for row in rows]
 
     def keep_ideas(self, ideas: GiftIdeas, at: datetime) -> GiftIdeas:
         """Keep the ideas thought up at `at` for their day, unless that day's are
@@ -365,7 +350,7 @@ class Offerings:
     def _ideas(self, where: str, values: Sequence[Any] = ()) -> list[GiftIdeas]:
         rows = self.conn.execute(
             f"""
-            SELECT day, examples, themes FROM gift_ideas WHERE {where}
+            SELECT {columns(GiftIdeas)} FROM gift_ideas WHERE {where}
             ORDER BY day DESC
             """,
             values,
@@ -375,8 +360,8 @@ class Offerings:
 
 def _ideas_from(row: sqlite3.Row) -> GiftIdeas:
     examples = json.loads(row["examples"])
-    return GiftIdeas(
-        day=parse_db_day(row["day"]),
+    return from_row(
+        GiftIdeas,
+        row,
         examples={kind: tuple(examples.get(kind, ())) for kind in GIFT_KINDS},
-        themes=tuple(json.loads(row["themes"])),
     )

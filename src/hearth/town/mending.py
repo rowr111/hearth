@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
-from hearth.town.finds import FOUND_COLUMNS, Finds, Found, found_from
+from hearth.storage import columns, db_time, from_row, transaction
+from hearth.town.finds import Finds, Found
 
 # How many things the shelf holds, and how many goes mending one takes.
 SHELF_ROOM = 5
@@ -61,6 +61,11 @@ def next_up_on(shelf: Sequence[HalfMended]) -> HalfMended | None:
     return max(shelf, key=lambda thing: thing.had, default=None)
 
 
+def room_on(shelf: Sequence[HalfMended]) -> bool:
+    """Whether `shelf` has room for another thing."""
+    return len(shelf) < SHELF_ROOM
+
+
 def goes_to_mend(rng: random.Random) -> int:
     """How many goes mending a thing takes, from LEAST_GOES to MOST_GOES."""
     return rng.randint(LEAST_GOES, MOST_GOES)
@@ -90,6 +95,10 @@ def how_far(thing: HalfMended) -> str:
     return HOW_FAR[stage(thing)]
 
 
+# The mending table's columns of a half-mended thing; its find is read from finds.
+_COLUMNS = columns(HalfMended, leave_out={"found"})
+
+
 class Mending:
     """The shelf of half-mended things (the mending table, with the finds on it)."""
 
@@ -103,22 +112,24 @@ class Mending:
 
     def has_room(self) -> bool:
         """Whether the shelf has room for another thing."""
-        return len(self.shelf()) < SHELF_ROOM
+        return room_on(self.shelf())
 
     def take_held(self, at: datetime, goes: int) -> HalfMended | None:
         """Put what the resident is holding on the shelf, mending it to take `goes`
         goes (see goes_to_mend), if it is broken and the shelf has room: what went
         on it, if anything."""
-        held = self.finds.held()
-        if held is None or held.wrong is None or not self.has_room():
+        if not self.has_room():
             return None
         with transaction(self.conn):
-            self.finds.take_held_to_mend(at)
-            self.conn.execute(
-                "INSERT INTO mending (find, goes, shelved_at) VALUES (?, ?, ?)",
-                (held.id, goes, db_time(at)),
-            )
-        return self._one(held.id)
+            found = self.finds.take_held_to_mend(at)
+            if found is None:
+                return None
+            row = self.conn.execute(
+                "INSERT INTO mending (find, goes, shelved_at) VALUES (?, ?, ?) "
+                f"RETURNING {_COLUMNS}",
+                (found.id, goes, db_time(at)),
+            ).fetchone()
+        return from_row(HalfMended, row, found=found)
 
     def choose(self, thing: HalfMended) -> None:
         """Choose `thing` to work on next (see next_up)."""
@@ -150,21 +161,21 @@ class Mending:
                     f"{thing.found.name} is not on the shelf of half-mended things"
                 )
             mended = current.last_go
-            self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 UPDATE mending SET had = had + 1, note = COALESCE(?, note),
                     mended_at = ?,
                     chosen = chosen AND NOT ?
                 WHERE find = ?
+                RETURNING {_COLUMNS}
                 """,
                 (note, db_time(at) if mended else None, mended, thing.found.id),
-            )
+            ).fetchone()
+            found = current.found
             if mended:
                 going = self.finds.make_room(at, let_go)
-                self.finds.keep_mended(current.found, at)
-        after = self._one(thing.found.id)
-        assert after is not None
-        return Go(after, going)
+                found = self.finds.keep_mended(current.found, at)
+        return Go(from_row(HalfMended, row, found=found), going)
 
     def mended(self) -> list[HalfMended]:
         """Everything it has mended, the one mended longest ago first."""
@@ -189,21 +200,10 @@ class Mending:
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[HalfMended]:
         rows = self.conn.execute(
             f"""
-            SELECT {FOUND_COLUMNS}, goes, had, note, chosen, shelved_at, mended_at
+            SELECT {columns(Found)}, {_COLUMNS}
             FROM mending JOIN finds ON finds.id = mending.find
             WHERE {where} ORDER BY shelved_at, find
             """,
             values,
         ).fetchall()
-        return [
-            HalfMended(
-                found=found_from(row),
-                goes=row["goes"],
-                had=row["had"],
-                note=row["note"],
-                chosen=bool(row["chosen"]),
-                shelved_at=parse_db_time(row["shelved_at"]),
-                mended_at=parse_db_time_or_none(row["mended_at"]),
-            )
-            for row in rows
-        ]
+        return [from_row(HalfMended, row, found=from_row(Found, row)) for row in rows]

@@ -11,7 +11,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import columns, db_time, from_row, transaction
 
 # Levels by credited goes, highest first.
 LEVELS = (
@@ -96,6 +96,10 @@ def rust(away: timedelta) -> float:
     return RUST + (MOST_RUST - RUST) * share
 
 
+# The columns a standing is read from: its last_go is the table's last_go_at.
+_COLUMNS = columns(Standing, renamed={"last_go": "last_go_at"})
+
+
 class Practice:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -115,17 +119,18 @@ class Practice:
             if credit >= peak:
                 peak = 0.0
         with transaction(self.conn):
-            self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 INSERT INTO practice (craft, credit, goes, last_go_at, peak)
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (craft) DO UPDATE SET credit = excluded.credit,
                     goes = excluded.goes, last_go_at = excluded.last_go_at,
                     peak = excluded.peak
+                RETURNING {_COLUMNS}
                 """,
                 (craft, credit, goes, db_time(at), peak),
-            )
-        return Standing(craft, credit, goes, at, peak)
+            ).fetchone()
+        return from_row(Standing, row)
 
     def standing(self, craft: str) -> Standing | None:
         """How it stands at one craft, or None if it has never had a go."""
@@ -135,21 +140,10 @@ class Practice:
         """How it stands at every craft it has had a go at, the most practiced
         first."""
         rows = self.conn.execute(
-            """
-            SELECT craft, credit, goes, last_go_at, peak FROM practice
-            ORDER BY goes DESC, craft
-            """
+            f"SELECT {_COLUMNS} FROM practice ORDER BY goes DESC, craft"
         ).fetchall()
-        return {
-            row["craft"]: Standing(
-                row["craft"],
-                row["credit"],
-                row["goes"],
-                parse_db_time(row["last_go_at"]),
-                row["peak"],
-            )
-            for row in rows
-        }
+        standings = (from_row(Standing, row) for row in rows)
+        return {standing.craft: standing for standing in standings}
 
     def described(self, now: datetime) -> dict[str, str]:
         """Each craft's level in words, with whether it is rusty, the most practiced

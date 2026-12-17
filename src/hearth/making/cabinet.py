@@ -14,7 +14,7 @@ from operator import attrgetter
 
 from hearth import storage
 from hearth.making.works import Serial, Work, WorkError, Works, fitted
-from hearth.storage import db_time, exists, parse_db_time
+from hearth.storage import columns, db_time, exists, from_row
 from hearth.words import fold
 
 IN_CABINET = 50
@@ -84,9 +84,9 @@ class Cabinet:
         """The cabinet's folders, by name: those at its top, and those inside
         them."""
         rows = self.conn.execute(
-            "SELECT id, name, inside, made_at FROM folders ORDER BY name, id"
+            f"SELECT {columns(Folder)} FROM folders ORDER BY name, id"
         )
-        return [_folder(row) for row in rows]
+        return [from_row(Folder, row) for row in rows]
 
     def file(self, kept: Kept, name: str, inside: str | None, at: datetime) -> Folder:
         """File `kept` (a serial whole) in the folder named `name`, at the top or, with
@@ -182,11 +182,11 @@ class Cabinet:
         """The folders at the top of the cabinet (`inside` None), or inside the
         folder `inside`."""
         rows = self.conn.execute(
-            "SELECT id, name, inside, made_at FROM folders WHERE inside IS ? "
+            f"SELECT {columns(Folder)} FROM folders WHERE inside IS ? "
             "ORDER BY name, id",
             (inside,),
         )
-        return [_folder(row) for row in rows]
+        return [from_row(Folder, row) for row in rows]
 
     def _folder_named(self, name: str, inside: int | None, at: datetime) -> Folder:
         """The folder named `name` (but for case, spaces and marks) at the top of
@@ -210,21 +210,12 @@ class Cabinet:
                 raise WorkError(
                     f"There are {MOST_IN_FOLDER} folders in that one already."
                 )
-        folder_id = self.conn.execute(
-            "INSERT INTO folders (name, inside, made_at) VALUES (?, ?, ?)",
+        row = self.conn.execute(
+            "INSERT INTO folders (name, inside, made_at) VALUES (?, ?, ?) "
+            f"RETURNING {columns(Folder)}",
             (name, inside, db_time(at)),
-        ).lastrowid
-        assert folder_id is not None
-        return Folder(folder_id, name, inside, at)
-
-
-def _folder(row: sqlite3.Row) -> Folder:
-    return Folder(
-        id=row["id"],
-        name=row["name"],
-        inside=row["inside"],
-        made_at=parse_db_time(row["made_at"]),
-    )
+        ).fetchone()
+        return from_row(Folder, row)
 
 
 def _named(name: str, folders: Sequence[Folder]) -> Folder | None:

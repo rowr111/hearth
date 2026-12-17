@@ -6,18 +6,13 @@ one asked for, or else an answered pin, then the oldest; pins taken down are kep
 """
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 from hearth.mail.letters import LetterError, clean_letter_text
-from hearth.storage import (
-    db_time,
-    how_many,
-    parse_db_time,
-    parse_db_time_or_none,
-    transaction,
-)
+from hearth.storage import columns, db_time, from_row, how_many, transaction
 
 BOARD_SIZE = 5
 MAX_PIN_CHARS = 200
@@ -79,12 +74,12 @@ class Board:
         if not self.has_room():
             raise BoardError("The noticeboard is full.")
         with transaction(self.conn):
-            cursor = self.conn.execute(
-                "INSERT INTO wishes (at, kind, text) VALUES (?, ?, ?)",
+            row = self.conn.execute(
+                "INSERT INTO wishes (at, kind, text) VALUES (?, ?, ?) "
+                f"RETURNING {columns(Pin)}",
                 (db_time(at), kind, cleaned),
-            )
-        [pin] = self._select("id = ?", (cursor.lastrowid,))
-        return pin
+            ).fetchone()
+        return from_row(Pin, row)
 
     def answered(self, pin_id: int, at: datetime) -> None:
         with transaction(self.conn):
@@ -110,20 +105,8 @@ class Board:
             )
         return self.get(chosen.id)
 
-    def _select(self, where: str, params: tuple = ()) -> list[Pin]:
+    def _select(self, where: str, values: Sequence[object] = ()) -> list[Pin]:
         rows = self.conn.execute(
-            "SELECT id, at, kind, text, answered_at, taken_down_at FROM wishes "
-            f"WHERE {where}",
-            params,
+            f"SELECT {columns(Pin)} FROM wishes WHERE {where}", values
         ).fetchall()
-        return [
-            Pin(
-                id=row["id"],
-                at=parse_db_time(row["at"]),
-                kind=row["kind"],
-                text=row["text"],
-                answered_at=parse_db_time_or_none(row["answered_at"]),
-                taken_down_at=parse_db_time_or_none(row["taken_down_at"]),
-            )
-            for row in rows
-        ]
+        return [from_row(Pin, row) for row in rows]

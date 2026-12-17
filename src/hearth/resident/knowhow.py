@@ -15,7 +15,7 @@ from datetime import datetime
 
 from hearth.remembering.fixation import LINE_CEILING, over_ceiling
 from hearth.resident.evidence import borne_out_by
-from hearth.storage import db_time, parse_db_time, transaction
+from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import one_line
 
 # At most this many tips per craft, each at most MAX_TIP_CHARS long. A rusty return
@@ -69,13 +69,13 @@ class KnowHow:
     def tips(self, craft: str) -> list[Tip]:
         """A craft's tips, the earliest first."""
         rows = self.conn.execute(
-            """
-            SELECT id, craft, text, evidence, formed_at, hazy FROM know_how
+            f"""
+            SELECT {columns(Tip)} FROM know_how
             WHERE craft = ? AND dropped_at IS NULL ORDER BY formed_at, id
             """,
             (craft,),
         ).fetchall()
-        return [_tip(row) for row in rows]
+        return [from_row(Tip, row) for row in rows]
 
     def described(self, craft: str) -> list[str]:
         """A craft's tips in words, hazy ones marked."""
@@ -150,39 +150,28 @@ class KnowHow:
 
     def _add(self, craft: str, text: str, evidence: str, at: datetime) -> Tip:
         with transaction(self.conn):
-            [(tip_id,)] = self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 INSERT INTO know_how (craft, text, evidence, formed_at, updated_at)
-                VALUES (?, ?, ?, ?, ?) RETURNING id
+                VALUES (?, ?, ?, ?, ?) RETURNING {columns(Tip)}
                 """,
                 (craft, text, evidence, db_time(at), db_time(at)),
-            ).fetchall()
-        return Tip(tip_id, craft, text, evidence, at)
+            ).fetchone()
+        return from_row(Tip, row)
 
     def _reword(self, tip: Tip, text: str, evidence: str, at: datetime) -> Tip:
         with transaction(self.conn):
-            self.conn.execute(
-                """
+            row = self.conn.execute(
+                f"""
                 UPDATE know_how SET text = ?, evidence = ?, updated_at = ?, hazy = 0
-                WHERE id = ?
+                WHERE id = ? RETURNING {columns(Tip)}
                 """,
                 (text, evidence, db_time(at), tip.id),
-            )
-        return Tip(tip.id, tip.craft, text, evidence, tip.formed_at)
+            ).fetchone()
+        return from_row(Tip, row)
 
     def _drop(self, tip_id: int, at: datetime) -> None:
         with transaction(self.conn):
             self.conn.execute(
                 "UPDATE know_how SET dropped_at = ? WHERE id = ?", (db_time(at), tip_id)
             )
-
-
-def _tip(row: sqlite3.Row) -> Tip:
-    return Tip(
-        id=row["id"],
-        craft=row["craft"],
-        text=row["text"],
-        evidence=row["evidence"],
-        formed_at=parse_db_time(row["formed_at"]),
-        hazy=bool(row["hazy"]),
-    )

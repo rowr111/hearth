@@ -1,31 +1,23 @@
 """People: who may write to the resident, and how it knows them.
 
-The owner is not one of them here: their internal key is always KEEPER, and the
-resident calls them what the identity file says. Everyone else is a person with an
-invite: their internal key is a UUID, never shown, and they are known by the username
-they chose, to the resident and to everyone who visits.
-
-A username is checked before it is saved: letters and digits of any language, with a
-single space, hyphen or underscore between them, and nothing that would stand for
-someone else in what the resident is told ("you", "someone"), sound like hearth's own
-voice ("system"), or have the owner's word, "keeper", anywhere in it. Names are
-compared as they are folded (see words.fold), so "The_Keeper", "the keeper" and
-"TheKeeper" are one name, and no two people can share one.
-
-The owner can revoke a person's invite, for good. A revoked person keeps their name,
-since their letters and the resident's memories of them do, and no one else can take
-it.
+The owner is always KEEPER, called what the identity file says. Everyone else has an
+invite: an internal UUID, never shown, and the username they chose, known to the
+resident and every visitor. A username is letters and digits of any language, with a
+single space, hyphen or underscore between them, never standing for someone else
+("you", "someone"), sounding like hearth ("system") or holding "keeper"; names are
+compared folded (see words.fold), so no two people share one. A revoked invite is
+revoked for good, and its person keeps their name.
 """
 
 import re
 import sqlite3
 import unicodedata
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from hearth.storage import db_time, parse_db_time, parse_db_time_or_none, transaction
+from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import fold
 
 KEEPER = "keeper"
@@ -156,23 +148,22 @@ class People:
         """Save a new person, who came at `at`, under `username`. Raises
         PersonError if the username cannot be one, or is someone else's."""
         name = clean_username(username, self.taken)
-        person = Person(str(uuid.uuid4()), name, at)
         try:
             with transaction(self.conn):
-                self.conn.execute(
+                row = self.conn.execute(
                     "INSERT INTO people (id, username, folded, came_at) "
-                    "VALUES (?, ?, ?, ?)",
-                    (person.id, name, fold(name), db_time(at)),
-                )
+                    f"VALUES (?, ?, ?, ?) RETURNING {columns(Person)}",
+                    (str(uuid.uuid4()), name, fold(name), db_time(at)),
+                ).fetchone()
         except sqlite3.IntegrityError as error:
             raise PersonError(
                 f'"{name}" is someone else\'s username.', reason="taken"
             ) from error
-        return person
+        return from_row(Person, row)
 
     def get(self, person_id: str) -> Person | None:
         """The person with the internal key `person_id`, if there is one."""
-        found = self._select("WHERE id = ?", (person_id,))
+        found = self._select("id = ?", (person_id,))
         return found[0] if found else None
 
     def friend(self, person_id: str) -> Person | None:
@@ -183,7 +174,7 @@ class People:
 
     def everyone(self) -> list[Person]:
         """Everyone with an invite, revoked or not, by their names."""
-        return self._select("ORDER BY folded")
+        return self._select("TRUE")
 
     def search(self, words: str) -> list[Person]:
         """Everyone whose username has `words` in it, compared as names are (see
@@ -191,7 +182,7 @@ class People:
         folded = fold(words)
         if not folded:
             return self.everyone()
-        return self._select("WHERE instr(folded, ?) > 0 ORDER BY folded", (folded,))
+        return self._select("instr(folded, ?) > 0", (folded,))
 
     def revoke(self, person_id: str, at: datetime) -> Person | None:
         """Revoke a person's invite at `at`, for good, and return them; one revoked
@@ -209,16 +200,10 @@ class People:
         rows = self.conn.execute("SELECT id, username FROM people").fetchall()
         return {KEEPER: keeper} | {row["id"]: row["username"] for row in rows}
 
-    def _select(self, rest: str, params: tuple = ()) -> list[Person]:
+    def _select(self, where: str, values: Sequence[object] = ()) -> list[Person]:
+        """The people `where` picks, by their names."""
         rows = self.conn.execute(
-            f"SELECT id, username, came_at, revoked_at FROM people {rest}", params
+            f"SELECT {columns(Person)} FROM people WHERE {where} ORDER BY folded",
+            values,
         ).fetchall()
-        return [
-            Person(
-                id=row["id"],
-                username=row["username"],
-                came_at=parse_db_time(row["came_at"]),
-                revoked_at=parse_db_time_or_none(row["revoked_at"]),
-            )
-            for row in rows
-        ]
+        return [from_row(Person, row) for row in rows]

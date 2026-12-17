@@ -9,7 +9,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
-from hearth.storage import db_time, how_many, parse_db_time, transaction
+from hearth.storage import columns, db_time, from_row, how_many, transaction
 
 # The minds that follow rules instead of asking a model (see mind).
 RULE_MINDS = frozenset({"autopilot", "scripted"})
@@ -58,38 +58,25 @@ class Thoughts:
     def latest(self, limit: int) -> list[Thought]:
         """The latest `limit` thoughts, newest first."""
         rows = self.conn.execute(
-            f"SELECT {_COLUMNS} FROM thoughts ORDER BY at DESC, id DESC LIMIT ?",
+            f"SELECT {columns(Thought)} FROM thoughts "
+            "ORDER BY at DESC, id DESC LIMIT ?",
             (limit,),
         ).fetchall()
-        return [_thought(row) for row in rows]
+        return [from_row(Thought, row) for row in rows]
 
     def between(self, start: datetime, end: datetime) -> list[Thought]:
         """The thoughts from `start` up to `end`, oldest first."""
         rows = self.conn.execute(
             f"""
-            SELECT {_COLUMNS} FROM thoughts WHERE at >= ? AND at < ?
+            SELECT {columns(Thought)} FROM thoughts WHERE at >= ? AND at < ?
             ORDER BY at, id
             """,
             (db_time(start), db_time(end)),
         ).fetchall()
-        return [_thought(row) for row in rows]
+        return [from_row(Thought, row) for row in rows]
 
     def count_between(self, start: datetime, end: datetime) -> int:
         """How many thoughts there were from `start` up to `end`."""
         return how_many(
             self.conn, "thoughts", "at >= ? AND at < ?", (db_time(start), db_time(end))
         )
-
-
-_COLUMNS = "at, place, consider, moves, because, made_by"
-
-
-def _thought(row: sqlite3.Row) -> Thought:
-    return Thought(
-        at=parse_db_time(row["at"]),
-        place=row["place"],
-        consider=row["consider"],
-        moves=tuple(json.loads(row["moves"])),
-        because=row["because"],
-        made_by=row["made_by"],
-    )

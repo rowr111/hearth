@@ -2,8 +2,10 @@ import sqlite3
 import threading
 import time
 from contextlib import closing, nullcontext
-from datetime import UTC, datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -518,3 +520,57 @@ def test_every_table_is_known():
     assert {"meta", "state", "feed", "memories", "letters", "wishes"} <= storage.TABLES
     assert "people" in storage.TABLES
     assert {"measurements", "beliefs"} <= storage.TABLES
+
+
+type Shade = Literal["light", "dark"]
+
+
+@dataclass(frozen=True)
+class Kept:
+    id: int
+    shade: Shade
+    note: str | None
+    at: datetime
+    seen_at: datetime | None
+    day: date
+    shown: bool
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Grouped:
+    name: str
+    parts: tuple[int, ...]
+
+
+def _row(sql: str) -> sqlite3.Row:
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.row_factory = sqlite3.Row
+        return conn.execute(sql).fetchone()
+
+
+def test_a_row_is_read_into_a_dataclass_by_each_field_s_type():
+    row = _row(
+        "SELECT 3 AS id, 'dark' AS shade, NULL AS note,"
+        " '2026-12-17T09:00:00+00:00' AS at, NULL AS seen_at, '2026-12-17' AS day,"
+        """ 1 AS shown, '["a", "b"]' AS tags"""
+    )
+    kept = storage.from_row(Kept, row)
+    morning = datetime(2026, 12, 17, 9, tzinfo=UTC)
+    assert kept == Kept(
+        3, "dark", None, morning, None, date(2026, 12, 17), True, ("a", "b")
+    )
+    assert kept.shown is True
+
+
+def test_a_field_not_stored_as_it_is_must_be_given():
+    row = _row("SELECT 'x' AS name, '[1, 2]' AS parts")
+    with pytest.raises(TypeError):
+        storage.from_row(Grouped, row)
+    assert storage.from_row(Grouped, row, parts=(1, 2)).parts == (1, 2)
+
+
+def test_columns_names_a_column_for_each_field():
+    assert storage.columns(Grouped) == "name, parts"
+    assert storage.columns(Grouped, of="g", leave_out={"parts"}) == "g.name"
+    assert storage.columns(Grouped, renamed={"name": "title"}) == "title AS name, parts"

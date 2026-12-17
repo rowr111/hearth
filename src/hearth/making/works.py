@@ -1,13 +1,8 @@
 """What the resident makes, kept as works: writing from the den's desk, kept in the
-gallery's cabinet; paintings from the workshop's easel, each picture a WebP named
-by its number; and tunes from its keyboard. A piece may be one part of a serial,
-which keeps a summary so far for the next. Paintings hang in the gallery's frames
-and tunes play in its jukebox, or are put away; a reworked tune is a new version
-linked to the one before, and takes its place.
-
-A work counts toward mastering its interest once it has gone out into the world.
-Every go is kept as it begins, kept or not, as each costs; the limits below hold
-whatever the writer says.
+gallery's cabinet; paintings from the workshop's easel, each a WebP named by its
+number; and tunes from its keyboard. A piece may be part of a serial; a reworked
+tune is a new version linked to the one before. A work counts toward mastering its
+interest once it has gone out into the world.
 """
 
 import random
@@ -23,11 +18,12 @@ from hearth.making.paintings import MOST_SUBJECT_CHARS
 from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
 from hearth.storage import (
+    columns,
     db_time,
     exists,
+    from_row,
     how_many,
     parse_db_time,
-    parse_db_time_or_none,
     random_offset,
 )
 from hearth.town.clock import reflection_span, to_local, today_span
@@ -162,7 +158,8 @@ class Works:
         rows = self.conn.execute(
             f"{WORKS} WHERE kind = ? AND slot IS NOT NULL", (kind,)
         )
-        return {work.slot: work for work in map(_work, rows) if work.slot}
+        works = (from_row(Work, row) for row in rows)
+        return {work.slot: work for work in works if work.slot}
 
     def any_shown(self, kind: Kind) -> bool:
         return exists(self.conn, "works", "kind = ? AND slot IS NOT NULL", (kind,))
@@ -174,7 +171,7 @@ class Works:
             "ORDER BY made_at DESC, id DESC",
             (kind,),
         )
-        return [_work(row) for row in rows]
+        return [from_row(Work, row) for row in rows]
 
     def put_up(self, work_id: int, kind: Kind, slot: int) -> Work | None:
         """Show a work in `slot`, taking down what was there: what came down. Raises
@@ -308,7 +305,7 @@ class Works:
             """,
             (work.before,),
         )
-        return [_work(row) for row in rows]
+        return [from_row(Work, row) for row in rows]
 
     def to_rework(self) -> list[Work]:
         """The tunes it may rework, newest first: those reworked fewer than
@@ -320,7 +317,7 @@ class Works:
             "ORDER BY made_at DESC, id DESC",
             (MUSIC, MOST_REWORKINGS, reworked_last),
         )
-        return [_work(row) for row in rows]
+        return [from_row(Work, row) for row in rows]
 
     def played_on(self, day: date) -> list[Work]:
         """What it made up at the keyboard on the town day `day`, in order."""
@@ -434,14 +431,14 @@ class Works:
     def work(self, work_id: int) -> Work | None:
         """The work `work_id`, if there is one."""
         row = self.conn.execute(f"{WORKS} WHERE id = ?", (work_id,)).fetchone()
-        return _work(row) if row is not None else None
+        return from_row(Work, row) if row is not None else None
 
     def serial(self, serial_id: int) -> Serial | None:
         """The serial `serial_id`, if there is one."""
         row = self.conn.execute(
             f"{SERIALS} WHERE serials.id = ? GROUP BY serials.id", (serial_id,)
         ).fetchone()
-        return _serial(row) if row is not None else None
+        return from_row(Serial, row) if row is not None else None
 
     def open_serials(self) -> list[Serial]:
         """The serials not ended, the one written longest ago first."""
@@ -449,7 +446,7 @@ class Works:
             f"{SERIALS} WHERE serials.ended IS NULL GROUP BY serials.id "
             "ORDER BY serials.written_at, serials.id"
         )
-        return [_serial(row) for row in rows]
+        return [from_row(Serial, row) for row in rows]
 
     def writing_serials(self, archived: bool) -> dict[int, Serial]:
         """The serials among its writing in the cabinet, or in the archive, by id."""
@@ -458,14 +455,14 @@ class Works:
             "WHERE kind = ? AND archived = ?) GROUP BY serials.id",
             (WRITING, int(archived)),
         )
-        return {row["id"]: _serial(row) for row in rows}
+        return {row["id"]: from_row(Serial, row) for row in rows}
 
     def parts(self, serial_id: int) -> list[Work]:
         """The parts of the serial `serial_id`, in order."""
         rows = self.conn.execute(
             f"{WORKS} WHERE serial = ? ORDER BY part", (serial_id,)
         )
-        return [_work(row) for row in rows]
+        return [from_row(Work, row) for row in rows]
 
     def made_on(self, day: date) -> list[Work]:
         """What it wrote on the town day `day`, in order."""
@@ -488,7 +485,7 @@ class Works:
             f"{WORKS} WHERE kind = ? AND archived = ? ORDER BY made_at DESC, id DESC",
             (WRITING, int(archived)),
         )
-        return [_work(row) for row in rows]
+        return [from_row(Work, row) for row in rows]
 
     def gone_out_about(self, interest: int) -> int:
         """How many works about `interest` have gone out, a serial or a tune's
@@ -525,7 +522,7 @@ class Works:
             f"{WORKS} WHERE kind = ? ORDER BY made_at DESC, id DESC LIMIT 1 OFFSET ?",
             (WRITING, at),
         ).fetchone()
-        return _work(row)
+        return from_row(Work, row)
 
     def same_title(self, title: str) -> bool:
         """Whether `title` folds to one of the last TITLES_COMPARED pieces' or
@@ -548,7 +545,7 @@ class Works:
             "LIMIT ?",
             (kind, limit),
         )
-        return [_work(row) for row in rows]
+        return [from_row(Work, row) for row in rows]
 
     def _made_on(self, kind: Kind, day: date) -> list[Work]:
         """Its works of `kind` made on the town day `day`, in order."""
@@ -558,7 +555,7 @@ class Works:
             "ORDER BY made_at, id",
             (kind, db_time(start), db_time(end)),
         )
-        return [_work(row) for row in rows]
+        return [from_row(Work, row) for row in rows]
 
     def _titled_lately(self, kind: Kind, title: str, but: int | None = None) -> bool:
         """Whether `title` folds to one of the last TITLES_COMPARED works of `kind`,
@@ -652,15 +649,11 @@ class Works:
 
 
 # What the queries read: each work, and each serial with how many parts it has.
-WORKS = (
-    "SELECT id, kind, form, title, body, made_at, place, serial, part, subject, slot, "
-    "before, reworked, folder, archived FROM works"
-)
+WORKS = f"SELECT {columns(Work)} FROM works"
 # A work that is not an earlier version of a reworked tune.
 LATEST = "id NOT IN (SELECT before FROM works WHERE before IS NOT NULL)"
 SERIALS = (
-    "SELECT serials.id, serials.title, serials.form, serials.summary, "
-    "serials.started_at, serials.written_at, serials.ended_at, serials.ended, "
+    f"SELECT {columns(Serial, of='serials', leave_out={'parts'})}, "
     "COUNT(works.id) AS parts FROM serials LEFT JOIN works ON works.serial = serials.id"
 )
 
@@ -694,37 +687,3 @@ def fitted(text: str, most: int, what: str) -> str:
     if not text:
         raise WorkError(f"{what} cannot be empty.")
     return cut(text, most)
-
-
-def _work(row: sqlite3.Row) -> Work:
-    return Work(
-        id=row["id"],
-        kind=row["kind"],
-        form=row["form"],
-        title=row["title"],
-        body=row["body"],
-        made_at=parse_db_time(row["made_at"]),
-        place=row["place"],
-        serial=row["serial"],
-        part=row["part"],
-        subject=row["subject"],
-        slot=row["slot"],
-        before=row["before"],
-        reworked=row["reworked"],
-        folder=row["folder"],
-        archived=bool(row["archived"]),
-    )
-
-
-def _serial(row: sqlite3.Row) -> Serial:
-    return Serial(
-        id=row["id"],
-        title=row["title"],
-        form=row["form"],
-        summary=row["summary"],
-        started_at=parse_db_time(row["started_at"]),
-        written_at=parse_db_time(row["written_at"]),
-        parts=row["parts"],
-        ended_at=parse_db_time_or_none(row["ended_at"]),
-        ended=row["ended"],
-    )
