@@ -1,18 +1,13 @@
-"""Painting at the workshop's easel, with the big model only: painting (PAINT_SCHEMA),
-then stepping back to look at it (LOOK_SCHEMA), with the prompts that ask for them
-and reading the answers.
-
-It is shown its day, its notes on painting, its last paintings, and the subjects
-resting for now, which it is asked to leave be (checked in code, after). It keeps
-to what suits a gentle, all-ages town, and the picture is checked after too. What
-it paints, and in what colors, is its own choice. The scripted painter paints a
-plain little landscape and hangs it nowhere.
+"""Painting at the workshop's easel with the big model only, then stepping back to look
+at it. It is shown its day, its notes on painting, its last paintings and the subjects
+resting for now (checked in code after, as the picture is). What and how it paints is
+its own choice, kept to what suits a gentle, all-ages town. The scripted painter
+paints a plain little landscape and hangs it nowhere.
 """
 
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Protocol
 
 from hearth.making.paintings import (
@@ -30,13 +25,11 @@ from hearth.making.paintings import (
 )
 from hearth.making.unread import Unread
 from hearth.making.works import FRAMES, MOST_TITLE_CHARS, PAINTING, Work
-from hearth.remembering.memory import FeedEntry
-from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.answers import STRING, json_object, object_schema, texts
 from hearth.thinking.brain import ModelThinker, Question
-from hearth.thinking.prompts import bulleted, day_lines, introduction
+from hearth.thinking.prompts import AtWork, bulleted, introduction
 from hearth.thinking.providers.request import Picture
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
@@ -53,9 +46,8 @@ log = logging.getLogger(__name__)
 # MOST_SHAPES shapes, or what it would change in one.
 PAINT_MAX_TOKENS = 16000
 LOOK_MAX_TOKENS = 12000
-# The painting's form, title, subject and text, and what it is about; and, looking
-# at it, its mending, whether to hang it, and which frame's painting comes down for
-# it (0 for none).
+# The painting's form, title, subject, text and what it is about; then, looking at
+# it, its mending, whether to hang it, and the frame emptied for it (0 for none).
 PAINT_SCHEMA = object_schema(
     {
         "form": STRING,
@@ -127,19 +119,10 @@ one another mix like thin layers of paint."""
 
 @dataclass(frozen=True, slots=True)
 class PaintingContext:
-    """What the resident has to go on, at the easel: the time, what it is doing, its
-    day so far, how it feels, what comes to mind, what it is into and in the middle
-    of, its latest notes on painting, its last painting, the titles and subjects of
-    the ones before (newest first), and the subject words resting for now."""
+    """What the resident has to go on at the easel, besides `at_work`: its `last`
+    painting, the ones before (newest first), and the subject words `resting` now."""
 
-    now: datetime
-    feelings: str
-    doing: str = ""
-    today: Sequence[FeedEntry] = ()
-    known: Sequence[str] = ()
-    interests: Sequence[str] = ()
-    threads: Sequence[str] = ()
-    practice_notes: Sequence[PracticeNote] = ()
+    at_work: AtWork
     last: Work | None = None
     earlier: Sequence[Work] = ()
     resting: frozenset[str] = field(default_factory=frozenset)
@@ -147,10 +130,9 @@ class PaintingContext:
 
 @dataclass(frozen=True, slots=True)
 class Painted:
-    """What it painted: its form ("a sketch"), title and subject ("the pond at
-    dusk"), each in its own words, and the painting's text as it wrote it; and the
-    name of what it is into that it is about, if any (`about`, see
-    thinking.about)."""
+    """What it painted: its form ("a sketch"), title and subject ("the pond at dusk"),
+    in its own words; the painting's text as it wrote it; and the name of what it is
+    into that it is `about`, if any."""
 
     form: str
     title: str
@@ -292,7 +274,7 @@ def paint_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
 
 
 def paint_prompt(context: PaintingContext) -> str:
-    parts = day_lines(context, "painting")
+    parts = context.at_work.lines()
     if context.last is not None:
         parts += ["", "The last thing you painted:", *_work(context.last)]
     parts += bulleted(
@@ -315,7 +297,7 @@ def paint_prompt(context: PaintingContext) -> str:
         "",
         (
             "Answer with its form, its title, its subject and the painting itself. "
-            f"{about_ask(context.interests)}"
+            f"{about_ask(context.at_work.interests)}"
         ),
     ]
     return "\n".join(parts)

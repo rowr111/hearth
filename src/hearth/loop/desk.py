@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 
 
 class Desk(Maker):
+    craft = WRITING
+
     def __init__(
         self,
         life: Life,
@@ -107,19 +109,10 @@ class Desk(Maker):
             memory.add_feed(
                 at, "did", f'let "{serial.title}" go, after leaving it so long'
             )
-        today = self.life.feed_today(at)
         open_serials = self.works.open_serials()
         latest = self.works.latest(TITLES_SHOWN + 1)
         context = PieceContext(
-            now=at,
-            today=today,
-            feelings=self.life.needs.describe(),
-            doing=doing,
-            interests=self.life.described_interests(at),
-            threads=self.life.described_threads(),
-            # Anyone may read what it writes, so nothing tied to a person.
-            known=self.life.known_in_public(today, place, at),
-            practice_notes=self.crafting.earlier_notes("writing"),
+            self._at_work(at, place, doing),
             serials=[
                 OpenSerial(serial, next(iter(self.works.parts(serial.id)[-1:]), None))
                 for serial in open_serials

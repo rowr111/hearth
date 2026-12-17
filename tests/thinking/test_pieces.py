@@ -10,7 +10,7 @@ from fakes import PRICES, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
-from hearth.making.works import MOST_OPEN, Serial, Work
+from hearth.making.works import MOST_OPEN, WRITING, Serial, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.thinking.brain import Brain
@@ -24,6 +24,7 @@ from hearth.thinking.pieces import (
     piece_prompt,
     piece_system_prompt,
 )
+from hearth.thinking.prompts import AtWork
 from hearth.thinking.writer import ModelWriter, ScriptedWriter
 from hearth.town.clock import ManualClock
 
@@ -46,17 +47,20 @@ LANTERN = Serial(
 )
 
 
-def context(**more):
-    return PieceContext(
+def context(interests=(), practice_notes=(), **more):
+    at_work = AtWork(
         now=EVENING,
+        craft=WRITING,
         today=[
             FeedEntry(1, EVENING - timedelta(hours=2), "noticed", "saw a heron"),
             FeedEntry(2, EVENING - timedelta(hours=1), "did", "started writing"),
         ],
         feelings="You feel calm.",
         doing="writing at the desk",
-        **more,
+        interests=interests,
+        practice_notes=practice_notes,
     )
+    return PieceContext(at_work, **more)
 
 
 def answer(**more):

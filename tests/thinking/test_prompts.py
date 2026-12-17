@@ -10,7 +10,6 @@ from hearth.remembering.nights import Night
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking import prompts
-from hearth.thinking.composing import TuneContext
 from hearth.town.clock import ManualClock
 from hearth.town.weather import Weather
 from hearth.town.world import World, parse_town
@@ -471,8 +470,9 @@ def test_its_day_is_told_with_its_notes_on_the_craft():
         FeedEntry(2, MORNING - timedelta(hours=1), "noticed", "rain on the roof"),
     ]
     note = PracticeNote(MORNING - timedelta(days=1), "music", "Slower is better.")
-    context = TuneContext(
+    at_work = prompts.AtWork(
         MORNING,
+        "music",
         "You feel content.",
         doing="making up a tune at the old keyboard",
         today=today,
@@ -481,7 +481,7 @@ def test_its_day_is_told_with_its_notes_on_the_craft():
         threads=["mending the pocket watch"],
         practice_notes=[note],
     )
-    lines = prompts.day_lines(context, "music")
+    lines = at_work.lines()
     assert lines[1] == "You are making up a tune at the old keyboard."
     # What it only started is left out.
     assert "Today so far:" in lines

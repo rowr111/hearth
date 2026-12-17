@@ -102,7 +102,7 @@ def test_at_the_easel_it_paints_looks_mends_and_keeps_its_painting(conn, tmp_pat
         "WHERE text = 'painted a sketch, \"Noon Sun\", of the sun'"
     ).fetchone()
     [context] = painter.contexts
-    assert context.doing == "painting at the easel"
+    assert context.at_work.doing == "painting at the easel"
     assert (context.last, context.earlier, context.resting) == (None, [], frozenset())
     # The note on the go at painting is told what it painted, and what it made of
     # it.
@@ -129,7 +129,7 @@ def test_a_painting_about_what_it_is_into_is_kept_as_about_it(conn, tmp_path):
     loop, clock = easel_loop(conn, tmp_path, painter, interests=interests)
     paint_at_the_easel(loop, clock)
     [context] = painter.contexts
-    assert context.interests == ["the sun"]
+    assert context.at_work.interests == ["the sun"]
     [(sun,)] = conn.execute("SELECT id FROM interests WHERE name = 'the sun'")
     [(interest,)] = conn.execute("SELECT interest FROM works")
     assert interest == sun

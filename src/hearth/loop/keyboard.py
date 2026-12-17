@@ -29,6 +29,8 @@ log = logging.getLogger(__name__)
 
 
 class Keyboard(Maker):
+    craft = MUSIC
+
     def __init__(
         self,
         life: Life,
@@ -36,9 +38,8 @@ class Keyboard(Maker):
         works: Works | None = None,
         composer: Composer | None = None,
     ) -> None:
-        """`composer` makes up tunes at the workshop's keyboard, kept in `works`;
-        without both, it is not offered the keyboard. `crafting` has its notes on
-        its crafts."""
+        """`composer` makes up tunes, kept in `works`; without both, it is not offered
+        the keyboard."""
         super().__init__(life, crafting, works)
         self.composer = composer
         # The tune it reworked just now, if any, for the note on the go that follows.
@@ -47,9 +48,8 @@ class Keyboard(Maker):
         self.listened: str | None = None
 
     def can_play(self) -> bool:
-        """Whether it has it in it to make up a tune now (see situation's Able):
-        with a composer, and the day's allowance allowing it; whether it may make
-        up more today is its works' to say (see making.tunes)."""
+        """Whether it has it in it to make up a tune now: a composer, and the allowance
+        allowing it; whether it may make up more today is its works' to say."""
         return self.composer is not None and self.composer.can_play()
 
     def make(self, at: datetime, place: str, doing: str) -> None:
@@ -65,7 +65,6 @@ class Keyboard(Maker):
         if works is None or composer is None:
             return
         memory = self.life.memory
-        today = self.life.feed_today(at)
         recent = works.tunes(TUNES_SHOWN + 1)
         may = works.to_rework()
         offered = sorted(
@@ -74,16 +73,7 @@ class Keyboard(Maker):
             reverse=True,
         )
         context = TuneContext(
-            now=at,
-            feelings=self.life.needs.describe(),
-            doing=doing,
-            today=today,
-            # What it noticed today, and where it is, bring up what it knows;
-            # anyone may hear what it plays, so nothing tied to a person.
-            known=self.life.known_in_public(today, place, at),
-            interests=self.life.described_interests(at),
-            threads=self.life.described_threads(),
-            practice_notes=self.crafting.earlier_notes("music"),
+            self._at_work(at, place, doing),
             last=recent[0] if recent else None,
             earlier=recent[1:],
             to_rework=offered,

@@ -29,6 +29,7 @@ from hearth.thinking.painting import (
     parse_looked,
     parse_painted,
 )
+from hearth.thinking.prompts import AtWork
 from hearth.thinking.workshop import MOST_IMPRESSION_CHARS
 from hearth.town.clock import ManualClock
 
@@ -57,8 +58,11 @@ OLDER = Work(
 )
 
 
-def context(**more):
-    return PaintingContext(AFTERNOON, "You feel content.", **more)
+def context(doing="", interests=(), **more):
+    at_work = AtWork(
+        AFTERNOON, PAINTING, "You feel content.", doing=doing, interests=interests
+    )
+    return PaintingContext(at_work, **more)
 
 
 def looking():

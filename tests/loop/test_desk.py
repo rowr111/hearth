@@ -180,7 +180,7 @@ def test_at_the_desk_it_writes_a_piece_and_notes_what_it_thinks_of_it(conn):
         "SELECT 1 FROM memories WHERE text = 'wrote a poem, \"Heron\"'"
     ).fetchone()
     [context] = writer.contexts
-    assert context.doing == "writing at the desk"
+    assert context.at_work.doing == "writing at the desk"
     assert (context.last, context.older, context.serials) == (None, None, [])
     # The note on the go at writing is told what it wrote.
     [note] = writer.practice
@@ -199,7 +199,7 @@ def test_a_piece_about_what_it_is_into_is_kept_as_about_it(conn, about, kept):
     loop, clock = desk_loop(conn, writer, interests=interests)
     sit_at_the_desk(loop, clock)
     [context] = writer.contexts
-    assert context.interests == ["herons"]
+    assert context.at_work.interests == ["herons"]
     [(herons,)] = conn.execute("SELECT id FROM interests WHERE name = 'herons'")
     [(interest,)] = conn.execute("SELECT interest FROM works")
     # A name it does not hold is about none of them.

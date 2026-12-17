@@ -1,18 +1,13 @@
-"""Making up a tune at the workshop's keyboard, with the big model only: composing
-it (COMPOSE_SCHEMA), then going back over it as written (LISTEN_SCHEMA), with the
-prompts that ask for them and reading the answers.
-
-The resident cannot hear, so it goes back over its tune as its notes and a plain
-description worked out in code. It is shown its day, its notes on music and its
-last tunes, and may rework one of its own tunes instead of writing a new one. It
-keeps to what suits a gentle, all-ages town; its sounds, tempo and notes are its own
-choice. The scripted composer plays a plain little tune and leaves it as it is.
+"""Making up a tune at the workshop's keyboard with the big model only, then going back
+over it as its notes and a plain description, as the resident cannot hear. It is shown
+its day, its notes on music and its last tunes, and may rework one of its own instead.
+Its sounds, tempo and notes are its own, kept to what suits a gentle, all-ages town.
+The scripted composer plays a plain little tune and leaves it as it is.
 """
 
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Protocol
 
 from hearth.making.tunes import (
@@ -36,13 +31,11 @@ from hearth.making.tunes import (
 )
 from hearth.making.unread import Unread
 from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
-from hearth.remembering.memory import FeedEntry
-from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.answers import INTEGER, STRING, json_object, object_schema, texts
 from hearth.thinking.brain import ModelThinker, Question
-from hearth.thinking.prompts import bulleted, day_lines, introduction
+from hearth.thinking.prompts import AtWork, bulleted, introduction
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
     Showing,
@@ -75,9 +68,8 @@ JUKEBOX = Showing(
     verb="put it in",
     named=lambda work: f'"{work.title}", {work.form}',
 )
-# The tune's form, title and text, which of its tunes it reworked (0 for none) and
-# what it is about; and, going back over it, its mending, whether it goes in the
-# jukebox, and what comes out for it.
+# The tune's form, title, text, the tune it reworked (0 for none) and what it's
+# about; then, going back over it, its mending, the jukebox, and what comes out.
 COMPOSE_SCHEMA = object_schema(
     {
         "form": STRING,
@@ -131,20 +123,11 @@ little out of tune with one another."""
 
 @dataclass(frozen=True, slots=True)
 class TuneContext:
-    """What the resident has to go on, at the keyboard: the time, what it is doing,
-    its day so far, how it feels, what comes to mind, what it is into and in the
-    middle of, its latest notes on music, its last tune, and the ones before
-    (newest first), and the tunes of its own it may go back to and rework, each
-    offered by its number, in order from 1."""
+    """What the resident has to go on at the keyboard, besides `at_work`: its `last`
+    tune, the ones before (newest first), and its tunes it may go back to and rework,
+    each offered by its number, from 1."""
 
-    now: datetime
-    feelings: str
-    doing: str = ""
-    today: Sequence[FeedEntry] = ()
-    known: Sequence[str] = ()
-    interests: Sequence[str] = ()
-    threads: Sequence[str] = ()
-    practice_notes: Sequence[PracticeNote] = ()
+    at_work: AtWork
     last: Work | None = None
     earlier: Sequence[Work] = ()
     to_rework: Sequence[Work] = ()
@@ -152,11 +135,9 @@ class TuneContext:
 
 @dataclass(frozen=True, slots=True)
 class Composed:
-    """What it made up: its form ("a lullaby") and title, each in its own words, the
-    tune's text as it wrote it, and, if it went back to one of the tunes it was
-    offered and reworked it, that tune's number (0 for a tune made up new); and the
-    name of what it is into that it is about, if any (`about`, see
-    thinking.about)."""
+    """What it made up: its form ("a lullaby") and title, in its own words; the tune's
+    text as it wrote it; the number of the offered tune it reworked (0 for a new one);
+    and the name of what it is into that it is `about`, if any."""
 
     form: str
     title: str
@@ -296,7 +277,7 @@ def compose_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
 
 
 def compose_prompt(context: TuneContext) -> str:
-    parts = day_lines(context, "music")
+    parts = context.at_work.lines()
     numbers = {work.id: n for n, work in enumerate(context.to_rework, start=1)}
     if context.last is not None:
         last = context.last
@@ -323,7 +304,7 @@ def compose_prompt(context: TuneContext) -> str:
             (
                 "Answer with its form, its title and the tune itself, and as "
                 "rework, the number of the tune you went back to, or 0 for a new "
-                f"one. {about_ask(context.interests)}"
+                f"one. {about_ask(context.at_work.interests)}"
             ),
         ]
     else:
@@ -331,7 +312,7 @@ def compose_prompt(context: TuneContext) -> str:
             "",
             (
                 "Answer with its form, its title and the tune itself, and 0 as "
-                f"rework. {about_ask(context.interests)}"
+                f"rework. {about_ask(context.at_work.interests)}"
             ),
         ]
     return "\n".join(parts)

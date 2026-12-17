@@ -36,6 +36,8 @@ log = logging.getLogger(__name__)
 
 
 class Easel(Maker):
+    craft = PAINTING
+
     def __init__(
         self,
         life: Life,
@@ -45,10 +47,8 @@ class Easel(Maker):
         picture_screener: PictureScreener | None = None,
         paintings_folder: Path | None = None,
     ) -> None:
-        """`painter` paints at the workshop's easel, `picture_screener` checks each
-        painting before it is kept, and `paintings_folder` is where their pictures
-        are kept, with the paintings themselves in `works`; without all four, it is
-        not offered the easel. `crafting` has its notes on its crafts."""
+        """`painter` paints, kept in `works` once `picture_screener` passes the picture,
+        which goes in `paintings_folder`; without all four, the easel is not offered."""
         super().__init__(life, crafting, works)
         self.painter = painter
         self.picture_screener = picture_screener
@@ -57,10 +57,8 @@ class Easel(Maker):
         self.looked: str | None = None
 
     def can_paint(self) -> bool:
-        """Whether it has it in it to paint now (see situation's Able): with a
-        painter, whose paintings are checked and kept, and the day's allowance
-        allowing it; whether it may paint more today is its works' to say (see
-        making.paintings)."""
+        """Whether it has it in it to paint now: all four parts there, and the allowance
+        allowing it; whether it may paint more today is its works' to say."""
         return (
             self.painter is not None
             and self.picture_screener is not None
@@ -69,14 +67,10 @@ class Easel(Maker):
         )
 
     def make(self, at: datetime, place: str, doing: str) -> None:
-        """Paint something of its own at the easel (see making.paintings and
-        thinking.painting), from its day and its own earlier paintings, then step
-        back to look at it, and mend it if it likes. It is kept, with its picture,
-        only if its subject is not resting (see making.paintings' resting) and the
-        picture passes its check (see screening); what it painted goes in its
-        memory as it is kept, and up on the gallery's wall if it chose so, looking
-        at it (see HUNG). `doing` is how the sitting reads ("painting at the
-        easel")."""
+        """Paint something of its own from its day and earlier paintings, then step back
+        to look and mend it if it likes. It is kept, with its picture, unless its
+        subject is resting or the picture fails its check; it goes in its memory, and on
+        the gallery's wall if it chose so. `doing` is how the sitting reads."""
         self.made = None
         self.looked = None
         works, painter = self.works, self.painter
@@ -88,20 +82,10 @@ class Easel(Maker):
         ):
             return
         memory = self.life.memory
-        today = self.life.feed_today(at)
         recent = works.paintings(max(SUBJECTS_COMPARED, PAINTINGS_SHOWN + 1))
         resting_now = resting(work.subject or "" for work in recent[:SUBJECTS_COMPARED])
         context = PaintingContext(
-            now=at,
-            feelings=self.life.needs.describe(),
-            doing=doing,
-            today=today,
-            # What it noticed today, and where it is, bring up what it knows;
-            # anyone may see what it paints, so nothing tied to a person.
-            known=self.life.known_in_public(today, place, at),
-            interests=self.life.described_interests(at),
-            threads=self.life.described_threads(),
-            practice_notes=self.crafting.earlier_notes("painting"),
+            self._at_work(at, place, doing),
             last=recent[0] if recent else None,
             earlier=recent[1 : PAINTINGS_SHOWN + 1],
             resting=resting_now,

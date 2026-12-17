@@ -29,6 +29,7 @@ from hearth.thinking.composing import (
     parse_composed,
     parse_listened,
 )
+from hearth.thinking.prompts import AtWork
 from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 3, 15).astimezone()
@@ -54,8 +55,11 @@ OLDER = Work(
 )
 
 
-def context(**more):
-    return TuneContext(AFTERNOON, "You feel content.", **more)
+def context(doing="", interests=(), **more):
+    at_work = AtWork(
+        AFTERNOON, MUSIC, "You feel content.", doing=doing, interests=interests
+    )
+    return TuneContext(at_work, **more)
 
 
 def listening():

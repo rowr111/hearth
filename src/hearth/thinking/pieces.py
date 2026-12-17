@@ -5,11 +5,8 @@ writes a piece on its own, or begins or goes on with a serial, as it chooses.
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 
 from hearth.making.works import MOST_OPEN, MOST_WORDS, Serial, Work
-from hearth.remembering.memory import FeedEntry
-from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.answers import (
@@ -20,7 +17,7 @@ from hearth.thinking.answers import (
     object_schema,
     texts,
 )
-from hearth.thinking.prompts import bulleted, day_lines, introduction
+from hearth.thinking.prompts import AtWork, bulleted, introduction
 from hearth.town.clock import town_moment
 
 # The serial it goes on with is NONE, NEW (named in serial_title) or an open one's
@@ -52,19 +49,11 @@ class OpenSerial:
 
 @dataclass(frozen=True, slots=True)
 class PieceContext:
-    """What the resident has to go on at the desk: `doing`, how the sitting reads;
-    `today`'s feed; its latest `practice_notes` on writing; its open `serials`, and
-    whether it `may_begin` another (not while MOST_OPEN are open); its `last` piece,
-    an `older` one at random, and the `titles` of the rest lately."""
+    """What the resident has to go on at the desk, besides `at_work`: its open
+    `serials`, and whether it `may_begin` another (not while MOST_OPEN are open); its
+    `last` piece, an `older` one at random, and the `titles` of the rest lately."""
 
-    now: datetime
-    today: Sequence[FeedEntry]
-    feelings: str
-    doing: str = ""
-    interests: Sequence[str] = ()
-    threads: Sequence[str] = ()
-    known: Sequence[str] = ()
-    practice_notes: Sequence[PracticeNote] = ()
+    at_work: AtWork
     serials: Sequence[OpenSerial] = ()
     may_begin: bool = True
     last: Work | None = None
@@ -112,7 +101,7 @@ def piece_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
 
 
 def piece_prompt(context: PieceContext) -> str:
-    parts = day_lines(context, "writing")
+    parts = context.at_work.lines()
     if context.serials:
         parts += ["", "Your serials still open:"]
         for open_serial in context.serials:
@@ -141,7 +130,7 @@ def piece_prompt(context: PieceContext) -> str:
             "next part; as so_far, the summary of that serial so far, this part "
             "included (empty for a piece on its own); as finished, whether this "
             "part ends it; and as put_down, the number of an open serial you are "
-            f'putting down, or "{NONE}". {about_ask(context.interests)}'
+            f'putting down, or "{NONE}". {about_ask(context.at_work.interests)}'
         ),
     ]
     return "\n".join(parts)

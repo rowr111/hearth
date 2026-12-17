@@ -6,7 +6,7 @@ part (Scene) is what is true now; neither holds internal ids.
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any
 
 from hearth.remembering.fixation import content_words
 from hearth.remembering.memory import FeedEntry, Recollection
@@ -130,50 +130,42 @@ def last_notes(nights: Sequence[Night]) -> Sequence[str]:
     return nights[-1].notes if nights else ()
 
 
-class AtWork(Protocol):
-    """What the resident has to go on as it sits down to make something: the time,
-    what it is doing, its day so far, how it feels, what comes to mind, what it is
-    into and in the middle of, and its latest notes on the craft."""
+@dataclass(frozen=True, slots=True)
+class AtWork:
+    """What the resident has to go on as it sits down to make something at its `craft`
+    ("painting"): the time, what it is `doing`, its day so far, how it feels, what
+    comes to mind (`known`), what it is into and in the middle of, and its latest
+    notes on the craft."""
 
-    @property
-    def now(self) -> datetime: ...
-    @property
-    def feelings(self) -> str: ...
-    @property
-    def doing(self) -> str: ...
-    @property
-    def today(self) -> Sequence[FeedEntry]: ...
-    @property
-    def known(self) -> Sequence[str]: ...
-    @property
-    def interests(self) -> Sequence[str]: ...
-    @property
-    def threads(self) -> Sequence[str]: ...
-    @property
-    def practice_notes(self) -> Sequence[PracticeNote]: ...
+    now: datetime
+    craft: str
+    feelings: str
+    doing: str = ""
+    today: Sequence[FeedEntry] = ()
+    known: Sequence[str] = ()
+    interests: Sequence[str] = ()
+    threads: Sequence[str] = ()
+    practice_notes: Sequence[PracticeNote] = ()
 
-
-def day_lines(context: AtWork, craft: str) -> list[str]:
-    """The opening of the prompt to make something: the time, what it is doing, its
-    day so far, how it feels, what comes to mind, what it is into and in the middle
-    of, and its latest notes on `craft` ("painting")."""
-    parts = [f"It is {town_moment(context.now)}."]
-    if context.doing:
-        parts.append(f"You are {context.doing}.")
-    parts += bulleted("Today so far:", today_so_far(context.today))
-    parts += ["", context.feelings]
-    parts += bulleted("What comes to mind:", context.known)
-    if context.interests:
-        parts += ["", into_line(context.interests)]
-    parts += bulleted("What you are in the middle of:", context.threads)
-    parts += bulleted(
-        f"Your latest notes on {craft}:",
-        (
-            f"{day_text(day_number(note.at))}: {note.text}"
-            for note in context.practice_notes
-        ),
-    )
-    return parts
+    def lines(self) -> list[str]:
+        """The opening of the prompt to make something."""
+        parts = [f"It is {town_moment(self.now)}."]
+        if self.doing:
+            parts.append(f"You are {self.doing}.")
+        parts += bulleted("Today so far:", today_so_far(self.today))
+        parts += ["", self.feelings]
+        parts += bulleted("What comes to mind:", self.known)
+        if self.interests:
+            parts += ["", into_line(self.interests)]
+        parts += bulleted("What you are in the middle of:", self.threads)
+        parts += bulleted(
+            f"Your latest notes on {self.craft}:",
+            (
+                f"{day_text(day_number(note.at))}: {note.text}"
+                for note in self.practice_notes
+            ),
+        )
+        return parts
 
 
 @dataclass(frozen=True, slots=True)

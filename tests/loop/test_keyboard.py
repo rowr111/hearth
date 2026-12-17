@@ -96,7 +96,7 @@ def test_at_the_keyboard_it_composes_listens_mends_and_keeps_its_tune(conn):
         "SELECT 1 FROM memories WHERE text = 'made up a lullaby, \"Rain on the Roof\"'"
     ).fetchone()
     [context] = composer.contexts
-    assert context.doing == "making up a tune at the old keyboard"
+    assert context.at_work.doing == "making up a tune at the old keyboard"
     assert (context.last, context.earlier) == (None, [])
     # The note on the go at music is told what it made up, and what it made of it.
     [note] = loop.crafting.writer.practice
@@ -122,7 +122,7 @@ def test_a_tune_about_what_it_is_into_is_kept_as_about_it(conn):
     loop, clock = keyboard_loop(conn, composer, interests=interests)
     play_at_the_keyboard(loop, clock)
     [context] = composer.contexts
-    assert context.interests == ["rain"]
+    assert context.at_work.interests == ["rain"]
     [(rain,)] = conn.execute("SELECT id FROM interests WHERE name = 'rain'")
     [(interest,)] = conn.execute("SELECT interest FROM works")
     assert interest == rain
