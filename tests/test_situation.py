@@ -1,6 +1,9 @@
 """What is true for the resident right now, as situation.Situation works it out for
 the loop's world and the Details page's alike."""
 
+from dataclasses import fields
+from types import SimpleNamespace
+
 from fakes import NOW, TOWN
 from gifting import BELL, CAKE
 
@@ -11,6 +14,7 @@ from hearth.situation import AbleToAll, Situation, place_notices
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
+from hearth.town.moves import CONDITIONS
 
 
 class TooTired(AbleToAll):
@@ -22,6 +26,30 @@ class TooTired(AbleToAll):
 
     def can_play(self) -> bool:
         return False
+
+
+class SaysYes:
+    """Every record at once, saying yes to whatever it is asked; it holds `held`."""
+
+    def __init__(self, held: object = None) -> None:
+        self.held = lambda: held
+
+    def __getattr__(self, name: str) -> object:
+        return lambda *args: True
+
+
+def test_every_condition_can_come_true_and_nothing_else_does():
+    def true_holding(held):
+        everything = SaysYes(held)
+        records = Records(**{field.name: everything for field in fields(Records)})
+        return Situation(TOWN, ManualClock(NOW), records).conditions()
+
+    came_true = (
+        true_holding(None)
+        | true_holding(SimpleNamespace(wrong="its key sticks", gift=None))
+        | true_holding(SimpleNamespace(wrong=None, gift="food"))
+    )
+    assert came_true == set(CONDITIONS)
 
 
 def test_what_it_has_it_in_it_to_do_decides_the_room_to_paint_and_play(conn):

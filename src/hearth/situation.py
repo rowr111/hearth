@@ -1,10 +1,9 @@
 """What is true for the resident right now, from the database: the conditions moves
-need, what it notices at a place, what it could look up, and which activities feel
-stale or it has had enough of. The loop's world and the Details page both go by a
-Situation, so the page shows what it is told.
+need, what it notices and could look up, and which activities feel stale or it has
+had enough of. The loop's world and the Details page both go by it.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Protocol
@@ -31,9 +30,8 @@ from hearth.town.moves import Activity
 from hearth.town.weather import Weather
 from hearth.town.world import ChoreState, Town
 
-# The repetition guard: an activity other than sleep it spent more than STALE_AFTER
-# on in a day feels stale all the next day, and it has had enough of one once its
-# last ENOUGH_IN_A_ROW finished activities were all that one.
+# An activity other than sleep it spent over STALE_AFTER on in a day feels stale all
+# the next; it has had enough of one once its last ENOUGH_IN_A_ROW were all that one.
 STALE_AFTER = timedelta(hours=3)
 ENOUGH_IN_A_ROW = 3
 
@@ -59,80 +57,50 @@ def had_enough(recent: Sequence[str]) -> frozenset[str]:
     return frozenset()
 
 
-def conditions_now(
-    older_diary: bool,
-    letters: Letters | None,
-    board: Board | None,
-    finds: Finds | None,
-    weather: Weather | None,
-    something_to_look_up: bool = False,
-    room_to_write: bool = False,
-    has_works: bool = False,
-    room_to_read: bool = False,
-    room_to_paint: bool = False,
-    room_to_play: bool = False,
-    paintings_hung: bool = False,
-    tunes_in_jukebox: bool = False,
-) -> frozenset[str]:
-    """Which conditions are true right now, for the loop's world and the Details
-    page's alike. The flags are what the caller worked out: whether the diary has an
-    entry from an earlier day, whether it could look something up, whether it may
-    write, read, paint or play more today (and has it in it to), whether it has
-    written anything, and whether its paintings hang or its tunes are in the
-    jukebox."""
-    conditions = set()
-    if older_diary:
-        conditions.add("older diary")
-    if something_to_look_up:
-        conditions.add("something to look up")
-    if room_to_write:
-        conditions.add("room to write")
-    if has_works:
-        conditions.add("has works")
-    if room_to_read:
-        conditions.add("room to read")
-    if room_to_paint:
-        conditions.add("room to paint")
-    if room_to_play:
-        conditions.add("room to play")
-    if paintings_hung:
-        conditions.add("paintings hung")
-    if tunes_in_jukebox:
-        conditions.add("tunes in the jukebox")
-    if letters is not None and letters.any_unread():
-        conditions.add("mail waiting")
-    if letters is not None and letters.any_unanswered():
-        conditions.add("letter to answer")
-    if letters is not None and letters.any_read_notes():
-        conditions.add("has notes")
-    if board is not None:
-        pinned = board.how_many_pinned()
-        if pinned < BOARD_SIZE:
-            conditions.add("room on the board")
-        if pinned:
-            conditions.add("something pinned")
-    if finds is not None:
-        held = finds.held()
-        if held is not None:
-            conditions.add("holding a find")
-            if held.wrong is not None:
-                conditions.add("holding something broken")
-            # Food is eaten or put back, never kept.
-            if held.gift == "food":
-                conditions.add("holding food")
-            else:
-                conditions.add("holding something to keep")
-        elif finds.any_waiting():
-            # A gift waits in the willow's hollow, and its paws are free to take it.
-            conditions.add("a gift in the hollow")
-        if finds.any_kept():
-            conditions.add("has finds")
+def _mail(letters: Letters | None) -> Iterator[str]:
+    if letters is None:
+        return
+    if letters.any_unread():
+        yield "mail waiting"
+    if letters.any_unanswered():
+        yield "letter to answer"
+    if letters.any_read_notes():
+        yield "has notes"
+
+
+def _board(board: Board | None) -> Iterator[str]:
+    if board is None:
+        return
+    pinned = board.how_many_pinned()
+    if pinned < BOARD_SIZE:
+        yield "room on the board"
+    if pinned:
+        yield "something pinned"
+
+
+def _finds(finds: Finds | None) -> Iterator[str]:
+    if finds is None:
+        return
+    held = finds.held()
+    if held is not None:
+        yield "holding a find"
+        if held.wrong is not None:
+            yield "holding something broken"
+        # Food is eaten or put back, never kept.
+        yield "holding food" if held.gift == "food" else "holding something to keep"
+    elif finds.any_waiting():
+        # A gift waits in the willow's hollow, and its paws are free to take it.
+        yield "a gift in the hollow"
+    if finds.any_kept():
+        yield "has finds"
+
+
+def _sky(weather: Weather | None) -> Iterator[str]:
     # With no weather known, the sky counts as clear and dry.
     if weather is None or weather.clear:
-        conditions.add("clear sky")
+        yield "clear sky"
     if weather is None or not weather.wet:
-        conditions.add("dry")
-    return frozenset(conditions)
+        yield "dry"
 
 
 def to_look_up(
@@ -158,11 +126,9 @@ def place_notices(
     mending: Mending | None = None,
     finds: Finds | None = None,
 ) -> list[str]:
-    """What it notices at a place besides its chores, without doing anything: at the
-    mailbox, or in sight of it, that mail waits; at the noticeboard, what is pinned
-    and whether it is answered; at the old terminal, what it could look up
-    (`to_look_up`); at the shelf of half-mended things, what is on it and how far
-    along; and at the willow's hollow, or in sight of it, that a gift waits."""
+    """What it notices at a place besides its chores: mail waiting and a gift in the
+    hollow, there or in sight; what is pinned, and whether answered; what it could
+    look up (`to_look_up`); and what is on the shelf of half-mended things."""
     activities = town.activities_in(town.places[place])
     notices = []
     if letters is not None and letters.any_unread():
@@ -233,9 +199,8 @@ def _in_sight(town: Town, place: str, reads: str) -> list[str]:
 
 
 class Able(Protocol):
-    """What the resident has it in it to do right now, which only its run knows:
-    look things up and read, with a looker and a reader; paint and make up tunes,
-    with a painter and a composer, while the day's allowance allows it."""
+    """What the resident has it in it to do right now, which only its run knows: look
+    things up, read, and paint and make up tunes while the day's allowance allows."""
 
     def can_look_up(self) -> bool: ...
 
@@ -263,10 +228,8 @@ class AbleToAll:
 
 
 class Situation:
-    """What is true for the resident right now, worked out from `records`: without a
-    table, what it would say is not true. `able` says what it has it in it to do
-    (all of it, without), `weather` finds the weather now, and `needs` has what it
-    did last."""
+    """What is true for the resident right now, from `records` (without a table, what
+    it would say is not true), `able`, the `weather` now and its `needs`."""
 
     def __init__(
         self,
@@ -289,35 +252,41 @@ class Situation:
         self._stale_on: tuple[date, frozenset[str]] | None = None
 
     def conditions(self) -> frozenset[str]:
-        """Which conditions are true right now (see conditions_now)."""
+        """Which conditions (see moves.CONDITIONS) are true right now."""
+        return frozenset(self._conditions())
+
+    def _conditions(self) -> Iterator[str]:
         now = self.clock.now()
-        records, works, shelf = self.records, self.records.works, self.records.shelf
+        if self.older_diary(reflection_day(now)):
+            yield "older diary"
+        if self.to_look_up() is not None:
+            yield "something to look up"
+        yield from self._making(now)
+        yield from _mail(self.records.letters)
+        yield from _board(self.records.board)
+        yield from _finds(self.records.finds)
+        yield from _sky(self._weather())
+
+    def _making(self, now: datetime) -> Iterator[str]:
+        """Whether it may write, read, paint or play more today, and what it made."""
+        works, shelf = self.records.works, self.records.shelf
+        if shelf is not None and self.able.can_read() and shelf.room_to_read(now):
+            yield "room to read"
+        if works is None:
+            return
         real = partial(real_time, self.clock)
-        return conditions_now(
-            self.older_diary(reflection_day(now)),
-            records.letters,
-            records.board,
-            records.finds,
-            self._weather(),
-            something_to_look_up=self.to_look_up() is not None,
-            room_to_write=works is not None and works.room_today(now),
-            has_works=works is not None and works.any_writing(),
-            room_to_read=(
-                shelf is not None and self.able.can_read() and shelf.room_to_read(now)
-            ),
-            room_to_paint=(
-                works is not None
-                and works.room_to_paint(now, real)
-                and self.able.can_paint()
-            ),
-            room_to_play=(
-                works is not None
-                and works.room_to_play(now, real)
-                and self.able.can_play()
-            ),
-            paintings_hung=works is not None and works.any_shown(PAINTING),
-            tunes_in_jukebox=works is not None and works.any_shown(MUSIC),
-        )
+        if works.room_today(now):
+            yield "room to write"
+        if works.any_writing():
+            yield "has works"
+        if works.room_to_paint(now, real) and self.able.can_paint():
+            yield "room to paint"
+        if works.room_to_play(now, real) and self.able.can_play():
+            yield "room to play"
+        if works.any_shown(PAINTING):
+            yield "paintings hung"
+        if works.any_shown(MUSIC):
+            yield "tunes in the jukebox"
 
     def extras(self, place: str) -> Sequence[Activity]:
         """What its own crafts add to a place, by the place's key."""
