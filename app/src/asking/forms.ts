@@ -38,8 +38,8 @@ export type Act = (
 // being sent, and `act`, which sends one with the page's token, signed if the page
 // `signs` (the owner's, at the front door). Once one is done, the page's saved data
 // is forgotten and asked again, or, with `then`, the data there is fetched before
-// the page goes there. What hearth said stays through that move, and goes with any
-// other.
+// the page goes there, if the visitor is still where they sent it. What hearth said
+// stays through that move, and goes with any other.
 export function useForms(
   data: PageData,
   page: { token: string; trouble: string; signs?: boolean } | undefined,
@@ -62,11 +62,22 @@ export function useForms(
       setOutcome(null);
     }
   }, [address]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const act: Act = async (to, fields, then) => {
     if (!page) {
       return false;
     }
+    // Whether the visitor is still where they sent the form: they may go elsewhere,
+    // in the page or out of it, while it is sent.
+    const from = seen.current;
+    const stayed = () => mounted.current && seen.current === from;
     setSending(true);
     const sent = page.signs ? await signedFields(to, fields) : fields;
     const said = await send(to, { token: page.token, ...sent }, page.trouble);
@@ -74,11 +85,13 @@ export function useForms(
     if (done) {
       forgetAnswers(data.path);
     }
-    if (done && then !== undefined) {
+    if (done && then !== undefined && stayed()) {
       const query = then.split("?")[1] ?? "";
       await remember(dataPath(data, new URLSearchParams(query)));
-      moved.current = true;
-      navigate(then, { replace: true });
+      if (stayed()) {
+        moved.current = true;
+        navigate(then, { replace: true });
+      }
     } else {
       askAgain(dataPath(data, new URLSearchParams(search)));
     }

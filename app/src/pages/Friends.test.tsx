@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   canSign,
@@ -113,14 +113,14 @@ const SEARCHED: FriendsPage = {
   },
 };
 
+const REVOKED: Posted = {
+  status: 200,
+  body: { said: "Mossy's invite is revoked." },
+};
+
 // hearth: the page's data (searched, asking whether to revoke an invite, or both, as
 // the address asks), and `answer` to every form.
-function hearth(
-  answer: Posted = {
-    status: 200,
-    body: { said: "Mossy's invite is revoked." },
-  },
-) {
+function hearth(answer: Posted | (() => Promise<Posted>) = REVOKED) {
   return fakeHearth(
     (path) => ({
       ...(path.includes("revoke=") ? BUSY : QUIET),
@@ -259,6 +259,45 @@ it("what hearth said goes once the page moves on, as with a new search", async (
   await waitFor(() =>
     expect(screen.queryByText("Mossy's invite is revoked.")).toBeNull(),
   );
+});
+
+// hearth's answer to a revoke, held back until the function given back is called,
+// as when it takes a while at the front door.
+function heldRevoke() {
+  let answer = () => {};
+  const held = new Promise<Posted>((resolve) => {
+    answer = () => resolve(REVOKED);
+  });
+  hearth(() => held);
+  return answer;
+}
+
+it("keeps a search made while a revoke is sent, once it is done", async () => {
+  const answer = heldRevoke();
+  const router = showAt("/friends?revoke=mossy-id");
+  fireEvent.click(await screen.findByText("Revoke the invite"));
+  fireEvent.change(screen.getByLabelText("Search by name"), {
+    target: { value: "moss" },
+  });
+  fireEvent.click(screen.getByText("Search"));
+  await waitFor(() =>
+    expect(router.state.location.search).toBe("?revoke=mossy-id&q=moss"),
+  );
+  answer();
+  expect(await screen.findByText("Mossy's invite is revoked.")).toBeTruthy();
+  expect(router.state.location.search).toBe("?revoke=mossy-id&q=moss");
+});
+
+it("does not bring the visitor back once they have left while a revoke is sent", async () => {
+  const answer = heldRevoke();
+  const router = showAt("/friends?revoke=mossy-id");
+  fireEvent.click(await screen.findByText("Revoke the invite"));
+  // The page is gone, as when the visitor goes to another.
+  cleanup();
+  answer();
+  // Whatever the answer sets off, done.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(router.state.location.search).toBe("?revoke=mossy-id");
 });
 
 // The browser's clipboard, written to as a page copies to it.

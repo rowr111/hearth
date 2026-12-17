@@ -138,10 +138,13 @@ export type Posted = { status: number; body: unknown };
 
 // fetch, stubbed as hearth: `answers` gives what it says at each path (undefined for
 // no answer), `posted` its answer to every form, or to each by its path and fields
-// (throwing, as when hearth cannot be reached); each request is recorded.
+// (throwing, as when hearth cannot be reached, or later, as at the front door);
+// each request is recorded.
 export function fakeHearth(
   answers: (path: string) => unknown,
-  posted: Posted | ((path: string, fields: unknown) => Posted) = {
+  posted:
+    | Posted
+    | ((path: string, fields: unknown) => Posted | Promise<Posted>) = {
     status: 200,
     body: { said: "Done." },
   },
@@ -150,7 +153,7 @@ export function fakeHearth(
     if (init?.method === "POST") {
       const answer =
         typeof posted === "function"
-          ? posted(path, JSON.parse(String(init.body)))
+          ? await posted(path, JSON.parse(String(init.body)))
           : posted;
       return {
         ok: answer.status < 300,
