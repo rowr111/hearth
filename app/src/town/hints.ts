@@ -5,7 +5,7 @@
 // all, are kept in it (see kept); and the marks hold still on a device that asks
 // for less motion.
 
-import { keep, keepList, kept, keptList } from "../data/kept";
+import { keep, keepList, kept, keptList } from "../browser/kept";
 
 // Where this browser remembers that it has seen the hints, and what it keeps there;
 // and where it remembers which things have been clicked while they showed.

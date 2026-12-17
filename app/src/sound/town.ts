@@ -2,8 +2,8 @@
 // puts on from the jukebox. Made with the Web Audio API, so there are no sound
 // files; nothing plays until the page is clicked or while the tab is hidden.
 
-import { earNow, earOut, setSound, soundNow, wakeEar } from "../sound/ear";
-import { playTune, tunePlaying } from "../sound/tunes";
+import { earNow, earOut, setSound, soundNow, wakeEar } from "./ear";
+import { playTune, tunePlaying } from "./tunes";
 
 // How loud the door is at most (from 0 to 1, before the volume).
 const VOLUME = 0.3;

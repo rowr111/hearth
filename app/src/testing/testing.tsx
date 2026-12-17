@@ -14,9 +14,9 @@ import type {
   ConversationList,
   EarlierLetters,
   LetterItem,
-} from "./data/shared";
-import type { TownWords } from "./data/town";
-import type { FrameSlots } from "./Frame";
+} from "../data/shared";
+import type { TownWords } from "../data/town";
+import type { FrameSlots } from "../frame/Frame";
 
 // A town moment, with the real moment it was in its tooltip.
 export const MORNING = {

@@ -1,20 +1,14 @@
 // The speaker, in the header's corner of the pages that make sound (the Town page and
-// Its days): it turns the town's sounds on and off (see sound), and every other
+// Its days): it turns the town's sounds on and off (see town), and every other
 // sound the pages make with them, a tune playing going on unheard while they are off
-// (see sound/ear), dimmed while it is on but not yet heard, with its titles in the
+// (see ear), dimmed while it is on but not yet heard, with its titles in the
 // page's language; and beside it, the volume of every sound the pages make, a tune
-// played included (see sound/ear).
+// played included (see ear).
 
 import { useEffect, useSyncExternalStore } from "react";
 import type { SpeakerWords } from "../data/frame";
-import {
-  setVolume,
-  soundNow,
-  volumeNow,
-  wakeIfOn,
-  watchEar,
-} from "../sound/ear";
-import { toggleSound } from "./sound";
+import { setVolume, soundNow, volumeNow, wakeIfOn, watchEar } from "./ear";
+import { toggleSound } from "./town";
 
 // The speaker as it shows on and off: emoji, made from their code points so this
 // file stays plain ASCII (a speaker with sound waves, and one crossed out).

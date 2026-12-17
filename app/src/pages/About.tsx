@@ -8,12 +8,12 @@
 // in (see data/me), with no one logged in too. Anywhere else, a link to that page
 // in an answer is its words alone.
 
+import { useAsked } from "../asking/asking";
 import type { AboutPage, AboutQuestion } from "../data/about";
-import { useAsked } from "../data/asking";
 import { HOW_LOGGING_IN_WORKS, ME_DATA, type Me } from "../data/me";
 import type { Part } from "../data/shared";
-import { FRAME_EVERY_MS } from "../Frame";
-import { AskedPage, Sentence } from "../shown";
+import { FRAME_EVERY_MS } from "../frame/Frame";
+import { AskedPage, Sentence } from "../shown/shown";
 
 export function About() {
   const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);

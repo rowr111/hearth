@@ -2,10 +2,10 @@
 // and a reworked one with its earlier versions under it.
 
 import { useEffect, useState } from "react";
-import type { PlayedWork } from "./data/shared";
-import { SaidText, Sentence } from "./shown";
-import { setSound, soundNow } from "./sound/ear";
-import { playTune, stopTune } from "./sound/tunes";
+import type { PlayedWork } from "../data/shared";
+import { SaidText, Sentence } from "../shown/shown";
+import { setSound, soundNow } from "../sound/ear";
+import { playTune, stopTune } from "../sound/tunes";
 
 // Which tune is playing (by its `at`), and ways to play, stop or stop all; leaving
 // the page stops it.

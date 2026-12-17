@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import "../../web/style.css";
-import { Frame } from "./Frame";
+import { Frame } from "./frame/Frame";
 import { About } from "./pages/About";
 import { Days } from "./pages/Days";
 import { Details } from "./pages/Details";

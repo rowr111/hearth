@@ -13,10 +13,10 @@
 
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
-import { type PageData, useForms } from "../data/asking";
+import { type PageData, useForms } from "../asking/asking";
 import type { GiftForm } from "../data/town";
-import { Popup } from "../Popup";
-import { FormOutcome, Sentence } from "../shown";
+import { Popup } from "../shown/Popup";
+import { FormOutcome, Sentence } from "../shown/shown";
 
 // Where the form comes from: the Town page's panels, asked for again once a gift is
 // left (see useForms).

@@ -346,7 +346,7 @@ option:disabled {
   margin-top: 0.4rem;
 }
 
-/* A fold (see Fold in shown.tsx), opened by its heading, with a pointer. */
+/* A fold (see Fold in shown/shown.tsx), opened by its heading, with a pointer. */
 .fold > summary {
   cursor: pointer;
 }
@@ -1638,9 +1638,9 @@ header.with-me:has(.volume) {
 }
 
 /* On a phone-sized screen (40rem wide or less; the town's camera asks the same, see
-   NARROW in town/camera), a little less room at the sides, and the header in three
-   short rows: its corner along the top on its own (without the volume, as a phone
-   has its own), then the name with the button the menu folds behind, then the
+   NARROW in town/canvas/camera), a little less room at the sides, and the header in
+   three short rows: its corner along the top on its own (without the volume, as a
+   phone has its own), then the name with the button the menu folds behind, then the
    subtitle. While it is open, the menu is a list hanging from its button, boxed as
    the language picker's is. On a wider screen that button is not shown, nor are the
    menu's links that are only for a phone (see MenuLink). */
@@ -1729,15 +1729,15 @@ header.with-me:has(.volume) {
   }
 }
 
-/* The town on a phone-sized screen is seen through a camera (see town/camera): a
-   window onto it as wide as the page, which it can be dragged around in and pinched
-   closer to or further from, so a touch on it moves the town, not the page. Its
-   needs along the top have a size of their own, four to a row, as the town's pixels
-   there are the camera's, with room below them past the frame's ink edge. In the
-   frame's bottom right corner, once the town has been dragged away from the
-   resident, or in a room it is not in, the button that shows it again and follows
-   it, small and square as the frame's other buttons are. (No display of its own, so
-   "hidden" hides it.) */
+/* The town on a phone-sized screen is seen through a camera (see
+   town/canvas/camera): a window onto it as wide as the page, which it can be dragged
+   around in and pinched closer to or further from, so a touch on it moves the town,
+   not the page. Its needs along the top have a size of their own, four to a row, as
+   the town's pixels there are the camera's, with room below them past the frame's
+   ink edge. In the frame's bottom right corner, once the town has been dragged away
+   from the resident, or in a room it is not in, the button that shows it again and
+   follows it, small and square as the frame's other buttons are. (No display of its
+   own, so "hidden" hides it.) */
 
 .follow-toggle {
   position: absolute;

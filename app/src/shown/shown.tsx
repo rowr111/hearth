@@ -15,7 +15,12 @@ import {
   useState,
 } from "react";
 import { Link, useSearchParams } from "react-router";
-import { type Act, ASK_EVERY_MS, type Outcome, useAsked } from "./data/asking";
+import {
+  type Act,
+  ASK_EVERY_MS,
+  type Outcome,
+  useAsked,
+} from "../asking/asking";
 import type {
   Conversation,
   ConversationList,
@@ -31,8 +36,8 @@ import type {
   Time,
   WriteBack,
   WriteCard,
-} from "./data/shared";
-import { APP_PAGES } from "./paths";
+} from "../data/shared";
+import { APP_PAGES } from "../paths";
 
 // What was written, marked English while it has no translation yet, so a page in
 // another language shows it in a font for English.

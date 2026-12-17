@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
+import { forgetAnswers } from "../asking/asking";
 import type { NotePage } from "../data/note";
 import type { WriteBack } from "../data/shared";
 import {
@@ -20,7 +20,7 @@ import {
   MIDNIGHT,
   type Posted,
   sent,
-} from "../testing";
+} from "../testing/testing";
 import { Note } from "./Note";
 
 const WRITE: NotePage["write"] = {

@@ -20,7 +20,7 @@
 // month's opening under it when the address names it ("?month=2026-11").
 
 import { useSearchParams } from "react-router";
-import { dataPath, type PageData, useForms } from "../data/asking";
+import { dataPath, type PageData, useForms } from "../asking/asking";
 import type { LettersPage } from "../data/letters";
 import {
   AskedPage,
@@ -28,7 +28,7 @@ import {
   shownConversations,
   useLetterForms,
   Write,
-} from "../shown";
+} from "../shown/shown";
 
 // The page's data, with the month of earlier conversations open, if its address
 // names one ("?month=2026-11"): the pin to answer is the form's alone.

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { GiftForm } from "../data/town";
-import { fakeHearth, inApp, popupDialogs, sent } from "../testing";
+import { fakeHearth, inApp, popupDialogs, sent } from "../testing/testing";
 import { LeaveGift } from "./Gifts";
 
 popupDialogs();

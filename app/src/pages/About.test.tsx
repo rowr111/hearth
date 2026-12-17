@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { forgetAnswers } from "../asking/asking";
 import type { AboutPage } from "../data/about";
-import { forgetAnswers } from "../data/asking";
 import { ME_DATA, type Me } from "../data/me";
-import { fakeHearth, inApp } from "../testing";
+import { fakeHearth, inApp } from "../testing/testing";
 import { About } from "./About";
 
 const SHOWN: AboutPage = {

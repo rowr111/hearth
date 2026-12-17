@@ -1,11 +1,16 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
-import type { PlayedWork, WorkText, WrittenWork } from "../data/shared";
-import type { TownCards } from "../data/town";
-import { playTune, stopTune } from "../sound/tunes";
-import { fakeHearth, inApp, MORNING, popupDialogs } from "../testing";
-import { writingPath } from "../Works";
+import { forgetAnswers } from "../../asking/asking";
+import type { PlayedWork, WorkText, WrittenWork } from "../../data/shared";
+import type { TownCards } from "../../data/town";
+import { playTune, stopTune } from "../../sound/tunes";
+import {
+  fakeHearth,
+  inApp,
+  MORNING,
+  popupDialogs,
+} from "../../testing/testing";
+import { writingPath } from "../../works/Works";
 import {
   BookshelfPopup,
   type CardName,
@@ -20,7 +25,10 @@ import {
 popupDialogs();
 
 // The player makes sound only in a browser, so here it only notes each tune.
-vi.mock("../sound/tunes", () => ({ playTune: vi.fn(), stopTune: vi.fn() }));
+vi.mock("../../sound/tunes", () => ({
+  playTune: vi.fn(),
+  stopTune: vi.fn(),
+}));
 
 // The Japanese comma, as its code so this file stays plain ASCII.
 const JAPANESE_COMMA = String.fromCharCode(0x3001);

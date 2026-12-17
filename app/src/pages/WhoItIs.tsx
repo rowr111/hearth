@@ -16,7 +16,7 @@ import {
   SaidText,
   Sentence,
   Status,
-} from "../shown";
+} from "../shown/shown";
 
 export function WhoItIs() {
   return (

@@ -9,10 +9,17 @@
 // redrawn, so the town itself is never interrupted. Its speaker goes in the header's
 // corner (see Speaker).
 
-import { ASK_EVERY_MS, useAsked } from "../data/asking";
+import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { TownPanels } from "../data/town";
-import { useSpeaker } from "../Frame";
-import { FeedItem, Items, Page, Sentence, ThoughtItem, ToPage } from "../shown";
+import { useSpeaker } from "../frame/Frame";
+import {
+  FeedItem,
+  Items,
+  Page,
+  Sentence,
+  ThoughtItem,
+  ToPage,
+} from "../shown/shown";
 import { LeaveGift } from "../town/Gifts";
 import { TownView } from "../town/TownView";
 

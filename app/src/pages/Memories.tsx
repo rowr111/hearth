@@ -4,7 +4,7 @@
 // recalling.
 
 import type { Memories as MemoriesData, MemoryItem } from "../data/memories";
-import { AskedPage, ListedSection, Sentence, Status } from "../shown";
+import { AskedPage, ListedSection, Sentence, Status } from "../shown/shown";
 
 export function Memories() {
   return (

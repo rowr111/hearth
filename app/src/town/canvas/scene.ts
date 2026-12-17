@@ -4,7 +4,7 @@
 // is true, what a click on the town hits, where a card goes beside it, and where the
 // hints' "?" marks go over what can be clicked, and what each is named on hover.
 
-import type { TownWords } from "../data/town";
+import type { TownWords } from "../../data/town";
 import { lowLight } from "./light";
 import type { Picture, Pictures } from "./pictures";
 import type { Animated, Placed, Tile, TownMap, TownState } from "./types";

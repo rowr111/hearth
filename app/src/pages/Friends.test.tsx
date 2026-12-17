@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
-import type { FriendsPage } from "../data/friends";
+import { forgetAnswers } from "../asking/asking";
 import {
   canSign,
   codeKey,
@@ -10,7 +9,8 @@ import {
   keptPairing,
   signature,
   signedFields,
-} from "../data/signing";
+} from "../asking/signing";
+import type { FriendsPage } from "../data/friends";
 import {
   columns,
   EVENING,
@@ -18,13 +18,13 @@ import {
   inApp,
   type Posted,
   sent,
-} from "../testing";
+} from "../testing/testing";
 import { Friends } from "./Friends";
 
 // Where this device keeps its pairing: the browser's database, which the tests
 // have none of, and what it signs with it, said by each test.
-vi.mock("../data/signing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../data/signing")>()),
+vi.mock("../asking/signing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../asking/signing")>()),
   canSign: vi.fn(() => true),
   keptPairing: vi.fn(async () => null),
   keepPairing: vi.fn(async () => {}),

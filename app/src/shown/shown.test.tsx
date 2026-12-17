@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "./data/asking";
+import { forgetAnswers } from "../asking/asking";
+import { fakeHearth, inApp } from "../testing/testing";
 import { AskedPage, Items, Page, Question, ToPage } from "./shown";
-import { fakeHearth, inApp } from "./testing";
 
 afterEach(() => {
   cleanup();

@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { volumeNow } from "../sound/ear";
-import { stopTune } from "../sound/tunes";
+import { volumeNow } from "./ear";
 import { Speaker } from "./Speaker";
+import { stopTune } from "./tunes";
 
 // The player, which makes sound only in a browser, stood in for: what is stopped
 // is only noted.
-vi.mock("../sound/tunes", () => ({ stopTune: vi.fn() }));
+vi.mock("./tunes", () => ({ stopTune: vi.fn() }));
 
 const WORDS = {
   label: "Sound",

@@ -1,7 +1,7 @@
 // Which things pinned on the noticeboard this browser has seen on the board's card,
 // so a "!" can bob over the board while something pinned is new to it.
 
-import { keepList, keptList } from "../data/kept";
+import { keepList, keptList } from "../browser/kept";
 
 // Where this browser remembers them.
 const SEEN_PINS = "hearth seen pins";

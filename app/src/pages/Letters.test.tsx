@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { askAgain, forgetAnswers } from "../data/asking";
+import { askAgain, forgetAnswers } from "../asking/asking";
 import type { LettersPage } from "../data/letters";
 import type {
   Conversation,
@@ -24,7 +24,7 @@ import {
   inApp,
   letterItem,
   sent,
-} from "../testing";
+} from "../testing/testing";
 import { Letters } from "./Letters";
 
 // A note from Mossy, and Juniper's reply.

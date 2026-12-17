@@ -21,8 +21,7 @@ import {
   type PageData,
   send,
   useForms,
-} from "../data/asking";
-import type { FriendsPage } from "../data/friends";
+} from "../asking/asking";
 import {
   canSign,
   codeKey,
@@ -35,7 +34,8 @@ import {
   publicKey,
   SIGNED,
   signature,
-} from "../data/signing";
+} from "../asking/signing";
+import type { FriendsPage } from "../data/friends";
 import { FRIENDS } from "../paths";
 import {
   AskedPage,
@@ -45,7 +45,7 @@ import {
   Question,
   Sentence,
   ToPage,
-} from "../shown";
+} from "../shown/shown";
 
 // The page's data, with its search and the question whether to revoke an invite,
 // as its address has them.

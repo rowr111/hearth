@@ -1,5 +1,5 @@
 // The Town page's data (see hearth's api.town): its panels and its cards. (The
-// town's art, map and state are the town's own: see town/types.)
+// town's art, map and state are the town's own: see town/canvas/types.)
 
 import type {
   DiaryEntry,

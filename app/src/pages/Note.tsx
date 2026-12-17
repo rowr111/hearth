@@ -18,7 +18,7 @@
 // of the form to leave a note), or above the form to write back in a conversation.
 
 import { useSearchParams } from "react-router";
-import { type Act, dataPath, type PageData, useForms } from "../data/asking";
+import { type Act, dataPath, type PageData, useForms } from "../asking/asking";
 import type { NotePage } from "../data/note";
 import { NOTE } from "../paths";
 import {
@@ -29,7 +29,7 @@ import {
   shownConversations,
   useLetterForms,
   Write,
-} from "../shown";
+} from "../shown/shown";
 
 // The page's data, with the question whether to take a letter down, if its address
 // asks it, and the month of earlier conversations open, if it names one.

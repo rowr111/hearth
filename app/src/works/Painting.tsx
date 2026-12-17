@@ -4,8 +4,8 @@
 // show hearth's pictures and no others. The gallery's art storage shows them as
 // small previews instead (PaintedPreviews).
 
-import type { PaintedWork } from "./data/shared";
-import { SaidText, Sentence } from "./shown";
+import type { PaintedWork } from "../data/shared";
+import { SaidText, Sentence } from "../shown/shown";
 
 // How many pixels across, and down, every picture is, so the page keeps room for
 // one before it loads.

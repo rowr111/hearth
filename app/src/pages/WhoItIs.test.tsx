@@ -1,8 +1,8 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
+import { forgetAnswers } from "../asking/asking";
 import type { WhoItIs as WhoItIsData } from "../data/whoItIs";
-import { columns, fakeHearth, inApp, listed } from "../testing";
+import { columns, fakeHearth, inApp, listed } from "../testing/testing";
 import { WhoItIs } from "./WhoItIs";
 
 const SHOWN: WhoItIsData = {

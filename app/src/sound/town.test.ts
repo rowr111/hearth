@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { playTune, tunePlaying } from "../sound/tunes";
-import { putOn, toggleSound } from "./sound";
+import { putOn, toggleSound } from "./town";
+import { playTune, tunePlaying } from "./tunes";
 
 // jsdom has no sound: here it is awake, as after a click, but turning it on never
 // finishes, so the door never plays. The sound starts off.
 const sound = vi.hoisted(() => ({ on: false }));
-vi.mock("../sound/ear", () => ({
+vi.mock("./ear", () => ({
   earNow: () => ({ state: "running" }),
   earOut: vi.fn(),
   setSound: (on: boolean) => {
@@ -15,7 +15,7 @@ vi.mock("../sound/ear", () => ({
   wakeEar: () => new Promise(() => {}),
 }));
 // The player, stood in for: what it is asked to play is only noted.
-vi.mock("../sound/tunes", () => ({
+vi.mock("./tunes", () => ({
   playTune: vi.fn(),
   stopTune: vi.fn(),
   tunePlaying: vi.fn(() => false),

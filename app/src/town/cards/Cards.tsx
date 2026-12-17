@@ -2,11 +2,10 @@
 // sends it: a small card beside it, or, for those in POPUPS, a popup.
 
 import { type ReactNode, useState } from "react";
-import type { PageData } from "../data/asking";
-import type { PaintedWork, WrittenWork } from "../data/shared";
-import type { ByMonth, TownCards, WritingFolder } from "../data/town";
-import { PaintedPreviews, PaintingShown } from "../Painting";
-import { Popup } from "../Popup";
+import type { PageData } from "../../asking/asking";
+import type { PaintedWork, WrittenWork } from "../../data/shared";
+import type { ByMonth, TownCards, WritingFolder } from "../../data/town";
+import { Popup } from "../../shown/Popup";
 import {
   DiaryArticle,
   Fold,
@@ -16,9 +15,10 @@ import {
   Status,
   ToPage,
   When,
-} from "../shown";
-import { TuneList, usePlayer } from "../Tune";
-import { WorkReader, WorkTitles } from "../Works";
+} from "../../shown/shown";
+import { PaintedPreviews, PaintingShown } from "../../works/Painting";
+import { TuneList, usePlayer } from "../../works/Tune";
+import { WorkReader, WorkTitles } from "../../works/Works";
 
 // The cards that open in a popup; the rest show beside what was clicked.
 export const POPUPS = [

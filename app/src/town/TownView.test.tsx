@@ -1,14 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
+import { forgetAnswers } from "../asking/asking";
+import { putOn } from "../sound/town";
 import { tunePath } from "../sound/tunes";
-import { fakeHearth, TOWN_WORDS } from "../testing";
-import { putOn } from "./sound";
+import { fakeHearth, TOWN_WORDS } from "../testing/testing";
+import type { Art, TownMap, TownState } from "./canvas/types";
 import { TownView } from "./TownView";
-import type { Art, TownMap, TownState } from "./types";
 
 // Only a browser makes sound: here it can play, and a tune put on is only noted.
-vi.mock("./sound", () => ({
+vi.mock("../sound/town", () => ({
   door: vi.fn(),
   playable: () => true,
   putOn: vi.fn(),

@@ -21,15 +21,15 @@ import {
   useLocation,
   useOutletContext,
 } from "react-router";
-import { useAsked } from "./data/asking";
+import { useAsked } from "../asking/asking";
 import {
   FRAME_DATA,
   type Frame as FrameData,
   type MenuLink,
-} from "./data/frame";
-import { HOW_LOGGING_IN_WORKS, LOG_OUT, ME_DATA, type Me } from "./data/me";
-import { APP_PAGES } from "./paths";
-import { Speaker } from "./town/Speaker";
+} from "../data/frame";
+import { HOW_LOGGING_IN_WORKS, LOG_OUT, ME_DATA, type Me } from "../data/me";
+import { APP_PAGES } from "../paths";
+import { Speaker } from "../sound/Speaker";
 
 // How often the frame is asked for again, in milliseconds. It seldom changes: most
 // often, the version of what hearth serves (see useReloadWhenChanged).

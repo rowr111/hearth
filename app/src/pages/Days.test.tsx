@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
+import { forgetAnswers } from "../asking/asking";
 import type { Days as DaysData } from "../data/days";
 import type { PlayedWork, Thought, WorkText } from "../data/shared";
 import { setSound, soundNow } from "../sound/ear";
@@ -12,8 +12,8 @@ import {
   listed,
   MORNING,
   popupDialogs,
-} from "../testing";
-import { writingPath } from "../Works";
+} from "../testing/testing";
+import { writingPath } from "../works/Works";
 import { Days } from "./Days";
 
 popupDialogs();

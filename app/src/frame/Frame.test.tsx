@@ -8,11 +8,11 @@ import {
 } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "./data/asking";
-import { FRAME_DATA, type Frame as FrameData } from "./data/frame";
-import { ME_DATA, type Me } from "./data/me";
+import { forgetAnswers } from "../asking/asking";
+import { FRAME_DATA, type Frame as FrameData } from "../data/frame";
+import { ME_DATA, type Me } from "../data/me";
+import { fakeHearth } from "../testing/testing";
 import { Frame, useReloadWhenChanged, useSpeaker } from "./Frame";
-import { fakeHearth } from "./testing";
 
 // A page that puts the speaker in the frame's corner, as the Town page does.
 function WithSpeaker() {

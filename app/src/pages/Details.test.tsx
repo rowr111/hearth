@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
+import { forgetAnswers } from "../asking/asking";
 import type { Details as DetailsData, Told } from "../data/details";
-import { fakeHearth, MORNING } from "../testing";
+import { fakeHearth, MORNING } from "../testing/testing";
 import { Details } from "./Details";
 
 const DETAILS: DetailsData = {

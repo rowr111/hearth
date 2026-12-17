@@ -1,8 +1,8 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
+import { forgetAnswers } from "../asking/asking";
 import type { TownPanels } from "../data/town";
-import { fakeHearth, inApp, MORNING, TOWN_WORDS } from "../testing";
+import { fakeHearth, inApp, MORNING, TOWN_WORDS } from "../testing/testing";
 import { Town } from "./Town";
 
 const PANELS: TownPanels = {

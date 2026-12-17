@@ -23,9 +23,24 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useAsked, useLoaded } from "../data/asking";
+import { useAsked, useLoaded } from "../asking/asking";
 import type { TownCards, TownWords } from "../data/town";
+import { door, playable, putOn } from "../sound/town";
 import { askTune } from "../sound/tunes";
+import { NARROW, type Point, pinched } from "./canvas/camera";
+import { BUBBLE_MS, type Drawn, TownDrawing } from "./canvas/draw";
+import { type Pictures, townPictures } from "./canvas/pictures";
+import {
+  cardPlace,
+  clickableAt,
+  everyClickable,
+  frameNumber,
+  nameOf,
+  roomOf,
+  viewOf,
+  withAsked,
+} from "./canvas/scene";
+import type { Art, Placed, TownMap, TownState } from "./canvas/types";
 import {
   BookshelfPopup,
   CARDS_DATA,
@@ -38,9 +53,7 @@ import {
   StoragePopup,
   TownCard,
   WritingPopup,
-} from "./Cards";
-import { NARROW, type Point, pinched } from "./camera";
-import { BUBBLE_MS, type Drawn, TownDrawing } from "./draw";
+} from "./cards/Cards";
 import {
   clickedHints,
   hintsSeen,
@@ -48,20 +61,7 @@ import {
   lessMotion,
   seeHints,
 } from "./hints";
-import { type Pictures, townPictures } from "./pictures";
 import { newPins, seePins } from "./pins";
-import {
-  cardPlace,
-  clickableAt,
-  everyClickable,
-  frameNumber,
-  nameOf,
-  roomOf,
-  viewOf,
-  withAsked,
-} from "./scene";
-import { door, playable, putOn } from "./sound";
-import type { Art, Placed, TownMap, TownState } from "./types";
 
 // How often to ask how the resident is, and to retry a failed first load, in ms.
 export const STATE_EVERY_MS = 1000;

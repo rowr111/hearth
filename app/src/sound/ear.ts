@@ -1,5 +1,5 @@
 // The browser's sound, one for everything on the pages that makes it: the town's
-// door (see town/sound) and the tunes it made up, on Its days and at the gallery
+// door (see sound/town) and the tunes it made up, on Its days and at the gallery
 // (see tunes). Sound can only be
 // made in the browser; it is made there with the Web Audio API, so there are no
 // sound files. Browsers let a page make it only after a click, so it is made, or
@@ -8,7 +8,7 @@
 // turns it all on and off, remembered too (see setSound): off, what plays goes on
 // unheard, so once it is on again, it is heard from wherever it has got to.
 
-import { keep, kept } from "../data/kept";
+import { keep, kept } from "../browser/kept";
 
 // Where the volume is remembered in this browser, and what it is until it is set
 // (from 0 to 1).

@@ -4,12 +4,11 @@
 
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { dataPath, type PageData } from "../data/asking";
+import { dataPath, type PageData } from "../asking/asking";
 import type { Days as DaysData } from "../data/days";
 import type { PaintedWork } from "../data/shared";
-import { useSpeaker } from "../Frame";
-import { PaintedTitles, PaintingShown } from "../Painting";
-import { Popup } from "../Popup";
+import { useSpeaker } from "../frame/Frame";
+import { Popup } from "../shown/Popup";
 import {
   AskedPage,
   DiaryArticle,
@@ -18,9 +17,10 @@ import {
   SaidText,
   Status,
   ThoughtItem,
-} from "../shown";
-import { TuneItem, usePlayer } from "../Tune";
-import { WorkReader, WorkTitles } from "../Works";
+} from "../shown/shown";
+import { PaintedTitles, PaintingShown } from "../works/Painting";
+import { TuneItem, usePlayer } from "../works/Tune";
+import { WorkReader, WorkTitles } from "../works/Works";
 
 // The page's data, with today's thoughts while open ("?thoughts=1").
 const DATA: PageData = { path: "/api/days", passes: ["thoughts"] };

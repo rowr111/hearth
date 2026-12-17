@@ -14,7 +14,7 @@ export type MenuLink = {
 };
 export type LanguageChoice = { code: string; label: string; name: string };
 
-// The speaker's words, for the pages that show it (see town/Speaker): its name; its
+// The speaker's words, for the pages that show it (see sound/Speaker): its name; its
 // title on, off, or on but waiting to be heard; and the name of its volume.
 export type SpeakerWords = {
   label: string;

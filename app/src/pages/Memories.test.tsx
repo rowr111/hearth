@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../data/asking";
+import { forgetAnswers } from "../asking/asking";
 import type { Memories as MemoriesData } from "../data/memories";
-import { fakeHearth, MORNING as LONG_AGO } from "../testing";
+import { fakeHearth, MORNING as LONG_AGO } from "../testing/testing";
 import { Memories } from "./Memories";
 
 const SHOWN: MemoriesData = {

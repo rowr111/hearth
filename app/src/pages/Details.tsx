@@ -12,7 +12,7 @@ import {
   SaidText,
   Sentence,
   ThoughtItem,
-} from "../shown";
+} from "../shown/shown";
 
 export function Details() {
   return (

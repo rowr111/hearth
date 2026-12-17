@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import type { Part } from "./shared";
+import type { Part } from "../data/shared";
 import { signedFields } from "./signing";
 
 // What hearth says to something a page asked it to do: what to say, that it is
