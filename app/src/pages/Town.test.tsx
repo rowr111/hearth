@@ -112,6 +112,9 @@ it("shows the day, the weather, the needs, its thinking, the feed and what it is
     "considered",
   );
   expect(screen.getByText("a robin sang").className).toBe("what");
+  // The feed's list is marked for the stylesheet (.feed .what), as Details marks
+  // its feed's section.
+  expect(screen.getByText("a robin sang").closest(".feed")?.tagName).toBe("OL");
   // Its thought and the feed share the column beside the town.
   expect(document.getElementById("panel-right")?.className).toBe(
     "right column",

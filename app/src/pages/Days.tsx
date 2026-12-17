@@ -11,12 +11,11 @@ import { DAYS } from "../paths";
 import { Popup } from "../shown/Popup";
 import {
   AskedPage,
-  DiaryArticle,
-  Items,
+  DiaryEntries,
   ListedSection,
+  PinLine,
   SaidText,
-  Status,
-  ThoughtItem,
+  ThoughtList,
 } from "../shown/shown";
 import { PaintedTitles, PaintingShown } from "../works/Painting";
 import { TuneItem, usePlayer } from "../works/Tune";
@@ -68,13 +67,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
       <div className="column">
         <section className="diary">
           <h2>{diary.heading}</h2>
-          {diary.items.length ? (
-            diary.items.map((entry) => (
-              <DiaryArticle key={entry.at.datetime} entry={entry} />
-            ))
-          ) : (
-            <p>{diary.nothing}</p>
-          )}
+          <DiaryEntries entries={diary.items} nothing={diary.nothing} />
         </section>
         <WrittenToday works={shown.works} />
         <PaintedToday paintings={shown.paintings} />
@@ -105,13 +98,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
         <ListedSection
           className="board"
           listed={shown.board}
-          show={(pin) => (
-            <>
-              <span className={`kind kind-${pin.kind}`}>{pin.kindShown}</span>{" "}
-              <SaidText said={pin.said} />
-              <Status>{pin.answered}</Status>
-            </>
-          )}
+          show={(pin) => <PinLine pin={pin} />}
         />
       </div>
     </>
@@ -143,14 +130,7 @@ function DayThoughts({
             {thoughts.hide}
           </Link>
         </p>
-        <ol className="thoughts">
-          <Items
-            items={thoughts.items}
-            each={(thought) => (
-              <ThoughtItem key={thought.at.datetime} thought={thought} />
-            )}
-          />
-        </ol>
+        <ThoughtList thoughts={thoughts.items} />
       </>
     );
   }

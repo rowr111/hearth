@@ -6,9 +6,10 @@ import type { PaintedWork, WrittenWork } from "../../data/shared";
 import type { ByMonth, TownCards, WritingFolder } from "../../data/town";
 import { Popup } from "../../shown/Popup";
 import {
-  DiaryArticle,
+  DiaryEntries,
   Fold,
   Items,
+  PinLine,
   SaidText,
   Sentence,
   Status,
@@ -484,9 +485,7 @@ function BoardCard({ card }: { card: TownCards["board"] }) {
             items={card.items}
             show={(pin) => (
               <>
-                <span className={`kind kind-${pin.kind}`}>{pin.kindShown}</span>{" "}
-                <SaidText said={pin.said} />
-                <Status>{pin.answered}</Status>
+                <PinLine pin={pin} />
                 {pin.answer && (
                   <>
                     {" "}
@@ -536,13 +535,7 @@ function DiaryCard({ card }: { card: TownCards["diary"] }) {
     <>
       <h3>{card.title}</h3>
       <div className="diary">
-        {card.items.length > 0 ? (
-          card.items.map((entry) => (
-            <DiaryArticle key={entry.at.datetime} entry={entry} />
-          ))
-        ) : (
-          <p>{card.nothing}</p>
-        )}
+        <DiaryEntries entries={card.items} nothing={card.nothing} />
       </div>
       <p>
         <ToPage link={card.link} />

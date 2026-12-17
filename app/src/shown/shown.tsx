@@ -1,7 +1,7 @@
 // How every page shows hearth's values (see data/): text, times, sentences, links,
-// folds, lists, thoughts, feed lines, diary entries, the question before something
-// that cannot be undone, what hearth said to a form, and a page's own part. The
-// letters are beside it (see letters).
+// folds, lists, thoughts, the feed, the diary, noticeboard pins, the question
+// before something that cannot be undone, what hearth said to a form, and a page's
+// own part. The letters are beside it (see letters).
 
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -18,6 +18,7 @@ import type {
   Listed,
   PageLink,
   Part,
+  Pin,
   Said,
   Thought,
   Time,
@@ -178,8 +179,50 @@ export function ThoughtItem({ thought }: { thought: Thought }) {
   );
 }
 
+// Thoughts in order, or what to say with none (`nothing`), if anything.
+export function ThoughtList({
+  thoughts,
+  nothing,
+}: {
+  thoughts: Thought[];
+  nothing?: string;
+}) {
+  return (
+    <ol className="thoughts">
+      <Items
+        items={thoughts}
+        nothing={nothing}
+        each={(thought) => (
+          <ThoughtItem key={thought.at.datetime} thought={thought} />
+        )}
+      />
+    </ol>
+  );
+}
+
+// Lines of its feed in order, or what to say with none (`nothing`).
+export function FeedList({
+  lines,
+  nothing,
+  className,
+}: {
+  lines: FeedLine[];
+  nothing: string;
+  className?: string;
+}) {
+  return (
+    <ol className={className}>
+      <Items
+        items={lines}
+        nothing={nothing}
+        each={(line) => <FeedItem key={line.id} line={line} />}
+      />
+    </ol>
+  );
+}
+
 // A line of its feed: its town time and kind, and what happened under them.
-export function FeedItem({ line }: { line: FeedLine }) {
+function FeedItem({ line }: { line: FeedLine }) {
   return (
     <li>
       <When time={line.at} />{" "}
@@ -191,9 +234,25 @@ export function FeedItem({ line }: { line: FeedLine }) {
   );
 }
 
+// Diary entries, each an article rather than a list item, or what to say with none.
+export function DiaryEntries({
+  entries,
+  nothing,
+}: {
+  entries: DiaryEntry[];
+  nothing: string;
+}) {
+  if (!entries.length) {
+    return <p>{nothing}</p>;
+  }
+  return entries.map((entry) => (
+    <DiaryArticle key={entry.at.datetime} entry={entry} />
+  ));
+}
+
 // A diary entry: its town time, when it was really written, if the diary knows,
 // and what it says.
-export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
+function DiaryArticle({ entry }: { entry: DiaryEntry }) {
   return (
     <article>
       <When time={entry.at} />
@@ -202,6 +261,17 @@ export function DiaryArticle({ entry }: { entry: DiaryEntry }) {
         <SaidText said={entry.said} />
       </p>
     </article>
+  );
+}
+
+// A pin on the noticeboard: its kind, what it says, and whether it is answered.
+export function PinLine({ pin }: { pin: Pin }) {
+  return (
+    <>
+      <span className={`kind kind-${pin.kind}`}>{pin.kindShown}</span>{" "}
+      <SaidText said={pin.said} />
+      <Status>{pin.answered}</Status>
+    </>
   );
 }
 

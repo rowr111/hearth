@@ -44,6 +44,15 @@ export type FeedLine = {
 // what it says.
 export type DiaryEntry = { at: Time; written: string | null; said: Said };
 
+// A pin on the noticeboard (see pin_item in hearth's api/shared/mail.py): its
+// kind, by name and as shown, what it says, and whether it is answered.
+export type Pin = {
+  kind: string;
+  kindShown: string;
+  said: Said;
+  answered: string | null;
+};
+
 // Something it wrote, whole: its title, which part of its serial it is, if it is
 // one, and its text.
 export type WorkPart = { title: Said; part: string | null; said: Said };
@@ -87,9 +96,8 @@ export type TuneNotes = {
   notes: TimedNote[];
 };
 
-// A tune it made up, as the lists show it: its number (the version's, which its
-// notes are asked for by), title, time and line, and its earlier versions, newest
-// first, with the words for how many (null with none).
+// A tune it made up, as the lists show it: its version's number, title, time and
+// line, and its earlier versions, newest first, with how many (null with none).
 export type PlayedWork = {
   number: number;
   title: Said;
@@ -128,9 +136,9 @@ export type WriteCard = {
   again: string | null;
 };
 
-// A letter in a conversation: who wrote it ("You" for the reader), when, in real
-// time, and whether it is the resident's reply. Its writer alone sees whether a
-// note is waiting to be checked or was discarded.
+// A letter in a conversation: who wrote it ("You" for the reader), when, and
+// whether it is the resident's reply; its writer alone sees if it waits or was
+// discarded.
 export type LetterItem = {
   id: number;
   who: string;
@@ -152,9 +160,8 @@ export type WriteBack = {
   again: string | null;
 };
 
-// A conversation between the resident and one person: its id (for the
-// noticeboard's link), the pin it answers, its earlier letters folded away, its
-// latest oldest first, where it stands, and the form to write back.
+// A conversation with one person: its id (for the noticeboard's link), the pin it
+// answers, its earlier letters, its latest, where it stands, and the form to write.
 export type Conversation = {
   id: number;
   heading: string;

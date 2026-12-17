@@ -7,11 +7,10 @@ import { DETAILS_DATA } from "../asking/api";
 import type { Details as DetailsData, Told } from "../data/details";
 import {
   AskedPage,
-  FeedItem,
-  Items,
+  FeedList,
   SaidText,
   Sentence,
-  ThoughtItem,
+  ThoughtList,
 } from "../shown/shown";
 
 export function Details() {
@@ -22,26 +21,15 @@ export function Details() {
           {told && <ToldSection told={told} />}
           <section className="thought" id="thinking">
             <h2>{thinking.heading}</h2>
-            <ol className="thoughts">
-              <Items
-                items={thinking.thoughts}
-                nothing={thinking.nothing}
-                each={(thought) => (
-                  <ThoughtItem key={thought.at.datetime} thought={thought} />
-                )}
-              />
-            </ol>
+            <ThoughtList
+              thoughts={thinking.thoughts}
+              nothing={thinking.nothing}
+            />
             {thinking.holding && <p className="holding">{thinking.holding}</p>}
           </section>
           <section className="feed" id="feed">
             <h2>{feed.heading}</h2>
-            <ol>
-              <Items
-                items={feed.lines}
-                nothing={feed.nothing}
-                each={(line) => <FeedItem key={line.id} line={line} />}
-              />
-            </ol>
+            <FeedList lines={feed.lines} nothing={feed.nothing} />
           </section>
         </>
       )}

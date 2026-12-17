@@ -4,6 +4,7 @@ import type {
   DiaryEntry,
   Listed,
   PaintedWork,
+  Pin,
   PlayedWork,
   Said,
   Thought,
@@ -40,10 +41,5 @@ export type Days = {
   tunes: Listed<PlayedWork> & { play: string; stop: string };
   finds: Listed<{ day: string; text: string }>;
   closed: Listed<{ day: string; outcome: string; said: Said }>;
-  board: Listed<{
-    kind: string;
-    kindShown: string;
-    said: Said;
-    answered: string | null;
-  }>;
+  board: Listed<Pin>;
 };

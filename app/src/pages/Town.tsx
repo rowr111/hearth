@@ -9,8 +9,7 @@ import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { TownPanels } from "../data/town";
 import { useSpeaker } from "../frame/Frame";
 import {
-  FeedItem,
-  Items,
+  FeedList,
   Page,
   Sentence,
   Status,
@@ -119,13 +118,11 @@ function Right({ right }: { right: NonNullable<TownPanels["right"]> }) {
       </section>
       <section className="lately">
         <h2>{lately.heading}</h2>
-        <ol className="feed">
-          <Items
-            items={lately.lines}
-            nothing={lately.nothing}
-            each={(line) => <FeedItem key={line.id} line={line} />}
-          />
-        </ol>
+        <FeedList
+          lines={lately.lines}
+          nothing={lately.nothing}
+          className="feed"
+        />
         <p className="more">
           <ToPage link={lately.more} />
         </p>
