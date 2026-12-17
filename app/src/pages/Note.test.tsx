@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { forgetAnswers } from "../asking/asking";
+import { forgetAnswers, remember } from "../asking/asking";
 import type { NotePage } from "../data/note";
 import {
   columns,
@@ -157,6 +157,12 @@ function hearth(
 // The page, at `path`.
 function showAt(path: string) {
   return inApp(<Note />, path);
+}
+
+// Each path asked of hearth from the form sent to `form` on.
+function askedSince(asked: ReturnType<typeof fakeHearth>, form: string) {
+  const paths = asked.mock.calls.map(([path]) => path);
+  return paths.slice(paths.indexOf(form));
 }
 
 it("shows the form, the owner's conversations and everyone else's, each on its own card", async () => {
@@ -410,11 +416,14 @@ it("asks whether to take a letter down, and once it is, asks no more", async () 
   expect(
     screen.getByRole("link", { name: "Keep it" }).getAttribute("href"),
   ).toBe("/note");
+  await remember("/api/letters");
   fireEvent.click(screen.getByText("Hide it"));
   expect(await screen.findByText("Hidden.")).toBeTruthy();
   expect(sent(asked)).toEqual([
     ["/api/hide", { token: "the-token", letter: "7" }],
   ]);
+  // Another page's saved data asked for again, as the form may have changed it.
+  expect(askedSince(asked, "/api/hide")).toContain("/api/letters");
   expect(router.state.location.search).toBe("");
   await waitFor(() =>
     expect(screen.queryByText("Hide this note from Wren?")).toBeNull(),
@@ -454,15 +463,29 @@ it("keeps the open month and the chosen pin through taking a letter down", async
 });
 
 it("answers the resident's ask to learn a craft", async () => {
-  const asked = hearth({
-    status: 200,
-    body: { said: "Your answer is given." },
-  });
+  let answered = false;
+  const asked = fakeHearth(
+    async () => {
+      if (!answered) {
+        return ASKING;
+      }
+      // The page without the ask, a moment after the answer.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return { ...ASKING, ask: null };
+    },
+    () => {
+      answered = true;
+      return { status: 200, body: { said: "Your answer is given." } };
+    },
+  );
   showAt("/note?hide=7");
+  await remember("/api/letters");
   fireEvent.click(await screen.findByText("Not now"));
-  // Said on the card of the form to leave a note.
+  // Said on the card of the form to leave a note, the ask gone by then.
   const given = await screen.findByText("Your answer is given.");
   expect(given.closest("section")?.className).toBe("write");
+  expect(screen.queryByText("Not now")).toBeNull();
+  expect(askedSince(asked, "/api/craft")).toContain("/api/letters");
   expect(sent(asked)).toEqual([
     ["/api/craft", { token: "the-token", craft: "2", answer: "no" }],
   ]);

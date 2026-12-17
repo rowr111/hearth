@@ -81,6 +81,8 @@ const AT_THE_DOOR: FriendsPage = {
     heading: "Invite a friend",
     about: "They get a link of their own to log in with.",
     label: "Their username",
+    least: 2,
+    max: 20,
     button: "Make an invite",
     newLink: "New link",
     newLinkOut: "New link, and log out",
@@ -327,8 +329,12 @@ it("at the front door, invites someone new, and shows their link once, to copy",
   });
   const writeText = clipboard();
   showAt("/friends");
-  const box = await screen.findByLabelText("Their username");
+  const box = (await screen.findByLabelText(
+    "Their username",
+  )) as HTMLInputElement;
   expect(columns()).toEqual([["invite"], "friends"]);
+  // It takes what hearth takes.
+  expect([box.minLength, box.maxLength]).toEqual([2, 20]);
   fireEvent.change(box, { target: { value: " Moss " } });
   fireEvent.click(screen.getByText("Make an invite"));
   expect(await screen.findByText("Moss's invite is made.")).toBeTruthy();
@@ -337,7 +343,7 @@ it("at the front door, invites someone new, and shows their link once, to copy",
   ]);
   const link = screen.getByDisplayValue(LINK);
   expect(link.closest("section")?.className).toBe("invite");
-  expect((box as HTMLInputElement).value).toBe("");
+  expect(box.value).toBe("");
   fireEvent.click(screen.getByText("Copy"));
   expect(await screen.findByText("Copied")).toBeTruthy();
   expect(writeText).toHaveBeenCalledWith(LINK);
@@ -365,6 +371,22 @@ it("at the front door, asks a new link for a friend, and shows it on the invite'
   expect(screen.getByDisplayValue(LINK).closest("section")?.className).toBe(
     "invite",
   );
+  // Focused as it comes, so it is in view and selected to copy.
+  expect(document.activeElement).toBe(screen.getByDisplayValue(LINK));
+});
+
+it("at the front door, brings a new link refused into view", async () => {
+  fakeHearth(() => AT_THE_DOOR, {
+    status: 400,
+    body: { refused: ["Bea has no invite now."] },
+  });
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  showAt("/friends");
+  await screen.findByText("Bea");
+  fireEvent.click(newLinkFor("Bea"));
+  const why = await screen.findByText("Bea has no invite now.");
+  expect(why.closest("section")?.className).toBe("invite");
+  expect(scrolled.mock.contexts).toContain(why.closest(".made"));
 });
 
 it("at the front door, asks a new link that logs out the devices the old one logged in", async () => {
@@ -501,6 +523,10 @@ it("at the front door, pairs the device the owner is on with a code typed in", a
     ),
   ).toBeTruthy();
   expect(columns()).toEqual([["invite", "device"], "friends"]);
+  // Not sent empty, which no key can be made from.
+  expect((screen.getByLabelText("Code") as HTMLInputElement).required).toBe(
+    true,
+  );
   fireEvent.change(screen.getByLabelText("Code"), {
     target: { value: "mzxw6-ytboi-2dmnb-vgq3t-qojqg" },
   });

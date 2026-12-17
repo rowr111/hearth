@@ -855,15 +855,21 @@ h3 {
 }
 
 /* A popup, to read something whole: warm white edged in ink over the page, the page
-   dimmed behind it, scrolling if it runs long, its close button at the top right.
-   Its inside has the room round it, so a click on the dialog itself is a click
-   outside it. What it wrote shows with its line breaks kept, as a poem needs. A
-   title that opens one reads as a link. */
+   dimmed behind it and held still, scrolling if it runs long (its end not scrolling
+   the page on), its close button at the top right. Its inside has the room round
+   it, so a click on the dialog itself is a click outside it. What it wrote shows
+   with its line breaks kept, as a poem needs. A title that opens one reads as a
+   link. */
+
+html:has(dialog.popup[open]) {
+  overflow: hidden;
+}
 
 .popup {
   max-width: min(40rem, 92vw);
   max-height: 85vh;
   padding: 0;
+  overscroll-behavior: contain;
   color: var(--ink);
   background: var(--card);
   border: 2px solid var(--ink);

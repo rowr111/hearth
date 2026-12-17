@@ -14,10 +14,10 @@ import {
 } from "react-router";
 import { FRAME_DATA, ME_DATA } from "../asking/api";
 import { useAsked } from "../asking/asking";
-import { reloadPage } from "../browser/reload";
+import { loadPage, reloadPage } from "../browser/reload";
 import type { Frame as FrameData, MenuLink } from "../data/frame";
 import { HOW_LOGGING_IN_WORKS, LOG_OUT, type Me } from "../data/me";
-import { APP_PAGES, isAppPage } from "../paths";
+import { APP_PAGES, isAppPage, OWNER_PAGES, TOWN } from "../paths";
 import { Speaker } from "../sound/Speaker";
 import { tunePlaying } from "../sound/tunes";
 
@@ -89,6 +89,27 @@ export function useReloadWhenChanged(
   }, []);
 }
 
+// A visitor logged out elsewhere (in another tab, or by a new link that logs out
+// their devices) is followed once the frame hears it: the page loads again, or the
+// Town page in place of one of the owner's own, which the front door would answer
+// "not found". A failed ask keeps the last answer, so it cannot set this off.
+export function useLeaveWhenLoggedOut(
+  name: string | null | undefined,
+  pathname: string,
+) {
+  const was = useRef(name);
+  useEffect(() => {
+    if (was.current && name === null) {
+      if (OWNER_PAGES.has(pathname)) {
+        loadPage(TOWN);
+      } else {
+        reloadPage();
+      }
+    }
+    was.current = name;
+  }, [name, pathname]);
+}
+
 // Whether any text box on the page has something in it, which a reload would lose.
 function typed(): boolean {
   const boxes = document.querySelectorAll<
@@ -99,14 +120,15 @@ function typed(): boolean {
 
 export function Frame() {
   const frame = useAsked<FrameData>(FRAME_DATA, FRAME_EVERY_MS);
-  // Who is logged in seldom changes but by logging in or out, which loads the page
-  // again; asked again as the frame is, it shows a link stopped soon after.
+  // Who is logged in seldom changes but by logging in or out, which loads again
+  // only the tab it was done in; asked again as the frame is, the others follow.
   const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
   const [speaker, showSpeaker] = useState(false);
   const [pageThere, setPageThere] = useState(false);
   const pageShown = useCallback(() => setPageThere(true), []);
   const { pathname } = useLocation();
   useReloadWhenChanged(frame?.version, pathname);
+  useLeaveWhenLoggedOut(me?.name, pathname);
 
   // The page says which language it is in, as hearth's error page does: the
   // stylesheet picks fonts for Japanese by it. Its title is the frame's.

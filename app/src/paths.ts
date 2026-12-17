@@ -20,6 +20,8 @@ export const APP_PAGES: ReadonlySet<string> = new Set([
   LETTERS,
   ABOUT,
 ]);
+// The owner's alone: at the front door, anyone else is answered "not found".
+export const OWNER_PAGES: ReadonlySet<string> = new Set([NOTE, FRIENDS]);
 
 // Whether `href` is one of the app's pages, whatever follows its path ("?about=3",
 // "#feed").

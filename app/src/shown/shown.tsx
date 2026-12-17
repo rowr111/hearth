@@ -3,7 +3,13 @@
 // before something that cannot be undone, what hearth said to a form, and a page's
 // own part. The letters are beside it (see letters).
 
-import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import {
   Link,
   useLocation,
@@ -115,8 +121,10 @@ export function Status({ children }: { children: ReactNode }) {
   );
 }
 
-// A fold: its `heading` and how many it holds (`count`), opening to `children`;
-// open from the start if `open`, as the newest year of letters is.
+// A fold: its `heading` and how many it holds (`count`), opening to `children`.
+// It opens whenever `open` (as the newest year of letters is, or one holding the
+// month the address names), but only the visitor closes it, so closing a month
+// leaves its year open.
 export function Fold({
   heading,
   count,
@@ -128,8 +136,14 @@ export function Fold({
   open: boolean;
   children: ReactNode;
 }) {
+  const fold = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (open && fold.current) {
+      fold.current.open = true;
+    }
+  }, [open]);
   return (
-    <details className="fold" open={open}>
+    <details className="fold" ref={fold}>
       <summary>
         {heading}
         <Status>{count}</Status>

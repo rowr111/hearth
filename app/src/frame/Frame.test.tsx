@@ -7,16 +7,24 @@ import {
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { ME_DATA } from "../asking/api";
-import { reloadPage } from "../browser/reload";
+import { loadPage, reloadPage } from "../browser/reload";
 import type { Frame as FrameData } from "../data/frame";
 import type { Me } from "../data/me";
 import { tunePlaying } from "../sound/tunes";
 import { FRAME, inFrame, JAPANESE, LatePage } from "../testing/frame";
 import { setHidden } from "../testing/testing";
-import { useMe, useReloadWhenChanged, useSpeaker } from "./Frame";
+import {
+  useLeaveWhenLoggedOut,
+  useMe,
+  useReloadWhenChanged,
+  useSpeaker,
+} from "./Frame";
 
 vi.mock("../sound/tunes");
-vi.mock("../browser/reload", () => ({ reloadPage: vi.fn() }));
+vi.mock("../browser/reload", () => ({
+  reloadPage: vi.fn(),
+  loadPage: vi.fn(),
+}));
 
 // A page that puts the speaker in the frame's corner, as the Town page does.
 function WithSpeaker() {
@@ -232,6 +240,35 @@ function reloading() {
     },
   );
 }
+
+// The frame's way of following a logout elsewhere, on the page at `pathname`, with
+// no one known to be logged in yet.
+function leaving(pathname: string) {
+  return renderHook(({ name }) => useLeaveWhenLoggedOut(name, pathname), {
+    initialProps: { name: undefined as string | null | undefined },
+  });
+}
+
+it("follows a logout elsewhere: the page again, or the Town page for the owner's", () => {
+  const reload = vi.mocked(reloadPage);
+  const load = vi.mocked(loadPage);
+  // No one was logged in: nothing to follow.
+  leaving("/letters").rerender({ name: null });
+  expect(reload).not.toHaveBeenCalled();
+  // A friend on Letters: it loads again, as everyone sees it.
+  const friend = leaving("/letters");
+  friend.rerender({ name: "Bea" });
+  friend.rerender({ name: "Bea" });
+  expect(reload).not.toHaveBeenCalled();
+  friend.rerender({ name: null });
+  expect(reload).toHaveBeenCalledTimes(1);
+  // The owner on the note page, which is theirs alone: the Town page.
+  const owner = leaving("/note");
+  owner.rerender({ name: "The Keeper" });
+  owner.rerender({ name: null });
+  expect(load).toHaveBeenCalledWith("/");
+  expect(reload).toHaveBeenCalledTimes(1);
+});
 
 it("puts the reader back where they were on a load, once the page has its data", async () => {
   // Where the reader was on the page, as the router saves it when the tab goes.

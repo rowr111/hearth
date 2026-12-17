@@ -72,13 +72,9 @@ export function saved<T>(path: string): T | undefined {
   return remembered.get(path) as T | undefined;
 }
 
-// Forget what hearth said at `path`, with any query ("?q=moss"), or everywhere.
-export function forgetAnswers(path?: string) {
-  for (const asked of remembered.keys()) {
-    if (path === undefined || asked === path || asked.startsWith(`${path}?`)) {
-      remembered.delete(asked);
-    }
-  }
+// Forget every saved answer, so each test starts afresh.
+export function forgetAnswers() {
+  remembered.clear();
 }
 
 // Ask hearth at `path` now and save the answer, for the page shown there next.
@@ -89,15 +85,29 @@ export async function remember(path: string) {
   }
 }
 
-// The pages asking at each path now, each by its way to ask again at once.
-const asking = new Map<string, Set<() => void>>();
+// The pages asking at each path now, each by its way to ask again at once, which
+// calls `done` once that answer comes, or hearth cannot give it.
+const asking = new Map<string, Set<(done: () => void) => void>>();
 
 // Ask again at once at each of `paths`, wherever a page is asking there, as after a
-// form changes what hearth says.
-export function askAgain(...paths: string[]) {
-  for (const path of paths) {
-    for (const askNow of asking.get(path) ?? []) {
-      askNow();
+// form changes what hearth says; resolves once each has its answer.
+export async function askAgain(...paths: string[]) {
+  await Promise.all(
+    paths.flatMap((path) =>
+      [...(asking.get(path) ?? [])].map(
+        (askNow) => new Promise<void>((done) => askNow(done)),
+      ),
+    ),
+  );
+}
+
+// Ask hearth again in the background at each saved path but `except` where no page
+// is asking now (one that is keeps itself fresh), as after a form that may change
+// any page; each old answer stays until its new one comes.
+export function rememberAgain(except?: string) {
+  for (const path of remembered.keys()) {
+    if (path !== except && !asking.get(path)?.size) {
+      void remember(path);
     }
   }
 }
@@ -107,7 +117,7 @@ export function askAgain(...paths: string[]) {
 // hearth cannot answer, the last answer stays and it asks again within
 // ASK_AGAIN_MS (at the front door, the owner's view comes a moment after logging
 // in), doubling up to ASK_AGAIN_MOST_MS. Told to ask again while asking, it asks
-// once more when that answer comes.
+// once more when that answer comes, as the one coming may be from before.
 export function useAsked<T>(path: string, everyMs: number): T | undefined {
   // The answer shown, with the path it is from.
   const [answer, setAnswer] = useState<{ path: string; said: T } | undefined>(
@@ -127,10 +137,14 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
     let busy = false;
     let again = false;
     let failed = 0;
+    // Who to tell once the next answer comes, or hearth cannot give it.
+    let waiting: (() => void)[] = [];
 
     async function ask() {
       next = undefined;
       busy = true;
+      const told = waiting;
+      waiting = [];
       let answered = false;
       try {
         const response = await fetchThrough(
@@ -150,6 +164,9 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
         // Kept as it was; asked again below.
       } finally {
         busy = false;
+      }
+      for (const done of told) {
+        done();
       }
       failed = answered ? 0 : failed + 1;
       if (!stop.signal.aborted && !document.hidden) {
@@ -171,7 +188,8 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
       }
     }
 
-    function askNow() {
+    function askNow(done: () => void) {
+      waiting.push(done);
       if (busy) {
         again = true;
       } else {
@@ -190,6 +208,9 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
       clearTimeout(next);
       here.delete(askNow);
       document.removeEventListener("visibilitychange", shownAgain);
+      for (const done of waiting) {
+        done();
+      }
     };
   }, [path, everyMs]);
 

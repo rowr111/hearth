@@ -47,6 +47,9 @@ export type FriendsPage = {
     heading: string;
     about: string;
     label: string;
+    // How long a username may be, at least and at most, as hearth takes it.
+    least: number;
+    max: number;
     button: string;
     newLink: string;
     newLinkOut: string;

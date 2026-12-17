@@ -137,9 +137,9 @@ export function earlierLetters(
 export type Posted = { status: number; body: unknown };
 
 // fetch, stubbed as hearth: `answers` gives what it says at each path (undefined for
-// no answer), `posted` its answer to every form, or to each by its path and fields
-// (throwing, as when hearth cannot be reached, or later, as at the front door);
-// each request is recorded.
+// no answer), now or later, `posted` its answer to every form, or to each by its
+// path and fields (throwing, as when hearth cannot be reached, or later, as at the
+// front door); each request is recorded.
 export function fakeHearth(
   answers: (path: string) => unknown,
   posted:
@@ -161,7 +161,7 @@ export function fakeHearth(
         json: async () => answer.body,
       };
     }
-    const said = answers(path);
+    const said = await answers(path);
     return { ok: said !== undefined, json: async () => said ?? {} };
   });
   vi.stubGlobal("fetch", asked);

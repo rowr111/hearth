@@ -4,7 +4,7 @@
 // door, the first column also has the cards to invite someone and to pair this
 // device.
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   FRIENDS_DATA,
@@ -278,7 +278,8 @@ function Invite({
       <form className="search" onSubmit={made}>
         <input
           value={username}
-          maxLength={40}
+          minLength={invite.least}
+          maxLength={invite.max}
           aria-label={invite.label}
           placeholder={invite.label}
           onChange={(event) => setUsername(event.target.value)}
@@ -376,6 +377,7 @@ function ThisDevice({
           <input
             value={code}
             maxLength={60}
+            required
             autoComplete="off"
             spellCheck={false}
             aria-label={device.label}
@@ -404,8 +406,24 @@ function Made({
   // The link copied, so a new one shown in its place reads Copy again.
   const [copied, setCopied] = useState<string | null>(null);
   const link = "link" in outcome ? outcome.link : undefined;
+  const made = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLInputElement>(null);
+  // Brought into view, as a friend's new link is asked for far down the page (on a
+  // phone, the cards stacked): a link focused, so it is selected to copy.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on each answer
+  useEffect(() => {
+    if (box.current) {
+      box.current.focus();
+    } else {
+      made.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [outcome]);
   if (link === undefined) {
-    return <FormOutcome outcome={outcome} />;
+    return (
+      <div className="made" ref={made}>
+        <FormOutcome outcome={outcome} />
+      </div>
+    );
   }
 
   async function copy(text: string) {
@@ -419,10 +437,11 @@ function Made({
   }
 
   return (
-    <div className="made">
+    <div className="made" ref={made}>
       <FormOutcome outcome={outcome} />
       <div className="answer">
         <input
+          ref={box}
           readOnly
           value={link}
           aria-label={invite.heading}

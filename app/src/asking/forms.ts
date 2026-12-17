@@ -6,9 +6,9 @@ import type { Part } from "../data/shared";
 import {
   askAgain,
   dataPath,
-  forgetAnswers,
   type PageData,
   remember,
+  rememberAgain,
 } from "./asking";
 import { fetchThrough } from "./fetching";
 import { signedFields } from "./signing";
@@ -40,10 +40,11 @@ export type FormsPage = { token: string; trouble: string; signs?: boolean };
 
 // A page's forms: what hearth said to the last one (`outcome`), whether one is
 // being sent, and `act`, which sends one with the page's token, signed if the page
-// `signs` (the owner's, at the front door). Once one is done, the page's saved data
-// is forgotten and asked again, or, with `then`, the data there is fetched before
-// the page goes there, if the visitor is still where they sent it. What hearth said
-// stays through that move, and goes with any other.
+// `signs` (the owner's, at the front door). Once one is done, what hearth said is
+// shown with the page's data asked again; or, with `then`, the data there is
+// fetched before the page goes there, if the visitor is still where they sent it,
+// and what hearth said stays through that move (it goes with any other). Every
+// other saved answer is asked again too, as a form may change any page.
 export function useForms(data: PageData, page: FormsPage | undefined) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [sending, setSending] = useState(false);
@@ -75,26 +76,28 @@ export function useForms(data: PageData, page: FormsPage | undefined) {
     if (!page) {
       return false;
     }
-    // Whether the visitor is still where they sent the form: they may go elsewhere,
-    // in the page or out of it, while it is sent.
+    // Whether the visitor is still where they sent the form from.
     const from = seen.current;
     const stayed = () => mounted.current && seen.current === from;
     setSending(true);
     const sent = page.signs ? await signedFields(to, fields) : fields;
     const said = await send(to, { token: page.token, ...sent }, page.trouble);
     const done = "said" in said;
-    if (done) {
-      forgetAnswers(data.path);
-    }
     if (done && then !== undefined && stayed()) {
       const query = then.split("?")[1] ?? "";
-      await remember(dataPath(data, new URLSearchParams(query)));
+      const there = dataPath(data, new URLSearchParams(query));
+      rememberAgain(there);
+      await remember(there);
       if (stayed()) {
         moved.current = true;
         navigate(then, { replace: true });
       }
     } else {
-      askAgain(dataPath(data, new URLSearchParams(search)));
+      const asked = askAgain(dataPath(data, new URLSearchParams(search)));
+      if (done) {
+        rememberAgain();
+        await asked;
+      }
     }
     setSending(false);
     setOutcome(said);

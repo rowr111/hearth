@@ -5,6 +5,7 @@ import { inFrame, LatePage } from "../testing/frame";
 import { fakeHearth, inApp } from "../testing/testing";
 import {
   AskedPage,
+  Fold,
   Items,
   ListedSection,
   Page,
@@ -225,6 +226,27 @@ it("draws a page whose address names a place that cannot be decoded", async () =
   fireEvent.click(await screen.findByText("Answer"));
   expect(await screen.findByText("Answer 1.")).toBeTruthy();
   expect(router.state.location.hash).toBe("#%E0");
+});
+
+it("opens a fold when told to, but leaves closing it to the visitor", () => {
+  const year = (open: boolean) => (
+    <Fold heading="2025" count="1 conversation" open={open}>
+      <p>November</p>
+    </Fold>
+  );
+  const { rerender } = render(year(false));
+  const fold = document.querySelector("details") as HTMLDetailsElement;
+  expect(fold.open).toBe(false);
+  // Opened by the visitor, then told open as a month in it opens, and not as it
+  // closes: it stays open.
+  fold.open = true;
+  rerender(year(true));
+  rerender(year(false));
+  expect(fold.open).toBe(true);
+  // Closed by the visitor, it opens again once a month in it is named.
+  fold.open = false;
+  rerender(year(true));
+  expect(fold.open).toBe(true);
 });
 
 it("leaves out its foot for a page that says when it was made itself", () => {

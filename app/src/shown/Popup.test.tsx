@@ -52,3 +52,16 @@ it("goes back to its start when what it shows changes", () => {
   rerender(poem(onClose, 2));
   expect(dialog().scrollTop).toBe(0);
 });
+
+it("goes back to where the reader was in what it showed before", () => {
+  const onClose = vi.fn();
+  // A list read part way down, as the reader scrolls it.
+  const { rerender } = render(poem(onClose, "list"));
+  dialog().scrollTop = 300;
+  fireEvent.scroll(dialog());
+  // One of its paintings, then back to the list.
+  rerender(poem(onClose, "painting"));
+  expect(dialog().scrollTop).toBe(0);
+  rerender(poem(onClose, "list"));
+  expect(dialog().scrollTop).toBe(300);
+});

@@ -5,7 +5,8 @@ import {
   ASK_AGAIN_MS,
   askAgain,
   dataPath,
-  forgetAnswers,
+  rememberAgain,
+  saved,
   useAsked,
   useLoaded,
 } from "./asking";
@@ -218,19 +219,23 @@ it("gives a page's data the parts of the page's address it passes on, in order",
   );
 });
 
-it("forgets what hearth said at a page's data, whatever was asked of it there", async () => {
-  const asked = (path: string) =>
-    renderHook(() => useAsked<{ answered: number }>(path, 2000));
-  for (const path of ["/api/x", "/api/x?q=moss", "/api/xy"]) {
-    const shown = asked(path);
+it("asks again for each saved answer no page asks for, keeping the old one till then", async () => {
+  // Answered at /api/gone (1) and /api/left (2), whose pages are gone, then at
+  // /api/x (3), whose page is still shown.
+  for (const path of ["/api/gone", "/api/left"]) {
+    const shown = renderHook(() => useAsked<{ answered: number }>(path, 2000));
     await wait(0);
     shown.unmount();
   }
-  forgetAnswers("/api/x");
-  expect(asked("/api/x").result.current).toBeUndefined();
-  expect(asked("/api/x?q=moss").result.current).toBeUndefined();
-  // Another page's, though its address begins the same, is kept.
-  expect(asked("/api/xy").result.current).toBeDefined();
+  askEvery2s();
+  await wait(0);
+  rememberAgain("/api/left");
+  expect(saved("/api/gone")).toEqual({ answered: 1 });
+  await wait(0);
+  expect(saved("/api/gone")).toEqual({ answered: 4 });
+  // Not where a page asks for itself, nor where told not to.
+  expect(answered).toBe(4);
+  expect(saved("/api/left")).toEqual({ answered: 2 });
 });
 
 it("waits at the front door for a page's data asked with a search", async () => {
