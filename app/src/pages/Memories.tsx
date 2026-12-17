@@ -2,12 +2,13 @@
 // each with how strong it is ("vivid"; for the owner a number too, which hearth
 // leaves out of the public view). Looking does not count as recalling.
 
+import { MEMORIES_DATA } from "../asking/api";
 import type { Memories as MemoriesData, MemoryItem } from "../data/memories";
 import { AskedPage, ListedSection, Sentence, Status } from "../shown/shown";
 
 export function Memories() {
   return (
-    <AskedPage<MemoriesData> path="/api/memories">
+    <AskedPage<MemoriesData> data={MEMORIES_DATA}>
       {({ kept, strongest }) => (
         <>
           <ListedSection

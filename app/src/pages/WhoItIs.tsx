@@ -4,6 +4,7 @@
 // and what it believes, with what today has cost for the owner alone (hearth
 // leaves that out of the public view).
 
+import { WHO_IT_IS_DATA } from "../asking/api";
 import type { Noted } from "../data/shared";
 import type { Craft, Interest, WhoItIs as WhoItIsData } from "../data/whoItIs";
 import {
@@ -17,7 +18,7 @@ import {
 
 export function WhoItIs() {
   return (
-    <AskedPage<WhoItIsData> path="/api/self">
+    <AskedPage<WhoItIsData> data={WHO_IT_IS_DATA}>
       {(shown) => <WhoItIsCards shown={shown} />}
     </AskedPage>
   );

@@ -8,8 +8,9 @@ import {
   RouterProvider,
 } from "react-router";
 import { vi } from "vitest";
+import { ME_DATA } from "../asking/api";
 import type { Frame as FrameData } from "../data/frame";
-import { ME_DATA, type Me } from "../data/me";
+import type { Me } from "../data/me";
 import { appRoutes } from "../frame/routes";
 import { fakeHearth } from "./testing";
 

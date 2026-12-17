@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { ME_DATA } from "../asking/api";
 import type { AboutPage } from "../data/about";
-import { ME_DATA, type Me } from "../data/me";
+import type { Me } from "../data/me";
 import { FRAME_EVERY_MS } from "../frame/Frame";
 import { fakeHearth, inApp, wait } from "../testing/testing";
 import { About } from "./About";

@@ -7,15 +7,13 @@
 
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { PageData } from "../asking/asking";
+import { LEAVE_GIFT, TOWN_DATA } from "../asking/api";
 import { useForms } from "../asking/forms";
 import type { GiftForm } from "../data/town";
+import { withParam } from "../paths";
 import { Popup } from "../shown/Popup";
 import { FormOutcome, Sentence, Status } from "../shown/shown";
 
-// Where the form comes from: the Town page's panels, asked again once a gift is
-// left.
-const PANELS_DATA: PageData = { path: "/api/town", passes: [] };
 // The form's value for a gift left anonymously, as hearth's api/hollow.py reads it.
 const ANONYMOUS = "1";
 // What in the page's address says the popup is open (as hearth's paths.py
@@ -32,13 +30,7 @@ export function LeaveGift({ form }: { form: GiftForm }) {
     if (search.has(OPEN) === shown) {
       return;
     }
-    const next = new URLSearchParams(search);
-    if (shown) {
-      next.set(OPEN, "1");
-    } else {
-      next.delete(OPEN);
-    }
-    setSearch(next, { replace: true });
+    setSearch(withParam(search, OPEN, shown ? "1" : null), { replace: true });
   }
   // The popup makes its form afresh each time it opens, with nothing chosen.
   return (
@@ -62,7 +54,8 @@ export function LeaveGift({ form }: { form: GiftForm }) {
 // The form, and once a gift is left, what hearth said in its place until the popup
 // closes. What hearth said is announced to screen readers as it comes.
 function GiftChoices({ form }: { form: GiftForm }) {
-  const { outcome, sending, act } = useForms(PANELS_DATA, form);
+  // The form comes with the Town page's panels, asked again once a gift is left.
+  const { outcome, sending, act } = useForms(TOWN_DATA, form);
   const [chosen, setChosen] = useState<number | null>(null);
   const [anonymous, setAnonymous] = useState(false);
 
@@ -75,7 +68,7 @@ function GiftChoices({ form }: { form: GiftForm }) {
     if (anonymous) {
       fields.anonymous = ANONYMOUS;
     }
-    await act("/api/gift", fields);
+    await act(LEAVE_GIFT, fields);
   }
 
   // Once hearth says the gift was left, that takes the form's place.

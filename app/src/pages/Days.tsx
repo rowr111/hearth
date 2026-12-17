@@ -3,10 +3,11 @@
 
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { dataPath, type PageData } from "../asking/asking";
+import { DAYS_DATA } from "../asking/api";
 import type { Days as DaysData } from "../data/days";
 import type { PaintedWork } from "../data/shared";
 import { useSpeaker } from "../frame/Frame";
+import { DAYS } from "../paths";
 import { Popup } from "../shown/Popup";
 import {
   AskedPage,
@@ -21,16 +22,13 @@ import { PaintedTitles, PaintingShown } from "../works/Painting";
 import { TuneItem, usePlayer } from "../works/Tune";
 import { WorkReader, WorkTitles } from "../works/Works";
 
-// The page's data, with today's thoughts while open ("?thoughts=1").
-const DATA: PageData = { path: "/api/days", passes: ["thoughts"] };
-
 export function Days() {
   const [search] = useSearchParams();
   // The speaker, for the volume of its tunes, as the Town page has it.
   useSpeaker();
   const open = search.get("thoughts") === "1";
   return (
-    <AskedPage<DaysData> path={dataPath(DATA, search)}>
+    <AskedPage<DaysData> data={DAYS_DATA}>
       {(shown) => <DaysCards shown={shown} open={open} />}
     </AskedPage>
   );
@@ -141,7 +139,7 @@ function DayThoughts({
     shown = (
       <>
         <p>
-          <Link to="/days" preventScrollReset>
+          <Link to={DAYS} preventScrollReset>
             {thoughts.hide}
           </Link>
         </p>

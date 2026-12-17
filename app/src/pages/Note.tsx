@@ -8,21 +8,16 @@
 // says to a form is said on its card; the ask's and the question's on the note's.
 
 import { useSearchParams } from "react-router";
-import { dataPath, type PageData } from "../asking/asking";
+import { ANSWER_CRAFT, HIDE_LETTER, NOTE_DATA } from "../asking/api";
 import type { Act } from "../asking/forms";
 import type { NotePage } from "../data/note";
 import { NOTE } from "../paths";
 import { ConversationsSection, useLetterForms, Write } from "../shown/letters";
 import { AskedPage, Question, SaidText } from "../shown/shown";
 
-// The page's data, with the question whether to take a letter down, if its address
-// asks it, and the month of earlier conversations open, if it names one.
-const DATA: PageData = { path: "/api/note", passes: ["hide", "month"] };
-
 export function Note() {
-  const [search] = useSearchParams();
   return (
-    <AskedPage<NotePage> path={dataPath(DATA, search)}>
+    <AskedPage<NotePage> data={NOTE_DATA}>
       {(shown) => <NoteCards shown={shown} />}
     </AskedPage>
   );
@@ -32,7 +27,7 @@ export function Note() {
 function NoteCards({ shown }: { shown: NotePage }) {
   const [search] = useSearchParams();
   const { hiding: question, ask, write, yours, letters, hide } = shown;
-  const forms = useLetterForms(DATA, shown, [yours, letters]);
+  const forms = useLetterForms(NOTE_DATA, shown, [yours, letters]);
   const { sending } = forms;
   // The ask and the question are answered on the card of the form to leave a note.
   const answer = forms.actFrom(null);
@@ -77,7 +72,7 @@ function HideQuestion({
       heading={question.heading}
       answer={question.hideIt}
       onAnswer={() =>
-        act("/api/hide", { letter: String(question.letter) }, NOTE)
+        act(HIDE_LETTER, { letter: String(question.letter) }, NOTE)
       }
       keep={question.keep}
       settled={NOTE}
@@ -113,14 +108,14 @@ function Ask({
       <div className="answer">
         <button
           type="button"
-          onClick={() => act("/api/craft", { craft, answer: "yes" })}
+          onClick={() => act(ANSWER_CRAFT, { craft, answer: "yes" })}
           disabled={sending}
         >
           {ask.yes}
         </button>
         <button
           type="button"
-          onClick={() => act("/api/craft", { craft, answer: "no" })}
+          onClick={() => act(ANSWER_CRAFT, { craft, answer: "no" })}
           disabled={sending}
         >
           {ask.notNow}

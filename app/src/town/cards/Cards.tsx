@@ -2,7 +2,6 @@
 // sends it: a small card beside it, or, for those in POPUPS, a popup.
 
 import { type ReactNode, useState } from "react";
-import type { PageData } from "../../asking/asking";
 import type { PaintedWork, WrittenWork } from "../../data/shared";
 import type { ByMonth, TownCards, WritingFolder } from "../../data/town";
 import { Popup } from "../../shown/Popup";
@@ -31,8 +30,6 @@ export const POPUPS = [
 ] as const;
 export type PopupName = (typeof POPUPS)[number];
 export type CardName = Exclude<keyof TownCards, PopupName>;
-// Where the cards come from, asked for fresh each time one is shown.
-export const CARDS_DATA: PageData = { path: "/api/town/cards", passes: [] };
 
 // The card `name`, from the `cards` hearth sent.
 export function TownCard({

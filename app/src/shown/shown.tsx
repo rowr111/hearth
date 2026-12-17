@@ -4,8 +4,13 @@
 // letters are beside it (see letters).
 
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
-import { Link } from "react-router";
-import { ASK_EVERY_MS, useAsked } from "../asking/asking";
+import { Link, useSearchParams } from "react-router";
+import {
+  ASK_EVERY_MS,
+  dataPath,
+  type PageData,
+  useAsked,
+} from "../asking/asking";
 import type { Outcome } from "../asking/forms";
 import type {
   DiaryEntry,
@@ -17,7 +22,7 @@ import type {
   Thought,
   Time,
 } from "../data/shared";
-import { APP_PAGES } from "../paths";
+import { isAppPage } from "../paths";
 
 // What was written, marked English while it has no translation yet, so a page in
 // another language shows it in a font for English.
@@ -37,8 +42,7 @@ export function When({ time }: { time: Time }) {
 // A link to one of hearth's pages: one of the app's own ("/days#feed" too) opens
 // without a load; any other loads as a page.
 export function ToPage({ link }: { link: PageLink }) {
-  const path = link.href.split(/[?#]/)[0] ?? "";
-  if (APP_PAGES.has(path)) {
+  if (isAppPage(link.href)) {
     return <Link to={link.href}>{link.text}</Link>;
   }
   return <a href={link.href}>{link.text}</a>;
@@ -278,17 +282,18 @@ export function Page({
   );
 }
 
-// A page made from what hearth says at `path`, asked for every `everyMs`: empty
-// until hearth answers, then what `children` makes of it.
+// A page made from its `data`, as its address asks it, asked for every `everyMs`:
+// empty until hearth answers, then what `children` makes of it.
 export function AskedPage<T extends { updated: string }>({
-  path,
+  data,
   everyMs = ASK_EVERY_MS,
   children,
 }: {
-  path: string;
+  data: PageData;
   everyMs?: number;
   children: (shown: T) => ReactNode;
 }) {
-  const shown = useAsked<T>(path, everyMs);
+  const [search] = useSearchParams();
+  const shown = useAsked<T>(dataPath(data, search), everyMs);
   return <Page updated={shown?.updated}>{shown && children(shown)}</Page>;
 }

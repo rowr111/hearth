@@ -1,8 +1,4 @@
-// What every page has around it (see hearth's api.frame), and where hearth says
-// it.
-
-// Where hearth says what every page has around it.
-export const FRAME_DATA = "/api/frame";
+// What every page has around it (see hearth's api.frame).
 
 // A page in the menu: shown only while the menu is folded behind its button on a
 // phone-sized screen, if `phone`; and only for someone logged in, if `loggedIn`.

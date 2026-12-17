@@ -8,7 +8,13 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { dataPath, type PageData } from "../asking/asking";
+import {
+  FRIENDS_DATA,
+  INVITE,
+  NEW_LINK,
+  PAIR,
+  REVOKE_INVITE,
+} from "../asking/api";
 import { type Act, type Outcome, send, useSeveralForms } from "../asking/forms";
 import {
   canSign,
@@ -17,14 +23,13 @@ import {
   KEY,
   keepPairing,
   keptPairing,
-  PAIR,
   PAIRING_DEVICE,
   publicKey,
   SIGNED,
   signature,
 } from "../asking/signing";
 import type { FriendsPage } from "../data/friends";
-import { FRIENDS } from "../paths";
+import { FRIENDS, withParam } from "../paths";
 import {
   AskedPage,
   FormOutcome,
@@ -35,14 +40,9 @@ import {
   ToPage,
 } from "../shown/shown";
 
-// The page's data, with its search and the question whether to revoke an invite,
-// as its address has them.
-const DATA: PageData = { path: "/api/friends", passes: ["q", "revoke"] };
-
 export function Friends() {
-  const [search] = useSearchParams();
   return (
-    <AskedPage<FriendsPage> path={dataPath(DATA, search)}>
+    <AskedPage<FriendsPage> data={FRIENDS_DATA}>
       {(shown) => <FriendsCards shown={shown} />}
     </AskedPage>
   );
@@ -54,18 +54,12 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   const words = search.get("q") ?? "";
   // What hearth said to an invite or a new link is shown on the invite's card; to
   // a revoke, on everyone's.
-  const forms = useSeveralForms<"invite" | "everyone">(DATA, shown);
+  const forms = useSeveralForms<"invite" | "everyone">(FRIENDS_DATA, shown);
   const { sending } = forms;
 
   // Search for `found` (everyone, for nothing), keeping the question, if it asks.
   function find(found: string) {
-    const next = new URLSearchParams(search);
-    if (found) {
-      next.set("q", found);
-    } else {
-      next.delete("q");
-    }
-    setSearch(next);
+    setSearch(withParam(search, "q", found));
   }
   // The page without the question, where answering or keeping it goes.
   const settled = words
@@ -113,7 +107,7 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
                 labelOut: invite.newLinkOut,
                 ask: (person, logOut) =>
                   forms.actFrom("invite")(
-                    "/api/link",
+                    NEW_LINK,
                     logOut ? { person, devices: "log_out" } : { person },
                   ),
                 sending,
@@ -156,7 +150,7 @@ function RevokeQuestion({
     <Question
       heading={confirm.heading}
       answer={confirm.confirm}
-      onAnswer={() => act("/api/revoke", { person: confirm.person }, settled)}
+      onAnswer={() => act(REVOKE_INVITE, { person: confirm.person }, settled)}
       keep={confirm.keep}
       settled={settled}
       sending={sending}
@@ -275,7 +269,7 @@ function Invite({
 
   async function made(event: FormEvent) {
     event.preventDefault();
-    if (await act("/api/invite", { username: username.trim() })) {
+    if (await act(INVITE, { username: username.trim() })) {
       setUsername("");
     }
   }

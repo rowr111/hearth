@@ -1,11 +1,8 @@
 // The town on a canvas, as hearth says the resident is (asked every second while
-// the tab shows), a walk moving smoothly between askings. The view follows it into
-// a room and out while watched; a building clicked shows its room, and the frame's
-// button goes Outside or Inside. The door creaks as it goes in or out, and a tune
-// it puts on at the jukebox plays once each sitting. A clickable thing opens a card
-// beside it or a popup; a "!" marks news on the noticeboard, and a "?" each
-// clickable thing for a newcomer. On a phone a camera follows the resident, moved
-// by dragging and zoomed by pinching, with a button to bring it back.
+// the tab shows), its walks smooth between askings. The view follows it into a room
+// and out; a building clicked shows its room. A clicked thing opens its card; a "!"
+// marks news on the noticeboard, a "?" each thing for a newcomer. On a phone a
+// camera follows the resident, dragged and pinched, with a button to bring it back.
 
 import {
   type MouseEvent,
@@ -16,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { TOWN_ART, TOWN_CARDS, TOWN_MAP, TOWN_STATE } from "../asking/api";
 import { useAsked, useLoaded } from "../asking/asking";
 import { askOnce } from "../asking/fetching";
 import { LESS_MOTION, useMedia } from "../browser/media";
@@ -38,7 +36,6 @@ import {
 import type { Art, Placed, TownMap, TownState } from "./canvas/types";
 import {
   BookshelfPopup,
-  CARDS_DATA,
   type CardName,
   CratePopup,
   FramePopup,
@@ -63,9 +60,9 @@ const DRAGS_FROM = 6;
 type Card = { placed: Placed; name: CardName; cards: TownCards };
 
 export function TownView({ words }: { words?: TownWords }) {
-  const art = useLoaded<Art>("/api/town/art", RETRY_MS);
-  const map = useLoaded<TownMap>("/api/town/map", RETRY_MS);
-  const told = useAsked<TownState>("/api/town/state", STATE_EVERY_MS);
+  const art = useLoaded<Art>(TOWN_ART, RETRY_MS);
+  const map = useLoaded<TownMap>(TOWN_MAP, RETRY_MS);
+  const told = useAsked<TownState>(TOWN_STATE, STATE_EVERY_MS);
   const town = useMemo(
     () => (art && map ? townPictures(art, map) : null),
     [art, map],
@@ -75,8 +72,7 @@ export function TownView({ words }: { words?: TownWords }) {
     () => told && withAsked(told, new URLSearchParams(window.location.search)),
     [told],
   );
-  // The view shown: "town" or a place's room; null until hearth first says where
-  // the resident is.
+  // The view shown: "town" or a place's room; null until hearth first answers.
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
   // The popup open, if any, with the cards, and for a frame, which one.
@@ -85,16 +81,15 @@ export function TownView({ words }: { words?: TownWords }) {
     cards: TownCards;
     frame: number;
   } | null>(null);
-  // Whether the hints show, and whether their marks hold still (on a device whose
-  // settings ask for less motion).
+  // Whether the hints show, and whether their marks hold still (as the device's
+  // prefers-reduced-motion setting asks).
   const [hinting, setHinting] = useState(() => !hintsSeen());
   const still = useMedia(LESS_MOTION);
   // The things clicked while the hints show, whose "?" is gone.
   const [found, setFound] = useState(clickedHints);
   // The clickable thing the mouse is over, if any.
   const [hovered, setHovered] = useState<Placed | null>(null);
-  // Whether the town is seen through the camera (on a phone), and whether it
-  // follows the resident.
+  // Whether the camera is on (on a phone), and whether it follows the resident.
   const narrow = useMedia(NARROW);
   const [following, setFollowing] = useState(true);
   // The fingers (or the mouse) down on the town, each where it last moved it from;
@@ -128,8 +123,8 @@ export function TownView({ words }: { words?: TownWords }) {
   foundNow.current = found;
   stillNow.current = still;
 
-  // A new state: the view goes in or out with it, and the door, and a choice just
-  // made shows the thought bubble.
+  // A new state: the view and the door go in or out with it, and a new choice
+  // shows the thought bubble.
   useEffect(() => {
     if (!state || !town) {
       return;
@@ -166,8 +161,8 @@ export function TownView({ words }: { words?: TownWords }) {
     lastThought.current = thought;
   }, [state, town]);
 
-  // The tune it put on from the jukebox, played once each time it sits down to
-  // listen; asked again if hearth was not there.
+  // The tune it put on at the jukebox, played once each sitting; asked again if
+  // hearth was not there.
   useEffect(() => {
     const jukebox = state?.jukebox;
     if (!jukebox || !playable()) {
@@ -419,7 +414,7 @@ export function TownView({ words }: { words?: TownWords }) {
 
   // Ask hearth for the cards, fresh, and show the one a clicked thing shows.
   async function showCard(placed: Placed, name: string) {
-    const cards = await askOnce<TownCards>(CARDS_DATA.path);
+    const cards = await askOnce<TownCards>(TOWN_CARDS);
     if (cards === null || !(name in cards)) {
       return;
     }
@@ -592,8 +587,7 @@ function isPopup(name: string): name is PopupName {
   return (POPUPS as readonly string[]).includes(name);
 }
 
-// Put `element` beside `placed`, as a card is: to its right, or its left if there
-// is no room.
+// Put `element` beside `placed`, as a card is: to its right, or else its left.
 function placeBeside(
   element: HTMLElement | null,
   placed: Placed,

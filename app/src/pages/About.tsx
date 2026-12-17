@@ -1,9 +1,9 @@
-// The About page, for everyone: questions on one card, each folded over its answer
-// until clicked. Links to the front door's page on how logging in works are shown
-// only at the front door (which the frame's answer on who is logged in tells);
-// anywhere else such a link is its words alone. Its words change only with a
-// restart, which reloads the page, so it is asked for as seldom as the frame.
+// The About page, for everyone: questions on one card, each folded over its answer.
+// Links to the front door's page on how logging in works show only at the front
+// door (as who is logged in tells); elsewhere such a link is its words alone. It
+// changes only with a restart, so it is asked for as seldom as the frame.
 
+import { ABOUT_DATA } from "../asking/api";
 import type { AboutPage, AboutQuestion } from "../data/about";
 import { HOW_LOGGING_IN_WORKS } from "../data/me";
 import type { Part } from "../data/shared";
@@ -13,7 +13,7 @@ import { AskedPage, Sentence } from "../shown/shown";
 export function About() {
   const atFrontDoor = useMe()?.how !== undefined;
   return (
-    <AskedPage<AboutPage> path="/api/about" everyMs={FRAME_EVERY_MS}>
+    <AskedPage<AboutPage> data={ABOUT_DATA} everyMs={FRAME_EVERY_MS}>
       {({ questions }) => (
         <section className="questions">
           {questions.map((asked) => (

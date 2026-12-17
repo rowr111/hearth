@@ -1,9 +1,10 @@
 // Talking to hearth: fetch with a limit on how long an answer may take to begin,
 // and, at the front door, waiting for an answer queued for hearth.
 
-// The front door's address for hearth's answer to a queued request, how often it is
-// asked, and for how long at most, in ms.
-export const ANSWER = "/api/answer";
+import { ANSWER } from "./api";
+
+// How often the front door is asked for hearth's answer to a queued request, and
+// for how long at most, in ms.
 export const ANSWER_EVERY_MS = 300;
 const ANSWER_WAIT_MS = 15_000;
 

@@ -4,6 +4,7 @@
 
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { LEAVE_NOTE } from "../asking/api";
 import type { PageData } from "../asking/asking";
 import {
   type FormsPage,
@@ -19,6 +20,7 @@ import type {
   WriteBack,
   WriteCard,
 } from "../data/shared";
+import { withParam } from "../paths";
 import { Fold, FormOutcome, Items, SaidText, Status, When } from "./shown";
 
 // The forms on a page of letters: the one to leave a note (null), and the one to
@@ -127,12 +129,7 @@ function Earlier({
   const [search] = useSearchParams();
   // The page's address with the month `month` names open, or none if null.
   function opening(month: string | null) {
-    const next = new URLSearchParams(search);
-    if (month === null) {
-      next.delete("month");
-    } else {
-      next.set("month", month);
-    }
+    const next = withParam(search, "month", month);
     return { search: next.size ? `?${next}` : "" };
   }
   return (
@@ -261,7 +258,7 @@ function WriteBackForm({
     if (write.from !== null) {
       fields.from = write.from;
     }
-    if (await forms.actFrom(conversation)("/api/note", fields)) {
+    if (await forms.actFrom(conversation)(LEAVE_NOTE, fields)) {
       setDraft("");
     }
   }
@@ -357,7 +354,7 @@ export function Write({
     if (write.from) {
       fields.from = from;
     }
-    if (await forms.actFrom(null)("/api/note", fields)) {
+    if (await forms.actFrom(null)(LEAVE_NOTE, fields)) {
       setDraft("");
       setAbout("");
     }

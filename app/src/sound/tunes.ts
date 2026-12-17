@@ -2,6 +2,7 @@
 // one of a few small recipes of tones, a little out of tune, as the keyboard is
 // old. One tune plays at a time.
 
+import { tunePath } from "../asking/api";
 import { askOnce } from "../asking/fetching";
 import type { TimedNote, TuneNotes } from "../data/shared";
 import { earOut, wakeEar } from "./ear";
@@ -99,11 +100,6 @@ const RECIPES: Record<string, Recipe> = {
 let stopPlaying: (() => void) | null = null;
 // Each tune's notes, saved by number: they never change.
 const asked = new Map<number, TuneNotes>();
-
-// Where hearth serves the notes of the tune `number`.
-export function tunePath(number: number): string {
-  return `/tunes/${number}.json`;
-}
 
 // The notes of the tune `number`, or null if hearth cannot answer or has none.
 export async function askTune(number: number): Promise<TuneNotes | null> {

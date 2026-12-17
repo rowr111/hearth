@@ -6,9 +6,10 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { ME_DATA } from "../asking/api";
 import { reloadPage } from "../browser/reload";
 import type { Frame as FrameData } from "../data/frame";
-import { ME_DATA, type Me } from "../data/me";
+import type { Me } from "../data/me";
 import { tunePlaying } from "../sound/tunes";
 import { FRAME, inFrame, JAPANESE } from "../testing/frame";
 import { setHidden } from "../testing/testing";

@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { tunePath } from "../asking/api";
 import { type FakeEar, freshEar } from "../testing/audio";
 import { fakeHearth } from "../testing/testing";
 import { tuneNotes } from "../testing/works";
-import { askTune, hertz, playTune, stopTune, tunePath } from "./tunes";
+import { askTune, hertz, playTune, stopTune } from "./tunes";
 
 // Tune 7, the one hearth has: the melody on the organ, the under part on the bell.
 // The tones sounding a pitch's own frequency are its notes.

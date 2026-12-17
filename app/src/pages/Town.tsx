@@ -4,6 +4,7 @@
 // a gift, and when hearth made the page), and what it is doing under it. Only what
 // changed in the panels is redrawn, so the town itself is never interrupted.
 
+import { TOWN_DATA } from "../asking/api";
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { TownPanels } from "../data/town";
 import { useSpeaker } from "../frame/Frame";
@@ -20,7 +21,7 @@ import { LeaveGift } from "../town/Gifts";
 import { TownView } from "../town/TownView";
 
 export function Town() {
-  const shown = useAsked<TownPanels>("/api/town", ASK_EVERY_MS);
+  const shown = useAsked<TownPanels>(TOWN_DATA.path, ASK_EVERY_MS);
   // The speaker, for the town's sounds, as Its days has it for its tunes.
   useSpeaker();
 

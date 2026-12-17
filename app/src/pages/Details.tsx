@@ -1,9 +1,9 @@
 // The Details page: what the resident is told (for the owner alone: hearth leaves
 // it out of the public view), its latest thoughts and what it is holding, and its
-// feed. It is asked for every few seconds, and only what changed is redrawn, so
-// the page keeps its place as it changes.
+// feed. Only what changed is redrawn, so the page keeps its place.
 
 import { Fragment } from "react";
+import { DETAILS_DATA } from "../asking/api";
 import type { Details as DetailsData, Told } from "../data/details";
 import {
   AskedPage,
@@ -16,7 +16,7 @@ import {
 
 export function Details() {
   return (
-    <AskedPage<DetailsData> path="/api/details">
+    <AskedPage<DetailsData> data={DETAILS_DATA}>
       {({ told, thinking, feed }) => (
         <>
           {told && <ToldSection told={told} />}
@@ -49,8 +49,7 @@ export function Details() {
   );
 }
 
-// What it is told, word for word, line by line; in another language than English,
-// with when it was told it.
+// What it is told, word for word; in another language than English, with when.
 function ToldSection({ told }: { told: Told }) {
   return (
     <section className="now">

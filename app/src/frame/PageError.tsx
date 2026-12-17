@@ -12,14 +12,11 @@ import {
   useOutletContext,
   useRouteError,
 } from "react-router";
+import { FRAME_DATA } from "../asking/api";
 import { saved } from "../asking/asking";
 import { keepForTab, keptForTab } from "../browser/kept";
 import { reloadPage } from "../browser/reload";
-import {
-  type ErrorWords,
-  FRAME_DATA,
-  type Frame as FrameData,
-} from "../data/frame";
+import type { ErrorWords, Frame as FrameData } from "../data/frame";
 import { TOWN } from "../paths";
 import type { FrameSlots } from "./Frame";
 

@@ -1,10 +1,7 @@
 // What every page has around it, from hearth's frame: the resident's name, the
-// menu, the language picker, the speaker on pages that make sound, and who is
-// logged in, with a way to log out at the front door. A new version of hearth
-// reloads the page once that loses nothing (see useReloadWhenChanged). On a
-// phone-sized screen the menu folds behind a button; going to a page, a click
-// elsewhere, or Escape closes it. Some links are only in the folded menu, and
-// some only for someone logged in (see MenuLink).
+// menu (folded behind a button on a phone), the language picker, the speaker on
+// pages that make sound, and who is logged in. A new version of hearth reloads the
+// page once that loses nothing (see useReloadWhenChanged).
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -15,20 +12,17 @@ import {
   useLocation,
   useOutletContext,
 } from "react-router";
+import { FRAME_DATA, ME_DATA } from "../asking/api";
 import { useAsked } from "../asking/asking";
 import { reloadPage } from "../browser/reload";
-import {
-  FRAME_DATA,
-  type Frame as FrameData,
-  type MenuLink,
-} from "../data/frame";
-import { HOW_LOGGING_IN_WORKS, LOG_OUT, ME_DATA, type Me } from "../data/me";
-import { APP_PAGES } from "../paths";
+import type { Frame as FrameData, MenuLink } from "../data/frame";
+import { HOW_LOGGING_IN_WORKS, LOG_OUT, type Me } from "../data/me";
+import { APP_PAGES, isAppPage } from "../paths";
 import { Speaker } from "../sound/Speaker";
 import { tunePlaying } from "../sound/tunes";
 
-// How often the frame is asked for again, in milliseconds. It seldom changes: most
-// often, the version of what hearth serves (see useReloadWhenChanged).
+// How often the frame is asked for again, in ms: it seldom changes but for the
+// version.
 export const FRAME_EVERY_MS = 30_000;
 
 // What the frame shares with its pages: a way to show the speaker, who is logged
@@ -54,10 +48,9 @@ export function useMe(): Me | undefined {
   return useOutletContext<FrameSlots>().me;
 }
 
-// A page left open across a change to what hearth serves loads itself again, but
-// not under the visitor: once a `version` other than the first has come, it waits
-// for the next change of page (`pathname`), or for the tab to be hidden with
-// nothing typed and no tune playing.
+// A page left open across a change to what hearth serves loads itself again, not
+// under the visitor: after a new `version`, at the next change of page, or once the
+// tab is hidden with nothing typed and no tune playing.
 export function useReloadWhenChanged(
   version: string | undefined,
   pathname: string,
@@ -238,9 +231,8 @@ function LoggedIn({ name, me }: { name: string; me: Me }) {
   );
 }
 
-// A page in the menu: one of the app's own opens without a load, marked while shown
-// (never one with a query, like "/?gift=1"); any other is hearth's, and loads. A
-// `phone` one is marked for the stylesheet. Choosing any calls `onChoose`.
+// A page in the menu: one of the app's own opens without a load, marked while
+// shown unless it has a query ("/?gift=1"); any other loads.
 function MenuItem({
   link,
   onChoose,
@@ -256,7 +248,7 @@ function MenuItem({
       </NavLink>
     );
   }
-  if (APP_PAGES.has(link.path.split(/[?#]/)[0] ?? "")) {
+  if (isAppPage(link.path)) {
     return (
       <Link to={link.path} onClick={onChoose} className={className}>
         {link.label}
@@ -270,9 +262,8 @@ function MenuItem({
   );
 }
 
-// The language picker: a small dropdown, showing the language the page is in, that
-// opens to a link for each. hearth keeps the choice and sends the browser back to
-// the page it was on.
+// The language picker: a small dropdown showing the page's language, opening to a
+// link for each; hearth keeps the choice and sends the browser back.
 function Languages({ frame }: { frame: FrameData }) {
   const { pathname } = useLocation();
   const { label, choices } = frame.languages;

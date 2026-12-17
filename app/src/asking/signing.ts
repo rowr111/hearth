@@ -1,13 +1,11 @@
 // Signing the owner's forms at the front door on the device they are sent from, so
-// hearth knows they are the owner's (see hearth's frontdoor/devices.py): with a key
-// the device makes for itself as it is paired, the code hearth prints signing only
-// the form that pairs it, kept in the browser's own database for the front door's
-// pages, where the app can sign with it but never read it back, and which never
-// leaves the device.
+// hearth knows they are the owner's (see hearth's frontdoor/devices.py). The device
+// makes its own key as it is paired (the code hearth prints signs only that form)
+// and keeps it in the browser's IndexedDB, where the app can sign with it but never
+// read it back; it never leaves the device.
 
-// Where the form that pairs a device is sent, the field a form's signature goes in,
-// and the field the form that pairs a device carries its public key in.
-export const PAIR = "/api/pair";
+// The field a form's signature goes in, and the field the form that pairs a device
+// carries its public key in.
 export const SIGNED = "signed";
 export const KEY = "key";
 

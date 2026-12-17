@@ -1,13 +1,9 @@
 // What it wrote, by title, each opening in a popup that asks hearth for its text.
 
+import { writingPath } from "../asking/api";
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { WorksWords, WorkText, WrittenWork } from "../data/shared";
 import { SaidText, Sentence, Status } from "../shown/shown";
-
-// Where hearth gives what it wrote, whole, by its number.
-export function writingPath(number: number): string {
-  return `/api/writing?work=${number}`;
-}
 
 // What it wrote, by title, with the line under each; a title opens it.
 export function WorkTitles({

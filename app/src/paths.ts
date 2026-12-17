@@ -20,3 +20,24 @@ export const APP_PAGES: ReadonlySet<string> = new Set([
   LETTERS,
   ABOUT,
 ]);
+
+// Whether `href` is one of the app's pages, whatever follows its path ("?about=3",
+// "#feed").
+export function isAppPage(href: string): boolean {
+  return APP_PAGES.has(href.split(/[?#]/)[0] ?? "");
+}
+
+// A copy of the query `search` with `name` set to `value`, or taken out for none.
+export function withParam(
+  search: URLSearchParams,
+  name: string,
+  value: string | null,
+): URLSearchParams {
+  const next = new URLSearchParams(search);
+  if (value) {
+    next.set(name, value);
+  } else {
+    next.delete(name);
+  }
+  return next;
+}

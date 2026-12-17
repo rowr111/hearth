@@ -130,13 +130,17 @@ it("asks whether to do something that cannot be undone, with a way to keep it", 
 it("makes a page from what hearth says, empty until it has answered", async () => {
   fakeHearth(() => ({ updated: "Updated now.", said: "Hello." }));
   inApp(
-    <AskedPage<{ updated: string; said: string }> path="/api/hello">
+    <AskedPage<{ updated: string; said: string }>
+      data={{ path: "/api/hello", passes: ["q"] }}
+    >
       {(shown) => <section>{shown.said}</section>}
     </AskedPage>,
+    "/?q=moss&gift=1",
   );
   expect(document.querySelector("main")?.textContent).toBe("");
   expect((await screen.findByText("Hello.")).tagName).toBe("SECTION");
-  expect(fetch).toHaveBeenCalledWith("/api/hello", expect.anything());
+  // It passes on what of the page's address its data takes, and nothing else.
+  expect(fetch).toHaveBeenCalledWith("/api/hello?q=moss", expect.anything());
   expect(screen.getByText("Updated now.").tagName).toBe("FOOTER");
 });
 

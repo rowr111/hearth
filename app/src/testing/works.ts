@@ -1,7 +1,7 @@
 // What the resident made, as hearth gives it: writing's texts, and tunes.
 
+import { writingPath } from "../asking/api";
 import type { PlayedWork, TuneNotes, WorkText } from "../data/shared";
-import { writingPath } from "../works/Works";
 import { MORNING } from "./testing";
 
 // A poem's text.

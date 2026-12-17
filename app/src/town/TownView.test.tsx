@@ -6,13 +6,12 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TOWN_CARDS, tunePath } from "../asking/api";
 import { door, putOn } from "../sound/town";
-import { tunePath } from "../sound/tunes";
 import { fakeHearth, inApp, wait } from "../testing/testing";
 import { drawableTown, TOWN_WORDS, townMap, townState } from "../testing/town";
 import { tuneNotes } from "../testing/works";
 import type { Art, Drawn, TownState } from "./canvas/types";
-import { CARDS_DATA } from "./cards/Cards";
 import { STATE_EVERY_MS, TownView } from "./TownView";
 
 // Only a browser makes sound: here it can play, and a tune put on is only noted.
@@ -195,7 +194,7 @@ async function streetDrawn() {
   town({
     "/api/town/art": { ...ART, objects: { mailbox: TILE, den: TILE } },
     "/api/town/map": STREET,
-    [CARDS_DATA.path]: { mail: MAIL },
+    [TOWN_CARDS]: { mail: MAIL },
   });
   inApp(<TownView words={TOWN_WORDS} />);
   const canvas = document.getElementById("town") as HTMLCanvasElement;

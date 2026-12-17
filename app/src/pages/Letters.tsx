@@ -8,19 +8,14 @@
 // each; then everyone else's. Once their note is checked, it says how it went.
 
 import { useSearchParams } from "react-router";
-import { dataPath, type PageData } from "../asking/asking";
+import { LETTERS_DATA } from "../asking/api";
 import type { LettersPage } from "../data/letters";
 import { ConversationsSection, useLetterForms, Write } from "../shown/letters";
 import { AskedPage } from "../shown/shown";
 
-// The page's data, with the month of earlier conversations open, if its address
-// names one ("?month=2026-11"): the pin to answer is the form's alone.
-const DATA: PageData = { path: "/api/letters", passes: ["month"] };
-
 export function Letters() {
-  const [search] = useSearchParams();
   return (
-    <AskedPage<LettersPage> path={dataPath(DATA, search)}>
+    <AskedPage<LettersPage> data={LETTERS_DATA}>
       {(shown) => <LettersCards shown={shown} />}
     </AskedPage>
   );
@@ -32,7 +27,7 @@ function LettersCards({ shown }: { shown: LettersPage }) {
   const [search] = useSearchParams();
   const { token, trouble, write, yours } = shown;
   const forms = useLetterForms(
-    DATA,
+    LETTERS_DATA,
     write && token !== undefined && trouble !== undefined
       ? { token, trouble }
       : undefined,
