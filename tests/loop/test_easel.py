@@ -9,8 +9,9 @@ from hearth.making.works import FRAMES, PAINTING, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
-from hearth.thinking.painting import Looked, Painted
+from hearth.thinking.painting import Painted
 from hearth.thinking.screening import Verdict
+from hearth.thinking.workshop import LookedBack
 from hearth.town.clock import ManualClock
 
 # --- Painting at the easel --------------------------------------------------------
@@ -73,7 +74,9 @@ def paint_at_the_easel(loop, clock):
 def test_at_the_easel_it_paints_looks_mends_and_keeps_its_painting(conn, tmp_path):
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
-        looked=Looked("Too plain.", "Noon Sun", {1: ""}, "circle 200 200 50 fill #fff"),
+        looked=LookedBack(
+            "Too plain.", "Noon Sun", {1: ""}, "circle 200 200 50 fill #fff"
+        ),
     )
     screener = FakeScreener()
     loop, clock = easel_loop(conn, tmp_path, painter, screener)
@@ -239,7 +242,7 @@ def test_it_hangs_what_it_chose_to_in_the_first_frame_free(conn, tmp_path):
     works.put_up(first.id, PAINTING, 1)
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
-        looked=Looked("Bright.", "Noon", hang=True),
+        looked=LookedBack("Bright.", "Noon", show=True),
     )
     loop, clock = easel_loop(conn, tmp_path, painter)
     paint_at_the_easel(loop, clock)
@@ -262,7 +265,7 @@ def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
         works.put_up(work.id, PAINTING, frame)
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
-        looked=Looked("Bright.", "Noon", hang=True, take_down=4),
+        looked=LookedBack("Bright.", "Noon", show=True, take_down=4),
     )
     loop, clock = easel_loop(conn, tmp_path, painter)
     paint_at_the_easel(loop, clock)
@@ -287,11 +290,11 @@ def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
         Painted("a sketch", "Dusk", "the dusk", SUN),
-        looked=Looked("Bright.", "Noon", hang=True, take_down=FRAMES + 3),
+        looked=LookedBack("Bright.", "Noon", show=True, take_down=FRAMES + 3),
     )
     loop, clock = easel_loop(conn, tmp_path, painter)
     paint_at_the_easel(loop, clock)
-    painter.looked = Looked("Quiet.", "Dusk", hang=False)
+    painter.looked = LookedBack("Quiet.", "Dusk", show=False)
     loop2, clock2 = easel_loop(conn, tmp_path, painter)
     clock2.advance(timedelta(days=1))
     paint_at_the_easel(loop2, clock2)

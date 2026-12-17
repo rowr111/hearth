@@ -1,5 +1,5 @@
 """Where the resident makes something of its own, one go at a time: a piece at the
-desk, a painting at the easel, a tune at the keyboard (see Maker)."""
+desk, a painting at the easel, a tune at the keyboard."""
 
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -7,14 +7,13 @@ from typing import ClassVar
 
 from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life
-from hearth.making.works import Work, WorkKind, Works
+from hearth.making.works import WorkKind, Works
 from hearth.thinking.prompts import AtWork
 
 
 class Maker(ABC):
-    """Where the resident makes something of its own at its `craft`, kept in `works`:
-    one go at making it (make), and what it made just now, as the note on that go is
-    told it (made_lines). `crafting` has its notes on its crafts."""
+    """Where the resident makes something of its own at its `craft`, kept in `works`,
+    one go at a time; `crafting` has its notes on its crafts."""
 
     # Its craft, which is also the kind of work it makes.
     craft: ClassVar[WorkKind]
@@ -23,9 +22,6 @@ class Maker(ABC):
         self.life = life
         self.crafting = crafting
         self.works = works
-        # What it made just now, if anything, for the note on the go at its craft
-        # that follows (see the crafts' practice_go).
-        self.made: Work | None = None
 
     def _at_work(self, at: datetime, place: str, doing: str) -> AtWork:
         """What it has to go on as it sits down at its craft at `place`, `doing` as the
@@ -47,10 +43,6 @@ class Maker(ABC):
         )
 
     @abstractmethod
-    def make(self, at: datetime, place: str, doing: str) -> None:
+    def make(self, at: datetime, place: str, doing: str) -> list[str]:
         """One go at making something of its own, `doing` as the go reads ("painting
-        at the easel")."""
-
-    @abstractmethod
-    def made_lines(self) -> list[str]:
-        """What it made just now, if anything, as the note on the go is told it."""
+        at the easel"). Returns what it made, as the note on the go is told it."""

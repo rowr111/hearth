@@ -14,7 +14,7 @@ from front_door import pairing
 
 from hearth.frontdoor.devices import PAIR, Devices
 from hearth.mail.letters import Letters
-from hearth.mail.people import People
+from hearth.mail.people import MAX_USERNAME_CHARS, MIN_USERNAME_CHARS, People
 from hearth.remembering.memory import Memory
 from hearth.site.api.friends import friends, invite, new_link, revoke
 from hearth.site.api.note import note
@@ -333,6 +333,11 @@ def test_invites_are_offered_at_the_front_door_alone(town):
     offered = friends(replace(owner, viewer=Viewer(door=True)))["invite"]
     assert offered["button"] == "Make an invite"
     assert offered["newLink"] == "New link"
+    # The username box takes what hearth takes.
+    assert (offered["least"], offered["max"]) == (
+        MIN_USERNAME_CHARS,
+        MAX_USERNAME_CHARS,
+    )
 
 
 # --- Pairing the owner's devices, at the front door -------------------------------

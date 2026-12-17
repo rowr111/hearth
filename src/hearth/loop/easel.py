@@ -1,5 +1,5 @@
-"""Painting at the workshop's easel (see making.paintings and thinking.painting): kept
-with its picture once it passes its check, and hung in the gallery if it chooses."""
+"""Painting at the workshop's easel: kept with its picture once it passes its check,
+and hung in the gallery if it chooses."""
 
 import logging
 from datetime import datetime
@@ -18,15 +18,16 @@ from hearth.making.paintings import (
     revised,
     subject_words,
 )
-from hearth.making.works import PAINTING, Occasion, WorkError, Works
+from hearth.making.works import PAINTING, Occasion, Work, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.painting import LookContext, Painter, PaintingContext
 from hearth.thinking.screening import PictureScreener
+from hearth.thinking.workshop import LookedBack
 
 # How strongly painting is remembered; paintings shown at the easel besides the last.
 PAINTING_MEMORY_STRENGTH = 0.6
 PAINTINGS_SHOWN = 8
-# How the feed says a painting was hung in the gallery (see Life.put_up).
+# How the feed says a painting was hung in the gallery.
 HUNG = PutUpWords(
     up='hung "{title}" in the gallery',
     swapped='took "{down}" down to art storage, and hung "{title}" in its place',
@@ -53,8 +54,6 @@ class Easel(Maker):
         self.painter = painter
         self.picture_screener = picture_screener
         self.paintings_folder = paintings_folder
-        # What it made of its painting just now, for the note on the go that follows.
-        self.looked: str | None = None
 
     def can_paint(self) -> bool:
         """Whether it has it in it to paint now: all four parts there, and the allowance
@@ -66,13 +65,10 @@ class Easel(Maker):
             and self.painter.can_paint()
         )
 
-    def make(self, at: datetime, place: str, doing: str) -> None:
-        """Paint something of its own from its day and earlier paintings, then step back
-        to look and mend it if it likes. It is kept, with its picture, unless its
-        subject is resting or the picture fails its check; it goes in its memory, and on
-        the gallery's wall if it chose so. `doing` is how the sitting reads."""
-        self.made = None
-        self.looked = None
+    def make(self, at: datetime, place: str, doing: str) -> list[str]:
+        """Paint something from its day and earlier paintings, then step back to look
+        and mend it if it likes. It is kept with its picture, and remembered, unless
+        its subject is resting or the picture fails its check; hung if it chose so."""
         works, painter = self.works, self.painter
         if (
             works is None
@@ -80,7 +76,7 @@ class Easel(Maker):
             or self.picture_screener is None
             or self.paintings_folder is None
         ):
-            return
+            return []
         memory = self.life.memory
         recent = works.paintings(max(SUBJECTS_COMPARED, PAINTINGS_SHOWN + 1))
         resting_now = resting(work.subject or "" for work in recent[:SUBJECTS_COMPARED])
@@ -95,19 +91,19 @@ class Easel(Maker):
         made = painter.paint(context)
         if made is None:
             memory.add_feed(at, "did", "stood at the easel but nothing came")
-            return
+            return []
         if subject_words(made.subject) & resting_now:
             log.info("Nothing kept from the easel: %s is resting.", made.subject)
             memory.add_feed(
                 at, "did", "stood at the easel but only the same old things came"
             )
-            return
+            return []
         try:
             painting, unread = read_painting(made.text)
         except PaintingError as error:
             log.info("Nothing kept from the easel: %s", error)
             memory.add_feed(at, "did", "stood at the easel but nothing came")
-            return
+            return []
         if unread:
             log.info("%d lines of a painting could not be painted.", len(unread))
         picture = painted(painting)
@@ -116,9 +112,8 @@ class Easel(Maker):
             LookContext(made, painting, unread, picture, works.shown(PAINTING))
         )
         if looked is not None:
-            self.looked = looked.impression or None
             title = looked.title or title
-            if looked.changes or looked.add.strip():
+            if looked.mends:
                 try:
                     painting, unread = revised(painting, looked.changes, looked.add)
                     picture = painted(painting)
@@ -135,11 +130,10 @@ class Easel(Maker):
                 "A painting was not kept: %s.",
                 verdict.why if verdict is not None else "it could not be checked",
             )
-            self.looked = None
             memory.add_feed(
                 at, "did", "painted at the easel, but did not keep what it painted"
             )
-            return
+            return []
         try:
             with transaction(self.life.conn):
                 work = works.painting(
@@ -157,22 +151,20 @@ class Easel(Maker):
                     f'painted {work.form}, "{work.title}", of {work.subject}',
                     PAINTING_MEMORY_STRENGTH,
                 )
-                if looked is not None and looked.hang:
+                if looked is not None and looked.show:
                     self.life.put_up(works, work, looked.take_down, at, HUNG)
         except (WorkError, OSError) as error:
             log.info("Nothing kept from the easel: %s", error)
-            self.looked = None
             memory.add_feed(
                 at, "did", "painted at the easel, but did not keep what it painted"
             )
-            return
-        self.made = work
+            return []
         log.info("Painted %s of %d shapes.", work.form, len(painting.shapes))
+        return _note_lines(work, looked)
 
     def _keep_picture(self, number: int, picture: bytes) -> None:
-        """Keep a painting's picture as <number>.webp (see making.paintings'
-        PICTURE_SUFFIX) in the paintings folder, written whole beside it first, so
-        none is ever half written."""
+        """Keep a painting's picture as <number>.webp in the paintings folder, written
+        whole beside it first, so none is ever half written."""
         folder = self.paintings_folder
         assert folder is not None
         folder.mkdir(parents=True, exist_ok=True)
@@ -181,15 +173,12 @@ class Easel(Maker):
         beside.write_bytes(picture)
         beside.replace(kept)
 
-    def made_lines(self) -> list[str]:
-        """What it painted just now, if anything, as the note on the go is told it:
-        by its title and subject, and what it made of it, looking at it, as the
-        note's model cannot see it."""
-        work = self.made
-        if work is None:
-            return []
-        called = f'{work.form} of {work.subject} called "{work.title}"'
-        lines = [f"What you just painted, {called}."]
-        if self.looked:
-            lines.append(f"What you made of it, looking at it: {self.looked}")
-        return lines
+
+def _note_lines(work: Work, looked: LookedBack | None) -> list[str]:
+    """What it just painted, as the note on the go is told it: its title and subject,
+    and what it made of it, looking at it, as the note's model cannot see it."""
+    called = f'{work.form} of {work.subject} called "{work.title}"'
+    lines = [f"What you just painted, {called}."]
+    if looked is not None and looked.impression:
+        lines.append(f"What you made of it, looking at it: {looked.impression}")
+    return lines

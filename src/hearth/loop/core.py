@@ -358,6 +358,7 @@ class Loop:
         """What finishing an activity does, each part of the loop its share."""
         self.needs.finished(activity)
         self._measure(at, activity, place)
+        made: list[str] = []
         match activity.writes:
             case "diary":
                 entry = self.desk.write_diary(at, place, activity.doing)
@@ -370,7 +371,7 @@ class Loop:
             case None:
                 pass
             case making:
-                self._makers[making].make(at, place, activity.doing)
+                made = self._makers[making].make(at, place, activity.doing)
         if activity.removes == "pin":
             self.mail.take_down(at, place)
         if activity.may_find:
@@ -388,27 +389,20 @@ class Loop:
         if activity.reads is not None:
             self._readers[activity.reads](at, place)
         if activity.skill:
-            self._practice(at, activity, place)
+            self._practice(at, activity, place, made)
         if activity.tends:
             self.outdoors.tend(activity.tends, at)
 
-    def _practice(self, at: datetime, activity: Activity, place: str) -> None:
-        """A go at a craft, and its note on what it made, or on the half-mended
-        thing it works on."""
+    def _practice(
+        self, at: datetime, activity: Activity, place: str, made: list[str]
+    ) -> None:
+        """A go at a craft, and its note on what it `made`, as the note is told it, or
+        on the half-mended thing it works on."""
         thing = self.workbench.next_up() if activity.mends else None
-        made = (
-            self.workbench.told(thing)
-            if thing is not None
-            else self._made_lines(activity)
-        )
-        note = self.crafting.practice_go(at, activity, place, made)
+        told = self.workbench.told(thing) if thing is not None else made
+        note = self.crafting.practice_go(at, activity, place, told)
         if thing is not None:
             self.workbench.work(at, thing, note, place)
-
-    def _made_lines(self, activity: Activity) -> list[str]:
-        """What `activity` made, if anything, as the note on the go is told it."""
-        maker = self._makers.get(activity.writes) if activity.writes else None
-        return maker.made_lines() if maker is not None else []
 
     def _advance_to_now(self, current: Move | None, place: str) -> None:
         """Move the needs along to now, with `current` under way at `place`."""

@@ -1,5 +1,5 @@
-"""Making up tunes at the workshop's keyboard (see making.tunes and
-thinking.composing): new or reworked, kept, and put in the jukebox if it chooses."""
+"""Making up tunes at the workshop's keyboard: new or reworked, kept, and put in the
+jukebox if it chooses."""
 
 import logging
 from datetime import datetime
@@ -12,13 +12,14 @@ from hearth.making.works import MUSIC, Occasion, Work, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.answers import by_number
 from hearth.thinking.composing import Composer, ListenContext, TuneContext
+from hearth.thinking.workshop import LookedBack
 
 # How strongly making up a tune is remembered; tunes shown at the keyboard besides
-# the last; and tunes of its own offered to rework (see Works.to_rework).
+# the last; and tunes of its own offered to rework.
 TUNE_MEMORY_STRENGTH = 0.6
 TUNES_SHOWN = 8
 TUNES_OFFERED = 3
-# How the feed says a tune was put in the jukebox (see Life.put_up).
+# How the feed says a tune was put in the jukebox.
 PUT_IN = PutUpWords(
     up='put "{title}" in the jukebox',
     swapped='took "{down}" out of the jukebox, to the record crate, and put '
@@ -42,28 +43,19 @@ class Keyboard(Maker):
         the keyboard."""
         super().__init__(life, crafting, works)
         self.composer = composer
-        # The tune it reworked just now, if any, for the note on the go that follows.
-        self.reworked: Work | None = None
-        # What it made of its tune, going back over it, for the note that follows.
-        self.listened: str | None = None
 
     def can_play(self) -> bool:
         """Whether it has it in it to make up a tune now: a composer, and the allowance
         allowing it; whether it may make up more today is its works' to say."""
         return self.composer is not None and self.composer.can_play()
 
-    def make(self, at: datetime, place: str, doing: str) -> None:
-        """Make up a tune of its own at the keyboard, from its day and earlier tunes, or
-        rework one offered; go back over it and mend it if it likes. It is kept unless
-        its title was used lately (a reworking as a new version), remembered, and put
-        in the jukebox if it chose so, a reworking taking its tune's place there.
-        `doing` is how the sitting reads."""
-        self.made = None
-        self.reworked = None
-        self.listened = None
+    def make(self, at: datetime, place: str, doing: str) -> list[str]:
+        """Make up a tune, or rework one offered, then go back over it and mend it if
+        it likes. Kept unless its title was used lately, remembered, and put in the
+        jukebox if it chose so, a reworking taking its tune's place."""
         works, composer = self.works, self.composer
         if works is None or composer is None:
-            return
+            return []
         memory = self.life.memory
         recent = works.tunes(TUNES_SHOWN + 1)
         may = works.to_rework()
@@ -83,13 +75,13 @@ class Keyboard(Maker):
         made = composer.compose(context)
         if made is None:
             memory.add_feed(at, "did", "sat at the keyboard but nothing came")
-            return
+            return []
         try:
             tune, unread = read_tune(made.text)
         except TuneError as error:
             log.info("Nothing kept from the keyboard: %s", error)
             memory.add_feed(at, "did", "sat at the keyboard but nothing came")
-            return
+            return []
         if unread:
             log.info("%d lines of a tune could not be played.", len(unread))
         reworks = by_number(made.rework, offered)
@@ -102,9 +94,8 @@ class Keyboard(Maker):
             )
         )
         if listened is not None:
-            self.listened = listened.impression or None
             title = listened.title or title
-            if listened.changes or listened.add.strip():
+            if listened.mends:
                 try:
                     tune, unread = revised(tune, listened.changes, listened.add)
                     if unread:
@@ -131,40 +122,37 @@ class Keyboard(Maker):
                     f'"{work.title}"',
                     TUNE_MEMORY_STRENGTH,
                 )
-                if listened is not None and listened.jukebox:
-                    self.life.put_up(works, work, listened.take_out, at, PUT_IN)
+                if listened is not None and listened.show:
+                    self.life.put_up(works, work, listened.take_down, at, PUT_IN)
         except WorkError as error:
             log.info("Nothing kept from the keyboard: %s", error)
-            self.listened = None
             memory.add_feed(
                 at, "did", "made up a tune at the keyboard, but did not keep it"
             )
-            return
-        self.made = work
-        self.reworked = reworks
+            return []
         log.info(
             "%s %s, %d seconds long.",
             "Reworked" if reworks else "Made up",
             work.form,
             round(tune.seconds),
         )
+        return _note_lines(work, reworks, listened)
 
-    def made_lines(self) -> list[str]:
-        """What it made up just now, if anything, as the note on the go is told it:
-        by its form and title, what it reworked, if it reworked one of its tunes,
-        and what it made of it, going back over it."""
-        work = self.made
-        if work is None:
-            return []
-        if self.reworked is not None:
-            lines = [
-                (
-                    f'What you just reworked, {work.form} called "{work.title}", '
-                    f'from your tune "{self.reworked.title}".'
-                )
-            ]
-        else:
-            lines = [f'What you just made up, {work.form} called "{work.title}".']
-        if self.listened:
-            lines.append(f"What you made of it, going back over it: {self.listened}")
-        return lines
+
+def _note_lines(
+    work: Work, reworks: Work | None, listened: LookedBack | None
+) -> list[str]:
+    """What it just made up, as the note on the go is told it: its form and title,
+    the tune it reworked, if any, and what it made of it, going back over it."""
+    if reworks is not None:
+        lines = [
+            (
+                f'What you just reworked, {work.form} called "{work.title}", '
+                f'from your tune "{reworks.title}".'
+            )
+        ]
+    else:
+        lines = [f'What you just made up, {work.form} called "{work.title}".']
+    if listened is not None and listened.impression:
+        lines.append(f"What you made of it, going back over it: {listened.impression}")
+    return lines

@@ -108,13 +108,16 @@ def _friends(page: Page, search: str, revoking: str) -> Data:
 
 
 def _invite(context: PageContext) -> Data:
-    """What the page needs to make an invite at the front door, and a new link for a
-    friend, and to show the link once it is made."""
+    """What the page needs to make an invite at the front door (the username's
+    limits among it, as hearth takes them), and a new link for a friend, and to show
+    the link once it is made."""
     words = context.words
     return {
         "heading": words.say("friends.invite_title"),
         "about": words.say("friends.invite_about", name=context.names.name),
         "label": words.say("friends.invite_label"),
+        "least": MIN_USERNAME_CHARS,
+        "max": MAX_USERNAME_CHARS,
         "button": words.say("friends.invite_button"),
         "newLink": words.say("friends.new_link"),
         "newLinkOut": words.say("friends.new_link_out"),

@@ -1,8 +1,6 @@
-"""What making something in the workshop shares, at the easel and the keyboard (see
-thinking.workshop): reading what it would mend, and what it made of it looking
-back; its lines shown by number; and the scripted makers' titles. Its day as it
-sits down to make something is tested with the prompts (see test_prompts), and
-asking the big model with the calls (see test_calls)."""
+"""What making something in the workshop shares, at the easel and the keyboard:
+reading what it made of it looking back, its lines shown by number, and the scripted
+makers' titles."""
 
 import json
 import logging
@@ -16,7 +14,7 @@ from hearth.making.works import PAINTING, Work
 from hearth.thinking.painting import HANGING
 from hearth.thinking.workshop import (
     MOST_IMPRESSION_CHARS,
-    Mending,
+    LookedBack,
     mending_ask,
     numbered_lines,
     parse_mending,
@@ -32,7 +30,7 @@ def test_what_it_would_mend_is_read_and_its_impression_kept_short():
         "add": "melody C4:1",
         "more": True,
     }
-    assert parse_mending(data) == Mending(
+    assert parse_mending(data) == LookedBack(
         "x" * MOST_IMPRESSION_CHARS, "Rain", {2: ""}, "melody C4:1"
     )
     with pytest.raises(TypeError):
@@ -56,10 +54,8 @@ def test_looking_back_reads_the_mending_and_whether_to_show_it(caplog):
         "hang": True,
         "take_down": 0,
     }
-    assert HANGING.look_back(json.dumps(answer)) == (
-        Mending("Bright.", "Noon", {1: ""}, ""),
-        True,
-        None,
+    assert HANGING.look_back(json.dumps(answer)) == LookedBack(
+        "Bright.", "Noon", {1: ""}, "", show=True
     )
     with caplog.at_level(logging.WARNING):
         assert HANGING.look_back(json.dumps({**answer, "hang": "yes"})) is None

@@ -98,12 +98,11 @@ class Desk(Maker):
         log.info("Wrote a diary entry of %d words.", len(text.split()))
         return entry
 
-    def make(self, at: datetime, place: str, doing: str) -> None:
+    def make(self, at: datetime, place: str, doing: str) -> list[str]:
         """Write a piece, or a serial's part, after letting go serials left too long;
         what it wrote and the memory of it go in together."""
-        self.made = None
         if self.writer is None or self.works is None:
-            return
+            return []
         memory = self.life.memory
         for serial in self.works.let_go(at):
             memory.add_feed(
@@ -136,11 +135,11 @@ class Desk(Maker):
                 memory.add_feed(
                     at, "did", "sat at the desk but found no words of its own"
                 )
-                return
+                return []
             work, text = made
             memory.note(at, "did", place, text, WORK_MEMORY_STRENGTH)
-        self.made = work
         log.info("Wrote %s of %d words.", work.form, len(work.body.split()))
+        return [f'What you just wrote, {work.form} called "{work.title}":', work.body]
 
     def _keep_piece(
         self, written: PieceText, at: datetime, place: str
@@ -187,10 +186,3 @@ class Desk(Maker):
             return work, f'wrote part {work.part} of "{serial.title}", "{work.title}"'
         work = works.piece(written.form, written.title, written.text, occasion)
         return work, f'wrote {work.form}, "{work.title}"'
-
-    def made_lines(self) -> list[str]:
-        """What it just wrote, if anything, as the note on the go is told it."""
-        work = self.made
-        if work is None:
-            return []
-        return [f'What you just wrote, {work.form} called "{work.title}":', work.body]

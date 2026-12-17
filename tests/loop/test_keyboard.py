@@ -9,7 +9,8 @@ from hearth.making.works import MUSIC, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
-from hearth.thinking.composing import Composed, Listened
+from hearth.thinking.composing import Composed
+from hearth.thinking.workshop import LookedBack
 from hearth.town.clock import ManualClock
 
 # --- Making up a tune at the keyboard ---------------------------------------------
@@ -75,7 +76,7 @@ def goes_at_the_keyboard(conn):
 def test_at_the_keyboard_it_composes_listens_mends_and_keeps_its_tune(conn):
     composer = KeyboardComposer(
         Composed("a lullaby", "Rain", RAIN),
-        listened=Listened("Too short.", "Rain on the Roof", {1: ""}, "melody G4:4"),
+        listened=LookedBack("Too short.", "Rain on the Roof", {1: ""}, "melody G4:4"),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
@@ -185,7 +186,7 @@ def test_a_tune_it_reworks_is_kept_as_a_new_version_of_it(conn):
     [rain] = tunes_before(conn, 1)
     composer = KeyboardComposer(
         Composed("a lullaby", "Tune 0", RAIN + "\nmelody G4:4", rework=1),
-        listened=Listened("Fuller now.", ""),
+        listened=LookedBack("Fuller now.", ""),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
@@ -238,7 +239,7 @@ def test_it_puts_what_it_chose_to_in_the_first_place_free_in_the_jukebox(conn):
     Works(conn).put_up(old.id, MUSIC, 1)
     composer = KeyboardComposer(
         Composed("a march", "Steps", RAIN),
-        listened=Listened("Bright.", "", jukebox=True),
+        listened=LookedBack("Bright.", "", show=True),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
@@ -255,7 +256,7 @@ def test_its_jukebox_full_it_takes_out_the_one_it_named(conn):
         works.put_up(work.id, MUSIC, place)
     composer = KeyboardComposer(
         Composed("a march", "Steps", RAIN),
-        listened=Listened("Bright.", "", jukebox=True, take_out=7),
+        listened=LookedBack("Bright.", "", show=True, take_down=7),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
@@ -274,11 +275,11 @@ def test_what_it_leaves_out_or_has_no_room_for_goes_in_the_record_crate(conn):
     composer = KeyboardComposer(
         Composed("a march", "Steps", RAIN),
         Composed("a waltz", "Turns", RAIN),
-        listened=Listened("Bright.", "", jukebox=True, take_out=IN_JUKEBOX + 3),
+        listened=LookedBack("Bright.", "", show=True, take_down=IN_JUKEBOX + 3),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
-    composer.listened = Listened("Quiet.", "", jukebox=False)
+    composer.listened = LookedBack("Quiet.", "", show=False)
     loop2, clock2 = keyboard_loop(conn, composer)
     clock2.advance(timedelta(days=1))
     play_at_the_keyboard(loop2, clock2)
@@ -291,7 +292,7 @@ def test_a_reworking_of_a_tune_in_the_jukebox_takes_its_place(conn):
     Works(conn).put_up(rain.id, MUSIC, 3)
     composer = KeyboardComposer(
         Composed("a lullaby", "Tune 0", RAIN + "\nmelody G4:4", rework=1),
-        listened=Listened("Fuller now.", "", jukebox=True),
+        listened=LookedBack("Fuller now.", "", show=True),
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)
@@ -303,7 +304,7 @@ def test_a_reworking_of_a_tune_in_the_jukebox_takes_its_place(conn):
 def test_a_tune_titled_as_one_played_lately_is_not_kept(conn):
     Works(conn).tune("a lullaby", "Rain", RAIN, Occasion(MORNING, "workshop"))
     composer = KeyboardComposer(
-        Composed("a march", "Rain!", RAIN), listened=Listened("Lovely.", "")
+        Composed("a march", "Rain!", RAIN), listened=LookedBack("Lovely.", "")
     )
     loop, clock = keyboard_loop(conn, composer)
     play_at_the_keyboard(loop, clock)

@@ -1,12 +1,11 @@
-"""What painting and composing share: mending what it made, line by line, after
-looking or listening back; choosing whether to show it at the gallery and what to
-take down for it; showing it what it made by numbered line; and numbered titles for
-the scripted makers, so none is used twice. Both ask the big model, never the small.
+"""What painting and composing share: looking back over what was made, to mend it
+line by line and choose whether to show it at the gallery; its lines shown by number;
+and the scripted makers' titles, none used twice.
 """
 
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 from typing import Any, Protocol
 
@@ -19,9 +18,8 @@ log = logging.getLogger(__name__)
 
 # What it makes of what it made is cut to this.
 MOST_IMPRESSION_CHARS = 400
-# What every look back has: its impression (a field asking for its "thoughts" is
-# refused by Anthropic's filter against drawing out a model's reasoning), its title,
-# lines to change by number ("" to take one out), and lines to add.
+# The answer's mending fields. Its impression is not called "thoughts", which
+# Anthropic's filter refuses as drawing out a model's reasoning.
 MENDING_PROPERTIES: dict[str, Any] = {
     "impression": STRING,
     "title": STRING,
@@ -31,30 +29,31 @@ MENDING_PROPERTIES: dict[str, Any] = {
 
 
 @dataclass(frozen=True, slots=True)
-class Mending:
-    """What it made of what it made, in a sentence or two (its impression); its
-    title, now it has seen or heard it; the lines it changes in their place, each by
-    its number, with what it becomes ("" to take it out); and the lines it adds
-    after all the rest ("" for none)."""
+class LookedBack:
+    """What it made of its work, looked at or gone back over: its impression, its
+    title now, the lines it changes by number ("" to take one out), the lines it adds
+    after the rest, whether to `show` it at the gallery, and, every slot full, the
+    slot it takes down for it."""
 
     impression: str
     title: str
     changes: Mapping[int, str] = field(default_factory=dict)
     add: str = ""
+    show: bool = False
+    take_down: int | None = None
+
+    @property
+    def mends(self) -> bool:
+        """Whether it changes or adds any line."""
+        return bool(self.changes or self.add.strip())
 
 
 @dataclass(frozen=True, slots=True)
 class Showing:
-    """How a kind of work is shown at the gallery (see making.works' SLOTS), as the
-    resident is asked whether to show what it just made, and, every slot full, which
-    to take down for it: `put` and `take`, the answer's fields for each ("hang",
-    "take_down"); `heading`, the line over the slots, listed in turn; `slot`, what
-    one is called ("frame"); `offer`, what showing it is ("hang it in your gallery,
-    for anyone who visits to see"); `not_shown`, what is not ("does not hang"), and
-    `kept`, where that is kept ("the gallery's art storage"); `what`, what a slot
-    holds ("painting"), and `away`, where what is taken down goes ("art storage");
-    `verb`, showing it, as the ask ends ("hang it"); and `named`, how a work shown
-    is named."""
+    """How a kind of work is shown at the gallery, as the resident is asked whether
+    to show what it just made and, every slot full, which to take down for it. `put`
+    and `take` name the answer's fields ("hang", "take_down"); the rest are the
+    ask's words, as painting's HANGING shows, and `named` names a work shown."""
 
     kind: str
     put: str
@@ -100,29 +99,27 @@ class Showing:
         )
 
     def parse(self, data: Mapping[str, Any]) -> tuple[bool, int | None]:
-        """Whether it shows it, and the slot it takes down for it (None for none),
-        from the answer; raises KeyError or TypeError if they are not there as
-        asked."""
+        """Whether it shows it, and the slot it takes down for it (None for none);
+        raises KeyError or TypeError if they are not there as asked."""
         put, take = data[self.put], data[self.take]
         if not (isinstance(put, bool) and is_whole(take)):
             raise TypeError("not the shape asked for")
         return put, take or None
 
-    def look_back(self, text: str) -> tuple[Mending, bool, int | None] | None:
-        """What it made of its work, looked at or listened back to: its mending,
-        whether it shows it, and the slot it takes down for it (None for none); or
-        None, logged, if the answer is not the JSON asked for."""
+    def look_back(self, text: str) -> LookedBack | None:
+        """What it made of its work, looked at or gone back over; or None, logged, if
+        the answer is not the JSON asked for."""
         what = f"look back at the {self.what}"
         data = json_object(text, what)
         if data is None:
             return None
         try:
-            mending = parse_mending(data)
-            shown, taken = self.parse(data)
+            mended = parse_mending(data)
+            show, take_down = self.parse(data)
         except (KeyError, TypeError) as error:
             log.warning("The %s could not be read: %s", what, error)
             return None
-        return mending, shown, taken
+        return replace(mended, show=show, take_down=take_down)
 
 
 class Line(Protocol):
@@ -136,9 +133,8 @@ class Line(Protocol):
 def numbered_lines(
     lines: Sequence[Line | str], unread: Sequence[Unread], verb: str
 ) -> list[str]:
-    """`lines`, each by its number (counting from 1), as it is kept (a note to
-    itself as it wrote it); then any lines of what it wrote that could not be `verb`
-    ("painted"), each with why."""
+    """`lines` by number, from 1, as kept; then the lines of what it wrote that
+    could not be `verb` ("painted"), each with why."""
     parts = [
         f"{number}: {line if isinstance(line, str) else line.text()}"
         for number, line in enumerate(lines, start=1)
@@ -167,10 +163,9 @@ def mending_ask(adding: str) -> str:
     )
 
 
-def parse_mending(data: Mapping[str, object]) -> Mending:
-    """The mending in an answer `data`, read from its MENDING_PROPERTIES, the
-    impression cut to MOST_IMPRESSION_CHARS. Raises KeyError or TypeError if it is
-    not the shape asked for."""
+def parse_mending(data: Mapping[str, object]) -> LookedBack:
+    """The mending in an answer, shown nowhere yet, its impression cut short; raises
+    KeyError or TypeError if it is not the shape asked for."""
     impression, title, changes, add = (
         data["impression"],
         data["title"],
@@ -185,7 +180,7 @@ def parse_mending(data: Mapping[str, object]) -> Mending:
         and all(_a_change(change) for change in changes)
     ):
         raise TypeError("not the shape asked for")
-    return Mending(
+    return LookedBack(
         impression.strip()[:MOST_IMPRESSION_CHARS],
         title.strip(),
         {change["line"]: change["becomes"] for change in changes},

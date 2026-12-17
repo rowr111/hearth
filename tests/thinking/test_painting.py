@@ -16,9 +16,9 @@ from hearth.making.works import MOST_TITLE_CHARS, PAINTING, Work
 from hearth.thinking.brain import Brain
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
 from hearth.thinking.painting import (
+    HANGING,
     SCRIPTED,
     LookContext,
-    Looked,
     ModelPainter,
     Painted,
     PaintingContext,
@@ -26,11 +26,10 @@ from hearth.thinking.painting import (
     look_prompt,
     paint_prompt,
     paint_system_prompt,
-    parse_looked,
     parse_painted,
 )
 from hearth.thinking.prompts import AtWork
-from hearth.thinking.workshop import MOST_IMPRESSION_CHARS
+from hearth.thinking.workshop import MOST_IMPRESSION_CHARS, LookedBack
 from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 2, 15).astimezone()
@@ -155,8 +154,8 @@ def test_the_big_model_paints_then_looks_at_the_picture(conn):
     painter, budget = make(conn, client)
     assert painter.paint(context()) == Painted("a sketch", "Noon", "the sun", TEXT)
     look = looking()
-    assert painter.look(look) == Looked(
-        "Too plain.", "Noon Sun", {1: ""}, "", hang=True
+    assert painter.look(look) == LookedBack(
+        "Too plain.", "Noon Sun", {1: ""}, "", show=True
     )
     paint_call, look_call = client.beta.messages.calls
     for call in (paint_call, look_call):
@@ -218,12 +217,12 @@ def test_what_it_made_of_its_painting_is_read_and_kept_short():
             "take_down": 4,
         }
     )
-    assert parse_looked(answer) == Looked(
+    assert HANGING.look_back(answer) == LookedBack(
         "x" * MOST_IMPRESSION_CHARS,
         "Noon",
         {2: "", 3: "circle 1 1 1 fill #fff"},
         "a",
-        hang=True,
+        show=True,
         take_down=4,
     )
 
@@ -248,7 +247,7 @@ def test_what_it_made_of_its_painting_is_read_and_kept_short():
     ],
 )
 def test_a_look_it_did_not_answer_as_asked_is_not_read(answer):
-    assert parse_looked(answer) is None
+    assert HANGING.look_back(answer) is None
 
 
 def test_the_scripted_painter_paints_a_subject_not_resting_under_a_new_title():

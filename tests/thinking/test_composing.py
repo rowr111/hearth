@@ -16,10 +16,10 @@ from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
 from hearth.thinking.brain import Brain
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
 from hearth.thinking.composing import (
+    JUKEBOX,
     SCRIPTED,
     Composed,
     ListenContext,
-    Listened,
     ModelComposer,
     ScriptedComposer,
     TuneContext,
@@ -27,9 +27,9 @@ from hearth.thinking.composing import (
     compose_system_prompt,
     listen_prompt,
     parse_composed,
-    parse_listened,
 )
 from hearth.thinking.prompts import AtWork
+from hearth.thinking.workshop import LookedBack
 from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 3, 15).astimezone()
@@ -213,7 +213,7 @@ def test_the_big_model_composes_then_goes_back_over_it(conn):
     )
     composer, budget = make(conn, client)
     assert composer.compose(context()) == COMPOSED
-    assert composer.listen(listening()) == Listened(
+    assert composer.listen(listening()) == LookedBack(
         "Too short.", "Rain on the Roof", {1: ""}, "melody G4:4", True, 3
     )
     compose_call, listen_call = client.beta.messages.calls
@@ -280,7 +280,7 @@ def test_a_tune_it_did_not_answer_as_asked_is_not_read(answer):
     ],
 )
 def test_going_over_it_not_answered_as_asked_is_not_read(answer):
-    assert parse_listened(answer) is None
+    assert JUKEBOX.look_back(answer) is None
 
 
 def test_the_scripted_composer_plays_a_plain_tune_under_a_new_title():

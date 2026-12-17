@@ -33,6 +33,7 @@ from hearth.thinking.prompts import AtWork, bulleted, introduction
 from hearth.thinking.providers.request import Picture
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
+    LookedBack,
     Showing,
     mending_ask,
     numbered_lines,
@@ -57,8 +58,7 @@ PAINT_SCHEMA = object_schema(
         **ABOUT_PROPERTY,
     }
 )
-# How it is asked whether to hang a painting in the gallery, and what to take down
-# for it (see workshop's Showing).
+# How it is asked whether to hang a painting in the gallery, and what comes down.
 HANGING = Showing(
     kind=PAINTING,
     put="hang",
@@ -143,32 +143,14 @@ class Painted:
 
 @dataclass(frozen=True, slots=True)
 class LookContext:
-    """Stepping back to look: what it painted, the painting as it was read (its
-    lines numbered as Painting.lines are), the lines that could not be read, the
-    picture, as painted (see making.paintings), and what hangs on the gallery's
-    walls, by frame (1 to FRAMES)."""
+    """Stepping back to look: what it painted, the painting as read and the lines
+    that could not be, its picture, and what hangs in each frame, from 1."""
 
     painted: Painted
     painting: Painting
     unread: Sequence[Unread]
     picture: bytes
     hanging: Mapping[int, Work] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, slots=True)
-class Looked:
-    """What it made of its painting, in a sentence or two (its impression); its
-    title, now it has seen it; the lines it changes in their place, each by its
-    number, with what it becomes ("" to take it out); the lines it adds, painted
-    over all the rest ("" for none); whether it hangs it in the gallery; and, its
-    walls full, the frame whose painting it takes down for it (None for none)."""
-
-    impression: str
-    title: str
-    changes: Mapping[int, str] = field(default_factory=dict)
-    add: str = ""
-    hang: bool = False
-    take_down: int | None = None
 
 
 class Painter(Protocol):
@@ -181,9 +163,8 @@ class Painter(Protocol):
         """A painting, or None if nothing gets painted."""
         ...
 
-    def look(self, context: LookContext) -> Looked | None:
-        """What it makes of its painting, seen painted, and anything it would mend;
-        or None if it does not look (the painting then stays as it is)."""
+    def look(self, context: LookContext) -> LookedBack | None:
+        """What it makes of its painting, seen painted; None leaves it as it is."""
         ...
 
 
@@ -217,7 +198,7 @@ class ScriptedPainter:
         )
         return Painted("a sketch", title, subject, text)
 
-    def look(self, context: LookContext) -> Looked | None:
+    def look(self, context: LookContext) -> LookedBack | None:
         return None
 
 
@@ -242,7 +223,7 @@ class ModelPainter(ModelThinker):
         )
         return parse_painted(text) if text is not None else None
 
-    def look(self, context: LookContext) -> Looked | None:
+    def look(self, context: LookContext) -> LookedBack | None:
         text = self.brain.ask_big_model(
             Question(
                 system=look_system_prompt(self.identity, self.held_texts),
@@ -254,7 +235,7 @@ class ModelPainter(ModelThinker):
                 image=Picture(context.picture, PICTURE_TYPE),
             )
         )
-        return parse_looked(text) if text is not None else None
+        return HANGING.look_back(text) if text is not None else None
 
 
 def paint_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
@@ -354,23 +335,6 @@ def parse_painted(text: str) -> Painted | None:
         return None
     form, title, subject, painting = said
     return Painted(form, title, subject, painting, read_about(data.get("about")))
-
-
-def parse_looked(text: str) -> Looked | None:
-    """What it made of its painting, or None, logged, if the answer is not the JSON
-    asked for."""
-    looked = HANGING.look_back(text)
-    if looked is None:
-        return None
-    mending, hang, take_down = looked
-    return Looked(
-        mending.impression,
-        mending.title,
-        mending.changes,
-        mending.add,
-        hang,
-        take_down,
-    )
 
 
 def _work(work: Work) -> list[str]:
