@@ -20,9 +20,11 @@ from hearth.site.words import Words
 
 def frame(context: PageContext) -> Data:
     """What every page has around it: its language, title, the resident's name, the
-    menu, the language picker and the speaker's words. `version` is that of what
-    hearth serves (see page_version): a page given another than it first had loads
-    itself again, as after a restart with new files or a new build of the app."""
+    menu, the language picker, the speaker's words, and the words of the page shown
+    if a page fails to draw, with whether the viewer is the owner (who is shown
+    why). `version` is that of what hearth serves (see page_version): a page given
+    another than it first had loads itself again, as after a restart with new files
+    or a new build of the app."""
     words, names = context.words, context.names
     return {
         "version": context.assets.version,
@@ -30,8 +32,15 @@ def frame(context: PageContext) -> Data:
         "title": words.say("layout.title", name=names.name),
         "name": names.name,
         "subtitle": subtitle(context),
+        "owner": context.viewer.owner,
         "menu": menu_links(words, names.name, context.viewer.owner),
         "menuLabel": words.say("menu.button"),
+        "error": {
+            "title": words.say("errors.title"),
+            "failed": words.say("errors.page_failed"),
+            "retry": words.say("errors.retry"),
+            "home": words.say("errors.home"),
+        },
         "languages": {
             "label": words.say("picker.label"),
             "choices": [

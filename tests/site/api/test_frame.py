@@ -114,6 +114,22 @@ def test_the_frame_in_japanese_is_worded_in_japanese(town):
         assert shown["speaker"][key] != english.say(f"speaker.{key}")
 
 
+def test_the_frame_gives_the_words_for_a_page_that_fails_and_who_is_shown_why(town):
+    _, owner, visitor = town
+    words = owner.words
+    for viewer in (owner, visitor):
+        assert frame(viewer)["error"] == {
+            "title": words.say("errors.title"),
+            "failed": words.say("errors.page_failed"),
+            "retry": words.say("errors.retry"),
+            "home": words.say("errors.home"),
+        }
+    assert frame(owner)["owner"] is True
+    assert frame(visitor)["owner"] is False
+    japanese = frame(in_japanese(owner))["error"]
+    assert japanese["failed"] != words.say("errors.page_failed")
+
+
 def test_the_frame_gives_the_version_of_what_hearth_serves(town):
     _, owner, visitor = town
     assert frame(owner)["version"] == owner.assets.version
