@@ -32,7 +32,7 @@ from hearth.frontdoor.sending import Sender
 from hearth.languages import LANGUAGES
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
-from hearth.site.context import load_page_context
+from hearth.site.context import Viewer, load_page_context
 from hearth.site.paths import APP_PAGES
 from hearth.site.web import OWNERS_PAGES, PUBLIC_DATA, start_page_server
 from hearth.town.clock import ManualClock
@@ -48,7 +48,8 @@ def test_what_hearth_sends_it_is_served_as_the_public_view_serves_it(tmp_path):
     Letters(conn).leave(KEEPER, NOW, "Good morning, Juniper.")
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     app = built_app(tmp_path / "dist")
-    public = start_page_server(replace(context, visitor=True), 0, app)
+    anyone = replace(context, viewer=Viewer(person=None))
+    public = start_page_server(anyone, 0, app)
     port = free_port()
     door = start_front_door(PHP, tmp_path / "door", SECRET, port)
     try:

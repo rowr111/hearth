@@ -24,7 +24,7 @@ from hearth.resident.character import Character
 from hearth.resident.identity import Identity, load_lines, load_resident
 from hearth.resident.interests import Interests
 from hearth.site.art import find_look
-from hearth.site.context import PageContext, load_page_context
+from hearth.site.context import PageContext, Viewer, load_page_context
 from hearth.site.paths import APP_PAGES
 from hearth.site.web import BuiltApp, PageServer, load_built_app, start_page_server
 from hearth.storage import load_state_value, save_state
@@ -146,9 +146,8 @@ def run(config: Config, *, mind: str, port: int, public_port: int) -> None:
         sender = _sender(config, context, app)
         local = _page_server(stack, context, port, app, "the local page")
         # The public view on a second port, to see it here as visitors will.
-        public = _page_server(
-            stack, replace(context, visitor=True), public_port, app, "the public view"
-        )
+        anyone = replace(context, viewer=Viewer(person=None))
+        public = _page_server(stack, anyone, public_port, app, "the public view")
         log.info("Watch %s at http://%s:%d/", resident.name, HOST, local.server_port)
         log.info("What visitors will see is at http://%s:%d/", HOST, public.server_port)
         if sender is not None:

@@ -71,7 +71,7 @@ LOOKUPS_SHOWN = 5
 MENDED_SHOWN = 5
 # Newest notebook lines the bookshelf shows from each book.
 NOTEBOOK_SHOWN = 10
-# Where the weather comes from, credited wherever it is shown.
+# Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
 OPEN_METEO = "https://open-meteo.com/"
 # The needs' gauges, in order: a full gauge means the need is well met. Mood has
 # its own.
@@ -192,7 +192,6 @@ def weather_shown(words: Words, weather: Weather | None, daylight: bool) -> Data
     ]
     if weather.windiness is not None:
         parts.append(words.say(f"weather.wind.{weather.windiness}"))
-    # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
     source = {"link": {"href": OPEN_METEO, "text": "Open-Meteo"}}
     return {
         "brief": words.say("weather.separator").join(parts),
@@ -243,7 +242,7 @@ def _right(page: Page, world_state: WorldState) -> Data:
             },
         },
         "note": {
-            "href": note_page(page.context.visitor),
+            "href": note_page(page.viewer.owner),
             "text": words.say("panels.leave_note", name=name),
         },
         "gift": gift_form(page),
@@ -304,8 +303,8 @@ def _mail_card(page: Page) -> Data:
     # Each letter, folded to who, when and its start: only what everyone may see.
     for letter in reversed(letters.latest(LETTERS_SHOWN)):
         friend = None if letter.person == KEEPER else name_of(letter.person, page.known)
-        # A visitor sees the owner named, as anyone else is, not "you".
-        if friend is None and context.visitor:
+        # Anyone but the owner sees the owner named, not "you".
+        if friend is None and not page.viewer.owner:
             friend = page.names.keeper
         if letter.direction == "to resident":
             who = (
@@ -329,11 +328,11 @@ def _mail_card(page: Page) -> Data:
                 "said": whole,
             }
         )
-    # The owner leaves a note; a visitor reads the letters.
-    if context.friend is not None or not context.visitor:
-        # A friend leaves their notes on Letters.
+    # The owner or a friend leaves a note (a friend's on Letters); anyone else
+    # reads the letters.
+    if page.viewer.person is not None:
         link = {
-            "href": note_page(context.visitor),
+            "href": note_page(page.viewer.owner),
             "text": words.say("cards.mail.leave_note"),
         }
     else:
@@ -349,13 +348,13 @@ def _mail_card(page: Page) -> Data:
 def _board_card(page: Page) -> Data:
     """What is pinned on the noticeboard; for the owner or a friend, each with a
     way to answer it, or to the conversation their answer began."""
-    context, words, letters = page.context, page.words, Letters(page.conn)
+    words, letters = page.words, Letters(page.conn)
     # Answered once anyone has sent a note about it, read yet or not.
     answered = letters.answered_pins()
     # Where a note is left: the owner's on the note page, a friend's on Letters.
-    form = note_page(context.visitor)
-    # Answering is by note, which a visitor cannot leave, but a friend can.
-    writer = context.friend or (None if context.visitor else KEEPER)
+    form = note_page(page.viewer.owner)
+    # Answering is by note, which the owner or a friend can leave, not anyone.
+    writer = page.viewer.person
     yours = {} if writer is None else letters.pin_conversations(writer)
     items = []
     for pin in Board(page.conn).pinned():

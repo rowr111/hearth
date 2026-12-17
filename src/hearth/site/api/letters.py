@@ -1,15 +1,10 @@
-"""The Letters page, for anyone watching: the conversations between the resident
-and each person who writes to it, latest first, as everyone may see them (the notes
-that passed, and its replies), earlier ones by year and month (see
-Conversations). It says that writing needs an invite, and has no form.
+"""The Letters page: every conversation between the resident and those who write to
+it, as everyone may see them, earlier ones by year and month; writing needs an
+invite. For a friend logged in at the front door it is theirs: their own
+conversations first, with their notes still waiting or discarded and a form to
+write back in each, then everyone else's, and a form to begin one."""
 
-For a friend logged in at the front door, it is theirs: their own conversations
-first, with their notes still waiting or discarded by the check, and a form to
-write back in each; then everyone else's; the form to begin a conversation, as on
-the note page; when they can write again, once they have left the day's notes; and
-how well the resident knows them (see friendship)."""
-
-from hearth.mail.people import People, Person
+from hearth.mail.people import Person
 from hearth.site.api.shared import (
     Conversations,
     Data,
@@ -33,8 +28,7 @@ def letters(context: PageContext, month: str = "") -> Data:
 
 
 def _letters(page: Page, month: str) -> Data:
-    context, conn, words, name = page.context, page.conn, page.words, page.names.name
-    friend = None if context.friend is None else People(conn).friend(context.friend)
+    words, name, friend = page.words, page.names.name, page.friend
     if friend is None:
         return {
             "about": words.say("letters.about", name=name),
@@ -60,7 +54,7 @@ def _letters(page: Page, month: str) -> Data:
         ),
         "friendship": your_friendship(page),
         # Its form is sent with no token: the front door checks its own forms.
-        **forms(context),
+        **forms(page.context),
         "write": _write(page, friend),
     }
 

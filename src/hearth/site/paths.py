@@ -1,7 +1,5 @@
-"""The pages, each by its path: every one the app shows (APP_PAGES), as the app has
-them too (app/src/paths.ts, which a test keeps the same), and the front door's own
-page on how logging in works, which pages here link to; the Town page with its
-gift form open; and where a note is left, for whoever is looking (see note_page)."""
+"""The pages by path: every one the app shows (APP_PAGES, kept the same as
+app/src/paths.ts by a test), and the few other places the pages link to."""
 
 TOWN = "/"
 DETAILS = "/details"
@@ -22,8 +20,7 @@ HOW_LOGGING_IN_WORKS = "/logging-in"
 GIFT_OPEN = f"{TOWN}?gift=1"
 
 
-def note_page(visitor: bool) -> str:
-    """Where a note to the resident is left: the owner's note page; or, for a
-    `visitor`, the Letters page, where a friend's form is, and anyone else reads the
-    letters."""
-    return LETTERS if visitor else NOTE
+def note_page(owner: bool) -> str:
+    """Where a note is left: the `owner`'s note page; for anyone else, the Letters
+    page, where a friend's form is and anyone reads the letters."""
+    return NOTE if owner else LETTERS

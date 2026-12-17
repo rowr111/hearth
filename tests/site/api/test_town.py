@@ -44,7 +44,7 @@ from hearth.site.api.town import (
     panels,
     weather_shown,
 )
-from hearth.site.context import load_page_context
+from hearth.site.context import Viewer, load_page_context
 from hearth.site.when import day_label
 from hearth.site.words import load_words
 from hearth.state import world_to_json
@@ -668,7 +668,7 @@ def test_the_mailbox_card_for_a_visitor_names_the_keeper_and_leads_to_the_letter
     letters.reply([mine], NOW, "Hello back.")
     path, _ = database
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
-    card = cards(replace(context, visitor=True))["mail"]
+    card = cards(replace(context, viewer=Viewer(person=None)))["mail"]
     statuses = [letter["status"][0] for letter in card["letters"]]
     assert statuses == ["from Juniper to the Keeper, ", "from the Keeper, "]
     assert card["link"] == {"href": "/letters", "text": "Read the letters"}
@@ -679,7 +679,7 @@ def test_the_noticeboard_card_offers_visitors_no_way_to_answer(database):
     path, conn = database
     Board(conn).pin(NOW, "wish", "I wish for a lantern.")
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
-    [pin] = cards(replace(context, visitor=True))["board"]["items"]
+    [pin] = cards(replace(context, viewer=Viewer(person=None)))["board"]["items"]
     assert pin["answer"] is None
     [pin] = cards(context)["board"]["items"]
     assert pin["answer"]["href"].startswith("/note?about=")
@@ -690,13 +690,14 @@ def test_a_friend_answers_the_noticeboard_and_leaves_notes_on_letters(database):
     mossy = People(conn).add("Mossy", NOW)
     pin = Board(conn).pin(NOW, "wish", "I wish for a lantern.")
     context = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
-    friends = cards(replace(context, visitor=True, friend=mossy.id))
+    mossys = replace(context, viewer=Viewer.at_front_door(mossy.id))
+    friends = cards(mossys)
     [item] = friends["board"]["items"]
     assert item["answer"] == {"href": f"/letters?about={pin.id}", "text": "Answer this"}
     assert friends["mail"]["link"] == {"href": "/letters", "text": "Leave a note"}
     # Once they have answered it, it leads to their conversation on Letters.
     theirs = Letters(conn).leave(mossy.id, NOW, "A paper one.", pin.id)
-    [item] = cards(replace(context, visitor=True, friend=mossy.id))["board"]["items"]
+    [item] = cards(mossys)["board"]["items"]
     assert item["answer"]["href"] == f"/letters#conversation-{theirs.conversation}"
 
 
@@ -708,8 +709,8 @@ def test_the_right_leads_everyone_to_where_a_note_is_left(database):
     text = ENGLISH.say("panels.leave_note", name="Juniper")
     for who, href in [
         (context, "/note"),
-        (replace(context, visitor=True, friend=mossy.id), "/letters"),
-        (replace(context, visitor=True), "/letters"),
+        (replace(context, viewer=Viewer.at_front_door(mossy.id)), "/letters"),
+        (replace(context, viewer=Viewer(person=None)), "/letters"),
     ]:
         assert panels(who)["right"]["note"] == {"href": href, "text": text}
 

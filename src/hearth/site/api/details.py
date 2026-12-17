@@ -51,7 +51,7 @@ def _details(page: Page) -> Data:
     words, conn = page.words, page.conn
     thoughts = Thoughts(conn).latest(THOUGHTS_SHOWN)
     return {
-        "told": None if page.context.visitor else _told(page),
+        "told": _told(page) if page.viewer.owner else None,
         "thinking": {
             "heading": words.say("details.thinking"),
             "thoughts": [thought(page, t) for t in thoughts],

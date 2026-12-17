@@ -51,11 +51,11 @@ from hearth.frontdoor.sending import (
 )
 from hearth.languages import LANGUAGES
 from hearth.mail.letters import Letters
-from hearth.mail.people import KEEPER, People
+from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.making.works import Works
 from hearth.site.api.town_state import town_state
 from hearth.site.api.tunes import tune_notes
-from hearth.site.context import PageContext, load_page_context, read_only
+from hearth.site.context import PageContext, Viewer, load_page_context, read_only
 from hearth.site.web import (
     ASKED_DATA,
     FRIEND_DATA,
@@ -257,7 +257,7 @@ def test_the_shell_goes_first_then_the_public_view_in_every_language(sending):
         "gifts_a_day": DEFAULT_FRIEND_GIFTS_A_DAY,
     }
     # Made as the public view makes it, with the version of what it serves.
-    public = replace(shown, visitor=True)
+    public = replace(shown, viewer=Viewer.at_front_door(SOMEONE))
     data = sending.door.sent[1][1]["data"]
     assert sending.door.data() == EVERYTHING
     for language, path in EVERYTHING:

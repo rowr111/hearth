@@ -16,6 +16,7 @@ from hearth.mail.letters import MAX_LETTER_CHARS, Letters
 from hearth.mail.people import KEEPER, People
 from hearth.site.api.letters import letters
 from hearth.site.api.shared import real_moment, write_back
+from hearth.site.context import Viewer
 
 
 def written_by(listed):
@@ -334,7 +335,8 @@ def test_only_a_friend_whose_invite_stands_has_a_form(town):
     mossy = people.add("Mossy", NOW - timedelta(days=1))
     Letters(conn).leave(mossy.id, NOW - timedelta(hours=1), "Not checked yet.")
     people.revoke(mossy.id, NOW)
-    stranger = replace(visitor, friend="0b9f6a52-3c1e-4d7a-9f00-5e2b8c1d4a77")
+    unknown = Viewer.at_front_door("0b9f6a52-3c1e-4d7a-9f00-5e2b8c1d4a77")
+    stranger = replace(visitor, viewer=unknown)
     for shown in (letters(at_the_door(visitor, mossy)), letters(stranger)):
         assert "write" not in shown
         assert "token" not in shown

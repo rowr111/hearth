@@ -15,6 +15,7 @@ from hearth import storage
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.identity import CharacterLine, Identity
 from hearth.site.api.shared import Refused
+from hearth.site.context import Viewer
 from hearth.thinking.budget import Prices, Rates
 from hearth.town.world import load_town
 from hearth.translations import Translations
@@ -52,10 +53,9 @@ def in_japanese(context):
 
 
 def at_the_door(context, friend):
-    """The public view as `friend` has it, logged in at the front door, as hearth
-    sends it them (see PageContext.friend): without hearth's own page's form
-    token."""
-    return replace(context, visitor=True, friend=friend.id, token="")
+    """The view of `friend`, logged in at the front door, as hearth sends it them:
+    without hearth's own page's form token."""
+    return replace(context, viewer=Viewer.at_front_door(friend.id), token="")
 
 
 def strings(data):

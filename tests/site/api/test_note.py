@@ -27,7 +27,7 @@ from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.site.api.note import answer_craft, hide, leave_note, note
 from hearth.site.api.shared import real_moment, write_back
-from hearth.site.context import load_page_context
+from hearth.site.context import Viewer, load_page_context
 from hearth.site.when import real_when
 from hearth.town.clock import ManualClock, TownClock
 
@@ -200,7 +200,7 @@ def test_the_owner_can_write_back_as_a_friend_on_this_machine_alone(town):
     beas, wrens = note(owner)["letters"]["items"]
     assert (wrens["write"]["from"], beas["write"]) == (wren.id, None)
     # At the front door, the owner writes only as themselves.
-    at_the_door_ = replace(owner, door=True)
+    at_the_door_ = replace(owner, viewer=Viewer(door=True))
     assert [c["write"] for c in note(at_the_door_)["letters"]["items"]] == [None, None]
 
 

@@ -14,14 +14,14 @@ from hearth.languages import ENGLISH
 from hearth.mail.board import Board, Pin
 from hearth.mail.friendship import Friendship, Friendships
 from hearth.mail.letters import MAX_LETTER_CHARS, Letter, Letters
-from hearth.mail.people import People, name_of
+from hearth.mail.people import People, Person, name_of
 from hearth.making.paintings import PICTURE_SUFFIX
 from hearth.making.tunes import Tune, read_tune
 from hearth.making.works import FRAMES, PAINTING, Serial, Work, Works
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
 from hearth.resident.identity import Names
-from hearth.site.context import PageContext, read_only
+from hearth.site.context import PageContext, Viewer, read_only
 from hearth.site.translated import Translated
 from hearth.site.when import (
     real_month_name,
@@ -109,6 +109,16 @@ class Page:
     def names(self) -> Names:
         return self.context.names
 
+    @property
+    def viewer(self) -> Viewer:
+        return self.context.viewer
+
+    @functools.cached_property
+    def friend(self) -> Person | None:
+        """The friend logged in at the front door, if their invite stands."""
+        friend = self.viewer.friend
+        return None if friend is None else People(self.conn).friend(friend)
+
     @functools.cached_property
     def known(self) -> dict[str, str]:
         """Everyone it knows, by id, by the names the page gives them."""
@@ -140,10 +150,11 @@ def updated(context: PageContext) -> str:
 
 def forms(context: PageContext) -> Data:
     """What a page's forms are sent with (see web), whether they are signed on the
-    device (at the front door), and what one says when hearth cannot be reached."""
+    device (the owner's, at the front door), and what one says when hearth cannot
+    be reached."""
     return {
         "token": context.token,
-        "signs": context.door,
+        "signs": context.viewer.owner and context.viewer.door,
         "trouble": context.words.say("errors.try_again"),
     }
 
@@ -739,8 +750,7 @@ def friendship_said(
 
 def your_friendship(page: Page) -> str | None:
     """How well the resident knows the friend logged in, if their invite stands."""
-    friend = page.context.friend
-    if friend is None or People(page.conn).friend(friend) is None:
+    if page.friend is None:
         return None
-    friendship = Friendships(page.conn, page.context.clock).of(friend)
+    friendship = Friendships(page.conn, page.context.clock).of(page.friend.id)
     return friendship_said(page.words, page.names.name, friendship)

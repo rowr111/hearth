@@ -1,10 +1,7 @@
 """The note page, the owner's alone: the resident's ask to learn a craft, if one is
-waiting; the form to leave it a note, from the owner or, to try friends' notes on
-this machine, from a friend; the owner's conversations with it, then everyone
-else's (which can be written back in as their friend here, too), earlier ones by
-year and month (see Conversations); and, when asked, whether to take a letter
-down. And what its forms do: leave a note, answer the ask, and take a letter down
-(see hiding)."""
+waiting; the form to leave a note, from the owner or, to try friends' notes on this
+machine, as a friend; the conversations, the owner's first; whether to take a letter
+down; and what its forms do."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -57,7 +54,7 @@ def _note_page(page: Page, hiding: str, month: str) -> Data:
     # Written back in as the friend whose it is, on this machine alone.
     as_friends = (
         {}
-        if context.door
+        if context.viewer.door
         else {friend.id: write_back(words, sender=friend.id) for friend in friends}
     )
     return {
@@ -70,7 +67,7 @@ def _note_page(page: Page, hiding: str, month: str) -> Data:
             KEEPER,
             # Whom it is from: at the front door, the owner writes only as themselves.
             sender=None
-            if context.door
+            if context.viewer.door
             else _sender_choice(
                 words,
                 names.keeper,
@@ -154,11 +151,9 @@ def _sender_choice(
     friends: list[Person],
     again: Mapping[str, datetime],
 ) -> Data | None:
-    """A choice of whom a note is from, if any friend may write: the Keeper (the
-    first choice), or a friend whose invite is not revoked, so friends' notes can be
-    tried on this machine. A friend who has left the day's notes (in `again`, by
-    id, with the real moment they can write again) is shown but cannot be chosen,
-    with when they can write again."""
+    """Whom a note is from, if any friend may write: the Keeper first, or a friend
+    whose invite stands, to try friends' notes here. One who has left the day's notes
+    (in `again`, with when they can write again) is shown but cannot be chosen."""
     if not friends:
         return None
     options = [
@@ -180,17 +175,13 @@ def _sender_choice(
 def leave_note(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Leave a note (`note`) in the mailbox from `from` (the Keeper, by default, or
-    a friend by their id): in the conversation of theirs `conversation` names, by
-    its id, if it names one, or else beginning one, answering a pin on the
-    noticeboard if `about` names one they have not answered already (see
-    Letters.leave). A friend's invite must not be revoked, and a friend may leave
-    so many notes in any real day (see notes_again). Says it is in the mailbox, or,
-    for a
-    friend's, that it will be once it is checked, to the friend themselves if it is
-    theirs at the front door (see PageContext.friend), with the note's id, and what
-    to say once it has been checked, so their page can say so when it is; raises
-    Refused if it cannot be left, saying why. It is written through `conn`."""
+    """Leave a note (`note`) from `from` (the Keeper by default, or a friend by id):
+    in the conversation `conversation` names, or else beginning one, answering the
+    pin `about` names if they have not already. A friend's invite must stand, and a
+    friend may leave only so many notes a real day (see notes_again). Says it is in
+    the mailbox, or, for a friend's, that it will be once checked; a friend at the
+    front door is also given the note's id and what to say once it is checked.
+    Raises Refused, saying why, if it cannot be left."""
     sender = fields.get("from", KEEPER)
     words = context.words
     try:
@@ -207,7 +198,7 @@ def leave_note(
     if sender == KEEPER:
         return {"said": words.say("note.sent")}
     # A friend's note is checked before it goes in the mailbox; the owner's is not.
-    if context.friend == sender:
+    if context.viewer.friend == sender:
         # Said to the friend themselves, who left it at the front door.
         return {
             "said": words.say("note.sent_yours"),
@@ -251,9 +242,8 @@ def _leave(
 
 
 def _may_write(context: PageContext, conn: sqlite3.Connection, sender: str) -> None:
-    """Raise LetterError unless the friend whose id is `sender` may leave a note now:
-    their invite is not revoked, and they have left fewer than a friend may in the
-    last day, real time (see notes_again)."""
+    """Raise LetterError unless the friend `sender` may leave a note now: their
+    invite stands, and they have left fewer than the most in the last real day."""
     friend = People(conn).friend(sender)
     if friend is None:
         raise LetterError("No friend with that invite may write.", reason="no_friend")
@@ -268,17 +258,16 @@ def _may_write(context: PageContext, conn: sqlite3.Connection, sender: str) -> N
 def _refused(
     context: PageContext, conn: sqlite3.Connection, error: LetterError, sender: str
 ) -> Refused:
-    """Why a note could not be left: for a friend who has left the day's notes, who,
-    and the real moment they can write again (and they have asked too often), or,
-    said to the friend themselves at the front door, in how many hours; for anything
-    else its writer can fix, what; or else that it could not be read."""
+    """Why a note could not be left: for a friend over the day's notes, when they
+    can write again (to the friend themselves, in how many hours); for anything else
+    its writer can fix, what; or else that it could not be read."""
     words, reason = context.words, error.reason
     if reason is None:
         return refusal(words, HTTPStatus.BAD_REQUEST, "status.400")
     if reason == "daily_limit":
         now = real_clock(context.clock).now()
         again = notes_again(context, conn, sender) or now
-        if context.friend == sender:
+        if context.viewer.friend == sender:
             return Refused(
                 HTTPStatus.TOO_MANY_REQUESTS,
                 words.parts(
@@ -322,9 +311,8 @@ def answer_craft(
 def hide(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Take a letter (`letter`, its id) down, for good, at the owner's word (see
-    hiding), through `conn`, and say so; raises Refused if there is no such letter
-    shown."""
+    """Take a letter (`letter`) down for good, at the owner's word (see hiding), and
+    say so; raises Refused if no such letter is shown."""
     letter = form_id(fields.get("letter", ""))
     hidden: list[int] = []
     if letter is not None:

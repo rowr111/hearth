@@ -59,7 +59,7 @@ def _memory(page: Page, memory: StoredMemory) -> Data:
     return {
         # How strong it is, as a soft hint; the number itself is the owner's alone.
         "hint": words.say(f"memories.{vividness(memory)}"),
-        "strength": None if page.context.visitor else f"{memory.strength:.2f}",
+        "strength": f"{memory.strength:.2f}" if page.viewer.owner else None,
         "parts": words.parts(
             "memories.item", when=when, text={"said": written(said, memory.text)}
         ),

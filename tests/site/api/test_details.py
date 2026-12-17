@@ -20,6 +20,7 @@ from hearth.resident.growth import Growth, Snapshot
 from hearth.site.api.details import THOUGHTS_SHOWN, details
 from hearth.site.api.shared import town_moment
 from hearth.site.api.who_it_is import who_it_is
+from hearth.site.context import Viewer
 from hearth.site.when import real_when, town_when
 from hearth.state import load_state, world_to_json
 from hearth.storage import save_state
@@ -139,7 +140,7 @@ def test_what_it_is_told_is_the_owner_s_alone(world):
     told = details(owner)["told"]
     assert told["heading"] == "What Juniper is told"
     assert told["feelings"]
-    shown = details(replace(owner, visitor=True))
+    shown = details(replace(owner, viewer=Viewer(person=None)))
     assert shown["told"] is None
     assert observation(owner) not in json.dumps(shown)
 

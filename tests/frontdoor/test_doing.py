@@ -21,7 +21,7 @@ from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.site import web
 from hearth.site.api.friends import friends
 from hearth.site.api.note import note
-from hearth.site.context import load_page_context
+from hearth.site.context import Viewer, load_page_context
 from hearth.site.web import MAX_BODY_BYTES
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Finds
@@ -123,7 +123,7 @@ def test_the_owner_at_the_door_leaves_notes_only_as_themselves(town):
     do_item(owner, conn, item({"note": "From the door.", "from": mossy.id}))
     assert letters(conn) == [(KEEPER, "From the door.")]
     # Their note page at the door offers no one else to write as.
-    door = replace(owner, door=True, token="")
+    door = replace(owner, viewer=Viewer.at_front_door(KEEPER), token="")
     assert note(door)["write"]["from"] is None
     assert note(owner)["write"]["from"] is not None
 
@@ -395,14 +395,16 @@ def test_the_owner_s_page_asked_with_a_search_or_a_question_is_made_here(town):
     People(conn).add("Mossy", NOW)
     People(conn).add("Bea", NOW)
     letter = Letters(conn).leave(KEEPER, NOW, "Good morning.")
+    # Made as the owner's page at the front door makes it.
+    door = replace(owner, viewer=Viewer.at_front_door(KEEPER))
     for given, made in (
         (
             item({"q": "moss"}, kind="/api/friends", method="GET"),
-            friends(owner, search="moss"),
+            friends(door, search="moss"),
         ),
         (
             item({"hide": str(letter.id)}, kind="/api/note", method="GET"),
-            note(owner, hiding=str(letter.id)),
+            note(door, hiding=str(letter.id)),
         ),
     ):
         do_item(owner, conn, given)

@@ -44,6 +44,7 @@ from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread, Threads
 from hearth.resident.views import ProposedView, Views
 from hearth.site.api.who_it_is import who_it_is
+from hearth.site.context import Viewer
 from hearth.site.when import day_in_sentence, day_label
 from hearth.thinking.budget import Budget, Usage
 from hearth.town.clock import ManualClock, day_number, day_of, reflection_day
@@ -96,7 +97,8 @@ def test_a_line_of_yours_it_reworded_shows_how_it_was_first_written(world):
         "locked": None,
         "first": 'As you first wrote it: "Juniper fears boredom."',
     }
-    [_, seen] = who_it_is(replace(context, visitor=True))["sheet"]["written"]["items"]
+    anyone = replace(context, viewer=Viewer(person=None))
+    [_, seen] = who_it_is(anyone)["sheet"]["written"]["items"]
     assert seen["first"] == 'As the Keeper first wrote it: "Juniper fears boredom."'
 
 
@@ -116,7 +118,7 @@ def test_a_line_of_yours_it_let_go_of_shows_in_how_it_changed(world):
     )
     why = 'which "a pale moth circling" showed no longer fit'
     assert change["detail"] == f"a line you wrote, {why}"
-    [seen] = who_it_is(replace(context, visitor=True))["changes"]["items"]
+    [seen] = who_it_is(replace(context, viewer=Viewer(person=None)))["changes"]["items"]
     assert seen["detail"] == f"a line the Keeper wrote, {why}"
 
 
@@ -467,7 +469,7 @@ def test_what_it_thinks_and_used_to_think_are_shown(world):
 
 def test_who_it_is_names_the_keeper_and_keeps_what_the_day_costs_to_the_owner(world):
     _, owner = world
-    visitor = replace(owner, visitor=True)
+    visitor = replace(owner, viewer=Viewer(person=None))
     shown = who_it_is(visitor)
     assert shown["sheet"]["own"]["nothing"] == (
         "Nothing yet: Juniper is still who the Keeper wrote."
@@ -491,7 +493,7 @@ def test_the_ask_to_learn_a_craft_asks_the_keeper_with_no_way_to_answer(world):
         NOW,
     )
     assert asked is not None
-    visitor = replace(owner, visitor=True)
+    visitor = replace(owner, viewer=Viewer(person=None))
     assert who_it_is(visitor)["practice"]["asking"] == [
         "Asking the Keeper if it can learn ",
         {"said": {"text": "whittling"}},

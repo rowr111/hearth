@@ -34,11 +34,11 @@ from urllib.parse import urlsplit
 from hearth import storage
 from hearth.frontdoor.queue import ITEM_ID, Answers, do_item
 from hearth.languages import LANGUAGES
-from hearth.mail.people import KEEPER, People
+from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.making.paintings import picture_file
 from hearth.making.works import MUSIC, PAINTING, Kind, Works
 from hearth.site.api.tunes import tune_notes
-from hearth.site.context import PageContext, open_read_only
+from hearth.site.context import PageContext, Viewer, open_read_only
 from hearth.site.web import (
     FRIEND_DATA,
     OWNER_DATA,
@@ -131,10 +131,12 @@ class Sender:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         context = served(context, app)
-        # Neither has hearth's own page's form token: the front door checks its own
-        # forms. The owner's also does what came in at the door.
-        self._context = replace(context, visitor=True, token="")
-        self._owner = replace(context, visitor=False, door=True, token="")
+        # Anyone's view and the owner's, without hearth's own page's form token: the
+        # front door checks its own forms. The owner's also does what came in.
+        anyone = Viewer.at_front_door(SOMEONE)
+        self._context = replace(context, viewer=anyone, token="")
+        owner = Viewer.at_front_door(KEEPER)
+        self._owner = replace(context, viewer=owner, token="")
         self._version = context.assets.version
         self._shell = as_json(shell(self._context, app)).encode("utf-8")
         self._secret = secret.encode("utf-8")
@@ -283,7 +285,8 @@ class Sender:
         data."""
         if person == KEEPER:
             return self._owner, self._data_for(person)
-        return replace(self._context, friend=person), self._data_for(person)
+        friend = replace(self._context, viewer=Viewer.at_front_door(person))
+        return friend, self._data_for(person)
 
     def _data_for(self, who: str) -> ViewData:
         """The data of the view of `who`, with what is wanted in it."""

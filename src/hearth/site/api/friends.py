@@ -1,12 +1,9 @@
-"""The Friends page, the owner's alone: everyone with an invite to write to the
-resident, with how well it knows them (see friendship), a search by name, and a way
-to revoke an invite for good. Revoking asks once more, since it cannot be undone,
-and takes down everything to and from the friend (see hiding); a revoked friend is
-listed apart, and keeps their name.
-
-At the front door alone, the page also makes invites and new links (the front door
-makes and checks them), and pairs the owner's device there, as hearth takes the
-owner's forms there only from a paired device (see frontdoor.devices).
+"""The Friends page, the owner's alone: everyone with an invite, with how well the
+resident knows them, a search by name, and a way to revoke an invite for good. That
+asks once more, as it cannot be undone and takes down everything to and from the
+friend; a revoked friend is listed apart, and keeps their name. At the front door
+alone, it also makes invites and new links, and pairs the owner's device, as hearth
+takes the owner's forms there only from a paired device.
 """
 
 import sqlite3
@@ -104,9 +101,9 @@ def _friends(page: Page, search: str, revoking: str) -> Data:
         },
         "revoked": _revoked(words, clock, gone, tallies),
         # Invites, and new links for friends: made at the front door alone.
-        "invite": _invite(context) if context.door else None,
+        "invite": _invite(context) if context.viewer.door else None,
         # Pairing the device the owner is on: at the front door alone.
-        "device": _device(page) if context.door else None,
+        "device": _device(page) if context.viewer.door else None,
     }
 
 
@@ -245,9 +242,8 @@ def _revoking(person: Person, search: str = "") -> str:
 def revoke(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Revoke a friend's invite (`person`, their id), for good, take down everything
-    to and from them (see hiding), all at once, through `conn`, and say so; raises
-    Refused if there is no one with that id."""
+    """Revoke a friend's invite (`person`) for good and take down everything to and
+    from them, all at once, and say so; raises Refused if there is no one by that id."""
     person_id = fields.get("person", "")
     person = None
     if person_id:
@@ -264,11 +260,10 @@ def revoke(
 def invite(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Invite someone new by the username they are to have (`username`), checked as
-    every username is (see clean_username), the resident's names and the owner's in
-    any language taken (see Identity.names_taken), and keep them, through `conn`; and
-    say so, with who they are, for the front door to make their link (see
-    frontdoor.queue). Raises Refused, saying why, for a username that cannot be."""
+    """Invite someone new by `username`, checked as every username is, with the
+    resident's and the owner's names in any language taken; and say so, with who
+    they are, for the front door to make their link. Raises Refused, saying why, for
+    a username that cannot be."""
     people = People(conn, taken=context.resident.names_taken())
     try:
         person = people.add(fields.get("username", ""), context.clock.now())
@@ -281,12 +276,10 @@ def invite(
 def new_link(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Say that a friend who lost their link (`person`, their id), whose invite is
-    not revoked, is to have a new one, with who they are, for the front door to make
-    it, stopping the one before (see frontdoor.queue); and, if `devices` is
-    "log_out" (a link that may have got into other hands), logging out every device
-    the ones before logged in, which the answer's `devices` tells the front door.
-    Raises Refused if there is no such friend."""
+    """Say that a friend who lost their link (`person`), whose invite stands, is to
+    have a new one, for the front door to make, stopping the one before; and, if
+    `devices` is "log_out" (the link may be in other hands), that every device the
+    old ones logged in is logged out too. Raises Refused if there is no such friend."""
     person = People(conn).friend(fields.get("person", ""))
     if person is None:
         raise refusal(context.words, HTTPStatus.NOT_FOUND, "no_friend")

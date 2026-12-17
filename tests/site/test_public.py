@@ -9,7 +9,7 @@ from hearth import storage
 from hearth.cli import DEFAULT_PUBLIC_PORT, build_parser
 from hearth.mail.letters import Letters
 from hearth.site.api.frame import me
-from hearth.site.context import load_page_context
+from hearth.site.context import Viewer, load_page_context
 from hearth.site.web import HOST, start_page_server
 from hearth.town.clock import ManualClock
 
@@ -21,7 +21,7 @@ def town(tmp_path):
     conn = storage.connect(path)
     loaded = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
     owner = replace(loaded, allowance=3.0)
-    yield conn, owner, replace(owner, visitor=True)
+    yield conn, owner, replace(owner, viewer=Viewer(person=None))
     conn.close()
 
 

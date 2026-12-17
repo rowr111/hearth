@@ -378,7 +378,7 @@ class _Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         context = self._context()
         app = self.server.app
-        if context.visitor and url.path in OWNERS_PAGES:
+        if not context.viewer.owner and url.path in OWNERS_PAGES:
             # The public view has no such page.
             self._refuse(HTTPStatus.NOT_FOUND)
         elif url.path in APP_PAGES:
@@ -433,8 +433,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         # The public view only reads: none of the forms is there.
-        visitor = self.server.context.visitor
-        if visitor or path not in APP_ACTIONS:
+        if not self.server.context.viewer.owner or path not in APP_ACTIONS:
             self._refuse(HTTPStatus.NOT_FOUND)
             return
         if self.headers.get("Origin") not in self._own_addresses("http://"):

@@ -49,17 +49,16 @@ def gift_form(page: Page) -> Data | None:
     to mend, what is wrong with it), whether the owner left each already (the front
     door marks a friend's), and whom it is from, or anonymously. None for anyone
     else."""
-    context, conn = page.context, page.conn
-    if not context.visitor:
+    if page.viewer.owner:
         giver = KEEPER
-    elif context.friend is not None and _may_give(conn, context.friend):
-        giver = context.friend
+    elif page.friend is not None:
+        giver = page.friend.id
     else:
         return None
     words, name = page.words, page.names.name
-    offerings = Offerings(conn)
+    offerings = Offerings(page.conn)
     offered = offerings.latest(giver)
-    left = frozenset() if context.visitor else offerings.left_by(KEEPER)
+    left = offerings.left_by(KEEPER) if page.viewer.owner else frozenset()
     kinds = [
         {
             "kind": kind,
@@ -73,7 +72,7 @@ def gift_form(page: Page) -> Data | None:
         for kind in GIFT_KINDS
     ]
     return {
-        **forms(context),
+        **forms(page.context),
         # The link that opens it, and its popup's heading.
         "heading": words.say("gift.heading", name=name),
         "kinds": [kind for kind in kinds if kind["gifts"]],
@@ -111,16 +110,12 @@ def _may_give(conn: sqlite3.Connection, person: str | None) -> bool:
 def leave_gift(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Leave one of the sender's latest day's gifts (`offering`, its id) in the
-    willow's hollow, from `from` (the owner, by default; a friend by their id, whose
-    invite is not revoked; or SOMEONE, for a friend's left anonymously, as the front
-    door gives it), or anonymously if `anonymous` is ANONYMOUS, as someone's always
-    is, through `conn`, and say it is there, by its name as the translations have
-    it; raises Refused if that gift may no longer be left (a new day's are offered)
-    or is not the sender's (from SOMEONE, any friend's whose invite is not revoked,
-    as the front door does not say whose), or if the owner left it already, by name
-    or anonymously: each of their day's gifts once (a friend's the front door
-    counts). Noting who left it and leaving it go in together, or not at all."""
+    """Leave one of the sender's latest day's gifts (`offering`) in the willow's
+    hollow, from `from` (the owner by default, a friend by id whose invite stands, or
+    SOMEONE, always anonymously), anonymously if `anonymous` is ANONYMOUS, and say
+    so. Raises Refused if it is no longer offered or not the sender's, or the owner
+    left it already (the front door counts a friend's). Noting who left it and
+    leaving it go in together, or not at all."""
     sender = fields.get("from", KEEPER)
     anonymous = fields.get("anonymous") == ANONYMOUS
     if sender == SOMEONE:

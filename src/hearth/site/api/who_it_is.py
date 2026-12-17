@@ -34,7 +34,7 @@ def who_it_is(context: PageContext) -> Data:
 def _who_it_is(page: Page) -> Data:
     words, said, conn = page.words, page.said, page.conn
     name, keeper = page.names.name, page.names.keeper
-    visitor = page.context.visitor
+    visitor = not page.viewer.owner
     day = reflection_day(page.now)
     character = Character(conn, page.context.resident)
     owner, own = character.owners_lines(), character.own_lines()
@@ -376,7 +376,7 @@ def _asking(page: Page) -> list[object] | None:
         return None
     words = page.words
     craft = {"said": written(page.said, waiting.name)}
-    if page.context.visitor:
+    if not page.viewer.owner:
         keeper = page.names.keeper
         return words.parts("self.asking_keeper", craft=craft, keeper=keeper)
     link = {"link": {"href": NOTE, "text": words.say("self.asking_link")}}

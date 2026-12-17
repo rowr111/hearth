@@ -1,6 +1,7 @@
-"""What every page needs (PageContext), and what it loads at start (PageAssets).
-The pages read the database read-only (see read_only), so watching never affects
-the resident: showing a memory does not count as recalling it.
+"""What every page needs (PageContext), who it is made for (Viewer), and what it
+loads at start (PageAssets). The pages read the database read-only (see
+read_only), so watching never affects the resident: showing a memory does not
+count as recalling it.
 """
 
 import hashlib
@@ -14,6 +15,7 @@ from typing import Self
 
 from hearth.config import PROJECT_ROOT, FriendLimits
 from hearth.languages import ENGLISH, LANGUAGES
+from hearth.mail.people import KEEPER, SOMEONE
 from hearth.reading.books import Book, BookWords, load_book_words
 from hearth.remembering.diary import Diary
 from hearth.resident.identity import Identity, IdentityError, Names
@@ -89,14 +91,37 @@ class PageAssets:
 
 
 @dataclass(frozen=True, slots=True)
+class Viewer:
+    """Who a page is made for: `person`, the owner (KEEPER), a friend logged in at
+    the front door (their id), or None for anyone, who sees the public view; and
+    whether they are at the front door (`door`)."""
+
+    person: str | None = KEEPER
+    door: bool = False
+
+    @classmethod
+    def at_front_door(cls, person: str) -> Self:
+        """The one the front door names `person`: KEEPER, a friend's id, or
+        SOMEONE, anyone it does not name."""
+        return cls(None if person == SOMEONE else person, door=True)
+
+    @property
+    def owner(self) -> bool:
+        return self.person == KEEPER
+
+    @property
+    def friend(self) -> str | None:
+        """The friend's id, if a friend is looking."""
+        return None if self.owner else self.person
+
+
+@dataclass(frozen=True, slots=True)
 class PageContext:
     """Everything the pages need. Each request gets a copy in its `language`; `words`,
     `town_words` and `names` are those of its language. `token` is what the pages'
     forms are sent with.
 
-    `visitor` makes the public view, without what is the owner's alone and naming the
-    owner, not "you"; `door` is the owner's view at the front door, which makes
-    invites; `friend` the view of a friend logged in there, and `friends` what one may
+    `viewer` is who it is made for (see Viewer), and `friends` what a friend may
     leave in a day. `allowance` is the day's spending allowance, if known; `weather`
     whether the town has real weather, and `weather_places` its place's name by
     language; `searching` whether the resident can look things up. `books` is the
@@ -118,9 +143,7 @@ class PageContext:
     allowance: float | None = None
     able: Able | None = None
     language: str = ENGLISH
-    visitor: bool = False
-    door: bool = False
-    friend: str | None = None
+    viewer: Viewer = Viewer()
     friends: FriendLimits = field(default_factory=FriendLimits)
     weather: bool = False
     weather_places: Mapping[str, str] = field(default_factory=dict)

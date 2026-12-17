@@ -9,7 +9,7 @@ from loop_town import make_loop
 
 from hearth import storage
 from hearth.resident.character import Character
-from hearth.site.context import load_page_context
+from hearth.site.context import Viewer, load_page_context
 from hearth.town.clock import ManualClock
 
 
@@ -21,7 +21,7 @@ def town(tmp_path):
     conn = storage.connect(path)
     Character(conn, RESIDENT).seed(RESIDENT_LINES, NOW)
     owner = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
-    yield conn, owner, replace(owner, visitor=True)
+    yield conn, owner, replace(owner, viewer=Viewer(person=None))
     conn.close()
 
 

@@ -15,6 +15,7 @@ from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.site.api.hollow import ANONYMOUS, gift_form, leave_gift
 from hearth.site.api.shared import Page
 from hearth.site.api.town import cards, panels
+from hearth.site.context import Viewer
 from hearth.site.translated import Translated
 from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
@@ -164,7 +165,7 @@ def test_the_form_is_the_owner_s_and_friends_under_the_thought_and_the_feed(worl
     for context in (owner, at_the_door(owner, mossy)):
         assert panels(context)["right"]["gift"]["heading"] == heading
     # Not for anyone else watching, nor a friend whose invite is revoked.
-    assert panels(replace(owner, visitor=True))["right"]["gift"] is None
+    assert panels(replace(owner, viewer=Viewer(person=None)))["right"]["gift"] is None
     People(conn).revoke(mossy.id, NOW)
     assert panels(at_the_door(owner, mossy))["right"]["gift"] is None
 

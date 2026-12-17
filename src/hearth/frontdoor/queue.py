@@ -1,33 +1,20 @@
-"""Doing what came in at the front door: the items hearth is given at each of its
-turns at the front door's queue (see sending, and the front door's store.php), each
-one of the app's actions, asked by the owner or by a friend, done here as the
-owner's page does it; or the owner's page's data asked with a search or a question
-(READS), made here as the owner's page makes it.
+"""Doing what came in at the front door: the items hearth is given at its turns at
+the front door's queue (see sending), each done as the asker's page does it, with
+the same checks, in their language, and answered as the page is.
 
-Everything from the front door is checked before anything is done with it. An item
-has an id as the front door makes them; it is one of the app's actions
-(APP_ACTIONS, sent with POST), or of those asked at the front door alone
-(DOOR_ACTIONS: an invite, a new link), asked by the owner, or by a friend, who may
-only leave a note or a gift (FRIEND_ACTIONS), and only as themselves (as the
-owner's notes from the door are the owner's own), or by someone the front door does
-not name (SOMEONE), which is only ever a gift a friend left anonymously
-(ANONYMOUS_ACTIONS), whose giver the front door keeps to itself; or one of READS
-(GET), asked by the owner
-alone; in a language the pages have; with no more fields, all text, than a form
-sends. One of the owner's forms (not a read) is done only if a device of theirs
-signed it, and the form that pairs a device (PAIR) does that alone (see devices).
-It is done as the owner's page does it, with the same checks, in the
-asker's language, and answered as the page is answered: with its status, and its
-body, which says what was done, or why it was refused, or is the page's data; a
-friend's is said to them ("Your note will be in the mailbox..."), and so is
-someone's.
-Anything else is answered refused, and never done; an item with no id its answer
-could go back by is left be.
+Everything from the front door is checked first. An item has an id as the front
+door makes them; it is one of the app's actions (APP_ACTIONS, POST), of the front
+door's own (DOOR_ACTIONS), or one of READS (GET, the owner's alone); its language
+is one the pages have, and its fields no more than a form sends. A friend may only
+leave a note or a gift (FRIEND_ACTIONS), as themselves, as the owner at the door
+writes only as the owner; someone the front door does not name (SOMEONE), only a
+gift a friend left anonymously (ANONYMOUS_ACTIONS). The owner's forms are done only
+if a device of theirs signed them, and PAIR pairs one (see devices). Anything else
+is refused and never done; an item with no id to answer it by is left be.
 
-Each item is done once: what it wrote and the record of its answer (see Answers) go
-in together, so one given again, as after an answer that went astray, is answered as
-before and not done again. Its answer is sent until the front door has it, and
-forgotten a day after that.
+Each item is done once: what it wrote and its answer go in together, so one given
+again, as after an answer that went astray, is answered as before. An answer is
+sent until the front door has it, and forgotten a day after that.
 """
 
 import json
@@ -44,7 +31,7 @@ from hearth.frontdoor.devices import PAIR, Device, Devices, NotTaken, Unsigned
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.mail.people import KEEPER, SOMEONE
 from hearth.site.api.shared import Action, Data, Refused, refusal, status_words
-from hearth.site.context import PageContext
+from hearth.site.context import PageContext, Viewer
 from hearth.site.web import (
     ANONYMOUS_ACTIONS,
     APP_ACTIONS,
@@ -79,8 +66,7 @@ NOT_TAKEN: Mapping[Unsigned, tuple[HTTPStatus, str]] = {
 
 log = logging.getLogger(__name__)
 
-# An answer to an item, as the front door keeps it: its status, and its body, as
-# hearth's own page would have answered.
+# An answer to an item: its status and body, as hearth's own page would answer.
 type Answer = dict[str, object]
 
 
@@ -140,11 +126,10 @@ class Answers:
 
 
 def do_item(context: PageContext, conn: sqlite3.Connection, item: object) -> None:
-    """Do `item`, as the front door gave it, through `conn`, as the owner's page
-    whose context is `context` would (see the module), and keep its answer to send,
-    all in one transaction; or, if it was done before, send its answer again.
-    Raises sqlite3.Error if the database cannot be written just now, having done
-    nothing, so it is done when it is given again."""
+    """Do `item` as its asker's page would, and keep its answer to send, in one
+    transaction; or, if it was done before, send its answer again. Raises
+    sqlite3.Error, having done nothing, if the database cannot be written just now,
+    so it is done when given again."""
     item_id = item.get("id") if isinstance(item, dict) else None
     if (
         not isinstance(item, dict)
@@ -160,16 +145,10 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: object) -> Non
     if not (isinstance(language, str) and language in LANGUAGES):
         language = ENGLISH
     person = item.get("person")
-    if isinstance(person, str) and person != KEEPER:
-        # A friend's, done as their own page at the front door would (see
-        # PageContext.friend), so what it says is said to them; someone's, as the
-        # public view would, as no one is named.
-        friend = None if person == SOMEONE else person
-        asked = replace(
-            context, visitor=True, door=False, friend=friend, language=language
-        )
-    else:
-        asked = replace(context, visitor=False, language=language)
+    # As the asker's own page at the front door: what a friend's says is said to
+    # them, and someone's is the public view's. One naming no one is refused.
+    viewer = Viewer.at_front_door(person) if isinstance(person, str) else context.viewer
+    asked = replace(context, viewer=viewer, language=language)
     answers = Answers(conn)
     with storage.transaction(conn):
         if answers.answer(item_id) is not None:
@@ -197,9 +176,8 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: object) -> Non
 def _answer(
     context: PageContext, conn: sqlite3.Connection, item: Mapping[str, object]
 ) -> Answer:
-    """The answer to `item`, done through `conn` as the page would do it, or, for a
-    read, made as the page would make it; or refused, and then not done, if it is
-    not an item hearth can do (see the module)."""
+    """The answer to `item`, done or made as the page would; or refused, and not
+    done, if it is not an item hearth can do (see the module)."""
     kind, person, fields = item.get("kind"), item.get("person"), item.get("fields")
     language, method = item.get("language"), item.get("method", "POST")
     reads = method == "GET"

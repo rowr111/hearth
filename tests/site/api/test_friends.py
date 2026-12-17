@@ -19,6 +19,7 @@ from hearth.remembering.memory import Memory
 from hearth.site.api.friends import friends, invite, new_link, revoke
 from hearth.site.api.note import note
 from hearth.site.api.shared import real_moment
+from hearth.site.context import Viewer
 
 
 def when(context, at):
@@ -329,7 +330,7 @@ def test_a_new_link_is_asked_for_a_friend_whose_invite_stands(town):
 def test_invites_are_offered_at_the_front_door_alone(town):
     _, owner, _ = town
     assert friends(owner)["invite"] is None
-    offered = friends(replace(owner, door=True))["invite"]
+    offered = friends(replace(owner, viewer=Viewer(door=True)))["invite"]
     assert offered["button"] == "Make an invite"
     assert offered["newLink"] == "New link"
 
@@ -343,14 +344,14 @@ def test_the_page_pairs_devices_and_signs_its_forms_at_the_front_door_alone(town
     assert (at_home["signs"], at_home["device"]) == (False, None)
     devices = Devices(conn)
     devices.new_code("laptop", NOW)
-    door = friends(replace(owner, door=True))
+    door = friends(replace(owner, viewer=Viewer(door=True)))
     assert door["signs"] is True
     assert door["device"]["button"] == "Pair this device"
     # A device is said to be paired once it is, by its id, which only it knows.
     assert door["device"]["paired"] == {}
     code = devices.new_code("phone", NOW)
     phone, _ = devices.signer(PAIR, pairing(code, at=NOW), NOW)
-    paired = friends(replace(owner, door=True))["device"]["paired"]
+    paired = friends(replace(owner, viewer=Viewer(door=True)))["device"]["paired"]
     assert paired == {str(phone.id): "This device is paired as phone."}
     assert note(owner)["signs"] is False
-    assert note(replace(owner, door=True))["signs"] is True
+    assert note(replace(owner, viewer=Viewer(door=True)))["signs"] is True
