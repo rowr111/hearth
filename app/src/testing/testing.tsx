@@ -172,6 +172,23 @@ export function sent(asked: ReturnType<typeof fakeHearth>) {
     .map(([path, init]) => [path, JSON.parse(String(init?.body))]);
 }
 
+// fetch stubbed as the front door: what it queued for hearth (202, with its id) is
+// answered as hearth answered (`status`, `body`) once asked for `times`.
+export function queuedAtTheDoor(times: number, status: number, body: unknown) {
+  let asked = 0;
+  const fetching = vi.fn(async (path: string) => {
+    if (path.startsWith("/api/answer?")) {
+      asked += 1;
+      if (asked >= times) {
+        return { ok: status < 300, status, json: async () => body };
+      }
+    }
+    return { ok: true, status: 202, json: async () => ({ queued: "a1" }) };
+  });
+  vi.stubGlobal("fetch", fetching);
+  return fetching;
+}
+
 // Let `ms` go by on Vitest's fake timers, and whatever that sets off finish.
 export async function wait(ms: number) {
   await act(async () => {

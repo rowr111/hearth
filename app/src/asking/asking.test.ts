@@ -1,17 +1,16 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { wait } from "../testing/testing";
+import { queuedAtTheDoor, wait } from "../testing/testing";
 import {
-  ANSWER_EVERY_MS,
   ASK_AGAIN_MS,
   ASK_WAIT_MS,
   askAgain,
   dataPath,
   forgetAnswers,
-  send,
   useAsked,
   useLoaded,
 } from "./asking";
+import { ANSWER_EVERY_MS } from "./fetching";
 
 // Whether the tab is hidden, and how many times hearth has answered.
 let hidden = false;
@@ -148,7 +147,7 @@ it("shows what hearth said last somewhere new in the very first moment there", a
   );
   await wait(0);
   expect(result.current).toEqual({ answered: 2 });
-  // Back where something is known: that, at once, not what was shown before.
+  // Back where an answer is saved: that one, at once.
   rerender({ path: "/api/x?more=1" });
   expect(result.current).toEqual({ answered: 1 });
 });
@@ -190,63 +189,6 @@ it("told to ask again while asking, asks once more as soon as the answer comes",
   expect(answered).toBe(2);
 });
 
-it("sends what a page asks hearth to do as JSON, and says what hearth said", async () => {
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: true,
-    json: async () => ({ said: "Done." }),
-  } as Response);
-  expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual({
-    said: "Done.",
-  });
-  expect(fetch).toHaveBeenCalledWith("/api/note", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: '{"note":"Hi"}',
-  });
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: false,
-    json: async () => ({ refused: ["No."] }),
-  } as Response);
-  expect(await send("/api/note", {}, "Trouble.")).toEqual({
-    refused: ["No."],
-  });
-  // Nothing to read, or no answer at all: the page's own words for trouble.
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: false,
-    json: async () => {
-      throw new SyntaxError("Unexpected token <");
-    },
-  } as unknown as Response);
-  expect(await send("/api/note", {}, "Trouble.")).toEqual({
-    refused: ["Trouble."],
-  });
-  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
-  expect(await send("/api/note", {}, "Trouble.")).toEqual({
-    refused: ["Trouble."],
-  });
-});
-
-it("keeps the note a friend left, and what to say once it has been checked", async () => {
-  const answer = {
-    said: "Your note will be in the mailbox once it has been checked.",
-    letter: 10,
-    checked: "Your note has been checked and is in the mailbox.",
-  };
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: true,
-    json: async () => answer,
-  } as Response);
-  expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual(answer);
-  // Not without both.
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: true,
-    json: async () => ({ said: "Done.", letter: 10 }),
-  } as Response);
-  expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual({
-    said: "Done.",
-  });
-});
-
 it("gives a page's data the parts of the page's address it passes on, in order", () => {
   const data = { path: "/api/friends", passes: ["q", "revoke"] };
   expect(dataPath(data, new URLSearchParams())).toBe("/api/friends");
@@ -274,50 +216,6 @@ it("forgets what hearth said at a page's data, whatever was asked of it there", 
   expect(asked("/api/xy").result.current).toBeDefined();
 });
 
-// The front door: what it queued for hearth (202, with its id) answered once it
-// has been asked for that `times`, as hearth answered (`status`, `body`).
-function queuedAtTheDoor(times: number, status: number, body: unknown) {
-  let asked = 0;
-  const fetching = vi.fn(async (path: string) => {
-    if (path.startsWith("/api/answer?")) {
-      asked += 1;
-      if (asked >= times) {
-        return { ok: status < 300, status, json: async () => body };
-      }
-    }
-    return { ok: true, status: 202, json: async () => ({ queued: "a1" }) };
-  });
-  vi.stubGlobal("fetch", fetching);
-  return fetching;
-}
-
-it("waits at the front door for hearth's answer to a form, as if it came at once", async () => {
-  const fetching = queuedAtTheDoor(3, 200, { said: "In the mailbox." });
-  const sent = send("/api/note", { note: "Hi" }, "Trouble.");
-  await wait(1000);
-  expect(await sent).toEqual({ said: "In the mailbox." });
-  expect(fetching.mock.calls.map(([path]) => path)).toEqual([
-    "/api/note",
-    "/api/answer?id=a1",
-    "/api/answer?id=a1",
-    "/api/answer?id=a1",
-  ]);
-});
-
-it("gives hearth's refusal at the front door as hearth's own", async () => {
-  queuedAtTheDoor(1, 409, { refused: ["That letter is no longer shown."] });
-  const sent = send("/api/hide", { letter: "9" }, "Trouble.");
-  await wait(300);
-  expect(await sent).toEqual({ refused: ["That letter is no longer shown."] });
-});
-
-it("gives up waiting at the front door, as when hearth cannot be reached", async () => {
-  queuedAtTheDoor(Number.POSITIVE_INFINITY, 200, {});
-  const sent = send("/api/note", { note: "Hi" }, "Trouble.");
-  await wait(16_000);
-  expect(await sent).toEqual({ refused: ["Trouble."] });
-});
-
 it("waits at the front door for a page's data asked with a search", async () => {
   queuedAtTheDoor(2, 200, { answered: 7 });
   const { result } = renderHook(() =>
@@ -341,8 +239,7 @@ it("stops waiting at the front door once the page that asked is gone", async () 
 });
 
 it("gives up on an answer that has not begun to come in time, and asks again", async () => {
-  // The first request is held up, as behind another at a server that answers one at
-  // a time: it never answers, unless it is stopped.
+  // The first request is held up, as behind another: no answer unless aborted.
   vi.mocked(fetch).mockImplementationOnce(
     (_path, init) =>
       new Promise((_resolve, reject) => {

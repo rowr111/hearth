@@ -15,12 +15,8 @@ import {
   useState,
 } from "react";
 import { Link, useSearchParams } from "react-router";
-import {
-  type Act,
-  ASK_EVERY_MS,
-  type Outcome,
-  useAsked,
-} from "../asking/asking";
+import { ASK_EVERY_MS, useAsked } from "../asking/asking";
+import type { Act, Outcome } from "../asking/forms";
 import type {
   Conversation,
   ConversationList,
@@ -249,13 +245,11 @@ function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
   );
 }
 
-// The forms on a page of letters (the note page, and Letters for a friend), which
-// share what hearth said to the one sent last (see useForms), said on that one
-// alone: the form to leave a note (null), or the one to write back in a
-// conversation (its id). `actFrom` is a form's own way to send, `saidTo` what
-// hearth said to it, if it was the one sent last; with whether one is being sent,
-// and the page's conversations, to say how a friend's note sent went once it has
-// been checked (see checkedYet).
+// The forms on a page of letters (the note page, and Letters for a friend): the
+// one to leave a note (null) or to write back in a conversation (its id).
+// `actFrom` is a form's way to send, `saidTo` what hearth said to it if it was sent
+// last; with the page's conversations, to tell how a friend's note went once
+// checked.
 export type LetterForms = {
   actFrom: (form: number | null) => Act;
   saidTo: (form: number | null) => Outcome | null;
@@ -263,8 +257,7 @@ export type LetterForms = {
   conversations: Conversation[];
 };
 
-// The forms on a page of letters (see LetterForms), from what the page's forms
-// share (see useForms) and its conversations.
+// The forms on a page of letters, from the page's useForms and its conversations.
 export function useLetterForms(
   outcome: Outcome | null,
   act: Act,
@@ -573,10 +566,9 @@ export function FormOutcome({ outcome }: { outcome: Outcome }) {
 // Whom a note is from, unless a friend is chosen: the owner.
 const KEEPER = "keeper";
 
-// What to say of a note just sent (`outcome`): what hearth said once it has been
-// checked, if hearth said what that would be and the note is in `conversations`
-// and no longer waiting; that it was not passed on, if the check discarded it; or
-// else what hearth said.
+// What to say of a note just sent: once it is checked (in `conversations`, no
+// longer waiting), what hearth said it would say then, or that it was not passed
+// on; until then, what hearth said.
 function checkedYet(outcome: Outcome, conversations: Conversation[]): Outcome {
   if (!("said" in outcome) || outcome.checked === undefined) {
     return outcome;
@@ -593,18 +585,12 @@ function checkedYet(outcome: Outcome, conversations: Conversation[]): Outcome {
   return sent && !sent.waiting ? { said: outcome.checked } : outcome;
 }
 
-// The form to leave a note: whom it is from, if a friend could write, what it
-// answers on the noticeboard, if anything is pinned (the pin the address names, if
-// it is still pinned and can be chosen, until another is chosen), and the note
-// itself. Once it is left, the box is emptied and it is just a note again; the
-// friend chosen stays, so another is easy. One refused keeps what was written. A
-// friend who has left the day's notes is told when they can write again, in place
-// of it. It is the note page's, and Letters' for a friend at the front door, who
-// writes only as themselves. What hearth said of a friend's note (that it will be
-// in the mailbox once it has been checked) changes once it has been: once the note
-// is among the page's conversations and no longer waiting, to say it is in the
-// mailbox, or that it was not passed on. While it waits, or is not among them at
-// all, what was said stays.
+// The form to leave a note (the note page's, and Letters' for a friend, who writes
+// only as themselves): whom it is from, what it answers on the noticeboard (at
+// first the pin the address names, if it can be chosen), and the note. Once left,
+// the box empties but the sender stays; one refused keeps what was written. A
+// friend out of the day's notes is told when they can write again instead. What
+// hearth said of a friend's note changes once it is checked (see checkedYet).
 export function Write({
   write,
   asked,

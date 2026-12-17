@@ -14,14 +14,8 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import {
-  type Act,
-  dataPath,
-  type Outcome,
-  type PageData,
-  send,
-  useForms,
-} from "../asking/asking";
+import { dataPath, type PageData } from "../asking/asking";
+import { type Act, type Outcome, send, useForms } from "../asking/forms";
 import {
   canSign,
   codeKey,
@@ -65,8 +59,7 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   const [search, setSearch] = useSearchParams();
   const words = search.get("q") ?? "";
   const { outcome, sending, act } = useForms(DATA, shown);
-  // Whether the last form sent was an invite or a new link, whose outcome the
-  // invite's card shows, rather than the friends' card.
+  // Whether the last form was an invite or a new link, shown on the invite's card.
   const [inviting, setInviting] = useState(false);
   const acting =
     (invites: boolean): Act =>
@@ -158,8 +151,8 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
   );
 }
 
-// The question whether to revoke a friend's invite, for good, with a button to do
-// it, after which the page no longer asks, and a link to keep it.
+// Whether to revoke a friend's invite for good, with a button to do it and a link
+// to keep it.
 function RevokeQuestion({
   confirm,
   settled,
@@ -185,12 +178,9 @@ function RevokeQuestion({
   );
 }
 
-// Everyone with an invite whose name has the search in it, each with when they came
-// and their notes, and the way to revoke their invite, and, at the front door, to
-// ask a new link for them (`newLink`), keeping the devices the one before logged in,
-// or logging them out (for a link that may have got into other hands); with the
-// search, which `find`s what is typed in it, and what it is showing, while it
-// searches.
+// Everyone with an invite, by the search: when they came, their notes, a way to
+// revoke each, and at the front door a new link for each (`newLink`), keeping their
+// devices logged in or logging them out (for a link that got into other hands).
 function Everyone({
   friends,
   outcome,
@@ -280,9 +270,8 @@ function Everyone({
   );
 }
 
-// Inviting someone new, at the front door: the username they are to have, sent to
-// hearth, which checks it and keeps them; with what hearth says to it, or to a new
-// link for a friend (see Made).
+// Inviting someone new at the front door, by the username they are to have, with
+// what hearth says to it, or to a new link.
 function Invite({
   invite,
   act,
@@ -324,10 +313,9 @@ function Invite({
   );
 }
 
-// The device the owner is on, at the front door: whether it is paired, by the
-// pairing it keeps, if any, and what hearth says of the device by that id (one it
-// has forgotten is no longer paired); and if it is not, a box for the code that
-// pairs it, with what hearth says to it. A browser that cannot keep a key says so.
+// This device, at the front door: whether it is paired (by the pairing it keeps and
+// what hearth says of that id), and if not, a box for the code that pairs it. A
+// browser that cannot keep a key says so.
 function ThisDevice({
   device,
   token,
@@ -337,8 +325,7 @@ function ThisDevice({
   token: string;
   trouble: string;
 }) {
-  // The id of the device this one is paired as, null if none, while it is not yet
-  // known undefined.
+  // This device's id as paired: null if none, undefined until known.
   const [kept, setKept] = useState<string | null>();
   const [code, setCode] = useState("");
   const [sending, setSending] = useState(false);
@@ -357,10 +344,8 @@ function ThisDevice({
     };
   }, []);
 
-  // The code typed made into a key, a key of the device's own made, the form that
-  // pairs the device, with its own key's public half, signed with the code's, and
-  // its own key's private half kept once hearth has paired the device; what hearth
-  // said.
+  // Pair this device: a key of its own made, its public half sent signed with the
+  // code's key, and its private half kept once hearth has paired it.
   async function pair(event: FormEvent) {
     event.preventDefault();
     setSending(true);
@@ -429,9 +414,8 @@ function ThisDevice({
   );
 }
 
-// What hearth said to an invite, or a new link: why not; or that it is made, with
-// the link, shown only now, in a box that selects it all, and a button that copies
-// it, where the browser lets it.
+// What hearth said to an invite or a new link: why not, or the link, shown only
+// now, with a button to copy it where the browser allows.
 function Made({
   outcome,
   invite,

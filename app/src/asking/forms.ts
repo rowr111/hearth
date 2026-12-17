@@ -1,0 +1,130 @@
+// Sending a page's forms to hearth, and what hearth says back.
+
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import type { Part } from "../data/shared";
+import {
+  askAgain,
+  dataPath,
+  forgetAnswers,
+  type PageData,
+  remember,
+} from "./asking";
+import { fetchThrough } from "./fetching";
+import { signedFields } from "./signing";
+
+// What hearth says to a form: done, with what to say, and at the front door an
+// invite's link (shown once), a friend's note's id and what to say once it is
+// checked, or a paired device's id; or why it would not, as a sentence.
+export type Outcome =
+  | {
+      said: string;
+      link?: string;
+      letter?: number;
+      checked?: string;
+      device?: string;
+    }
+  | { refused: Part[] };
+
+// Send a form's `fields` to `path`, going on to `then` once it is done (as when a
+// question is answered); resolves to whether it was done.
+export type Act = (
+  path: string,
+  fields: Record<string, string>,
+  then?: string,
+) => Promise<boolean>;
+
+// A page's forms: what hearth said to the last one (`outcome`), whether one is
+// being sent, and `act`, which sends one with the page's token, signed if the page
+// `signs` (the owner's, at the front door). Once one is done, the page's saved data
+// is forgotten and asked again, or, with `then`, the data there is fetched before
+// the page goes there. What hearth said stays through that move, and goes with any
+// other.
+export function useForms(
+  data: PageData,
+  page: { token: string; trouble: string; signs?: boolean } | undefined,
+) {
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [sending, setSending] = useState(false);
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const address = pathname + search;
+  const seen = useRef(address);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (seen.current === address) {
+      return;
+    }
+    seen.current = address;
+    if (moved.current) {
+      moved.current = false;
+    } else {
+      setOutcome(null);
+    }
+  }, [address]);
+
+  const act: Act = async (to, fields, then) => {
+    if (!page) {
+      return false;
+    }
+    setSending(true);
+    const sent = page.signs ? await signedFields(to, fields) : fields;
+    const said = await send(to, { token: page.token, ...sent }, page.trouble);
+    const done = "said" in said;
+    if (done) {
+      forgetAnswers(data.path);
+    }
+    if (done && then !== undefined) {
+      const query = then.split("?")[1] ?? "";
+      await remember(dataPath(data, new URLSearchParams(query)));
+      moved.current = true;
+      navigate(then, { replace: true });
+    } else {
+      askAgain(dataPath(data, new URLSearchParams(search)));
+    }
+    setSending(false);
+    setOutcome(said);
+    return done;
+  };
+  return { outcome, sending, act };
+}
+
+// POST a form's `fields` to `path` as JSON, and give what hearth said, or `trouble`
+// if it cannot be reached or its answer cannot be read.
+export async function send(
+  path: string,
+  fields: Record<string, string>,
+  trouble: string,
+): Promise<Outcome> {
+  try {
+    const response = await fetchThrough(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    });
+    const answer = await response.json();
+    if (response.ok && typeof answer?.said === "string") {
+      const said: Extract<Outcome, { said: string }> = { said: answer.said };
+      if (typeof answer.link === "string") {
+        said.link = answer.link;
+      }
+      if (
+        typeof answer.letter === "number" &&
+        typeof answer.checked === "string"
+      ) {
+        said.letter = answer.letter;
+        said.checked = answer.checked;
+      }
+      if (typeof answer.device === "string") {
+        said.device = answer.device;
+      }
+      return said;
+    }
+    if (Array.isArray(answer?.refused)) {
+      return { refused: answer.refused };
+    }
+  } catch {
+    // Said below.
+  }
+  return { refused: [trouble] };
+}

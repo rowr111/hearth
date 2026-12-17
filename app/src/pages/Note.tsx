@@ -18,7 +18,8 @@
 // of the form to leave a note), or above the form to write back in a conversation.
 
 import { useSearchParams } from "react-router";
-import { type Act, dataPath, type PageData, useForms } from "../asking/asking";
+import { dataPath, type PageData } from "../asking/asking";
+import { type Act, useForms } from "../asking/forms";
 import type { NotePage } from "../data/note";
 import { NOTE } from "../paths";
 import {
@@ -76,9 +77,8 @@ function NoteCards({ shown }: { shown: NotePage }) {
   );
 }
 
-// The question whether to take a letter down, for good: what it is, and what taking
-// it down does, with a button to do it, after which the page no longer asks, and a
-// link to keep it.
+// Whether to take a letter down, for good: the letter, what taking it down does, a
+// button to do it and a link to keep it.
 function HideQuestion({
   question,
   act,

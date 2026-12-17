@@ -13,16 +13,16 @@
 
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
-import { type PageData, useForms } from "../asking/asking";
+import type { PageData } from "../asking/asking";
+import { useForms } from "../asking/forms";
 import type { GiftForm } from "../data/town";
 import { Popup } from "../shown/Popup";
 import { FormOutcome, Sentence } from "../shown/shown";
 
-// Where the form comes from: the Town page's panels, asked for again once a gift is
-// left (see useForms).
+// Where the form comes from: the Town page's panels, asked again once a gift is
+// left.
 const PANELS_DATA: PageData = { path: "/api/town", passes: [] };
-// What the form sends to leave a gift anonymously (as hearth's api/hollow.py reads
-// it).
+// The form's value for a gift left anonymously, as hearth's api/hollow.py reads it.
 const ANONYMOUS = "1";
 // What in the page's address says the popup is open (as hearth's paths.py
 // GIFT_OPEN has it).
@@ -67,8 +67,7 @@ export function LeaveGift({ form }: { form: GiftForm }) {
 }
 
 // The form, and once a gift is left, what hearth said in its place until the popup
-// is closed. What hearth said, or why it refused, is announced as it comes, for
-// whoever cannot see the form give way to it.
+// closes. What hearth said is announced to screen readers as it comes.
 function GiftChoices({ form }: { form: GiftForm }) {
   const { outcome, sending, act } = useForms(PANELS_DATA, form);
   const [chosen, setChosen] = useState<number | null>(null);
