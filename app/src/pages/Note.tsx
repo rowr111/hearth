@@ -1,17 +1,13 @@
-// The note page, the owner's alone (hearth leaves it out of the public view). In
-// one column: the question whether to take a letter down, when the address asks it
-// ("?hide=3"); the resident's ask to learn a craft, if one is waiting; and the form
-// to leave a note, from the owner or a friend (so friends' notes can be tried
-// here), answering the pin the address names ("?about=3"). Then the owner's
-// conversations, then everyone else's, each with the form to write back in it as
-// the one whose it is, and each letter with a link to take it down. What hearth
-// says to a form is said on its card; the ask's and the question's on the note's.
+// The note page, the owner's alone. In one column: the question whether to take a
+// letter down ("?hide=3"), the resident's ask to learn a craft, and the form to
+// leave a note, from the owner or a friend, answering the pin the address names
+// ("?about=3"). Then the owner's conversations, then everyone else's.
 
 import { useSearchParams } from "react-router";
 import { ANSWER_CRAFT, HIDE_LETTER, NOTE_DATA } from "../asking/api";
 import type { Act } from "../asking/forms";
 import type { NotePage } from "../data/note";
-import { NOTE } from "../paths";
+import { NOTE, searchOf, withParam } from "../paths";
 import { ConversationsSection, useLetterForms, Write } from "../shown/letters";
 import { AskedPage, Question, SaidText } from "../shown/shown";
 
@@ -31,11 +27,18 @@ function NoteCards({ shown }: { shown: NotePage }) {
   const { sending } = forms;
   // The ask and the question are answered on the card of the form to leave a note.
   const answer = forms.actFrom(null);
+  // The page without the question, where answering or keeping it goes.
+  const settled = `${NOTE}${searchOf(withParam(search, "hide", null))}`;
   return (
     <>
       <div className="column">
         {question && (
-          <HideQuestion question={question} act={answer} sending={sending} />
+          <HideQuestion
+            question={question}
+            act={answer}
+            settled={settled}
+            sending={sending}
+          />
         )}
         {ask && <Ask ask={ask} act={answer} sending={sending} />}
         <Write write={write} asked={search.get("about")} forms={forms} />
@@ -56,15 +59,17 @@ function NoteCards({ shown }: { shown: NotePage }) {
   );
 }
 
-// Whether to take a letter down, for good: the letter, what taking it down does, a
-// button to do it and a link to keep it.
+// Whether to take a letter down, for good, with a button to do it and a link to
+// keep it.
 function HideQuestion({
   question,
   act,
+  settled,
   sending,
 }: {
   question: NonNullable<NotePage["hiding"]>;
   act: Act;
+  settled: string;
   sending: boolean;
 }) {
   return (
@@ -72,10 +77,10 @@ function HideQuestion({
       heading={question.heading}
       answer={question.hideIt}
       onAnswer={() =>
-        act(HIDE_LETTER, { letter: String(question.letter) }, NOTE)
+        act(HIDE_LETTER, { letter: String(question.letter) }, settled)
       }
       keep={question.keep}
-      settled={NOTE}
+      settled={settled}
       sending={sending}
     >
       <p className="entry">

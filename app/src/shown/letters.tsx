@@ -20,7 +20,7 @@ import type {
   WriteBack,
   WriteCard,
 } from "../data/shared";
-import { withParam } from "../paths";
+import { searchOf, withParam } from "../paths";
 import { Fold, FormOutcome, Items, SaidText, Status, When } from "./shown";
 
 // The forms on a page of letters: the one to leave a note (null), and the one to
@@ -146,8 +146,7 @@ function Earlier({
   const [search] = useSearchParams();
   // The page's address with the month `month` names open, or none if null.
   function opening(month: string | null) {
-    const next = withParam(search, "month", month);
-    return { search: next.size ? `?${next}` : "" };
+    return { search: searchOf(withParam(search, "month", month)) };
   }
   return (
     <div className="archive">
@@ -228,9 +227,11 @@ function ConversationItem({
   );
 }
 
-// A letter, with a link to take it down given `hide`; the resident's replies set
-// apart.
+// A letter, with a link to take it down given `hide`, which keeps the rest of the
+// address; the resident's replies set apart.
 function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
+  const [search] = useSearchParams();
+  const asking = searchOf(withParam(search, "hide", String(letter.id)));
   return (
     <li className={letter.reply ? "reply" : undefined}>
       <strong className="who">{letter.who}</strong> <When time={letter.at} />
@@ -238,7 +239,7 @@ function LetterLine({ letter, hide }: { letter: LetterItem; hide?: string }) {
       {hide && (
         <>
           {" "}
-          <Link className="hide" to={`?hide=${letter.id}`}>
+          <Link className="hide" to={{ search: asking }}>
             {hide}
           </Link>
         </>

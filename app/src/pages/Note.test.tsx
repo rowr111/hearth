@@ -421,6 +421,38 @@ it("asks whether to take a letter down, and once it is, asks no more", async () 
   );
 });
 
+it("keeps the open month and the chosen pin through taking a letter down", async () => {
+  const november = earlierLetters([
+    conversationOf(30, [letterItem({ id: 30, said: { text: "Letter 30." } })]),
+  ]);
+  fakeHearth(
+    (path) => {
+      const page = path.includes("hide=") ? ASKING : SHOWN;
+      return path.includes("month=2026-11")
+        ? { ...page, yours: { ...page.yours, earlier: november } }
+        : page;
+    },
+    { status: 200, body: { said: "Hidden." } },
+  );
+  const router = showAt("/note?about=4&month=2026-11");
+  const letter = (await screen.findByText("Letter 30.")).closest(
+    "li",
+  ) as HTMLElement;
+  const hide = within(letter).getByText("Hide");
+  expect(hide.getAttribute("href")).toBe("/note?about=4&month=2026-11&hide=30");
+  fireEvent.click(hide);
+  const keep = await screen.findByRole("link", { name: "Keep it" });
+  expect(keep.getAttribute("href")).toBe("/note?about=4&month=2026-11");
+  fireEvent.click(screen.getByText("Hide it"));
+  expect(await screen.findByText("Hidden.")).toBeTruthy();
+  expect(router.state.location.search).toBe("?about=4&month=2026-11");
+  expect(screen.getByText("Letter 30.")).toBeTruthy();
+  const moss = screen.getByLabelText(
+    "(question) Why is moss green?",
+  ) as HTMLInputElement;
+  expect(moss.checked).toBe(true);
+});
+
 it("answers the resident's ask to learn a craft", async () => {
   const asked = hearth({
     status: 200,

@@ -1,10 +1,8 @@
-// The Friends page, the owner's alone (hearth leaves it out of the public view), in
-// up to three columns: the question whether to revoke an invite, when the address
-// asks it ("?revoke="); everyone with an invite, with how well the resident knows
-// them and a search by name the address keeps ("?q=moss"); and the friends whose
-// invites are revoked. At the front door, the first column also has a card to
-// invite someone new or give a friend a new link, showing the link once, and a card
-// saying whether this device is paired, so hearth takes the owner's forms from it.
+// The Friends page, the owner's alone, in up to three columns: the question
+// whether to revoke an invite ("?revoke="); everyone with an invite, with a search
+// by name ("?q=moss"); and the friends whose invites are revoked. At the front
+// door, the first column also has the cards to invite someone and to pair this
+// device.
 
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -29,7 +27,7 @@ import {
   signature,
 } from "../asking/signing";
 import type { FriendsPage } from "../data/friends";
-import { FRIENDS, withParam } from "../paths";
+import { FRIENDS, searchOf, withParam } from "../paths";
 import {
   AskedPage,
   FormOutcome,
@@ -62,9 +60,7 @@ function FriendsCards({ shown }: { shown: FriendsPage }) {
     setSearch(withParam(search, "q", found));
   }
   // The page without the question, where answering or keeping it goes.
-  const settled = words
-    ? `${FRIENDS}?${new URLSearchParams({ q: words })}`
-    : FRIENDS;
+  const settled = `${FRIENDS}${searchOf(withParam(search, "revoke", null))}`;
   const { confirm, revoked, invite, device } = shown;
   return (
     <>
@@ -160,9 +156,8 @@ function RevokeQuestion({
   );
 }
 
-// Everyone with an invite, by the search: when they came, their notes, a way to
-// revoke each, and at the front door a new link for each (`newLink`), keeping their
-// devices logged in or logging them out (for a link that got into other hands).
+// Everyone with an invite, by the search, each with a way to revoke it, and at the
+// front door a new link (`newLink`), for one that got into other hands.
 function Everyone({
   friends,
   outcome,
@@ -295,9 +290,8 @@ function Invite({
   );
 }
 
-// This device, at the front door: whether it is paired (by the pairing it keeps and
-// what hearth says of that id), and if not, a box for the code that pairs it. A
-// browser that cannot keep a key says so.
+// This device, at the front door: whether it is paired, and if not, a box for the
+// code that pairs it.
 function ThisDevice({
   device,
   token,
@@ -363,8 +357,8 @@ function ThisDevice({
       </section>
     );
   }
-  // What hearth says of this device; until the page's data has the device just
-  // paired, what it said to the pairing.
+  // Until the page's data has the device just paired, what hearth said to the
+  // pairing.
   const paired = kept ? device.paired[kept] : undefined;
   const pairedNow = outcome !== null && "said" in outcome;
   return (

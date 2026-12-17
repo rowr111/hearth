@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { DETAILS, isAppPage, withParam } from "./paths";
+import { expect, it, vi } from "vitest";
+import { DETAILS, isAppPage, searchOf, withParam } from "./paths";
 
 it("knows the app's pages whatever follows their path, and no others", () => {
   expect(isAppPage(DETAILS)).toBe(true);
@@ -19,4 +19,14 @@ it("sets one thing in a query, or takes it out, leaving the rest", () => {
   );
   // The query it was given stays as it was.
   expect(search.toString()).toBe("q=moss&revoke=b");
+});
+
+it("gives a query as an address's search, also where URLSearchParams has no size", () => {
+  expect(searchOf(new URLSearchParams("month=2026-11"))).toBe("?month=2026-11");
+  expect(searchOf(new URLSearchParams())).toBe("");
+  // As on Safari 16, the build's oldest.
+  vi.spyOn(URLSearchParams.prototype, "size", "get").mockReturnValue(
+    undefined as unknown as number,
+  );
+  expect(searchOf(new URLSearchParams("month=2026-11"))).toBe("?month=2026-11");
 });

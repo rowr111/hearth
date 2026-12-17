@@ -2,6 +2,7 @@
 // again, each answer saved so a page shown again shows it at once.
 
 import { useEffect, useState } from "react";
+import { searchOf } from "../paths";
 import { ASK_WAIT_MS, askOnce, fetchThrough } from "./fetching";
 
 // Where a page's data is (`path`), and what of the page's own address it passes on
@@ -17,7 +18,7 @@ export function dataPath(data: PageData, search: URLSearchParams): string {
       passed.set(name, value);
     }
   }
-  return passed.size ? `${data.path}?${passed}` : data.path;
+  return `${data.path}${searchOf(passed)}`;
 }
 
 // How often a page asks for what it shows, in ms; and while hearth cannot answer,
@@ -33,8 +34,8 @@ function afterFailing(failed: number, first: number, most: number): number {
 }
 
 // What hearth says at `path` that never changes while it runs (the town's art and
-// map), asked for once; while hearth cannot answer, again after `retryMs`, then
-// twice as long each time, up to ASK_AGAIN_MOST_MS.
+// map), asked for once, and while it cannot answer, again after `retryMs`,
+// doubling.
 export function useLoaded<T>(path: string, retryMs: number): T | undefined {
   const [loaded, setLoaded] = useState<T>();
   useEffect(() => {
@@ -80,8 +81,7 @@ export function forgetAnswers(path?: string) {
   }
 }
 
-// Ask hearth at `path` now and save the answer, for the page shown there next. If
-// hearth cannot answer, the page asks for itself once it is shown.
+// Ask hearth at `path` now and save the answer, for the page shown there next.
 export async function remember(path: string) {
   const said = await askOnce(path);
   if (said !== null) {
@@ -103,12 +103,11 @@ export function askAgain(...paths: string[]) {
 }
 
 // What hearth says at `path`, asked at once and then every `everyMs` while the tab
-// shows. Until the first answer, the saved one if any, or else what was shown
-// before. While hearth cannot answer, the last answer stays and it asks again
-// within ASK_AGAIN_MS (at the front door, the owner's view comes a moment after
-// logging in), then twice as long after each failure in a row, up to
-// ASK_AGAIN_MOST_MS (or `everyMs`, if longer). Told to ask again while asking, it
-// asks once more when that answer comes, which may predate the change.
+// shows; until the first answer, the saved one or what was shown before. While
+// hearth cannot answer, the last answer stays and it asks again within
+// ASK_AGAIN_MS (at the front door, the owner's view comes a moment after logging
+// in), doubling up to ASK_AGAIN_MOST_MS. Told to ask again while asking, it asks
+// once more when that answer comes.
 export function useAsked<T>(path: string, everyMs: number): T | undefined {
   // The answer shown, with the path it is from.
   const [answer, setAnswer] = useState<{ path: string; said: T } | undefined>(

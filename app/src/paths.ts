@@ -41,3 +41,10 @@ export function withParam(
   }
   return next;
 }
+
+// The query `query` as an address's search: "?" and it, or nothing when empty.
+// Tested as text: URLSearchParams.size is missing before Safari 17 and Chrome 113.
+export function searchOf(query: URLSearchParams): string {
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
