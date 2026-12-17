@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The app's files are written out with LF line endings whatever git's own settings,
+# as Biome checks them for LF.
+app/** text=auto eol=lf
