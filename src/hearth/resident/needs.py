@@ -1,26 +1,18 @@
 """Needs and mood, worked out by plain code with no model call.
 
-Each need is a level from 0 (satisfied) to 1 (desperate). Needs rise steadily with
-time; an activity eases the needs it satisfies, gradually over its length, and a need
-that is being eased does not rise meanwhile. An activity can also cost some needs, as
-a long walk tires, and things the resident cannot control, such as rain while it is
-outdoors, make some needs rise faster. Loneliness, left to itself, grows ever more
-slowly and levels off: being alone for a while is not so bad. Repetition raises the
-novelty need, and doing something new eases it: Juniper fears boredom.
-
-Only sleep rests fully. Resting while awake eases the rest need only down to a floor,
-and awake at night it rises faster and resting does not ease it, so the night pulls
-the resident toward sleep however restful its day was.
-
-The mind never sees the numbers, only plain feelings ("quite curious, a little tired").
+Each need is a level from 0 (satisfied) to 1 (desperate). Needs rise with time; an
+activity eases those it satisfies over its length, and may cost others, as a long walk
+tires. Only sleep rests fully, and the night pulls toward sleep. The mind never sees
+the numbers, only plain feelings ("quite curious, a little tired").
 """
 
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Self
+from typing import Any, Self
 
+from hearth.storage import db_time, parse_db_time
 from hearth.town.moves import NEEDS, Activity
 from hearth.words import join
 
@@ -90,6 +82,25 @@ class Needs:
     def start(cls, at: datetime) -> Self:
         return cls(levels=dict(STARTING_LEVELS), updated_at=at)
 
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "levels": dict(self.levels),
+            "updated_at": db_time(self.updated_at),
+            "recent": list(self.recent),
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        """As saved; a need added since starts at its starting level."""
+        saved = data["levels"]
+        return cls(
+            levels={
+                need: float(saved.get(need, STARTING_LEVELS[need])) for need in NEEDS
+            },
+            updated_at=parse_db_time(data["updated_at"]),
+            recent=list(data["recent"]),
+        )
+
     def advance(
         self,
         until: datetime,
@@ -97,14 +108,9 @@ class Needs:
         extra: Mapping[str, float] | None = None,
         night: bool = False,
     ) -> None:
-        """Move the needs along to `until`, with `activity` under way the whole time.
-        `extra` is how much faster some needs rise, per hour, meanwhile, and `night`
-        is whether it is night the whole time.
-
-        The caller splits time at each start and finish, so one call never spans a
-        change of activity, and where night begins and ends. Time never runs
-        backwards: an earlier `until` does nothing.
-        """
+        """Move the needs along to `until`, with `activity` under way and `night` the
+        same the whole time (the caller splits time where either changes); `extra` is
+        how much faster some needs rise per hour. An earlier `until` does nothing."""
         if until <= self.updated_at:
             return
         hours = (until - self.updated_at).total_seconds() / 3600
@@ -176,10 +182,9 @@ def _first_at_or_above(
 
 
 def _rise(level: float, rate: float, hours: float, settles_at: float | None) -> float:
-    """How much a need rises in `hours` on its own, at `rate` an hour: steadily, or,
-    with `settles_at`, ever more slowly towards that level (worked out exactly, so a
-    long stretch comes out the same as many short ones), and not at all from above
-    it."""
+    """How much a need rises in `hours` at `rate` an hour: steadily, or with
+    `settles_at` ever more slowly toward that level (exactly, so a long stretch comes
+    out as many short ones do), and not at all from above it."""
     if settles_at is None:
         return rate * hours
     if level >= settles_at:

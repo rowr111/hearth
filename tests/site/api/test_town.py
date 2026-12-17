@@ -47,14 +47,13 @@ from hearth.site.api.town import (
 from hearth.site.context import Viewer, load_page_context
 from hearth.site.when import day_label
 from hearth.site.words import load_words
-from hearth.state import world_to_json
-from hearth.storage import save_state
+from hearth.state import WEATHER, WORLD
 from hearth.town.clock import ManualClock, day_number
 from hearth.town.finds import Find, Finds
 from hearth.town.gifts import Offerings
 from hearth.town.mending import Mending
 from hearth.town.moves import NEEDS
-from hearth.town.weather import Weather, weather_to_json
+from hearth.town.weather import Weather
 from hearth.town.world import Underway, WorldState
 from hearth.translations import Translations
 
@@ -177,7 +176,7 @@ def test_the_top_tells_the_weather_and_credits_where_it_is_from(database):
     _, conn = database
     rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0)
     with conn:
-        save_state(conn, "weather", weather_to_json(rain), NOW)
+        WEATHER.save(conn, rain, NOW)
     weather = stepped(database)["top"]["weather"]
     assert weather["brief"] == "Rain, 6 degrees"
     assert weather["credit"] == ["(weather from ", CREDIT, ")"]
@@ -203,7 +202,7 @@ def test_the_weather_and_the_part_of_the_day_in_japanese(database):
     _, conn = database
     windy = Weather(NOW - timedelta(minutes=20), "clear", 13.0, 25.0, 30.0)
     with conn:
-        save_state(conn, "weather", weather_to_json(windy), NOW)
+        WEATHER.save(conn, windy, NOW)
     context = japanese(database)
     words = context.words
     top = panels(context)["top"]
@@ -422,7 +421,7 @@ def test_where_it_is_goes_unsaid_when_what_it_is_doing_names_it(database, label,
     underway = Underway(activity, NOW, NOW + timedelta(minutes=activity.minutes))
     state = WorldState(location="garden", underway=underway)
     with conn:
-        save_state(conn, "world", world_to_json(state), NOW)
+        WORLD.save(conn, state, NOW)
     assert now_panels(database)["under"]["doing"] == doing
 
 
@@ -472,7 +471,7 @@ def test_with_nothing_under_way_there_is_no_bar(database):
     _, conn = database
     stepped(database)
     with conn:
-        save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
+        WORLD.save(conn, WorldState(location="home"), NOW)
     assert now_panels(database)["under"] == {
         "doing": "Juniper is at home.",
         "along": None,

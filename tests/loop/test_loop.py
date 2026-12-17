@@ -30,8 +30,7 @@ from hearth.mail.people import KEEPER, People
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.needs import Needs
-from hearth.state import load_state
-from hearth.storage import load_state_value
+from hearth.state import TOWN_TIME, TownTime, load_state
 from hearth.thinking.mind import FELT, Decision, ScriptedMind
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.moves import MAKINGS, NEEDS, READINGS, Activity
@@ -100,9 +99,7 @@ def test_the_town_s_time_is_saved_for_carrying_on_from_after_a_stop(conn):
     loop = make_loop(conn, town)
     real.advance(timedelta(minutes=30))
     loop.save()
-    saved = load_state_value(conn, "town time")
-    assert datetime.fromisoformat(saved["at"]) == town.now()
-    assert datetime.fromisoformat(saved["real"]) == real.now()
+    assert TOWN_TIME.load(conn) == TownTime(town.now(), real.now())
 
 
 def test_a_restart_carries_on_where_it_left_off(conn):

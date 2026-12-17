@@ -6,7 +6,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from hearth import storage
@@ -27,7 +27,7 @@ from hearth.site.art import find_look
 from hearth.site.context import PageContext, Viewer, load_page_context
 from hearth.site.paths import APP_PAGES
 from hearth.site.web import BuiltApp, PageServer, load_built_app, start_page_server
-from hearth.storage import load_state_value, save_state
+from hearth.state import TOWN_CLOCK, TOWN_TIME, WEATHER
 from hearth.thinking.budget import Budget
 from hearth.thinking.models import Models, ProviderSettings, load_models
 from hearth.thinking.thinkers import Thinkers
@@ -35,11 +35,9 @@ from hearth.town.clock import (
     Clock,
     SystemClock,
     TownClock,
-    paces_from_json,
-    paces_to_json,
     town_moment,
 )
-from hearth.town.weather import WeatherSource, open_meteo, weather_from_json
+from hearth.town.weather import WeatherSource, open_meteo
 
 log = logging.getLogger("hearth")
 
@@ -176,22 +174,21 @@ def _town_clock(conn: sqlite3.Connection, pace: float) -> TownClock:
     """The town's clock at `pace`, carrying on from where it stopped: no town time
     passes while hearth is off."""
     real = SystemClock()
-    stopped = load_state_value(conn, "town time") or {}
-    stopped_at = datetime.fromisoformat(stopped["at"]) if "at" in stopped else None
+    stopped = TOWN_TIME.load(conn)
     clock = TownClock.carry_on(
         real,
         pace,
-        paces_from_json(load_state_value(conn, "town clock")),
-        stopped_at,
+        TOWN_CLOCK.load(conn) or (),
+        stopped.at if stopped is not None else None,
     )
-    if "real" in stopped:
-        off = real.now() - datetime.fromisoformat(stopped["real"])
+    if stopped is not None:
+        off = real.now() - stopped.real
         log.info(
             "The town carries on from %s, where it stopped %d real minutes ago.",
             town_moment(clock.now()),
             off.total_seconds() // 60,
         )
-    save_state(conn, "town clock", paces_to_json(clock), real.now())
+    TOWN_CLOCK.save(conn, clock.paces, real.now())
     return clock
 
 
@@ -268,7 +265,7 @@ def _weather(
     log.info("Weather: from Open-Meteo, once an hour.")
     return WeatherSource(
         open_meteo(*location),
-        known=weather_from_json(load_state_value(conn, "weather")),
+        known=WEATHER.load(conn),
         executor=asking,
     )
 

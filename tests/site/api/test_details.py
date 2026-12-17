@@ -22,13 +22,12 @@ from hearth.site.api.shared.page import town_moment
 from hearth.site.api.who_it_is import who_it_is
 from hearth.site.context import Viewer
 from hearth.site.when import real_when, town_when
-from hearth.state import load_state, world_to_json
-from hearth.storage import save_state
+from hearth.state import WEATHER, WORLD, load_state
 from hearth.town.chores import Chores
 from hearth.town.finds import Find, Finds
 from hearth.town.gifts import Offerings
 from hearth.town.moves import Activity
-from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
+from hearth.town.weather import KEEP_FOR, Weather
 from hearth.town.world import WorldState
 from hearth.translations import Translations
 
@@ -156,7 +155,7 @@ def test_what_it_notices_where_it_is_is_in_what_it_is_told(world):
 def test_in_the_workshop_it_is_told_what_is_on_the_shelf_of_half_mended_things(world):
     conn, context = world
     with conn:
-        save_state(conn, "world", world_to_json(WorldState(location="workshop")), NOW)
+        WORLD.save(conn, WorldState(location="workshop"), NOW)
     assert (
         "On the shelf of half-mended things: a little brass music box (it plays "
         "three notes and stops; not started yet)" in observation(context)
@@ -173,7 +172,7 @@ def test_between_choices_it_is_offered_what_the_loop_would(world):
     )
     crafts.answer(craft.id, True, NOW)
     with conn:  # at home, between one choice and the next
-        save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
+        WORLD.save(conn, WorldState(location="home"), NOW)
     told = observation(context)
     assert "- check the mailbox" in told  # only while mail is waiting
     assert "- practice whittling" in told  # a craft of its own
@@ -182,7 +181,7 @@ def test_between_choices_it_is_offered_what_the_loop_would(world):
 def test_it_is_offered_a_book_only_once_books_are_on_the_shelf(world, tmp_path):
     conn, context = world
     with conn:  # at home, between one choice and the next
-        save_state(conn, "world", world_to_json(WorldState(location="home")), NOW)
+        WORLD.save(conn, WorldState(location="home"), NOW)
     folder = tmp_path / "books"
     folder.mkdir()
     shelved = replace(context, books=load_books(), books_folder=folder)
@@ -194,7 +193,7 @@ def test_it_is_offered_a_book_only_once_books_are_on_the_shelf(world, tmp_path):
 def test_the_easel_and_the_keyboard_are_offered_while_there_is_room(world):
     conn, context = world
     with conn:  # in the workshop, between one choice and the next
-        save_state(conn, "world", world_to_json(WorldState(location="workshop")), NOW)
+        WORLD.save(conn, WorldState(location="workshop"), NOW)
     told = observation(context)
     assert "- paint something" in told
     assert "- make up a tune" in told
@@ -210,7 +209,7 @@ def test_the_weather_is_only_in_what_it_is_told(world):
     conn, context = world
     rain = Weather(NOW - timedelta(minutes=20), "rain", 6.0, 10.0, 15.0)
     with conn:
-        save_state(conn, "weather", weather_to_json(rain), NOW)
+        WEATHER.save(conn, rain, NOW)
     # Not as a line of its own: the Town page has that, with its credit (see
     # test_panels).
     assert rain.describe() in observation(context)
@@ -222,7 +221,7 @@ def test_weather_heard_too_long_ago_is_not_told(world):
     conn, context = world
     old = Weather(NOW - KEEP_FOR - timedelta(minutes=1), "rain", 6.0, 10.0, 15.0)
     with conn:
-        save_state(conn, "weather", weather_to_json(old), NOW)
+        WEATHER.save(conn, old, NOW)
     assert "Outside it is" not in observation(context)
 
 

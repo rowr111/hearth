@@ -6,7 +6,8 @@ import logging
 from datetime import datetime
 
 from hearth.loop.life import Life
-from hearth.storage import load_state_value, save_state, transaction
+from hearth.state import HAPPENINGS, WEATHER, Happenings
+from hearth.storage import transaction
 from hearth.thinking.happener import Happener, HappeningContext
 from hearth.town.chores import Chores
 from hearth.town.clock import real_clock
@@ -20,7 +21,6 @@ from hearth.town.weather import (
     WeatherSource,
     outdoor_rises,
     still_counts,
-    weather_to_json,
 )
 
 # A wild night wakes it once, this much less rested; how strong being woken, and
@@ -57,23 +57,18 @@ class Outdoors:
         self._woken_from: datetime | None = None
         self.happener = happener
         # The next happening's time, and recent ones not to repeat, kept over restarts.
-        saved_happenings = load_state_value(life.conn, "happenings") or {}
-        upcoming = saved_happenings.get("next")
-        self.next_happening = datetime.fromisoformat(upcoming) if upcoming else None
-        self.recent_happenings = [
-            (datetime.fromisoformat(at), text)
-            for at, text in saved_happenings.get("recent", [])
-        ]
+        kept = HAPPENINGS.load(life.conn)
+        self.next_happening = kept.next_at if kept is not None else None
+        self.recent_happenings = list(kept.recent) if kept is not None else []
         self.chores = chores
         if chores is not None:
             chores.start(life.clock.now())
 
-    def saved(self) -> dict[str, object] | None:
+    def saved(self) -> Happenings | None:
         """The happenings as they are saved, once the next one is set (see save)."""
         if self.next_happening is None:
             return None
-        recent = [[at.isoformat(), text] for at, text in self.recent_happenings]
-        return {"next": self.next_happening.isoformat(), "recent": recent}
+        return Happenings(self.next_happening, tuple(self.recent_happenings))
 
     # --- Weather --------------------------------------------------------------------
 
@@ -95,7 +90,7 @@ class Outdoors:
         # What was heard, and the feed's line if it turned, go in together.
         with transaction(self.life.conn):
             if known is not None and known is not heard:
-                save_state(self.life.conn, "weather", weather_to_json(known), now)
+                WEATHER.save(self.life.conn, known, now)
             if turned:
                 # In the town's time, though the weather keeps real time.
                 self.life.memory.add_feed(

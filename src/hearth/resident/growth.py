@@ -1,7 +1,5 @@
-"""Growth from experience: what each finished activity did to the resident's mood and
-needs, compared with doing nothing for the same time, so a long activity is not
-blamed for needs that would have risen anyway. How it stands at its crafts is kept in
-hearth.resident.practice, and what it believes of them in hearth.resident.beliefs.
+"""Growth from experience: what each finished activity did to mood and needs, against
+doing nothing for as long, so a long activity is not blamed for needs that rise anyway.
 """
 
 import json
@@ -10,6 +8,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import islice
+from typing import Any, Self
 
 from hearth.storage import db_time, from_row, parse_db_time, transaction
 from hearth.town.moves import Activity
@@ -23,6 +22,23 @@ class Snapshot:
     started_at: datetime
     mood: float
     needs: Mapping[str, float]
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "activity": self.activity,
+            "started_at": db_time(self.started_at),
+            "mood": self.mood,
+            "needs": dict(self.needs),
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        return cls(
+            data["activity"],
+            parse_db_time(data["started_at"]),
+            float(data["mood"]),
+            dict(data["needs"]),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,10 +154,9 @@ class Growth:
         latest: int,
         excluding: Collection[str] = (),
     ) -> float | None:
-        """How big a go's effect on mood must be, either way, against doing nothing,
-        to be among the biggest `share` of its `latest` goes, leaving out the
-        activities in `excluding`. None until at least `at_least` goes are measured,
-        so `latest` should be at least that."""
+        """How big a go's effect on mood must be, either way, to be among the biggest
+        `share` of its `latest` goes, not counting `excluding`; None until `at_least`
+        are measured, so `latest` should be at least that."""
         rows = self.conn.execute(
             "SELECT activity, mood_after - mood_if_idle AS change FROM measurements "
             "ORDER BY id DESC"

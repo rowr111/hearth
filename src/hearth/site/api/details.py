@@ -1,9 +1,6 @@
 """The Details page: what the resident is told (the owner's alone, as it would help
 a note steer it), its latest thoughts, what it is holding, and its feed."""
 
-from dataclasses import dataclass
-from datetime import datetime
-
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
@@ -21,14 +18,12 @@ from hearth.site.api.shared.finds import found_words
 from hearth.site.api.shared.page import Data, Page, page_data, written
 from hearth.site.context import PageContext
 from hearth.situation import Situation
-from hearth.state import known_weather, load_state
-from hearth.storage import load_state_value, parse_db_time
+from hearth.state import TOLD, Told, known_weather, load_state
 from hearth.town.chores import Chores
 from hearth.town.clock import real_clock
 from hearth.town.finds import Finds
 from hearth.town.mending import Mending
 from hearth.town.world import World
-from hearth.translations import TOLD
 
 THOUGHTS_SHOWN = 10
 
@@ -58,25 +53,12 @@ def _details(page: Page) -> Data:
     }
 
 
-@dataclass(frozen=True, slots=True)
-class Told:
-    """What the resident is told, as written: what it observes and how it feels.
-    `at` is the town moment it was told it, when that matters: in another language
-    than English, a page shows what it was told at its latest turn, translated line
-    by line, since what it is told live is only ever English; in English, or before
-    its first turn, it is what it is told now."""
-
-    observation: str
-    feelings: str
-    at: datetime | None = None
-
-
 def what_it_is_told(page: Page) -> Told:
     """What the resident is told (see Told), in the page's language."""
     context, conn = page.context, page.conn
-    told = None if context.language == ENGLISH else load_state_value(conn, TOLD)
+    told = None if context.language == ENGLISH else TOLD.load(conn)
     if told is not None:
-        return Told(told["observation"], told["feelings"], parse_db_time(told["at"]))
+        return told
     world_state, needs = load_state(conn, context.town)
     if world_state is None or needs is None:
         return Told(page.words.say("panels.waking", name=page.names.name), "")

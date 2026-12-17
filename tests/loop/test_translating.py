@@ -5,7 +5,7 @@ from loop_town import MORNING, make_loop
 
 from hearth.loop.translating import TRANSLATE_CHARS, TRANSLATE_EVERY
 from hearth.remembering.memory import Memory
-from hearth.storage import load_state_value, parse_db_time
+from hearth.state import TOLD
 from hearth.thinking.mind import ScriptedMind
 from hearth.thinking.translator import ScriptedTranslator
 from hearth.town.clock import ManualClock
@@ -39,14 +39,14 @@ def test_what_the_mind_is_told_each_turn_is_kept_for_the_pages(conn):
         translator=ScriptedTranslator(),
         translations=Translations(conn),
     ).step()
-    told = load_state_value(conn, "told")
-    assert (told["observation"], told["feelings"]) == mind.heard
-    assert parse_db_time(told["at"]) == MORNING
+    told = TOLD.load(conn)
+    assert (told.observation, told.feelings) == mind.heard
+    assert told.at == MORNING
 
 
 def test_without_translations_nothing_is_kept_of_what_it_is_told(conn):
     make_loop(conn, ManualClock(MORNING)).step()
-    assert load_state_value(conn, "told") is None
+    assert TOLD.load(conn) is None
 
 
 def test_what_the_pages_show_is_translated_between_ticks_a_batch_at_a_time(conn):

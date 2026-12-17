@@ -1,15 +1,8 @@
-"""The real weather outside.
+"""The real weather outside, asked of Open-Meteo once an hour for the owner's rough
+location, the only thing sent (its data is CC BY 4.0, so the pages credit it).
 
-Once an hour hearth asks Open-Meteo (open-meteo.com) for the weather at the owner's
-rough location (see config): the only thing it sends is that location. The data is
-Open-Meteo's, under CC BY 4.0, so the pages credit them. The resident cannot control
-the weather: it is told about it, gets wet in it, and a stormy night wakes it.
-
-When Open-Meteo cannot be reached, the last weather known still counts for a few
-hours, and then there is none: the resident never stops for want of a forecast.
-Without any weather the sky counts as clear and dry. The weather is always the real
-weather now, but the town keeps its own days (see clock), so its dawn comes at
-TOWN_DAWN, town time, not with the real sunrise.
+When Open-Meteo cannot be reached, the last weather known counts for a few hours,
+then there is none, and the sky counts as clear and dry.
 """
 
 import logging
@@ -19,7 +12,7 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Any, Self
 
 from hearth.outbound import get_json
 from hearth.toml_files import is_number
@@ -130,6 +123,28 @@ class Weather:
         """Stormy or very windy: enough to wake the resident in the night."""
         return self.kind == "storm" or self.wind >= WINDY or self.gusts >= GUSTY
 
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "at": self.at.isoformat(),
+            "kind": self.kind,
+            "temperature": self.temperature,
+            "wind": self.wind,
+            "gusts": self.gusts,
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self | None:
+        """The weather as saved, or None for a kind no longer known."""
+        if data.get("kind") not in SKY:
+            return None
+        return cls(
+            at=datetime.fromisoformat(data["at"]),
+            kind=data["kind"],
+            temperature=float(data["temperature"]),
+            wind=float(data["wind"]),
+            gusts=float(data["gusts"]),
+        )
+
     def describe(self, daylight: bool = True) -> str:
         """In plain words: "Outside it is raining and cold (5 degrees Celsius), with
         a strong wind." `daylight` is whether it is day in the town, so a clear sky
@@ -214,11 +229,9 @@ class WeatherSource:
         known: Weather | None = None,
         executor: Executor | None = None,
     ) -> None:
-        """`fetch` asks for the weather (see open_meteo). `known` is the weather
-        last heard, if any, such as from before a restart. `executor` asks in the
-        background (a pool of one thread), so whoever wants the weather never waits
-        on the network: what it asks is heard on a later look, and until then the
-        weather it knew stands. Without one, it asks and hears at once."""
+        """`fetch` asks for the weather (see open_meteo); `known` is the last heard,
+        such as before a restart. With an `executor` it asks in the background, so no
+        one waits on the network; without one, it asks and hears at once."""
         self._fetch = fetch
         self.known = known
         self._next_try = known.at + REFRESH_EVERY if known is not None else None
@@ -267,28 +280,6 @@ def still_counts(weather: Weather | None, now: datetime) -> Weather | None:
     if weather is None or now - weather.at > KEEP_FOR:
         return None
     return weather
-
-
-def weather_to_json(weather: Weather) -> dict[str, Any]:
-    return {
-        "at": weather.at.isoformat(),
-        "kind": weather.kind,
-        "temperature": weather.temperature,
-        "wind": weather.wind,
-        "gusts": weather.gusts,
-    }
-
-
-def weather_from_json(data: dict[str, Any] | None) -> Weather | None:
-    if not data or data.get("kind") not in SKY:
-        return None
-    return Weather(
-        at=datetime.fromisoformat(data["at"]),
-        kind=data["kind"],
-        temperature=float(data["temperature"]),
-        wind=float(data["wind"]),
-        gusts=float(data["gusts"]),
-    )
 
 
 def _whole(value: Any) -> bool:

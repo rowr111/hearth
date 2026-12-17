@@ -13,13 +13,12 @@ from hearth.making.works import FRAMES, PAINTING, Occasion, Works
 from hearth.resident.identity import Identity
 from hearth.site.api.town_state import town_state
 from hearth.site.context import load_page_context
-from hearth.state import ON_THE_BENCH, OnTheBench, bench_to_json, world_to_json
-from hearth.storage import save_state
+from hearth.state import ON_THE_BENCH, WEATHER, WORLD, OnTheBench
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.finds import Find, Finds
 from hearth.town.gifts import Offerings
-from hearth.town.weather import KEEP_FOR, Weather, weather_to_json
+from hearth.town.weather import KEEP_FOR, Weather
 from hearth.town.world import Underway, WorldState, load_town
 
 TOWN = load_town()
@@ -125,9 +124,7 @@ def test_walking_out_of_the_den_it_is_outside(database):
 def test_in_the_garden_it_is_outside(database):
     path, conn = database
     with conn:
-        save_state(
-            conn, "world", world_to_json(WorldState(location="garden")), AFTERNOON
-        )
+        WORLD.save(conn, WorldState(location="garden"), AFTERNOON)
     state = town_state(load_page_context(path, TOWN, RESIDENT, ManualClock(AFTERNOON)))
     assert (state["inside"], state["activity"]) == (None, None)
 
@@ -140,10 +137,8 @@ def on_the_bench(conn, label, chosen_at):
     end = AFTERNOON + timedelta(minutes=move.minutes)
     world = WorldState("gallery", Underway(move, AFTERNOON, end))
     with conn:
-        save_state(conn, "world", world_to_json(world), AFTERNOON)
-        save_state(
-            conn, ON_THE_BENCH, bench_to_json(OnTheBench(7, chosen_at)), AFTERNOON
-        )
+        WORLD.save(conn, world, AFTERNOON)
+        ON_THE_BENCH.save(conn, OnTheBench(7, chosen_at), AFTERNOON)
 
 
 def test_the_tune_it_put_on_from_the_jukebox_by_its_number_and_when(database):
@@ -232,7 +227,7 @@ def test_the_weather_it_last_heard_is_given_while_it_still_counts(database):
     path, conn = database
     rain = Weather(AFTERNOON - timedelta(hours=1), "rain", 6.0, 25.0, 30.0)
     with conn:
-        save_state(conn, "weather", weather_to_json(rain), AFTERNOON)
+        WEATHER.save(conn, rain, AFTERNOON)
     clock = ManualClock(AFTERNOON)
     state = town_state(load_page_context(path, TOWN, RESIDENT, clock))
     assert state["weather"] == {"kind": "rain", "wind": "breeze"}

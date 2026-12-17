@@ -1,27 +1,45 @@
-"""The resident's saved state, as JSON in the database's state table: the world,
-its needs, how it was as the activity under way began (to measure it by) and what
-it chose from the gallery's bench. Saved as it changes, so a restart carries on
-where it left off.
-"""
+"""Every named piece of the resident's saved state, kept as JSON in the state table,
+so a restart carries on where it left off."""
 
-import logging
 import sqlite3
-from collections.abc import Mapping
-from dataclasses import dataclass, fields
-from datetime import datetime
-from typing import Any, get_origin
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any, Self
 
 from hearth.resident.growth import Snapshot
-from hearth.resident.needs import STARTING_LEVELS, Needs
-from hearth.storage import db_time, load_state_value, parse_db_time
-from hearth.town.moves import NEEDS, Activity, Go, Move
-from hearth.town.weather import Weather, still_counts, weather_from_json
-from hearth.town.world import Outcome, Town, Underway, WorldState
+from hearth.resident.needs import Needs
+from hearth.storage import (
+    db_day,
+    db_time,
+    load_state_value,
+    parse_db_day,
+    parse_db_time,
+    parse_db_time_or_none,
+    save_state,
+)
+from hearth.town.clock import Pace
+from hearth.town.weather import Weather, still_counts
+from hearth.town.world import Town, Underway, WorldState
 
-log = logging.getLogger(__name__)
 
-# The state entry its choice from the gallery's bench is saved under.
-ON_THE_BENCH = "bench"
+@dataclass(frozen=True, slots=True)
+class Saved[T]:
+    """One named piece of saved state, and how it is written as JSON and read back."""
+
+    name: str
+    to_json: Callable[[T], Any]
+    from_json: Callable[[Any], T | None]
+
+    def load(self, conn: sqlite3.Connection) -> T | None:
+        """The piece as last saved, or None if it never was or was cleared."""
+        data = load_state_value(conn, self.name)
+        return None if data is None else self.from_json(data)
+
+    def save(self, conn: sqlite3.Connection, value: T | None, at: datetime) -> None:
+        """Save `value`, or clear the piece with None, in a transaction of its own
+        (wrap related ones in another)."""
+        save_state(conn, self.name, None if value is None else self.to_json(value), at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,98 +50,132 @@ class OnTheBench:
     work: int
     at: datetime
 
+    def to_json(self) -> dict[str, Any]:
+        return {"work": self.work, "at": db_time(self.at)}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        return cls(int(data["work"]), parse_db_time(data["at"]))
+
+
+@dataclass(frozen=True, slots=True)
+class Happenings:
+    """When the next happening comes, and the recent ones, each with when it
+    happened, so none repeats soon."""
+
+    next_at: datetime
+    recent: tuple[tuple[datetime, str], ...]
+
+    def to_json(self) -> dict[str, Any]:
+        # In full, not to the second, so a restart carries on exactly.
+        recent = [[at.isoformat(), text] for at, text in self.recent]
+        return {"next": self.next_at.isoformat(), "recent": recent}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        recent = tuple(
+            (datetime.fromisoformat(at), text) for at, text in data["recent"]
+        )
+        return cls(datetime.fromisoformat(data["next"]), recent)
+
+
+@dataclass(frozen=True, slots=True)
+class TownTime:
+    """The town's time `at` the last save, and the real time then."""
+
+    at: datetime
+    real: datetime
+
+    def to_json(self) -> dict[str, Any]:
+        # In full, not to the second, so a restart carries on exactly.
+        return {"at": self.at.isoformat(), "real": self.real.isoformat()}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        at, real = data["at"], data["real"]
+        return cls(datetime.fromisoformat(at), datetime.fromisoformat(real))
+
+
+@dataclass(frozen=True, slots=True)
+class Spending:
+    """What a day's model calls cost, in US dollars, and how many there were; what
+    translating the pages cost is part of `usd`."""
+
+    day: date
+    usd: float = 0.0
+    calls: int = 0
+    translating_usd: float = 0.0
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "day": db_day(self.day),
+            "spent_usd": self.usd,
+            "calls": self.calls,
+            "translating_usd": self.translating_usd,
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        return cls(
+            parse_db_day(data["day"]),
+            float(data["spent_usd"]),
+            int(data["calls"]),
+            float(data["translating_usd"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Told:
+    """What the resident is told: what it observes and how it feels. `at` is when,
+    for what it was told at its latest turn, which a page in another language shows
+    translated; None for what it is told now."""
+
+    observation: str
+    feelings: str
+    at: datetime | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        at = db_time(self.at) if self.at is not None else None
+        return {"at": at, "observation": self.observation, "feelings": self.feelings}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        at = parse_db_time_or_none(data["at"])
+        return cls(data["observation"], data["feelings"], at)
+
+
+WORLD = Saved("world", WorldState.to_json, WorldState.from_json)
+NEEDS = Saved("needs", Needs.to_json, Needs.from_json)
+# How it was as the activity under way began, to measure the activity by.
+MEASURING = Saved("measuring", Snapshot.to_json, Snapshot.from_json)
+ON_THE_BENCH = Saved("bench", OnTheBench.to_json, OnTheBench.from_json)
+WEATHER = Saved("weather", Weather.to_json, Weather.from_json)
+HAPPENINGS = Saved("happenings", Happenings.to_json, Happenings.from_json)
+# The last day it looked back on.
+REFLECTION = Saved[date](
+    "reflection",
+    lambda day: {"day": db_day(day)},
+    lambda data: parse_db_day(data["day"]),
+)
+TOWN_TIME = Saved("town time", TownTime.to_json, TownTime.from_json)
+# Every pace the town's clock has run at (see TownClock).
+TOWN_CLOCK = Saved[Sequence[Pace]](
+    "town clock",
+    lambda paces: [pace.to_json() for pace in paces],
+    lambda data: [Pace.from_json(item) for item in data],
+)
+BUDGET = Saved("budget", Spending.to_json, Spending.from_json)
+# What the mind was told at its latest turn, kept to be translated.
+TOLD = Saved("told", Told.to_json, Told.from_json)
+
 
 def load_state(
     conn: sqlite3.Connection, town: Town
 ) -> tuple[WorldState | None, Needs | None]:
-    """The saved world and needs, or None for each that has not been saved yet."""
-    world = load_state_value(conn, "world")
-    needs = load_state_value(conn, "needs")
-    return (
-        world_from_json(world, town) if world is not None else None,
-        needs_from_json(needs) if needs is not None else None,
-    )
-
-
-def world_to_json(state: WorldState) -> dict[str, Any]:
-    underway = state.underway
-    return {
-        "location": state.location,
-        "underway": None
-        if underway is None
-        else {
-            "move": _move_to_json(underway.move),
-            "started_at": db_time(underway.started_at),
-            "ends_at": db_time(underway.ends_at),
-        },
-        "plan": list(state.plan),
-        "outcomes": [
-            {"label": o.label, "started": o.started, "reason": o.reason}
-            for o in state.outcomes
-        ],
-    }
-
-
-def world_from_json(data: dict[str, Any], town: Town) -> WorldState:
-    location = data["location"]
-    if location not in town.places:
-        log.warning(
-            "The saved place is no longer in the town; starting from the start."
-        )
-        return WorldState(location=town.start)
-    underway = None
-    if data["underway"] is not None:
-        move = _move_from_json(data["underway"]["move"])
-        if isinstance(move, Go) and move.destination not in town.places:
-            log.warning("A saved walk leads to a place no longer in the town; dropped.")
-        else:
-            underway = Underway(
-                move=move,
-                started_at=parse_db_time(data["underway"]["started_at"]),
-                ends_at=parse_db_time(data["underway"]["ends_at"]),
-            )
-    return WorldState(
-        location=location,
-        underway=underway,
-        plan=list(data["plan"]),
-        outcomes=[
-            Outcome(o["label"], o["started"], o["reason"]) for o in data["outcomes"]
-        ],
-    )
-
-
-def needs_to_json(needs: Needs) -> dict[str, Any]:
-    return {
-        "levels": dict(needs.levels),
-        "updated_at": db_time(needs.updated_at),
-        "recent": list(needs.recent),
-    }
-
-
-def snapshot_to_json(snapshot: Snapshot | None) -> dict[str, Any] | None:
-    if snapshot is None:
-        return None
-    return {
-        "activity": snapshot.activity,
-        "started_at": db_time(snapshot.started_at),
-        "mood": snapshot.mood,
-        "needs": dict(snapshot.needs),
-    }
-
-
-def snapshot_from_json(data: dict[str, Any] | None) -> Snapshot | None:
-    if not data or "started_at" not in data:
-        return None
-    return Snapshot(
-        data["activity"],
-        parse_db_time(data["started_at"]),
-        float(data["mood"]),
-        dict(data["needs"]),
-    )
-
-
-def bench_to_json(chosen: OnTheBench) -> dict[str, Any]:
-    return {"work": chosen.work, "at": db_time(chosen.at)}
+    """The saved world, in the town as it is now, and needs, or None for each that
+    has not been saved yet."""
+    world = WORLD.load(conn)
+    return (world.within(town) if world is not None else None, NEEDS.load(conn))
 
 
 def on_the_bench(
@@ -131,50 +183,12 @@ def on_the_bench(
 ) -> OnTheBench | None:
     """What it chose from the gallery's bench for the activity `underway`, or
     None for none or a choice for an earlier one."""
-    data = load_state_value(conn, ON_THE_BENCH)
-    if underway is None or not isinstance(data, dict):
+    if underway is None:
         return None
-    chosen = OnTheBench(int(data["work"]), parse_db_time(data["at"]))
-    return chosen if chosen.at == underway.started_at else None
+    chosen = ON_THE_BENCH.load(conn)
+    return chosen if chosen is not None and chosen.at == underway.started_at else None
 
 
 def known_weather(conn: sqlite3.Connection, now: datetime) -> Weather | None:
     """The weather it last heard, if it still counts at `now` (real time)."""
-    return still_counts(weather_from_json(load_state_value(conn, "weather")), now)
-
-
-def needs_from_json(data: dict[str, Any]) -> Needs:
-    saved = data["levels"]
-    return Needs(
-        levels={need: float(saved.get(need, STARTING_LEVELS[need])) for need in NEEDS},
-        updated_at=parse_db_time(data["updated_at"]),
-        recent=list(data["recent"]),
-    )
-
-
-# A move is saved whole, so something under way finishes as it began even if the
-# town changes meanwhile. Every field is saved, so one added later is too; one
-# missing from an older save keeps its default.
-def _move_to_json(move: Move) -> dict[str, Any]:
-    data: dict[str, Any] = {"kind": "go" if isinstance(move, Go) else "activity"}
-    for field in fields(move):
-        value = getattr(move, field.name)
-        if isinstance(value, frozenset):
-            value = sorted(value)
-        elif isinstance(value, Mapping):
-            value = dict(value)
-        data[field.name] = value
-    return data
-
-
-def _move_from_json(data: dict[str, Any]) -> Move:
-    kind = Go if data["kind"] == "go" else Activity
-    values = {}
-    for field in fields(kind):
-        if field.name not in data:
-            continue
-        value = data[field.name]
-        if get_origin(field.type) is frozenset:
-            value = frozenset(value)
-        values[field.name] = value
-    return kind(**values)
+    return still_counts(WEATHER.load(conn), now)

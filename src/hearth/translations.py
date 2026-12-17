@@ -1,11 +1,7 @@
 """What the pages show, in each of their languages, kept in the database.
 
-Each text is translated once, as the loop runs, into the pages' other languages,
-and kept by its own words. SOURCES says where the texts are, with when each was
-written (the newest go first) and its kind, which the translator is told, as the
-voice depends on it; {resident} and {owner} in a kind are filled in. A text failed
-MAX_TRIES times stays as written. What waits is queued in the untranslated table,
-kept up to date by the triggers track makes at each start.
+Each text is translated once, as the loop runs, and kept by its own words. SOURCES
+says where texts are and their kinds; what waits is queued by track's triggers.
 """
 
 import heapq
@@ -20,15 +16,14 @@ from hearth.languages import LANGUAGES
 from hearth.mail.people import KEEPER
 from hearth.remembering.diary import Diary, Entry
 from hearth.resident.crafts import Crafts, practice_activity
+from hearth.state import TOLD, Told
 from hearth.storage import (
     MADE_TRIGGERS,
     db_time,
     drop_made_triggers,
     in_parts,
-    load_state_value,
     marks,
     parse_db_time,
-    save_state,
     transaction,
 )
 
@@ -40,8 +35,6 @@ WAITS = (
     "FROM translations WHERE translations.source = written.text) "
     f"< {len(LANGUAGES)}"
 )
-# Where the loop keeps what it told the mind at its latest turn.
-TOLD = "told"
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,12 +451,7 @@ class Translations:
 
     def keep_told(self, at: datetime, observation: str, feelings: str) -> None:
         """Keep what the mind was told at a turn, and how it feels, over the last."""
-        save_state(
-            self.conn,
-            TOLD,
-            {"at": db_time(at), "observation": observation, "feelings": feelings},
-            at,
-        )
+        TOLD.save(self.conn, Told(observation, feelings, at), at)
 
     def queue_diary(self, entries: Iterable[Entry]) -> None:
         """Put diary entries in the queue, each that waits to be translated."""
@@ -516,12 +504,11 @@ class Translations:
 
 def told_lines(conn: sqlite3.Connection) -> list[Written]:
     """What the mind was last told, line by line, and how it feels, each with when."""
-    told = load_state_value(conn, TOLD)
+    told = TOLD.load(conn)
     if told is None:
         return []
-    at = parse_db_time(told["at"])
-    lines = [line for line in told["observation"].splitlines() if line.strip()]
-    written = [(at, line, TOLD_KIND) for line in lines]
-    if told["feelings"]:
-        written.append((at, told["feelings"], FEELINGS_KIND))
+    lines = [line for line in told.observation.splitlines() if line.strip()]
+    written = [(told.at, line, TOLD_KIND) for line in lines]
+    if told.feelings:
+        written.append((told.at, told.feelings, FEELINGS_KIND))
     return written

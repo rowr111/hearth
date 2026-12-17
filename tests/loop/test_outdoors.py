@@ -7,7 +7,8 @@ from loop_town import AFTERNOON, TOWN, Prefer, feed, live, local, make_loop
 
 from hearth import storage
 from hearth.loop.outdoors import WOKEN_REST
-from hearth.storage import load_state_value, parse_db_time
+from hearth.state import WEATHER
+from hearth.storage import parse_db_time
 from hearth.thinking.happener import ScriptedHappener
 from hearth.thinking.mind import ScriptedMind
 from hearth.town.chores import Chores
@@ -99,11 +100,11 @@ def test_the_feed_says_when_the_weather_turns_and_what_was_heard_is_saved(conn):
     loop = weather_loop(conn, clock, Prefer("tidy the den"), skies)
     skies.set("overcast")
     loop.step()
-    assert load_state_value(conn, "weather")["kind"] == "overcast"
+    assert WEATHER.load(conn).kind == "overcast"
     skies.set("rain")
     live(loop, clock, hours=0.1)
     assert feed(conn, "noticed").count("it began to rain") == 1
-    assert load_state_value(conn, "weather")["kind"] == "rain"
+    assert WEATHER.load(conn).kind == "rain"
 
 
 def test_a_turn_in_the_weather_goes_in_the_feed_at_the_town_s_time(conn):

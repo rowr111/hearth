@@ -29,7 +29,8 @@ from hearth.resident.views import (
     Views,
     on_its_mind,
 )
-from hearth.storage import load_state_value, transaction
+from hearth.state import REFLECTION
+from hearth.storage import transaction
 from hearth.thinking.reflection import (
     ReflectionContext,
     ReflectionUnavailable,
@@ -97,11 +98,9 @@ class Reflecting:
         views: Views | None = None,
         works: Works | None = None,
     ) -> None:
-        """`reflector` looks back on the day with it; without one, and the life's
-        `growth`, it does not. `character`, `settled` and `views` keep what the night
-        changes; its diary, `letters`, `board` and `crafting` hold the words of its
-        own it looks back on. `works` holds what has gone out into the world, which
-        masters its hobbies (see resident.interests' master); without it, none is."""
+        """`reflector` looks back on the day, with the life's `growth`; `character`,
+        `settled` and `views` keep what the night changes; the diary, `letters`, `board`
+        and `crafting` hold its words to look back on; `works` masters its hobbies."""
         self.life = life
         self.crafting = crafting
         self.reflector = reflector
@@ -112,10 +111,7 @@ class Reflecting:
         self.settled = settled
         self.views = views
         self.works = works
-        reflected = load_state_value(life.conn, "reflection") or {}
-        self.reflected_day = (
-            date.fromisoformat(reflected["day"]) if reflected.get("day") else None
-        )
+        self.reflected_day = REFLECTION.load(life.conn)
         # A day it could not look back on (the model could not be reached), and when
         # to try again; after a restart, 4 am tries it anyway.
         self._try_again: tuple[date, datetime] | None = None

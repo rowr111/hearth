@@ -4,8 +4,8 @@ so labels never hold internal ids.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import dataclass, field, fields
+from typing import Any, Literal, get_origin
 
 from hearth.literals import literal_values
 from hearth.toml_files import Entry, is_number
@@ -96,16 +96,12 @@ CONDITIONS = {
 
 @dataclass(frozen=True, slots=True)
 class Activity:
-    """Something to do in a place, such as tinkering at the workbench.
-
-    `writes`, `reads` and `removes` name what finishing it writes, reads or takes
-    away (the diary, a pin); `only_when` a condition it is on offer only while true;
-    `skill` the craft it practices; `sleep` marks sleeping, when reflection happens.
-    `may_find` is the chance finishing it comes across something, and `with_find`
-    what it does with a find. `costs` is how much one go raises some needs;
-    `until_dawn` ends it at dawn if that is sooner; `tends` names the chore it keeps
-    going; `mends` works on the next half-mended thing (see loop.workbench).
-    """
+    """Something to do in a place, such as tinkering at the workbench. `writes`,
+    `reads` and `removes` name what finishing it writes, reads or takes away;
+    `only_when`, a condition it needs; `skill`, the craft it practices; `sleep`, that
+    it is sleep; `may_find`, the chance of a find, and `with_find`, what it does with
+    one; `costs`, what one go raises; `until_dawn`, ending at dawn if sooner; `tends`,
+    the chore it keeps going; `mends`, working on the next half-mended thing."""
 
     label: str
     doing: str
@@ -140,3 +136,30 @@ class Go:
 
 
 type Move = Activity | Go
+
+
+# A move is saved whole, every field, so something under way finishes as it began even
+# if the town changes; a field missing from an older save keeps its default.
+def move_to_json(move: Move) -> dict[str, Any]:
+    data: dict[str, Any] = {"kind": "go" if isinstance(move, Go) else "activity"}
+    for each in fields(move):
+        value = getattr(move, each.name)
+        if isinstance(value, frozenset):
+            value = sorted(value)
+        elif isinstance(value, Mapping):
+            value = dict(value)
+        data[each.name] = value
+    return data
+
+
+def move_from_json(data: dict[str, Any]) -> Move:
+    kind = Go if data["kind"] == "go" else Activity
+    values = {}
+    for each in fields(kind):
+        if each.name not in data:
+            continue
+        value = data[each.name]
+        if get_origin(each.type) is frozenset:
+            value = frozenset(value)
+        values[each.name] = value
+    return kind(**values)

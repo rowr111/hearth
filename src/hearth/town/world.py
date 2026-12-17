@@ -3,15 +3,17 @@ to three; the world carries each out or refuses it with a reason. Internal ids, 
 as place keys, never appear in what it writes, so none reach a prompt.
 """
 
+import logging
 import random
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, Self
 
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
+from hearth.storage import db_time, parse_db_time
 from hearth.toml_files import (
     Entry,
     entries,
@@ -44,10 +46,14 @@ from hearth.town.moves import (
     Activity,
     Go,
     Move,
+    move_from_json,
+    move_to_json,
     need_amounts,
 )
 from hearth.town.weather import Weather
 from hearth.words import join, listed, minutes_text
+
+log = logging.getLogger(__name__)
 
 # The town's places and what can be done in them.
 TOWN_FILE = CONTENT_DIR / "places.toml"
@@ -333,6 +339,21 @@ class Underway:
     started_at: datetime
     ends_at: datetime
 
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "move": move_to_json(self.move),
+            "started_at": db_time(self.started_at),
+            "ends_at": db_time(self.ends_at),
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        return cls(
+            move_from_json(data["move"]),
+            parse_db_time(data["started_at"]),
+            parse_db_time(data["ends_at"]),
+        )
+
 
 @dataclass(slots=True)
 class WorldState:
@@ -340,6 +361,39 @@ class WorldState:
     underway: Underway | None = None
     plan: list[str] = field(default_factory=list)
     outcomes: list[Outcome] = field(default_factory=list)
+
+    def to_json(self) -> dict[str, Any]:
+        underway = self.underway
+        return {
+            "location": self.location,
+            "underway": underway.to_json() if underway is not None else None,
+            "plan": list(self.plan),
+            "outcomes": [asdict(outcome) for outcome in self.outcomes],
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        underway = data["underway"]
+        return cls(
+            location=data["location"],
+            underway=Underway.from_json(underway) if underway is not None else None,
+            plan=list(data["plan"]),
+            outcomes=[Outcome(**outcome) for outcome in data["outcomes"]],
+        )
+
+    def within(self, town: Town) -> WorldState:
+        """This state in `town` as it is now: from the start if its place is gone,
+        and without a walk to a place that is gone."""
+        if self.location not in town.places:
+            log.warning(
+                "The saved place is no longer in the town; starting from the start."
+            )
+            return WorldState(location=town.start)
+        move = self.underway.move if self.underway is not None else None
+        if isinstance(move, Go) and move.destination not in town.places:
+            log.warning("A saved walk leads to a place no longer in the town; dropped.")
+            return replace(self, underway=None)
+        return self
 
 
 @dataclass(frozen=True, slots=True)

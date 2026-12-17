@@ -39,7 +39,7 @@ from hearth.resident.interests import HOBBY_NIGHTS, TIRED_CAP, ProposedInterest
 from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread
 from hearth.resident.views import ProposedView, Views
-from hearth.storage import load_state_value
+from hearth.state import REFLECTION
 from hearth.thinking.reflection import ReflectionUnavailable
 from hearth.town.clock import YEAR_DAYS, ManualClock, TownClock, day_of, reflection_day
 from hearth.town.moves import Activity
@@ -81,14 +81,14 @@ def test_a_night_the_model_cannot_be_reached_is_looked_back_on_later(conn):
     reflector = UnreachableAtFirst()
     loop = growth_loop(conn, clock, Prefer("sleep"), reflector)
     loop.step()  # falls asleep, and the model cannot be reached
-    assert load_state_value(conn, "reflection") is None  # not marked as done
+    assert REFLECTION.load(conn) is None  # not marked as done
     clock.advance(TRY_REFLECTING_AGAIN_AFTER - timedelta(minutes=1))
     loop.step()
     assert len(reflector.contexts) == 1  # not tried again every tick
     clock.advance(timedelta(minutes=1))
     loop.step()
     assert [c.day for c in reflector.contexts] == [night.date(), night.date()]
-    assert load_state_value(conn, "reflection") == {"day": "2026-11-27"}
+    assert REFLECTION.load(conn) == date(2026, 11, 27)
 
 
 def test_falling_asleep_just_after_4_am_looks_back_on_the_day_before_once(conn):

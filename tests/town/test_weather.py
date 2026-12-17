@@ -25,8 +25,6 @@ from hearth.town.weather import (
     outdoor_rises,
     parse_forecast,
     still_counts,
-    weather_from_json,
-    weather_to_json,
 )
 
 NOW = datetime(2026, 11, 28, 14, tzinfo=UTC)
@@ -260,11 +258,8 @@ def test_weather_heard_before_a_restart_counts_until_the_next_is_due():
     assert source.current(NOW + REFRESH_EVERY).kind == "overcast"
 
 
-def test_weather_is_saved_and_read_back():
-    weather = sky()
-    assert weather_from_json(weather_to_json(weather)) == weather
-    assert weather_from_json(None) is None
-    assert weather_from_json({"kind": "hail"}) is None
+def test_a_saved_kind_of_weather_no_longer_known_reads_as_none():
+    assert Weather.from_json({"kind": "hail"}) is None
 
 
 # --- Open-Meteo itself, with the network faked --------------------------------------

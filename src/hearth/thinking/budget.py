@@ -1,22 +1,15 @@
-"""The daily spending allowance, tracked from API usage.
-
-Each call's cost is worked out from the tokens it used, at the model's published
-rates, and any web searches it made, and added to today's total (by local date). The
-rates are listed in models/models.toml, not here (see models). The total is saved
-with the resident's state, so it survives a restart. Once it reaches the allowance,
-the mind stops calling the API until the next day. The big model may only use the
-first part of the day's allowance, so the rest is always there for routine moves.
-Translating the pages (see translator) keeps a total of its own too, and may use only
-a small share of the allowance, so it never crowds out the resident's own thinking.
+"""The daily spending allowance: each call's cost, from its tokens at the rates in
+models/models.toml and its web searches, adds to today's total (by local date), kept
+with the saved state. At the allowance the mind stops calling until the next day; the
+writing model and translating the pages may use only a share of it.
 """
 
 import logging
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, replace
 
-from hearth.storage import load_state_value, save_state
+from hearth.state import BUDGET, Spending
 from hearth.town.clock import Clock, to_local
 
 log = logging.getLogger(__name__)
@@ -50,10 +43,9 @@ class Usage:
 
 @dataclass(frozen=True, slots=True)
 class Prices:
-    """What every model costs, by its name (`rates`), what one web search costs, and
-    which model is the writing one, which may use only WRITING_SHARE of the
-    allowance (see models). With a `free` provider (one run on one's own machine),
-    every model costs nothing, listed or not."""
+    """What every model costs by name (`rates`), what a web search costs, and which
+    model writes, which may use only WRITING_SHARE of the allowance. With `free` (a
+    provider run on one's own machine), every model costs nothing, listed or not."""
 
     rates: Mapping[str, Rates]
     search: float = 0.0
@@ -95,19 +87,14 @@ class Budget:
         self.clock = clock
         self.allowance_usd = allowance_usd
         self.prices = prices
-        saved = load_state_value(conn, "budget") or {}
-        day = saved.get("day")
-        self._day = date.fromisoformat(day) if day else None
-        self._spent = float(saved.get("spent_usd", 0.0))
-        self._calls = int(saved.get("calls", 0))
-        self._translating = float(saved.get("translating_usd", 0.0))
+        self._spending = BUDGET.load(conn)
 
     def spent_today(self) -> float:
-        return self._spent if self._day == self._today() else 0.0
+        return self._today().usd
 
     def translating_today(self) -> float:
         """What translating the pages has cost today: part of spent_today."""
-        return self._translating if self._day == self._today() else 0.0
+        return self._today().translating_usd
 
     def translating_ceiling(self) -> float:
         """The most translating the pages may cost in a day."""
@@ -120,7 +107,7 @@ class Budget:
         return under_share and self.allows(model)
 
     def calls_today(self) -> int:
-        return self._calls if self._day == self._today() else 0
+        return self._today().calls
 
     def remaining(self) -> float:
         return max(0.0, self.allowance_usd - self.spent_today())
@@ -145,14 +132,13 @@ class Budget:
             raise ValueError("A budget without prices cannot record a call.")
         spent = self.prices.cost(model, usage)
         today = self._today()
-        if self._day != today:
-            self._day, self._spent, self._calls = today, 0.0, 0
-            self._translating = 0.0
-        self._spent += spent
-        self._calls += 1
-        if translating:
-            self._translating += spent
-        self._save()
+        self._spending = replace(
+            today,
+            usd=today.usd + spent,
+            calls=today.calls + 1,
+            translating_usd=today.translating_usd + (spent if translating else 0.0),
+        )
+        BUDGET.save(self.conn, self._spending, self.clock.now())
         log.info(
             "API call to %s: %d tokens in (%d from cache, %d written to cache), "
             "%d out, %d web searches, $%.5f. Today: $%.4f of $%.2f over %d calls.",
@@ -163,20 +149,17 @@ class Budget:
             usage.output_tokens,
             usage.web_searches,
             spent,
-            self._spent,
+            self._spending.usd,
             self.allowance_usd,
-            self._calls,
+            self._spending.calls,
         )
         return spent
 
-    def _today(self) -> date:
-        return to_local(self.clock.now()).date()
-
-    def _save(self) -> None:
-        value = {
-            "day": self._day.isoformat() if self._day else None,
-            "spent_usd": self._spent,
-            "calls": self._calls,
-            "translating_usd": self._translating,
-        }
-        save_state(self.conn, "budget", value, self.clock.now())
+    def _today(self) -> Spending:
+        """What has been spent today (by local date): nothing yet if the spending
+        last saved was on an earlier day."""
+        today = to_local(self.clock.now()).date()
+        spending = self._spending
+        if spending is None or spending.day != today:
+            return Spending(today)
+        return spending

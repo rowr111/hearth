@@ -19,8 +19,6 @@ from hearth.town.clock import (
     day_text,
     is_night,
     next_dawn,
-    paces_from_json,
-    paces_to_json,
     part_of_day,
     real_clock,
     real_day,
@@ -168,15 +166,6 @@ def test_the_same_pace_again_just_carries_on():
     real.advance(timedelta(hours=1))
     again = TownClock.carry_on(real, 4, first.paces)
     assert again.paces == first.paces
-
-
-def test_its_paces_are_saved_and_read_back():
-    real = ManualClock(REAL)
-    clock = TownClock.carry_on(real, 4)
-    real.advance(timedelta(hours=2))
-    clock = TownClock.carry_on(real, 24, clock.paces)
-    assert paces_from_json(paces_to_json(clock)) == list(clock.paces)
-    assert paces_from_json(None) == []
 
 
 def test_a_town_clock_needs_a_pace():

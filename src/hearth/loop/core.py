@@ -33,14 +33,16 @@ from hearth.resident.growth import Snapshot
 from hearth.resident.identity import DEFAULT_KEEPER
 from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
 from hearth.state import (
+    HAPPENINGS,
+    MEASURING,
+    NEEDS,
     ON_THE_BENCH,
-    bench_to_json,
-    needs_to_json,
-    snapshot_from_json,
-    snapshot_to_json,
-    world_to_json,
+    REFLECTION,
+    TOWN_TIME,
+    WORLD,
+    TownTime,
 )
-from hearth.storage import load_state_value, save_state, transaction
+from hearth.storage import transaction
 from hearth.thinking.mind import Decision
 from hearth.thinking.thinkers import Thinkers
 from hearth.town.clock import Clock, day_start, real_clock
@@ -109,7 +111,7 @@ class Loop:
         # When the state was last saved, in real time.
         self._saved_at: datetime | None = None
         # How the resident was when the activity under way started, for measuring it.
-        self._measuring = snapshot_from_json(load_state_value(conn, "measuring"))
+        self._measuring = MEASURING.load(conn)
         life = self.life
         self.translating = Translating(thinkers.translator, records.translations)
         self.outdoors = Outdoors(life, weather, thinkers.happener, records.chores)
@@ -242,25 +244,21 @@ class Loop:
         conn = self.life.conn
         now = self.life.clock.now()
         real = real_clock(self.life.clock).now()
-        saved = [
-            ("world", world_to_json(self.world.state)),
-            ("needs", needs_to_json(self.needs)),
-            ("measuring", snapshot_to_json(self._measuring)),
-            # The town carries on from here when hearth starts again.
-            ("town time", {"at": now.isoformat(), "real": real.isoformat()}),
-        ]
         reflected_day = self.reflecting.reflected_day
-        if reflected_day is not None:
-            saved.append(("reflection", {"day": reflected_day.isoformat()}))
         bench = self.gallery.saved()
-        if bench is not None:
-            saved.append((ON_THE_BENCH, bench_to_json(bench)))
         happenings = self.outdoors.saved()
-        if happenings is not None:
-            saved.append(("happenings", happenings))
         with transaction(conn):
-            for name, value in saved:
-                save_state(conn, name, value, now)
+            WORLD.save(conn, self.world.state, now)
+            NEEDS.save(conn, self.needs, now)
+            MEASURING.save(conn, self._measuring, now)
+            # The town carries on from here when hearth starts again.
+            TOWN_TIME.save(conn, TownTime(now, real), now)
+            if reflected_day is not None:
+                REFLECTION.save(conn, reflected_day, now)
+            if bench is not None:
+                ON_THE_BENCH.save(conn, bench, now)
+            if happenings is not None:
+                HAPPENINGS.save(conn, happenings, now)
         self._saved_at = real
 
     def _catch_up(self) -> bool:

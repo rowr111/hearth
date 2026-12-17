@@ -1,11 +1,7 @@
-"""World time. Times are stored in UTC and shown in local time; code asks a clock
-for the time, so tests can move it along by hand.
-
-The town keeps its own time, run faster than real time (see TownClock) so visitors
-usually find the resident awake, and standing still while hearth is stopped. Its
-days are numbered from day 1, never dated, and told in years of YEAR_DAYS days ("day
-12 of year 1"). A few things keep real time: the allowance's day, the weather's
-asking, and times shown to the owner.
+"""World time: stored in UTC, shown in local time, and asked of a clock so tests can
+move it by hand. The town keeps its own time, faster than real time so visitors find
+the resident awake, standing still while hearth is stopped (see TownClock). A few
+things keep real time: the allowance's day, the weather and times shown to the owner.
 """
 
 from bisect import bisect_right
@@ -63,6 +59,21 @@ class Pace:
     real: datetime
     town: datetime
     pace: float
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "real": self.real.isoformat(),
+            "town": self.town.isoformat(),
+            "pace": self.pace,
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        return cls(
+            datetime.fromisoformat(data["real"]),
+            datetime.fromisoformat(data["town"]),
+            float(data["pace"]),
+        )
 
 
 class TownClock:
@@ -131,24 +142,6 @@ def real_time(clock: Clock, moment: datetime) -> datetime:
 def town_at(clock: Clock, real: datetime) -> datetime:
     """The town's time at a real moment, by a town clock; otherwise the moment."""
     return clock.town_of(real) if isinstance(clock, TownClock) else real
-
-
-def paces_to_json(clock: TownClock) -> list[dict[str, Any]]:
-    return [
-        {"real": p.real.isoformat(), "town": p.town.isoformat(), "pace": p.pace}
-        for p in clock.paces
-    ]
-
-
-def paces_from_json(data: list[dict[str, Any]] | None) -> list[Pace]:
-    return [
-        Pace(
-            datetime.fromisoformat(item["real"]),
-            datetime.fromisoformat(item["town"]),
-            float(item["pace"]),
-        )
-        for item in data or []
-    ]
 
 
 def day_number(moment: datetime) -> int:
