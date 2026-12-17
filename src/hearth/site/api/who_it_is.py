@@ -1,15 +1,9 @@
-"""The Who it is page: what is on its mind; the notes it left itself for tomorrow;
-its character sheet, the owner's lines beside its own; how its lines and beliefs
-have changed; what it has decided; what it has said about itself; what it thinks,
-and used to think; what it is into; its practice, with its latest note on each
-craft and any ask to learn a new one; and what today has cost (the owner's
-alone)."""
+"""The Who it is page: what is on its mind and its notes for tomorrow; its character
+sheet and how it changed; what it has decided, said about itself, thinks and is
+into; its practice; and what today has cost (the owner's alone)."""
 
-import sqlite3
-from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 
-from hearth.mail.people import People
 from hearth.remembering.nights import Nights
 from hearth.resident.beliefs import Beliefs
 from hearth.resident.character import UNSUPPORTED_FOR, Character, Line, how_it_ended
@@ -20,12 +14,10 @@ from hearth.resident.practice import Practice
 from hearth.resident.settled import Settled
 from hearth.resident.threads import Thread, Threads
 from hearth.resident.views import FormerView, View, Views
-from hearth.site.api.shared import Data, listed, page, written
+from hearth.site.api.shared import Data, Page, listed, page_data, written
 from hearth.site.context import PageContext
 from hearth.site.paths import NOTE
-from hearth.site.translated import Translated
 from hearth.site.when import day_in_sentence_of, day_label, day_label_of
-from hearth.site.words import Words
 from hearth.thinking.budget import Budget
 from hearth.town.clock import day_of, real_clock, reflection_day
 
@@ -36,36 +28,34 @@ FORMER_VIEWS_SHOWN = 5
 
 def who_it_is(context: PageContext) -> Data:
     """The Who it is page (see the top), and when this was made."""
-    return page(context, _who_it_is)
+    return page_data(context, _who_it_is)
 
 
-def _who_it_is(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
-) -> Data:
-    words, names = context.words, context.names
-    name, keeper = names.name, names.keeper
-    day = reflection_day(now)
-    character = Character(conn, context.resident)
+def _who_it_is(page: Page) -> Data:
+    words, said, conn = page.words, page.said, page.conn
+    name, keeper = page.names.name, page.names.keeper
+    visitor = page.context.visitor
+    day = reflection_day(page.now)
+    character = Character(conn, page.context.resident)
     owner, own = character.owners_lines(), character.own_lines()
     open_threads = Threads(conn).open_threads()
     interests = Interests(conn)
     active = interests.active(day)
     believed = Beliefs(conn)
     views = Views(conn)
-    people = People(conn).known(keeper)
     beliefs = sorted(believed.held(), key=lambda b: b.evidence, reverse=True)
-    if context.visitor:
+    if visitor:
         still_wrote = words.say("self.still_keeper_wrote", name=name, keeper=keeper)
     else:
         still_wrote = words.say("self.still_you_wrote", name=name)
     # Who wrote the owner's lines, as the one looking is told: "you", or the owner.
-    wrote = "keeper_wrote" if context.visitor else "you_wrote"
+    wrote = "keeper_wrote" if visitor else "you_wrote"
     return {
         "mind": listed(
             words.say("self.on_mind", name=name),
             [
                 {
-                    "text": _thread(words, said, thread, people),
+                    "text": _thread(page, thread),
                     "since": words.say(
                         "self.threads.since",
                         day=day_in_sentence_of(words, thread.opened_at),
@@ -75,7 +65,7 @@ def _who_it_is(
             ],
             words.say("self.nothing_open"),
         ),
-        "notes": _notes_for_tomorrow(words, conn, said, name),
+        "notes": _notes_for_tomorrow(page),
         "sheet": {
             "heading": words.say("self.sheet"),
             "count": words.say(
@@ -87,7 +77,7 @@ def _who_it_is(
                     {
                         "said": written(said, line.text),
                         "locked": words.say("self.locked") if line.locked else None,
-                        "first": _first_wrote(words, said, line, keeper, wrote),
+                        "first": _first_wrote(page, line, wrote),
                     }
                     for line in owner
                 ],
@@ -112,7 +102,7 @@ def _who_it_is(
         },
         "changes": listed(
             words.say("self.changed"),
-            _changes(words, said, character, believed, keeper, wrote),
+            _changes(page, character, believed, wrote),
             words.say("self.no_changes"),
         ),
         "decided": listed(
@@ -144,51 +134,47 @@ def _who_it_is(
         "thinks": {
             **listed(
                 words.say("self.thinks", name=name),
-                [_view(words, said, view, day) for view in views.current()],
+                [_view(page, view, day) for view in views.current()],
                 words.say("self.no_views"),
             ),
-            "usedTo": _used_to_think(words, said, views.former(FORMER_VIEWS_SHOWN)),
+            "usedTo": _used_to_think(page, views.former(FORMER_VIEWS_SHOWN)),
         },
         "into": {
             **listed(
                 words.say("self.into", name=name),
-                [_interest(words, said, interests, i, day) for i in active],
+                [_interest(page, interests, i, day) for i in active],
                 words.say("self.nothing_in_particular"),
             ),
-            "former": _used_to_be_into(words, said, interests.former(FORMER_SHOWN)),
+            "former": _used_to_be_into(page, interests.former(FORMER_SHOWN)),
         },
         "practice": {
             **listed(
                 words.say("self.practices", name=name),
-                _practice(conn, context, said, now),
+                _practice(page),
                 words.say("self.no_practice"),
             ),
-            "asking": _asking(conn, context, said),
+            "asking": _asking(page),
         },
         # What the day costs is the owner's alone.
-        "spending": None if context.visitor else _spending(context, conn),
+        "spending": None if visitor else _spending(page),
     }
 
 
-def _notes_for_tomorrow(
-    words: Words, conn: sqlite3.Connection, said: Translated, name: str
-) -> Data | None:
+def _notes_for_tomorrow(page: Page) -> Data | None:
     """The notes it left itself for tomorrow, last night, if it left any."""
-    night = Nights(conn).latest()
+    night = Nights(page.conn).latest()
     if night is None or not night.notes:
         return None
     return {
-        "heading": words.say("self.notes_for_tomorrow", name=name),
-        "items": [written(said, note) for note in night.notes],
+        "heading": page.words.say("self.notes_for_tomorrow", name=page.names.name),
+        "items": [written(page.said, note) for note in night.notes],
     }
 
 
-def _thread(
-    words: Words, said: Translated, thread: Thread, people: Mapping[str, str]
-) -> str:
-    """A thread on its mind, in the page's words: its own words, and what kind of
-    thread it is ("a promise to the Keeper"). `people` names the people it knows
-    by their internal keys. (The mind has its own, see threads.describe.)"""
+def _thread(page: Page, thread: Thread) -> str:
+    """A thread on its mind, in its own words, with what kind it is ("a promise to
+    the Keeper")."""
+    words, said = page.words, page.said
     if thread.kind == "project" and thread.craft:
         kind = words.say("self.threads.craft_project", craft=said.text(thread.craft))
     elif thread.kind in ("project", "question"):
@@ -197,40 +183,35 @@ def _thread(
         kind = words.say("self.threads.promise_to_self")
     else:
         someone = words.say("self.threads.someone")
-        person = people.get(thread.person, someone)
+        person = page.known.get(thread.person, someone)
         kind = words.say("self.threads.promise_to", person=person)
     return words.say("self.threads.item", text=said.text(thread.text), kind=kind)
 
 
-def _first_wrote(
-    words: Words, said: Translated, line: Line, keeper: str, wrote: str
-) -> str | None:
-    """What the owner first wrote, for one of their lines the resident has reworded:
-    `wrote` says who wrote it, as the one looking is told ("you_wrote" or
-    "keeper_wrote")."""
+def _first_wrote(page: Page, line: Line, wrote: str) -> str | None:
+    """What the owner first wrote of a line the resident reworded; `wrote` says who
+    wrote it, as the one looking is told ("you_wrote" or "keeper_wrote")."""
     if line.given is None or line.text == line.given:
         return None
-    return words.say(f"self.first_{wrote}", keeper=keeper, text=said.text(line.given))
+    return page.words.say(
+        f"self.first_{wrote}", keeper=page.names.keeper, text=page.said.text(line.given)
+    )
 
 
 def _changes(
-    words: Words,
-    said: Translated,
-    character: Character,
-    beliefs: Beliefs,
-    keeper: str,
-    wrote: str,
+    page: Page, character: Character, beliefs: Beliefs, wrote: str
 ) -> list[object]:
-    """Every change to its lines and its beliefs, newest first: the lines of its own
-    it added, and those that faded, and every line it let go of, the owner's too
-    (`wrote` as for _first_wrote)."""
+    """Every change to its lines and beliefs, newest first: lines it added or that
+    faded, and every line it let go of, the owner's too (`wrote` as for
+    _first_wrote)."""
+    words, said = page.words, page.said
     events: list[tuple[datetime, str, str, str]] = []
     for line in character.history():
         if line.from_owner:
             if line.dropped_at is not None:
                 detail = words.say(
                     f"self.changes.{wrote}",
-                    keeper=keeper,
+                    keeper=page.names.keeper,
                     evidence=said.text(line.evidence),
                 )
                 events.append((line.dropped_at, "let_go", line.text, detail))
@@ -262,23 +243,22 @@ def _changes(
     ]
 
 
-def _view(words: Words, said: Translated, view: View, day: date) -> Data:
+def _view(page: Page, view: View, day: date) -> Data:
     """A view, with what it is of, how firm it is (0 to 1) and since when."""
-    status = words.say(
+    status = page.words.say(
         "self.view_status",
-        name=said.text(view.name),
+        name=page.said.text(view.name),
         firmness=f"{view.firmness_on(day):.2f}",
-        day=day_in_sentence_of(words, view.formed_at),
+        day=day_in_sentence_of(page.words, view.formed_at),
     )
-    return {"said": written(said, view.text), "status": status}
+    return {"said": written(page.said, view.text), "status": status}
 
 
-def _used_to_think(
-    words: Words, said: Translated, former: list[FormerView]
-) -> Data | None:
+def _used_to_think(page: Page, former: list[FormerView]) -> Data | None:
     """The latest views it gave up, with why, or let lapse, if it has any."""
     if not former:
         return None
+    words, said = page.words, page.said
     items = []
     for view in former:
         day = day_in_sentence_of(words, view.ended_at)
@@ -291,14 +271,9 @@ def _used_to_think(
     return {"heading": words.say("self.used_to_think"), "items": items}
 
 
-def _interest(
-    words: Words,
-    said: Translated,
-    interests: Interests,
-    interest: Interest,
-    day: date,
-) -> Data:
+def _interest(page: Page, interests: Interests, interest: Interest, day: date) -> Data:
     """An interest, with its stage, and the nights of the last few that fed it."""
+    words = page.words
     stage = words.say(f"self.interests.{interest.stage}")
     if interest.last_fed is None and interest.given:
         stage = words.say("self.interests.given")
@@ -313,7 +288,7 @@ def _interest(
     fed = interests.nights_fed(interest.id, first, day)
     nights = [first + timedelta(days=n) for n in range(HOBBY_WITHIN.days)]
     return {
-        "said": written(said, interest.name),
+        "said": written(page.said, interest.name),
         "stage": stage,
         "nights": [
             {"fed": night in fed, "day": day_label(words, day_of(night))}
@@ -323,17 +298,16 @@ def _interest(
     }
 
 
-def _used_to_be_into(
-    words: Words, said: Translated, former: list[FormerInterest]
-) -> str | None:
+def _used_to_be_into(page: Page, former: list[FormerInterest]) -> str | None:
     """What it used to be into, and until when, those it had mastered marked, if
     anything."""
     if not former:
         return None
+    words = page.words
     gone = words.say("self.used_to_separator").join(
         words.say(
             "self.used_to_mastered" if interest.mastered else "self.used_to_item",
-            name=said.text(interest.name),
+            name=page.said.text(interest.name),
             day=day_in_sentence_of(words, interest.dropped_at),
         )
         for interest in former
@@ -341,14 +315,12 @@ def _used_to_be_into(
     return words.say("self.used_to_be_into", interests=gone)
 
 
-def _practice(
-    conn: sqlite3.Connection, context: PageContext, said: Translated, now: datetime
-) -> list[object]:
-    """Each craft it has practiced, and each of its own not yet tried: how many goes,
-    its level and whether it is rusty, since when it is its own or set aside, its
-    latest note on it, and what it has worked out about it, hazy tips marked."""
-    words = context.words
-    crafts = Crafts(conn, context.town)
+def _practice(page: Page) -> list[object]:
+    """Each craft it has practiced or owns: how many goes, its level (rusty or not),
+    since when it is its own or set aside, its latest note, and its tips, hazy ones
+    marked."""
+    words, said, conn = page.words, page.said, page.conn
+    crafts = Crafts(conn, page.context.town)
     own = {craft.name: craft for craft in crafts.own()}
     aside = {craft.name: craft for craft in crafts.set_aside()}
     standings = Practice(conn).standings()
@@ -362,7 +334,7 @@ def _practice(
         else:
             goes = words.say("self.practice.goes", count=standing.goes)
             level = words.say(f"self.practice.levels.{standing.level}")
-            if standing.rusty(now):
+            if standing.rusty(page.now):
                 level = words.say("self.practice.rusty", level=level)
             status = words.say("self.practice.status", goes=goes, level=level)
         if craft in own:
@@ -396,34 +368,30 @@ def _practice(
     return items
 
 
-def _asking(
-    conn: sqlite3.Connection, context: PageContext, said: Translated
-) -> list[object] | None:
+def _asking(page: Page) -> list[object] | None:
     """Its ask to learn a craft, if one is waiting for an answer, in parts: with a
     link to answer it, for the owner; asking the owner, by name, for a visitor."""
-    waiting = Crafts(conn, context.town).waiting()
+    waiting = Crafts(page.conn, page.context.town).waiting()
     if waiting is None:
         return None
-    words = context.words
-    craft = {"said": written(said, waiting.name)}
-    if context.visitor:
-        keeper = context.names.keeper
+    words = page.words
+    craft = {"said": written(page.said, waiting.name)}
+    if page.context.visitor:
+        keeper = page.names.keeper
         return words.parts("self.asking_keeper", craft=craft, keeper=keeper)
     link = {"link": {"href": NOTE, "text": words.say("self.asking_link")}}
     return words.parts("self.asking", craft=craft, link=link)
 
 
-def _spending(context: PageContext, conn: sqlite3.Connection) -> Data:
-    """What the real day has cost so far, and translating's share of it, of the
-    most it may, when the allowance is known (see budget)."""
-    words = context.words
-    budget = Budget(conn, real_clock(context.clock), context.allowance or 0.0)
+def _spending(page: Page) -> Data:
+    """What the real day has cost so far, and translating's share, of the allowance
+    when it is known."""
+    words, allowance = page.words, page.context.allowance
+    budget = Budget(page.conn, real_clock(page.context.clock), allowance or 0.0)
     spent = f"${budget.spent_today():.2f}"
     translating = None
-    if context.allowance is not None:
-        spent = words.say(
-            "self.spent_of", spent=spent, allowance=f"${context.allowance:.2f}"
-        )
+    if allowance is not None:
+        spent = words.say("self.spent_of", spent=spent, allowance=f"${allowance:.2f}")
         translating = words.say(
             "self.translating",
             spent=f"${budget.translating_today():.2f}",

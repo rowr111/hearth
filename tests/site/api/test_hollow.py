@@ -13,6 +13,7 @@ from gifting import BELL, CAKE, FROG
 
 from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.site.api.hollow import ANONYMOUS, gift_form, leave_gift
+from hearth.site.api.shared import Page
 from hearth.site.api.town import cards, panels
 from hearth.site.translated import Translated
 from hearth.town.finds import Finds
@@ -34,7 +35,8 @@ def said(text):
 
 def form_for(context, conn):
     """The gift form, as the panels carry it for `context`."""
-    return gift_form(context, conn, Translated(conn, context.language))
+    page = Page(context, conn, Translated(conn, context.language), context.clock.now())
+    return gift_form(page)
 
 
 # --- The card -----------------------------------------------------------------------

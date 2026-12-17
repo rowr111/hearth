@@ -2,13 +2,9 @@
 each with how strong it is in a word ("vivid"), and for the owner as a number too.
 Looking does not count as recalling."""
 
-import sqlite3
-from datetime import datetime
-
 from hearth.remembering.memory import Memory, StoredMemory, feeling
-from hearth.site.api.shared import Data, listed, page, town_moment, written
+from hearth.site.api.shared import Data, Page, listed, page_data, written
 from hearth.site.context import PageContext
-from hearth.site.translated import Translated
 
 KEPT_SHOWN = 20
 RECENT_SHOWN = 10
@@ -18,9 +14,8 @@ CLEAR = 0.4
 
 
 def memories(context: PageContext) -> Data:
-    """The Memories page (see the top), and when this was made. Looking does not
-    count as recalling."""
-    return page(context, _memories)
+    """The Memories page (see the top), and when this was made."""
+    return page_data(context, _memories)
 
 
 def vividness(memory: StoredMemory) -> str:
@@ -32,42 +27,39 @@ def vividness(memory: StoredMemory) -> str:
     return "faint"
 
 
-def _memories(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
-) -> Data:
-    words, memory = context.words, Memory(conn)
-    kept = memory.strongest(now, KEPT_SHOWN, kept=True)
-    recent = memory.strongest(now, RECENT_SHOWN)
+def _memories(page: Page) -> Data:
+    words, memory = page.words, Memory(page.conn)
+    kept = memory.strongest(page.now, KEPT_SHOWN, kept=True)
+    recent = memory.strongest(page.now, RECENT_SHOWN)
     return {
         "kept": listed(
             words.say("memories.kept"),
-            [_memory(context, said, m) for m in kept],
+            [_memory(page, m) for m in kept],
             words.say("memories.nothing_kept"),
         ),
         "strongest": listed(
             words.say("memories.strongest"),
-            [_memory(context, said, m) for m in recent],
+            [_memory(page, m) for m in recent],
             words.say("memories.no_memories"),
         ),
     }
 
 
-def _memory(context: PageContext, said: Translated, memory: StoredMemory) -> Data:
-    """A memory at the last time it happened, how strong it is, with how often it
-    has happened and how it felt, if strongly, and the few words it is half
-    remembered as, if it is."""
-    words = context.words
+def _memory(page: Page, memory: StoredMemory) -> Data:
+    """A memory at the last time it happened, how strong it is, how often it happened
+    and how it felt (if strongly), and the words it is half remembered as."""
+    words, said = page.words, page.said
     notes = (
         [words.say("memories.times", count=memory.times)] if memory.times > 1 else []
     )
     felt = feeling(memory.mood)
     if felt is not None:
         notes.append(words.say(f"memories.felt.{felt}"))
-    when = {"time": town_moment(words, memory.at, context.clock)}
+    when = {"time": page.moment(memory.at)}
     return {
         # How strong it is, as a soft hint; the number itself is the owner's alone.
         "hint": words.say(f"memories.{vividness(memory)}"),
-        "strength": None if context.visitor else f"{memory.strength:.2f}",
+        "strength": None if page.context.visitor else f"{memory.strength:.2f}",
         "parts": words.parts(
             "memories.item", when=when, text={"said": written(said, memory.text)}
         ),

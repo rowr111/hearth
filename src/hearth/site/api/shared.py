@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
+from typing import Concatenate
 
 from hearth.languages import ENGLISH
 from hearth.mail.board import Board, Pin
@@ -19,6 +20,7 @@ from hearth.making.tunes import Tune, read_tune
 from hearth.making.works import FRAMES, PAINTING, Serial, Work, Works
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.thoughts import Thought
+from hearth.resident.identity import Names
 from hearth.site.context import PageContext, read_only
 from hearth.site.translated import Translated
 from hearth.site.when import (
@@ -56,7 +58,6 @@ FORM_ID = re.compile(r"[1-9][0-9]{0,17}")
 TUNES_KEPT_READ = 1024
 
 type Data = dict[str, object]
-type Making = Callable[[PageContext, sqlite3.Connection, Translated, datetime], Data]
 # What a page asks hearth to do, from the fields it sent: what to say, or Refused.
 type Action = Callable[[PageContext, sqlite3.Connection, Mapping[str, str]], Data]
 
@@ -90,11 +91,44 @@ def status_words(words: Words, status: int) -> str:
     return words.say(key) if key in words.entries else f"{HTTPStatus(status).phrase}."
 
 
-def page(context: PageContext, make: Making) -> Data:
-    """A page made by `make` from the database at the town's now, with when."""
+@dataclass(frozen=True)
+class Page:
+    """What a page is made from: the request's context, the database read-only,
+    what was written in the page's language, and the town's now."""
+
+    context: PageContext
+    conn: sqlite3.Connection
+    said: Translated
+    now: datetime
+
+    @property
+    def words(self) -> Words:
+        return self.context.words
+
+    @property
+    def names(self) -> Names:
+        return self.context.names
+
+    @functools.cached_property
+    def known(self) -> dict[str, str]:
+        """Everyone it knows, by id, by the names the page gives them."""
+        return People(self.conn).known(self.names.keeper)
+
+    def moment(self, at: datetime, time_only: bool = False) -> dict[str, str]:
+        """A town moment, as town_moment shows it."""
+        return town_moment(self.words, at, self.context.clock, time_only)
+
+
+def page_data[**P](
+    context: PageContext,
+    make: Callable[Concatenate[Page, P], Data],
+    *args: P.args,
+    **kwargs: P.kwargs,
+) -> Data:
+    """The data `make` makes from the page as it is now, with when."""
     with read_only(context) as conn:
         said = Translated(conn, context.language)
-        made = make(context, conn, said, context.clock.now())
+        made = make(Page(context, conn, said, context.clock.now()), *args, **kwargs)
     return {"updated": updated(context), **made}
 
 
@@ -141,74 +175,64 @@ def real_moment_of(words: Words, clock: Clock, at: datetime) -> dict[str, str]:
     return real_moment(words, real_time(clock, at))
 
 
-def thought(context: PageContext, said: Translated, chosen: Thought) -> Data:
+def thought(page: Page, chosen: Thought) -> Data:
     """A thought, as the pages show it."""
-    words = context.words
     return {
-        "at": town_moment(words, chosen.at, context.clock),
-        "madeBy": made_by_words(words, chosen),
-        "where": context.town_words.where(chosen.place) or None,
-        "considered": written(said, chosen.consider),
-        "chose": chose_words(context, said, chosen),
-        "because": written(said, chosen.because),
+        "at": page.moment(chosen.at),
+        "madeBy": made_by_words(page.words, chosen),
+        "where": page.context.town_words.where(chosen.place) or None,
+        "considered": written(page.said, chosen.consider),
+        "chose": chose_words(page, chosen),
+        "because": written(page.said, chosen.because),
     }
 
 
-def feed_line(context: PageContext, said: Translated, entry: FeedEntry) -> Data:
+def feed_line(page: Page, entry: FeedEntry) -> Data:
     """A line of its feed."""
-    words = context.words
     return {
         "id": entry.id,
-        "at": town_moment(words, entry.at, context.clock),
+        "at": page.moment(entry.at),
         "kind": entry.kind,
-        "kindShown": words.say(f"details.kinds.{entry.kind}"),
-        "what": written(said, entry.text),
+        "kindShown": page.words.say(f"details.kinds.{entry.kind}"),
+        "what": written(page.said, entry.text),
     }
 
 
-def diary_today(context: PageContext, said: Translated, now: datetime) -> list[object]:
+def diary_today(page: Page) -> list[object]:
     """Today's diary entries, newest first, with when each was really written."""
-    if context.diary is None:
+    diary, words = page.context.diary, page.words
+    if diary is None:
         return []
-    words = context.words
     return [
         {
-            "at": town_moment(words, entry.at, context.clock),
+            "at": page.moment(entry.at),
             "written": (
                 None
                 if entry.written is None
                 else words.say("days.written", when=real_when(words, entry.written))
             ),
-            "said": written(said, entry.text),
+            "said": written(page.said, entry.text),
         }
-        for entry in reversed(context.diary.entries_on(reflection_day(now)))
+        for entry in reversed(diary.entries_on(reflection_day(page.now)))
     ]
 
 
-def written_work(
-    context: PageContext, said: Translated, work: Work, serial: Serial | None = None
-) -> Data:
-    """Something it wrote, as Its days and the cabinet list it, with which part of
-    `serial` it is; its text is asked for by number when opened."""
-    detail = part_of(context.words, said, work, serial)
-    return _written(context, said, work.id, work.title, work.form, work.made_at, detail)
+def written_work(page: Page, work: Work, serial: Serial | None = None) -> Data:
+    """Something it wrote, as a list shows it, with which part of `serial` it is;
+    its text is asked for by number when opened."""
+    detail = part_of(page, work, serial)
+    return _written(page, work.id, work.title, work.form, work.made_at, detail)
 
 
-def written_serial(
-    context: PageContext, said: Translated, serial: Serial, parts: Sequence[Work]
-) -> Data:
-    """A serial whole, as the cabinet lists it: placed by its newest part, opening
-    at its first."""
-    detail = context.words.say("works.parts", count=len(parts))
+def written_serial(page: Page, serial: Serial, parts: Sequence[Work]) -> Data:
+    """A serial whole, placed by its newest part, opening at its first."""
+    detail = page.words.say("works.parts", count=len(parts))
     first, newest = parts[0], parts[-1]
-    return _written(
-        context, said, first.id, serial.title, serial.form, newest.made_at, detail
-    )
+    return _written(page, first.id, serial.title, serial.form, newest.made_at, detail)
 
 
 def _written(
-    context: PageContext,
-    said: Translated,
+    page: Page,
     number: int,
     title: str,
     form: str,
@@ -216,43 +240,38 @@ def _written(
     detail: str | None,
 ) -> Data:
     """Something it wrote, as a list shows it."""
-    when = town_moment(context.words, at, context.clock)
+    when = page.moment(at)
     return {
         "number": number,
-        "title": written(said, title),
+        "title": written(page.said, title),
         "at": when,
-        "status": _status_line(context.words, said, form, when, detail),
+        "status": _status_line(page, form, when, detail),
     }
 
 
-def painted_work(context: PageContext, said: Translated, work: Work) -> Data:
+def painted_work(page: Page, work: Work) -> Data:
     """Something it painted, listed by title, its picture opening large."""
-    when = town_moment(context.words, work.made_at, context.clock)
+    when = page.moment(work.made_at)
     return {
-        "title": written(said, work.title),
+        "title": written(page.said, work.title),
         "at": when,
-        "status": _status_line(context.words, said, work.form, when),
+        "status": _status_line(page, work.form, when),
         "picture": picture_address(work.id),
     }
 
 
-def played_work(
-    context: PageContext,
-    said: Translated,
-    work: Work,
-    earlier: Sequence[Work] = (),
-) -> Data:
-    """Something it made up, listed by title with a button to play it, and its
-    `earlier` versions; its notes are asked for by its number when played."""
-    words = context.words
-    when = town_moment(words, work.made_at, context.clock)
+def played_work(page: Page, work: Work, earlier: Sequence[Work] = ()) -> Data:
+    """Something it made up, with a button to play it and its `earlier` versions;
+    its notes are asked for by number when played."""
+    words = page.words
+    when = page.moment(work.made_at)
     detail = _sounded(words, read_tune_once(work.body), work.reworked)
     return {
         "number": work.id,
-        "title": written(said, work.title),
+        "title": written(page.said, work.title),
         "at": when,
-        "status": _status_line(words, said, work.form, when, detail),
-        "earlier": [played_work(context, said, version) for version in earlier],
+        "status": _status_line(page, work.form, when, detail),
+        "earlier": [played_work(page, version) for version in earlier],
         "earlierLabel": words.say("tunes.earlier", count=len(earlier))
         if earlier
         else None,
@@ -287,18 +306,14 @@ def tune_words(words: Words) -> dict[str, str]:
 
 
 def _status_line(
-    words: Words,
-    said: Translated,
-    form: str,
-    when: dict[str, str],
-    detail: str | None = None,
+    page: Page, form: str, when: dict[str, str], detail: str | None = None
 ) -> list[object]:
     """The line under the title of something it made, in parts: its form, any
     `detail`, and when."""
-    form_said = {"said": written(said, form)}
+    form_said = {"said": written(page.said, form)}
     if detail is None:
-        return words.parts("works.status", form=form_said, when={"time": when})
-    return words.parts(
+        return page.words.parts("works.status", form=form_said, when={"time": when})
+    return page.words.parts(
         "works.status_detail", form=form_said, detail=detail, when={"time": when}
     )
 
@@ -327,19 +342,16 @@ def read_tune_once(body: str) -> Tune:
     return read_tune(body)[0]
 
 
-def part_of(
-    words: Words, said: Translated, work: Work, serial: Serial | None
-) -> str | None:
+def part_of(page: Page, work: Work, serial: Serial | None) -> str | None:
     """Which part of its serial `work` is, in words, if it is one."""
     if serial is None or work.part is None:
         return None
-    return words.say("works.part", part=work.part, serial=said.text(serial.title))
+    title = page.said.text(serial.title)
+    return page.words.say("works.part", part=work.part, serial=title)
 
 
 def conversation_list(
-    context: PageContext,
-    conn: sqlite3.Connection,
-    said: Translated,
+    page: Page,
     heading: str,
     nothing: str,
     *,
@@ -352,19 +364,19 @@ def conversation_list(
 ) -> Data:
     """A list of conversations, as the note page and Letters show them: the
     latest, and earlier ones by year and month, with the one `month` names open."""
-    letters = Letters(conn)
+    letters = Letters(page.conn)
     latest = letters.conversations(CONVERSATIONS_SHOWN, person, besides, own)
     earlier = letters.earlier_conversations(CONVERSATIONS_SHOWN, person, besides, own)
 
     def items(conversations: Sequence[Sequence[Letter]]) -> list[Data]:
-        return conversation_items(context, conn, said, conversations, you, write)
+        return conversation_items(page, conversations, you, write)
 
     def opened(chosen: list[int]) -> list[Data]:
         return items(letters.these_conversations(chosen, own))
 
     return {
         **listed(heading, items(latest), nothing),
-        "earlier": _earlier(context, earlier, month, opened),
+        "earlier": _earlier(page.context, earlier, month, opened),
     }
 
 
@@ -418,40 +430,34 @@ def _earlier(
 
 
 def conversation_items(
-    context: PageContext,
-    conn: sqlite3.Connection,
-    said: Translated,
+    page: Page,
     conversations: Sequence[Sequence[Letter]],
     you: str | None = None,
     write: Mapping[str, Data] | None = None,
 ) -> list[Data]:
-    """Conversations, as the note page and Letters show them; the one with `you`
-    is the reader's own, and `write` gives each person their form to write back."""
-    known = People(conn).known(context.names.keeper)
-    board, write = Board(conn), write or {}
+    """Conversations; the one with `you` is the reader's own, and `write` gives
+    each person their form to write back."""
+    board, write = Board(page.conn), write or {}
     return [
-        _conversation(context, said, letters, board, known, you, write)
-        for letters in conversations
+        _conversation(page, letters, board, you, write) for letters in conversations
     ]
 
 
 def _conversation(
-    context: PageContext,
-    said: Translated,
+    page: Page,
     letters: Sequence[Letter],
     board: Board,
-    known: Mapping[str, str],
     you: str | None,
     write: Mapping[str, Data],
 ) -> Data:
     """A conversation, as conversation_items says, from its letters, oldest first."""
-    words, name = context.words, context.names.name
+    words, name = page.words, page.names.name
     person = letters[0].person
     yours = person == you
     if yours:
         heading = words.say("conversations.with_you", name=name)
     else:
-        friend = name_of(person, known)
+        friend = name_of(person, page.known)
         heading = words.say("conversations.with", name=name, friend=friend)
     began = next(
         (letter.about_wish for letter in letters if letter.about_wish is not None),
@@ -461,7 +467,7 @@ def _conversation(
     earlier, latest = letters[:-LETTERS_UNFOLDED], letters[-LETTERS_UNFOLDED:]
 
     def lines(shown: Sequence[Letter]) -> list[Data]:
-        return [_letter_line(context, said, letter, yours, known) for letter in shown]
+        return [_letter_line(page, letter, yours) for letter in shown]
 
     return {
         # Its first letter's id, which the noticeboard links to ("#conversation-3").
@@ -470,7 +476,7 @@ def _conversation(
         "answering": (
             None
             if pin is None
-            else words.say("note.answering", pin=said.text(pin.text))
+            else words.say("note.answering", pin=page.said.text(pin.text))
         ),
         "earlier": (
             {
@@ -481,35 +487,29 @@ def _conversation(
             else None
         ),
         "items": lines(latest),
-        "stands": _stands(context, latest[-1]),
+        "stands": _stands(page.context, latest[-1]),
         "write": write.get(person),
     }
 
 
-def _letter_line(
-    context: PageContext,
-    said: Translated,
-    letter: Letter,
-    yours: bool,
-    known: Mapping[str, str],
-) -> Data:
+def _letter_line(page: Page, letter: Letter, yours: bool) -> Data:
     """A letter in a conversation: who wrote it, by name or as the reader, when,
     in real time, and what it says; a note waiting or discarded says so, as only
     its writer sees those."""
-    words = context.words
+    words = page.words
     reply = letter.direction == "from resident"
     if reply:
-        who = context.names.name
+        who = page.names.name
     elif yours:
         who = words.say("conversations.you")
     else:
-        who = name_of(letter.person, known)
+        who = name_of(letter.person, page.known)
     waiting = letter.screening == "waiting"
     discarded = letter.screening == "discarded"
     return {
         "id": letter.id,
         "who": who,
-        "at": real_moment_of(words, context.clock, letter.at),
+        "at": real_moment_of(words, page.context.clock, letter.at),
         "reply": reply,
         "status": words.say("note.waiting") if waiting else None,
         "waiting": waiting,
@@ -517,7 +517,7 @@ def _letter_line(
         "said": (
             {"text": words.say("note.discarded")}
             if discarded
-            else written(said, letter.text)
+            else written(page.said, letter.text)
         ),
     }
 
@@ -579,23 +579,18 @@ def collection(conn: sqlite3.Connection) -> list[Collected]:
 
 
 def found_words(
-    context: PageContext,
-    found: Found,
-    said: Translated,
-    known: Mapping[str, str],
-    mended: bool = False,
-    table: str = "found",
+    page: Page, found: Found, mended: bool = False, table: str = "found"
 ) -> str:
     """Something it found, by name, with where (or, for a gift, who gave it) and
     whether it mended it, as `table`'s wording says ("a marble, found in the
     garden")."""
-    name, where = find_name(context, found, said), context.town_words.where(found.place)
-    words = context.words
+    name, where = find_name(page, found), page.context.town_words.where(found.place)
+    words = page.words
     if found.gift is not None:
         if found.given_by is None:
             giver = words.say("found.anonymous")
         else:
-            giver = name_of(found.given_by, known)
+            giver = name_of(found.given_by, page.known)
         key = f"{table}.gift_mended" if mended else f"{table}.gift"
         return words.say(key, name=name, giver=giver)
     if mended:
@@ -605,11 +600,11 @@ def found_words(
     return words.say(f"{table}.at", name=name, where=where) if where else name
 
 
-def find_name(context: PageContext, found: Found, said: Translated) -> str:
+def find_name(page: Page, found: Found) -> str:
     """A find's name in the page's language."""
     if found.made_up or found.gift is not None:
-        return said.text(found.name)
-    return context.town_words.find(found.name)
+        return page.said.text(found.name)
+    return page.context.town_words.find(found.name)
 
 
 def made_by_words(words: Words, chosen: Thought) -> str | None:
@@ -619,11 +614,12 @@ def made_by_words(words: Words, chosen: Thought) -> str | None:
     return words.say(f"thoughts.made_by.{chosen.made_by}")
 
 
-def chose_words(context: PageContext, said: Translated, chosen: Thought) -> str:
+def chose_words(page: Page, chosen: Thought) -> str:
     """What a thought chose to do, in a sentence: "Chose to a, b, then c."."""
+    town_words, words = page.context.town_words, page.words
     # The town's moves in its words; one it named itself, as translated.
-    moves = [said.text(context.town_words.move(move)) for move in chosen.moves]
-    return context.words.say("thoughts.chose", moves=_listed(context.words, moves))
+    moves = [page.said.text(town_words.move(move)) for move in chosen.moves]
+    return words.say("thoughts.chose", moves=_listed(words, moves))
 
 
 def _listed(words: Words, moves: Sequence[str]) -> str:
@@ -647,27 +643,25 @@ def newest_feed(
     return entries[:limit]
 
 
-def pin_item(words: Words, said: Translated, pin: Pin, answered: set[int]) -> Data:
+def pin_item(page: Page, pin: Pin, answered: set[int]) -> Data:
     """A pin on the noticeboard, and whether a note has answered it."""
+    words = page.words
     return {
         "kind": pin.kind,
         "kindShown": words.say(f"cards.board.kinds.{pin.kind}"),
-        "said": written(said, pin.text),
+        "said": written(page.said, pin.text),
         "answered": words.say("cards.board.answered") if pin.id in answered else None,
     }
 
 
 def about_choice(
-    words: Words,
-    said: Translated,
-    pinned: list[Pin],
-    answered: set[int],
-    yours: Mapping[int, int],
+    page: Page, pinned: list[Pin], answered: set[int], yours: Mapping[int, int]
 ) -> Data | None:
     """Which pin a note answers, if any are pinned. One the writer answered
     (`yours`) cannot be chosen: they go on in the conversation it began."""
     if not pinned:
         return None
+    words = page.words
     marked, theirs = words.say("note.pin_answered"), words.say("note.pin_yours")
     choices = [
         {
@@ -684,7 +678,7 @@ def about_choice(
         label = words.say(
             "note.pin_option",
             kind=words.say(f"cards.board.kinds.{pin.kind}"),
-            text=said.text(pin.text),
+            text=page.said.text(pin.text),
         )
         choices.append(
             {
@@ -698,9 +692,7 @@ def about_choice(
 
 
 def note_form(
-    context: PageContext,
-    conn: sqlite3.Connection,
-    said: Translated,
+    page: Page,
     will_find: str,
     writer: str,
     sender: Data | None = None,
@@ -709,15 +701,14 @@ def note_form(
     """The form to leave the resident a note, on the note page and Letters: who
     finds it, whom it is from (`sender`), the pin it answers, and when `writer`
     may write again (`again`), if not now."""
-    words, letters = context.words, Letters(conn)
+    words, letters = page.words, Letters(page.conn)
     return {
-        "heading": words.say("note.title", name=context.names.name),
+        "heading": words.say("note.title", name=page.names.name),
         "status": f"{will_find} {words.say('note.no_links')}",
         "from": sender,
         "about": about_choice(
-            words,
-            said,
-            Board(conn).pinned(),
+            page,
+            Board(page.conn).pinned(),
             letters.answered_pins(),
             letters.pin_conversations(writer),
         ),
@@ -756,10 +747,10 @@ def friendship_said(
     return words.say(f"friendship.theirs.{level}", name=name, friend=friend)
 
 
-def your_friendship(context: PageContext, conn: sqlite3.Connection) -> str | None:
+def your_friendship(page: Page) -> str | None:
     """How well the resident knows the friend logged in, if their invite stands."""
-    friend = context.friend
-    if friend is None or People(conn).friend(friend) is None:
+    friend = page.context.friend
+    if friend is None or People(page.conn).friend(friend) is None:
         return None
-    friendship = Friendships(conn, context.clock).of(friend)
-    return friendship_said(context.words, context.names.name, friendship)
+    friendship = Friendships(page.conn, page.context.clock).of(friend)
+    return friendship_said(page.words, page.names.name, friendship)

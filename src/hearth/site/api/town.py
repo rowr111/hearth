@@ -1,17 +1,14 @@
-"""The Town page's data, but for the town itself: the panels around it (the day
-and weather, its needs, its newest thought and feed, and what it is doing), and
-the cards its clickable things open. Before the resident has a saved state, all
-the panels but the top say it is waking up.
+"""The Town page's data, but for the town itself: the panels around it, and the
+cards its clickable things open. Until the resident has a saved state, the panels
+but the top say it is waking up.
 """
 
-import sqlite3
 from collections.abc import Sequence
-from datetime import datetime
 from functools import partial
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
-from hearth.mail.people import KEEPER, People, name_of
+from hearth.mail.people import KEEPER, name_of
 from hearth.making.cabinet import Cabinet, Folder, Kept
 from hearth.making.works import MUSIC, PAINTING, Work, Works
 from hearth.reading.books import Book, Shelf
@@ -22,6 +19,7 @@ from hearth.resident.needs import Needs
 from hearth.site.api.hollow import gift_form, hollow_card
 from hearth.site.api.shared import (
     Data,
+    Page,
     collection,
     diary_today,
     feed_line,
@@ -30,13 +28,12 @@ from hearth.site.api.shared import (
     in_frames,
     known_weather,
     newest_feed,
-    page,
+    page_data,
     painted_work,
     pin_item,
     played_work,
     real_moment_of,
     thought,
-    town_moment,
     tune_words,
     works_words,
     written,
@@ -46,7 +43,6 @@ from hearth.site.api.shared import (
 from hearth.site.context import PageContext
 from hearth.site.paths import DAYS, DETAILS, LETTERS, note_page
 from hearth.site.townmap import CARDS
-from hearth.site.translated import Translated
 from hearth.site.when import part_words, real_month
 from hearth.site.words import Words
 from hearth.state import load_state
@@ -87,43 +83,43 @@ GAUGE_HIGH = 0.7
 
 def panels(context: PageContext) -> Data:
     """The Town page's panels, and when this was made."""
-    return page(context, _panels)
+    return page_data(context, _panels)
 
 
 def cards(context: PageContext) -> Data:
     """What the Town page's clickable things show, by card."""
+    return page_data(context, _cards)
+
+
+def _cards(page: Page) -> Data:
     # Each of CARDS, in its order.
-    return page(
-        context,
-        lambda context, conn, said, now: {
-            "mail": _mail_card(context, conn, said),
-            "board": _board_card(context, conn, said),
-            "finds": _finds_card(context, conn, said),
-            "diary": _diary_card(context, said, now),
-            "terminal": _terminal_card(context, conn, said),
-            "mending": _mending_card(context, conn, said),
-            "writing": _writing_card(context, conn, said),
-            "jukebox": _jukebox_card(context, conn, said),
-            "books": _books_card(context, conn),
-            "frame": _frame_card(context, conn, said),
-            "storage": _storage_card(context, conn, said),
-            "crate": _crate_card(context, conn, said),
-            "hollow": hollow_card(context, conn, said),
-        },
-    )
+    return {
+        "mail": _mail_card(page),
+        "board": _board_card(page),
+        "finds": _finds_card(page),
+        "diary": _diary_card(page),
+        "terminal": _terminal_card(page),
+        "mending": _mending_card(page),
+        "writing": _writing_card(page),
+        "jukebox": _jukebox_card(page),
+        "books": _books_card(page),
+        "frame": _frame_card(page),
+        "storage": _storage_card(page),
+        "crate": _crate_card(page),
+        "hollow": hollow_card(page),
+    }
 
 
 # --- The panels -----------------------------------------------------------------
 
 
-def _panels(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
-) -> Data:
+def _panels(page: Page) -> Data:
+    context, conn = page.context, page.conn
     world_state, needs = load_state(conn, context.town)
     weather = known_weather(conn, real_clock(context.clock).now())
-    top, words = _top(context, now, weather), _words(context)
+    top, words = _top(page, weather), _words(context)
     if world_state is None or needs is None:
-        waking = context.words.say("panels.waking", name=context.names.name)
+        waking = page.words.say("panels.waking", name=page.names.name)
         return {
             "words": words,
             "top": top,
@@ -137,8 +133,8 @@ def _panels(
         "top": top,
         "waking": None,
         "needs": _needs(context, needs),
-        "right": _right(context, conn, said, world_state),
-        "under": _under(context, said, world_state, now),
+        "right": _right(page, world_state),
+        "under": _under(page, world_state),
     }
 
 
@@ -168,15 +164,15 @@ def _words(context: PageContext) -> Data:
     }
 
 
-def _top(context: PageContext, now: datetime, weather: Weather | None) -> Data:
+def _top(page: Page, weather: Weather | None) -> Data:
     """The town's day and time ("Year 1, Day 3, 9:40 AM, morning"), the weather,
     and on its birthday, that it is."""
-    words = context.words
-    when = {"time": town_moment(words, now, context.clock)}
+    words, now = page.words, page.now
+    when = {"time": page.moment(now)}
     daylight = not is_night(now)
     birthday = None
     if years := years_here(day_number(now)):
-        name = context.names.name
+        name = page.names.name
         birthday = words.say("panels.birthday", count=years, name=name)
     return {
         "when": words.parts("panels.when", when=when, part=part_words(words, now)),
@@ -219,23 +215,18 @@ def _needs(context: PageContext, needs: Needs) -> Data:
     }
 
 
-def _right(
-    context: PageContext,
-    conn: sqlite3.Connection,
-    said: Translated,
-    world_state: WorldState,
-) -> Data:
+def _right(page: Page, world_state: WorldState) -> Data:
     """Its newest thought and feed lines, but what it is doing now (said under the
     town), each linked to Details; then where to leave a note, and the gift form."""
-    words, name = context.words, context.names.name
-    latest = Thoughts(conn).latest(1)
+    words, name = page.words, page.names.name
+    latest = Thoughts(page.conn).latest(1)
     underway = world_state.underway
     now = None if underway is None else f"started {underway.move.doing}"
-    lines = newest_feed(conn, FEED_SHOWN, skip=now)
+    lines = newest_feed(page.conn, FEED_SHOWN, skip=now)
     return {
         "thinking": {
             "heading": words.say("details.thinking"),
-            "thought": thought(context, said, latest[0]) if latest else None,
+            "thought": thought(page, latest[0]) if latest else None,
             "nothing": words.say("thoughts.nothing"),
             "more": {
                 "href": f"{DETAILS}#thinking",
@@ -244,7 +235,7 @@ def _right(
         },
         "lately": {
             "heading": words.say("panels.lately"),
-            "lines": [feed_line(context, said, entry) for entry in lines],
+            "lines": [feed_line(page, entry) for entry in lines],
             "nothing": words.say("details.nothing"),
             "more": {
                 "href": f"{DETAILS}#feed",
@@ -252,27 +243,25 @@ def _right(
             },
         },
         "note": {
-            "href": note_page(context.visitor),
+            "href": note_page(page.context.visitor),
             "text": words.say("panels.leave_note", name=name),
         },
-        "gift": gift_form(context, conn, said),
+        "gift": gift_form(page),
     }
 
 
-def _under(
-    context: PageContext, said: Translated, world_state: WorldState, now: datetime
-) -> Data:
+def _under(page: Page, world_state: WorldState) -> Data:
     """What it is doing, and where; while something is under way, when it began
     and ends (a time of day alone if today) and how far along it is, from 0 to 1."""
-    words, name = context.words, context.names.name
-    town_words = context.town_words
-    place = context.town.places.get(world_state.location)
+    words, name, now = page.words, page.names.name, page.now
+    town_words = page.context.town_words
+    place = page.context.town.places.get(world_state.location)
     where = town_words.where(world_state.location) or words.say("under.somewhere")
     underway = world_state.underway
     if underway is None:
         return {"doing": words.say("under.at", name=name, where=where), "along": None}
     move = underway.move
-    doing = said.text(town_words.doing(move))
+    doing = page.said.text(town_words.doing(move))
     # No "where" for a walk, or for what names the place ("looking around the
     # garden"), in any language.
     named = place is not None and content_words(place.name) & content_words(move.doing)
@@ -282,11 +271,7 @@ def _under(
         text = words.say("under.doing_at", name=name, doing=doing, where=where)
     today = day_number(now)
     start, end = (
-        {
-            "time": town_moment(
-                words, moment, context.clock, time_only=day_number(moment) == today
-            )
-        }
+        {"time": page.moment(moment, time_only=day_number(moment) == today)}
         for moment in (underway.started_at, underway.ends_at)
     )
     span = (underway.ends_at - underway.started_at).total_seconds()
@@ -305,27 +290,23 @@ def _under(
 # --- The cards ------------------------------------------------------------------
 
 
-def _mail_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _mail_card(page: Page) -> Data:
     """How much waits in the mailbox, the latest letters, and where to write or read
     them all."""
-    words, name = context.words, context.names.name
-    letters = Letters(conn)
+    context, words, name = page.context, page.words, page.names.name
+    letters = Letters(page.conn)
     waiting = letters.how_many_unread()
     if waiting:
         many = words.say("cards.mail.waiting", count=waiting, name=name)
     else:
         many = words.say("cards.mail.nothing")
-    known = People(conn).known(context.names.keeper)
     items = []
-    # Each letter, folded to who, when and its start; only what everyone may see
-    # (never a note not checked yet, or discarded).
+    # Each letter, folded to who, when and its start: only what everyone may see.
     for letter in reversed(letters.latest(LETTERS_SHOWN)):
-        friend = None if letter.person == KEEPER else name_of(letter.person, known)
+        friend = None if letter.person == KEEPER else name_of(letter.person, page.known)
         # A visitor sees the owner named, as anyone else is, not "you".
         if friend is None and context.visitor:
-            friend = context.names.keeper
+            friend = page.names.keeper
         if letter.direction == "to resident":
             who = (
                 words.say("cards.mail.from_you")
@@ -338,7 +319,7 @@ def _mail_card(
             who = words.say("cards.mail.from_resident_to", name=name, friend=friend)
         # A letter crosses from the reader's world, so it is told in real time.
         sent = {"time": real_moment_of(words, context.clock, letter.at)}
-        whole = written(said, letter.text)
+        whole = written(page.said, letter.text)
         # Its start, shown only while the letter is folded.
         start = shorten(whole["text"], LETTER_WORDS, LETTER_CHARS)
         items.append(
@@ -365,12 +346,10 @@ def _mail_card(
     }
 
 
-def _board_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _board_card(page: Page) -> Data:
     """What is pinned on the noticeboard; for the owner or a friend, each with a
     way to answer it, or to the conversation their answer began."""
-    words, letters = context.words, Letters(conn)
+    context, words, letters = page.context, page.words, Letters(page.conn)
     # Answered once anyone has sent a note about it, read yet or not.
     answered = letters.answered_pins()
     # Where a note is left: the owner's on the note page, a friend's on Letters.
@@ -379,7 +358,7 @@ def _board_card(
     writer = context.friend or (None if context.visitor else KEEPER)
     yours = {} if writer is None else letters.pin_conversations(writer)
     items = []
-    for pin in Board(conn).pinned():
+    for pin in Board(page.conn).pinned():
         answer = None
         if pin.id in yours:
             answer = {
@@ -391,7 +370,7 @@ def _board_card(
                 "href": f"{form}?about={pin.id}",
                 "text": words.say("cards.board.answer"),
             }
-        items.append({**pin_item(words, said, pin, answered), "answer": answer})
+        items.append({**pin_item(page, pin, answered), "answer": answer})
     return {
         "title": words.say("cards.board.title"),
         "items": items,
@@ -399,56 +378,50 @@ def _board_card(
     }
 
 
-def _finds_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _finds_card(page: Page) -> Data:
     """What is in its collection, latest in first, each with when."""
-    words = context.words
-    known = People(conn).known(context.names.keeper)
+    words = page.words
     return {
         "title": words.say("cards.finds.title"),
         "items": [
             {
-                "text": found_words(context, thing.found, said, known, thing.mended),
-                "at": town_moment(words, thing.at, context.clock),
+                "text": found_words(page, thing.found, thing.mended),
+                "at": page.moment(thing.at),
             }
-            for thing in collection(conn)
+            for thing in collection(page.conn)
         ],
         "nothing": words.say("cards.finds.nothing"),
     }
 
 
-def _diary_card(context: PageContext, said: Translated, now: datetime) -> Data:
+def _diary_card(page: Page) -> Data:
     """Today's diary, with a link to its days."""
-    words = context.words
+    words = page.words
     return {
         "title": words.say("cards.diary.title"),
-        "items": diary_today(context, said, now),
+        "items": diary_today(page),
         "nothing": words.say("cards.diary.nothing"),
         "link": {
             "href": DAYS,
-            "text": words.say("cards.diary.days", name=context.names.name),
+            "text": words.say("cards.diary.days", name=page.names.name),
         },
     }
 
 
-def _terminal_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _terminal_card(page: Page) -> Data:
     """What it looked up lately at the old terminal, newest first, with what it
     found and the pages it read."""
-    words = context.words
+    words, said = page.words, page.said
     items = []
-    for lookup in Lookups(conn).recent(LOOKUPS_SHOWN):
+    for lookup in Lookups(page.conn).recent(LOOKUPS_SHOWN):
         found = lookup.outcome == "found" and lookup.text is not None
-        # The pages' titles, never their links; a page titled by its link is left
-        # out.
+        # Titles only, never links: a page titled by its link is left out.
         titles = [
             source.title for source in lookup.sources if source.title != source.url
         ]
         items.append(
             {
-                "at": town_moment(words, lookup.at, context.clock),
+                "at": page.moment(lookup.at),
                 "topic": written(said, lookup.topic),
                 "outcome": (
                     None if found else words.say(f"cards.terminal.{lookup.outcome}")
@@ -465,40 +438,33 @@ def _terminal_card(
     }
 
 
-def _mending_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _mending_card(page: Page) -> Data:
     """The shelf of half-mended things, oldest first, and what it mended lately."""
-    words, mending = context.words, Mending(conn)
+    words, mending = page.words, Mending(page.conn)
     next_up = mending.next_up()
     mended = list(reversed(mending.mended()))[:MENDED_SHOWN]
     return {
         "title": words.say("cards.mending.title"),
         "items": [
-            _half_mended(context, said, thing, thing == next_up)
-            for thing in mending.shelf()
+            _half_mended(page, thing, thing == next_up) for thing in mending.shelf()
         ],
         "nothing": words.say("cards.mending.nothing"),
         "mendedHeading": words.say("cards.mending.mended"),
         "mended": [
             {
-                "name": find_name(context, thing.found, said),
-                "at": town_moment(
-                    words, thing.mended_at or thing.shelved_at, context.clock
-                ),
+                "name": find_name(page, thing.found),
+                "at": page.moment(thing.mended_at or thing.shelved_at),
             }
             for thing in mended
         ],
     }
 
 
-def _half_mended(
-    context: PageContext, said: Translated, thing: HalfMended, next_up: bool
-) -> Data:
+def _half_mended(page: Page, thing: HalfMended, next_up: bool) -> Data:
     """Something on the shelf: what is wrong with it, how far along it is in words
     (never its number of goes), whether it is `next_up`, and its latest note."""
-    words, found = context.words, thing.found
-    name = find_name(context, found, said)
+    words, said, found = page.words, page.said, thing.found
+    name = find_name(page, found)
     along = words.say(f"cards.mending.along.{stage(thing)}")
     return {
         "said": (
@@ -515,20 +481,18 @@ def _half_mended(
     }
 
 
-def _writing_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _writing_card(page: Page) -> Data:
     """The gallery's cabinet: the pieces not filed (`loose`), then its folders and
     the folders inside them, empty ones left out; and its archive, by month."""
-    cabinet, words = Cabinet(conn), context.words
+    cabinet, words = Cabinet(page.conn), page.words
     filed: dict[int | None, list[Data]] = {}
     for kept in cabinet.in_cabinet():
-        filed.setdefault(kept.folder, []).append(_kept(context, said, kept))
+        filed.setdefault(kept.folder, []).append(_kept(page, kept))
     folders = cabinet.folders()
 
     def folder(shown: Folder, inside: list[Data]) -> Data:
         return {
-            "name": written(said, shown.name),
+            "name": written(page.said, shown.name),
             "items": filed.get(shown.id, []),
             "folders": inside,
         }
@@ -551,64 +515,58 @@ def _writing_card(
         "foldersLabel": words.say("cards.writing.folders"),
         "nothing": words.say("cards.writing.nothing"),
         "archive": _by_month(
-            context,
+            page.context,
             "archive",
-            [(kept.parts[-1], _kept(context, said, kept)) for kept in archived],
+            [(kept.parts[-1], _kept(page, kept)) for kept in archived],
         ),
         "archiveLink": words.say("cards.writing.archive", count=len(archived)),
         **works_words(words),
     }
 
 
-def _kept(context: PageContext, said: Translated, kept: Kept) -> Data:
+def _kept(page: Page, kept: Kept) -> Data:
     """A piece on its own, or a serial whole, as the cabinet lists it."""
     if kept.serial is None:
-        return written_work(context, said, kept.parts[0])
-    return written_serial(context, said, kept.serial, kept.parts)
+        return written_work(page, kept.parts[0])
+    return written_serial(page, kept.serial, kept.parts)
 
 
-def _frame_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _frame_card(page: Page) -> Data:
     """The gallery's frames, left to right, each painting opening large."""
-    words = context.words
+    words = page.words
     return {
         "title": words.say("cards.frame.title"),
-        "frames": in_frames(Works(conn), partial(painted_work, context, said)),
+        "frames": in_frames(Works(page.conn), partial(painted_work, page)),
         "nothing": words.say("cards.frame.nothing"),
         "close": words.say("works.close"),
     }
 
 
-def _storage_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _storage_card(page: Page) -> Data:
     """The gallery's art storage: every painting not hanging, by month."""
     return _by_month(
-        context,
+        page.context,
         "storage",
         [
-            (work, painted_work(context, said, work))
-            for work in Works(conn).put_away(PAINTING)
+            (work, painted_work(page, work))
+            for work in Works(page.conn).put_away(PAINTING)
         ],
     )
 
 
-def _crate_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _crate_card(page: Page) -> Data:
     """The gallery's record crate: every tune not in the jukebox, by month."""
-    works, words = Works(conn), context.words
+    works = Works(page.conn)
     return {
         **_by_month(
-            context,
+            page.context,
             "crate",
             [
-                (work, played_work(context, said, work, works.versions(work)))
+                (work, played_work(page, work, works.versions(work)))
                 for work in works.put_away(MUSIC)
             ],
         ),
-        **tune_words(words),
+        **tune_words(page.words),
     }
 
 
@@ -643,33 +601,29 @@ def _by_month(
     }
 
 
-def _jukebox_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
+def _jukebox_card(page: Page) -> Data:
     """The gallery's jukebox, newest version first, so a reworked tune comes to the
-    top. Its places are the resident's alone, to name the one it takes out."""
-    works, words = Works(conn), context.words
+    top (its places are the resident's alone)."""
+    works, words = Works(page.conn), page.words
     jukebox = sorted(
         works.shown(MUSIC).values(), key=lambda work: work.made_at, reverse=True
     )
     return {
         "title": words.say("cards.jukebox.title"),
-        "items": [
-            played_work(context, said, work, works.versions(work)) for work in jukebox
-        ],
+        "items": [played_work(page, work, works.versions(work)) for work in jukebox],
         "nothing": words.say("cards.jukebox.nothing"),
         **tune_words(words),
         "close": words.say("works.close"),
     }
 
 
-def _books_card(context: PageContext, conn: sqlite3.Connection) -> Data:
+def _books_card(page: Page) -> Data:
     """The den's bookshelf: the book it is reading, those it finished, and its
     notebook by book, the latest open, each line marked with its book's language."""
-    words, name = context.words, context.names.name
+    context, words, name = page.context, page.words, page.names.name
     reading, finished, notebook = None, [], []
     if context.books_folder is not None:
-        shelf = Shelf(conn, context.books, context.books_folder)
+        shelf = Shelf(page.conn, context.books, context.books_folder)
         book = shelf.open_book()
         if book is not None:
             percent = round(100 * (shelf.how_far(book) or 0))
@@ -695,12 +649,7 @@ def _books_card(context: PageContext, conn: sqlite3.Connection) -> Data:
                 line: dict[str, str] = {"text": copied.line}
                 if copied.book.language != context.language:
                     line["lang"] = copied.book.language
-                lines.append(
-                    {
-                        "said": line,
-                        "when": town_moment(words, copied.at, context.clock),
-                    }
-                )
+                lines.append({"said": line, "when": page.moment(copied.at)})
             notebook.append(
                 {
                     "title": _named(context, copied_from.book)["title"],

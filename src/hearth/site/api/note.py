@@ -1,17 +1,10 @@
-"""The note page, the owner's alone (hearth leaves it out of the public view): the
-resident's ask to learn a craft, if one is waiting; the form to leave it a note,
-from the owner or, so friends' notes can be tried on this machine, from a friend,
-and answering something on the noticeboard if the note says so; the owner's own
-conversations with it, latest first, each with the form to write back in it, and
-then everyone else's (which, on this machine, can be written back in as the friend
-whose they are, so that can be tried too: see conversation_items), the ones before
-the latest in each by year and month, a month's shown when the page's address names
-it (see conversation_list); and, when the page asks, the question whether to take a
-letter down.
-
-And what its forms do: leave a note in the mailbox, answer the ask, and take a
-letter down (see hiding). The page asks with the token its data carries (see web
-for how the requests are checked)."""
+"""The note page, the owner's alone: the resident's ask to learn a craft, if one is
+waiting; the form to leave it a note, from the owner or, to try friends' notes on
+this machine, from a friend; the owner's conversations with it, then everyone
+else's (which can be written back in as their friend here, too), earlier ones by
+year and month (see conversation_list); and, when asked, whether to take a letter
+down. And what its forms do: leave a note, answer the ask, and take a letter down
+(see hiding)."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -25,19 +18,19 @@ from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
 from hearth.site.api.shared import (
     Data,
+    Page,
     Refused,
     conversation_list,
     form_id,
     note_form,
     notes_again,
-    page,
+    page_data,
     real_moment,
     refusal,
     write_back,
     written,
 )
 from hearth.site.context import PageContext
-from hearth.site.translated import Translated
 from hearth.site.when import real_in, real_when
 from hearth.site.words import Words
 from hearth.town.clock import real_clock
@@ -50,32 +43,17 @@ def note(context: PageContext, hiding: str = "", month: str = "") -> Data:
     """The note page's data. `hiding` is the id of a letter to ask whether to take
     down, if it is still shown; `month` names the month ("2026-11") whose
     conversations are open in each list's earlier ones (see conversation_list)."""
-
-    def make(
-        context: PageContext, conn: sqlite3.Connection, said: Translated, _: datetime
-    ) -> Data:
-        return _note_page(context, conn, said, hiding, month)
-
-    return page(context, make)
+    return page_data(context, _note_page, hiding, month)
 
 
-def _note_page(
-    context: PageContext,
-    conn: sqlite3.Connection,
-    said: Translated,
-    hiding: str,
-    month: str,
-) -> Data:
-    words, names = context.words, context.names
+def _note_page(page: Page, hiding: str, month: str) -> Data:
+    context, conn, words, names = page.context, page.conn, page.words, page.names
     letters = Letters(conn)
     hiding_id = form_id(hiding)
     to_hide = letters.get(hiding_id) if hiding_id is not None else None
-    people = People(conn)
-    known = people.known(names.keeper)
-    friends = [p for p in people.everyone() if p.revoked_at is None]
+    friends = [p for p in People(conn).everyone() if p.revoked_at is None]
     will_find = words.say("note.will_find", name=names.name)
-    # Written back in as the friend whose it is, on this machine alone, as their
-    # notes can be tried here (see _sender_choice).
+    # Written back in as the friend whose it is, on this machine alone.
     as_friends = (
         {}
         if context.door
@@ -84,23 +62,17 @@ def _note_page(
     return {
         # What the page's forms are sent with (see web).
         "token": context.token,
-        # Whether they are signed on the device: at the front door (see
-        # frontdoor.devices).
+        # Whether they are signed on the device: at the front door.
         "signs": context.door,
         # What a form says when hearth cannot be reached to send it.
         "trouble": words.say("errors.try_again"),
-        "hiding": (
-            None if to_hide is None else _hide_question(context, said, to_hide, known)
-        ),
-        "ask": _ask(context, said, Crafts(conn, context.town).waiting()),
+        "hiding": None if to_hide is None else _hide_question(page, to_hide),
+        "ask": _ask(page, Crafts(conn, context.town).waiting()),
         "write": note_form(
-            context,
-            conn,
-            said,
+            page,
             will_find,
             KEEPER,
-            # Whom it is from, on this machine alone: at the front door, the owner
-            # writes only as themselves (see frontdoor.queue).
+            # Whom it is from: at the front door, the owner writes only as themselves.
             sender=None
             if context.door
             else _sender_choice(
@@ -113,14 +85,11 @@ def _note_page(
                     if (again := notes_again(context, conn, friend.id)) is not None
                 },
             ),
-            # When the writer can write again, in place of the form: never, for the
-            # owner (see letters, for a friend's).
+            # The owner can always write now.
             again=None,
         ),
         "yours": conversation_list(
-            context,
-            conn,
-            said,
+            page,
             words.say("conversations.yours", name=names.name),
             words.say("conversations.none_yours", name=names.name),
             month=month,
@@ -129,9 +98,7 @@ def _note_page(
             write={KEEPER: write_back(words)},
         ),
         "letters": conversation_list(
-            context,
-            conn,
-            said,
+            page,
             words.say("conversations.others"),
             words.say("conversations.none_others"),
             month=month,
@@ -143,39 +110,36 @@ def _note_page(
     }
 
 
-def _hide_question(
-    context: PageContext, said: Translated, letter: Letter, known: Mapping[str, str]
-) -> Data:
-    """The question whether to take a letter down, for good: what it is, what taking
-    it down does (and, for a note the resident answered, that its reply goes too),
-    with a way to do it and a way to keep it."""
-    words, name = context.words, context.names.name
+def _hide_question(page: Page, letter: Letter) -> Data:
+    """The question whether to take a letter down for good: what it is, what that
+    does (a note's reply goes too), and the answers."""
+    words, name = page.words, page.names.name
     if letter.direction == "from resident":
         title = words.say("note.hide_reply", name=name)
     elif letter.person == KEEPER:
         title = words.say("note.hide_yours")
     else:
-        title = words.say("note.hide_from", friend=name_of(letter.person, known))
+        title = words.say("note.hide_from", friend=name_of(letter.person, page.known))
     said_more = [words.say("note.hide_text", name=name)]
     if letter.answered_by is not None:
         said_more.append(words.say("note.hide_reply_too", name=name))
     return {
         "letter": letter.id,
         "heading": title,
-        "said": written(said, letter.text),
+        "said": written(page.said, letter.text),
         "text": " ".join(said_more),
         "hideIt": words.say("note.hide_it"),
         "keep": words.say("note.keep"),
     }
 
 
-def _ask(context: PageContext, said: Translated, craft: Craft | None) -> Data | None:
+def _ask(page: Page, craft: Craft | None) -> Data | None:
     """The resident's ask to learn a craft, if one is waiting, with the answers to
     give it."""
     if craft is None:
         return None
-    words, name = context.words, context.names.name
-    where = context.town_words.where(craft.place)
+    words, name, said = page.words, page.names.name, page.said
+    where = page.context.town_words.where(craft.place)
     named = said.text(craft.name)
     if where:
         like = words.say("note.would_like_at", name=name, craft=named, where=where)

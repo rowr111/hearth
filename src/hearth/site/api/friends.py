@@ -1,24 +1,16 @@
-"""The Friends page, the owner's alone (hearth leaves it out of the public view):
-everyone with an invite to write to the resident, each with how well it knows them
-(see friendship), with a search by name, and a way to revoke an invite, for good.
-Friends' notes never wait here: one is checked before anyone sees it, the owner too,
-and one that does not pass is discarded (see screening).
+"""The Friends page, the owner's alone: everyone with an invite to write to the
+resident, with how well it knows them (see friendship), a search by name, and a way
+to revoke an invite for good. Revoking asks once more, since it cannot be undone,
+and takes down everything to and from the friend (see hiding); a revoked friend is
+listed apart, and keeps their name.
 
-Revoking asks once more, on the same page, since it cannot be undone, and takes down
-everything to and from the friend (see hiding). The page asks with the token its
-data carries, as the note page does (see web for how the requests are checked). A
-revoked friend is listed apart, with when it was, and keeps their name.
-
-At the front door, the page also invites someone new, and asks a new link for a
-friend who lost theirs (see invite and new_link): the front door makes the links,
-which only it checks, so they are not asked for at home. And it pairs the device
-the owner is on there, as hearth takes the owner's forms at the front door only
-from a device paired (see frontdoor.devices).
+At the front door alone, the page also makes invites and new links (the front door
+makes and checks them), and pairs the owner's device there, as hearth takes the
+owner's forms there only from a paired device (see frontdoor.devices).
 """
 
 import sqlite3
 from collections.abc import Mapping
-from datetime import datetime
 from http import HTTPStatus
 from urllib.parse import urlencode
 
@@ -36,16 +28,16 @@ from hearth.mail.people import (
 )
 from hearth.site.api.shared import (
     Data,
+    Page,
     Refused,
     friendship_said,
     listed,
-    page,
+    page_data,
     real_moment_of,
     refusal,
 )
 from hearth.site.context import PageContext
 from hearth.site.paths import FRIENDS
-from hearth.site.translated import Translated
 from hearth.site.words import Words, join_parts
 from hearth.town.clock import Clock
 from hearth.words import fold
@@ -55,18 +47,11 @@ def friends(context: PageContext, search: str = "", revoking: str = "") -> Data:
     """The Friends page's data: everyone whose name has `search` in it (everyone,
     without it); and the question whether to revoke the invite of the friend whose
     id is `revoking`, if their invite is not revoked yet."""
-
-    def make(
-        context: PageContext, conn: sqlite3.Connection, _: Translated, __: datetime
-    ) -> Data:
-        return _friends(context, conn, search, revoking)
-
-    return page(context, make)
+    return page_data(context, _friends, search, revoking)
 
 
-def _friends(
-    context: PageContext, conn: sqlite3.Connection, search: str, revoking: str
-) -> Data:
+def _friends(page: Page, search: str, revoking: str) -> Data:
+    context, conn = page.context, page.conn
     people = People(conn)
     found = people.search(search)
     letters = Letters(conn)
@@ -126,7 +111,7 @@ def _friends(
         # Invites, and new links for friends: made at the front door alone.
         "invite": _invite(context) if context.door else None,
         # Pairing the device the owner is on: at the front door alone.
-        "device": _device(words, conn) if context.door else None,
+        "device": _device(page) if context.door else None,
     }
 
 
@@ -146,16 +131,16 @@ def _invite(context: PageContext) -> Data:
     }
 
 
-def _device(words: Words, conn: sqlite3.Connection) -> Data:
-    """What the page needs to pair the device the owner is on at the front door, and
-    to say whether it is (see frontdoor.devices): which only the device knows, by
-    its id, so each paired device's id goes with what is said of it."""
+def _device(page: Page) -> Data:
+    """What the page needs to pair the owner's device at the front door, and what is
+    said of each paired device, by its id, as only the device knows which it is."""
+    words = page.words
     return {
         "heading": words.say("friends.device_title"),
         "about": words.say("friends.device_about"),
         "paired": {
             str(device.id): words.say("friends.device_paired", name=device.name)
-            for device in Devices(conn).paired()
+            for device in Devices(page.conn).paired()
         },
         "unpaired": words.say("friends.device_unpaired"),
         "label": words.say("friends.device_label"),

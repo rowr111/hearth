@@ -1,11 +1,7 @@
-"""The old willow's hollow on the Town page: its card, which says how many gifts wait
-there (and to a friend at the front door how well the resident knows them), and the
-form to leave one of the day's gifts in it (see town.gifts), for the owner and for a
-friend logged in at the front door, with what the form does.
-
-Each giver may leave each of their day's gifts once. hearth notes which the owner
-left; the front door notes a friend's, as it alone knows who left one anonymously,
-and gives hearth such a gift as from SOMEONE (see frontdoor.queue)."""
+"""The old willow's hollow on the Town page: its card, the form to leave one of the
+day's gifts in it (see town.gifts), and what the form does. Each giver may leave
+each gift once: hearth notes the owner's, the front door a friend's, as it alone
+knows who left one anonymously (it gives hearth those as from SOMEONE)."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -14,6 +10,7 @@ from http import HTTPStatus
 from hearth.mail.people import KEEPER, SOMEONE, People
 from hearth.site.api.shared import (
     Data,
+    Page,
     form_id,
     refusal,
     written,
@@ -29,14 +26,11 @@ from hearth.town.gifts import GIFT_KINDS, Offering, Offerings
 ANONYMOUS = "1"
 
 
-def hollow_card(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data:
-    """How many gifts wait in the willow's hollow for the resident, if any; and, for
-    a friend logged in at the front door, how well it knows them (see
-    your_friendship)."""
-    words, name = context.words, context.names.name
-    waiting = Finds(conn, ()).how_many_waiting()
+def hollow_card(page: Page) -> Data:
+    """How many gifts wait in the willow's hollow, if any; and, for a friend logged
+    in at the front door, how well it knows them."""
+    words, name = page.words, page.names.name
+    waiting = Finds(page.conn, ()).how_many_waiting()
     if waiting:
         tucked = words.say("cards.hollow.waiting", count=waiting, name=name)
     else:
@@ -44,27 +38,24 @@ def hollow_card(
     return {
         "title": words.say("cards.hollow.title"),
         "waiting": tucked,
-        "friendship": your_friendship(context, conn),
+        "friendship": your_friendship(page),
     }
 
 
-def gift_form(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> Data | None:
-    """For the owner, or a friend logged in at the front door (see
-    PageContext.friend) whose invite is not revoked, the form to leave a gift: their
-    own latest day's gifts by kind, each by its name (and, for something to mend,
-    what is wrong with it), as the translations have them, and whether the owner
-    left it already, as each may be left once (none, for a friend: the front door
-    marks theirs); whom it says it is from, and the choice to leave it anonymously.
-    None for anyone else."""
+def gift_form(page: Page) -> Data | None:
+    """The form to leave a gift, for the owner or a friend logged in at the front door
+    whose invite stands: their latest day's gifts by kind, by name (and, for something
+    to mend, what is wrong with it), whether the owner left each already (the front
+    door marks a friend's), and whom it is from, or anonymously. None for anyone
+    else."""
+    context, conn = page.context, page.conn
     if not context.visitor:
         giver = KEEPER
     elif context.friend is not None and _may_give(conn, context.friend):
         giver = context.friend
     else:
         return None
-    words, name = context.words, context.names.name
+    words, name = page.words, page.names.name
     offerings = Offerings(conn)
     offered = offerings.latest(giver)
     left = frozenset() if context.visitor else offerings.left_by(KEEPER)
@@ -73,7 +64,7 @@ def gift_form(
             "kind": kind,
             "label": words.say(f"gift.kinds.{kind}"),
             "gifts": [
-                _gift(context, said, offering, offering.id in left)
+                _gift(page, offering, offering.id in left)
                 for offering in offered
                 if offering.kind == kind
             ],
@@ -81,8 +72,7 @@ def gift_form(
         for kind in GIFT_KINDS
     ]
     return {
-        # What the form is sent with (see web), and whether it is signed on the
-        # device: at the front door (see frontdoor.devices).
+        # What the form is sent with, and whether it is signed: at the front door.
         "token": context.token,
         "signs": context.door,
         # What it says when hearth cannot be reached to send it.
@@ -101,18 +91,15 @@ def gift_form(
     }
 
 
-def _gift(
-    context: PageContext, said: Translated, offering: Offering, left: bool
-) -> Data:
-    """One of the day's gifts, as the form offers it: its id; its name as a
-    sentence, with what is wrong with it if it is something to mend, worded as on
-    the workshop's shelf of half-mended things; and whether it was `left` already."""
-    name = {"said": written(said, offering.name)}
+def _gift(page: Page, offering: Offering, left: bool) -> Data:
+    """One of the day's gifts, as the form offers it: its id, its name (with what is
+    wrong with it, as the workshop's shelf words it), and whether it was `left`."""
+    name = {"said": written(page.said, offering.name)}
     if offering.wrong is None:
         shown = [name]
     else:
-        wrong = {"said": written(said, offering.wrong)}
-        shown = context.words.parts("cards.mending.thing", name=name, wrong=wrong)
+        wrong = {"said": written(page.said, offering.wrong)}
+        shown = page.words.parts("cards.mending.thing", name=name, wrong=wrong)
     return {"id": offering.id, "said": shown, "left": left}
 
 

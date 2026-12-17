@@ -1,25 +1,20 @@
-"""The Its days page: last night's look back, the days before in brief, today's
-diary and thoughts, what it made today, its collection, the threads it closed, and
-the noticeboard. What it made is listed by title; writing's text and a tune's
-notes are asked for when opened or played."""
-
-import sqlite3
-from datetime import datetime
+"""The Its days page: last night's look back, the days before, today's diary,
+thoughts and makings, its collection, the threads it closed, and the noticeboard."""
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
-from hearth.mail.people import People
 from hearth.making.works import Works
 from hearth.remembering.nights import Nights
 from hearth.remembering.thoughts import Thoughts
 from hearth.resident.threads import Threads
 from hearth.site.api.shared import (
     Data,
+    Page,
     collection,
     diary_today,
     found_words,
     listed,
-    page,
+    page_data,
     painted_work,
     pin_item,
     played_work,
@@ -30,9 +25,7 @@ from hearth.site.api.shared import (
     written_work,
 )
 from hearth.site.context import PageContext
-from hearth.site.translated import Translated
 from hearth.site.when import day_label, day_label_of
-from hearth.site.words import Words
 from hearth.town.clock import day_of, reflection_day, today_span
 
 CLOSED_SHOWN = 10
@@ -42,20 +35,11 @@ NIGHTS_SHOWN = 7
 
 def days(context: PageContext, thoughts: bool = False) -> Data:
     """The Its days page, with all of today's thoughts if `thoughts`."""
-    return page(
-        context,
-        lambda context, conn, said, now: _days(context, conn, said, now, thoughts),
-    )
+    return page_data(context, _days, thoughts)
 
 
-def _days(
-    context: PageContext,
-    conn: sqlite3.Connection,
-    said: Translated,
-    now: datetime,
-    thoughts: bool,
-) -> Data:
-    words, name = context.words, context.names.name
+def _days(page: Page, thoughts: bool) -> Data:
+    words, name, said, conn = page.words, page.names.name, page.said, page.conn
     nights = Nights(conn).recent(NIGHTS_SHOWN + 1)
     last = nights[-1] if nights else None
     looked_back = last is not None and bool(last.summary)
@@ -80,14 +64,14 @@ def _days(
         ),
         "diary": listed(
             words.say("days.diary", name=name),
-            diary_today(context, said, now),
+            diary_today(page),
             words.say("days.nothing_written"),
         ),
-        "thoughts": _day_thoughts(context, conn, said, now, thoughts),
+        "thoughts": _day_thoughts(page, thoughts),
         "works": {
             **listed(
                 words.say("days.works"),
-                _works_today(context, conn, said, now),
+                _works_today(page),
                 words.say("days.no_works"),
             ),
             **works_words(words),
@@ -95,7 +79,7 @@ def _days(
         "paintings": {
             **listed(
                 words.say("days.paintings"),
-                _paintings_today(context, conn, said, now),
+                _paintings_today(page),
                 words.say("days.no_paintings"),
             ),
             "close": words.say("works.close"),
@@ -103,14 +87,14 @@ def _days(
         "tunes": {
             **listed(
                 words.say("days.tunes"),
-                _tunes_today(context, conn, said, now),
+                _tunes_today(page),
                 words.say("days.no_tunes"),
             ),
             **tune_words(words),
         },
         "finds": listed(
             words.say("days.found", name=name),
-            _kept_finds(context, conn, said),
+            _kept_finds(page),
             words.say("days.nothing_kept"),
         ),
         "closed": listed(
@@ -132,31 +116,25 @@ def _days(
         ),
         "board": listed(
             words.say("days.board", name=name),
-            _board(words, said, conn),
+            _board(page),
             words.say("days.nothing_pinned"),
         ),
     }
 
 
-def _day_thoughts(
-    context: PageContext,
-    conn: sqlite3.Connection,
-    said: Translated,
-    now: datetime,
-    shown: bool,
-) -> Data:
+def _day_thoughts(page: Page, shown: bool) -> Data:
     """How many thoughts it had today, and all of them if `shown`: there can be a
     few hundred, so they are sent only when asked for."""
-    words = context.words
-    start, end = today_span(now)
-    thoughts = Thoughts(conn)
+    words = page.words
+    start, end = today_span(page.now)
+    thoughts = Thoughts(page.conn)
     count = thoughts.count_between(start, end)
     items = None
     if shown:
         between = reversed(thoughts.between(start, end))
-        items = [thought(context, said, chosen) for chosen in between]
+        items = [thought(page, chosen) for chosen in between]
     return {
-        "heading": words.say("days.thoughts", name=context.names.name),
+        "heading": words.say("days.thoughts", name=page.names.name),
         "count": count,
         "nothing": words.say("days.no_thoughts"),
         "show": words.say("days.show_thoughts", count=count),
@@ -165,58 +143,46 @@ def _day_thoughts(
     }
 
 
-def _works_today(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
-) -> list[object]:
+def _works_today(page: Page) -> list[object]:
     """What it wrote today, newest first."""
-    works = Works(conn)
+    works = Works(page.conn)
     return [
         written_work(
-            context,
-            said,
-            work,
-            works.serial(work.serial) if work.serial is not None else None,
+            page, work, works.serial(work.serial) if work.serial is not None else None
         )
-        for work in reversed(works.made_on(reflection_day(now)))
+        for work in reversed(works.made_on(reflection_day(page.now)))
     ]
 
 
-def _paintings_today(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
-) -> list[object]:
+def _paintings_today(page: Page) -> list[object]:
     """What it painted today, newest first."""
     return [
-        painted_work(context, said, work)
-        for work in reversed(Works(conn).painted_on(reflection_day(now)))
+        painted_work(page, work)
+        for work in reversed(Works(page.conn).painted_on(reflection_day(page.now)))
     ]
 
 
-def _tunes_today(
-    context: PageContext, conn: sqlite3.Connection, said: Translated, now: datetime
-) -> list[object]:
+def _tunes_today(page: Page) -> list[object]:
     """What it made up or reworked today, newest first, with earlier versions."""
-    works = Works(conn)
+    works = Works(page.conn)
     return [
-        played_work(context, said, work, works.versions(work))
-        for work in reversed(works.played_on(reflection_day(now)))
+        played_work(page, work, works.versions(work))
+        for work in reversed(works.played_on(reflection_day(page.now)))
     ]
 
 
-def _kept_finds(
-    context: PageContext, conn: sqlite3.Connection, said: Translated
-) -> list[object]:
+def _kept_finds(page: Page) -> list[object]:
     """What is in its collection, latest in first, with the day each went in."""
-    known = People(conn).known(context.names.keeper)
     return [
         {
-            "day": day_label_of(context.words, kept.at),
-            "text": found_words(context, kept.found, said, known, kept.mended, "days"),
+            "day": day_label_of(page.words, kept.at),
+            "text": found_words(page, kept.found, kept.mended, "days"),
         }
-        for kept in collection(conn)[:FINDS_SHOWN]
+        for kept in collection(page.conn)[:FINDS_SHOWN]
     ]
 
 
-def _board(words: Words, said: Translated, conn: sqlite3.Connection) -> list[object]:
+def _board(page: Page) -> list[object]:
     """What is pinned on the noticeboard."""
-    answered = Letters(conn).answered_pins()
-    return [pin_item(words, said, pin, answered) for pin in Board(conn).pinned()]
+    answered = Letters(page.conn).answered_pins()
+    return [pin_item(page, pin, answered) for pin in Board(page.conn).pinned()]
