@@ -1,31 +1,11 @@
-import { expect, it, vi } from "vitest";
-import {
-  clickedHints,
-  hintsSeen,
-  keepClickedHints,
-  lessMotion,
-  seeHints,
-} from "./hints";
+import { expect, it } from "vitest";
+import { clickedHints, hintsSeen, keepClickedHints, seeHints } from "./hints";
 
 it("remembers once this browser has seen the hints", () => {
   expect(hintsSeen()).toBe(false);
   seeHints();
   expect(hintsSeen()).toBe(true);
   expect(window.localStorage.getItem("hearth seen hints")).toBe("seen");
-});
-
-it("holds the marks still on a device that asks for less motion", () => {
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, query }));
-  expect(lessMotion()).toBe(false);
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query === "(prefers-reduced-motion: reduce)",
-  }));
-  expect(lessMotion()).toBe(true);
-});
-
-it("moves them in a browser that cannot say", () => {
-  vi.stubGlobal("matchMedia", undefined);
-  expect(lessMotion()).toBe(false);
 });
 
 it("remembers which things were clicked while the hints showed", () => {

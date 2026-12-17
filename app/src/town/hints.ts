@@ -1,9 +1,7 @@
-// The town's hints for newcomers: a "?" over each thing that can be clicked. Each
-// "?" goes once its thing is clicked, and the rest stay until each has been, or the
-// "?" button on the frame turns them off; it shows them all again, too (see
-// TownView). Which things have been clicked, and whether this browser has seen them
-// all, are kept in it (see kept); and the marks hold still on a device that asks
-// for less motion.
+// The town's hints for newcomers: a "?" over each thing that can be clicked, gone
+// once it is clicked, until each has been or the frame's "?" button turns them off
+// (it shows them all again, too). This browser keeps which were clicked and whether
+// it has seen them all.
 
 import { keep, keepList, kept, keptList } from "../browser/kept";
 
@@ -35,12 +33,4 @@ export function clickedHints(): Set<string> {
 // Remember `clicked` as the things clicked while the hints showed.
 export function keepClickedHints(clicked: ReadonlySet<string>) {
   keepList(CLICKED_HINTS, [...clicked]);
-}
-
-// Whether the device asks for less motion.
-export function lessMotion(): boolean {
-  return (
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }

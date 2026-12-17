@@ -7,6 +7,25 @@ export const ANSWER = "/api/answer";
 export const ANSWER_EVERY_MS = 300;
 const ANSWER_WAIT_MS = 15_000;
 
+// How long, in ms, what a page asks for may take to begin to come before it is
+// given up (as when held up behind another request at a server that answers one at
+// a time). A form has no such limit: what it asked may be done all the same.
+export const ASK_WAIT_MS = 10_000;
+
+// What hearth says at `path`, asked once: null if it cannot answer, or its answer
+// has not begun within ASK_WAIT_MS.
+export async function askOnce<T>(
+  path: string,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  try {
+    const response = await fetchThrough(path, { signal }, ASK_WAIT_MS);
+    return response.ok ? ((await response.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 // fetch `path`. At the front door, what only hearth can answer is queued (202, with
 // its id), and the front door is asked for hearth's answer until it comes, for at
 // most ANSWER_WAIT_MS; each request gives up after `withinMs`, if given.
@@ -35,7 +54,7 @@ export async function fetchThrough(
 // fetch `path`, aborted if its answer has not begun within `withinMs` (if given) or
 // when `init`'s signal aborts. Reading the body has no limit, so a big answer on a
 // slow line is not cut off.
-export async function fetchWithin(
+async function fetchWithin(
   path: string,
   init: RequestInit | undefined,
   withinMs: number | undefined,

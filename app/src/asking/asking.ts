@@ -2,12 +2,7 @@
 // again, each answer saved so a page shown again shows it at once.
 
 import { useEffect, useState } from "react";
-import { fetchThrough, fetchWithin } from "./fetching";
-
-// How long, in ms, a page's data may take to begin to come before it is given up
-// and asked again (as when held up behind another request at a server that answers
-// one at a time). A form has no such limit: what it asked may be done all the same.
-export const ASK_WAIT_MS = 10_000;
+import { ASK_WAIT_MS, askOnce, fetchThrough } from "./fetching";
 
 // Where a page's data is (`path`), and what of the page's own address it passes on
 // there (`passes`, by name: "q" for the Friends page's search).
@@ -33,23 +28,14 @@ export function useLoaded<T>(path: string, retryMs: number): T | undefined {
     const stop = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     async function load() {
-      try {
-        const response = await fetchWithin(
-          path,
-          { signal: stop.signal },
-          ASK_WAIT_MS,
-        );
-        if (!response.ok) {
-          throw new Error(`hearth answered ${response.status}`);
-        }
-        const said = (await response.json()) as T;
-        if (!stop.signal.aborted) {
-          setLoaded(said);
-        }
-      } catch {
-        if (!stop.signal.aborted) {
-          retry = setTimeout(load, retryMs);
-        }
+      const said = await askOnce<T>(path, stop.signal);
+      if (stop.signal.aborted) {
+        return;
+      }
+      if (said === null) {
+        retry = setTimeout(load, retryMs);
+      } else {
+        setLoaded(said);
       }
     }
     void load();
@@ -78,15 +64,12 @@ export function forgetAnswers(path?: string) {
   }
 }
 
-// Ask hearth at `path` now and save the answer, for the page shown there next.
+// Ask hearth at `path` now and save the answer, for the page shown there next. If
+// hearth cannot answer, the page asks for itself once it is shown.
 export async function remember(path: string) {
-  try {
-    const response = await fetchThrough(path, undefined, ASK_WAIT_MS);
-    if (response.ok) {
-      remembered.set(path, await response.json());
-    }
-  } catch {
-    // The page asks for itself once it is shown.
+  const said = await askOnce(path);
+  if (said !== null) {
+    remembered.set(path, said);
   }
 }
 

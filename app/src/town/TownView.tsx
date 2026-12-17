@@ -1,17 +1,11 @@
-// The town, drawn on a canvas, as hearth says the resident is: asked every second
-// (not while the tab is hidden), a walk moving smoothly between askings.
-//
-// Indoors, the view fades to the room it is in, which shows what is true there (the
-// lamp, the shelf, the sky through its windows). A click on a building opens its
-// room, and the frame's button goes Outside or Inside; a view chosen stays until the
-// next choice. Going in or out, the door can creak, and a tune it puts on from the
-// jukebox plays once each time it sits down to listen.
-//
-// A clickable thing opens a card beside it, or a popup for the gallery and the
-// bookshelf. A "!" bobs over the noticeboard while something pinned is new, and a
-// "?" over each clickable thing until this browser has seen them all. On a phone
-// the town is seen through a camera that follows the resident: dragged or pinched,
-// it moves or zooms, and a button brings it back.
+// The town on a canvas, as hearth says the resident is (asked every second while
+// the tab shows), a walk moving smoothly between askings. The view follows it into
+// a room and out while watched; a building clicked shows its room, and the frame's
+// button goes Outside or Inside. The door creaks as it goes in or out, and a tune
+// it puts on at the jukebox plays once each sitting. A clickable thing opens a card
+// beside it or a popup; a "!" marks news on the noticeboard, and a "?" each
+// clickable thing for a newcomer. On a phone a camera follows the resident, moved
+// by dragging and zoomed by pinching, with a button to bring it back.
 
 import {
   type MouseEvent,
@@ -21,9 +15,10 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { useAsked, useLoaded } from "../asking/asking";
+import { askOnce } from "../asking/fetching";
+import { LESS_MOTION, useMedia } from "../browser/media";
 import type { TownCards, TownWords } from "../data/town";
 import { door, playable, putOn } from "../sound/town";
 import { askTune } from "../sound/tunes";
@@ -54,13 +49,7 @@ import {
   TownCard,
   WritingPopup,
 } from "./cards/Cards";
-import {
-  clickedHints,
-  hintsSeen,
-  keepClickedHints,
-  lessMotion,
-  seeHints,
-} from "./hints";
+import { clickedHints, hintsSeen, keepClickedHints, seeHints } from "./hints";
 import { newPins, seePins } from "./pins";
 
 // How often to ask how the resident is, and to retry a failed first load, in ms.
@@ -96,16 +85,17 @@ export function TownView({ words }: { words?: TownWords }) {
     cards: TownCards;
     frame: number;
   } | null>(null);
-  // Whether the hints show, and whether their marks hold still.
+  // Whether the hints show, and whether their marks hold still (on a device whose
+  // settings ask for less motion).
   const [hinting, setHinting] = useState(() => !hintsSeen());
-  const [still] = useState(lessMotion);
+  const still = useMedia(LESS_MOTION);
   // The things clicked while the hints show, whose "?" is gone.
   const [found, setFound] = useState(clickedHints);
   // The clickable thing the mouse is over, if any.
   const [hovered, setHovered] = useState<Placed | null>(null);
   // Whether the town is seen through the camera (on a phone), and whether it
   // follows the resident.
-  const narrow = useNarrow();
+  const narrow = useMedia(NARROW);
   const [following, setFollowing] = useState(true);
   // The fingers (or the mouse) down on the town, each where it last moved it from;
   // whether they dragged or pinched; and where a pinch began.
@@ -429,7 +419,7 @@ export function TownView({ words }: { words?: TownWords }) {
 
   // Ask hearth for the cards, fresh, and show the one a clicked thing shows.
   async function showCard(placed: Placed, name: string) {
-    const cards = await askCards();
+    const cards = await askOnce<TownCards>(CARDS_DATA.path);
     if (cards === null || !(name in cards)) {
       return;
     }
@@ -602,16 +592,6 @@ function isPopup(name: string): name is PopupName {
   return (POPUPS as readonly string[]).includes(name);
 }
 
-// The cards, fresh, or null if hearth was not there.
-async function askCards(): Promise<TownCards | null> {
-  try {
-    const response = await fetch(CARDS_DATA.path);
-    return response.ok ? ((await response.json()) as TownCards) : null;
-  } catch {
-    return null;
-  }
-}
-
 // Put `element` beside `placed`, as a card is: to its right, or its left if there
 // is no room.
 function placeBeside(
@@ -664,17 +644,4 @@ function placeByPointer(
 function apart(touches: Map<number, Point>): number {
   const [one, two] = [...touches.values()];
   return one && two ? Math.hypot(two.x - one.x, two.y - one.y) : 0;
-}
-
-// Whether the screen is phone-sized, kept up to date.
-function useNarrow(): boolean {
-  return useSyncExternalStore(watchNarrow, () =>
-    Boolean(window.matchMedia?.(NARROW).matches),
-  );
-}
-
-function watchNarrow(changed: () => void): () => void {
-  const query = window.matchMedia?.(NARROW);
-  query?.addEventListener("change", changed);
-  return () => query?.removeEventListener("change", changed);
 }

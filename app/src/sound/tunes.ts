@@ -1,8 +1,8 @@
-// Playing a tune it made up at the keyboard. hearth times the notes, asked for by
-// the tune's number when it is played; here each is played on one of a few small
-// recipes of tones, a little out of tune, as the keyboard is old. One tune plays at
-// a time.
+// Playing a tune it made up at the keyboard: its notes, timed by hearth, each on
+// one of a few small recipes of tones, a little out of tune, as the keyboard is
+// old. One tune plays at a time.
 
+import { askOnce } from "../asking/fetching";
 import type { TimedNote, TuneNotes } from "../data/shared";
 import { earOut, wakeEar } from "./ear";
 
@@ -97,7 +97,7 @@ const RECIPES: Record<string, Recipe> = {
 
 // The tune playing, if any, and how to stop it.
 let stopPlaying: (() => void) | null = null;
-// Each tune's notes asked for so far, by number: they never change.
+// Each tune's notes, saved by number: they never change.
 const asked = new Map<number, TuneNotes>();
 
 // Where hearth serves the notes of the tune `number`.
@@ -105,23 +105,17 @@ export function tunePath(number: number): string {
   return `/tunes/${number}.json`;
 }
 
-// The notes of the tune `number`, or null if hearth was not there or has none.
+// The notes of the tune `number`, or null if hearth cannot answer or has none.
 export async function askTune(number: number): Promise<TuneNotes | null> {
   const known = asked.get(number);
   if (known !== undefined) {
     return known;
   }
-  try {
-    const response = await fetch(tunePath(number));
-    if (!response.ok) {
-      return null;
-    }
-    const notes = (await response.json()) as TuneNotes;
+  const notes = await askOnce<TuneNotes>(tunePath(number));
+  if (notes !== null) {
     asked.set(number, notes);
-    return notes;
-  } catch {
-    return null;
   }
+  return notes;
 }
 
 // A pitch's frequency, in hertz, from its MIDI number (69 is A, 440).

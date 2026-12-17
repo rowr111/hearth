@@ -3,14 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { queuedAtTheDoor, wait } from "../testing/testing";
 import {
   ASK_AGAIN_MS,
-  ASK_WAIT_MS,
   askAgain,
   dataPath,
   forgetAnswers,
   useAsked,
   useLoaded,
 } from "./asking";
-import { ANSWER_EVERY_MS } from "./fetching";
+import { ANSWER_EVERY_MS, ASK_WAIT_MS } from "./fetching";
 
 // Whether the tab is hidden, and how many times hearth has answered.
 let hidden = false;
