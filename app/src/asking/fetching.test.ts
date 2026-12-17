@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fakeHearth, wait } from "../testing/testing";
+import { fakeHearth, queuedAtTheDoor, wait } from "../testing/testing";
 import { ASK_WAIT_MS, askOnce } from "./fetching";
 
 beforeEach(() => {
@@ -47,4 +47,18 @@ it("gives up on an answer that has not begun to come in time", async () => {
   expect(said).toBe("waiting");
   await wait(1);
   expect(said).toBeNull();
+});
+
+it("leaves nothing listening on the page's signal once an ask is done, at the front door too", async () => {
+  queuedAtTheDoor(2, 200, { answered: 7 });
+  const page = new AbortController();
+  const added = vi.spyOn(page.signal, "addEventListener");
+  const removed = vi.spyOn(page.signal, "removeEventListener");
+  const said = askOnce("/api/friends?q=moss", page.signal);
+  await wait(1000);
+  expect(await said).toEqual({ answered: 7 });
+  const listeners = (calls: unknown[][]) =>
+    calls.map(([, listener]) => listener);
+  expect(added).toHaveBeenCalled();
+  expect(listeners(removed.mock.calls)).toEqual(listeners(added.mock.calls));
 });

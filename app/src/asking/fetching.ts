@@ -53,7 +53,8 @@ export async function fetchThrough(
 
 // fetch `path`, aborted if its answer has not begun within `withinMs` (if given) or
 // when `init`'s signal aborts. Reading the body has no limit, so a big answer on a
-// slow line is not cut off.
+// slow line is not cut off. The abort listener comes off `init`'s signal once done:
+// a page's signal lasts as long as the page, and would gather one per request.
 async function fetchWithin(
   path: string,
   init: RequestInit | undefined,
@@ -67,9 +68,8 @@ async function fetchWithin(
   if (outer?.aborted) {
     stop.abort(outer.reason);
   }
-  outer?.addEventListener("abort", () => stop.abort(outer.reason), {
-    once: true,
-  });
+  const relay = () => stop.abort(outer?.reason);
+  outer?.addEventListener("abort", relay, { once: true });
   const timer = setTimeout(
     () => stop.abort(new DOMException("No answer in time.", "TimeoutError")),
     withinMs,
@@ -78,20 +78,22 @@ async function fetchWithin(
     return await fetch(path, { ...init, signal: stop.signal });
   } finally {
     clearTimeout(timer);
+    outer?.removeEventListener("abort", relay);
   }
 }
 
-// Wait `ms`, rejecting if `signal` aborts first.
+// Wait `ms`, rejecting if `signal` aborts first; its abort listener comes off once
+// the wait is over, as in fetchWithin.
 function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(signal.reason);
-      },
-      { once: true },
-    );
+    const stopped = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stopped);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", stopped, { once: true });
   });
 }
