@@ -8,13 +8,14 @@ is about none of them."""
 
 from collections.abc import Sequence
 
+from hearth.thinking.answers import STRING
 from hearth.words import one_line
 
 # What it answers for a work about none of what it is into.
 NONE = "none"
 
 # The answer's field, as each schema has it, and requires.
-ABOUT_PROPERTY = {"about": {"type": "string"}}
+ABOUT_PROPERTY = {"about": STRING}
 
 # The words an answer may put in front of an interest's name, or leave off it.
 ARTICLES = ("the ", "a ", "an ")

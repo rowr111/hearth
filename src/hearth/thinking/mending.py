@@ -1,22 +1,11 @@
-"""Choices at the workshop's shelf of half-mended things (see town.mending and
-loop.workbench), with the small model.
+"""Choices at the workshop's shelf of half-mended things, with the small model, each
+answered by the numbers of the list it is given: what to work on next and what to
+give up on (look_over), what to store when the shelf is full (room_on_shelf), and
+what to let go when the collection is full (room_in_collection).
 
-Plain code decides when a choice is asked for, and keeps only what can be done of
-what it answers. There are three, each with a short prompt of its own in the
-resident's voice, each answered by the numbers of the list it is given:
-
-- looking over the shelf: which thing to work on next, if it minds, and one it gives
-  up on, if any, to put in storage (see look_over);
-- the shelf full, as it brings something broken to it: which thing to put in
-  storage for it, or to turn it down and put it back where it was found (see
-  room_on_shelf);
-- its collection full, as something is mended: which thing in it to let go for it
-  (see room_in_collection).
-
-The shelf is told in words, never numbers of goes (see town.mending's how_far), with
-its latest note on each thing. With simple rules, or when the model cannot be asked, it has no
-preference, gives up on nothing, turns down what it brought, and lets go the thing
-it has paid least mind to (see finds).
+The shelf is told in words, never numbers of goes. With simple rules, or when the
+model cannot be asked, it has no preference, gives up on nothing, turns down what it
+brought, and lets go the thing it has paid least mind to.
 """
 
 from collections.abc import Sequence
@@ -25,10 +14,9 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.answers import INTEGER, json_object, list_number, object_schema
 from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.prompts import introduction
-from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
 from hearth.town.finds import COLLECTION_SIZE, Found
 from hearth.town.mending import SHELF_ROOM, HalfMended, how_far
@@ -38,7 +26,7 @@ MAX_TOKENS = 1024
 
 def _numbers(*names: str) -> dict[str, Any]:
     """The JSON shape of an answer of one number for each of `names`."""
-    return object_schema({name: {"type": "integer"} for name in names})
+    return object_schema(dict.fromkeys(names, INTEGER))
 
 
 LOOK_OVER_SCHEMA = _numbers("next", "give_up")
@@ -106,8 +94,8 @@ class ModelMender(ModelThinker):
         if data is None:
             return LookedOver()
         return LookedOver(
-            next=_number(data.get("next"), len(shelf)),
-            give_up=_number(data.get("give_up"), len(shelf)),
+            next=list_number(data.get("next"), len(shelf)),
+            give_up=list_number(data.get("give_up"), len(shelf)),
         )
 
     def room_on_shelf(
@@ -118,7 +106,7 @@ class ModelMender(ModelThinker):
             STORE_SCHEMA,
             "make room on the shelf",
         )
-        return _number(data.get("store"), len(shelf)) if data else None
+        return list_number(data.get("store"), len(shelf)) if data else None
 
     def room_in_collection(
         self, now: datetime, collection: Sequence[Found], mended: Found
@@ -128,7 +116,7 @@ class ModelMender(ModelThinker):
             LET_GO_SCHEMA,
             "make room in its collection",
         )
-        return _number(data.get("let_go"), len(collection)) if data else None
+        return list_number(data.get("let_go"), len(collection)) if data else None
 
     def _ask(self, prompt: str, schema: dict[str, Any], to: str) -> dict[str, Any]:
         """The answer, read, or empty when it cannot be asked or does not hold up."""
@@ -145,14 +133,6 @@ class ModelMender(ModelThinker):
         if text is None:
             return {}
         return json_object(text, "choice at the shelf") or {}
-
-
-def _number(value: object, count: int) -> int | None:
-    """A number on a list of `count`, if `value` is one (0, or anything else, is
-    none)."""
-    if is_whole(value) and 1 <= value <= count:
-        return value
-    return None
 
 
 def mending_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:

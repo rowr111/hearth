@@ -4,7 +4,6 @@ take down for it; showing it what it made by numbered line; and numbered titles 
 the scripted makers, so none is used twice. Both ask the big model, never the small.
 """
 
-import json
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -13,23 +12,21 @@ from typing import Any, Protocol
 
 from hearth.making.unread import Unread
 from hearth.making.works import SLOTS, Work
-from hearth.thinking.answers import list_of
+from hearth.thinking.answers import BOOLEAN, INTEGER, STRING, json_object, list_of
 from hearth.toml_files import is_whole
 
 log = logging.getLogger(__name__)
 
 # What it makes of what it made is cut to this.
 MOST_IMPRESSION_CHARS = 400
-# What every answer after looking or listening has: what it makes of it (its
-# impression: an answer field asking for its "thoughts" is refused by Anthropic's
-# filter against drawing out a model's reasoning), its title (the same, or a new
-# one), any lines to change in their place (each by its number, with what it
-# becomes, "" to take it out), and any lines to add after all the rest ("" for none).
+# What every look back has: its impression (a field asking for its "thoughts" is
+# refused by Anthropic's filter against drawing out a model's reasoning), its title,
+# lines to change by number ("" to take one out), and lines to add.
 MENDING_PROPERTIES: dict[str, Any] = {
-    "impression": {"type": "string"},
-    "title": {"type": "string"},
-    "changes": list_of({"line": {"type": "integer"}, "becomes": {"type": "string"}}),
-    "add": {"type": "string"},
+    "impression": STRING,
+    "title": STRING,
+    "changes": list_of({"line": INTEGER, "becomes": STRING}),
+    "add": STRING,
 }
 
 
@@ -75,7 +72,7 @@ class Showing:
     @property
     def properties(self) -> dict[str, Any]:
         """The answer's fields: whether to show it, and the slot to take down."""
-        return {self.put: {"type": "boolean"}, self.take: {"type": "integer"}}
+        return {self.put: BOOLEAN, self.take: INTEGER}
 
     def lines(self, shown: Mapping[int, Work]) -> list[str]:
         """What is shown in each slot, in turn, under its heading: each by
@@ -112,18 +109,18 @@ class Showing:
         return put, take or None
 
     def look_back(self, text: str) -> tuple[Mending, bool, int | None] | None:
-        """What it made of its work, looked at or listened back to, from the answer
-        `text`: its mending, whether it shows it, and the slot it takes down for it
-        (None for none); or None, logged, if the answer is not the JSON asked
-        for."""
+        """What it made of its work, looked at or listened back to: its mending,
+        whether it shows it, and the slot it takes down for it (None for none); or
+        None, logged, if the answer is not the JSON asked for."""
+        what = f"look back at the {self.what}"
+        data = json_object(text, what)
+        if data is None:
+            return None
         try:
-            data = json.loads(text)
             mending = parse_mending(data)
             shown, taken = self.parse(data)
-        except (ValueError, KeyError, TypeError) as error:
-            log.warning(
-                "What it made of its %s could not be read: %s", self.what, error
-            )
+        except (KeyError, TypeError) as error:
+            log.warning("The %s could not be read: %s", what, error)
             return None
         return mending, shown, taken
 

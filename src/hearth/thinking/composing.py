@@ -1,28 +1,14 @@
-"""Making up a tune of its own at the workshop's keyboard (see loop.keyboard, and
-making.tunes for what a tune is), with the big model, and never the small one: what
-the resident has to go on (TuneContext), composing (answered as COMPOSE_SCHEMA asks:
-its form and title, the tune, and which of its own tunes it reworked, if it went
-back to one), then going back over it, as written
-(ListenContext, answered as LISTEN_SCHEMA asks: what it makes of it, its title,
-any lines to change or add, and whether to put it in the gallery's jukebox, and
-what to take out for it), with the prompts that ask for them, and reading the
-answers.
+"""Making up a tune at the workshop's keyboard, with the big model only: composing
+it (COMPOSE_SCHEMA), then going back over it as written (LISTEN_SCHEMA), with the
+prompts that ask for them and reading the answers.
 
-The resident cannot hear, so it goes back over its tune as its notes, read back, and
-as a plain description worked out in code (see making.tunes' describe). What it has
-to go on is its day, its notes on music, its last tune in full, and the titles and
-forms of the ones before; and a few tunes of its own, each in full, it may go back
-to and rework instead, written out whole again as a new version. It keeps to what suits a gentle, all-ages town, as anyone
-may hear what it plays. Its sounds, its tempo and its notes are its own choice: no
-way of playing is asked of it. It is told how long its title may be; one that runs
-longer is cut to fit (see making.works). It also says which of what it is into the
-tune is about, if any (see thinking.about).
-
-The scripted composer, for running without a model, plays a plain little tune, and
-leaves it as it is. It costs nothing.
+The resident cannot hear, so it goes back over its tune as its notes and a plain
+description worked out in code. It is shown its day, its notes on music and its
+last tunes, and may rework one of its own tunes instead of writing a new one. It
+keeps to what suits a gentle, all-ages town; its sounds, tempo and notes are its own
+choice. The scripted composer plays a plain little tune and leaves it as it is.
 """
 
-import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -54,7 +40,7 @@ from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
-from hearth.thinking.answers import object_schema
+from hearth.thinking.answers import INTEGER, STRING, json_object, object_schema, texts
 from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.prompts import bulleted, day_lines, introduction
 from hearth.thinking.workshop import (
@@ -89,17 +75,15 @@ JUKEBOX = Showing(
     verb="put it in",
     named=lambda work: f'"{work.title}", {work.form}',
 )
-# What the answers are: the tune's form, title and text, which of its tunes it
-# reworked (0 for none), and which of what it is into it is about (see
-# thinking.about); and, going back over it,
-# the mending every look back has (see workshop's MENDING_PROPERTIES), and whether
-# to put it in the jukebox, and, every place full, which tune to take out for it.
+# The tune's form, title and text, which of its tunes it reworked (0 for none) and
+# what it is about; and, going back over it, its mending, whether it goes in the
+# jukebox, and what comes out for it.
 COMPOSE_SCHEMA = object_schema(
     {
-        "form": {"type": "string"},
-        "title": {"type": "string"},
-        "tune": {"type": "string"},
-        "rework": {"type": "integer"},
+        "form": STRING,
+        "title": STRING,
+        "tune": STRING,
+        "rework": INTEGER,
         **ABOUT_PROPERTY,
     }
 )
@@ -429,15 +413,14 @@ def _jukebox_ask(context: ListenContext) -> str:
 def parse_composed(text: str) -> Composed | None:
     """What it made up, or None, logged, if the answer is not the JSON asked for or
     leaves something empty."""
-    try:
-        data = json.loads(text)
-        values = [data[name] for name in ("form", "title", "tune")]
-        if not all(isinstance(value, str) and value.strip() for value in values):
-            raise ValueError("something was left empty")
-    except (ValueError, KeyError, TypeError) as error:
-        log.warning("The tune could not be read: %s", error)
+    data = json_object(text, "tune")
+    if data is None:
         return None
-    form, title, tune = (value.strip() for value in values)
+    said = texts(data, "form", "title", "tune")
+    if said is None or not all(said):
+        log.warning("The tune could not be read: something was missing or empty.")
+        return None
+    form, title, tune = said
     # Which tune it reworked, if any; anything but a whole number is a new tune.
     rework = data.get("rework", 0)
     if not is_whole(rework):

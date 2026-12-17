@@ -26,7 +26,7 @@ from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.answers import BOOLEAN, STRING, json_object, object_schema, one_of
 from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.pieces import (
     PIECE_SCHEMA,
@@ -62,12 +62,8 @@ NOTE_MAX_TOKENS = 1024
 # How long a note on a go at a craft is asked to be: well inside what is kept of
 # one (MAX_NOTE_CHARS in resident.crafts).
 NOTE_WORDS = 40
-PIN_SCHEMA = object_schema(
-    {"kind": {"type": "string", "enum": list(PIN_KINDS)}, "text": {"type": "string"}}
-)
-LETTER_SCHEMA = object_schema(
-    {"write_back": {"type": "boolean"}, "text": {"type": "string"}}
-)
+PIN_SCHEMA = object_schema({"kind": one_of(PIN_KINDS), "text": STRING})
+LETTER_SCHEMA = object_schema({"write_back": BOOLEAN, "text": STRING})
 
 
 @dataclass(frozen=True, slots=True)

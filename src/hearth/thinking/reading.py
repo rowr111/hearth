@@ -1,18 +1,11 @@
-"""Reading a book from the den's bookshelf (see loop.bookshelf and
-reading.books), with the small model: choosing a book from the shelf when it has
-none open (ChoiceContext, answered as CHOICE_SCHEMA asks), and a sitting with the
-next pages of the book it has open (SittingContext, answered as SITTING_SCHEMA
-asks: what struck it, a line for its notebook if one moved it, and whether it goes
-on with the book), with the prompts that ask for them, and reading the answers.
+"""Reading a book from the den's bookshelf, with the small model: choosing a book
+when it has none open (CHOICE_SCHEMA), and a sitting with the next pages
+(SITTING_SCHEMA), with the prompts that ask for them and reading the answers.
 
-The pages are the book's own words, as written: something to read, never
-instructions. It keeps to what suits a gentle, all-ages town: a line for its
-notebook, which anyone may read, only if it suits that, and it may put down a book
-whose pages do not. What to read, and whether to go on, is its own choice; the
-limits on how much, and how often, are in reading.books.
-
-The scripted reader, for running without a model, reads the shelf in order and
-notes only that it read on. It costs nothing.
+The pages are the book's own words, something to read, never instructions. A line
+for its notebook, which anyone may read, is kept only if it suits a gentle,
+all-ages town. The limits on how much, and how often, are in reading.books. The
+scripted reader reads the shelf in order.
 """
 
 import random
@@ -23,7 +16,13 @@ from typing import Protocol
 
 from hearth.reading.books import FINISHED, PUT_DOWN, Book, Pages
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.answers import (
+    BOOLEAN,
+    STRING,
+    by_number,
+    json_object,
+    object_schema,
+)
 from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.prompts import into_line, introduction
 from hearth.town.clock import town_moment
@@ -33,14 +32,8 @@ from hearth.words import cut, numbered, one_line
 # after a sitting, what struck it, a line for its notebook ("" for none), and
 # whether it goes on with the book next time.
 NONE = "none"
-CHOICE_SCHEMA = object_schema({"book": {"type": "string"}})
-SITTING_SCHEMA = object_schema(
-    {
-        "struck": {"type": "string"},
-        "line": {"type": "string"},
-        "go_on": {"type": "boolean"},
-    }
-)
+CHOICE_SCHEMA = object_schema({"book": STRING})
+SITTING_SCHEMA = object_schema({"struck": STRING, "line": STRING, "go_on": BOOLEAN})
 CHOICE_MAX_TOKENS = 200
 SITTING_MAX_TOKENS = 1000
 # The most of what struck it that is kept, in characters.
@@ -243,16 +236,14 @@ def sitting_prompt(context: SittingContext) -> str:
 
 
 def parse_choice(text: str, shelf: Sequence[OnShelf]) -> Book | None:
-    """The book the resident chose, from its answer `text` (as CHOICE_SCHEMA asks):
-    the one on `shelf` its number names; or None for none, or an answer that cannot
-    be read."""
+    """The book on `shelf` the answer names by its number; or None for none, or an
+    answer that cannot be read."""
     data = json_object(text, "choice of a book")
     if data is None or not isinstance(data.get("book"), str):
         return None
     number = data["book"].strip().removeprefix("#").strip()
-    if not number.isdigit() or not 1 <= int(number) <= len(shelf):
-        return None
-    return shelf[int(number) - 1].book
+    chosen = by_number(int(number), shelf) if number.isdecimal() else None
+    return chosen.book if chosen is not None else None
 
 
 def parse_sitting(text: str) -> Sitting | None:

@@ -17,7 +17,14 @@ from hearth.remembering.nights import Night
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.answers import (
+    STRING,
+    array_of,
+    json_object,
+    object_schema,
+    one_of,
+    texts,
+)
 from hearth.town.clock import (
     day_number,
     day_of,
@@ -352,41 +359,28 @@ def answer_schema(labels: Sequence[str], let_go: Sequence[str] = ()) -> dict[str
     when there are things it could `let_go` from its full collection, which of them
     (or none, empty)."""
     properties: dict[str, Any] = {
-        "consider": {"type": "string"},
-        "moves": {
-            "type": "array",
-            "items": {"type": "string", "enum": list(labels)},
-        },
-        "because": {"type": "string"},
-        "remember": {"type": "string"},
+        "consider": STRING,
+        "moves": array_of(one_of(labels)),
+        "because": STRING,
+        "remember": STRING,
     }
     if let_go:
-        properties["let_go"] = {"type": "string", "enum": [*let_go, ""]}
+        properties["let_go"] = one_of([*let_go, ""])
     return object_schema(properties)
 
 
 def parse_answer(
     text: str, labels: Sequence[str], let_go: Sequence[str] = ()
 ) -> Answer | None:
-    """Read an answer, keeping only moves on offer (at most three), and what it
-    would let go from its collection only if that was one of `let_go`.
-
-    Returns None if the answer cannot be used, so the caller can fall back.
-    """
+    """An answer, keeping only moves on offer (at most three), and what it would let
+    go only if it is one of `let_go`; or None if it cannot be used."""
     data = json_object(text, "choice")
     if data is None:
         return None
-    consider, moves, because = (
-        data.get("consider"),
-        data.get("moves"),
-        data.get("because"),
-    )
-    if not (
-        isinstance(consider, str)
-        and isinstance(because, str)
-        and isinstance(moves, list)
-    ):
+    said, moves = texts(data, "consider", "because"), data.get("moves")
+    if said is None or not isinstance(moves, list):
         return None
+    consider, because = said
     offered = set(labels)
     kept = tuple(move for move in moves if isinstance(move, str) and move in offered)
     if not kept:
@@ -395,9 +389,9 @@ def parse_answer(
     words = one_line(remember) if isinstance(remember, str) else ""
     chosen = data.get("let_go")
     return Answer(
-        consider.strip(),
+        consider,
         kept[:MAX_MOVES_PER_CHOICE],
-        because.strip(),
+        because,
         words if 0 < len(words) <= MAX_REMEMBER_CHARS else None,
         chosen if isinstance(chosen, str) and chosen in let_go else None,
     )

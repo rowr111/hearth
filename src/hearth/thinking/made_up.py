@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 from hearth.remembering.fixation import content_words, too_close
-from hearth.thinking.answers import line_of
+from hearth.thinking.answers import STRING, line_of
 
 log = logging.getLogger(__name__)
 
@@ -23,9 +23,9 @@ ARTICLES = ("a ", "an ", "some ")
 SAID_WRONG_WORDS = 2
 
 # A thing's name, and the rest of its line after the name.
-THING = {"name": {"type": "string"}, "rest": {"type": "string"}}
+THING = {"name": STRING, "rest": STRING}
 # A broken one says what is wrong with it too.
-BROKEN_THING = {**THING, "wrong": {"type": "string"}}
+BROKEN_THING = {**THING, "wrong": STRING}
 
 # The fault of a broken find or a gift to mend, as the instructions say it.
 MENDABLE = (

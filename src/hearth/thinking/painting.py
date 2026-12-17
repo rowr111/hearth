@@ -1,29 +1,14 @@
-"""Painting something of its own at the workshop's easel (see loop.easel, and
-making.paintings for what a painting is), with the big model, and never the small
-one: what the resident has to go on (PaintingContext), painting (answered as
-PAINT_SCHEMA asks: its form, title and subject, and the painting), then stepping
-back to look at it, painted (LookContext, answered as LOOK_SCHEMA asks: what it
-makes of it, its title, any lines to change or add, and whether to hang it in the
-gallery, and what to take down for it when every frame is full), with the prompts
-that ask for them, and reading the answers. Which frame it goes in is kept to in
-code (see the loop).
+"""Painting at the workshop's easel, with the big model only: painting (PAINT_SCHEMA),
+then stepping back to look at it (LOOK_SCHEMA), with the prompts that ask for them
+and reading the answers.
 
-What it has to go on is its day, its notes on painting, its last painting in full,
-the titles and subjects of the ones before, and the subjects resting for now (see
-making.paintings' resting), which it is asked to leave be; whether it does is
-checked in code, after (see the loop). It keeps to what suits a gentle, all-ages
-town, as anyone may see what it paints; the picture is checked after too (see
-screening). What it paints, and in what colors, is its own choice: no way of
-painting is asked of it. It is told how long its title and subject may be; one that
-runs longer is cut to fit (see making.works). It also says which of what it is
-into the painting is about, if any (see thinking.about).
-
-The scripted painter, for running without a model, paints a plain little
-landscape, of a subject not resting, and leaves it as it is, hung nowhere. It costs
-nothing.
+It is shown its day, its notes on painting, its last paintings, and the subjects
+resting for now, which it is asked to leave be (checked in code, after). It keeps
+to what suits a gentle, all-ages town, and the picture is checked after too. What
+it paints, and in what colors, is its own choice. The scripted painter paints a
+plain little landscape and hangs it nowhere.
 """
 
-import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -49,7 +34,7 @@ from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
-from hearth.thinking.answers import object_schema
+from hearth.thinking.answers import STRING, json_object, object_schema, texts
 from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.prompts import bulleted, day_lines, introduction
 from hearth.thinking.providers.request import Picture
@@ -68,21 +53,15 @@ log = logging.getLogger(__name__)
 # MOST_SHAPES shapes, or what it would change in one.
 PAINT_MAX_TOKENS = 16000
 LOOK_MAX_TOKENS = 12000
-# What the answers are: the painting's form, title, subject and text, and which of
-# what it is into it is about (see thinking.about); and, looking
-# at it, what it makes of it (its impression: an answer field asking for its
-# "thoughts" is refused by Anthropic's filter against drawing out a model's
-# reasoning), its title (the same, or a new one), any lines to change in their
-# place among the layers (each by its number, with what it becomes, "" to take it
-# out), any lines to add, painted over all the rest ("" for none), whether to hang
-# it in the gallery, and, its walls full, which frame's painting to take down to
-# art storage for it (0 for none).
+# The painting's form, title, subject and text, and what it is about; and, looking
+# at it, its mending, whether to hang it, and which frame's painting comes down for
+# it (0 for none).
 PAINT_SCHEMA = object_schema(
     {
-        "form": {"type": "string"},
-        "title": {"type": "string"},
-        "subject": {"type": "string"},
-        "painting": {"type": "string"},
+        "form": STRING,
+        "title": STRING,
+        "subject": STRING,
+        "painting": STRING,
         **ABOUT_PROPERTY,
     }
 )
@@ -384,15 +363,14 @@ def look_prompt(context: LookContext) -> str:
 def parse_painted(text: str) -> Painted | None:
     """What it painted, or None, logged, if the answer is not the JSON asked for or
     leaves something empty."""
-    try:
-        data = json.loads(text)
-        values = [data[name] for name in ("form", "title", "subject", "painting")]
-        if not all(isinstance(value, str) and value.strip() for value in values):
-            raise ValueError("something was left empty")
-    except (ValueError, KeyError, TypeError) as error:
-        log.warning("The painting could not be read: %s", error)
+    data = json_object(text, "painting")
+    if data is None:
         return None
-    form, title, subject, painting = (value.strip() for value in values)
+    said = texts(data, "form", "title", "subject", "painting")
+    if said is None or not all(said):
+        log.warning("The painting could not be read: something was missing or empty.")
+        return None
+    form, title, subject, painting = said
     return Painted(form, title, subject, painting, read_about(data.get("about")))
 
 

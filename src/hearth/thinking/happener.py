@@ -10,7 +10,15 @@ from typing import Protocol
 
 from hearth.remembering.fixation import too_close
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import json_object, line_of, list_of, object_schema
+from hearth.thinking.answers import (
+    BOOLEAN,
+    STRING,
+    json_object,
+    line_of,
+    list_of,
+    object_schema,
+    one_of,
+)
 from hearth.thinking.brain import Brain
 from hearth.thinking.made_up import MAX_WORDS, calls_it, one_short_line
 from hearth.thinking.prompts import Surroundings, bulleted, town_named
@@ -25,15 +33,10 @@ MAX_TOKENS = 1024
 
 HAPPENING_SCHEMA = object_schema(
     {
-        "text": {"type": "string"},
-        "needs": list_of(
-            {
-                "need": {"type": "string", "enum": list(NEEDS)},
-                "stronger": {"type": "boolean"},
-            }
-        ),
-        "size": {"type": "string", "enum": list(SIZES)},
-        "memorable": {"type": "boolean"},
+        "text": STRING,
+        "needs": list_of({"need": one_of(NEEDS), "stronger": BOOLEAN}),
+        "size": one_of(SIZES),
+        "memorable": BOOLEAN,
     }
 )
 

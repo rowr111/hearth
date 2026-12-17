@@ -1,15 +1,8 @@
-"""Revisiting its own work from the long velvet bench in the gallery (see
-loop.gallery), with the small model: choosing one of the paintings hanging in its
-frames, or one of the tunes in its jukebox, as it sits down (ChoosingContext,
-answered as CHOICE_SCHEMA asks), then taking it in (TakingInContext, answered as
-TAKING_IN_SCHEMA asks), with the prompts that ask for them, and reading the
-answers. A painting is taken in as its picture; a tune as its notes, read back,
-and a plain description of how it goes, as it cannot hear it (see
-thinking.composing). What it notices in it now, in a sentence or two, is its
-impression. How each kind is told of is its OnShow (PAINTINGS, TUNES).
-
-The scripted revisiter, for running without a model, chooses the first and notes
-only that it sat with it. It costs nothing.
+"""Revisiting its own work from the gallery's bench, with the small model: choosing a
+painting or a tune (CHOICE_SCHEMA), then taking it in (TAKING_IN_SCHEMA), with the
+prompts that ask for them and reading the answers. A painting is taken in as its
+picture, a tune as its notes and a plain description, as it cannot hear. The
+scripted revisiter chooses the first and notes only that it sat with it.
 """
 
 import random
@@ -20,21 +13,26 @@ from typing import Protocol
 
 from hearth.making.works import MUSIC, PAINTING, Work
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.answers import (
+    INTEGER,
+    STRING,
+    by_number,
+    json_object,
+    object_schema,
+)
 from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.composing import HOW_TO_PLAY
 from hearth.thinking.prompts import into_line, introduction
 from hearth.thinking.providers.request import Picture
 from hearth.thinking.workshop import MOST_IMPRESSION_CHARS
-from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment, when_text
 from hearth.words import cut, numbered, one_line, times, whole_sentences
 
 # What the answers are: the number of the work it chooses; and what it notices in
 # it now (its impression: an answer field asking for its "thoughts" is refused by
 # Anthropic's filter against drawing out a model's reasoning, see workshop).
-CHOICE_SCHEMA = object_schema({"number": {"type": "integer"}})
-TAKING_IN_SCHEMA = object_schema({"impression": {"type": "string"}})
+CHOICE_SCHEMA = object_schema({"number": INTEGER})
+TAKING_IN_SCHEMA = object_schema({"impression": STRING})
 CHOICE_MAX_TOKENS = 200
 TAKING_IN_MAX_TOKENS = 600
 
@@ -274,16 +272,9 @@ def taking_in_prompt(context: TakingInContext) -> str:
 
 
 def parse_choice(text: str, works: Sequence[Work]) -> Work | None:
-    """The work the resident chose, from its answer `text` (as CHOICE_SCHEMA asks):
-    the one of `works` its number names; or None for a number not among them, or
-    an answer that cannot be read."""
+    """The one of `works` the answer names by its number; or None."""
     data = json_object(text, "choice from the bench")
-    if data is None:
-        return None
-    number = data.get("number")
-    if not is_whole(number) or not 1 <= number <= len(works):
-        return None
-    return works[number - 1]
+    return by_number(data.get("number"), works) if data is not None else None
 
 
 def parse_taking_in(text: str) -> str | None:

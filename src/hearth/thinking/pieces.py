@@ -1,15 +1,10 @@
-"""Writing something of its own at the desk in the den (see loop.desk and
-making.works): what the resident has to go on (PieceContext), what it answers
-(PieceText, as PIECE_SCHEMA asks), the prompts that ask for it, and reading the
-answer.
+"""Writing something of its own at the desk in the den: the prompts that ask for it,
+and reading the answer (PIECE_SCHEMA).
 
-What it has to go on is its day, and its own writing: the last thing it wrote in
-full, and one older thing at random, also in full, so it sees how it writes without
-always seeing the same things; the titles of the rest; its notes on writing; and its
-serials still open, each by the summary of it so far and its last part. Whether it
-writes a piece on its own, begins a serial, or goes on with one is its own choice.
-The limits on what is kept are in making.works, whatever it answers. It also says
-which of what it is into the piece is about, if any (see thinking.about).
+It is shown its day, the last thing it wrote and one older thing at random, both in
+full, the titles of the rest, its notes on writing, and its open serials. Whether it
+writes a piece on its own, begins a serial or goes on with one is its own choice;
+the limits on what is kept are in making.works.
 """
 
 from collections.abc import Collection, Sequence
@@ -21,28 +16,26 @@ from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
-from hearth.thinking.answers import json_object, object_schema
+from hearth.thinking.answers import BOOLEAN, STRING, json_object, object_schema, texts
 from hearth.thinking.prompts import bulleted, day_lines, introduction
 from hearth.town.clock import town_moment
 
-# What the answer is: the piece's form, title and text; and which serial it goes
-# on with ("none" for a piece on its own, "new" to begin one, named in
-# serial_title, or an open serial's number), the summary of that serial so far with
-# this part, whether this part finishes it, and which open serial, if any, it puts
-# down ("none" for none); and which of what it is into it is about (see
-# thinking.about).
+# The piece's form, title and text; the serial it goes on with ("none", "new", named
+# in serial_title, or an open one's number), that serial's summary so far, whether
+# this part finishes it, which open serial it puts down ("none" for none), and what
+# it is about.
 NONE = "none"
 NEW = "new"
 PIECE_SCHEMA = object_schema(
     {
-        "form": {"type": "string"},
-        "title": {"type": "string"},
-        "text": {"type": "string"},
-        "serial": {"type": "string"},
-        "serial_title": {"type": "string"},
-        "so_far": {"type": "string"},
-        "finished": {"type": "boolean"},
-        "put_down": {"type": "string"},
+        "form": STRING,
+        "title": STRING,
+        "text": STRING,
+        "serial": STRING,
+        "serial_title": STRING,
+        "so_far": STRING,
+        "finished": BOOLEAN,
+        "put_down": STRING,
         **ABOUT_PROPERTY,
     }
 )
@@ -165,26 +158,25 @@ def parse_piece(text: str, open_serials: Collection[int]) -> PieceText | None:
     data = json_object(text, "piece")
     if data is None:
         return None
-    strings = ("form", "title", "text", "serial", "serial_title", "so_far", "put_down")
-    if not all(isinstance(data.get(key), str) for key in strings):
+    said = texts(
+        data, "form", "title", "text", "serial", "serial_title", "so_far", "put_down"
+    )
+    if said is None or not isinstance(data.get("finished"), bool):
         return None
-    if not isinstance(data.get("finished"), bool):
-        return None
-    form, title, words = (data[key].strip() for key in ("form", "title", "text"))
-    so_far = data["so_far"].strip()
+    form, title, words, serial, serial_title, so_far, put = said
     if not (form and title and words):
         return None
-    serial = data["serial"].strip().casefold()
+    serial = serial.casefold()
     continued = new_serial = None
     if serial == NEW:
-        new_serial = data["serial_title"].strip()
+        new_serial = serial_title
         if not new_serial or not so_far:
             return None
     elif serial != NONE:
         continued = _open_one(serial, open_serials)
         if continued is None or not so_far:
             return None
-    put = data["put_down"].strip().casefold()
+    put = put.casefold()
     put_down = None if put == NONE else _open_one(put, open_serials)
     if put != NONE and (put_down is None or put_down == continued):
         return None
@@ -204,7 +196,7 @@ def parse_piece(text: str, open_serials: Collection[int]) -> PieceText | None:
 def _open_one(number: str, open_serials: Collection[int]) -> int | None:
     """The open serial a number names, if it is one of `open_serials`."""
     number = number.removeprefix("#").strip()
-    if not number.isdigit():
+    if not number.isdecimal():
         return None
     serial = int(number)
     return serial if serial in open_serials else None

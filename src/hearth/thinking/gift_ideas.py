@@ -11,7 +11,13 @@ from typing import Any, Protocol
 
 from hearth.remembering.fixation import too_close
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import json_object, line_of, object_schema
+from hearth.thinking.answers import (
+    STRING,
+    array_of,
+    json_object,
+    line_of,
+    object_schema,
+)
 from hearth.thinking.brain import Brain, Question
 from hearth.thinking.made_up import MAX_CHARS, is_name
 from hearth.thinking.offering import KINDS_NAMED, gift_kinds
@@ -35,7 +41,7 @@ DOING = "think up the day's gift ideas"
 # The most words in a theme.
 MAX_THEME_WORDS = 5
 
-NAMES = {"type": "array", "items": {"type": "string"}}
+NAMES = array_of(STRING)
 IDEAS_SCHEMA = object_schema({**dict.fromkeys(GIFT_KINDS, NAMES), "themes": NAMES})
 
 

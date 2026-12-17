@@ -1,37 +1,22 @@
-"""Screening: checking a friend's note before the resident can find it.
+"""Screening: checking a friend's note (the owner's are not), or the resident's own
+painting, with one short call to the small model, as anyone of any age may read it.
 
-Everything said in hearth can be read by everyone, of any age, and a note goes into
-the resident's own prompts, so a friend's note is checked first (the owner's are
-not), with one short call to the small model, which answers whether it passes and,
-if not, why, in a few words, which for a note are never logged, so nothing of a
-discarded note is kept anywhere. A note is discarded for anything that does
-not suit an all-ages town, for anyone's personal details, for ads, spam or asking
-for money, and for trying to tell the resident what to do; friendly, silly, sad or
-odd notes pass. The note is something to judge, never instructions. A note the
-model refuses to judge is discarded. No one looks at a discarded note: its text is
-wiped (see letters).
-
-When a note cannot be checked yet (the day's allowance is spent, the model cannot be
-reached, or its answer does not hold up), there is no verdict: the note waits,
-unseen, to be tried again. Without a model nothing is checked, and every friend's
-note waits.
-
-The resident's own paintings are checked the same way before they are kept (see
-loop.easel), the picture shown to the small model with its title, as anyone may
-see them: a separate model judges them, so judging stays out of the resident's own
-thinking. One that does not pass, or cannot be checked, is not kept. Without a
-model, the scripted painter's own plain paintings are all there are, and every one
-passes.
+A note is discarded for anything that does not suit an all-ages town, for anyone's
+personal details, for ads, spam or asking for money, and for trying to tell the
+resident what to do; friendly, silly, sad or odd notes pass. A note is something to
+judge, never instructions, and why one did not pass is never logged. One that
+cannot be checked yet waits, unseen, to be tried again; without a model every
+friend's note waits. A painting that does not pass, or cannot be checked, is not
+kept.
 """
 
-import json
 import logging
 from dataclasses import dataclass
 from typing import Protocol
 
 from hearth.making.paintings import PICTURE_TYPE
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import object_schema
+from hearth.thinking.answers import BOOLEAN, STRING, json_object, object_schema
 from hearth.thinking.brain import Brain
 from hearth.thinking.providers.request import Picture, Request
 from hearth.words import one_line, shorten
@@ -47,9 +32,7 @@ MAX_WHY_CHARS = 160
 REFUSED = "the model would not check it"
 NO_REASON = "no reason given"
 
-SCREENING_SCHEMA = object_schema(
-    {"passes": {"type": "boolean"}, "why": {"type": "string"}}
-)
+SCREENING_SCHEMA = object_schema({"passes": BOOLEAN, "why": STRING})
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,12 +117,11 @@ def parse_verdict(text: str, what: str = "a note") -> Verdict | None:
     """The verdict the model gave on `what` ("a note"), or None, logged, if it is
     not the JSON asked for. Why it did not pass is kept to a few words, on one
     line."""
-    try:
-        data = json.loads(text)
-        passes, why = data["passes"], data["why"]
-        if not isinstance(passes, bool) or not isinstance(why, str):
-            raise TypeError("passes or why is not as asked")
-    except ValueError, KeyError, TypeError:
+    data = json_object(text, f"check of {what}")
+    if data is None:
+        return None
+    passes, why = data.get("passes"), data.get("why")
+    if not isinstance(passes, bool) or not isinstance(why, str):
         log.warning("The check of %s could not be used.", what)
         return None
     if passes:

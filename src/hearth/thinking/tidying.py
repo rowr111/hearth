@@ -1,20 +1,13 @@
-"""Tidying the gallery's cabinet: the resident, looking over its work, files what it
-wrote into folders it names and arranges itself, with the small model.
+"""Tidying the gallery's cabinet with the small model: the resident files what it
+wrote into folders it names and arranges itself.
 
-Plain code decides when it tidies (see loop.gallery) and keeps the limits on the
-folders as the moves are made (see making.cabinet). The resident is told how the
-cabinet stands: its folders, and those inside them; every piece in it, newest
-first, numbered, with where it is filed, and how a piece not filed yet begins; and,
-when the cabinet holds more than it has room for, how many to take out to the
-archive. It answers with its moves: pieces to file, each by its number into a
-folder by name (inside one at the top, by that one's name, or at the top itself),
-which is made if new, a piece filed already being moved; folders to rename; and
-pieces to take out. What it answers is read here, and anything that names no piece,
-or is not a name, is left out (see parse_tidy). When it cannot be asked, it tidies
-nothing, and the cabinet is kept to its room by taking the oldest out.
+Plain code decides when it tidies and keeps the folders' limits as the moves are
+made (see making.cabinet). The resident is shown the cabinet with its pieces
+numbered, and how many to take out to the archive when it is over its room. It
+answers with pieces to file, folders to rename and pieces to take out. When it
+cannot be asked, the oldest pieces are taken out to keep the cabinet to its room.
 """
 
-import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -23,10 +16,18 @@ from typing import Protocol
 
 from hearth.making.cabinet import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import list_of, object_schema
+from hearth.thinking.answers import (
+    INTEGER,
+    STRING,
+    array_of,
+    json_object,
+    list_number,
+    list_of,
+    object_schema,
+    objects,
+)
 from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.prompts import introduction
-from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
 from hearth.words import numbered, one_line
 
@@ -36,21 +37,9 @@ MAX_TOKENS = 8000
 
 TIDY_SCHEMA = object_schema(
     {
-        "file": list_of(
-            {
-                "piece": {"type": "integer"},
-                "folder": {"type": "string"},
-                "inside": {"type": "string"},
-            }
-        ),
-        "rename": list_of(
-            {
-                "folder": {"type": "string"},
-                "inside": {"type": "string"},
-                "to": {"type": "string"},
-            }
-        ),
-        "take_out": {"type": "array", "items": {"type": "integer"}},
+        "file": list_of({"piece": INTEGER, "folder": STRING, "inside": STRING}),
+        "rename": list_of({"folder": STRING, "inside": STRING, "to": STRING}),
+        "take_out": array_of(INTEGER),
     }
 )
 
@@ -220,35 +209,36 @@ def _piece_line(piece: TidyPiece) -> str:
 
 
 def parse_tidy(text: str, pieces: int) -> Tidy | None:
-    """The resident's moves, from its answer `text` (as TIDY_SCHEMA asks), for a
-    cabinet of `pieces`; or None, logged, if it cannot be read. A move naming no
-    piece, or no folder, is left out; a piece is moved once, the first time it is
-    named, and one taken out is not filed too."""
-    try:
-        data = json.loads(text)
-        filing, renaming, taking = data["file"], data["rename"], data["take_out"]
-        if not all(isinstance(x, list) for x in (filing, renaming, taking)):
-            raise TypeError("the moves are not lists")
-    except (ValueError, KeyError, TypeError) as error:
-        log.warning("The tidy could not be read: %s", error)
+    """The resident's moves for a cabinet of `pieces`, or None, logged, if they
+    cannot be read. A move naming no piece, or no folder, is left out; a piece is
+    moved once, the first time it is named, and one taken out is not filed too."""
+    data = json_object(text, "tidy")
+    if data is None:
         return None
-    taken_out = tuple(
-        dict.fromkeys(n for n in taking if is_whole(n) and 1 <= n <= pieces)
+    filing, renaming, taking = (
+        data.get("file"),
+        data.get("rename"),
+        data.get("take_out"),
     )
+    if not all(isinstance(moves, list) for moves in (filing, renaming, taking)):
+        log.warning("The tidy could not be read: the moves are not lists.")
+        return None
+    numbers = (list_number(n, pieces) for n in taking)
+    taken_out = tuple(dict.fromkeys(n for n in numbers if n is not None))
     filed: dict[int, Filing] = {}
-    for move in filing:
-        if not isinstance(move, dict):
-            continue
-        piece, folder = move.get("piece"), _name(move.get("folder"))
-        if not is_whole(piece) or not 1 <= piece <= pieces or folder is None:
+    for move in objects(filing):
+        piece, folder = (
+            list_number(move.get("piece"), pieces),
+            _name(move.get("folder")),
+        )
+        if piece is None or folder is None:
             continue
         if piece not in filed and piece not in taken_out:
             filed[piece] = Filing(piece, folder, _name(move.get("inside")))
     renamed = tuple(
         Renaming(folder, _name(move.get("inside")), to)
-        for move in renaming
-        if isinstance(move, dict)
-        and (folder := _name(move.get("folder"))) is not None
+        for move in objects(renaming)
+        if (folder := _name(move.get("folder"))) is not None
         and (to := _name(move.get("to"))) is not None
     )
     return Tidy(renamed, tuple(filed.values()), taken_out)

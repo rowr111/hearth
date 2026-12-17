@@ -9,14 +9,21 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Protocol
 
 from hearth.resident.identity import Identity
-from hearth.thinking.answers import list_of, object_schema
+from hearth.thinking.answers import (
+    INTEGER,
+    STRING,
+    json_object,
+    list_number,
+    list_of,
+    object_schema,
+    one_of,
+)
 from hearth.thinking.brain import Brain
 from hearth.thinking.prompts import bulleted, town_named
 from hearth.thinking.providers.request import Request, Unreachable
-from hearth.toml_files import is_whole
 
 log = logging.getLogger(__name__)
 
@@ -32,12 +39,7 @@ QUOTED_CHARS = 60
 ANSWER_SCHEMA = object_schema(
     {
         "texts": list_of(
-            {
-                "number": {"type": "integer"},
-                "language": {"type": "string", "enum": list(IN)},
-                "en": {"type": "string"},
-                "ja": {"type": "string"},
-            }
+            {"number": INTEGER, "language": one_of(IN), "en": STRING, "ja": STRING}
         )
     }
 )
@@ -178,22 +180,24 @@ def parse_translations(
     """What came back, by text, in English and Japanese, the text itself kept as its
     own language's. A number answered twice keeps its first whole translation; each
     text not kept, and each stray number, is logged with why."""
-    try:
-        data: Any = json.loads(answer)
-        items = data["texts"]
-    except json.JSONDecodeError, KeyError, TypeError:
-        log.warning("The translations could not be read.")
+    data = json_object(answer, "translations")
+    if data is None:
+        return {}
+    items = data.get("texts")
+    if not isinstance(items, list):
+        log.warning("The translations had no list of texts.")
         return {}
     translated: dict[str, dict[str, str]] = {}
     kept: set[int] = set()
     # Why each text not kept so far was not: what its latest answer lacked.
     why_not: dict[int, str] = {}
-    for item in items if isinstance(items, list) else []:
-        number = item.get("number") if isinstance(item, dict) else None
-        if not is_whole(number) or not 1 <= number <= len(texts):
+    for item in items:
+        given = item.get("number") if isinstance(item, dict) else None
+        number = list_number(given, len(texts))
+        if number is None:
             log.warning(
                 "A translation came back numbered %r, which is not one of the texts.",
-                number,
+                given,
             )
             continue
         if number in kept:

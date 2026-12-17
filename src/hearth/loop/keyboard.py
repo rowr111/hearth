@@ -12,6 +12,7 @@ from hearth.loop.making import Maker
 from hearth.making.tunes import TuneError, describe, read_tune, revised
 from hearth.making.works import MUSIC, Work, WorkError, Works
 from hearth.storage import transaction
+from hearth.thinking.answers import by_number
 from hearth.thinking.composing import Composer, ListenContext, TuneContext
 
 # How strong the memory of making up a tune of its own starts; how many of its
@@ -112,10 +113,8 @@ class Keyboard(Maker):
             return
         if unread:
             log.info("%d lines of a tune could not be played.", len(unread))
-        reworks = None
-        if 1 <= made.rework <= len(offered):
-            reworks = offered[made.rework - 1]
-        elif made.rework:
+        reworks = by_number(made.rework, offered)
+        if reworks is None and made.rework:
             log.info("It reworked tune %d, not one offered: kept as new.", made.rework)
         title = made.title
         listened = composer.listen(

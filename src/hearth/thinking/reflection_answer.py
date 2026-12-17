@@ -20,8 +20,20 @@ from hearth.resident.threads import OUTCOMES, ProposedThread, Thread
 from hearth.resident.threads import Kind as ThreadKind
 from hearth.resident.views import Kind as SubjectKind
 from hearth.resident.views import ProposedView
-from hearth.thinking.answers import json_object, list_of, object_schema
-from hearth.toml_files import is_whole
+from hearth.thinking.answers import (
+    BOOLEAN,
+    INTEGER,
+    STRING,
+    array_of,
+    by_number,
+    is_new,
+    json_object,
+    list_of,
+    object_schema,
+    objects,
+    one_of,
+    texts,
+)
 from hearth.words import one_line
 
 # Each night the resident keeps at most MAX_KEPT of the day's moments, chosen from at
@@ -112,100 +124,86 @@ class HalfRemembered:
     words: str
 
 
-def thread_kinds(people: Mapping[str, str]) -> list[str]:
-    """The kinds of thread, as a reflection names them: a promise is named by whom
-    it is to, from the people it knows (`people`, by internal key)."""
-    return ["project", "question", "promise to yourself"] + [
-        f"promise to {name}" for name in people.values()
-    ]
+def thread_kinds(people: Mapping[str, str]) -> dict[str, tuple[ThreadKind, str | None]]:
+    """The kinds of thread, as a reflection names them, each with its kind and whom
+    a promise is to: by name, from the people it knows (`people`, by internal key)."""
+    kinds: dict[str, tuple[ThreadKind, str | None]] = {
+        "project": ("project", None),
+        "question": ("question", None),
+        "promise to yourself": ("promise", None),
+    }
+    for person, name in people.items():
+        kinds[f"promise to {name}"] = ("promise", person)
+    return kinds
 
 
 def reflection_schema(shown: Shown) -> dict[str, Any]:
     """The shape of a reflection's answer, a part for each thing it was `shown`
     (some only when there is any); its numbers are checked when it is read."""
-    properties: dict[str, Any] = {"summary": {"type": "string"}}
+    properties: dict[str, Any] = {"summary": STRING}
     if shown.activities:
         properties["beliefs"] = list_of(
             {
-                "activity": {"type": "string", "enum": list(shown.activities)},
-                "effect": {"type": "string", "enum": list(EFFECTS)},
-                "text": {"type": "string"},
+                "activity": one_of(shown.activities),
+                "effect": one_of(EFFECTS),
+                "text": STRING,
             }
         )
-    properties["keep"] = list_of(
-        {"number": {"type": "integer"}, "words": {"type": "string"}}
-    )
+    properties["keep"] = list_of({"number": INTEGER, "words": STRING})
     properties["character"] = list_of(
-        {
-            "line": {"type": "integer"},
-            "text": {"type": "string"},
-            "evidence": {"type": "string"},
-        }
+        {"line": INTEGER, "text": STRING, "evidence": STRING}
     )
-    properties["let_go"] = list_of(
-        {"line": {"type": "integer"}, "evidence": {"type": "string"}}
-    )
+    properties["let_go"] = list_of({"line": INTEGER, "evidence": STRING})
     properties["threads"] = list_of(
         {
-            "thread": {"type": "integer"},
-            "kind": {"type": "string", "enum": thread_kinds(shown.people)},
-            "craft": {"type": "string", "enum": ["none", *shown.crafts]},
-            "text": {"type": "string"},
-            "evidence": {"type": "string"},
-            "outcome": {"type": "string", "enum": list(OUTCOMES)},
+            "thread": INTEGER,
+            "kind": one_of(thread_kinds(shown.people)),
+            "craft": one_of(["none", *shown.crafts]),
+            "text": STRING,
+            "evidence": STRING,
+            "outcome": one_of(OUTCOMES),
         }
     )
     properties["interests"] = list_of(
         {
-            "interest": {"type": "integer"},
-            "name": {"type": "string"},
-            "evidence": {"type": "string"},
-            "activity": {"type": "string", "enum": [*shown.done, "none"]},
+            "interest": INTEGER,
+            "name": STRING,
+            "evidence": STRING,
+            "activity": one_of([*shown.done, "none"]),
         }
     )
-    properties["let_go_interests"] = {"type": "array", "items": {"type": "integer"}}
+    properties["let_go_interests"] = array_of(INTEGER)
     names = shown.places.values()
     properties["new_craft"] = object_schema(
         {
-            "name": {"type": "string"},
-            "place": {"type": "string", "enum": [*dict.fromkeys(names), "nowhere"]},
-            "reason": {"type": "string"},
-            "evidence": {"type": "string"},
+            "name": STRING,
+            "place": one_of([*dict.fromkeys(names), "nowhere"]),
+            "reason": STRING,
+            "evidence": STRING,
         }
     )
     if shown.set_aside:
-        properties["take_up"] = {"type": "string", "enum": [*shown.set_aside, ""]}
+        properties["take_up"] = one_of([*shown.set_aside, ""])
     if shown.know_how:
         properties["know_how"] = list_of(
             {
-                "craft": {"type": "string", "enum": list(shown.know_how)},
-                "tip": {"type": "integer"},
-                "text": {"type": "string"},
-                "evidence": {"type": "string"},
-                "drop": {"type": "boolean"},
+                "craft": one_of(shown.know_how),
+                "tip": INTEGER,
+                "text": STRING,
+                "evidence": STRING,
+                "drop": BOOLEAN,
             }
         )
     if shown.faded:
-        properties["half_remembered"] = list_of(
-            {"memory": {"type": "integer"}, "words": {"type": "string"}}
-        )
+        properties["half_remembered"] = list_of({"memory": INTEGER, "words": STRING})
     if shown.on_mind:
         properties["views"] = list_of(
-            {
-                "subject": {"type": "integer"},
-                "text": {"type": "string"},
-                "evidence": {"type": "string"},
-                "why": {"type": "string"},
-            }
+            {"subject": INTEGER, "text": STRING, "evidence": STRING, "why": STRING}
         )
     properties["settled"] = list_of(
-        {
-            "about": {"type": "string"},
-            "text": {"type": "string"},
-            "evidence": {"type": "string"},
-        }
+        {"about": STRING, "text": STRING, "evidence": STRING}
     )
-    properties["notes"] = {"type": "array", "items": {"type": "string"}}
+    properties["notes"] = array_of(STRING)
     return object_schema(properties)
 
 
@@ -231,7 +229,9 @@ def parse_reflection(text: str, shown: Shown) -> Reflection | None:
             data.get("threads"), shown.threads, shown.people, shown.crafts
         ),
         interests=_interests(data.get("interests"), shown.interests, shown.done),
-        let_go_interests=_by_number(data.get("let_go_interests"), shown.interests),
+        let_go_interests=_let_go_interests(
+            data.get("let_go_interests"), shown.interests
+        ),
         new_craft=_new_craft(data.get("new_craft"), shown.places),
         take_up=data.get("take_up") if data.get("take_up") in shown.set_aside else None,
         know_how=_tips(data.get("know_how"), shown.know_how),
@@ -241,174 +241,104 @@ def parse_reflection(text: str, shown: Shown) -> Reflection | None:
     )
 
 
-def _dicts(items: object) -> list[dict[str, Any]]:
-    """The objects in a list the answer gave, if it gave one; anything else in it
-    is passed over."""
-    if not isinstance(items, list):
-        return []
-    return [item for item in items if isinstance(item, dict)]
-
-
 def _views(items: object, on_mind: Sequence[OnMind]) -> tuple[ProposedView, ...]:
-    """The views given of what is on its mind, by number, each subject once; they
-    are checked when they are taken in (see views)."""
+    """The views given of what is on its mind, by number, each subject once."""
     found: dict[str, ProposedView] = {}
-    for item in _dicts(items):
-        number, text = item.get("subject"), item.get("text")
-        evidence, why = item.get("evidence"), item.get("why")
-        if (
-            is_whole(number)
-            and 1 <= number <= len(on_mind)
-            and isinstance(text, str)
-            and isinstance(evidence, str)
-            and isinstance(why, str)
-            and text.strip()
-        ):
-            subject = on_mind[number - 1].subject
-            found.setdefault(
-                subject,
-                ProposedView(subject, text.strip(), evidence.strip(), why.strip()),
-            )
+    for item in objects(items):
+        on = by_number(item.get("subject"), on_mind)
+        said = texts(item, "text", "evidence", "why")
+        if on is None or said is None:
+            continue
+        text, evidence, why = said
+        if text:
+            found.setdefault(on.subject, ProposedView(on.subject, text, evidence, why))
     return tuple(found.values())
 
 
 def _settled(items: object) -> tuple[ProposedStatement, ...]:
-    """What it settles about itself, each given in full; they are checked when they
-    are taken in (see settled)."""
+    """What it settles about itself, each given in full."""
     proposed = []
-    for item in _dicts(items):
-        about, text, evidence = (
-            item.get("about"),
-            item.get("text"),
-            item.get("evidence"),
-        )
-        if (
-            isinstance(about, str)
-            and isinstance(text, str)
-            and isinstance(evidence, str)
-            and about.strip()
-            and text.strip()
-        ):
-            proposed.append(
-                ProposedStatement(about.strip(), text.strip(), evidence.strip())
-            )
+    for item in objects(items):
+        said = texts(item, "about", "text", "evidence")
+        if said is None:
+            continue
+        about, text, evidence = said
+        if about and text:
+            proposed.append(ProposedStatement(about, text, evidence))
     return tuple(proposed)
 
 
 def _half_remembered(
     items: object, faded: Sequence[StoredMemory]
 ) -> tuple[HalfRemembered, ...]:
-    """The few words given for faded memories, by number, each once; their length
-    is checked when they are kept (see memory)."""
+    """The few words given for faded memories, by number, each once."""
     found: dict[int, HalfRemembered] = {}
-    for item in _dicts(items):
-        number, words = item.get("memory"), item.get("words")
-        if (
-            is_whole(number)
-            and 1 <= number <= len(faded)
-            and isinstance(words, str)
-            and words.strip()
-        ):
-            memory_id = faded[number - 1].id
-            found.setdefault(memory_id, HalfRemembered(memory_id, words.strip()))
+    for item in objects(items):
+        memory, words = by_number(item.get("memory"), faded), item.get("words")
+        if memory is not None and isinstance(words, str) and words.strip():
+            found.setdefault(memory.id, HalfRemembered(memory.id, words.strip()))
     return tuple(found.values())
 
 
 def _tips(
     items: object, know_how: Mapping[str, Sequence[Tip]]
 ) -> tuple[ProposedTip, ...]:
-    """The tips given for crafts practiced today: new ones (number 0), and ones
-    the craft has, by number, reworded or dropped. They are checked when they are
-    taken in (see knowhow)."""
+    """The tips given for crafts practiced today: new ones, and ones the craft has,
+    by number, reworded or dropped."""
     proposed = []
-    for item in _dicts(items):
-        craft, number = item.get("craft"), item.get("tip")
-        text, evidence, drop = item.get("text"), item.get("evidence"), item.get("drop")
-        if (
-            craft not in know_how
-            or not is_whole(number)
-            or not 0 <= number <= len(know_how[craft])
-            or not isinstance(text, str)
-            or not isinstance(evidence, str)
-            or not isinstance(drop, bool)
-        ):
+    for item in objects(items):
+        craft, number, drop = item.get("craft"), item.get("tip"), item.get("drop")
+        said = texts(item, "text", "evidence")
+        if craft not in know_how or said is None or not isinstance(drop, bool):
             continue
-        tip_id = know_how[craft][number - 1].id if number else None
-        if tip_id is None and (drop or not text.strip()):
-            continue
-        proposed.append(
-            ProposedTip(craft, text.strip(), evidence.strip(), tip_id, drop)
-        )
+        text, evidence = said
+        tip = by_number(number, know_how[craft])
+        if tip is not None:
+            proposed.append(ProposedTip(craft, text, evidence, tip.id, drop))
+        elif is_new(number) and text and not drop:
+            proposed.append(ProposedTip(craft, text, evidence))
     return tuple(proposed)
 
 
 def _new_craft(item: object, places: Mapping[str, str]) -> ProposedCraft | None:
-    """The craft asked for, if any, with its place given by its internal key. The
-    ask itself is checked when it is taken in (see crafts)."""
+    """The craft asked for, if any, with its place given by its internal key."""
     if not isinstance(item, dict):
         return None
-    name, place, reason, evidence = (
-        item.get("name"),
-        item.get("place"),
-        item.get("reason"),
-        item.get("evidence"),
-    )
     keys = {place_name: key for key, place_name in places.items()}
-    if not (
-        isinstance(name, str)
-        and name.strip()
-        and place in keys
-        and isinstance(reason, str)
-        and isinstance(evidence, str)
-    ):
+    place, said = item.get("place"), texts(item, "name", "reason", "evidence")
+    if not isinstance(place, str) or place not in keys or said is None:
         return None
-    return ProposedCraft(name.strip(), keys[place], reason.strip(), evidence.strip())
+    name, reason, evidence = said
+    return ProposedCraft(name, keys[place], reason, evidence) if name else None
 
 
 def _interests(
     items: object, interests: Sequence[Interest], done: Sequence[str] = ()
 ) -> tuple[ProposedInterest, ...]:
-    """The interests the day fed: held ones by number, and new ones (number 0), each
-    with the day's activity that fed it, if it was one of `done`."""
+    """The interests the day fed, held or new, each with the day's activity that fed
+    it, if it was one of `done`."""
     proposed = []
-    for item in _dicts(items):
-        number, name, evidence = (
-            item.get("interest"),
-            item.get("name"),
-            item.get("evidence"),
-        )
-        if not (
-            is_whole(number)
-            and 0 <= number <= len(interests)
-            and isinstance(name, str)
-            and isinstance(evidence, str)
-        ):
+    for item in objects(items):
+        number, activity = item.get("interest"), item.get("activity")
+        held = by_number(number, interests)
+        said = texts(item, "name", "evidence")
+        if said is None or (held is None and not is_new(number)):
             continue
-        interest_id = interests[number - 1].id if number else None
-        activity = item.get("activity")
-        if interest_id is not None or name.strip():
-            proposed.append(
-                ProposedInterest(
-                    name.strip(),
-                    evidence.strip(),
-                    interest_id,
-                    activity if activity in done else None,
-                )
-            )
+        name, evidence = said
+        if held is not None or name:
+            interest_id = held.id if held is not None else None
+            fed = activity if activity in done else None
+            proposed.append(ProposedInterest(name, evidence, interest_id, fed))
     return tuple(proposed)
 
 
-def _by_number(items: object, held: Sequence[Interest]) -> tuple[int, ...]:
-    """The internal ids of the interests `held` that it lets go of, named by number,
-    each once."""
+def _let_go_interests(items: object, held: Sequence[Interest]) -> tuple[int, ...]:
+    """The internal ids of the interests `held` that it lets go of, by number, each
+    once."""
     if not isinstance(items, list):
         return ()
-    ids = [
-        held[number - 1].id
-        for number in items
-        if is_whole(number) and 1 <= number <= len(held)
-    ]
-    return tuple(dict.fromkeys(ids))
+    going = (by_number(number, held) for number in items)
+    return tuple(dict.fromkeys(i.id for i in going if i is not None))
 
 
 def _threads(
@@ -417,43 +347,25 @@ def _threads(
     people: Mapping[str, str],
     crafts: Sequence[str],
 ) -> tuple[ProposedThread, ...]:
-    """The threads given: new ones (number 0) of a known kind, and open ones by
-    number."""
-    by_kind: dict[str, tuple[ThreadKind, str | None]] = {
-        "project": ("project", None),
-        "question": ("question", None),
-        "promise to yourself": ("promise", None),
-    }
-    for person, name in people.items():
-        by_kind[f"promise to {name}"] = ("promise", person)
+    """The threads given: open ones by number, and new ones of a known kind."""
+    kinds = thread_kinds(people)
     proposed = []
-    for item in _dicts(items):
-        number, words, evidence = (
-            item.get("thread"),
-            item.get("text"),
-            item.get("evidence"),
-        )
-        outcome, kind, craft = item.get("outcome"), item.get("kind"), item.get("craft")
-        if not (
-            is_whole(number)
-            and 0 <= number <= len(threads)
-            and outcome in OUTCOMES
-            and isinstance(words, str)
-            and isinstance(evidence, str)
-        ):
+    for item in objects(items):
+        number, outcome = item.get("thread"), item.get("outcome")
+        kind, craft = item.get("kind"), item.get("craft")
+        said = texts(item, "text", "evidence")
+        if said is None or outcome not in OUTCOMES:
             continue
-        if number:
+        words, evidence = said
+        held = by_number(number, threads)
+        if held is not None:
+            proposed.append(ProposedThread(words, evidence, outcome, held.id))
+        elif is_new(number) and kind in kinds and words:
+            thread_kind, person = kinds[kind]
             proposed.append(
                 ProposedThread(
-                    words.strip(), evidence.strip(), outcome, threads[number - 1].id
-                )
-            )
-        elif kind in by_kind and words.strip():
-            thread_kind, person = by_kind[kind]
-            proposed.append(
-                ProposedThread(
-                    words.strip(),
-                    evidence.strip(),
+                    words,
+                    evidence,
                     outcome,
                     kind=thread_kind,
                     person=person,
@@ -484,51 +396,42 @@ def _notes(items: object) -> tuple[str, ...]:
 
 
 def _lines(items: object, lines: Sequence[Line]) -> tuple[ProposedLine, ...]:
-    """The lines given, each new (number 0) or one of the `lines` it may change, by
-    number."""
+    """The lines given, each new or one of the `lines` it may change, by number."""
     proposed = []
-    for item in _dicts(items):
-        number, words, evidence = (
-            item.get("line"),
-            item.get("text"),
-            item.get("evidence"),
-        )
-        if not (
-            is_whole(number)
-            and 0 <= number <= len(lines)
-            and isinstance(words, str)
-            and words.strip()
-            and isinstance(evidence, str)
-        ):
+    for item in objects(items):
+        number = item.get("line")
+        held = by_number(number, lines)
+        said = texts(item, "text", "evidence")
+        if said is None or (held is None and not is_new(number)):
             continue
-        line_id = lines[number - 1].id if number else None
-        proposed.append(ProposedLine(words.strip(), evidence.strip(), line_id))
+        words, evidence = said
+        if words:
+            line_id = held.id if held is not None else None
+            proposed.append(ProposedLine(words, evidence, line_id))
     return tuple(proposed)
 
 
 def _let_go(items: object, lines: Sequence[Line]) -> tuple[LetGo, ...]:
-    """The `lines` it lets go of, by number, each with the evidence it gave (which
-    only one of the owner's needs), each once."""
+    """The `lines` it lets go of, by number, each with its evidence, each once."""
     going = []
-    for item in _dicts(items):
-        number, evidence = item.get("line"), item.get("evidence", "")
-        if is_whole(number) and 1 <= number <= len(lines) and isinstance(evidence, str):
-            going.append(LetGo(lines[number - 1].id, evidence.strip()))
+    for item in objects(items):
+        line, evidence = by_number(item.get("line"), lines), item.get("evidence", "")
+        if line is not None and isinstance(evidence, str):
+            going.append(LetGo(line.id, evidence.strip()))
     return tuple(dict.fromkeys(going))
 
 
 def _keeps(items: object, memories: Sequence[StoredMemory]) -> tuple[Keep, ...]:
     """The moments chosen by number, each once, at most MAX_KEPT of them."""
     chosen: dict[int, Keep] = {}
-    for item in _dicts(items):
+    for item in objects(items):
         if len(chosen) == MAX_KEPT:
             break
-        number, words = item.get("number"), item.get("words")
-        if is_whole(number) and 1 <= number <= len(memories):
-            memory = memories[number - 1]
-            if memory.id not in chosen:
-                words = words.strip() if isinstance(words, str) else ""
-                chosen[memory.id] = Keep(memory.id, words or None)
+        memory = by_number(item.get("number"), memories)
+        if memory is not None and memory.id not in chosen:
+            words = item.get("words")
+            words = words.strip() if isinstance(words, str) else ""
+            chosen[memory.id] = Keep(memory.id, words or None)
     return tuple(chosen.values())
 
 
@@ -536,7 +439,7 @@ def _beliefs(items: object, activities: Sequence[str]) -> list[ProposedBelief]:
     """The well-formed beliefs about known activities."""
     known = set(activities)
     proposed = []
-    for item in _dicts(items):
+    for item in objects(items):
         activity, effect, words = (
             item.get("activity"),
             item.get("effect"),
