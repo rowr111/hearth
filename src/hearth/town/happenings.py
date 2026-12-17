@@ -1,18 +1,11 @@
 """Small happenings: things the resident cannot control, such as an owl in the night.
 
-Now and then, at a random moment, something small happens: about every
-MEAN_GAP of town time on average, never sooner than MIN_GAP after the last, so they
-cannot be foreseen (see next_moment). What happens is made up by the model for that
-moment (see thinking.happener), or, with simple rules or when the model cannot be
-asked, picked from the list in content/happenings.toml, of those that could happen
-right then (here, at this time of day, asleep or awake), by weight. A happening
-pushes some needs up or down at once, goes in the feed, and may make a memory, so the
-resident's days never settle into one pattern. None comes again, or one much like it,
-within REPEAT_WITHIN (see too_close).
-
-A happening the model makes up moves at most MAX_NEEDS needs, each by one of SIZES,
-and is remembered at MEMORY when it is worth remembering, so whatever it says, it
-never moves the resident far.
+At random moments, MEAN_GAP of town time apart on average, something small happens:
+made up by the model, or picked by weight from content/happenings.toml among those
+that fit here and now. It moves some needs at once, goes in the feed and may make a
+memory. None comes again, or one much like it, within REPEAT_WITHIN. One made up
+moves at most MAX_NEEDS needs, each by one of SIZES, so it never moves the resident
+far.
 """
 
 import random
@@ -23,7 +16,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
-from hearth.remembering.fixation import content_words
+from hearth.errors import HearthError
+from hearth.remembering.fixation import too_close
 from hearth.toml_files import (
     entry_list,
     is_fraction,
@@ -42,10 +36,8 @@ HAPPENINGS_FILE = CONTENT_DIR / "happenings.toml"
 # soonest, in town time.
 MEAN_GAP = timedelta(hours=10)
 MIN_GAP = timedelta(minutes=30)
-# How long a happening is not repeated, nor one much like it, and how much of their
-# content words two happenings may share before they count as much alike.
+# How long a happening is not repeated, nor one much like it.
 REPEAT_WITHIN = timedelta(days=3)
-ALIKE_SHARE = 0.6
 # A made-up happening: how much it may move each need it touches, how many needs at
 # most, and how strong a memory it makes when it is worth remembering.
 type Size = Literal["small", "noticeable"]
@@ -54,7 +46,7 @@ MAX_NEEDS = 2
 MEMORY = 0.4
 
 
-class HappeningsError(Exception):
+class HappeningsError(HearthError):
     """content/happenings.toml has a mistake in it."""
 
 
@@ -88,20 +80,6 @@ def next_moment(after: datetime, rng: random.Random) -> datetime:
     as likely as the next to be the one)."""
     rest = (MEAN_GAP - MIN_GAP).total_seconds()
     return after + MIN_GAP + timedelta(seconds=rng.expovariate(1 / rest))
-
-
-def too_close(words: str, recent: Sequence[str]) -> bool:
-    """Whether a happening is one of the recent ones, or reads much like one: they
-    share most of their content words."""
-    mine = content_words(words)
-    for other in recent:
-        if words == other:
-            return True
-        theirs = content_words(other)
-        shared = len(mine & theirs) / max(1, min(len(mine), len(theirs)))
-        if mine and theirs and shared >= ALIKE_SHARE:
-            return True
-    return False
 
 
 def made_up(

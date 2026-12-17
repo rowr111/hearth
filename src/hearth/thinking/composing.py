@@ -51,15 +51,12 @@ from hearth.making.tunes import (
 from hearth.making.unread import Unread
 from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
 from hearth.remembering.memory import FeedEntry
-from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.answers import object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_big_model, can_ask_big_model
-from hearth.thinking.prompts import bulleted, day_lines, held_texts, introduction
-from hearth.thinking.providers.request import Provider
+from hearth.thinking.brain import ModelThinker, Question
+from hearth.thinking.prompts import bulleted, day_lines, introduction
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
     Showing,
@@ -261,42 +258,36 @@ class ScriptedComposer:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelComposer:
-    """Making up a tune with the big model, at medium effort, and going back over
-    it; never the small one, so when the day's allowance no longer allows the big
-    one, it does not play."""
-
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
+class ModelComposer(ModelThinker):
+    """Makes up a tune and goes back over it with the big model only, so it does not
+    play once the allowance no longer allows that."""
 
     def can_play(self) -> bool:
-        return can_ask_big_model(self.provider, self.budget)
+        return self.brain.can_ask_big_model()
 
     def compose(self, context: TuneContext) -> Composed | None:
-        text = ask_big_model(
-            self.provider,
-            self.budget,
-            compose_system_prompt(self.identity, held_texts(self.character)),
-            compose_prompt(context),
-            COMPOSE_MAX_TOKENS,
-            COMPOSE_SCHEMA,
-            "make up a tune",
-            "make up a tune",
+        text = self.brain.ask_big_model(
+            Question(
+                system=compose_system_prompt(self.identity, self.held_texts),
+                prompt=compose_prompt(context),
+                max_tokens=COMPOSE_MAX_TOKENS,
+                schema=COMPOSE_SCHEMA,
+                doing="make up a tune",
+                to="make up a tune",
+            )
         )
         return parse_composed(text) if text is not None else None
 
     def listen(self, context: ListenContext) -> Listened | None:
-        text = ask_big_model(
-            self.provider,
-            self.budget,
-            listen_system_prompt(self.identity, held_texts(self.character)),
-            listen_prompt(context),
-            LISTEN_MAX_TOKENS,
-            LISTEN_SCHEMA,
-            "go back over its tune",
-            "make up a tune",
+        text = self.brain.ask_big_model(
+            Question(
+                system=listen_system_prompt(self.identity, self.held_texts),
+                prompt=listen_prompt(context),
+                max_tokens=LISTEN_MAX_TOKENS,
+                schema=LISTEN_SCHEMA,
+                doing="go back over its tune",
+                to="make up a tune",
+            )
         )
         return parse_listened(text) if text is not None else None
 

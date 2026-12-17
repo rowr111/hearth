@@ -11,6 +11,7 @@ from fakes import reply as fake_reply
 
 from hearth import storage
 from hearth.resident.identity import Identity
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.translator import (
     ANSWER_SCHEMA,
@@ -66,7 +67,7 @@ def budget(tmp_path):
 
 def translator(budget, answer=ANSWER, stop_reason="end_turn"):
     client = FakeClient(reply(answer, stop_reason))
-    return ModelTranslator(claude(client), RESIDENT, budget, TERMS), client
+    return ModelTranslator(Brain(claude(client), budget), RESIDENT, TERMS), client
 
 
 def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
@@ -135,7 +136,9 @@ def test_a_model_that_cannot_be_reached_is_no_fault_of_the_texts(budget):
         request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     )
     # Twice, as it is asked again.
-    translate = ModelTranslator(claude(FakeClient(down, down)), RESIDENT, budget, TERMS)
+    translate = ModelTranslator(
+        Brain(claude(FakeClient(down, down)), budget), RESIDENT, TERMS
+    )
     assert translate.translate(TEXTS) is None
 
 

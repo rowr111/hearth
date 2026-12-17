@@ -13,6 +13,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from hearth.errors import HearthError
+
 MIGRATIONS: tuple[str, ...] = (
     # Version 1: a small key/value table for facts about the database itself,
     # the resident's current state, the live feed and short-term memories,
@@ -803,7 +805,7 @@ TABLES = frozenset(
 )
 
 
-class StorageError(Exception):
+class StorageError(HearthError):
     """The database cannot be opened or brought up to date."""
 
 

@@ -23,6 +23,7 @@ from hearth import storage
 from hearth.remembering.lookups import Source, Topic
 from hearth.searching.opening import OpenError
 from hearth.searching.searxng import Result, SearchError
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.looking import (
     DECLINED,
@@ -103,7 +104,7 @@ def budget(tmp_path):
 
 
 def look_up(client, budget, topic=MOSS, before=()):
-    looker = ModelLooker(claude(client), IDENTITY, budget)
+    looker = ModelLooker(Brain(claude(client), budget), IDENTITY)
     return looker.look_up(LookupContext(topic, list(before)))
 
 
@@ -327,7 +328,9 @@ def searching(*answers, results=RESULTS, pages=PAGES, budget):
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, USED),))
     search = FakeSearch(results)
     opener = FakeOpener(pages)
-    return SearchingLooker(provider, IDENTITY, budget, search, opener), provider
+    return SearchingLooker(
+        Brain(provider, budget), IDENTITY, search=search, opener=opener
+    ), provider
 
 
 def search_up(looker, topic=MOSS, before=()):

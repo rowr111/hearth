@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from hearth.errors import HearthError
+
 if sys.platform == "win32":
     import msvcrt
 
@@ -35,7 +37,7 @@ else:
         fcntl.flock(fd, fcntl.LOCK_UN)
 
 
-class RunLockError(Exception):
+class RunLockError(HearthError):
     """Another hearth already runs on this data folder."""
 
 

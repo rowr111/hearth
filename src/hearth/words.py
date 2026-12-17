@@ -92,6 +92,20 @@ def join(items: Iterable[str], last: str = " and ") -> str:
     return ", ".join(items[:-1]) + last + items[-1]
 
 
+def listed(heading: str, items: Iterable[str]) -> list[str]:
+    """`heading` over each of `items` on a line of its own after a dash; nothing
+    without items."""
+    dashed = [f"- {item}" for item in items]
+    return [heading, *dashed] if dashed else []
+
+
+def numbered(heading: str, items: Iterable[str]) -> list[str]:
+    """`heading` over each of `items` on a line of its own, numbered from 1; nothing
+    without items."""
+    lines = [f"{number}. {item}" for number, item in enumerate(items, start=1)]
+    return [heading, *lines] if lines else []
+
+
 def times(count: int) -> str:
     """How often, in words: "once", "3 times"."""
     return "once" if count == 1 else f"{count} times"

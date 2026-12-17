@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hearth.config import CONTENT_DIR
+from hearth.errors import HearthError
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.toml_files import read_toml, same_keys, text
 from hearth.town.finds import Find
@@ -31,7 +32,7 @@ PLACE_WORDS = ("name", "where", "go", "going")
 ACTIVITY_WORDS = ("label", "doing")
 
 
-class TownWordsError(ValueError):
+class TownWordsError(HearthError):
     """A language's words for the town cannot be used as they are."""
 
 

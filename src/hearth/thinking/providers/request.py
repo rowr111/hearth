@@ -1,23 +1,12 @@
 """What a model job asks a model, and what comes back, whichever provider answers.
 
-A job builds a Request: the model, the system prompt (and whether it comes again
-unchanged call after call, so a provider that can keep it between calls should), the
-one prompt, how long the answer may be (the provider adds THINKING_ROOM for any
-thinking first), how much effort to spend on it, and, when
-the job needs them, a JSON schema the answer must follow, limits for looking things
-up on the web while answering, and a picture to look at, with its kind, which goes
-before the prompt (a model that cannot see one answers with an error, as Unreachable
-says).
-The provider sends it its own way and gives
-back an Answer: the text, how it stopped, and, for a look-up, the pages it read or
-found and how many searches and pages it took.
-
-Each attempt a provider is billed for is told to the caller as soon as it is known,
-with the model that made it (see calls), so it is counted even if a later part of
-the same call fails. A model that cannot be reached, or answers with an error,
-raises Unreachable: nothing was paid.
+A job builds a Request, which the provider sends its own way, giving back an Answer.
+Each attempt a provider is billed for is told to the caller as soon as it is known
+(see brain), so it counts even if a later part of the same call fails. A model that
+cannot be reached, or answers with an error, raises Unreachable: nothing was paid.
 """
 
+from base64 import b64encode
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -52,19 +41,22 @@ class LookUp:
 
 @dataclass(frozen=True, slots=True)
 class Picture:
-    """A picture to look at: its bytes, and their kind ("image/webp")."""
+    """A picture to look at, before the prompt: its bytes, and their kind
+    ("image/webp"). A model that cannot see one answers with an error."""
 
     data: bytes
     kind: str
 
+    def base64(self) -> str:
+        """The picture's bytes as base64 text."""
+        return b64encode(self.data).decode("ascii")
+
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    """`repeated` says the system prompt comes again unchanged call after call, so
-    a provider that can keep it between calls should. `schema` is the JSON schema
-    the answer must follow, if any, `look_up` the limits for looking things up on
-    the web while answering, if it may, and `image` a picture to look at with the
-    prompt, if any."""
+    """`repeated` says the system prompt comes again unchanged, for a provider that
+    can keep it between calls. `schema` is the JSON the answer must follow,
+    `look_up` the limits on looking things up, and `image` a picture to look at."""
 
     model: str
     system: str
@@ -87,12 +79,10 @@ class Page:
 
 @dataclass(frozen=True, slots=True)
 class Answer:
-    """`text` is what it said; for a look-up, what it said after its last search or
-    page read, so what it said along the way ("I'll search for that") is left out.
-    `stopped` is how it ended, and `reason` the provider's own word for it, for the
-    log. For a look-up, `read` are the pages it opened or cited, `found` what its
-    searches came up with, in order, and `searches` and `pages` how many it made
-    and read."""
+    """`text` is what it said (for a look-up, only after its last search or page).
+    `stopped` is how it ended, and `reason` the provider's own word for it. For a
+    look-up, `read` are the pages it opened or cited, `found` what its searches
+    came up with, and `searches` and `pages` how many it made and read."""
 
     text: str
     stopped: Stopped

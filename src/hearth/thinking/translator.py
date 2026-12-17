@@ -13,10 +13,9 @@ from typing import Any, Protocol
 
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import list_of, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask
+from hearth.thinking.brain import Brain
 from hearth.thinking.prompts import bulleted, town_named
-from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.thinking.providers.request import Request, Unreachable
 from hearth.toml_files import is_whole
 
 log = logging.getLogger(__name__)
@@ -78,14 +77,12 @@ class ScriptedTranslator:
 class ModelTranslator:
     def __init__(
         self,
-        provider: Provider,
+        brain: Brain,
         resident: Identity,
-        budget: Budget,
         terms: Mapping[str, str],
     ) -> None:
         """`terms` are the town's words, English to Japanese."""
-        self.provider = provider
-        self.budget = budget
+        self.brain = brain
         self.system = translator_system_prompt(resident, terms)
         # What a text's kind names as {resident} and {owner}.
         self.names = {"resident": resident.name, "owner": resident.keeper}
@@ -93,8 +90,8 @@ class ModelTranslator:
     def translate(
         self, texts: Sequence[tuple[str, str]]
     ) -> dict[str, dict[str, str]] | None:
-        model = self.provider.routine_model
-        if not self.budget.allows_translating(model):
+        model = self.brain.provider.routine_model
+        if not self.brain.budget.allows_translating(model):
             return None
         named = [(text, kind.format_map(self.names)) for text, kind in texts]
         request = Request(
@@ -107,9 +104,7 @@ class ModelTranslator:
             repeated=True,
         )
         try:
-            answer = ask(
-                self.provider, self.budget, request, "translate", translating=True
-            )
+            answer = self.brain.ask(request, "translate", translating=True)
         except Unreachable:
             return None
         if answer is None:

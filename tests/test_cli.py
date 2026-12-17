@@ -8,12 +8,12 @@ import sys
 import pytest
 
 from hearth import cli
-from hearth.frontdoor.deploy import DeployError
-from hearth.site.townwords import TownWordsError
-from hearth.site.words import WordsError
+from hearth.errors import HearthError
 
 
-@pytest.mark.parametrize("kind", [WordsError, TownWordsError, DeployError])
+@pytest.mark.parametrize(
+    "kind", HearthError.__subclasses__(), ids=lambda kind: kind.__name__
+)
 def test_a_hearth_error_is_said_in_one_line(kind, monkeypatch, capsys):
     def broken(args):
         raise kind("something is amiss")

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hearth.config import PROJECT_ROOT
+from hearth.errors import HearthError
 from hearth.languages import ENGLISH, LANGUAGES
 from hearth.toml_files import read_toml, same_keys
 
@@ -39,7 +40,7 @@ FORM_NAMES = frozenset({"zero", "one", "two", "few", "many", "other"})
 type Entry = str | Mapping[str, str]
 
 
-class WordsError(ValueError):
+class WordsError(HearthError):
     """The wording cannot be used as it is."""
 
 

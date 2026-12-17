@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
+from hearth.errors import HearthError
 from hearth.storage import (
     db_time,
     exists,
@@ -66,7 +67,7 @@ _KEPT = "status = 'kept'"
 RECENT_WITHIN = timedelta(days=7)
 
 
-class FindsError(Exception):
+class FindsError(HearthError):
     """The list of finds (content/finds.toml) has a mistake in it."""
 
 

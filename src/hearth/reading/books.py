@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 from hearth import storage
 from hearth.config import CONTENT_DIR
+from hearth.errors import HearthError
 from hearth.languages import LANGUAGES
 from hearth.storage import db_time, how_many, parse_db_time
 from hearth.toml_files import (
@@ -78,7 +79,7 @@ SENTENCE_END = re.compile(r"[.!?][\"')\]]*$")
 JAPANESE_STOP = chr(0x3002)
 
 
-class BooksError(ValueError):
+class BooksError(HearthError):
     """The list of books cannot be read: why, in a sentence."""
 
 

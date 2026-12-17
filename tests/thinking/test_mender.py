@@ -10,6 +10,7 @@ from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
 from hearth.thinking.mending import (
     LookedOver,
@@ -47,7 +48,7 @@ def make(conn, *replies, allowance=3.0):
         *(fake_reply(json.dumps(r), model=ROUTINE_MODEL) for r in replies)
     )
     budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelMender(claude(client), IDENTITY, budget), client
+    return ModelMender(Brain(claude(client), budget), IDENTITY), client
 
 
 def test_looking_over_it_is_told_the_shelf_in_words_with_its_notes(conn):
@@ -132,7 +133,7 @@ def test_once_the_allowance_is_spent_it_chooses_as_with_simple_rules(conn):
 def test_an_answer_that_is_not_json_is_no_choice(conn):
     client = FakeClient(fake_reply("not json", model=ROUTINE_MODEL))
     budget = Budget(conn, ManualClock(AFTERNOON), 3.0, PRICES)
-    mender = ModelMender(claude(client), IDENTITY, budget)
+    mender = ModelMender(Brain(claude(client), budget), IDENTITY)
     assert mender.look_over(AFTERNOON, shelf(conn)) == LookedOver()
 
 

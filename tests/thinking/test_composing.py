@@ -13,6 +13,7 @@ from fakes import reply as fake_reply
 
 from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS, describe, read_tune
 from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
 from hearth.thinking.composing import (
     SCRIPTED,
@@ -64,7 +65,7 @@ def listening():
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelComposer(claude(client), IDENTITY, budget), budget
+    return ModelComposer(Brain(claude(client), budget), IDENTITY), budget
 
 
 def test_it_is_told_how_to_play_and_to_keep_to_a_gentle_town():

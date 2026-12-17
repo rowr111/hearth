@@ -2,15 +2,17 @@
 
 import json
 import random
+from dataclasses import replace
 from datetime import datetime
 from random import Random
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeProvider
+from fakes import PRICES, RESIDENT, ROUTINE_MODEL, FakeProvider
 from gifting import ideas, many_ideas
 
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.finder import MAX_WORDS, MAX_WRONG_WORDS
+from hearth.thinking.made_up import MAX_WORDS, MAX_WRONG_WORDS
 from hearth.thinking.offering import (
     OFFERINGS_SCHEMA,
     WRITTEN,
@@ -82,7 +84,7 @@ def answer(text, stopped="done"):
 def offerer(conn, *answers, allowance=3.0):
     budget = Budget(conn, ManualClock(NOW), allowance, PRICES)
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, Usage(1500, 400)),))
-    return ModelOfferer(provider, "raccoon", budget, LISTED), provider
+    return ModelOfferer(Brain(provider, budget), RESIDENT, LISTED), provider
 
 
 def kinds(offered):
@@ -102,7 +104,7 @@ def test_it_asks_the_small_model_once_for_two_of_each_kind(conn):
     assert request.model == ROUTINE_MODEL
     assert request.schema == OFFERINGS_SCHEMA
     assert OFFERINGS_SCHEMA["required"] == ["food", "trinket", "mend"]
-    assert request.system == offerer_system_prompt("raccoon")
+    assert request.system == offerer_system_prompt(RESIDENT)
     assert request.prompt == offer_prompt(LATELY, *drawn(SHOWN, LISTED, Random(1)))
     assert offer_prompt([]).startswith("Make up today's gifts")
 
@@ -142,7 +144,7 @@ def test_with_no_ideas_the_examples_are_listed_ones_and_there_are_no_themes():
 
 
 def test_the_instructions_keep_gifts_gentle_and_safe():
-    system = offerer_system_prompt("raccoon", "Scrapwood")
+    system = offerer_system_prompt(replace(RESIDENT, town="Scrapwood"))
     assert "lives on its own in Scrapwood, a quiet little town" in system
     assert "each visitor has 2 of each kind of their own" in system
     # No gift of its own to copy, but the ones showing how one is written.
@@ -238,7 +240,9 @@ def test_how_a_gift_is_written_is_shown_with_none_of_the_list_s(conn):
     plum = Gift("food", "a plum", "a plum, still cold")
     listed = [cake, plum, *(gift for gift in LISTED if gift.kind != "food")]
     budget = Budget(conn, ManualClock(NOW), 3.0, PRICES)
-    offering = ModelOfferer(FakeProvider(Unreachable()), "raccoon", budget, listed)
+    offering = ModelOfferer(
+        Brain(FakeProvider(Unreachable()), budget), RESIDENT, listed
+    )
     offered = offering.offer([], random.Random(1))
     assert {gift.name for gift, _ in offered if gift.kind == "food"} == {
         "a honey cake",

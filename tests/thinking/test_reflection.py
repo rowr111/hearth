@@ -40,11 +40,11 @@ from hearth.resident.knowhow import MAX_PER_CRAFT, ProposedTip, Tip
 from hearth.resident.settled import SETTLED_A_NIGHT, ProposedStatement, Statement
 from hearth.resident.threads import MAX_OPEN, ProposedThread, Thread
 from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.providers.claude import FALLBACK_BETA
 from hearth.thinking.reflection import (
     ModelReflector,
-    OnMind,
     ReflectionContext,
     ReflectionUnavailable,
     ScriptedReflector,
@@ -57,6 +57,8 @@ from hearth.thinking.reflection_answer import (
     MAX_KEPT,
     HalfRemembered,
     Keep,
+    OnMind,
+    Shown,
     parse_reflection,
     reflection_schema,
 )
@@ -129,7 +131,7 @@ def reply(beliefs, model=WRITING_MODEL, stop_reason="end_turn", keep=()):
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(NIGHT), allowance, PRICES)
-    return ModelReflector(claude(client), IDENTITY, budget), budget
+    return ModelReflector(Brain(claude(client), budget), IDENTITY), budget
 
 
 # --- The reflection day -----------------------------------------------------------
@@ -347,8 +349,11 @@ def test_the_reflection_system_prompt_asks_only_for_what_the_measurements_show()
 
 def test_unusable_answers_are_refused_and_stray_beliefs_dropped():
     activities = ["tinker at the workbench"]
-    assert parse_reflection("not json", activities, MEMORIES) is None
-    assert parse_reflection(json.dumps({"beliefs": "x"}), activities, MEMORIES) is None
+    assert parse_reflection("not json", Shown(activities, MEMORIES)) is None
+    assert (
+        parse_reflection(json.dumps({"beliefs": "x"}), Shown(activities, MEMORIES))
+        is None
+    )
     good_and_bad = json.dumps(
         {
             "beliefs": [
@@ -371,7 +376,7 @@ def test_unusable_answers_are_refused_and_stray_beliefs_dropped():
             ]
         }
     )
-    parsed = parse_reflection(good_and_bad, activities, MEMORIES)
+    parsed = parse_reflection(good_and_bad, Shown(activities, MEMORIES))
     assert [p.text for p in parsed.beliefs] == ["Yes."]
 
 
@@ -391,7 +396,7 @@ def test_only_moments_on_offer_are_kept_each_once_and_at_most_three():
             ]
         }
     )
-    reflection = parse_reflection(answer, [], MEMORIES)
+    reflection = parse_reflection(answer, Shown(memories=MEMORIES))
     assert reflection.beliefs is None
     assert reflection.keep == (
         Keep(12, "The Keeper wrote to me!"),
@@ -401,7 +406,7 @@ def test_only_moments_on_offer_are_kept_each_once_and_at_most_three():
 
 
 def test_the_answer_shape_limits_activities_and_effects():
-    schema = reflection_schema(["tinker at the workbench"])
+    schema = reflection_schema(Shown(["tinker at the workbench"]))
     assert schema["required"] == [
         "summary",
         "beliefs",
@@ -512,7 +517,7 @@ def test_lines_are_read_by_number_and_let_go_of_by_number():
             ],
         }
     )
-    reflection = parse_reflection(answer, [], [], LINES)
+    reflection = parse_reflection(answer, Shown(lines=LINES))
     assert reflection.character == (
         ProposedLine("I am braver than I was.", "x y z"),
         ProposedLine("I love the rain.", "a b c", 22),
@@ -597,7 +602,7 @@ def test_the_summary_and_notes_are_read_within_their_limits():
             "One too many.",
         ],
     }
-    reflection = parse_reflection(json.dumps(answer), [], [])
+    reflection = parse_reflection(json.dumps(answer), Shown())
     assert reflection.summary == "The clock ticks again."
     assert reflection.notes == (
         "Oil the hinge.",
@@ -605,7 +610,7 @@ def test_the_summary_and_notes_are_read_within_their_limits():
         "Look for brass screws.",
     )
     for summary in ("   ", "x" * (MAX_SUMMARY_CHARS + 1), 3):
-        bad = parse_reflection(json.dumps({"summary": summary}), [], [])
+        bad = parse_reflection(json.dumps({"summary": summary}), Shown())
         assert bad.summary is None
 
 
@@ -665,7 +670,7 @@ def test_the_reflection_system_prompt_explains_threads_and_notes():
 
 
 def test_the_answer_shape_names_promises_by_whom_they_are_to():
-    schema = reflection_schema([], PEOPLE, ["tinkering", "writing"])
+    schema = reflection_schema(Shown(people=PEOPLE, crafts=["tinkering", "writing"]))
     item = schema["properties"]["threads"]["items"]["properties"]
     assert item["kind"]["enum"] == [
         "project",
@@ -733,7 +738,7 @@ def test_threads_are_read_by_number_and_new_ones_by_kind():
         }
     )
     reflection = parse_reflection(
-        answer, [], [], threads=THREADS, people=PEOPLE, crafts=["tinkering"]
+        answer, Shown(threads=THREADS, people=PEOPLE, crafts=["tinkering"])
     )
     assert reflection.threads == (
         ProposedThread(
@@ -806,7 +811,7 @@ def test_interests_are_read_by_number_and_new_ones_by_name():
             "let_go_interests": [3, 3, 0, 8],
         }
     )
-    reflection = parse_reflection(answer, [], [], interests=INTERESTS)
+    reflection = parse_reflection(answer, Shown(interests=INTERESTS))
     assert reflection.interests == (
         ProposedInterest("moths", "a pale moth", 42),
         ProposedInterest("herbs", "the herbs"),
@@ -853,7 +858,7 @@ def test_what_it_did_today_is_offered_for_what_fed_an_interest():
     done = ["tinker at the workbench", "skip stones"]
     text = reflection_prompt(replace(CONTEXT, interests=INTERESTS, done=done))
     assert "What you did today: tinker at the workbench, skip stones." in text
-    schema = reflection_schema([], done=done)
+    schema = reflection_schema(Shown(done=done))
     item = schema["properties"]["interests"]["items"]
     assert item["properties"]["activity"]["enum"] == [*done, "none"]
     assert "activity" in item["required"]
@@ -875,7 +880,7 @@ def test_what_fed_an_interest_is_kept_only_if_it_was_done_today():
         }
     )
     reflection = parse_reflection(
-        answer, [], [], interests=INTERESTS, done=["skip stones"]
+        answer, Shown(interests=INTERESTS, done=["skip stones"])
     )
     assert reflection.interests == (
         ProposedInterest("moths", "a", 42, "skip stones"),
@@ -917,7 +922,7 @@ def test_the_reflection_prompt_says_when_there_is_no_room_for_another_craft():
 
 
 def test_the_answer_shape_offers_the_places_by_name():
-    schema = reflection_schema([], places=PLACES)
+    schema = reflection_schema(Shown(places=PLACES))
     craft = schema["properties"]["new_craft"]
     assert craft["properties"]["place"]["enum"] == [
         "home",
@@ -963,7 +968,7 @@ def test_the_answer_shape_offers_the_places_by_name():
 )
 def test_a_craft_asked_for_is_read_with_its_place_by_key(asked, expected):
     answer = json.dumps({"new_craft": asked})
-    assert parse_reflection(answer, [], [], places=PLACES).new_craft == expected
+    assert parse_reflection(answer, Shown(places=PLACES)).new_craft == expected
 
 
 def test_claude_is_offered_the_town_s_places(conn):
@@ -1009,14 +1014,14 @@ def test_set_aside_crafts_can_be_taken_up_by_name():
     since = day_text(day_number(aside.set_aside_at))
     assert f"Crafts you have set aside: weaving (since {since})." in text
     assert "You have room to take one up again." in text
-    schema = reflection_schema([], set_aside=["weaving"])
+    schema = reflection_schema(Shown(set_aside=["weaving"]))
     assert schema["properties"]["take_up"]["enum"] == ["weaving", ""]
-    assert "take_up" not in reflection_schema([])["properties"]
+    assert "take_up" not in reflection_schema(Shown())["properties"]
     answer = json.dumps({"take_up": "weaving"})
-    assert parse_reflection(answer, [], [], set_aside=["weaving"]).take_up == "weaving"
-    assert parse_reflection(answer, [], []).take_up is None
+    assert parse_reflection(answer, Shown(set_aside=["weaving"])).take_up == "weaving"
+    assert parse_reflection(answer, Shown()).take_up is None
     blank = json.dumps({"take_up": ""})
-    assert parse_reflection(blank, [], [], set_aside=["weaving"]).take_up is None
+    assert parse_reflection(blank, Shown(set_aside=["weaving"])).take_up is None
 
 
 def test_the_reflection_system_prompt_explains_setting_crafts_aside():
@@ -1059,11 +1064,11 @@ def test_the_reflection_prompt_lists_each_practiced_craft_s_tips_and_notes():
 
 
 def test_the_answer_shape_has_tips_only_for_crafts_practiced_today():
-    schema = reflection_schema([], know_crafts=["tinkering"])
+    schema = reflection_schema(Shown(know_how={"tinkering": []}))
     item = schema["properties"]["know_how"]["items"]
     assert item["properties"]["craft"]["enum"] == ["tinkering"]
     assert item["required"] == ["craft", "tip", "text", "evidence", "drop"]
-    assert "know_how" not in reflection_schema([])["properties"]
+    assert "know_how" not in reflection_schema(Shown())["properties"]
 
 
 def test_tips_are_read_new_by_number_0_and_others_by_their_number():
@@ -1122,7 +1127,7 @@ def test_tips_are_read_new_by_number_0_and_others_by_their_number():
             ]
         }
     )
-    tips = parse_reflection(answer, [], [], know_how={"tinkering": [OILED]}).know_how
+    tips = parse_reflection(answer, Shown(know_how={"tinkering": [OILED]})).know_how
     assert tips == (
         ProposedTip("tinkering", "Count gears.", "e"),
         ProposedTip("tinkering", "Oil it, then fit it.", "e", OILED.id),
@@ -1155,12 +1160,12 @@ def test_the_reflection_prompt_shows_faded_memories_to_half_remember():
 
 
 def test_the_answer_shape_asks_for_half_remembered_words_only_when_any_faded():
-    schema = reflection_schema([], faded=True)
+    schema = reflection_schema(Shown(faded=FADED))
     assert schema["properties"]["half_remembered"]["items"]["required"] == [
         "memory",
         "words",
     ]
-    assert "half_remembered" not in reflection_schema([])["properties"]
+    assert "half_remembered" not in reflection_schema(Shown())["properties"]
 
 
 def test_half_remembered_words_are_read_by_number_each_once():
@@ -1174,7 +1179,7 @@ def test_half_remembered_words_are_read_by_number_each_once():
             ]
         }
     )
-    reflection = parse_reflection(answer, [], [], faded=FADED)
+    reflection = parse_reflection(answer, Shown(faded=FADED))
     assert reflection.half_remembered == (HalfRemembered(32, "rain, and a note"),)
 
 
@@ -1238,7 +1243,7 @@ def test_what_it_settles_is_read_when_given_in_full():
             ]
         }
     )
-    reflection = parse_reflection(answer, [], [])
+    reflection = parse_reflection(answer, Shown())
     assert reflection.settled == (
         ProposedStatement("favorite color", "Blue.", "is blue"),
     )
@@ -1291,14 +1296,14 @@ def test_the_system_prompt_asks_for_views_from_what_it_said():
 
 
 def test_the_answer_shape_asks_for_views_only_when_something_is_on_its_mind():
-    schema = reflection_schema([], on_mind=True)
+    schema = reflection_schema(Shown(on_mind=[STREAM, TINKERING]))
     assert schema["properties"]["views"]["items"]["required"] == [
         "subject",
         "text",
         "evidence",
         "why",
     ]
-    assert "views" not in reflection_schema([])["properties"]
+    assert "views" not in reflection_schema(Shown())["properties"]
 
 
 def test_views_are_read_by_number_each_subject_once():
@@ -1312,7 +1317,7 @@ def test_views_are_read_by_number_each_subject_once():
             ]
         }
     )
-    reflection = parse_reflection(answer, [], [], on_mind=[STREAM, TINKERING])
+    reflection = parse_reflection(answer, Shown(on_mind=[STREAM, TINKERING]))
     assert reflection.views == (
         ProposedView("craft:tinkering", "Calm.", "slipped", ""),
     )

@@ -10,6 +10,7 @@ from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
 from hearth.making.cabinet import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
 from hearth.thinking.tidying import (
     Filing,
@@ -122,7 +123,7 @@ def test_an_answer_that_cannot_be_read_makes_no_moves(text):
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelTidier(claude(client), IDENTITY, budget), budget
+    return ModelTidier(Brain(claude(client), budget), IDENTITY), budget
 
 
 def test_the_small_model_tidies_with_a_fixed_answer_shape(conn):

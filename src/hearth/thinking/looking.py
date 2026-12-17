@@ -30,20 +30,18 @@ running without a model, reads nothing and costs nothing.
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Protocol
 from urllib.parse import urlsplit
 
 from hearth.remembering.lookups import Source, Topic, sites
-from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.searching.opening import Opener, OpenError
 from hearth.searching.page_text import page_text
 from hearth.searching.searxng import Result, Search, SearchError
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import allowed, call_or_none
-from hearth.thinking.prompts import bulleted, held_texts, introduction
-from hearth.thinking.providers.request import Answer, LookUp, Provider, Request
+from hearth.thinking.brain import ModelThinker
+from hearth.thinking.prompts import bulleted, introduction
+from hearth.thinking.providers.request import Answer, LookUp, Request
 from hearth.words import cut, one_line, shorten
 
 log = logging.getLogger(__name__)
@@ -153,53 +151,44 @@ class ScriptedLooker:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelLooker:
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
-
+class ModelLooker(ModelThinker):
     def look_up(self, context: LookupContext) -> LookedUp | None:
         """Look it up with the small model, or None if that is not within the day's
         allowance, cannot be reached, or stops early other than by refusing."""
-        model = self.provider.routine_model
-        if not allowed(self.budget, model, "look anything up"):
+        model = self.brain.provider.routine_model
+        if not self.brain.allowed(model, "look anything up"):
             return None
-        lines = held_texts(self.character)
         request = Request(
             model=model,
-            system=lookup_system_prompt(self.identity, lines),
+            system=lookup_system_prompt(self.identity, self.held_texts),
             prompt=lookup_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="low",
             look_up=LOOK_UP,
         )
-        answer = call_or_none(self.provider, self.budget, request, "look something up")
+        answer = self.brain.call_or_none(request, "look something up")
         if answer is None:
             return None
         return _found(answer, answer.searches, answer.pages, sources_in(answer))
 
 
 @dataclass(frozen=True, slots=True)
-class SearchingLooker:
-    """Looks things up through a search service (`search`), opening pages with
-    `opener`, and the small model reading them, as the module says."""
+class SearchingLooker(ModelThinker):
+    """Looks things up through `search`, opening pages with `opener`, and reads them
+    with the small model."""
 
-    provider: Provider
-    identity: Identity
-    budget: Budget
+    _: KW_ONLY
     search: Search
     opener: Opener
-    character: Character | None = None
 
     def look_up(self, context: LookupContext) -> LookedUp | None:
         """Look it up, or None if that is not within the day's allowance, the
         model or the search service cannot be reached, nothing comes up or opens,
         or an answer stops early other than by refusing."""
-        model = self.provider.routine_model
-        if not allowed(self.budget, model, "look anything up"):
+        model = self.brain.provider.routine_model
+        if not self.brain.allowed(model, "look anything up"):
             return None
-        lines = held_texts(self.character)
+        lines = self.held_texts
         asked = self._search_words(context, lines)
         if asked is None:
             return None
@@ -220,7 +209,7 @@ class SearchingLooker:
         titles = {result.url: result.title for result in results}
         readable = [r.url for r in results if not little_to_read(r.url)]
         pages = self._open(readable, titles)
-        if not allowed(self.budget, model, "read what it found"):
+        if not self.brain.allowed(model, "read what it found"):
             return None
         request = Request(
             model=model,
@@ -229,7 +218,7 @@ class SearchingLooker:
             max_tokens=MAX_TOKENS,
             effort="low",
         )
-        answer = call_or_none(self.provider, self.budget, request, "look something up")
+        answer = self.brain.call_or_none(request, "look something up")
         if answer is None:
             return None
         return _found(
@@ -244,17 +233,15 @@ class SearchingLooker:
         self, context: LookupContext, lines: Sequence[str]
     ) -> Answer | None:
         """The answer to what it types into the search box, or None if the model
-        cannot be reached or its answer was cut short (see calls.call_or_none)."""
+        cannot be reached or its answer was cut short."""
         request = Request(
-            model=self.provider.routine_model,
+            model=self.brain.provider.routine_model,
             system=search_words_system_prompt(self.identity, lines),
             prompt=search_words_prompt(context),
             max_tokens=MAX_WORDS_TOKENS,
             effort="low",
         )
-        return call_or_none(
-            self.provider, self.budget, request, "choose what to search for"
-        )
+        return self.brain.call_or_none(request, "choose what to search for")
 
     def _open(self, urls: Sequence[str], titles: dict[str, str]) -> list[ReadPage]:
         """The pages that open of the first PAGES_TRIED, at most MAX_PAGES, each

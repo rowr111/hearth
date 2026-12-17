@@ -10,6 +10,7 @@ from fakes import RESIDENT as IDENTITY
 from fakes import reply as fake_reply
 
 from hearth.reading.books import FINISHED, PUT_DOWN, READING, Book, Pages
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
 from hearth.thinking.reading import (
     MOST_STRUCK_CHARS,
@@ -95,7 +96,9 @@ def sitting(pages=PAGES, last_time=None):
 
 def make(conn, client, allowance=3.0, rng=None):
     budget = Budget(conn, ManualClock(EVENING), allowance, PRICES)
-    reader = ModelReader(claude(client), IDENTITY, budget, rng=rng or random.Random())
+    reader = ModelReader(
+        Brain(claude(client), budget), IDENTITY, rng=rng or random.Random()
+    )
     return reader, budget
 
 

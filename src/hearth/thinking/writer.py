@@ -24,12 +24,10 @@ from hearth.mail.letters import Letter
 from hearth.remembering.diary import Entry
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
-from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import json_object, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_or_none, ask_small_model, writing_model
+from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.pieces import (
     PIECE_SCHEMA,
     PieceContext,
@@ -41,14 +39,13 @@ from hearth.thinking.pieces import (
 from hearth.thinking.prompts import (
     bulleted,
     days_in_brief,
-    held_texts,
     into_line,
     introduction,
     last_notes,
     today_so_far,
     year_ago,
 )
-from hearth.thinking.providers.request import Provider, Request
+from hearth.thinking.providers.request import Request
 from hearth.town.clock import (
     birthday_text,
     day_number,
@@ -57,7 +54,7 @@ from hearth.town.clock import (
     town_moment,
     years_here,
 )
-from hearth.words import join
+from hearth.words import join, listed
 
 MAX_TOKENS = 8000
 PIN_MAX_TOKENS = 1024
@@ -272,55 +269,50 @@ SCRIPTED_PINS = (
 
 
 @dataclass(frozen=True, slots=True)
-class ModelWriter:
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
-
+class ModelWriter(ModelThinker):
     def write_diary(self, context: DiaryContext) -> str | None:
-        system = diary_system_prompt(self.identity, held_texts(self.character))
+        system = diary_system_prompt(self.identity, self.held_texts)
         return self._write(system, diary_prompt(context))
 
     def write_letter(self, context: LetterContext) -> LetterText | None:
-        system = letter_system_prompt(self.identity, held_texts(self.character))
+        system = letter_system_prompt(self.identity, self.held_texts)
         text = self._write(system, letter_prompt(context), schema=LETTER_SCHEMA)
         return parse_letter(text) if text is not None else None
 
     def write_pin(self, context: PinContext) -> PinText | None:
         """One sentence is plenty for the small model, so pins never use the big one."""
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            pin_system_prompt(
-                self.identity, context.keeper, held_texts(self.character)
-            ),
-            pin_prompt(context),
-            PIN_MAX_TOKENS,
-            PIN_SCHEMA,
-            "pin",
-            "think of anything to pin",
+        text = self.brain.ask_small_model(
+            Question(
+                system=pin_system_prompt(
+                    self.identity, context.keeper, self.held_texts
+                ),
+                prompt=pin_prompt(context),
+                max_tokens=PIN_MAX_TOKENS,
+                schema=PIN_SCHEMA,
+                doing="pin",
+                to="think of anything to pin",
+            )
         )
         return parse_pin(text) if text is not None else None
 
     def write_practice_note(self, context: PracticeContext) -> str | None:
         """A sentence or two is plenty for the small model, so these never use the big
         one."""
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            practice_system_prompt(self.identity, held_texts(self.character)),
-            practice_prompt(context),
-            NOTE_MAX_TOKENS,
-            None,
-            "note the practice",
-            "note how the practice went",
+        text = self.brain.ask_small_model(
+            Question(
+                system=practice_system_prompt(self.identity, self.held_texts),
+                prompt=practice_prompt(context),
+                max_tokens=NOTE_MAX_TOKENS,
+                schema=None,
+                doing="note the practice",
+                to="note how the practice went",
+            )
         )
         return (text or "").strip() or None
 
     def write_piece(self, context: PieceContext) -> PieceText | None:
         text = self._write(
-            piece_system_prompt(self.identity, held_texts(self.character)),
+            piece_system_prompt(self.identity, self.held_texts),
             piece_prompt(context),
             "write something of its own",
             PIECE_SCHEMA,
@@ -335,11 +327,10 @@ class ModelWriter:
         doing: str = "write",
         schema: Mapping[str, Any] | None = None,
     ) -> str | None:
-        """What it writes, with the big model while the day's allowance allows it,
-        then the small one (see calls.writing_model), in the shape of `schema` if
-        there is one; or None if nothing gets written. `doing` is what it is for,
-        in the log."""
-        model = writing_model(self.provider, self.budget, "write")
+        """What it writes, with the big model while the allowance allows it, then
+        the small one, in the shape of `schema` if given; None if nothing gets
+        written. `doing` is what it is for, in the log."""
+        model = self.brain.writing_model("write")
         if model is None:
             return None
         request = Request(
@@ -350,7 +341,7 @@ class ModelWriter:
             effort="medium",
             schema=schema,
         )
-        text = ask_or_none(self.provider, self.budget, request, doing)
+        text = self.brain.ask_or_none(request, doing)
         return (text or "").strip() or None
 
 
@@ -395,11 +386,11 @@ def diary_prompt(context: DiaryContext) -> str:
             for note in context.practice_notes
         ),
     )
-    tips = {craft: listed for craft, listed in context.know_how.items() if listed}
+    tips = {craft: said for craft, said in context.know_how.items() if said}
     if tips:
         parts += ["", "What you have worked out about the crafts you practiced today:"]
-        for craft, listed in tips.items():
-            parts += [f"{craft}:", *(f"- {tip}" for tip in listed)]
+        for craft, said in tips.items():
+            parts += listed(f"{craft}:", said)
     if context.earlier_entries:
         parts += ["", "Some of your earlier entries, so you keep your own voice:"]
         for entry in context.earlier_entries:
@@ -525,11 +516,10 @@ def pin_system_prompt(
 
 def pin_prompt(context: PinContext) -> str:
     parts = [f"It is {town_moment(context.now)}.", ""]
-    if context.pinned:
-        parts.append("Already on the noticeboard:")
-        parts += [f"- ({pin.kind}) {pin.text}" for pin in context.pinned]
-    else:
-        parts.append("The noticeboard is empty.")
+    pinned = (f"({pin.kind}) {pin.text}" for pin in context.pinned)
+    parts += listed("Already on the noticeboard:", pinned) or [
+        "The noticeboard is empty."
+    ]
     parts += bulleted("What comes to mind:", context.known)
     if context.interests:
         parts += ["", into_line(context.interests)]

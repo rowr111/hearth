@@ -46,15 +46,13 @@ from hearth.making.paintings import (
 from hearth.making.unread import Unread
 from hearth.making.works import FRAMES, MOST_TITLE_CHARS, PAINTING, Work
 from hearth.remembering.memory import FeedEntry
-from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.about import ABOUT_PROPERTY, about_ask, read_about
 from hearth.thinking.answers import object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_big_model, can_ask_big_model
-from hearth.thinking.prompts import bulleted, day_lines, held_texts, introduction
-from hearth.thinking.providers.request import Picture, Provider
+from hearth.thinking.brain import ModelThinker, Question
+from hearth.thinking.prompts import bulleted, day_lines, introduction
+from hearth.thinking.providers.request import Picture
 from hearth.thinking.workshop import (
     MENDING_PROPERTIES,
     Showing,
@@ -263,43 +261,37 @@ class ScriptedPainter:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelPainter:
-    """Painting with the big model, at medium effort, and stepping back to look at
-    what it painted; never the small one, so when the day's allowance no longer
-    allows the big one, it does not paint."""
-
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
+class ModelPainter(ModelThinker):
+    """Paints and steps back to look with the big model only, so it does not paint
+    once the allowance no longer allows that."""
 
     def can_paint(self) -> bool:
-        return can_ask_big_model(self.provider, self.budget)
+        return self.brain.can_ask_big_model()
 
     def paint(self, context: PaintingContext) -> Painted | None:
-        text = ask_big_model(
-            self.provider,
-            self.budget,
-            paint_system_prompt(self.identity, held_texts(self.character)),
-            paint_prompt(context),
-            PAINT_MAX_TOKENS,
-            PAINT_SCHEMA,
-            "paint",
-            "paint",
+        text = self.brain.ask_big_model(
+            Question(
+                system=paint_system_prompt(self.identity, self.held_texts),
+                prompt=paint_prompt(context),
+                max_tokens=PAINT_MAX_TOKENS,
+                schema=PAINT_SCHEMA,
+                doing="paint",
+                to="paint",
+            )
         )
         return parse_painted(text) if text is not None else None
 
     def look(self, context: LookContext) -> Looked | None:
-        text = ask_big_model(
-            self.provider,
-            self.budget,
-            look_system_prompt(self.identity, held_texts(self.character)),
-            look_prompt(context),
-            LOOK_MAX_TOKENS,
-            LOOK_SCHEMA,
-            "look at its painting",
-            "paint",
-            image=Picture(context.picture, PICTURE_TYPE),
+        text = self.brain.ask_big_model(
+            Question(
+                system=look_system_prompt(self.identity, self.held_texts),
+                prompt=look_prompt(context),
+                max_tokens=LOOK_MAX_TOKENS,
+                schema=LOOK_SCHEMA,
+                doing="look at its painting",
+                to="paint",
+                image=Picture(context.picture, PICTURE_TYPE),
+            )
         )
         return parse_looked(text) if text is not None else None
 

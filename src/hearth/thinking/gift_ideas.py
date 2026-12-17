@@ -1,22 +1,21 @@
-"""The day's gift ideas: examples of each kind and themes, thought up by the big
-model once a real day, none like those of the last IDEAS_WITHIN days. Each set of
-gifts made that day is dealt a few, so no two are quite alike; the examples are
-never offered, and none of it is ever shown. With too few that hold up the day has
-none, as when the model cannot be asked.
+"""The day's gift ideas, examples of each kind and themes, thought up by the big
+model once a real day, unlike those of the last IDEAS_WITHIN days. With too few that
+hold up, or no model to ask, the day has none.
 """
 
 import logging
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, Protocol
 
+from hearth.remembering.fixation import too_close
+from hearth.resident.identity import Identity
 from hearth.thinking.answers import json_object, line_of, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_big_model
-from hearth.thinking.finder import ARTICLES, MAX_CHARS, MAX_NAME_WORDS
+from hearth.thinking.brain import Brain, Question
+from hearth.thinking.made_up import MAX_CHARS, is_name
 from hearth.thinking.offering import KINDS_NAMED, gift_kinds
 from hearth.thinking.prompts import bulleted, town_named
-from hearth.thinking.providers.request import Provider
 from hearth.town.gifts import (
     EXAMPLES_SHOWN,
     GIFT_KINDS,
@@ -26,7 +25,6 @@ from hearth.town.gifts import (
     GiftIdeas,
     GiftKind,
 )
-from hearth.town.happenings import too_close
 from hearth.words import has_link
 
 log = logging.getLogger(__name__)
@@ -47,36 +45,29 @@ class IdeaMaker(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
 class ModelIdeaMaker:
     """The big model thinks up the day's gift ideas."""
 
-    def __init__(
-        self,
-        provider: Provider,
-        species: str,
-        budget: Budget,
-        town: str | None = None,
-    ) -> None:
-        self.provider = provider
-        self.species = species
-        self.budget = budget
-        self.town = town
+    brain: Brain
+    identity: Identity
 
     def ideas(self, day: date, lately: Sequence[GiftIdeas]) -> GiftIdeas | None:
-        text = ask_big_model(
-            self.provider,
-            self.budget,
-            ideas_system_prompt(self.species, self.town),
-            ideas_prompt(lately),
-            MAX_TOKENS,
-            IDEAS_SCHEMA,
-            DOING,
-            DOING,
+        text = self.brain.ask_big_model(
+            Question(
+                system=ideas_system_prompt(self.identity),
+                prompt=ideas_prompt(lately),
+                max_tokens=MAX_TOKENS,
+                schema=IDEAS_SCHEMA,
+                doing=DOING,
+                to=DOING,
+            )
         )
         return parse_ideas(text, day, lately) if text is not None else None
 
 
-def ideas_system_prompt(species: str, town: str | None = None) -> str:
+def ideas_system_prompt(identity: Identity) -> str:
+    species, town = identity.species, identity.town
     return (
         "You think up ideas for the gifts visitors may leave for a "
         f"{species} that lives on its own in "
@@ -181,13 +172,8 @@ def _kept(
 
 
 def _example(name: str) -> bool:
-    """Whether an example's name holds up: a few words with an article, no link."""
-    return (
-        name.lower().startswith(ARTICLES)
-        and len(name.split()) <= MAX_NAME_WORDS
-        and len(name) <= MAX_CHARS
-        and not has_link(name)
-    )
+    """Whether an example's name holds up: a name, short, with no link."""
+    return is_name(name) and len(name) <= MAX_CHARS and not has_link(name)
 
 
 def _theme(theme: str) -> bool:

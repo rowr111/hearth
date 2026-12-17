@@ -9,6 +9,7 @@ from hearth.remembering.fixation import (
     crowding,
     over_ceiling,
     telling_words,
+    too_close,
 )
 
 CURLY_APOSTROPHE = chr(0x2019)
@@ -165,3 +166,11 @@ def test_crowding_says_what_is_over_and_which_items_hold_it():
     ]
     assert crowding("watched the snow", held, tight) == []
     assert over_ceiling("oiled the brass clock", held, tight) == "clock"
+
+
+def test_a_text_that_is_one_of_the_others_or_much_like_one_is_too_close():
+    recent = ["a jar of screws tipped over and scattered across the floor"]
+    assert too_close(recent[0], recent)
+    assert too_close("a jar of screws tipped over", recent)
+    assert not too_close("a robin sang on the mossy wall", recent)
+    assert not too_close("a robin sang on the mossy wall", [])

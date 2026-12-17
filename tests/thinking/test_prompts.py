@@ -1,5 +1,5 @@
 import json
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -50,6 +50,9 @@ TOWN = parse_town(
 )
 
 
+SCENE_PARTS = {field.name for field in fields(prompts.Scene)}
+
+
 def situation(**overrides):
     world = World(TOWN, ManualClock(MORNING))
     values = {
@@ -68,14 +71,15 @@ def situation(**overrides):
         "now": MORNING,
     }
     values.update(overrides)
-    return prompts.situation_prompt(**values)
+    scene = {name: values.pop(name) for name in SCENE_PARTS & values.keys()}
+    return prompts.situation_prompt(prompts.Scene(**scene), **values)
 
 
 # --- The stable part --------------------------------------------------------------
 
 
 def test_the_system_prompt_says_who_the_resident_is():
-    text = prompts.system_prompt(IDENTITY, lines=LINES)
+    text = prompts.system_prompt(IDENTITY, prompts.Outlook(lines=LINES))
     assert text.startswith("You are Juniper, a raccoon who lives in a small town.")
     assert "- Juniper mends broken things." in text
     assert "- Juniper fears boredom." in text
@@ -277,7 +281,7 @@ def test_the_system_prompt_says_letters_are_only_letters():
 
 
 def test_what_the_resident_has_learned_goes_in_the_stable_part():
-    text = prompts.system_prompt(IDENTITY, ["The workbench lifts me."])
+    text = prompts.system_prompt(IDENTITY, prompts.Outlook(["The workbench lifts me."]))
     assert "What you have learned about yourself:\n- The workbench lifts me." in text
     assert "What you have learned" not in prompts.system_prompt(IDENTITY)
 
@@ -310,7 +314,9 @@ def test_every_prompt_opens_with_the_same_introduction():
 
 
 def test_its_lines_come_under_who_it_is_in_their_order():
-    text = prompts.system_prompt(IDENTITY, lines=[*LINES, "I hum when I mend things."])
+    text = prompts.system_prompt(
+        IDENTITY, prompts.Outlook(lines=[*LINES, "I hum when I mend things."])
+    )
     assert (
         "This is who you are:\n- Juniper mends broken things.\n- Juniper fears "
         "boredom.\n- I hum when I mend things." in text
@@ -328,7 +334,7 @@ def test_last_night_s_look_back_and_notes_are_in_the_stable_prompt():
         "I found the old clock.",
         ("Try the clock spring.",),
     )
-    text = prompts.system_prompt(IDENTITY, night=last_night, now=MORNING)
+    text = prompts.system_prompt(IDENTITY, prompts.Outlook(night=last_night), MORNING)
     assert "Last night you looked back on your day:\nI found the old clock." in text
     assert "Notes you left yourself last night:\n- Try the clock spring." in text
     assert "looked back" not in prompts.system_prompt(IDENTITY)
@@ -336,7 +342,7 @@ def test_last_night_s_look_back_and_notes_are_in_the_stable_prompt():
 
 def test_an_older_night_says_when_it_was():
     monday = Night(date(2026, 11, 23), MORNING - timedelta(days=4), "Quiet.", ())
-    text = prompts.system_prompt(IDENTITY, night=monday, now=MORNING)
+    text = prompts.system_prompt(IDENTITY, prompts.Outlook(night=monday), MORNING)
     assert "4 days ago you looked back on your day:\nQuiet." in text
     assert "Notes you left yourself" not in text
 
@@ -358,7 +364,8 @@ def test_what_it_holds_and_has_kept_are_in_the_situation():
 
 def test_what_it_is_in_the_middle_of_is_in_the_stable_prompt():
     text = prompts.system_prompt(
-        IDENTITY, threads=["mending the pocket watch (a tinkering project)"]
+        IDENTITY,
+        prompts.Outlook(threads=["mending the pocket watch (a tinkering project)"]),
     )
     assert (
         "What you are in the middle of:\n- mending the pocket watch (a tinkering "
@@ -368,7 +375,9 @@ def test_what_it_is_in_the_middle_of_is_in_the_stable_prompt():
 
 
 def test_what_it_is_into_is_in_the_stable_prompt():
-    text = prompts.system_prompt(IDENTITY, interests=["old clocks (a hobby)", "moths"])
+    text = prompts.system_prompt(
+        IDENTITY, prompts.Outlook(interests=["old clocks (a hobby)", "moths"])
+    )
     assert "What you are into: old clocks (a hobby) and moths." in text
     assert "What you are into" not in prompts.system_prompt(IDENTITY)
 

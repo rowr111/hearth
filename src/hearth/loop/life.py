@@ -1,18 +1,17 @@
-"""The resident's life, as every part of the loop shares it: the world it lives in and
-its needs, what it remembers and knows, the people it knows, and what has grown in it
-(its measurements, interests, threads and nights); and how its needs move along, with
-the repetition guard (see situation), and how what it made is shown at the gallery
-(see Life.put_up)."""
+"""The resident's life, as every part of the loop shares it, and how its needs move
+along."""
 
 import logging
 import random
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from typing import Self
 
 from hearth.mail.people import People
 from hearth.making.works import SLOTS, Work, Works
+from hearth.records import Records
 from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import FeedEntry, Memory
 from hearth.remembering.nights import Night, Nights
@@ -21,6 +20,8 @@ from hearth.resident.interests import Interests
 from hearth.resident.interests import describe as describe_interest
 from hearth.resident.needs import Needs
 from hearth.resident.threads import Threads, describe
+from hearth.situation import Able, Situation
+from hearth.state import load_state
 from hearth.storage import transaction
 from hearth.thinking.about import names_it
 from hearth.thinking.prompts import Surroundings
@@ -35,27 +36,25 @@ from hearth.town.clock import (
     to_local,
 )
 from hearth.town.moves import Activity, Move
-from hearth.town.world import World
+from hearth.town.weather import Weather
+from hearth.town.world import Town, World
 
 log = logging.getLogger(__name__)
 
 # Writing: how far back in the feed to look for today's events.
 FEED_FOR_WRITING = 300
 
-# The repetition guard (see situation): an activity that feels stale today, after so
-# much of it yesterday, eases needs STALE_EASE as much.
+# An activity that feels stale, overdone yesterday, eases needs STALE_EASE as much.
 STALE_EASE = 0.5
 
-# How strong the memory of rereading an old entry starts (and a piece of its own,
-# or a note).
+# How strong the memory of rereading something starts.
 REREAD_MEMORY_STRENGTH = 0.5
 
 
 @dataclass(frozen=True, slots=True)
 class PutUpWords:
-    """How the feed says a work went up at the gallery (see Life.put_up): `up`, put
-    up where nothing was, and `swapped`, put up in place of another, taken down;
-    each with {title}, and `swapped` with {down}, the title of what came down."""
+    """How the feed says a work went up: `up` with {title}, or `swapped`, in place of
+    another, with {title} and {down}, the title taken down."""
 
     up: str
     swapped: str
@@ -63,10 +62,8 @@ class PutUpWords:
 
 @dataclass
 class Life:
-    """What every part of the loop shares: the database, the town's clock, chance, and
-    the owner's name; the world and the resident's needs; its memory, what it knows,
-    and the people it knows; and, if it has them, its measurements (`growth`),
-    interests, threads and nights."""
+    """What every part of the loop shares; `growth`, `interests`, `threads` and
+    `nights` are None when the run keeps none."""
 
     conn: sqlite3.Connection
     clock: Clock
@@ -81,6 +78,43 @@ class Life:
     interests: Interests | None = None
     threads: Threads | None = None
     nights: Nights | None = None
+
+    @classmethod
+    def load(
+        cls,
+        conn: sqlite3.Connection,
+        town: Town,
+        clock: Clock,
+        records: Records,
+        *,
+        keeper: str,
+        names: Collection[str],
+        able: Able,
+        weather: Callable[[], Weather | None],
+        rng: random.Random | None = None,
+    ) -> Self:
+        """Its life as it was saved, or starting out, with the run's `records`, and a
+        people table of its own when they have none."""
+        people = records.people if records.people is not None else People(conn)
+        records = replace(records, people=people)
+        world_state, needs = load_state(conn, town)
+        needs = needs if needs is not None else Needs.start(clock.now())
+        situation = Situation(town, clock, records, able, weather, needs)
+        return cls(
+            conn,
+            clock,
+            rng if rng is not None else random.Random(),
+            keeper,
+            World(town, clock, world_state, situation),
+            needs,
+            Memory(conn, names=names, mood=lambda: needs.mood),
+            people,
+            Knowledge(town, records, keeper, names),
+            records.growth,
+            records.interests,
+            records.threads,
+            records.nights,
+        )
 
     @property
     def place(self) -> str:
@@ -97,9 +131,7 @@ class Life:
         return [describe_interest(i) for i in self.interests.active(reflection_day(at))]
 
     def interest_named(self, at: datetime, name: str | None) -> int | None:
-        """The interest held at `at` that `name` names, as a work it made says it is
-        about (see thinking.about), by its id; or None for none, or a name that is
-        not one it holds."""
+        """The id of the interest held at `at` that `name` names, or None."""
         if self.interests is None or name is None:
             return None
         for interest in self.interests.active(reflection_day(at)):
@@ -115,9 +147,8 @@ class Life:
     def known_in_public(
         self, today: Sequence[FeedEntry], place: str, at: datetime
     ) -> list[str]:
-        """What comes to mind as it makes something anyone may see: what it noticed
-        `today`, and where it is, bring up what it knows, nothing tied to a
-        person."""
+        """What it knows that what it noticed `today` at `place` brings to mind,
+        nothing tied to a person, for something anyone may see."""
         noticed = "\n".join(noticed_in(today))
         return self.knowledge.known(Moment(text=noticed, place=place, public=True), at)
 
@@ -129,12 +160,9 @@ class Life:
         at: datetime,
         said: PutUpWords,
     ) -> None:
-        """Show `work` at the gallery, as it chose (see making.works' put_up): in
-        the first slot free of its kind, or, every one full, in place of the one it
-        named in `take_down`, whose work is taken down. Named no slot there is, with
-        none free, it stays where it was kept; shown already (a reworking, in its
-        tune's place), it stays there. The feed says what went up, and what came
-        down, as `said` words it."""
+        """Show `work` at the gallery, in the first free slot of its kind or else in
+        place of `take_down`, and say so in the feed as `said` words it. With none
+        free and no real slot named it stays unshown; one shown already stays put."""
         if work.slot is not None:
             return
         most = SLOTS[work.kind]
@@ -161,11 +189,8 @@ class Life:
         person: str | None = None,
         letter: int | None = None,
     ) -> int:
-        """Remember rereading something, or taking in a work of its own again, as
-        `text` says it, and bring back the day it was made (`made_at`), if given,
-        all at once; a note it reread is remembered with who wrote it (`person`)
-        and the note (`letter`). Returns how many memories from that day came
-        back."""
+        """Remember rereading `text` (with its writer and note, for a note), and
+        bring back the day it was made, if given: how many memories came back."""
         with transaction(self.conn):
             self.memory.note(
                 at,
@@ -187,8 +212,7 @@ class Life:
         return self.nights.on(a_year_before(day))
 
     def feed_today(self, at: datetime) -> list[FeedEntry]:
-        """What went in its feed today, up to `at` (days begin at 4 am), as far back
-        as FEED_FOR_WRITING lines."""
+        """What went in its feed on `at`'s day, at most FEED_FOR_WRITING lines back."""
         day = reflection_day(at)
         return [
             entry
@@ -197,8 +221,7 @@ class Life:
         ]
 
     def surroundings(self, at: datetime, key: str, doing: str) -> Surroundings:
-        """Where it is (the place `key`) and how things stand at `at`, `doing`
-        what it is doing, for what it comes across and what happens to it."""
+        """The place `key` and how things stand there at `at`, `doing` what it does."""
         place = self.world.town.places[key]
         weather = self.world.weather
         return Surroundings(
@@ -215,8 +238,7 @@ class Life:
     # --- The repetition guard -------------------------------------------------------
 
     def _feels(self, activity: Activity | None) -> Activity | None:
-        """The activity as it eases needs today: half as much if it feels stale
-        (see situation's stale_on)."""
+        """The activity as it eases needs today: less if it feels stale."""
         if activity is None or activity.label not in self.world.stale:
             return activity
         eases = {
@@ -231,9 +253,8 @@ class Life:
         move: Move | None,
         rises: Mapping[str, float] | None = None,
     ) -> None:
-        """Move `needs` along to `until`, with `move` under way and the needs in
-        `rises` rising that much faster per hour, an hour at a time, so each piece is
-        all night or none of it."""
+        """Move `needs` to `until` an hour at a time (each all night or none), with
+        `move` under way and the needs in `rises` rising that much faster."""
         activity = self._feels(_easing(move))
         for start, end in by_the_hour(needs.updated_at, until):
             needs.advance(end, activity, rises, night=is_night(start))

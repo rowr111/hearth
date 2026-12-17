@@ -1,12 +1,7 @@
-"""What making something of its own in the workshop shares, at the easel and at the
-keyboard (see thinking.painting and thinking.composing): mending what it made, line
-by line, once it has looked at it or listened back (MENDING_PROPERTIES, mending_ask
-and parse_mending), and choosing, as it does, whether to show it at the gallery and
-what to take down for it (Showing, its look_back reading the answer). What it has
-to go on as it sits down to make something is told as prompts.day_lines, and it
-asks the big model, never the small one (calls.ask_big_model). What it made is
-shown to it line by line, by number (numbered_lines), and the scripted makers'
-titles are numbered so none is used twice (unused_title).
+"""What painting and composing share: mending what it made, line by line, after
+looking or listening back; choosing whether to show it at the gallery and what to
+take down for it; showing it what it made by numbered line; and numbered titles for
+the scripted makers, so none is used twice. Both ask the big model, never the small.
 """
 
 import json

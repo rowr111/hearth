@@ -7,11 +7,11 @@ import logging
 import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from hearth.mail.people import KEEPER
 from hearth.records import Records
-from hearth.remembering.fixation import content_words
 from hearth.remembering.keys import craft_key, place_key
 from hearth.remembering.knowledge import Knowledge, Moment
 from hearth.remembering.memory import Memory
@@ -20,9 +20,8 @@ from hearth.resident.interests import describe as interest_text
 from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
 from hearth.resident.threads import describe
 from hearth.thinking import prompts
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_or_none
-from hearth.thinking.providers.request import Provider, Request
+from hearth.thinking.brain import Brain
+from hearth.thinking.providers.request import Request
 from hearth.town.clock import reflection_day
 from hearth.town.finds import COLLECTION_SIZE, Found
 from hearth.town.gifts import from_whom
@@ -150,45 +149,74 @@ FOGGY = "My thoughts are foggy just now"
 
 
 class ModelMind:
-    """Asks its model to choose; on autopilot when the allowance is spent or it fails."""
+    """Its model chooses; on autopilot when the allowance is spent or it fails."""
 
     def __init__(
         self,
-        provider: Provider,
+        brain: Brain,
         identity: Identity,
         memory: Memory,
-        budget: Budget,
         records: Records | None = None,
         knowledge: Knowledge | None = None,
         autopilot: Mind | None = None,
         rng: random.Random | None = None,
     ) -> None:
-        self.provider = provider
+        self.brain = brain
         self.identity = identity
         self.memory = memory
-        self.budget = budget
         self.records = records if records is not None else Records()
         self.knowledge = knowledge
         self.autopilot = autopilot if autopilot is not None else ScriptedMind()
         self.rng = rng if rng is not None else random.Random()
 
     def decide(self, world: World, needs: Needs) -> Decision:
-        if self.budget.exhausted():
+        if self.brain.budget.exhausted():
             return self._carry_on(world, needs, TIRED)
+        people = self._people()
+        held = self.records.finds.held() if self.records.finds else None
+        scene = prompts.Scene(
+            # Shuffled each time, as a model leans toward what is listed first.
+            world.observe().shuffled(self.rng),
+            world.clock.now(),
+            self.memory.recent_feed(RECENT_FEED),
+            self._holding(world, held, people),
+            kept=self._kept(),
+            collection_full=self._collection_full(held),
+        )
+        labels = scene.observation.labels
+        let_go = scene.could_let_go()
+        outlook = self._outlook(scene.now, people)
+        request = Request(
+            model=self.brain.provider.routine_model,
+            system=prompts.system_prompt(self.identity, outlook, scene.now),
+            prompt=self._situation(world, needs, scene),
+            max_tokens=MAX_TOKENS,
+            effort=EFFORT,
+            schema=prompts.answer_schema(labels, let_go),
+            repeated=True,
+        )
+        text = self.brain.ask_or_none(request, "choose")
+        if text is None:
+            return self._carry_on(world, needs, FOGGY)
+        answer = prompts.parse_answer(text, labels, let_go)
+        if answer is None:
+            log.warning("The answer could not be used.")
+            return self._carry_on(world, needs, FOGGY)
+        return self._follow(world, needs, scene, answer, request.model)
 
-        # Shuffled each time, as a model leans toward what is listed first.
-        observation = world.observe().shuffled(self.rng)
-        labels = list(observation.labels)
-        now = world.clock.now()
+    def _people(self) -> Mapping[str, str]:
+        """The people it knows, by internal key; just the owner without the table."""
+        people = self.records.people
+        if people is None:
+            return {KEEPER: self.identity.keeper}
+        return people.known(self.identity.keeper)
+
+    def _outlook(self, now: datetime, people: Mapping[str, str]) -> prompts.Outlook:
+        """What it carries from day to day: its beliefs, the lines it holds, its open
+        threads and its interests, and its latest night."""
         records = self.records
         beliefs = records.beliefs.texts() if records.beliefs else []
-        lines = prompts.held_texts(records.character)
         night = records.nights.latest() if records.nights else None
-        people = (
-            records.people.known(self.identity.keeper)
-            if records.people is not None
-            else {KEEPER: self.identity.keeper}
-        )
         threads = (
             [describe(t, people) for t in records.threads.open_threads()]
             if records.threads
@@ -199,56 +227,49 @@ class ModelMind:
             if records.interests
             else []
         )
-        system = prompts.system_prompt(
-            self.identity, beliefs, lines, night, now, threads, interests
+        return prompts.Outlook(
+            beliefs=beliefs,
+            lines=prompts.held_texts(records.character),
+            threads=threads,
+            interests=interests,
+            night=night,
         )
-        recent = self.memory.recent_feed(RECENT_FEED)
-        held = records.finds.held() if records.finds else None
-        holding = self._holding(world, held, people)
-        # What it holds and noticed lately bring back earlier days; where it is does
-        # already, and what it did would bring back only the first time.
-        cue = "\n".join(
-            [holding or "", *(e.text for e in recent if e.kind == "noticed")]
+
+    def _situation(self, world: World, needs: Needs, scene: prompts.Scene) -> str:
+        """What is true right now, and what comes back to it here."""
+        cue = scene.cue()
+        practice = self.records.practice
+        described = practice.described(scene.now) if practice else None
+        return prompts.situation_prompt(
+            scene,
+            needs.describe(),
+            recollections=self.memory.recall(world.state.location, scene.now, cue),
+            known=self._known(world, cue, described or {}),
+            voice=self._voice(),
+            practice=described,
         )
-        practice = records.practice.described(now) if records.practice else None
-        # Holding something, not food, with its collection full: what would it let go?
-        collection_full = (
+
+    def _collection_full(self, held: Found | None) -> bool:
+        """Whether it holds something, not food, with its collection full, so it is
+        asked what it would let go."""
+        finds = self.records.finds
+        return (
             held is not None
             and held.gift != "food"
-            and records.finds is not None
-            and records.finds.collection_full()
+            and finds is not None
+            and finds.collection_full()
         )
-        let_go = self._kept() if collection_full else []
-        situation = prompts.situation_prompt(
-            observation,
-            needs.describe(),
-            self.memory.recall(world.state.location, now, cue),
-            recent,
-            now,
-            practice=practice,
-            voice=self._voice(),
-            holding=holding,
-            kept=self._kept(),
-            known=self._known(world, cue, practice or {}),
-            collection_full=collection_full,
-        )
-        request = Request(
-            model=self.provider.routine_model,
-            system=system,
-            prompt=situation,
-            max_tokens=MAX_TOKENS,
-            effort=EFFORT,
-            schema=prompts.answer_schema(labels, let_go),
-            repeated=True,
-        )
-        text = ask_or_none(self.provider, self.budget, request, "choose")
-        if text is None:
-            return self._carry_on(world, needs, FOGGY)
-        answer = prompts.parse_answer(text, labels, let_go)
-        if answer is None:
-            log.warning("The answer could not be used.")
-            return self._carry_on(world, needs, FOGGY)
-        # Only as much of the plan as can be followed is kept (see possible_plan).
+
+    def _follow(
+        self,
+        world: World,
+        needs: Needs,
+        scene: prompts.Scene,
+        answer: prompts.Answer,
+        model: str,
+    ) -> Decision:
+        """As much of its plan as can be followed, and its moment to remember if the
+        scene shows it; on autopilot when none of the plan can be followed."""
         moves = world.possible_plan(answer.moves)
         if not moves:
             log.warning(
@@ -261,24 +282,13 @@ class ModelMind:
                 "; ".join(moves),
                 "; ".join(answer.moves),
             )
-        # A moment to remember must share a word with what is in front of it.
         remember = answer.remember
-        scene = "\n".join(
-            [
-                observation.place,
-                observation.surroundings,
-                holding or "",
-                *(entry.text for entry in recent),
-            ]
-        )
-        if remember and not content_words(remember) & content_words(scene):
-            remember = None
         return Decision(
             consider=answer.consider,
             moves=moves,
             because=answer.because,
-            remember=remember,
-            made_by=request.model,
+            remember=remember if remember and scene.shows(remember) else None,
+            made_by=model,
             let_go=answer.let_go,
         )
 

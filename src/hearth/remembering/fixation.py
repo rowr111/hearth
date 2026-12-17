@@ -4,13 +4,14 @@ A model left to itself comes back to the same few things. So a new item is refus
 when a content word, or a pair of them, would be in more held items than its
 ceiling allows; pairs catch an idea spread over several words. Kept memories
 compete instead: a new one may take the weakest crowding one's place. Small words,
-hearth's own wording and names never count, in English, German or Japanese.
+hearth's own wording and names never count, in English, German or Japanese. The
+same content words tell whether a text reads much like another.
 """
 
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import combinations, groupby
@@ -429,6 +430,9 @@ LINE_CEILING = Ceiling(words=2, pairs=1)
 THREAD_CEILING = Ceiling(words=3, pairs=2)
 # What it says about itself may come back to one thing, but not fill the list.
 SETTLED_CEILING = Ceiling(words=3, pairs=2)
+# How much of their content words two texts may share before they count as much
+# alike.
+ALIKE_SHARE = 0.6
 
 # Plurals that drop all of "es" after these ("watches", "boxes"); not after "z",
 # as most such plurals end in "ze" ("prizes").
@@ -461,6 +465,20 @@ def content_words(text: str, names: Collection[str] = ()) -> frozenset[str]:
 def content_words_in_order(text: str, names: Collection[str] = ()) -> tuple[str, ...]:
     """A text's content words, in the order they first come."""
     return _content_in_order(text, _name_words(frozenset(names)))
+
+
+def too_close(text: str, others: Sequence[str]) -> bool:
+    """Whether `text` is one of `others`, or reads much like one: they share most of
+    their content words."""
+    mine = content_words(text)
+    for other in others:
+        if text == other:
+            return True
+        theirs = content_words(other)
+        shared = len(mine & theirs) / max(1, min(len(mine), len(theirs)))
+        if mine and theirs and shared >= ALIKE_SHARE:
+            return True
+    return False
 
 
 def name_word(name: str) -> str | None:

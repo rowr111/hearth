@@ -13,6 +13,7 @@ from fakes import reply as fake_reply
 
 from hearth.making.paintings import MOST_SUBJECT_CHARS, Unread, painted, read_painting
 from hearth.making.works import MOST_TITLE_CHARS, PAINTING, Work
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
 from hearth.thinking.painting import (
     SCRIPTED,
@@ -67,7 +68,7 @@ def looking():
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelPainter(claude(client), IDENTITY, budget), budget
+    return ModelPainter(Brain(claude(client), budget), IDENTITY), budget
 
 
 def test_it_is_told_to_keep_to_a_gentle_town():

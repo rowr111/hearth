@@ -44,6 +44,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from hearth import storage
+from hearth.errors import HearthError
 from hearth.storage import db_time, parse_db_time, parse_db_time_or_none
 
 # Where the form that pairs a device is sent, the field a form's signature is
@@ -91,7 +92,7 @@ SIGNED_FOR = b"hearth owner form\n"
 type Unsigned = Literal["unpaired", "code", "clock", "unreadable"]
 
 
-class DeviceError(Exception):
+class DeviceError(HearthError):
     """A device cannot be paired as asked: why, in a sentence."""
 
 

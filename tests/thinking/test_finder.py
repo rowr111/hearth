@@ -7,25 +7,23 @@ from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeProvider
+from fakes import PRICES, RESIDENT, ROUTINE_MODEL, FakeProvider
 
 from hearth import storage
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.finder import (
     BROKEN_FIND_SCHEMA,
     FIND_SCHEMA,
-    MAX_NAME_WORDS,
     MAX_REST_WORDS,
-    MAX_WORDS,
-    MAX_WRONG_WORDS,
     FindContext,
     ModelFinder,
     ScriptedFinder,
     find_prompt,
     finder_system_prompt,
-    made_up_thing,
     parse_find,
 )
+from hearth.thinking.made_up import MAX_NAME_WORDS, MAX_WORDS, MAX_WRONG_WORDS
 from hearth.thinking.prompts import Surroundings
 from hearth.thinking.providers.request import Answer, Unreachable
 from hearth.town.clock import ManualClock
@@ -69,7 +67,9 @@ def conn(tmp_path):
 def finder(conn, *answers, allowance=3.0):
     budget = Budget(conn, ManualClock(NOW), allowance, PRICES)
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, Usage(500, 50)),))
-    return ModelFinder(provider, "raccoon", budget, Finds(conn, [PEBBLE])), provider
+    return ModelFinder(
+        Brain(provider, budget), RESIDENT, Finds(conn, [PEBBLE])
+    ), provider
 
 
 # --- What it is asked ---------------------------------------------------------------
@@ -83,7 +83,7 @@ def test_it_asks_the_small_model_for_the_kind_chosen_where_it_is(conn):
     assert request.schema == FIND_SCHEMA
     assert FIND_SCHEMA["required"] == ["name", "rest"]
     assert request.repeated
-    assert request.system == finder_system_prompt("raccoon")
+    assert request.system == finder_system_prompt(RESIDENT)
     prompt = request.prompt
     assert "Where it is: the path by the stream. Reeds and stepping stones." in prompt
     assert "It was walking along the stream." in prompt
@@ -97,13 +97,13 @@ def test_it_asks_the_small_model_for_the_kind_chosen_where_it_is(conn):
 
 
 def test_a_named_town_is_named_in_the_instructions():
-    named = finder_system_prompt("raccoon", "Scrapwood")
+    named = finder_system_prompt(replace(RESIDENT, town="Scrapwood"))
     assert "comes across in Scrapwood, a quiet little town" in named
-    assert "comes across in a quiet little town" in finder_system_prompt("raccoon")
+    assert "comes across in a quiet little town" in finder_system_prompt(RESIDENT)
 
 
 def test_the_instructions_keep_finds_small_safe_and_short():
-    system = finder_system_prompt("raccoon")
+    system = finder_system_prompt(RESIDENT)
     assert "small enough for a raccoon to carry" in system
     assert "Nothing alive, valuable, sharp or dangerous" in system
     assert "nothing that belongs to anyone" in system
@@ -179,18 +179,6 @@ def test_the_name_and_the_rest_are_joined_into_one_line(rest, line):
     assert parse_find(made(rest=rest), CONTEXT).text == line
 
 
-def test_the_checks_are_shared_and_logged_as_what_was_made_up(caplog):
-    good = {"name": "a fig roll", "rest": " in a paper twist. "}
-    assert made_up_thing(good, False, (), "raccoon", "gift made up") == (
-        "a fig roll",
-        "a fig roll in a paper twist",
-        None,
-    )
-    nameless = {"name": "fig roll", "rest": ""}
-    assert made_up_thing(nameless, False, (), "raccoon", "gift made up") is None
-    assert "The gift made up had no proper name: 'fig roll'" in caplog.text
-
-
 @pytest.mark.parametrize(
     "reply",
     [answer(made(name="feather")), answer("", "refused"), Unreachable()],
@@ -234,7 +222,7 @@ def test_asked_for_something_broken_it_is_told_to_say_what_is_wrong(conn):
         'Make up something broken to pick up: it will read "found ..." in its '
         "log. Say what is wrong with it too."
     )
-    system = finder_system_prompt("raccoon")
+    system = finder_system_prompt(RESIDENT)
     assert "Never anything sharp, jagged or dangerous" in system
     assert f"at most {MAX_WRONG_WORDS} words" in system
 

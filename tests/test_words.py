@@ -8,7 +8,9 @@ from hearth.words import (
     fold,
     has_link,
     join,
+    listed,
     minutes_text,
+    numbered,
     one_line,
     sentences,
     shorten,
@@ -37,6 +39,12 @@ def test_a_list_is_joined_in_words(items, words):
 
 def test_a_list_of_choices_ends_with_or():
     assert join(("left", "right", "home"), last=" or ") == "left, right or home"
+
+
+def test_a_heading_goes_over_dashed_or_numbered_items_and_nothing_over_none():
+    assert listed("Lately:", ["a nap", "a walk"]) == ["Lately:", "- a nap", "- a walk"]
+    assert numbered("Shelf:", iter(["a", "b"])) == ["Shelf:", "1. a", "2. b"]
+    assert listed("Lately:", []) == numbered("Shelf:", iter([])) == []
 
 
 def test_how_often_is_said_in_words():

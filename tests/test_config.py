@@ -7,7 +7,8 @@ from hearth.config import (
     DataPaths,
     FriendLimits,
     FrontDoorHost,
-    choose_search,
+    SearchChoice,
+    SearchWay,
     load_config,
     load_front_door_host,
     parse_front_door,
@@ -44,29 +45,32 @@ def test_empty_settings_use_defaults(blank):
 
 
 def test_no_provider_is_assumed():
-    assert load_config({}).provider is None
-    assert load_config({"HEARTH_PROVIDER": " "}).provider is None
-    assert load_config({"HEARTH_PROVIDER": " local "}).provider == "local"
+    assert load_config({}).provider.name is None
+    assert load_config({"HEARTH_PROVIDER": " "}).provider.name is None
+    assert load_config({"HEARTH_PROVIDER": " local "}).provider.name == "local"
 
 
 def test_the_provider_s_address_is_its_own_unless_one_is_given():
-    assert load_config({}).provider_address is None
-    assert load_config({"HEARTH_PROVIDER_ADDRESS": ""}).provider_address is None
+    assert load_config({}).provider.address is None
+    assert load_config({"HEARTH_PROVIDER_ADDRESS": ""}).provider.address is None
     given = {"HEARTH_PROVIDER_ADDRESS": " http://localhost:1234/v1 "}
-    assert load_config(given).provider_address == "http://localhost:1234/v1"
+    assert load_config(given).provider.address == "http://localhost:1234/v1"
 
 
 def test_no_models_chosen_means_the_provider_s_own():
     for environ in ({}, {"HEARTH_WRITING_MODEL": " ", "HEARTH_ROUTINE_MODEL": ""}):
         config = load_config(environ)
-        assert (config.writing_model, config.routine_model) == (None, None)
+        assert (config.provider.writing, config.provider.routine) == (None, None)
 
 
 def test_the_models_chosen_are_read():
     config = load_config(
         {"HEARTH_WRITING_MODEL": " big-model ", "HEARTH_ROUTINE_MODEL": "small-model"}
     )
-    assert (config.writing_model, config.routine_model) == ("big-model", "small-model")
+    assert (config.provider.writing, config.provider.routine) == (
+        "big-model",
+        "small-model",
+    )
 
 
 def test_relative_data_dir_is_inside_the_project():
@@ -174,19 +178,15 @@ def test_a_bad_number_a_friend_may_leave_in_a_day_is_refused(name, value):
 
 
 def test_the_way_to_search_and_searxng_s_address_are_read():
-    config = load_config({})
-    assert (config.search, config.searxng_address) == (None, None)
+    assert load_config({}).search == SearchChoice()
     config = load_config(
         {
             "HEARTH_SEARCH": " SearXNG ",
             "HEARTH_SEARXNG_ADDRESS": "http://localhost:8888",
         }
     )
-    assert (config.search, config.searxng_address) == (
-        "searxng",
-        "http://localhost:8888",
-    )
-    assert load_config({"HEARTH_SEARCH": "Claude"}).search == "claude"
+    assert config.search == SearchChoice(SearchWay.SEARXNG, "http://localhost:8888")
+    assert load_config({"HEARTH_SEARCH": "Claude"}).search.way is SearchWay.CLAUDE
 
 
 def test_an_unknown_way_to_search_is_refused():
@@ -205,25 +205,25 @@ def test_a_searxng_address_that_is_not_a_web_address_is_refused(address):
 @pytest.mark.parametrize(
     ("way", "searches", "address", "chosen"),
     [
-        (None, True, None, "claude"),
-        (None, True, "http://localhost:8888", "claude"),
-        (None, False, "http://localhost:8888", "searxng"),
+        (None, True, None, SearchWay.CLAUDE),
+        (None, True, "http://localhost:8888", SearchWay.CLAUDE),
+        (None, False, "http://localhost:8888", SearchWay.SEARXNG),
         (None, False, None, None),
-        ("searxng", True, "http://localhost:8888", "searxng"),
-        ("claude", True, "http://localhost:8888", "claude"),
+        (SearchWay.SEARXNG, True, "http://localhost:8888", SearchWay.SEARXNG),
+        (SearchWay.CLAUDE, True, "http://localhost:8888", SearchWay.CLAUDE),
     ],
 )
 def test_the_way_to_search_is_the_one_chosen_or_the_best_there_is(
     way, searches, address, chosen
 ):
-    assert choose_search(way, "claude", searches, address) == chosen
+    assert SearchChoice(way, address).way_for("claude", searches) is chosen
 
 
 def test_a_way_to_search_that_cannot_work_is_refused():
     with pytest.raises(ConfigError, match="needs HEARTH_PROVIDER=claude: the local"):
-        choose_search("claude", "local", False, "http://localhost:8888")
+        SearchChoice(SearchWay.CLAUDE, "http://localhost:8888").way_for("local", False)
     with pytest.raises(ConfigError, match="needs HEARTH_SEARXNG_ADDRESS"):
-        choose_search("searxng", "claude", True, None)
+        SearchChoice(SearchWay.SEARXNG).way_for("claude", True)
 
 
 # --- The front door's web host ------------------------------------------------------

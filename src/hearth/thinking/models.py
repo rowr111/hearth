@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from hearth.config import PROJECT_ROOT
+from hearth.errors import HearthError
 from hearth.thinking.budget import Prices, Rates
 from hearth.toml_files import (
     choice,
@@ -52,10 +53,8 @@ PROVIDER_KEYS = (
 LENGTHS = ("max_completion_tokens", "max_tokens")
 
 
-class ModelsError(Exception):
-    """The list of models (models/models.toml) has a mistake in it, or a provider or
-    model chosen is not listed there, or has no price, or something the provider
-    needs from .env is not set."""
+class ModelsError(HearthError):
+    """The list of models has a mistake, or what .env chooses from it cannot be used."""
 
 
 @dataclass(frozen=True, slots=True)

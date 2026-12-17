@@ -1,17 +1,9 @@
 """What the model mind is shown, and the shape of the answer it gives back; and the
 pieces of a prompt that every thinker shares.
 
-The prompt has a stable part (who the resident is and how choosing works), which is
-marked for caching, and a changing part (what is true now). Neither contains internal
-ids: moves are plain labels, and memories carry no place keys. The answer's moves are
-limited to the labels on offer, and are checked again here.
-
-The shared pieces: who the resident is (introduction) and its town (town_named); its
-look back on this day a year ago (year_ago); the sections many prompts have, each a
-heading over a list (bulleted), as its day so far (today_so_far), the last few days
-in brief and the notes it left itself; what it is into and its crafts, each in a
-line; the opening of a prompt to make something (day_lines); and where the resident
-is, for what it comes across and what happens to it (Surroundings).
+The prompt has a stable part, who the resident is and how choosing works (Outlook),
+marked for caching, and a changing part, what is true now (Scene). Neither holds
+internal ids, and the answer's moves are checked against the labels on offer.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -19,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
+from hearth.remembering.fixation import content_words
 from hearth.remembering.memory import FeedEntry, Recollection
 from hearth.remembering.nights import Night
 from hearth.resident.character import Character
@@ -34,7 +27,7 @@ from hearth.town.clock import (
     when_text,
 )
 from hearth.town.world import MAX_MOVES_PER_CHOICE, Observation
-from hearth.words import join, one_line
+from hearth.words import join, listed, one_line
 
 # A moment the mind wants to remember is at most this long.
 MAX_REMEMBER_CHARS = 240
@@ -58,8 +51,8 @@ class Answer:
 def introduction(identity: Identity, lines: Sequence[str] = ()) -> str:
     """Who the resident is, in the words that open every prompt it is given: its
     `lines`, the owner's and then those it has written about itself."""
-    listed = "\n".join(f"- {text}" for text in lines)
-    character = f"\n\nThis is who you are:\n{listed}" if listed else ""
+    held = "\n".join(listed("This is who you are:", lines))
+    character = f"\n\n{held}" if held else ""
     return (
         f"You are {identity.name}, a {identity.species} who lives in "
         f"{town_named(identity.town)}."
@@ -89,10 +82,10 @@ def year_ago(night: Night | None) -> str:
 
 
 def bulleted(heading: str, items: Iterable[str]) -> list[str]:
-    """A section of a prompt: a blank line, `heading`, and each of `items` on a line
-    of its own after a dash; or nothing, without items."""
-    listed = [f"- {item}" for item in items]
-    return ["", heading, *listed] if listed else []
+    """A section of a prompt: `heading` over `items` (see words.listed), after a
+    blank line; or nothing, without items."""
+    section = listed(heading, items)
+    return ["", *section] if section else []
 
 
 def clocked(entry: FeedEntry) -> str:
@@ -209,29 +202,70 @@ class Surroundings:
         return parts
 
 
+@dataclass(frozen=True, slots=True)
+class Outlook:
+    """What it carries from day to day, for the stable part of the prompt: its
+    beliefs, the lines of who it is, the threads it is in the middle of and what it
+    is into, each in words, and what its latest night made of its day."""
+
+    beliefs: Sequence[str] = ()
+    lines: Sequence[str] = ()
+    threads: Sequence[str] = ()
+    interests: Sequence[str] = ()
+    night: Night | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Scene:
+    """Where it is as it chooses, for the changing part of the prompt: what it sees
+    there, the time, its latest feed, what it holds, in words, and the names of the
+    things in its collection, which may be full."""
+
+    observation: Observation
+    now: datetime
+    recent: Sequence[FeedEntry]
+    holding: str | None = None
+    kept: Sequence[str] = ()
+    collection_full: bool = False
+
+    def cue(self) -> str:
+        """What brings back earlier days: what it holds and noticed lately. Where it
+        is does already, and what it did would only the first time."""
+        noticed = (entry.text for entry in self.recent if entry.kind == "noticed")
+        return "\n".join([self.holding or "", *noticed])
+
+    def shows(self, moment: str) -> bool:
+        """Whether `moment` shares a word with the scene, as a moment to remember
+        must."""
+        seen = [
+            self.observation.place,
+            self.observation.surroundings,
+            self.holding or "",
+            *(entry.text for entry in self.recent),
+        ]
+        return bool(content_words(moment) & content_words("\n".join(seen)))
+
+    def could_let_go(self) -> list[str]:
+        """What it could let go to keep what it holds: its collection, when full."""
+        return list(self.kept) if self.collection_full else []
+
+
 def system_prompt(
-    identity: Identity,
-    beliefs: Sequence[str] = (),
-    lines: Sequence[str] = (),
-    night: Night | None = None,
-    now: datetime | None = None,
-    threads: Sequence[str] = (),
-    interests: Sequence[str] = (),
+    identity: Identity, outlook: Outlook | None = None, now: datetime | None = None
 ) -> str:
-    """The stable part of every prompt. The same identity and beliefs always give the
-    same text, so it can be cached; beliefs change only overnight, and so do the
-    lines of who it is (`lines`, see introduction), what its latest night made of
-    its day (`night`, told relative to `now`), the threads it is in the middle of
-    (`threads`, each described), and what it is into (`interests`, each described).
-    """
-    learned = "\n".join(f"- {belief}" for belief in beliefs)
-    learned = f"\n\nWhat you have learned about yourself:\n{learned}" if learned else ""
-    middle = "\n".join(f"- {thread}" for thread in threads)
-    middle = f"\n\nWhat you are in the middle of:\n{middle}" if middle else ""
-    into = f"\n\n{into_line(interests)}" if interests else ""
-    looked_back = _looked_back(night, now) if night and now else ""
+    """The stable part of every prompt: who it is and how choosing works. It changes
+    only overnight, so it can be cached; its latest night is told as of `now`."""
+    outlook = outlook if outlook is not None else Outlook()
+    learned = "\n".join(
+        listed("What you have learned about yourself:", outlook.beliefs)
+    )
+    middle = "\n".join(listed("What you are in the middle of:", outlook.threads))
+    into = into_line(outlook.interests) if outlook.interests else ""
+    night = _looked_back(outlook.night, now) if outlook.night and now else ""
+    intro = introduction(identity, outlook.lines)
+    told = "\n\n".join(part for part in (intro, learned, middle, into, night) if part)
     return (
-        f"{introduction(identity, lines)}{learned}{middle}{into}{looked_back}\n\n"
+        f"{told}\n\n"
         "Your days are your own. Each time you finish what you were doing, you are "
         "told what is true right now: the time, where you are, how you feel, what you "
         "remember, what happened lately, and the moves you could make. Choose one to "
@@ -267,47 +301,36 @@ def _looked_back(night: Night, now: datetime) -> str:
     if night.summary:
         parts.append(f"{when[0].upper()}{when[1:]} you looked back on your day:")
         parts.append(night.summary)
-    if night.notes:
-        parts.append(f"Notes you left yourself {when}:")
-        parts += [f"- {note}" for note in night.notes]
-    return "\n\n" + "\n".join(parts) if parts else ""
+    parts += listed(f"Notes you left yourself {when}:", night.notes)
+    return "\n".join(parts)
 
 
 def situation_prompt(
-    observation: Observation,
+    scene: Scene,
     feelings: str,
-    recollections: Sequence[Recollection],
-    recent: Sequence[FeedEntry],
-    now: datetime,
-    practice: Mapping[str, str] | None = None,
-    voice: Sequence[str] = (),
-    holding: str | None = None,
-    kept: Sequence[str] = (),
+    recollections: Sequence[Recollection] = (),
     known: Sequence[str] = (),
-    collection_full: bool = False,
+    voice: Sequence[str] = (),
+    practice: Mapping[str, str] | None = None,
 ) -> str:
-    """The changing part: what is true right now. `voice` holds a few lines from the
-    resident's own diary, so its thoughts sound like it. `holding` is what it has
-    just found and is holding, said in full ("a rusty key, found on the path by the
-    stream", and what is wrong with it, if it is broken), and `kept` the names of
-    the things in its collection, on the den's shelf, which may be
-    `collection_full`. `known` are the lines of what it knows that matter most
-    right now."""
+    """The changing part: what is true right now. `known` is what it knows that
+    matters most here, and `voice` a few lines from its own diary, so its thoughts
+    sound like it."""
+    observation, now = scene.observation, scene.now
     parts = []
     if voice:
-        parts.append("Lines from your own diary, to remind you how you sound:")
-        parts += [f'- "{line}"' for line in voice]
-        parts.append("")
+        heading = "Lines from your own diary, to remind you how you sound:"
+        parts += [*listed(heading, (f'"{line}"' for line in voice)), ""]
     parts += [observation.time, observation.place]
     parts += [line for line in (observation.weather, observation.surroundings) if line]
     parts += observation.notices
     parts += [observation.paths] if observation.paths else []
     parts += [observation.doing, feelings]
-    if holding:
-        parts.append(f"In your paws: {holding}.")
-    if kept:
-        parts.append(f"Your collection, on the shelf in your den: {join(kept)}.")
-    if holding and collection_full:
+    if scene.holding:
+        parts.append(f"In your paws: {scene.holding}.")
+    if scene.kept:
+        parts.append(f"Your collection, on the shelf in your den: {join(scene.kept)}.")
+    if scene.holding and scene.collection_full:
         parts.append(
             "Your collection is full. To keep what is in your paws, you would let "
             "one of the things in it go, put back where you found it: say which in "
@@ -315,18 +338,10 @@ def situation_prompt(
         )
     if practice:
         parts.append(crafts_line(practice))
-    if recollections:
-        parts.append("You remember:")
-        parts += [f"- {recollection.describe(now)}" for recollection in recollections]
-    if known:
-        parts.append("What comes to mind:")
-        parts += [f"- {line}" for line in known]
-    if recent:
-        parts.append("Lately:")
-        parts += [f"- {clocked(entry)}" for entry in recent]
-    if observation.outcomes:
-        parts.append("What came of your last choices:")
-        parts += [f"- {outcome}" for outcome in observation.outcomes]
+    parts += listed("You remember:", (r.describe(now) for r in recollections))
+    parts += listed("What comes to mind:", known)
+    parts += listed("Lately:", (clocked(entry) for entry in scene.recent))
+    parts += listed("What came of your last choices:", observation.outcomes)
     parts.append("You could:")
     parts += observation.move_lines()
     return "\n".join(parts)

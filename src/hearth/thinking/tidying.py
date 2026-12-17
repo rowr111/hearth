@@ -22,16 +22,13 @@ from datetime import datetime
 from typing import Protocol
 
 from hearth.making.cabinet import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
-from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import list_of, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_small_model
-from hearth.thinking.prompts import held_texts, introduction
-from hearth.thinking.providers.request import Provider
+from hearth.thinking.brain import ModelThinker, Question
+from hearth.thinking.prompts import introduction
 from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
-from hearth.words import one_line
+from hearth.words import numbered, one_line
 
 log = logging.getLogger(__name__)
 
@@ -130,24 +127,19 @@ class ScriptedTidier:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelTidier:
-    """Tidying with the small model, so it never uses the big one."""
-
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
+class ModelTidier(ModelThinker):
+    """Tidies with the small model only."""
 
     def tidy(self, context: TidyContext) -> Tidy | None:
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            tidy_system_prompt(self.identity, held_texts(self.character)),
-            tidy_prompt(context),
-            MAX_TOKENS,
-            TIDY_SCHEMA,
-            "tidy the cabinet",
-            "tidy the cabinet",
+        text = self.brain.ask_small_model(
+            Question(
+                system=tidy_system_prompt(self.identity, self.held_texts),
+                prompt=tidy_prompt(context),
+                max_tokens=MAX_TOKENS,
+                schema=TIDY_SCHEMA,
+                doing="tidy the cabinet",
+                to="tidy the cabinet",
+            )
         )
         return parse_tidy(text, len(context.pieces)) if text is not None else None
 
@@ -186,18 +178,8 @@ def tidy_prompt(context: TidyContext) -> str:
                 ]
     else:
         parts.append("You have no folders yet.")
-    parts += ["", "In the cabinet, newest first:"]
-    for number, piece in enumerate(context.pieces, start=1):
-        what = (
-            piece.form if piece.parts == 1 else f"{piece.form} in {piece.parts} parts"
-        )
-        if piece.folder is None:
-            where = f'not filed yet; it begins "{piece.start}"'
-        elif piece.inside is None:
-            where = f"in {piece.folder}"
-        else:
-            where = f"in {piece.folder}, inside {piece.inside}"
-        parts.append(f'{number}. "{piece.title}", {what}, {where}')
+    pieces = map(_piece_line, context.pieces)
+    parts += ["", *numbered("In the cabinet, newest first:", pieces)]
     loose = sum(piece.folder is None for piece in context.pieces)
     if loose:
         parts += ["", f"File each piece not filed yet ({loose} of them) in a folder."]
@@ -224,6 +206,17 @@ def tidy_prompt(context: TidyContext) -> str:
         ),
     ]
     return "\n".join(parts)
+
+
+def _piece_line(piece: TidyPiece) -> str:
+    what = piece.form if piece.parts == 1 else f"{piece.form} in {piece.parts} parts"
+    if piece.folder is None:
+        where = f'not filed yet; it begins "{piece.start}"'
+    elif piece.inside is None:
+        where = f"in {piece.folder}"
+    else:
+        where = f"in {piece.folder}, inside {piece.inside}"
+    return f'"{piece.title}", {what}, {where}'
 
 
 def parse_tidy(text: str, pieces: int) -> Tidy | None:

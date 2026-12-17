@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hearth.config import PROJECT_ROOT, FrontDoorHost
+from hearth.errors import HearthError
 
 FRONT_DOOR = PROJECT_ROOT / "frontdoor"
 # The files that go in the web folder, and nothing else does.
@@ -35,7 +36,7 @@ SSH_OPTIONS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=20")
 type Run = Callable[[list[str]], str]
 
 
-class DeployError(Exception):
+class DeployError(HearthError):
     """The front door could not be deployed."""
 
 

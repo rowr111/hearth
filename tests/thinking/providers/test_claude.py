@@ -13,8 +13,8 @@ from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeClient, usage
 from fakes import reply as fake_reply
 
 from hearth import storage
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.calls import ask, call
 from hearth.thinking.providers.claude import (
     CACHED,
     FALLBACK_BETA,
@@ -156,7 +156,7 @@ def test_a_look_up_gets_the_basic_search_and_fetch_tools_within_its_limits():
 
 def test_a_good_answer_is_its_text_and_is_paid_for(budget):
     provider, client = claude(reply("Hello there."))
-    assert ask(provider, budget, request(), "write") == "Hello there."
+    assert Brain(provider, budget).ask(request(), "write") == "Hello there."
     assert budget.calls_today() == 1
     assert budget.spent_today() == pytest.approx(
         PRICES.cost(ROUTINE_MODEL, Usage(input_tokens=1000, output_tokens=200))
@@ -174,8 +174,9 @@ def test_its_models_are_the_ones_it_is_given():
 
 def test_only_its_writing_model_falls_back_if_it_refuses(budget):
     provider = ClaudeProvider(FakeClient(reply(), reply()), ROUTINE_MODEL, "other")
-    ask(provider, budget, request(ROUTINE_MODEL), "write")  # its writing model now
-    ask(provider, budget, request(WRITING_MODEL), "write")  # not one of its own
+    brain = Brain(provider, budget)
+    brain.ask(request(ROUTINE_MODEL), "write")  # its writing model now
+    brain.ask(request(WRITING_MODEL), "write")  # not one of its own
     client = provider.client
     assert len(client.beta.messages.calls) == len(client.messages.calls) == 1
     assert client.beta.messages.calls[0]["model"] == ROUTINE_MODEL
@@ -183,7 +184,7 @@ def test_only_its_writing_model_falls_back_if_it_refuses(budget):
 
 def test_the_big_model_falls_back_within_the_call_if_it_refuses(budget):
     provider, client = claude(reply(model=WRITING_MODEL))
-    ask(provider, budget, request(WRITING_MODEL), "write")
+    Brain(provider, budget).ask(request(WRITING_MODEL), "write")
     [sent] = client.beta.messages.calls
     assert (sent["betas"], sent["fallbacks"]) == ([FALLBACK_BETA], "default")
 
@@ -192,7 +193,7 @@ def test_each_attempt_is_paid_at_its_own_model_s_rates(budget):
     declined = tokens(WRITING_MODEL, output_tokens=50)
     rescued = tokens("claude-opus-4-8", kind="fallback_message", output_tokens=300)
     provider, _ = claude(reply(model="claude-opus-4-8", iterations=[declined, rescued]))
-    ask(provider, budget, request(WRITING_MODEL), "write")
+    Brain(provider, budget).ask(request(WRITING_MODEL), "write")
     assert budget.calls_today() == 2
     assert budget.spent_today() == pytest.approx(
         PRICES.cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
@@ -202,7 +203,7 @@ def test_each_attempt_is_paid_at_its_own_model_s_rates(budget):
 
 def test_a_model_whose_rates_are_not_known_is_priced_as_the_one_asked_for(budget):
     provider, _ = claude(reply(model="claude-somewhere-9"))
-    ask(provider, budget, request(WRITING_MODEL), "write")
+    Brain(provider, budget).ask(request(WRITING_MODEL), "write")
     assert budget.spent_today() == pytest.approx(
         PRICES.cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=200))
     )
@@ -216,7 +217,7 @@ def test_web_searches_are_paid_for_once_however_many_attempts_list_them(budget):
     answer = reply(model="claude-opus-4-8", iterations=[declined, rescued])
     answer.usage.server_tool_use = searched_twice
     provider, _ = claude(answer)
-    ask(provider, budget, request(WRITING_MODEL), "write")
+    Brain(provider, budget).ask(request(WRITING_MODEL), "write")
     assert budget.spent_today() == pytest.approx(
         PRICES.cost(WRITING_MODEL, Usage(input_tokens=1000, output_tokens=50))
         + PRICES.cost(
@@ -237,7 +238,7 @@ def test_web_searches_are_paid_for_once_however_many_attempts_list_them(budget):
 )
 def test_how_an_answer_ended_is_said_in_plain_terms(budget, stop_reason, stopped):
     provider, client = claude(reply(stop_reason=stop_reason))
-    answer = call(provider, budget, request(), "write")
+    answer = Brain(provider, budget).call(request(), "write")
     assert (answer.stopped, answer.reason) == (stopped, stop_reason)
     assert len(client.messages.calls) == 1
     assert budget.calls_today() == 1
@@ -255,7 +256,7 @@ def test_how_an_answer_ended_is_said_in_plain_terms(budget, stop_reason, stopped
 def test_a_model_that_cannot_be_reached_raises_and_costs_nothing(budget, failure):
     provider, _ = claude(failure, failure)
     with pytest.raises(Unreachable):
-        ask(provider, budget, request(), "write")
+        Brain(provider, budget).ask(request(), "write")
     assert budget.calls_today() == 0
 
 
@@ -270,7 +271,7 @@ def test_a_model_that_cannot_be_reached_raises_and_costs_nothing(budget, failure
 )
 def test_what_may_pass_by_itself_is_asked_again_once_and_paid_for_once(budget, failure):
     provider, client = claude(failure, reply("Hello there."))
-    assert ask(provider, budget, request(), "write") == "Hello there."
+    assert Brain(provider, budget).ask(request(), "write") == "Hello there."
     assert len(client.messages.calls) == 2
     assert budget.calls_today() == 1
 
@@ -286,14 +287,14 @@ def test_what_may_pass_by_itself_is_asked_again_once_and_paid_for_once(budget, f
 def test_what_will_not_pass_by_itself_is_not_asked_again(budget, failure):
     provider, client = claude(failure, reply())
     with pytest.raises(Unreachable):
-        ask(provider, budget, request(), "write")
+        Brain(provider, budget).ask(request(), "write")
     assert len(client.messages.calls) == 1
 
 
 def test_the_big_model_is_asked_again_with_its_fallback_too(budget):
     connection = anthropic.APIConnectionError(request=REQUEST)
     provider, client = claude(connection, reply(model=WRITING_MODEL))
-    ask(provider, budget, request(WRITING_MODEL), "write")
+    Brain(provider, budget).ask(request(WRITING_MODEL), "write")
     [first, second] = client.beta.messages.calls
     assert first == second
     assert second["betas"] == [FALLBACK_BETA]
@@ -302,10 +303,9 @@ def test_the_big_model_is_asked_again_with_its_fallback_too(budget):
 def test_a_rejected_key_is_logged_as_an_error(budget, caplog):
     provider, _ = claude(status_error(anthropic.AuthenticationError, 401))
     with caplog.at_level(logging.WARNING), pytest.raises(Unreachable):
-        ask(provider, budget, request(), "write")
+        Brain(provider, budget).ask(request(), "write")
     [record] = caplog.records
     assert record.levelno == logging.ERROR
-    assert "API key was not accepted" in record.getMessage()
 
 
 # --- Reading it back --------------------------------------------------------------

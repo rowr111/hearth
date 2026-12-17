@@ -1,22 +1,12 @@
-"""Claude, through Anthropic's API: the first provider.
+"""Claude, through Anthropic's API.
 
-A request goes out as Anthropic's own: a system prompt that comes again unchanged is
-kept in Anthropic's cache for an hour, the effort and any JSON schema go in its
-output settings, a look-up gets its web search and web fetch tools, with their
-limits, and a picture goes before the prompt, as an image. The models think before
-answering when they choose to, so the answer's room is THINKING_ROOM more than the
-request asks for. A request to the big model that it refuses is re-run on
-Anthropic's own fallback model within the same call, instead of simply stopping.
-When searching runs long, the API pauses the turn, and it is carried on.
-
-Every attempt a response was billed for is told to the caller, at its own model's
-rates (see attempts). If the model cannot be reached, or answers with an error,
-nothing is paid and Unreachable is raised. One that may pass by itself, no
-connection or the API busy, is asked once more first (see outbound).
+A system prompt that comes again unchanged is kept in Anthropic's cache for an hour,
+a look-up gets the web search and web fetch tools, and a picture goes before the
+prompt. A request the big model refuses is re-run on Anthropic's fallback model in
+the same call, and a turn paused by long searching is carried on. Every attempt a
+response was billed for is told to the caller, at its own model's rates.
 """
 
-import base64
-import logging
 from collections.abc import Sequence
 from dataclasses import replace
 from functools import partial
@@ -24,8 +14,8 @@ from typing import Any
 
 import anthropic
 
-from hearth.outbound import busy, try_again_once
 from hearth.thinking.budget import Usage
+from hearth.thinking.providers.api_errors import ApiErrors
 from hearth.thinking.providers.request import (
     THINKING_ROOM,
     Answer,
@@ -34,24 +24,27 @@ from hearth.thinking.providers.request import (
     Page,
     Request,
     Stopped,
-    Unreachable,
 )
-
-log = logging.getLogger(__name__)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # How long a repeated system prompt is kept in Anthropic's cache.
 CACHED = {"type": "ephemeral", "ttl": "1h"}
-# When its searching runs long, the API pauses the turn; it is carried on at most this
-# many times.
+# How many times a turn paused by long searching is carried on, at most.
 MAX_CONTINUATIONS = 2
 # How Anthropic says an answer ended, in plain terms; anything else cut it short.
 STOPPED: dict[str, Stopped] = {"end_turn": "done", "refusal": "refused"}
+# The errors anthropic's library raises.
+ERRORS = ApiErrors(
+    service="the API",
+    refused=(anthropic.AuthenticationError, anthropic.PermissionDeniedError),
+    answered=anthropic.APIStatusError,
+    unreached=anthropic.APIConnectionError,
+    timed_out=anthropic.APITimeoutError,
+)
 
 
 def search_tool(look_up: LookUp) -> dict[str, Any]:
-    """The basic version of the web search tool: the small model calls it directly,
-    and each search counts against its own limit."""
+    """The basic web search tool, which the small model can call directly."""
     return {
         "type": "web_search_20250305",
         "name": "web_search",
@@ -60,8 +53,7 @@ def search_tool(look_up: LookUp) -> dict[str, Any]:
 
 
 def fetch_tool(look_up: LookUp) -> dict[str, Any]:
-    """The basic version of the web fetch tool: each page counts against its own
-    limit, and is cut to the most a page may be."""
+    """The basic web fetch tool, with each page cut to the most a page may be."""
     return {
         "type": "web_fetch_20250910",
         "name": "web_fetch",
@@ -71,10 +63,8 @@ def fetch_tool(look_up: LookUp) -> dict[str, Any]:
 
 
 class ClaudeProvider:
-    """Claude, through an Anthropic client (which holds the key, and how long to
-    wait and how often to try again), with its big model for writing and its small
-    one for the rest (see models). It searches the web and reads pages itself, with
-    Anthropic's tools."""
+    """Claude, through an Anthropic client, with its big model for writing and its
+    small one for the rest. It searches the web and reads pages itself."""
 
     can_look_up = True
 
@@ -91,15 +81,14 @@ class ClaudeProvider:
         content: list[Any] = []
         responses = []
         for _ in range(1 + (MAX_CONTINUATIONS if request.look_up else 0)):
-            response = self._create(params, doing)
+            response = ERRORS.call(partial(self._post, params), doing)
             for served, usage in attempts(response, request.model):
                 bill(served, usage)
             responses.append(response)
             content += response.content
             if response.stop_reason != "pause_turn":
                 break
-            # A paused turn is carried on by sending back all it has said so far,
-            # just as it was.
+            # Carried on by sending back all it has said so far, as it was.
             paused = {"role": "assistant", "content": list(content)}
             params = {**params, "messages": [question, paused]}
         reason = responses[-1].stop_reason
@@ -114,52 +103,15 @@ class ClaudeProvider:
             pages=sum(_pages_read(r.usage) for r in responses),
         )
 
-    def _create(self, params: dict[str, Any], doing: str) -> Any:
-        try:
-            return try_again_once(partial(self._post, params), may_pass, "the API")
-        except (
-            anthropic.AuthenticationError,
-            anthropic.PermissionDeniedError,
-        ) as error:
-            log.error(
-                "Could not %s: the API key was not accepted (%s): %s",
-                doing,
-                error.status_code,
-                error.message,
-            )
-            raise Unreachable from error
-        except anthropic.APIStatusError as error:
-            log.warning(
-                "Could not %s: the API answered %s: %s",
-                doing,
-                error.status_code,
-                error.message,
-            )
-            raise Unreachable from error
-        except anthropic.APIConnectionError as error:
-            log.warning("Could not %s: could not reach the API: %s", doing, error)
-            raise Unreachable from error
-
     def _post(self, params: dict[str, Any]) -> Any:
         """One try at a call."""
         if params["model"] == self.writing_model:
-            # Anthropic's own fallback: a refused request is re-run on another
-            # model within the same call, with the same answer shape, instead of
-            # simply stopping.
+            # A refused request is re-run on Anthropic's fallback model, in the
+            # same call.
             return self.client.beta.messages.create(
                 **params, betas=[FALLBACK_BETA], fallbacks="default"
             )
         return self.client.messages.create(**params)
-
-
-def may_pass(error: Exception) -> bool:
-    """Whether the API failing so may pass by itself: no connection (but not a wait
-    that ran out), or the API busy for now."""
-    if isinstance(error, anthropic.APIStatusError):
-        return busy(error.status_code)
-    return isinstance(error, anthropic.APIConnectionError) and not isinstance(
-        error, anthropic.APITimeoutError
-    )
 
 
 def anthropic_request(request: Request) -> dict[str, Any]:
@@ -172,14 +124,13 @@ def anthropic_request(request: Request) -> dict[str, Any]:
         output["format"] = {"type": "json_schema", "schema": dict(request.schema)}
     content: str | list[dict[str, Any]] = request.prompt
     if request.image is not None:
-        picture = base64.b64encode(request.image.data).decode("ascii")
         content = [
             {
                 "type": "image",
                 "source": {
                     "type": "base64",
                     "media_type": request.image.kind,
-                    "data": picture,
+                    "data": request.image.base64(),
                 },
             },
             {"type": "text", "text": request.prompt},
@@ -197,12 +148,9 @@ def anthropic_request(request: Request) -> dict[str, Any]:
 
 
 def attempts(response: Any, requested: str) -> list[tuple[str, Usage]]:
-    """Each attempt a response was billed for, with the model that made it. When a
-    refused request fell back, its usage lists every attempt, each billed at its own
-    model's rates (one declined before any output may not really be billed: counting
-    it anyway errs on the side of spending less); otherwise there was one. A model
-    whose rates are not known is priced as the one asked for (see calls). Web
-    searches are counted once, for the whole response, with its last attempt."""
+    """Each attempt a response was billed for, with its model: all of a refused
+    request's fallback attempts, even one declined before any output, to err on
+    spending less. Web searches count once, with the last attempt."""
     listed = [
         entry
         for entry in getattr(response.usage, "iterations", None) or []

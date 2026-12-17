@@ -1,24 +1,13 @@
 """Gifts from visitors: food, a trinket or something to mend, left in the hollow of
 the old willow by the stream.
 
-Each real day, each giver is offered EACH_KIND of each kind of their own (the owner
-at the day's first tick, and a friend the first time they are seen watching at the
-front door that day; see loop.gifts): made up by the small model (see
-thinking.offering), or picked from content/gifts.toml when it cannot be asked, none
-like what they were offered within OFFERED_WITHIN when that can be helped. So that
-no two sets are made alike, the big model thinks up the day's ideas once a real day
-(see thinking.gift_ideas and GiftIdeas): example gifts of each kind and themes, of
-which each set is shown a few, dealt out in turn (see GiftIdeas.dealt). Leaving
-one of their latest day's offerings, by name or anonymously, makes a gift in finds
-(see Finds.leave_gift): it waits in the hollow until the resident takes it out, and
-is held as anything it finds is. Each giver leaves each of theirs once: who left
-which is kept apart from the gift (see Offerings.mark_left), so a gift left
-anonymously still says no one. Food is washed in the stream and eaten, or turned
-down; a trinket is kept in its collection, or turned down; and something to mend
-may go to the workshop's shelf of half-mended things too.
-
-A gift is only a gift: nothing written goes with it, so the resident knows only who
-left it, or that it was left anonymously.
+Each real day each giver is offered EACH_KIND of each kind of their own, made up by
+the small model or picked from content/gifts.toml, none like what they were offered
+within OFFERED_WITHIN. The big model thinks up the day's ideas once a day, and each
+set is dealt a few, so no two sets are alike. A gift left, by name or anonymously,
+waits in the hollow as a find until the resident takes it out. Who left which is
+kept apart from the gift, so one left anonymously still says no one. Nothing written
+goes with a gift.
 """
 
 import json
@@ -31,9 +20,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from hearth.config import CONTENT_DIR
+from hearth.errors import HearthError
+from hearth.remembering.fixation import too_close
 from hearth.storage import db_day, db_time, parse_db_day, transaction
 from hearth.toml_files import choice, entry_list, load_toml, repeated, text
-from hearth.town.happenings import too_close
 
 # The gifts to offer when the model cannot make them up.
 GIFTS_FILE = CONTENT_DIR / "gifts.toml"
@@ -68,7 +58,7 @@ def from_whom(given_by: str | None, known: Mapping[str, str]) -> str:
     return known.get(given_by, ANONYMOUS)
 
 
-class GiftsError(Exception):
+class GiftsError(HearthError):
     """The list of gifts (content/gifts.toml) has a mistake in it."""
 
 

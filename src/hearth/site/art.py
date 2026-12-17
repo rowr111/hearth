@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Literal
 
 from hearth.config import PROJECT_ROOT
+from hearth.errors import HearthError
 
 ART_DIR = PROJECT_ROOT / "art"
 LOOKS_DIR = ART_DIR / "creatures"
@@ -52,7 +53,7 @@ _SIZED = re.compile(r"(.+?) +(\d+)x(\d+)")
 _LOOK_NAME = re.compile(r"[a-z0-9][a-z0-9 _-]*")
 
 
-class ArtError(ValueError):
+class ArtError(HearthError):
     """The art cannot be used as it is."""
 
 

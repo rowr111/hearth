@@ -26,7 +26,7 @@ from hearth.backups import Backups
 from hearth.config import DataPaths
 from hearth.loop.core import REMEMBER_A_DAY, REMEMBER_STRENGTH, SAVE_EVERY
 from hearth.mail.letters import Letters
-from hearth.mail.people import KEEPER
+from hearth.mail.people import KEEPER, People
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.needs import Needs
@@ -56,6 +56,13 @@ def test_finishing_does_something_for_all_an_activity_can_read_or_make(conn):
     loop = make_loop(conn, ManualClock(MORNING))
     assert set(loop._readers) == set(READINGS)
     assert set(loop._makers) == set(MAKINGS)
+
+
+def test_its_life_and_what_it_knows_share_the_run_s_people(conn):
+    people = People(conn)
+    loop = make_loop(conn, ManualClock(MORNING), people=people)
+    assert loop.life.people is people
+    assert loop.life.knowledge.records.people is people
 
 
 def test_juniper_only_ever_picks_moves_on_offer(conn):

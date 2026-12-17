@@ -6,6 +6,7 @@ from fakes import PRICES, ROUTINE_MODEL, FakeProvider
 
 from hearth import storage
 from hearth.resident.identity import Identity
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.providers.request import Answer, Picture, Unreachable
 from hearth.thinking.screening import (
@@ -42,7 +43,7 @@ def verdict(passes, why=""):
 
 def screener(budget, *answers):
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, USED),))
-    return ModelScreener(provider, IDENTITY, budget), provider
+    return ModelScreener(Brain(provider, budget), IDENTITY), provider
 
 
 def test_a_note_is_checked_with_the_small_model_and_a_schema(budget):

@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hearth.config import CONTENT_DIR
+from hearth.errors import HearthError
 from hearth.site.art import IN_USE, Art
 from hearth.toml_files import is_whole, optional_choice, read_toml, same_keys
 from hearth.town.world import Town
@@ -114,7 +115,7 @@ class Ground:
         return variants[pick(x, y, len(variants))]
 
 
-class MapError(ValueError):
+class MapError(HearthError):
     """The map cannot be used as it is."""
 
 

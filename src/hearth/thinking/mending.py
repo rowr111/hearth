@@ -24,13 +24,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import json_object, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_small_model
-from hearth.thinking.prompts import held_texts, introduction
-from hearth.thinking.providers.request import Provider
+from hearth.thinking.brain import ModelThinker, Question
+from hearth.thinking.prompts import introduction
 from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment
 from hearth.town.finds import COLLECTION_SIZE, Found
@@ -98,14 +95,9 @@ class ScriptedMender:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelMender:
-    """Choosing at the shelf with the small model, so it never uses the big one;
-    when it cannot be asked, as with simple rules."""
-
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
+class ModelMender(ModelThinker):
+    """Chooses at the shelf with the small model only; when it cannot be asked, as
+    with simple rules."""
 
     def look_over(self, now: datetime, shelf: Sequence[HalfMended]) -> LookedOver:
         data = self._ask(
@@ -140,15 +132,15 @@ class ModelMender:
 
     def _ask(self, prompt: str, schema: dict[str, Any], to: str) -> dict[str, Any]:
         """The answer, read, or empty when it cannot be asked or does not hold up."""
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            mending_system_prompt(self.identity, held_texts(self.character)),
-            prompt,
-            MAX_TOKENS,
-            schema,
-            to,
-            to,
+        text = self.brain.ask_small_model(
+            Question(
+                system=mending_system_prompt(self.identity, self.held_texts),
+                prompt=prompt,
+                max_tokens=MAX_TOKENS,
+                schema=schema,
+                doing=to,
+                to=to,
+            )
         )
         if text is None:
             return {}

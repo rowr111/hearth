@@ -27,6 +27,7 @@ from hearth.resident.interests import Interests
 from hearth.resident.needs import Needs
 from hearth.resident.practice import Practice
 from hearth.resident.threads import ProposedThread, Threads
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
 from hearth.thinking.mind import EFFORT, FOGGY, TIRED, ModelMind
 from hearth.town.clock import ManualClock
@@ -60,7 +61,7 @@ def make(conn, client, allowance=3.0, rng=None):
     clock = ManualClock(AFTERNOON)
     budget = Budget(conn, clock, allowance, PRICES)
     identity = Identity("Juniper", "raccoon")
-    mind = ModelMind(claude(client), identity, Memory(conn), budget, rng=rng)
+    mind = ModelMind(Brain(claude(client), budget), identity, Memory(conn), rng=rng)
     world = World(TOWN, clock)
     needs = Needs(levels=dict.fromkeys(NEEDS, 0.3), updated_at=AFTERNOON)
     return mind, world, needs, budget

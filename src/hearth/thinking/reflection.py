@@ -1,25 +1,13 @@
-"""Nightly reflection: once a day, as the resident falls asleep, it looks back.
+"""Nightly reflection: as the resident falls asleep, it looks back on its day.
 
-It reads the day's diary entries (its main input), how its activities have tended to
-leave it (the measurements), and what it believed before tonight, and says what it now
-believes. Every belief it proposes is checked against the measurements before it is
-kept (see beliefs), so a belief can be worded freely but never made up.
-
-It also chooses the few moments of its day it wants to remember for a long time, from
-the day's memories; those become long-term memories (see memory). And it may write, keep
-or let go of lines of its own about who it is, each borne out by a quote from its day
-(see character). It opens, moves on and closes the threads it is in the middle of:
-projects, questions and promises (see threads), and says which of its interests the
-day fed (see interests). It settles a few of the small things it said about itself
-that day, in its diary, its replies and its pins, so it says the same next time (see
-settled), and may say what it thinks of the places, crafts and interests on its mind
-lately (see views). Last, it sums up its day in its own words and leaves itself a few
-notes for the next day (see nights).
-
-The scripted reflection forms beliefs straight from the measurements, at no cost. The
-model reflection uses the big model while the day's allowance allows it, the small
-one after that, and skips the night when nothing is allowed. The shape of its answer,
-and reading it, are in reflection_answer.
+From its diary, how its activities tend to leave it and what it believed before, it
+says what it now believes; each belief is checked against the measurements before it
+is kept, so it can be worded freely but never made up. It also keeps a few of the
+day's moments for good, writes or lets go of lines about who it is, moves its threads
+and interests on, settles what it said about itself, forms views, and sums up its day
+with notes for tomorrow. The scripted reflection forms beliefs straight from the
+measurements; the model reflection uses the big model, then the small one, and skips
+the night when the allowance allows neither.
 """
 
 import logging
@@ -58,9 +46,7 @@ from hearth.resident.knowhow import MAX_PER_CRAFT, Tip
 from hearth.resident.settled import SETTLED_A_NIGHT, Statement
 from hearth.resident.threads import DRIFTS_AFTER, MAX_OPEN, Thread, describe
 from hearth.resident.views import VIEWS_A_NIGHT
-from hearth.resident.views import Kind as SubjectKind
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask, writing_model
+from hearth.thinking.brain import Brain
 from hearth.thinking.prompts import (
     crafts_line,
     days_in_brief,
@@ -68,13 +54,15 @@ from hearth.thinking.prompts import (
     last_notes,
     year_ago,
 )
-from hearth.thinking.providers.request import Provider, Request, Unreachable
+from hearth.thinking.providers.request import Request, Unreachable
 from hearth.thinking.reflection_answer import (
     MAX_DAY_MEMORIES,
     MAX_KEPT,
     HalfRemembered,
     Keep,
+    OnMind,
     Reflection,
+    Shown,
     parse_reflection,
     reflection_schema,
 )
@@ -87,7 +75,7 @@ from hearth.town.clock import (
     to_local,
     years_here,
 )
-from hearth.words import excerpt, times
+from hearth.words import excerpt, listed, numbered, times
 
 log = logging.getLogger(__name__)
 
@@ -115,22 +103,6 @@ def memorable(
 
 
 @dataclass(frozen=True, slots=True)
-class OnMind:
-    """A place, craft or interest on the resident's mind lately, for a view. `subject`
-    is its internal key; `said` what it said about it on each day it was on its mind,
-    the latest first, and `view` what it thinks of it now, in words, if anything
-    ('you think so: "..."'). `activities` are the labels of what it can do at a
-    place."""
-
-    subject: str
-    kind: SubjectKind
-    name: str
-    said: Sequence[tuple[date, str]]
-    view: str | None = None
-    activities: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
 class Written:
     """Something the resident wrote today besides its diary: `what` it was, in
     words ("your reply to the Keeper", "the wish you pinned"), and its text."""
@@ -142,24 +114,16 @@ class Written:
 
 @dataclass(frozen=True, slots=True)
 class ReflectionContext:
-    """What the resident looks back on. `people` names the people it knows by their
-    internal keys, for promises to them; `crafts` are the crafts a project can be in.
-    `own_crafts` are the crafts the owner said yes to, `asking` an ask still waiting
-    for an answer, and `places` names the town's places by their internal keys, for
-    where a new craft would be practiced. `practice` is how it stands at each craft,
-    in words ("getting the hang of it"), and `set_aside` the crafts of its own it has
-    set aside, which it can take up again. `know_how` holds the tips it has for each
-    craft it practiced today, and `practice_notes` what it noted after practicing
-    today, which evidence may quote too. `faded` are old kept memories faded to their
-    floor, to put in a few words as it now half remembers them. `written` is what it
-    wrote today besides its diary (its replies and pins), and `settled` what it has
-    said about itself before and holds to now. `on_mind` are the places, crafts and
-    interests on its mind lately that it may form a view of, or change its mind
-    about. `done` are the labels of the activities it finished today, any of which
-    may be what fed an interest. `year_ago` is its look back on this day a year ago,
-    if there was one. `lines` are the lines of who it is that it may change (the
-    owner's not locked, and its own), shown by number, and `locked` what the owner's
-    locked lines say, which open its prompt.
+    """What the resident looks back on. `people` names who it knows by internal key,
+    for promises; `crafts` are the crafts a project can be in, `own_crafts` those the
+    owner said yes to, and `asking` an ask still waiting. `places` names the town's
+    places by key, for a new craft; `practice` is how it stands at each craft, in
+    words; `set_aside` its own crafts set aside. `know_how` holds its tips for the
+    crafts practiced today and `practice_notes` its notes after them. `faded` are old
+    memories to half remember; `written` its replies and pins today; `settled` what
+    it holds to about itself; `on_mind` what it may form a view of; `done` the
+    activities finished today; `year_ago` its look back a year ago. `lines` are the
+    lines it may change, by number, and `locked` the owner's locked lines.
     """
 
     day: date
@@ -203,6 +167,25 @@ class ReflectionContext:
         return [entry.text for entry in self.diary_entries] + [
             piece.text for piece in self.written
         ]
+
+    def shown(self) -> Shown:
+        """What its answer is read against, with the activities measured often
+        enough to form a belief about."""
+        return Shown(
+            activities=[s.activity for s in believable(self.stats)],
+            memories=self.memories,
+            lines=self.lines,
+            threads=self.threads,
+            people=self.people,
+            crafts=self.crafts,
+            interests=self.interests,
+            places=self.places,
+            set_aside=[craft.name for craft in self.set_aside],
+            know_how=self.know_how,
+            faded=self.faded,
+            on_mind=self.on_mind,
+            done=self.done,
+        )
 
 
 class ReflectionUnavailable(Exception):
@@ -269,61 +252,33 @@ class ScriptedReflector:
 
 @dataclass(frozen=True, slots=True)
 class ModelReflector:
-    provider: Provider
+    brain: Brain
     identity: Identity
-    budget: Budget
 
     def reflect(self, context: ReflectionContext) -> Reflection | None:
-        activities = [s.activity for s in believable(context.stats)]
-        if not (activities or context.memories or context.diary_entries):
+        shown = context.shown()
+        if not (shown.activities or context.memories or context.diary_entries):
             log.info("Nothing to reflect on yet.")
             return None
-        model = writing_model(self.provider, self.budget, "reflect tonight")
+        model = self.brain.writing_model("reflect tonight")
         if model is None:
             return None
 
         request = Request(
             model=model,
             system=reflection_system_prompt(
-                self.identity, beliefs=bool(activities), locked=context.locked
+                self.identity, beliefs=bool(shown.activities), locked=context.locked
             ),
             prompt=reflection_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="medium",
-            schema=reflection_schema(
-                activities,
-                context.people,
-                context.crafts,
-                context.places,
-                [craft.name for craft in context.set_aside],
-                list(context.know_how),
-                faded=bool(context.faded),
-                on_mind=bool(context.on_mind),
-                done=context.done,
-            ),
+            schema=reflection_schema(shown),
         )
         try:
-            text = ask(self.provider, self.budget, request, "reflect")
+            text = self.brain.ask(request, "reflect")
         except Unreachable as error:
             raise ReflectionUnavailable from error
-        if text is None:
-            return None
-        return parse_reflection(
-            text,
-            activities,
-            context.memories,
-            context.lines,
-            threads=context.threads,
-            people=context.people,
-            crafts=context.crafts,
-            interests=context.interests,
-            places=context.places,
-            set_aside=[craft.name for craft in context.set_aside],
-            know_how=context.know_how,
-            faded=context.faded,
-            on_mind=context.on_mind,
-            done=context.done,
-        )
+        return parse_reflection(text, shown) if text is not None else None
 
 
 def reflection_system_prompt(
@@ -441,131 +396,157 @@ def reflection_system_prompt(
 
 
 def reflection_prompt(context: ReflectionContext) -> str:
-    today = day_of(context.day)
-    parts = [f"Today was {day_text(today)}."]
+    """What it looks back on tonight: a block for each part of its day and of who it
+    is, with a blank line between them."""
+    typical = _typical_change(context.stats)
+    beliefs = [belief.text for belief in context.beliefs] or ["nothing yet"]
+    notes = last_notes(context.earlier_nights)
+    blocks = [
+        _today(context.day),
+        listed("The days before, in brief:", days_in_brief(context.earlier_nights)),
+        [year_ago(context.year_ago)],
+        _diary(context.diary_entries),
+        _written(context.written),
+        _moments(context.memories),
+        _activities(context.stats, typical),
+        [crafts_line(context.practice)] if context.practice else [],
+        listed("What you believed before tonight:", beliefs),
+        _changeable_lines(context.lines, context.day),
+        _settled(context.settled),
+        _threads(context),
+        _interests(context),
+        _on_mind(context, typical),
+        _crafts(context),
+        listed(
+            "What you noted after practicing today:",
+            (f"{note.craft}: {note.text}" for note in context.practice_notes),
+        ),
+        _know_how(context.know_how),
+        numbered(
+            "Memories that have faded with time:",
+            (f"{day_text(day_number(m.at))}: {m.text}" for m in context.faded),
+        ),
+        listed("The notes you left yourself before tonight:", notes)
+        or ["You had left yourself no notes."],
+    ]
+    # A block with nothing in it is left out.
+    return "\n\n".join("\n".join(block) for block in blocks if any(block))
+
+
+def _today(day: date) -> list[str]:
+    today = day_of(day)
+    block = [f"Today was {day_text(today)}."]
     if years := years_here(today):
-        parts.append(birthday_text(years))
-    parts.append("")
-    summaries = days_in_brief(context.earlier_nights)
-    if summaries:
-        parts.append("The days before, in brief:")
-        parts += [f"- {summary}" for summary in summaries]
-        parts.append("")
-    if looked_back := year_ago(context.year_ago):
-        parts += [looked_back, ""]
-    if context.diary_entries:
-        parts.append("Your diary today:")
-        for entry in context.diary_entries:
-            parts += [f"--- {to_local(entry.at):%H:%M} ---", entry.text]
-        parts.append("--- end of diary ---")
-    else:
-        parts.append("You wrote nothing in your diary today.")
-    parts.append("")
-    if context.written:
-        parts.append("What you wrote today besides your diary:")
-        for piece in context.written:
-            parts += [f"--- {to_local(piece.at):%H:%M} {piece.what} ---", piece.text]
-        parts += ["--- end of what you wrote ---", ""]
-    if context.memories:
-        parts.append("Moments you remember from today:")
-        # Each at the last time it happened, with how often it has and how it felt.
-        parts += [
-            f"{number}. {to_local(memory.at):%H:%M} {memory.text}"
-            f"{detail(memory.times, memory.mood)}"
-            for number, memory in enumerate(context.memories, start=1)
-        ]
-    else:
-        parts.append("Nothing from today stands out in your memory.")
-    parts += [
-        "",
-        (
-            "How your activities have tended to leave you, compared with doing "
-            "nothing, from what lifts you most to what lifts you least:"
+        block.append(birthday_text(years))
+    return block
+
+
+def _diary(entries: Sequence[Entry]) -> list[str]:
+    if not entries:
+        return ["You wrote nothing in your diary today."]
+    block = ["Your diary today:"]
+    for entry in entries:
+        block += [f"--- {to_local(entry.at):%H:%M} ---", entry.text]
+    return [*block, "--- end of diary ---"]
+
+
+def _written(written: Sequence[Written]) -> list[str]:
+    if not written:
+        return []
+    block = ["What you wrote today besides your diary:"]
+    for piece in written:
+        block += [f"--- {to_local(piece.at):%H:%M} {piece.what} ---", piece.text]
+    return [*block, "--- end of what you wrote ---"]
+
+
+def _moments(memories: Sequence[StoredMemory]) -> list[str]:
+    """Each at the last time it happened, with how often it has and how it felt."""
+    moments = (
+        f"{to_local(m.at):%H:%M} {m.text}{detail(m.times, m.mood)}" for m in memories
+    )
+    return numbered("Moments you remember from today:", moments) or [
+        "Nothing from today stands out in your memory."
+    ]
+
+
+def _activities(stats: Sequence[ActivityStats], typical: float) -> list[str]:
+    """From what lifts it most to what lifts it least; headed even with none."""
+    ordered = sorted(stats, key=lambda s: s.mean_mood_change, reverse=True)
+    heading = (
+        "How your activities have tended to leave you, compared with doing "
+        "nothing, from what lifts you most to what lifts you least:"
+    )
+    return [
+        heading,
+        *(
+            f"- {s.activity}: {s.goes} goes, "
+            f"{_compared(s.mean_mood_change, typical)}; it lifted your mood "
+            f"{times(s.lifted)} and lowered it {times(s.lowered)}"
+            for s in ordered
         ),
     ]
-    typical = _typical_change(context.stats)
-    ordered = sorted(context.stats, key=lambda s: s.mean_mood_change, reverse=True)
-    for stats in ordered:
-        parts.append(
-            f"- {stats.activity}: {stats.goes} goes, "
-            f"{_compared(stats.mean_mood_change, typical)}; it lifted your mood "
-            f"{times(stats.lifted)} and lowered it {times(stats.lowered)}"
-        )
-    if context.practice:
-        parts += ["", crafts_line(context.practice)]
-    parts += ["", "What you believed before tonight:"]
-    if context.beliefs:
-        parts += [f"- {belief.text}" for belief in context.beliefs]
-    else:
-        parts.append("- nothing yet")
-    parts.append("")
-    if context.lines:
-        parts.append("Lines about who you are that you may change:")
-        for number, line in enumerate(context.lines, start=1):
-            parts.append(f"{number}. {line.text} ({_line_status(line, context.day)})")
-    else:
-        parts.append("You hold no lines about who you are that you may change yet.")
-    parts.append("")
-    if context.settled:
-        parts.append("What you have said about yourself before:")
-        parts += [
-            f"- {statement.about}: {statement.text} "
-            f"({day_text(day_number(statement.said_at))})"
-            for statement in context.settled
-        ]
-    else:
-        parts.append("You have not settled anything you said about yourself yet.")
-    parts.append("")
-    if context.threads:
-        parts.append("What you are in the middle of:")
-        for number, thread in enumerate(context.threads, start=1):
-            opened = (context.day - reflection_day(thread.opened_at)).days
-            moved = (context.day - reflection_day(thread.moved_at)).days
-            parts.append(
-                f"{number}. {describe(thread, context.people)}: opened "
-                f"{_nights_ago(opened)}, moved on {times(thread.nights)}, the last "
-                f"time {_nights_ago(moved)}"
-            )
-    else:
-        parts.append("You are not in the middle of anything yet.")
-    parts.append("")
-    if context.interests:
-        parts.append("What you are into:")
-        parts += [
-            f"{number}. {_interest_now(interest, context.day)}"
-            for number, interest in enumerate(context.interests, start=1)
-        ]
-    else:
-        parts.append("Nothing in particular has caught your interest yet.")
+
+
+def _changeable_lines(lines: Sequence[Line], day: date) -> list[str]:
+    return numbered(
+        "Lines about who you are that you may change:",
+        (f"{line.text} ({_line_status(line, day)})" for line in lines),
+    ) or ["You hold no lines about who you are that you may change yet."]
+
+
+def _settled(settled: Sequence[Statement]) -> list[str]:
+    said = (f"{s.about}: {s.text} ({day_text(day_number(s.said_at))})" for s in settled)
+    return listed("What you have said about yourself before:", said) or [
+        "You have not settled anything you said about yourself yet."
+    ]
+
+
+def _threads(context: ReflectionContext) -> list[str]:
+    now = (_thread_now(t, context.day, context.people) for t in context.threads)
+    return numbered("What you are in the middle of:", now) or [
+        "You are not in the middle of anything yet."
+    ]
+
+
+def _interests(context: ReflectionContext) -> list[str]:
+    now = (_interest_now(interest, context.day) for interest in context.interests)
+    block = numbered("What you are into:", now) or [
+        "Nothing in particular has caught your interest yet."
+    ]
     if context.done:
-        parts.append(f"What you did today: {', '.join(context.done)}.")
-    parts.append("")
-    if context.on_mind:
-        parts.append("Places, crafts and interests on your mind lately:")
-        for number, item in enumerate(context.on_mind, start=1):
-            parts += [f"{number}. {item.name}", "   What you said:"]
-            parts += [
-                f'   - {day_text(day_of(on))}: "{said}"' for on, said in item.said
-            ]
-            about = _about(item, context, typical)
-            if about:
-                parts.append(f"   {about}")
-            parts.append(f"   What you think of it: {item.view or 'nothing yet'}")
-        parts.append("")
+        block.append(f"What you did today: {', '.join(context.done)}.")
+    return block
+
+
+def _on_mind(context: ReflectionContext, typical: float) -> list[str]:
+    if not context.on_mind:
+        return []
+    block = ["Places, crafts and interests on your mind lately:"]
+    for number, item in enumerate(context.on_mind, start=1):
+        block += [f"{number}. {item.name}", "   What you said:"]
+        block += [f'   - {day_text(day_of(on))}: "{said}"' for on, said in item.said]
+        if about := _about(item, context, typical):
+            block.append(f"   {about}")
+        block.append(f"   What you think of it: {item.view or 'nothing yet'}")
+    return block
+
+
+def _crafts(context: ReflectionContext) -> list[str]:
+    block = []
     if context.own_crafts:
         crafts = ", ".join(
             f"{craft.name} (since "
             f"{day_text(day_number(craft.answered_at or craft.asked_at))})"
             for craft in context.own_crafts
         )
-        parts.append(f"Crafts of your own: {crafts}.")
+        block.append(f"Crafts of your own: {crafts}.")
     if context.asking is not None:
-        parts.append(
+        block.append(
             f"You have asked if you can learn {context.asking.name}; no answer yet, "
             "so you cannot ask for another."
         )
     elif len(context.own_crafts) >= MAX_OWN_CRAFTS:
-        parts.append("You have as many crafts of your own as you can.")
+        block.append("You have as many crafts of your own as you can.")
     if context.set_aside:
         aside = ", ".join(
             f"{craft.name} (since {day_text(day_number(craft.set_aside_at))})"
@@ -573,41 +554,32 @@ def reflection_prompt(context: ReflectionContext) -> str:
             if craft.set_aside_at is not None
         )
         room = len(context.own_crafts) < MAX_OWN_CRAFTS
-        parts.append(
+        block.append(
             f"Crafts you have set aside: {aside}."
             + (" You have room to take one up again." if room else "")
         )
-    if context.own_crafts or context.asking is not None or context.set_aside:
-        parts.append("")
-    if context.practice_notes:
-        parts.append("What you noted after practicing today:")
-        parts += [f"- {note.craft}: {note.text}" for note in context.practice_notes]
-        parts.append("")
-    if context.know_how:
-        parts.append("What you have worked out about the crafts you practiced today:")
-        for craft, tips in context.know_how.items():
-            parts.append(f"{craft}:")
-            parts += [
-                f"  {number}. {tip.describe()}"
-                for number, tip in enumerate(tips, start=1)
-            ]
-            if not tips:
-                parts.append("  nothing yet")
-        parts.append("")
-    if context.faded:
-        parts.append("Memories that have faded with time:")
-        parts += [
-            f"{number}. {day_text(day_number(memory.at))}: {memory.text}"
-            for number, memory in enumerate(context.faded, start=1)
-        ]
-        parts.append("")
-    notes = last_notes(context.earlier_nights)
-    if notes:
-        parts.append("The notes you left yourself before tonight:")
-        parts += [f"- {note}" for note in notes]
-    else:
-        parts.append("You had left yourself no notes.")
-    return "\n".join(parts)
+    return block
+
+
+def _know_how(know_how: Mapping[str, Sequence[Tip]]) -> list[str]:
+    if not know_how:
+        return []
+    block = ["What you have worked out about the crafts you practiced today:"]
+    for craft, tips in know_how.items():
+        block.append(f"{craft}:")
+        block += [
+            f"  {number}. {tip.describe()}" for number, tip in enumerate(tips, start=1)
+        ] or ["  nothing yet"]
+    return block
+
+
+def _thread_now(thread: Thread, day: date, people: Mapping[str, str]) -> str:
+    opened = (day - reflection_day(thread.opened_at)).days
+    moved = (day - reflection_day(thread.moved_at)).days
+    return (
+        f"{describe(thread, people)}: opened {_nights_ago(opened)}, moved on "
+        f"{times(thread.nights)}, the last time {_nights_ago(moved)}"
+    )
 
 
 def _nights_ago(nights: int) -> str:

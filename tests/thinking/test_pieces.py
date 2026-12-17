@@ -13,6 +13,7 @@ from fakes import reply as fake_reply
 from hearth.making.works import MOST_OPEN, Serial, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
 from hearth.thinking.pieces import (
     PIECE_SCHEMA,
@@ -210,7 +211,7 @@ def test_the_big_model_writes_with_a_fixed_answer_shape(conn):
         )
     )
     budget = Budget(conn, ManualClock(EVENING), 3.0, PRICES)
-    writer = ModelWriter(claude(client), IDENTITY, budget)
+    writer = ModelWriter(Brain(claude(client), budget), IDENTITY)
     piece = writer.write_piece(context(serials=[OpenSerial(LANTERN, None)]))
     assert piece is not None
     assert (piece.serial, piece.so_far) == (4, "On it goes.")
@@ -223,6 +224,6 @@ def test_the_big_model_writes_with_a_fixed_answer_shape(conn):
 def test_nothing_is_written_when_the_allowance_is_spent(conn):
     client = FakeClient()
     budget = Budget(conn, ManualClock(EVENING), 0, PRICES)
-    writer = ModelWriter(claude(client), IDENTITY, budget)
+    writer = ModelWriter(Brain(claude(client), budget), IDENTITY)
     assert writer.write_piece(context()) is None
     assert client.messages.calls == client.beta.messages.calls == []

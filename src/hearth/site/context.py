@@ -7,7 +7,7 @@ it. The same pages make the public view (see PageContext.visitor).
 import hashlib
 import secrets
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +23,7 @@ from hearth.site.townwords import TownWords, load_town_words, town_wording_files
 from hearth.site.words import Words, load_words, wording_files
 from hearth.situation import Able
 from hearth.town.clock import Clock
-from hearth.town.finds import FINDS_FILE, load_finds
+from hearth.town.finds import FINDS_FILE, Find, load_finds
 from hearth.town.world import Town
 
 WEB_DIR = PROJECT_ROOT / "web"
@@ -112,6 +112,7 @@ def load_page_context(
     allowance: float | None = None,
     look: Path | None = None,
     books: tuple[Book, ...] = (),
+    finds: Sequence[Find] | None = None,
     books_folder: Path | None = None,
     paintings_folder: Path | None = None,
     able: Able | None = None,
@@ -120,11 +121,10 @@ def load_page_context(
     weather_places: Mapping[str, str] | None = None,
     searching: bool = False,
 ) -> PageContext:
-    """Everything the pages need, the town's art and map and the pages' wording
-    checked as they load; the forms' token is new each run. `look` is the file of
-    the resident's look (see find_look), by default the one hearth comes with; the
-    rest are as PageContext has them. Raises IdentityError if the identity names
-    the resident in a language the pages do not have."""
+    """Everything the pages need, their art, map and wording checked as they load,
+    with a new token for the forms. Without them, `look` is the one hearth comes with
+    and `finds` the listed ones. Raises IdentityError if the identity names the
+    resident in a language the pages lack."""
     others = sorted(set(LANGUAGES) - {ENGLISH})
     strange = sorted(set(resident.names) - set(others))
     if strange:
@@ -133,7 +133,9 @@ def load_page_context(
             f"come in English and {others}: use [names.<language>] for those."
         )
     wording = load_words()
-    town_wording = load_town_words(town, load_finds(FINDS_FILE, town))
+    if finds is None:
+        finds = load_finds(FINDS_FILE, town)
+    town_wording = load_town_words(town, finds)
     stylesheet = (WEB_DIR / "style.css").read_bytes()
     art = load_art(look or find_look(resident.look, resident.species))
     art_json = art.to_json()

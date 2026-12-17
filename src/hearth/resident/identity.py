@@ -11,10 +11,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hearth.errors import HearthError
 from hearth.toml_files import entry_list, flag, load_toml, optional_text, text
 
 
-class IdentityError(Exception):
+class IdentityError(HearthError):
     """The identity file is missing or has something hearth cannot read."""
 
 

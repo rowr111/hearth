@@ -32,9 +32,8 @@ from typing import Protocol
 from hearth.making.paintings import PICTURE_TYPE
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import call_or_none
-from hearth.thinking.providers.request import Picture, Provider, Request
+from hearth.thinking.brain import Brain
+from hearth.thinking.providers.request import Picture, Request
 from hearth.words import one_line, shorten
 
 log = logging.getLogger(__name__)
@@ -72,9 +71,8 @@ class Screener(Protocol):
 class ModelScreener:
     """Checks a note with the small model, within the day's allowance."""
 
-    provider: Provider
+    brain: Brain
     identity: Identity
-    budget: Budget
 
     def screen(self, text: str) -> Verdict | None:
         return self._judge(
@@ -95,8 +93,8 @@ class ModelScreener:
         self, system: str, prompt: str, what: str, picture: Picture | None = None
     ) -> Verdict | None:
         """The verdict on `what` ("a note"), or None if it cannot be checked yet."""
-        model = self.provider.routine_model
-        if not self.budget.allows(model):
+        model = self.brain.provider.routine_model
+        if not self.brain.budget.allows(model):
             log.info("Could not check %s yet: the day's allowance is spent.", what)
             return None
         request = Request(
@@ -109,7 +107,7 @@ class ModelScreener:
             repeated=True,
             image=picture,
         )
-        answer = call_or_none(self.provider, self.budget, request, f"check {what}")
+        answer = self.brain.call_or_none(request, f"check {what}")
         if answer is None:
             return None
         if answer.stopped == "refused":

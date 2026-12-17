@@ -17,7 +17,6 @@ from hearth.town.happenings import (
     next_moment,
     parse_happenings,
     pick_listed,
-    too_close,
 )
 from hearth.town.world import load_town
 
@@ -98,17 +97,6 @@ def test_the_next_happening_comes_at_a_random_moment_never_too_soon():
     assert mean.total_seconds() == pytest.approx(MEAN_GAP.total_seconds(), rel=0.05)
     # Not on the hour: the minutes fall anywhere.
     assert len({(NOON + gap).minute for gap in gaps}) > 50
-
-
-# --- Not again ----------------------------------------------------------------------
-
-
-def test_a_recent_happening_or_one_much_like_it_is_too_close():
-    recent = ["a jar of screws tipped over and scattered across the floor"]
-    assert too_close(recent[0], recent)
-    assert too_close("a jar of screws tipped over", recent)
-    assert not too_close("a robin sang on the mossy wall", recent)
-    assert not too_close("a robin sang on the mossy wall", [])
 
 
 # --- From the list ------------------------------------------------------------------

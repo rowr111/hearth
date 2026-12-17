@@ -1,8 +1,5 @@
-"""What happens: small happenings, made up by the model for the moment, or picked
-from the list. The model makes up one passing moment, not like a recent one, and
-says which needs it touches, which way, how much (from a short list) and whether it
-is worth remembering; the town turns that into numbers, so the model never sets
-them. When it cannot be asked, or its answer does not hold up, a listed one happens.
+"""Small happenings: the model makes up a passing moment and the needs it touches,
+which way and how much (the town sets the numbers); or else a listed one happens.
 """
 
 import logging
@@ -11,28 +8,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from hearth.remembering.fixation import too_close
+from hearth.resident.identity import Identity
 from hearth.thinking.answers import json_object, line_of, list_of, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_or_none
+from hearth.thinking.brain import Brain
+from hearth.thinking.made_up import MAX_WORDS, calls_it, one_short_line
 from hearth.thinking.prompts import Surroundings, bulleted, town_named
-from hearth.thinking.providers.request import Provider, Request
-from hearth.town.happenings import (
-    MAX_NEEDS,
-    SIZES,
-    Happening,
-    made_up,
-    pick_listed,
-    too_close,
-)
+from hearth.thinking.providers.request import Request
+from hearth.town.happenings import MAX_NEEDS, SIZES, Happening, made_up, pick_listed
 from hearth.town.moves import NEEDS
 from hearth.words import join
 
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 1024
-# A happening is one line of at most this many words and characters.
-MAX_WORDS = 16
-MAX_CHARS = 120
 
 HAPPENING_SCHEMA = object_schema(
     {
@@ -85,22 +74,15 @@ class ModelHappener:
     """The small model makes up what happens, or else a listed one happens."""
 
     def __init__(
-        self,
-        provider: Provider,
-        species: str,
-        budget: Budget,
-        listed: Sequence[Happening],
-        town: str | None = None,
+        self, brain: Brain, identity: Identity, listed: Sequence[Happening]
     ) -> None:
-        self.provider = provider
-        self.species = species
-        self.budget = budget
+        self.brain = brain
+        self.identity = identity
         self.scripted = ScriptedHappener(listed)
-        self.town = town
 
     def happen(self, context: HappeningContext, rng: random.Random) -> Happening | None:
-        model = self.provider.routine_model
-        if self.budget.allows(model):
+        model = self.brain.provider.routine_model
+        if self.brain.budget.allows(model):
             made = self._make_up(context, model)
             if made is not None:
                 return made
@@ -109,20 +91,21 @@ class ModelHappener:
     def _make_up(self, context: HappeningContext, model: str) -> Happening | None:
         request = Request(
             model=model,
-            system=happener_system_prompt(self.species, self.town),
+            system=happener_system_prompt(self.identity),
             prompt=happening_prompt(context),
             max_tokens=MAX_TOKENS,
             effort="low",
             schema=HAPPENING_SCHEMA,
             repeated=True,
         )
-        text = ask_or_none(self.provider, self.budget, request, "make something happen")
+        text = self.brain.ask_or_none(request, "make something happen")
         if text is None:
             return None
-        return parse_happening(text, context.recent, self.species)
+        return parse_happening(text, context.recent, self.identity.species)
 
 
-def happener_system_prompt(species: str, town: str | None = None) -> str:
+def happener_system_prompt(identity: Identity) -> str:
+    species, town = identity.species, identity.town
     return (
         "You make up the small things that happen in "
         f"{town_named(town, 'quiet little town')}, where a "
@@ -175,8 +158,7 @@ def happening_prompt(context: HappeningContext) -> str:
 def parse_happening(
     text: str, recent: Sequence[str], species: str = ""
 ) -> Happening | None:
-    """The happening the model made up, or None, logged, if it does not hold up (it
-    may not call the resident by its kind, as it reads as a line of its own)."""
+    """The happening the model made up, or None, logged, if it does not hold up."""
     data = json_object(text, "happening made up")
     if data is None:
         return None
@@ -191,13 +173,10 @@ def parse_happening(
     except (ValueError, KeyError, TypeError) as error:
         log.warning("The happening made up could not be used: %s", error)
         return None
-    if not words or len(words.split()) > MAX_WORDS or len(words) > MAX_CHARS:
+    if not one_short_line(words, data["text"]):
         log.warning("The happening made up was not one short line: %r", words)
         return None
-    if "\n" in data["text"].strip():
-        log.warning("The happening made up was more than one line: %r", words)
-        return None
-    if species and f"the {species.lower()}" in words.lower():
+    if calls_it(species, words):
         log.warning("The happening made up called it the %s: %r", species, words)
         return None
     if too_close(words, recent):

@@ -13,6 +13,7 @@ from fakes import reply as fake_reply
 
 from hearth.making.tunes import describe, read_tune
 from hearth.making.works import MUSIC, PAINTING, Work
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
 from hearth.thinking.composing import HOW_TO_PLAY, read_back
 from hearth.thinking.providers.request import Picture
@@ -146,7 +147,9 @@ def test_an_impression_that_cannot_be_read_is_none(text):
 
 def make(conn, client, allowance=3.0):
     budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    revisiter = ModelRevisiter(claude(client), IDENTITY, budget, rng=random.Random(1))
+    revisiter = ModelRevisiter(
+        Brain(claude(client), budget), IDENTITY, rng=random.Random(1)
+    )
     return revisiter, budget
 
 

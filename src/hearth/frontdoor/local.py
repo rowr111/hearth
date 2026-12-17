@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from hearth.config import HOST, given
+from hearth.errors import HearthError
 from hearth.frontdoor.deploy import FRONT_DOOR
 
 DEFAULT_PORT = 8780
@@ -30,7 +31,7 @@ return [
 """
 
 
-class LocalError(Exception):
+class LocalError(HearthError):
     """The front door cannot be run on this machine."""
 
 

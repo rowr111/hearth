@@ -22,15 +22,12 @@ from datetime import datetime
 from typing import Protocol
 
 from hearth.reading.books import FINISHED, PUT_DOWN, Book, Pages
-from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import json_object, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_small_model
-from hearth.thinking.prompts import held_texts, into_line, introduction
-from hearth.thinking.providers.request import Provider
+from hearth.thinking.brain import ModelThinker, Question
+from hearth.thinking.prompts import into_line, introduction
 from hearth.town.clock import town_moment
-from hearth.words import cut, one_line
+from hearth.words import cut, numbered, one_line
 
 # What the answers are: the number of the book it chooses ("none" for none); and,
 # after a sitting, what struck it, a line for its notebook ("" for none), and
@@ -125,16 +122,10 @@ class ScriptedReader:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelReader:
-    """Reading with the small model: a few pages at a time, and what it makes of
-    them in a sentence or two, so it never uses the big one. Choosing, it is shown
-    the shelf in a new order each time, from `rng`, as a model leans toward what is
-    listed first."""
+class ModelReader(ModelThinker):
+    """Reads a few pages at a time with the small model only. The shelf is shown in
+    a new order each time, from `rng`, as a model leans toward what is listed first."""
 
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
     rng: random.Random = field(default_factory=random.Random)
 
     def choose_book(self, context: ChoiceContext) -> Book | None:
@@ -144,28 +135,28 @@ class ModelReader:
         shown = replace(
             context, shelf=self.rng.sample(context.shelf, len(context.shelf))
         )
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            choice_system_prompt(self.identity, held_texts(self.character)),
-            choice_prompt(shown),
-            CHOICE_MAX_TOKENS,
-            CHOICE_SCHEMA,
-            "choose a book",
-            "read",
+        text = self.brain.ask_small_model(
+            Question(
+                system=choice_system_prompt(self.identity, self.held_texts),
+                prompt=choice_prompt(shown),
+                max_tokens=CHOICE_MAX_TOKENS,
+                schema=CHOICE_SCHEMA,
+                doing="choose a book",
+                to="read",
+            )
         )
         return parse_choice(text, shown.shelf) if text is not None else None
 
     def read(self, context: SittingContext) -> Sitting | None:
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            sitting_system_prompt(self.identity, held_texts(self.character)),
-            sitting_prompt(context),
-            SITTING_MAX_TOKENS,
-            SITTING_SCHEMA,
-            "read",
-            "read",
+        text = self.brain.ask_small_model(
+            Question(
+                system=sitting_system_prompt(self.identity, self.held_texts),
+                prompt=sitting_prompt(context),
+                max_tokens=SITTING_MAX_TOKENS,
+                schema=SITTING_SCHEMA,
+                doing="read",
+                to="read",
+            )
         )
         return parse_sitting(text) if text is not None else None
 
@@ -184,13 +175,12 @@ def choice_prompt(context: ChoiceContext) -> str:
     parts = [f"It is {town_moment(context.now)}.", "", context.feelings]
     if context.interests:
         parts += ["", into_line(context.interests)]
-    parts += ["", "On your bookshelf:"]
-    for number, on in enumerate(context.shelf, start=1):
-        book = on.book
-        parts.append(
-            f"{number}. {book.title}, by {book.author}"
-            f"{_in_language(book)}: {book.about}{_how_far(on)}"
-        )
+    books = (
+        f"{on.book.title}, by {on.book.author}{_in_language(on.book)}: "
+        f"{on.book.about}{_how_far(on)}"
+        for on in context.shelf
+    )
+    parts += ["", *numbered("On your bookshelf:", books)]
     parts += [
         "",
         (

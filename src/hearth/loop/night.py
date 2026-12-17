@@ -32,14 +32,13 @@ from hearth.resident.views import (
 )
 from hearth.storage import load_state_value, transaction
 from hearth.thinking.reflection import (
-    OnMind,
     ReflectionContext,
     ReflectionUnavailable,
     Reflector,
     Written,
     memorable,
 )
-from hearth.thinking.reflection_answer import Reflection
+from hearth.thinking.reflection_answer import OnMind, Reflection
 from hearth.town.clock import day_of, reflection_day, reflection_span, to_local
 
 # How strong the memory of coming to a new belief starts.

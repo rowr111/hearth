@@ -6,7 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Self
 
-from hearth.config import choose_search
+from hearth.config import SearchChoice, SearchWay
+from hearth.content import Content
 from hearth.languages import ENGLISH
 from hearth.records import Records
 from hearth.remembering.knowledge import Knowledge
@@ -15,6 +16,7 @@ from hearth.resident.identity import Identity
 from hearth.searching.opening import PageOpener
 from hearth.searching.searxng import SearXNG
 from hearth.site.townwords import load_town_words
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget
 from hearth.thinking.composing import Composer, ModelComposer, ScriptedComposer
 from hearth.thinking.finder import Finder, ModelFinder
@@ -45,8 +47,6 @@ from hearth.thinking.tidying import ModelTidier, ScriptedTidier, Tidier
 from hearth.thinking.translator import ModelTranslator, Translator
 from hearth.thinking.writer import ModelWriter, ScriptedWriter, Writer
 from hearth.town.finds import Find
-from hearth.town.gifts import Gift
-from hearth.town.happenings import Happening
 from hearth.town.world import Town
 
 # Seconds a model call may take, by its use; one that runs out is not tried again.
@@ -85,9 +85,8 @@ class Thinkers:
     screener: Screener | None = None
 
     @classmethod
-    def scripted(cls, happenings: Sequence[Happening], gifts: Sequence[Gift]) -> Self:
-        """Simple rules, for free; the loop's own finder picks from the listed
-        finds."""
+    def scripted(cls, content: Content) -> Self:
+        """Simple rules, for free; the loop's own finder picks from the listed finds."""
         return cls(
             mind=ScriptedMind(),
             writer=ScriptedWriter(),
@@ -102,8 +101,8 @@ class Thinkers:
             mender=ScriptedMender(),
             revisiter=ScriptedRevisiter(),
             # Happenings and visitors' gifts come from the lists.
-            happener=ScriptedHappener(happenings),
-            offerer=ScriptedOfferer(gifts),
+            happener=ScriptedHappener(content.happenings),
+            offerer=ScriptedOfferer(content.gifts),
         )
 
     @classmethod
@@ -112,37 +111,32 @@ class Thinkers:
         chosen: ProviderSettings,
         budget: Budget,
         resident: Identity,
-        town: Town,
-        happenings: Sequence[Happening],
-        finds: Sequence[Find],
-        gifts: Sequence[Gift],
+        content: Content,
         records: Records,
         memory: Memory,
-        search: str | None,
-        searxng_address: str | None,
+        search: SearchChoice,
     ) -> Self:
-        """The chosen provider's models, within `budget`. `finds` go into the
-        translator's glossary; `gifts` stand in when the model cannot make up the
-        day's."""
+        """The chosen provider's models, within `budget`, with the listed gifts for
+        when they cannot make up the day's."""
         character = records.character
-        quick = connect(chosen, API_TIMEOUT)
-        writing = connect(chosen, WRITING_TIMEOUT)
+        quick = Brain(connect(chosen, API_TIMEOUT), budget)
+        writing = Brain(connect(chosen, WRITING_TIMEOUT), budget)
         # A look-up waits as long as writing does.
-        way = choose_search(search, chosen.name, writing.can_look_up, searxng_address)
+        way = search.way_for(chosen.name, writing.provider.can_look_up)
+        address = search.searxng_address
         looker: Looker | None
-        if way == "claude":
-            looker = ModelLooker(writing, resident, budget, character=character)
+        if way is SearchWay.CLAUDE:
+            looker = ModelLooker(writing, resident, character=character)
             log.info("Look-ups: with Claude's own web search.")
-        elif way == "searxng" and searxng_address is not None:
+        elif way is SearchWay.SEARXNG and address is not None:
             looker = SearchingLooker(
                 writing,
                 resident,
-                budget,
-                SearXNG(searxng_address),
-                PageOpener(),
-                character=character,
+                character,
+                search=SearXNG(address),
+                opener=PageOpener(),
             )
-            log.info("Look-ups: through SearXNG at %s.", searxng_address)
+            log.info("Look-ups: through SearXNG at %s.", address)
         else:
             looker = None
             log.info(
@@ -151,51 +145,43 @@ class Thinkers:
                 chosen.name,
             )
         knowledge = Knowledge(
-            town, records, resident.keeper, names=resident.names_taken()
+            content.town, records, resident.keeper, names=resident.names_taken()
         )
         # Notes and paintings are checked on the quick connection.
-        screener = ModelScreener(quick, resident, budget)
+        screener = ModelScreener(quick, resident)
         return cls(
-            mind=ModelMind(
-                quick, resident, memory, budget, records, knowledge=knowledge
-            ),
-            writer=ModelWriter(writing, resident, budget, character=character),
-            reflector=ModelReflector(writing, resident, budget),
+            mind=ModelMind(quick, resident, memory, records, knowledge=knowledge),
+            writer=ModelWriter(writing, resident, character=character),
+            reflector=ModelReflector(writing, resident),
             looker=looker,
             # These ask the small model, but wait as long as writing does.
-            reader=ModelReader(writing, resident, budget, character=character),
-            tidier=ModelTidier(writing, resident, budget, character=character),
-            revisiter=ModelRevisiter(writing, resident, budget, character=character),
+            reader=ModelReader(writing, resident, character=character),
+            tidier=ModelTidier(writing, resident, character=character),
+            revisiter=ModelRevisiter(writing, resident, character=character),
             painter=ModelPainter(
-                connect(chosen, PAINTING_TIMEOUT),
+                Brain(connect(chosen, PAINTING_TIMEOUT), budget),
                 resident,
-                budget,
                 character=character,
             ),
             picture_screener=screener,
             composer=ModelComposer(
-                connect(chosen, COMPOSING_TIMEOUT),
+                Brain(connect(chosen, COMPOSING_TIMEOUT), budget),
                 resident,
-                budget,
                 character=character,
             ),
-            # Quick choices, made as a move is chosen: happenings, finds, gifts, mending.
-            happener=ModelHappener(
-                quick, resident.species, budget, happenings, resident.town
-            ),
+            # Quick choices as a move is chosen: happenings, finds, gifts, mending.
+            happener=ModelHappener(quick, resident, content.happenings),
             finder=(
-                ModelFinder(
-                    quick, resident.species, budget, records.finds, resident.town
-                )
+                ModelFinder(quick, resident, records.finds)
                 if records.finds is not None
                 else None
             ),
-            offerer=ModelOfferer(quick, resident.species, budget, gifts, resident.town),
-            mender=ModelMender(quick, resident, budget, character=character),
+            offerer=ModelOfferer(quick, resident, content.gifts),
+            mender=ModelMender(quick, resident, character=character),
             # The big model thinks up the day's gift ideas.
-            idea_maker=ModelIdeaMaker(writing, resident.species, budget, resident.town),
+            idea_maker=ModelIdeaMaker(writing, resident),
             translator=ModelTranslator(
-                writing, resident, budget, _town_terms(town, finds)
+                writing, resident, _town_terms(content.town, content.finds)
             ),
             screener=screener,
         )

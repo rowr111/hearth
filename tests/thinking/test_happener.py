@@ -2,16 +2,17 @@
 
 import json
 import random
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeProvider
+from fakes import PRICES, RESIDENT, ROUTINE_MODEL, FakeProvider
 
 from hearth import storage
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.happener import (
     HAPPENING_SCHEMA,
-    MAX_WORDS,
     HappeningContext,
     ModelHappener,
     ScriptedHappener,
@@ -19,6 +20,7 @@ from hearth.thinking.happener import (
     happening_prompt,
     parse_happening,
 )
+from hearth.thinking.made_up import MAX_WORDS
 from hearth.thinking.prompts import Surroundings
 from hearth.thinking.providers.request import Answer, Unreachable
 from hearth.town.clock import ManualClock
@@ -69,7 +71,7 @@ def budget(tmp_path):
 
 def happener(budget, *answers):
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, Usage(500, 50)),))
-    return ModelHappener(provider, "raccoon", budget, LISTED), provider
+    return ModelHappener(Brain(provider, budget), RESIDENT, LISTED), provider
 
 
 # --- What it is asked ---------------------------------------------------------------
@@ -82,7 +84,7 @@ def test_it_asks_the_small_model_with_where_it_is_and_how_things_stand(budget):
     assert request.model == ROUTINE_MODEL
     assert request.schema == HAPPENING_SCHEMA
     assert request.repeated  # the instructions are the same every time
-    assert request.system == happener_system_prompt("raccoon")
+    assert request.system == happener_system_prompt(RESIDENT)
     prompt = request.prompt
     assert "Where it is: the garden. Herbs grow in raised beds." in prompt
     assert "Around it: a bench and a mossy wall." in prompt
@@ -101,15 +103,15 @@ def test_asleep_it_is_said_to_be_asleep_and_nothing_else_is_needed():
 
 
 def test_a_named_town_is_named_in_the_instructions():
-    named = happener_system_prompt("raccoon", "Scrapwood")
+    named = happener_system_prompt(replace(RESIDENT, town="Scrapwood"))
     assert named.startswith(
         "You make up the small things that happen in Scrapwood, a quiet little town"
     )
-    assert "in a quiet little town" in happener_system_prompt("raccoon")
+    assert "in a quiet little town" in happener_system_prompt(RESIDENT)
 
 
 def test_the_instructions_keep_it_passing_gentle_and_one_short_line():
-    system = happener_system_prompt("raccoon")
+    system = happener_system_prompt(RESIDENT)
     assert "a raccoon lives on its own" in system
     assert "no one who speaks to it or stays" in system
     assert "right for anyone of any age" in system

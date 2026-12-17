@@ -2,16 +2,16 @@
 the mind and what it knows."""
 
 import sqlite3
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Self
 
 from hearth.config import DataPaths
+from hearth.content import Content
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import People
 from hearth.making.works import Works
-from hearth.reading.books import Book, Shelf
+from hearth.reading.books import Shelf
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups
 from hearth.remembering.nights import Nights
@@ -28,10 +28,9 @@ from hearth.resident.threads import Threads
 from hearth.resident.views import Views
 from hearth.town.chores import Chores
 from hearth.town.clock import TownClock
-from hearth.town.finds import Find, Finds
+from hearth.town.finds import Finds
 from hearth.town.gifts import Offerings
 from hearth.town.mending import Mending
-from hearth.town.world import Town
 from hearth.translations import Translations
 
 
@@ -68,25 +67,22 @@ class Records:
         cls,
         conn: sqlite3.Connection,
         paths: DataPaths,
-        town: Town,
+        content: Content,
         resident: Identity,
         clock: TownClock,
-        finds: Sequence[Find],
-        books: Sequence[Book],
     ) -> Self:
-        """Every table, with the listed finds and the den's books."""
-        # Its name and the owner's, in every language: no one may take them as their
-        # own, and they never count toward the fixation ceilings.
+        """Every table, with the content's finds and books."""
+        # Names no one may take, never counted toward the fixation ceilings.
         names = resident.names_taken()
         diary = Diary(paths.diary, real_time=clock.real_of)
-        crafts = Crafts(conn, town, real_time=clock.real_of)
+        crafts = Crafts(conn, content.town, real_time=clock.real_of)
         return cls(
             growth=Growth(conn),
             beliefs=Beliefs(conn),
             practice=Practice(conn),
             character=Character(conn, resident),
             nights=Nights(conn),
-            finds=Finds(conn, finds),
+            finds=Finds(conn, content.finds),
             mending=Mending(conn),
             offerings=Offerings(conn),
             threads=Threads(conn, names=names),
@@ -97,11 +93,11 @@ class Records:
             crafts=crafts,
             settled=Settled(conn, names=names),
             views=Views(conn),
-            chores=Chores(conn, town),
+            chores=Chores(conn, content.town),
             know_how=KnowHow(conn, names=names),
             lookups=Lookups(conn),
             works=Works(conn),
-            shelf=Shelf(conn, books, paths.books),
+            shelf=Shelf(conn, content.books, paths.books),
             diary=diary,
             translations=Translations(conn, diary=diary, crafts=crafts),
         )

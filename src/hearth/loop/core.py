@@ -6,7 +6,6 @@ import random
 import sqlite3
 import time
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -28,19 +27,14 @@ from hearth.loop.outdoors import Outdoors
 from hearth.loop.terminal import Terminal
 from hearth.loop.translating import Translating
 from hearth.loop.workbench import Workbench
-from hearth.mail.people import People
 from hearth.records import Records
-from hearth.remembering.knowledge import Knowledge
-from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import Thought, Thoughts
 from hearth.resident.growth import Snapshot
 from hearth.resident.identity import DEFAULT_KEEPER
 from hearth.resident.needs import FEELINGS, STRENGTHS, Needs
-from hearth.situation import Situation
 from hearth.state import (
     ON_THE_BENCH,
     bench_to_json,
-    load_state,
     needs_to_json,
     snapshot_from_json,
     snapshot_to_json,
@@ -99,36 +93,17 @@ class Loop:
         `watching`, gifts are offered to the owner alone. `names` are its own and the
         Keeper's, in every language, never counted toward the fixation ceilings."""
         self.mind = thinkers.mind
-        memory = Memory(conn, names=names, mood=lambda: self.needs.mood)
-        people = People(conn)
-        # What it knows, with the people its life knows.
-        knowledge = Knowledge(town, replace(records, people=people), keeper, names)
-        world_state, needs = load_state(conn, town)
-        needs = needs if needs is not None else Needs.start(clock.now())
-        # The world asks the parts below only as it runs, once they are made.
-        situation = Situation(
+        # Its world asks the parts below only as it runs, once they are made.
+        self.life = Life.load(
+            conn,
             town,
             clock,
             records,
+            keeper=keeper,
+            names=names,
             able=self,
             weather=lambda: self.outdoors.weather,
-            needs=needs,
-        )
-        world = World(town, clock, world_state, situation)
-        self.life = Life(
-            conn,
-            clock,
-            rng if rng is not None else random.Random(),
-            keeper,
-            world,
-            needs,
-            memory,
-            people,
-            knowledge,
-            records.growth,
-            records.interests,
-            records.threads,
-            records.nights,
+            rng=rng,
         )
         self.thoughts = Thoughts(conn)
         self.backups = backups

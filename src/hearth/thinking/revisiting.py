@@ -19,18 +19,16 @@ from datetime import datetime
 from typing import Protocol
 
 from hearth.making.works import MUSIC, PAINTING, Work
-from hearth.resident.character import Character
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import json_object, object_schema
-from hearth.thinking.budget import Budget
-from hearth.thinking.calls import ask_small_model
+from hearth.thinking.brain import ModelThinker, Question
 from hearth.thinking.composing import HOW_TO_PLAY
-from hearth.thinking.prompts import held_texts, into_line, introduction
-from hearth.thinking.providers.request import Picture, Provider
+from hearth.thinking.prompts import into_line, introduction
+from hearth.thinking.providers.request import Picture
 from hearth.thinking.workshop import MOST_IMPRESSION_CHARS
 from hearth.toml_files import is_whole
 from hearth.town.clock import town_moment, when_text
-from hearth.words import cut, one_line, times, whole_sentences
+from hearth.words import cut, numbered, one_line, times, whole_sentences
 
 # What the answers are: the number of the work it chooses; and what it notices in
 # it now (its impression: an answer field asking for its "thoughts" is refused by
@@ -161,15 +159,10 @@ class ScriptedRevisiter:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelRevisiter:
-    """Revisiting its work with the small model, so it never uses the big one.
-    Choosing, it is shown the works in a new order each time, from `rng`, as a
-    model leans toward what is listed first."""
+class ModelRevisiter(ModelThinker):
+    """Revisits its work with the small model only. The works are shown in a new
+    order each time, from `rng`, as a model leans toward what is listed first."""
 
-    provider: Provider
-    identity: Identity
-    budget: Budget
-    character: Character | None = None
     rng: random.Random = field(default_factory=random.Random)
 
     def choose(self, context: ChoosingContext) -> Work | None:
@@ -181,34 +174,34 @@ class ModelRevisiter:
             context, works=self.rng.sample(context.works, len(context.works))
         )
         what = context.on_show.what
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            choice_system_prompt(
-                self.identity, context.on_show, held_texts(self.character)
-            ),
-            choice_prompt(shown),
-            CHOICE_MAX_TOKENS,
-            CHOICE_SCHEMA,
-            f"choose a {what}",
-            f"choose a {what}",
+        text = self.brain.ask_small_model(
+            Question(
+                system=choice_system_prompt(
+                    self.identity, context.on_show, self.held_texts
+                ),
+                prompt=choice_prompt(shown),
+                max_tokens=CHOICE_MAX_TOKENS,
+                schema=CHOICE_SCHEMA,
+                doing=f"choose a {what}",
+                to=f"choose a {what}",
+            )
         )
         return parse_choice(text, shown.works) if text is not None else None
 
     def take_in(self, context: TakingInContext) -> str | None:
         what = context.on_show.what
-        text = ask_small_model(
-            self.provider,
-            self.budget,
-            taking_in_system_prompt(
-                self.identity, context.on_show, held_texts(self.character)
-            ),
-            taking_in_prompt(context),
-            TAKING_IN_MAX_TOKENS,
-            TAKING_IN_SCHEMA,
-            f"take in a {what}",
-            f"take in a {what}",
-            image=context.picture,
+        text = self.brain.ask_small_model(
+            Question(
+                system=taking_in_system_prompt(
+                    self.identity, context.on_show, self.held_texts
+                ),
+                prompt=taking_in_prompt(context),
+                max_tokens=TAKING_IN_MAX_TOKENS,
+                schema=TAKING_IN_SCHEMA,
+                doing=f"take in a {what}",
+                to=f"take in a {what}",
+                image=context.picture,
+            )
         )
         return parse_taking_in(text) if text is not None else None
 
@@ -229,11 +222,8 @@ def choice_prompt(context: ChoosingContext) -> str:
     parts = [f"It is {town_moment(context.now)}.", "", context.feelings]
     if context.interests:
         parts += ["", into_line(context.interests)]
-    parts += ["", f"{on_show.where}:"]
-    parts += [
-        f"{number}. {on_show.listed(work, context.now)}"
-        for number, work in enumerate(context.works, start=1)
-    ]
+    works = (on_show.listed(work, context.now) for work in context.works)
+    parts += ["", *numbered(f"{on_show.where}:", works)]
     parts += [
         "",
         f"Answer with the number of the {on_show.what} you choose as number.",

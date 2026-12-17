@@ -1,15 +1,12 @@
-"""What came of a night's reflection (see reflection): the shape its answer is
-asked for in (reflection_schema), and reading it (parse_reflection), keeping only
-what holds up: beliefs about known activities, moments that were on offer, lines,
-threads, interests, tips, faded memories and views numbered as they were shown, a
-craft asked for at a known place, and a summary and notes of a sensible length.
-What it proposes is checked again when it is taken in (see growth, character,
-threads, interests, crafts, knowhow, memory, settled and views).
+"""What came of a night's reflection: the shape its answer is asked for in, and
+reading it against what it was shown, keeping only what holds up. What it proposes
+is checked again when it is taken in.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
 
 from hearth.remembering.memory import StoredMemory
 from hearth.remembering.nights import MAX_NOTE_CHARS, MAX_NOTES, MAX_SUMMARY_CHARS
@@ -21,18 +18,55 @@ from hearth.resident.knowhow import ProposedTip, Tip
 from hearth.resident.settled import ProposedStatement
 from hearth.resident.threads import OUTCOMES, ProposedThread, Thread
 from hearth.resident.threads import Kind as ThreadKind
+from hearth.resident.views import Kind as SubjectKind
 from hearth.resident.views import ProposedView
 from hearth.thinking.answers import json_object, list_of, object_schema
 from hearth.toml_files import is_whole
 from hearth.words import one_line
 
-if TYPE_CHECKING:
-    from hearth.thinking.reflection import OnMind
-
 # Each night the resident keeps at most MAX_KEPT of the day's moments, chosen from at
 # most MAX_DAY_MEMORIES of them (the strongest, each only once).
 MAX_KEPT = 3
 MAX_DAY_MEMORIES = 40
+
+
+@dataclass(frozen=True, slots=True)
+class OnMind:
+    """A place, craft or interest on its mind lately, for a view. `subject` is its
+    internal key; `said` what it said of it each day, the latest first; `view` what
+    it thinks of it now, if anything ('you think so: "..."'); `activities` what it
+    can do at a place."""
+
+    subject: str
+    kind: SubjectKind
+    name: str
+    said: Sequence[tuple[date, str]]
+    view: str | None = None
+    activities: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """What a reflection is shown that its answer is read against: the activities
+    it may form beliefs about, and the memories, lines, threads, interests, tips,
+    faded memories and subjects on its mind, each by its number as shown. `people`
+    are who it knows, by internal key; `crafts` the crafts a project can be in;
+    `places` where a new craft could be; `set_aside` the crafts it can take up
+    again; `done` the activities finished today."""
+
+    activities: Sequence[str] = ()
+    memories: Sequence[StoredMemory] = ()
+    lines: Sequence[Line] = ()
+    threads: Sequence[Thread] = ()
+    people: Mapping[str, str] = field(default_factory=dict)
+    crafts: Sequence[str] = ()
+    interests: Sequence[Interest] = ()
+    places: Mapping[str, str] = field(default_factory=dict)
+    set_aside: Sequence[str] = ()
+    know_how: Mapping[str, Sequence[Tip]] = field(default_factory=dict)
+    faded: Sequence[StoredMemory] = ()
+    on_mind: Sequence[OnMind] = ()
+    done: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,17 +81,10 @@ class Keep:
 @dataclass(frozen=True, slots=True)
 class Reflection:
     """What came of a night's reflection. `beliefs` is None to leave them as they
-    are. `let_go` holds the lines it let go of, by internal id, each with the
-    evidence it gave. `summary` is
-    the day in its own words, if it gave one, and `notes` what it leaves itself for
-    tomorrow. `threads` are the threads it opened, moved on or closed. `interests`
-    are the interests the day fed, and `let_go_interests` the internal ids of those
-    it let go of. `new_craft` is a craft it asks to learn, if any, and `take_up` the
-    name of a set-aside craft it takes up again, if any. `know_how` are the tips it
-    adds, rewords or drops, `half_remembered` the few words faded memories are now
-    half remembered as, `settled` the things it said about itself today that it
-    settles, and `views` what it now thinks of the places, crafts and interests on
-    its mind."""
+    are; `let_go` and `let_go_interests` are what it let go of, by internal id;
+    `new_craft` a craft it asks to learn and `take_up` a set-aside one it takes up
+    again, if any; `half_remembered` the words faded memories are now half
+    remembered as; `views` what it now thinks of what is on its mind."""
 
     beliefs: list[ProposedBelief] | None
     keep: tuple[Keep, ...] = ()
@@ -93,28 +120,14 @@ def thread_kinds(people: Mapping[str, str]) -> list[str]:
     ]
 
 
-def reflection_schema(
-    activities: Sequence[str],
-    people: Mapping[str, str] | None = None,
-    crafts: Sequence[str] = (),
-    places: Mapping[str, str] | None = None,
-    set_aside: Sequence[str] = (),
-    know_crafts: Sequence[str] = (),
-    faded: bool = False,
-    on_mind: bool = False,
-    done: Sequence[str] = (),
-) -> dict[str, Any]:
-    """The shape of a reflection's answer: the day summed up first, then beliefs about
-    the activities measured often enough (if any), each lifting or lowering mood, the
-    moments to keep, by number, its lines given and let go of, its threads, its
-    interests, a craft it asks to learn (at one of `places`, by name), its views of
-    what is on its mind (when anything is), what it settles about itself, and last
-    its notes for tomorrow. The numbers are checked when the answer is read."""
+def reflection_schema(shown: Shown) -> dict[str, Any]:
+    """The shape of a reflection's answer, a part for each thing it was `shown`
+    (some only when there is any); its numbers are checked when it is read."""
     properties: dict[str, Any] = {"summary": {"type": "string"}}
-    if activities:
+    if shown.activities:
         properties["beliefs"] = list_of(
             {
-                "activity": {"type": "string", "enum": list(activities)},
+                "activity": {"type": "string", "enum": list(shown.activities)},
                 "effect": {"type": "string", "enum": list(EFFECTS)},
                 "text": {"type": "string"},
             }
@@ -135,8 +148,8 @@ def reflection_schema(
     properties["threads"] = list_of(
         {
             "thread": {"type": "integer"},
-            "kind": {"type": "string", "enum": thread_kinds(people or {})},
-            "craft": {"type": "string", "enum": ["none", *crafts]},
+            "kind": {"type": "string", "enum": thread_kinds(shown.people)},
+            "craft": {"type": "string", "enum": ["none", *shown.crafts]},
             "text": {"type": "string"},
             "evidence": {"type": "string"},
             "outcome": {"type": "string", "enum": list(OUTCOMES)},
@@ -147,11 +160,11 @@ def reflection_schema(
             "interest": {"type": "integer"},
             "name": {"type": "string"},
             "evidence": {"type": "string"},
-            "activity": {"type": "string", "enum": [*done, "none"]},
+            "activity": {"type": "string", "enum": [*shown.done, "none"]},
         }
     )
     properties["let_go_interests"] = {"type": "array", "items": {"type": "integer"}}
-    names = (places or {}).values()
+    names = shown.places.values()
     properties["new_craft"] = object_schema(
         {
             "name": {"type": "string"},
@@ -160,23 +173,23 @@ def reflection_schema(
             "evidence": {"type": "string"},
         }
     )
-    if set_aside:
-        properties["take_up"] = {"type": "string", "enum": [*set_aside, ""]}
-    if know_crafts:
+    if shown.set_aside:
+        properties["take_up"] = {"type": "string", "enum": [*shown.set_aside, ""]}
+    if shown.know_how:
         properties["know_how"] = list_of(
             {
-                "craft": {"type": "string", "enum": list(know_crafts)},
+                "craft": {"type": "string", "enum": list(shown.know_how)},
                 "tip": {"type": "integer"},
                 "text": {"type": "string"},
                 "evidence": {"type": "string"},
                 "drop": {"type": "boolean"},
             }
         )
-    if faded:
+    if shown.faded:
         properties["half_remembered"] = list_of(
             {"memory": {"type": "integer"}, "words": {"type": "string"}}
         )
-    if on_mind:
+    if shown.on_mind:
         properties["views"] = list_of(
             {
                 "subject": {"type": "integer"},
@@ -196,51 +209,35 @@ def reflection_schema(
     return object_schema(properties)
 
 
-def parse_reflection(
-    text: str,
-    activities: Sequence[str],
-    memories: Sequence[StoredMemory],
-    lines: Sequence[Line] = (),
-    threads: Sequence[Thread] = (),
-    people: Mapping[str, str] | None = None,
-    crafts: Sequence[str] = (),
-    interests: Sequence[Interest] = (),
-    places: Mapping[str, str] | None = None,
-    set_aside: Sequence[str] = (),
-    know_how: Mapping[str, Sequence[Tip]] | None = None,
-    faded: Sequence[StoredMemory] = (),
-    on_mind: Sequence[OnMind] = (),
-    done: Sequence[str] = (),
-) -> Reflection | None:
-    """Read a reflection's answer, keeping only well-formed beliefs about known
-    activities, moments that were on offer, lines, threads and interests numbered as
-    they were shown, a craft asked for at a known place, and a summary and notes of
-    a sensible length. Returns None if
-    the answer cannot be used at all."""
+def parse_reflection(text: str, shown: Shown) -> Reflection | None:
+    """Read a reflection's answer against what it was `shown`, keeping only what
+    holds up; None if the answer cannot be used at all."""
     data = json_object(text, "reflection")
     if data is None:
         return None
     beliefs = None
-    if activities:
+    if shown.activities:
         if not isinstance(data.get("beliefs"), list):
             return None
-        beliefs = _beliefs(data["beliefs"], activities)
+        beliefs = _beliefs(data["beliefs"], shown.activities)
     return Reflection(
         beliefs=beliefs,
-        keep=_keeps(data.get("keep"), memories),
+        keep=_keeps(data.get("keep"), shown.memories),
         summary=_summary(data.get("summary")),
         notes=_notes(data.get("notes")),
-        character=_lines(data.get("character"), lines),
-        let_go=_let_go(data.get("let_go"), lines),
-        threads=_threads(data.get("threads"), threads, people or {}, crafts),
-        interests=_interests(data.get("interests"), interests, done),
-        let_go_interests=_by_number(data.get("let_go_interests"), interests),
-        new_craft=_new_craft(data.get("new_craft"), places or {}),
-        take_up=data.get("take_up") if data.get("take_up") in set_aside else None,
-        know_how=_tips(data.get("know_how"), know_how or {}),
-        half_remembered=_half_remembered(data.get("half_remembered"), faded),
+        character=_lines(data.get("character"), shown.lines),
+        let_go=_let_go(data.get("let_go"), shown.lines),
+        threads=_threads(
+            data.get("threads"), shown.threads, shown.people, shown.crafts
+        ),
+        interests=_interests(data.get("interests"), shown.interests, shown.done),
+        let_go_interests=_by_number(data.get("let_go_interests"), shown.interests),
+        new_craft=_new_craft(data.get("new_craft"), shown.places),
+        take_up=data.get("take_up") if data.get("take_up") in shown.set_aside else None,
+        know_how=_tips(data.get("know_how"), shown.know_how),
+        half_remembered=_half_remembered(data.get("half_remembered"), shown.faded),
         settled=_settled(data.get("settled")),
-        views=_views(data.get("views"), on_mind),
+        views=_views(data.get("views"), shown.on_mind),
     )
 
 

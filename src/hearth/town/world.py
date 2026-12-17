@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from hearth.config import CONTENT_DIR
+from hearth.errors import HearthError
 from hearth.toml_files import (
     choice,
     entry_list,
@@ -50,14 +51,14 @@ from hearth.town.moves import (
     Move,
 )
 from hearth.town.weather import Weather
-from hearth.words import join, minutes_text
+from hearth.words import join, listed, minutes_text
 
 # The town's places and what can be done in them.
 TOWN_FILE = CONTENT_DIR / "places.toml"
 MAX_MOVES_PER_CHOICE = 3
 
 
-class WorldError(Exception):
+class WorldError(HearthError):
     """The world's definition (content/places.toml) has a mistake in it."""
 
 
@@ -455,9 +456,7 @@ class Observation:
         lines += self.notices
         lines += [self.paths] if self.paths else []
         lines.append(self.doing)
-        if self.outcomes:
-            lines.append("What came of your last choices:")
-            lines += [f"- {outcome}" for outcome in self.outcomes]
+        lines += listed("What came of your last choices:", self.outcomes)
         if self.moves:
             lines.append("You could:")
             lines += self.move_lines()

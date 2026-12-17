@@ -2,11 +2,13 @@
 model."""
 
 import json
+from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
-from fakes import PRICES, WRITING_MODEL, FakeProvider
+from fakes import PRICES, RESIDENT, WRITING_MODEL, FakeProvider
 
+from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.gift_ideas import (
     IDEAS_SCHEMA,
@@ -28,6 +30,7 @@ from hearth.town.gifts import (
     GiftIdeas,
 )
 
+IN_SCRAPWOOD = replace(RESIDENT, town="Scrapwood")
 NOW = datetime(2026, 12, 7, 9).astimezone()
 TODAY = NOW.date()
 FOOD = (
@@ -114,7 +117,7 @@ def answer(text, stopped="done"):
 def idea_maker(conn, *answers, allowance=3.0):
     budget = Budget(conn, ManualClock(NOW), allowance, PRICES)
     provider = FakeProvider(*answers, billed=((WRITING_MODEL, Usage(3000, 1500)),))
-    return ModelIdeaMaker(provider, "raccoon", budget, "Scrapwood"), provider
+    return ModelIdeaMaker(Brain(provider, budget), IN_SCRAPWOOD), provider
 
 
 # --- What it is asked ---------------------------------------------------------------
@@ -127,7 +130,7 @@ def test_it_asks_the_big_model_once_with_the_ideas_of_the_days_before(conn):
     assert request.model == WRITING_MODEL
     assert request.schema == IDEAS_SCHEMA
     assert IDEAS_SCHEMA["required"] == ["food", "trinket", "mend", "themes"]
-    assert request.system == ideas_system_prompt("raccoon", "Scrapwood")
+    assert request.system == ideas_system_prompt(IN_SCRAPWOOD)
     assert request.prompt == (
         "Examples thought up lately, not to be repeated:\n- a honey cake\n"
         "- a jar of quince jam\n- a brass bell\n- a cuckoo clock\n\n"
@@ -139,7 +142,7 @@ def test_it_asks_the_big_model_once_with_the_ideas_of_the_days_before(conn):
 
 
 def test_the_instructions_carry_the_town_the_kinds_and_the_limits():
-    system = ideas_system_prompt("raccoon", "Scrapwood")
+    system = ideas_system_prompt(IN_SCRAPWOOD)
     assert "lives on its own in Scrapwood, a quiet little town" in system
     assert gift_kinds("raccoon") in system
     assert f"At most {MAX_THEME_WORDS} words each" in system
