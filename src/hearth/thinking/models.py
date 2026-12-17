@@ -1,14 +1,10 @@
 """The models hearth knows (models/models.toml): how to reach each provider and its
 two models, and what every model costs.
 
-A provider is reached through a kind of API, at its own address or that API's usual
-one, with a key held in .env under the name the file gives (never the key itself).
-It has a big model, for writing, and a small one, for everything else, used unless
-.env chooses others (see config); .env also chooses the provider. Every model that
-can be used, chosen or a provider's own, must have its prices listed, since the
-daily allowance counts every call (see budget). The file is checked when hearth
-starts, as the town's content is, and a provider it does not list, or a model chosen
-without a price, stops it there, saying so.
+A provider is reached through a kind of API, with its key in .env under the name the
+file gives; it has a big model for writing and a small one for the rest, unless .env
+chooses others (see config). Every model that can be used needs its prices listed,
+as the daily allowance counts every call.
 """
 
 from collections.abc import Mapping
@@ -19,15 +15,7 @@ from typing import Any
 from hearth.config import PROJECT_ROOT
 from hearth.errors import HearthError
 from hearth.thinking.budget import Prices, Rates
-from hearth.toml_files import (
-    choice,
-    flag,
-    is_number,
-    load_toml,
-    optional_choice,
-    optional_text,
-    text,
-)
+from hearth.toml_files import Entry, is_number, load_toml
 
 MODELS_FILE = PROJECT_ROOT / "models" / "models.toml"
 # How the file is named in what hearth says when it refuses to start.
@@ -59,18 +47,13 @@ class ModelsError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class ProviderSettings:
-    """How to reach a provider, and which of its models to use: `api` is the kind of
-    API it is reached through, `address` where, if not that API's usual address, and
-    `key` the name of the setting in .env that holds its key, if it needs one;
-    `writing` is its big model and `routine` its small one (empty when the file names
-    none, for .env to name); and `search` what one web search costs through it.
-
-    A `free` provider is one run on one's own machine: every model costs nothing,
-    and it has no usual address, so one must be given. Through the openai kind of
-    API: `effort` says whether to send how much effort to spend, `length` what the
-    server calls the most an answer may be, and `extra` the fields it takes with
-    every request beyond the usual ones (such as one turning a model's thinking
-    off)."""
+    """How to reach a provider and which models to use: `api` is the kind of API,
+    `address` where if not its usual one, `key` the .env setting holding its key;
+    `writing` its big model, `routine` its small one (empty for .env to name), and
+    `search` what a web search costs. A `free` one runs on one's own machine, costs
+    nothing and needs an address. Through the openai API, `effort` says whether to
+    send an effort, `length` what the server calls an answer's most, and `extra`
+    fields to send with every request."""
 
     name: str
     api: str
@@ -101,10 +84,8 @@ class Models:
         address: str | None = None,
     ) -> ProviderSettings:
         """The provider's settings, with `writing`, `routine` and `address` in place
-        of its own where given (as chosen in .env). Raises ModelsError if no
-        provider is chosen or it is not listed, a free one has no address, a model
-        is not named, or one chosen for a provider that is not free has no
-        price."""
+        of its own where given (as chosen in .env). Raises ModelsError, saying why, if
+        the choice cannot be used."""
         choices = ", ".join(sorted(self.providers))
         if not provider:
             raise ModelsError(
@@ -182,35 +163,32 @@ def _provider(name: str, raw: Any) -> ProviderSettings:
     where = f"providers.{name}"
     if not isinstance(raw, Mapping):
         raise ModelsError(f"{where} must be a table.")
+    entry = Entry(raw, where, ModelsError)
     unknown = sorted(set(raw) - set(PROVIDER_KEYS))
     if unknown:
-        raise ModelsError(f"In {where}, {unknown} are not settings hearth knows.")
-    api = choice(raw, "api", where, ModelsError, APIS)
+        raise entry.mistake(f"{unknown} are not settings hearth knows.")
+    api = entry.choice("api", APIS)
     search = raw.get("search", 0.0)
     if not is_number(search) or search < 0:
-        raise ModelsError(f"In {where}, 'search' must be a price of zero or more.")
-    free = flag(raw, "free", where, ModelsError)
-    effort = flag(raw, "effort", where, ModelsError, default=True)
-    length = (
-        optional_choice(raw, "length", where, ModelsError, LENGTHS)
-        or "max_completion_tokens"
-    )
+        raise entry.mistake("'search' must be a price of zero or more.")
+    free = entry.flag("free")
+    effort = entry.flag("effort", default=True)
+    length = entry.optional_choice("length", LENGTHS) or "max_completion_tokens"
     extra = raw.get("extra", {})
     if not isinstance(extra, Mapping):
-        raise ModelsError(f"In {where}, 'extra' must be a table of fields.")
-    # A provider that is not free names its own models; a free one may leave them
-    # to .env, since they are named as its server names them.
-    read_model = optional_text if free else text
-    writing = read_model(raw, "writing", where, ModelsError)
-    routine = read_model(raw, "routine", where, ModelsError)
+        raise entry.mistake("'extra' must be a table of fields.")
+    # A free provider may leave its models to .env, named as its server names them.
+    read_model = entry.optional_text if free else entry.text
+    writing = read_model("writing")
+    routine = read_model("routine")
     return ProviderSettings(
         name=name,
         api=api,
         writing=writing or "",
         routine=routine or "",
         search=float(search),
-        address=optional_text(raw, "address", where, ModelsError),
-        key=optional_text(raw, "key", where, ModelsError),
+        address=entry.optional_text("address"),
+        key=entry.optional_text("key"),
         free=free,
         effort=effort,
         length=length,
@@ -226,14 +204,15 @@ def _rates(raw_prices: Any) -> dict[str, Rates]:
         where = f'prices."{model}"'
         if not isinstance(raw, Mapping):
             raise ModelsError(f"{where} must be a table.")
+        entry = Entry(raw, where, ModelsError)
         unknown = sorted(set(raw) - set(PRICE_KEYS))
         if unknown:
-            raise ModelsError(f"In {where}, {unknown} are not prices hearth knows.")
+            raise entry.mistake(f"{unknown} are not prices hearth knows.")
         for key in NEEDED_PRICES:
             if key not in raw:
-                raise ModelsError(f"In {where}, '{key}' is missing.")
+                raise entry.mistake(f"'{key}' is missing.")
         for key, value in raw.items():
             if not is_number(value) or value < 0:
-                raise ModelsError(f"In {where}, '{key}' must be zero or more.")
+                raise entry.mistake(f"'{key}' must be zero or more.")
         rates[model] = Rates(**{key: float(value) for key, value in raw.items()})
     return rates

@@ -1,11 +1,8 @@
 """Small happenings: things the resident cannot control, such as an owl in the night.
 
-At random moments, MEAN_GAP of town time apart on average, something small happens:
-made up by the model, or picked by weight from content/happenings.toml among those
-that fit here and now. It moves some needs at once, goes in the feed and may make a
-memory. None comes again, or one much like it, within REPEAT_WITHIN. One made up
-moves at most MAX_NEEDS needs, each by one of SIZES, so it never moves the resident
-far.
+About MEAN_GAP of town time apart, something small happens, made up by the model or
+picked by weight from content/happenings.toml. It moves some needs, goes in the feed
+and may make a memory; none much like it comes again within REPEAT_WITHIN.
 """
 
 import random
@@ -19,15 +16,15 @@ from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.remembering.fixation import too_close
 from hearth.toml_files import (
-    entry_list,
+    Entry,
+    entries,
     is_fraction,
     is_number,
     load_toml,
     repeated,
-    text,
 )
 from hearth.town.content import fits_part, parts_of_day
-from hearth.town.moves import NEEDS
+from hearth.town.moves import NEEDS, need_amounts
 from hearth.town.world import Town
 
 # The town's happenings.
@@ -53,10 +50,8 @@ class HappeningsError(HearthError):
 @dataclass(frozen=True, slots=True)
 class Happening:
     """`changes` say how much it moves each need (above 0 stronger, below 0 eased),
-    and `memory` is the strength of the memory it makes, if any. For one from the
-    list, `weight` is how likely it is to be picked, `where` are place keys (empty
-    for anywhere), `when` parts of the day (empty for any time), and `asleep` True
-    or False if it only happens asleep or awake."""
+    and `memory` how strong a memory it makes. A listed one is picked by `weight`,
+    only at `where` and `when` (empty for any), and only asleep or awake if `asleep`."""
 
     text: str
     changes: Mapping[str, float]
@@ -124,10 +119,9 @@ def load_happenings(path: Path, town: Town) -> tuple[Happening, ...]:
 
 
 def parse_happenings(data: Mapping[str, Any], town: Town) -> tuple[Happening, ...]:
-    raw = entry_list(data, "happenings", HappeningsError)
     happenings = tuple(
-        _parse(item, f"happening {number}", town)
-        for number, item in enumerate(raw, start=1)
+        _parse(entry, town)
+        for entry in entries(data, "happenings", HappeningsError, "happening")
     )
     duplicates = repeated(happening.text for happening in happenings)
     if duplicates:
@@ -135,43 +129,26 @@ def parse_happenings(data: Mapping[str, Any], town: Town) -> tuple[Happening, ..
     return happenings
 
 
-def _parse(raw: Any, where: str, town: Town) -> Happening:
-    if not isinstance(raw, Mapping):
-        raise HappeningsError(f"In {where}: a happening must be a table.")
-    words = text(raw, "text", where, HappeningsError)
-    weight = raw.get("weight")
+def _parse(entry: Entry, town: Town) -> Happening:
+    words = entry.text("text")
+    weight = entry.raw.get("weight")
     if not is_number(weight) or weight <= 0:
-        raise HappeningsError(f"In {where}, 'weight' must be a number above 0.")
-    changes = raw.get("changes")
-    if not isinstance(changes, Mapping) or not changes:
-        raise HappeningsError(f"In {where}, 'changes' must map needs to amounts.")
-    for need, amount in changes.items():
-        if need not in NEEDS:
-            raise HappeningsError(
-                f"In {where}, {need!r} is not a need; needs are {NEEDS}."
-            )
-        if not (is_number(amount) and -1 <= amount <= 1):
-            raise HappeningsError(
-                f"In {where}, how much it moves {need} must be from -1 to 1."
-            )
-    places = raw.get("where", [])
-    if not isinstance(places, list) or not set(places) <= set(town.places):
-        raise HappeningsError(
-            f"In {where}, 'where' must list places from {sorted(town.places)}."
-        )
-    when = parts_of_day(raw, where, HappeningsError)
-    asleep = raw.get("asleep")
+        raise entry.mistake("'weight' must be a number above 0.")
+    changes = need_amounts(entry, "changes", "moves", lowest=-1, required=True)
+    places = entry.choices("where", sorted(town.places), "places")
+    when = parts_of_day(entry)
+    asleep = entry.raw.get("asleep")
     if asleep is not None and not isinstance(asleep, bool):
-        raise HappeningsError(f"In {where}, 'asleep' must be true or false.")
-    memory = raw.get("memory")
+        raise entry.mistake("'asleep' must be true or false.")
+    memory = entry.raw.get("memory")
     if memory is not None and not is_fraction(memory):
-        raise HappeningsError(f"In {where}, 'memory' must be from 0 to 1.")
+        raise entry.mistake("'memory' must be from 0 to 1.")
     return Happening(
         text=words,
-        changes={need: float(amount) for need, amount in changes.items()},
+        changes=changes,
         memory=float(memory) if memory is not None else None,
         weight=float(weight),
-        where=frozenset(places),
+        where=places,
         when=when,
         asleep=asleep,
     )

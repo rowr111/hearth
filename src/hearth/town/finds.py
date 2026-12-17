@@ -1,11 +1,7 @@
-"""Things to find in the town.
-
-An object is picked up and held until the resident keeps it or puts it back; a sight
-is only noticed. Exploring activities may come across one as they finish, at most
-MAX_FINDS_PER_DAY a day, made up by the model (see thinking.finder) or listed in
-content/finds.toml; about BROKEN_SHARE of made-up objects are broken. Its collection
-holds at most COLLECTION_SIZE things. A gift (see gifts) waits in the willow's hollow
-until taken out, then is held as any find; food is eaten or put back, never kept.
+"""Things to find in the town: an object is held until kept or put back, a sight only
+noticed. Exploring may come across one, at most MAX_FINDS_PER_DAY a day, made up by
+the model (see thinking.finder) or listed in content/finds.toml. A gift waits in the
+willow's hollow until taken out, then is held as any find.
 """
 
 import random
@@ -28,7 +24,7 @@ from hearth.storage import (
     times_by_key,
     transaction,
 )
-from hearth.toml_files import choice, entry_list, load_toml, repeated, text
+from hearth.toml_files import Entry, entries, load_toml, repeated
 from hearth.town.clock import part_of_day, reflection_day, reflection_span
 from hearth.town.content import fits_part, parts_of_day
 from hearth.town.gifts import HOLLOW_PLACE, GiftKind, Offering
@@ -126,10 +122,8 @@ def load_finds(path: Path, town: Town) -> tuple[Find, ...]:
 
 
 def parse_finds(data: Mapping[str, Any], town: Town) -> tuple[Find, ...]:
-    raw_finds = entry_list(data, "finds", FindsError)
     finds = tuple(
-        _parse_find(raw, town, f"find {number}")
-        for number, raw in enumerate(raw_finds, start=1)
+        _parse_find(entry, town) for entry in entries(data, "finds", FindsError, "find")
     )
     shared = repeated(find.name for find in finds)
     if shared:
@@ -137,15 +131,13 @@ def parse_finds(data: Mapping[str, Any], town: Town) -> tuple[Find, ...]:
     return finds
 
 
-def _parse_find(raw: Any, town: Town, where: str) -> Find:
-    if not isinstance(raw, Mapping):
-        raise FindsError(f"In {where}: a find must be a table.")
+def _parse_find(entry: Entry, town: Town) -> Find:
     return Find(
-        name=text(raw, "name", where, FindsError),
-        place=choice(raw, "place", where, FindsError, town.places),
-        kind=choice(raw, "kind", where, FindsError, KINDS),
-        text=text(raw, "text", where, FindsError),
-        when=parts_of_day(raw, where, FindsError),
+        name=entry.text("name"),
+        place=entry.choice("place", town.places),
+        kind=entry.choice("kind", KINDS),
+        text=entry.text("text"),
+        when=parts_of_day(entry),
     )
 
 

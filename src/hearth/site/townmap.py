@@ -1,33 +1,17 @@
 """The town seen from above: which tile is where, the bigger things standing on it, and
 the spot where the resident stands at each place.
 
-The map is read from content/map.toml (which says how it is laid out) and checked
-against the art and the town when hearth starts: every character a known tile, every
-object drawn in the art and inside the map with no walkable tile hidden under it,
-every place's spot on a walkable tile, and, above all, a walkable route between the
-spots of every two places the town joins by a path, so the map can never strand the
-resident. It is handed to the Town page as JSON.
+The map (content/map.toml) is checked against the art and the town when hearth
+starts: every character a known tile, every object drawn and inside the map with no
+walkable tile under it, every spot walkable, and above all a walkable route between
+every two places the town joins by a path, so the map never strands the resident.
+A tile may have variants, picked by where the cell is; a ground that runs on, as the
+path does, may name a set of edges, drawn where it meets other ground so it joins up.
 
-A character's tile may have variants, one picked for each cell by where it is, so
-the same cell always looks the same. A ground that runs on, as the path or the
-stream does, may name a set of edges: wherever it meets a ground not of the same
-set, the set's pieces are drawn over it, a side or an outer corner, and an inner
-corner where it turns, so it joins up with its own kind instead of showing a square
-tile at every step. Each cell goes to the page as the tiles to draw in it, in order.
-
-The rooms inside the indoor places are read from content/rooms.toml and checked the
-same way, with the same code: every indoor place has a room and only they do, and
-in each room the resident has a spot for every activity of the place, one by the
-door, and one in the middle for anything else, each on a walkable tile, but for the
-activities done in the room's bed (sleeping, napping), which happen in the bed
-instead; a room may name something else as its bed, as the workshop does its old
-armchair. Some of a room's activities may happen in a seat, as reading in the den's
-beanbag does, needing no spot either, and some may animate an object, as putting on
-a tune lights up the gallery's jukebox: each shown in frames that take turns (see
-Animated). They go to the Town page with the town's map.
-
-The map may also give an outdoor activity a spot of its own, anywhere on the map,
-and any activity, indoors or out, a pose, whose frames must be in the art.
+The rooms (content/rooms.toml) are checked the same way: each indoor place has one,
+with a spot for each activity, one by the door and one in the middle, but for those
+done in its bed or a seat; some activities animate an object (see Animated). The map
+may also give an activity a spot of its own, and any activity a pose from the art.
 """
 
 import json
@@ -39,7 +23,7 @@ from pathlib import Path
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.site.art import IN_USE, Art
-from hearth.toml_files import is_whole, optional_choice, read_toml, same_keys
+from hearth.toml_files import Entry, is_whole, read_toml, same_keys
 from hearth.town.world import Town
 
 MAP_FILE = CONTENT_DIR / "map.toml"
@@ -616,11 +600,17 @@ def _objects(
                         f"The object {name!r} hides the walkable tile "
                         f"[{under_x}, {under_y}]."
                     )
-        where = f"the object {name!r}"
-        place = optional_choice(entry, "place", where, MapError, town.places)
-        lit_by = optional_choice(entry, "lit_by", where, MapError, town.chores)
-        card = optional_choice(entry, "card", where, MapError, CARDS)
-        placed.append(Placed(name, x, y, place, lit_by, card))
+        checked = Entry(entry, f"the object {name!r}", MapError)
+        placed.append(
+            Placed(
+                name,
+                x,
+                y,
+                place=checked.optional_choice("place", town.places),
+                lit_by=checked.optional_choice("lit_by", town.chores),
+                card=checked.optional_choice("card", CARDS),
+            )
+        )
     return tuple(placed)
 
 

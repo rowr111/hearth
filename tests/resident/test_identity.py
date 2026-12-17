@@ -66,7 +66,7 @@ def test_a_missing_lines_file_says_what_to_do(tmp_path):
     ("text", "problem"),
     [
         ('lines = "mends things"', "'lines'"),
-        ('lines = ["mends things"]', "'text'"),
+        ('lines = ["mends things"]', "must be a table"),
         ("[[lines]]\nlocked = true", "'text'"),
         ('[[lines]]\ntext = "x"\nlocked = "yes"', "'locked'"),
     ],

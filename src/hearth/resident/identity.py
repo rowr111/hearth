@@ -1,8 +1,6 @@
-"""The resident's identity: written by the owner in TOML, only ever read by the program.
-
-One TOML file holds its name, species, town, names in other languages and look, as
-data rather than code. The lines file (LINES_FILE) beside it is read once, when the
-database is new; from then on the lines are the database's.
+"""The resident's identity, written by the owner in TOML and only read by the program:
+its name, species, town, names in other languages and look. The lines file
+(LINES_FILE) beside it is read once, when the database is new.
 """
 
 import re
@@ -12,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from hearth.errors import HearthError
-from hearth.toml_files import entry_list, flag, load_toml, optional_text, text
+from hearth.toml_files import Entry, entries, load_toml
 
 
 class IdentityError(HearthError):
@@ -112,10 +110,8 @@ def load_lines(identity_dir: Path) -> tuple[CharacterLine, ...]:
         ),
     )
     return tuple(
-        _parse_line(raw, f"{LINES_FILE}, line entry {number}")
-        for number, raw in enumerate(
-            entry_list(data, "lines", IdentityError, LINES_FILE), start=1
-        )
+        _parse_line(entry)
+        for entry in entries(data, "lines", IdentityError, "line entry", LINES_FILE)
     )
 
 
@@ -125,35 +121,27 @@ def load_identity(path: Path) -> Identity:
 
 
 def _parse(data: dict[str, Any], source: str) -> Identity:
-    name = text(data, "name", source, IdentityError)
-    species = text(data, "species", source, IdentityError)
-    keeper = optional_text(data, "keeper", source, IdentityError) or DEFAULT_KEEPER
-    interests = data.get("interests", [])
-    if not isinstance(interests, list) or not all(
-        isinstance(interest, str) and interest.strip() for interest in interests
-    ):
-        raise IdentityError(
-            f"In {source}, 'interests' must be a list of words, such as "
-            '["old clocks", "the moon"].'
-        )
+    entry = Entry(data, source, IdentityError)
+    name = entry.text("name")
+    species = entry.text("species")
+    keeper = entry.optional_text("keeper") or DEFAULT_KEEPER
+    interests = entry.words("interests", 'words, such as ["old clocks", "the moon"]')
     return Identity(
         name=name,
         species=species,
         keeper=keeper,
-        interests=tuple(interest.strip() for interest in interests),
+        interests=interests,
         names=_parse_names(data.get("names"), source),
-        town=optional_text(data, "town", source, IdentityError),
-        look=_parse_look(data, source),
+        town=entry.optional_text("town"),
+        look=_parse_look(entry),
     )
 
 
-def _parse_look(data: dict[str, Any], source: str) -> str | None:
+def _parse_look(entry: Entry) -> str | None:
     """The look the owner chose, if any: a plain name, as its file's."""
-    look = optional_text(data, "look", source, IdentityError)
+    look = entry.optional_text("look")
     if look is not None and not _LOOK.fullmatch(look):
-        raise IdentityError(
-            f"In {source}, 'look' is the plain name of a look, such as \"raccoon\"."
-        )
+        raise entry.mistake("'look' is the plain name of a look, such as \"raccoon\".")
     return look
 
 
@@ -176,16 +164,10 @@ def _parse_names(value: object, source: str) -> dict[str, dict[str, str]]:
             raise IdentityError(
                 f"In {where}: it can give {list(NAMED)}, not {unknown}."
             )
-        names[language] = {key: text(given, key, where, IdentityError) for key in given}
+        entry = Entry(given, where, IdentityError)
+        names[language] = {key: entry.text(key) for key in given}
     return names
 
 
-def _parse_line(raw: object, where: str) -> CharacterLine:
-    if not isinstance(raw, dict):
-        raise IdentityError(
-            f"In {where}: each entry needs a 'text' and an optional 'locked'."
-        )
-    return CharacterLine(
-        text=text(raw, "text", where, IdentityError),
-        locked=flag(raw, "locked", where, IdentityError),
-    )
+def _parse_line(entry: Entry) -> CharacterLine:
+    return CharacterLine(text=entry.text("text"), locked=entry.flag("locked"))

@@ -1,18 +1,12 @@
-"""The town's own words in each language the pages come in: how its places are
-named and where being in them reads, how a walk to each reads, how its activities
-are offered and read while under way, and what its finds are called.
+"""The town's own words in each language the pages come in: what its places are
+called, how being in them and walking to each reads, how its activities read, and
+what its finds are called.
 
-English comes from the town itself (places.toml) and its finds (finds.toml), so it
-is always the resident's own. Each other language has its own file,
-content/<language>/town.toml, keyed as the town is (places by their key, activities
-by their label, finds by their name), and checked when hearth starts: every place,
-activity and find is there, each with all its words as text, and nothing else.
-Each language's words are made to fit its own sentences in the pages' wording (see
-words): in Japanese, a place's `where` is its bare name, since the sentences add
-their own particles.
-
-What the resident names itself, such as the activities of a craft it took up, is
-not the town's, and keeps its own words (see the translations).
+English comes from the town itself (places.toml, finds.toml). Each other language has
+content/<language>/town.toml, keyed as the town is and checked when hearth starts:
+every place, activity and find, with all its words, and nothing else. In Japanese a
+place's `where` is its bare name, as the sentences add the particles. What the
+resident names itself, such as a craft it took up, keeps its own words.
 """
 
 from collections.abc import Mapping, Sequence
@@ -22,7 +16,7 @@ from pathlib import Path
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.languages import ENGLISH, LANGUAGES
-from hearth.toml_files import read_toml, same_keys, text
+from hearth.toml_files import Entry, read_toml, same_keys
 from hearth.town.finds import Find
 from hearth.town.moves import Activity, Move
 from hearth.town.world import Town
@@ -165,9 +159,8 @@ def _language_words(
         ).items()
     }
     finds = _same_keys(data.get("finds"), english.finds, f"{where} [finds]")
-    named = {
-        name: text(finds, name, f"{where} [finds]", TownWordsError) for name in finds
-    }
+    found = Entry(finds, f"{where} [finds]", TownWordsError)
+    named = {name: found.text(name) for name in finds}
     return TownWords(places, activities, named, english.walks_to)
 
 
@@ -180,10 +173,8 @@ def _entries(
     for key, words in _same_keys(value, english, where).items():
         if not isinstance(words, dict) or set(words) != set(fields):
             raise TownWordsError(f"In {where}, {key!r} needs {list(fields)}.")
-        entries[key] = {
-            name: text(words, name, f"{where}, {key!r}", TownWordsError)
-            for name in fields
-        }
+        entry = Entry(words, f"{where}, {key!r}", TownWordsError)
+        entries[key] = {name: entry.text(name) for name in fields}
     return entries
 
 

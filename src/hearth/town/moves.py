@@ -1,16 +1,35 @@
-"""The kinds of move the world can offer, and the needs that activities ease.
-
-Moves are identified by their label, which is plain words ("tinker at the workbench").
-Labels are what the mind sees and picks from, so they never contain internal ids.
+"""The kinds of move the world can offer, and the needs that activities ease. A move
+is known by its label, plain words the mind picks from ("tinker at the workbench"),
+so labels never hold internal ids.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
+from hearth.toml_files import Entry, is_number
 from hearth.town.content import fits_part
 
 NEEDS = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
+
+
+def need_amounts(
+    entry: Entry, key: str, verb: str, *, lowest: int = 0, required: bool = False
+) -> dict[str, float]:
+    """An entry's `key`, a table of needs and how much it `verb` each, from `lowest`
+    to 1; none if it is not there, unless it is `required`."""
+    value = entry.raw.get(key, None if required else {})
+    if not isinstance(value, Mapping) or (required and not value):
+        raise entry.mistake(f"'{key}' must map needs to amounts.")
+    for need, amount in value.items():
+        if need not in NEEDS:
+            raise entry.mistake(f"{need!r} is not a need; needs are {NEEDS}.")
+        if not (is_number(amount) and lowest <= amount <= 1):
+            raise entry.mistake(
+                f"how much it {verb} {need} must be from {lowest} to 1."
+            )
+    return {need: float(amount) for need, amount in value.items()}
+
 
 # What an activity can write, or read, when it is finished: a painting or a tune
 # counts as something it makes, as a work written at the desk does.
@@ -47,9 +66,8 @@ READINGS: tuple[Reading, ...] = (
 type Removal = Literal["pin"]
 REMOVALS: tuple[Removal, ...] = ("pin",)
 
-# What an activity can do with something the resident has just found and is holding:
-# keep it in its collection, put it back, or put it on the shelf of half-mended
-# things; or, if it is food, wash it in the stream and eat it.
+# What an activity can do with a find it is holding: keep it, put it back, put it on
+# the shelf of half-mended things, or, if it is food, eat it.
 type WithFind = Literal["keep", "leave", "mend", "eat"]
 WITH_FIND: tuple[WithFind, ...] = ("keep", "leave", "mend", "eat")
 
@@ -92,18 +110,12 @@ class Activity:
     """Something to do in a place, such as tinkering at the workbench.
 
     `writes`, `reads` and `removes` name what finishing it writes, reads or takes
-    away, such as the diary or a pin on the noticeboard, if anything. `only_when`
-    names a condition it needs, such as there being older diary entries; it is only
-    on offer while that is true. `skill` names the craft it is practice at, if any,
-    and `sleep` marks sleeping, when the day's reflection happens. `may_find` is the
-    chance, from 0 to 1, that finishing it comes across something (see finds), and
-    `with_find` what it does with something just found ("keep", "leave", "mend"
-    or "eat").
-    `costs` says how much one go raises some needs, as a long walk tires, and
-    `until_dawn` that it ends at dawn if that comes first, as sleep does. `tends`
-    names the chore one go keeps going, such as the lamp, if any. `mends` marks a
-    go at the workbench, which works on the next thing on the shelf of half-mended
-    things, if there is one (see loop.workbench).
+    away (the diary, a pin); `only_when` a condition it is on offer only while true;
+    `skill` the craft it practices; `sleep` marks sleeping, when reflection happens.
+    `may_find` is the chance finishing it comes across something, and `with_find`
+    what it does with a find. `costs` is how much one go raises some needs;
+    `until_dawn` ends it at dawn if that is sooner; `tends` names the chore it keeps
+    going; `mends` works on the next half-mended thing (see loop.workbench).
     """
 
     label: str

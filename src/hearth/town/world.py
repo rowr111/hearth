@@ -13,16 +13,12 @@ from typing import Any, Literal, Protocol
 from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.toml_files import (
-    choice,
-    entry_list,
-    flag,
+    Entry,
+    entries,
     is_fraction,
     is_number,
     load_toml,
-    optional_choice,
-    optional_text,
     repeated,
-    text,
 )
 from hearth.town.clock import (
     PARTS_OF_DAY,
@@ -40,7 +36,6 @@ from hearth.town.clock import (
 from hearth.town.content import parts_of_day
 from hearth.town.moves import (
     CONDITIONS,
-    NEEDS,
     READINGS,
     REMOVALS,
     SKILLS,
@@ -49,6 +44,7 @@ from hearth.town.moves import (
     Activity,
     Go,
     Move,
+    need_amounts,
 )
 from hearth.town.weather import Weather
 from hearth.words import join, listed, minutes_text
@@ -86,9 +82,8 @@ class Place:
 @dataclass(frozen=True, slots=True)
 class Chore:
     """Something that runs down unless tended (the lamp's oil): a tending lasts
-    `lasts`; `low` is told `warns` before it runs out, then `out` (the feed) and
-    `gone` (the resident). `condition` holds while it is going, `refused` says why
-    an activity needing it is not on offer, and `hides_time` hides the time once out."""
+    `lasts`; `low` is told `warns` before it runs out, then `out` to the feed and
+    `gone` to the resident. `condition` holds while it is going."""
 
     key: str
     lasts: timedelta
@@ -150,7 +145,7 @@ def parse_town(data: Mapping[str, Any]) -> Town:
         for key, raw in raw_places.items()
     }
 
-    start = choice(data, "start", "the town", WorldError, places)
+    start = Entry(data, "the town", WorldError).choice("start", places)
 
     for place in places.values():
         for neighbor, minutes in place.exits.items():
@@ -175,12 +170,9 @@ def parse_town(data: Mapping[str, Any]) -> Town:
                     f"not {seen!r}."
                 )
 
-    raw_anywhere = entry_list(data, "anywhere", WorldError)
     anywhere = tuple(
-        _parse_activity(
-            raw, f"anywhere activity {number}", conditions, frozenset(chores)
-        )
-        for number, raw in enumerate(raw_anywhere, start=1)
+        _parse_activity(entry, conditions, frozenset(chores))
+        for entry in entries(data, "anywhere", WorldError, "anywhere activity")
     )
 
     for place in places.values():
@@ -200,32 +192,32 @@ def _parse_chores(raw: Any) -> dict[str, Chore]:
         raise WorldError("'chores' must be a table of [chores.<name>] tables.")
     chores = {}
     for key, item in raw.items():
-        where = f"chore {key!r}"
         if not isinstance(item, Mapping):
             raise WorldError(f"Chore {key!r} must be a table.")
+        entry = Entry(item, f"chore {key!r}", WorldError)
         hours = {name: item.get(name) for name in ("lasts", "warns")}
         for name, value in hours.items():
             if not is_number(value):
-                raise WorldError(f"In {where}, '{name}' must be a number of hours.")
+                raise entry.mistake(f"'{name}' must be a number of hours.")
         if not 0 < hours["warns"] < hours["lasts"]:
-            raise WorldError(
-                f"In {where}, 'warns' must be more than 0 hours and less than 'lasts'."
+            raise entry.mistake(
+                "'warns' must be more than 0 hours and less than 'lasts'."
             )
-        hides_time = flag(item, "hides_time", where, WorldError)
-        condition = _text(item, "condition", where)
+        hides_time = entry.flag("hides_time")
+        condition = entry.text("condition")
         if condition in CONDITIONS or condition in (
             c.condition for c in chores.values()
         ):
-            raise WorldError(f"In {where}, the condition {condition!r} is taken.")
+            raise entry.mistake(f"the condition {condition!r} is taken.")
         chores[key] = Chore(
             key=key,
             lasts=timedelta(hours=hours["lasts"]),
             warns=timedelta(hours=hours["warns"]),
-            low=_text(item, "low", where),
-            out=_text(item, "out", where),
-            gone=_text(item, "gone", where),
+            low=entry.text("low"),
+            out=entry.text("out"),
+            gone=entry.text("gone"),
             condition=condition,
-            refused=_text(item, "refused", where),
+            refused=entry.text("refused"),
             hides_time=hides_time,
         )
     return chores
@@ -236,114 +228,70 @@ def _parse_place(
 ) -> Place:
     if not isinstance(raw, Mapping):
         raise WorldError(f"Place {key!r} must be a table.")
-    where = f"place {key!r}"
-    name = _text(raw, "name", where)
+    entry = Entry(raw, f"place {key!r}", WorldError)
+    name = entry.text("name")
     exits = raw.get("exits", {})
     if not isinstance(exits, Mapping):
-        raise WorldError(f"In {where}, 'exits' must map neighboring places to minutes.")
+        raise entry.mistake("'exits' must map neighboring places to minutes.")
     for neighbor, minutes in exits.items():
-        _minutes(minutes, f"{where}, the path to {neighbor}")
-    things = raw.get("things", [])
-    if not isinstance(things, list) or not all(
-        isinstance(t, str) and t for t in things
-    ):
-        raise WorldError(f"In {where}, 'things' must be a list of words.")
-    activities = entry_list(raw, "activities", WorldError, where)
-    outdoors = flag(raw, "outdoors", where, WorldError)
-    in_sight = raw.get("in_sight", [])
-    if not isinstance(in_sight, list) or not all(
-        isinstance(seen, str) and seen for seen in in_sight
-    ):
-        raise WorldError(f"In {where}, 'in_sight' must be a list of places.")
+        _minutes(minutes, f"{entry.where}, the path to {neighbor}")
+    things = entry.words("things", "words")
+    outdoors = entry.flag("outdoors")
+    in_sight = entry.words("in_sight", "places")
     return Place(
         key=key,
         name=name,
-        where=_text(raw, "where", where),
-        go_label=optional_text(raw, "go", where, WorldError) or f"go to {name}",
-        going=optional_text(raw, "going", where, WorldError) or f"walking to {name}",
-        description=_text(raw, "description", where),
-        things=tuple(things),
+        where=entry.text("where"),
+        go_label=entry.optional_text("go") or f"go to {name}",
+        going=entry.optional_text("going") or f"walking to {name}",
+        description=entry.text("description"),
+        things=things,
         exits={neighbor: float(minutes) for neighbor, minutes in exits.items()},
         activities=tuple(
-            _parse_activity(item, f"{where}, activity {number}", conditions, chores)
-            for number, item in enumerate(activities, start=1)
+            _parse_activity(activity, conditions, chores)
+            for activity in entry.entries("activities", "activity")
         ),
         outdoors=outdoors,
-        in_sight=tuple(in_sight),
+        in_sight=in_sight,
     )
 
 
 def _parse_activity(
-    raw: Any,
-    where: str,
-    conditions: frozenset[str] = frozenset(CONDITIONS),
-    chores: frozenset[str] = frozenset(),
+    entry: Entry, conditions: frozenset[str], chores: frozenset[str]
 ) -> Activity:
     """`conditions` are those it may need, and `chores` the chores it may tend."""
-    if not isinstance(raw, Mapping):
-        raise WorldError(f"In {where}: an activity must be a table.")
-    when = parts_of_day(raw, where, WorldError)
-    satisfies = raw.get("satisfies", {})
-    if not isinstance(satisfies, Mapping):
-        raise WorldError(f"In {where}, 'satisfies' must map needs to amounts.")
-    for need, amount in satisfies.items():
-        if need not in NEEDS:
-            raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
-        if not is_fraction(amount):
-            raise WorldError(
-                f"In {where}, how much it eases {need} must be from 0 to 1."
-            )
-    writes = optional_choice(raw, "writes", where, WorldError, WRITINGS)
-    reads = optional_choice(raw, "reads", where, WorldError, READINGS)
-    only_when = optional_choice(raw, "only_when", where, WorldError, conditions)
-    removes = optional_choice(raw, "removes", where, WorldError, REMOVALS)
-    skill = optional_choice(raw, "skill", where, WorldError, SKILLS)
-    sleep = flag(raw, "sleep", where, WorldError)
-    may_find = raw.get("may_find", 0.0)
+    satisfies = need_amounts(entry, "satisfies", "eases")
+    costs = need_amounts(entry, "costs", "costs")
+    both = [need for need in costs if need in satisfies]
+    if both:
+        raise entry.mistake(f"it cannot both ease and cost {both[0]}.")
+    may_find = entry.raw.get("may_find", 0.0)
     if not is_fraction(may_find):
-        raise WorldError(f"In {where}, 'may_find' must be a chance from 0 to 1.")
-    with_find = optional_choice(raw, "with_find", where, WorldError, WITH_FIND)
-    costs = raw.get("costs", {})
-    if not isinstance(costs, Mapping):
-        raise WorldError(f"In {where}, 'costs' must map needs to amounts.")
-    for need, amount in costs.items():
-        if need not in NEEDS:
-            raise WorldError(f"In {where}, {need!r} is not a need; needs are {NEEDS}.")
-        if need in satisfies:
-            raise WorldError(f"In {where}, it cannot both ease and cost {need}.")
-        if not is_fraction(amount):
-            raise WorldError(
-                f"In {where}, how much it costs {need} must be from 0 to 1."
-            )
-    until_dawn = flag(raw, "until_dawn", where, WorldError)
-    tends = optional_choice(raw, "tends", where, WorldError, chores)
-    mends = flag(raw, "mends", where, WorldError)
+        raise entry.mistake("'may_find' must be a chance from 0 to 1.")
+    skill = entry.optional_choice("skill", SKILLS)
+    mends = entry.flag("mends")
     # A go at mending is practice, so it needs a skill.
     if mends and skill is None:
-        raise WorldError(f"In {where}, an activity that 'mends' needs a 'skill'.")
+        raise entry.mistake("an activity that 'mends' needs a 'skill'.")
     return Activity(
-        label=_text(raw, "label", where),
-        doing=_text(raw, "doing", where),
-        minutes=_minutes(raw.get("minutes"), where),
-        when=when,
-        satisfies={need: float(amount) for need, amount in satisfies.items()},
-        writes=writes,
-        reads=reads,
-        only_when=only_when,
-        removes=removes,
+        label=entry.text("label"),
+        doing=entry.text("doing"),
+        minutes=_minutes(entry.raw.get("minutes"), entry.where),
+        when=parts_of_day(entry),
+        satisfies=satisfies,
+        writes=entry.optional_choice("writes", WRITINGS),
+        reads=entry.optional_choice("reads", READINGS),
+        only_when=entry.optional_choice("only_when", conditions),
+        removes=entry.optional_choice("removes", REMOVALS),
         skill=skill,
-        sleep=sleep,
+        sleep=entry.flag("sleep"),
         may_find=float(may_find),
-        with_find=with_find,
-        costs={need: float(amount) for need, amount in costs.items()},
-        until_dawn=until_dawn,
-        tends=tends,
+        with_find=entry.optional_choice("with_find", WITH_FIND),
+        costs=costs,
+        until_dawn=entry.flag("until_dawn"),
+        tends=entry.optional_choice("tends", chores),
         mends=mends,
     )
-
-
-def _text(raw: Mapping[str, Any], key: str, where: str) -> str:
-    return text(raw, key, where, WorldError)
 
 
 def _minutes(value: Any, where: str) -> float:
@@ -634,11 +582,9 @@ class World:
         return self._start_next(self.clock.now())
 
     def possible_plan(self, labels: Sequence[str]) -> tuple[str, ...]:
-        """The plan up to its first move that will not be possible, each judged from
-        where the moves before leave the resident, at the time it would start (the
-        conditions as they are now). Until the plan walks, an activity one walk away
-        gets that walk (the shortest) put in front of it, as the observation lists it.
-        At most MAX_MOVES_PER_CHOICE moves."""
+        """The plan up to its first impossible move, each judged where and when the
+        moves before leave it (conditions as now). Before it walks, an activity one
+        walk away gets that walk put in front. At most MAX_MOVES_PER_CHOICE moves."""
         place, at, kept = self.place, self.clock.now(), []
         look = self._look()
         walked = False
@@ -684,10 +630,8 @@ class World:
         return min(walks, key=lambda walk: walk.minutes, default=None)
 
     def update(self) -> list[Event]:
-        """Move time along a step: finish what is due, or else start the next planned
-        move. Call it until nothing happens, so whoever applies a finished move does so
-        before the next is checked; after a long pause it catches up, at the times
-        they would have been."""
+        """Move time a step: finish what is due, or else start the next planned move.
+        Call it until nothing happens, so each is applied before the next starts."""
         now = self.clock.now()
         underway = self.state.underway
         if underway is not None and now >= underway.ends_at:

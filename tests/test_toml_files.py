@@ -5,19 +5,15 @@ import re
 import pytest
 
 from hearth.toml_files import (
-    choice,
-    entry_list,
-    flag,
+    Entry,
+    entries,
     is_fraction,
     is_number,
     is_whole,
     load_toml,
-    optional_choice,
-    optional_text,
     read_toml,
     repeated,
     same_keys,
-    text,
 )
 
 
@@ -54,58 +50,91 @@ def test_a_file_the_pages_need_is_refused_whatever_is_wrong_with_it(tmp_path):
             read_toml(path, ContentError, "the map")
 
 
+def entry(where: str, **raw: object) -> Entry:
+    return Entry(raw, where, ContentError)
+
+
 def test_text_must_be_some_text():
-    assert text({"name": "  the den "}, "name", "a place", ContentError) == "the den"
+    assert entry("a place", name="  the den ").text("name") == "the den"
     for raw in ({}, {"name": "  "}, {"name": 3}):
         with pytest.raises(ContentError, match="In a place, 'name' must be some text"):
-            text(raw, "name", "a place", ContentError)
+            entry("a place", **raw).text("name")
 
 
 def test_optional_text_is_some_text_or_none_if_it_is_not_there():
-    found = optional_text({"town": " Bramble "}, "town", "a home", ContentError)
-    assert found == "Bramble"
-    assert optional_text({}, "town", "a home", ContentError) is None
+    assert entry("a home", town=" Bramble ").optional_text("town") == "Bramble"
+    assert entry("a home").optional_text("town") is None
     for value in ("  ", 3, None):
         with pytest.raises(ContentError, match="In a home, 'town' must be some text"):
-            optional_text({"town": value}, "town", "a home", ContentError)
+            entry("a home", town=value).optional_text("town")
 
 
 def test_a_choice_must_be_one_of_the_choices():
     choices = {"tea": 1, "milk": 2}
-    assert choice({"cup": "milk"}, "cup", "a cup", ContentError, choices) == "milk"
+    assert entry("a cup", cup="milk").choice("cup", choices) == "milk"
     refused = re.escape("In a cup, 'cup' must be one of ['milk', 'tea'].")
     for raw in ({}, {"cup": "soup"}, {"cup": ["tea"]}):
         with pytest.raises(ContentError, match=refused):
-            choice(raw, "cup", "a cup", ContentError, choices)
+            entry("a cup", **raw).choice("cup", choices)
 
 
 def test_an_optional_choice_is_one_of_the_choices_or_none_if_it_is_not_there():
     choices = ("tea", "milk")
-    found = optional_choice({"cup": "tea"}, "cup", "a cup", ContentError, choices)
-    assert found == "tea"
-    assert optional_choice({}, "cup", "a cup", ContentError, choices) is None
+    assert entry("a cup", cup="tea").optional_choice("cup", choices) == "tea"
+    assert entry("a cup").optional_choice("cup", choices) is None
     with pytest.raises(
         ContentError, match=re.escape("In a cup, 'cup' must be one of ['milk', 'tea'].")
     ):
-        optional_choice({"cup": "soup"}, "cup", "a cup", ContentError, choices)
+        entry("a cup", cup="soup").optional_choice("cup", choices)
+
+
+def test_choices_are_some_of_the_choices_or_none_if_not_there():
+    choices = ("tea", "milk")
+    assert entry("a tray", cups=["tea", "tea"]).choices("cups", choices, "drinks") == {
+        "tea"
+    }
+    assert entry("a tray").choices("cups", choices, "drinks") == frozenset()
+    for value in ("tea", ["soup"], [["tea"]], [3]):
+        with pytest.raises(ContentError, match="'cups' must list drinks from"):
+            entry("a tray", cups=value).choices("cups", choices, "drinks")
 
 
 def test_a_flag_is_true_or_false_or_its_default():
-    assert flag({"sleep": True}, "sleep", "a nap", ContentError) is True
-    assert flag({}, "sleep", "a nap", ContentError) is False
-    assert flag({}, "sleep", "a nap", ContentError, default=True) is True
+    assert entry("a nap", sleep=True).flag("sleep") is True
+    assert entry("a nap").flag("sleep") is False
+    assert entry("a nap").flag("sleep", default=True) is True
     for value in ("yes", 1, None):
         with pytest.raises(ContentError, match="In a nap, 'sleep' must be true or"):
-            flag({"sleep": value}, "sleep", "a nap", ContentError)
+            entry("a nap", sleep=value).flag("sleep")
 
 
-def test_entries_are_a_list_or_none():
-    assert entry_list({"finds": [{"a": 1}]}, "finds", ContentError) == [{"a": 1}]
-    assert entry_list({}, "finds", ContentError) == []
+def test_words_are_a_list_of_some_text_each_or_none():
+    den = entry("the den", things=[" a lamp ", "a rug"])
+    assert den.words("things", "words") == ("a lamp", "a rug")
+    assert entry("the den").words("things", "words") == ()
+    for value in ("a lamp", ["  "], [3]):
+        with pytest.raises(ContentError, match="'things' must be a list of words"):
+            entry("the den", things=value).words("things", "words")
+
+
+def test_entries_are_tables_named_by_their_number():
+    found = entries({"finds": [{"a": 1}, {"b": 2}]}, "finds", ContentError, "find")
+    assert [(e.raw, e.where) for e in found] == [
+        ({"a": 1}, "find 1"),
+        ({"b": 2}, "find 2"),
+    ]
+    assert list(entries({}, "finds", ContentError, "find")) == []
     with pytest.raises(ContentError, match=r"^'finds' must be a list of \[\[finds\]\]"):
-        entry_list({"finds": "pebble"}, "finds", ContentError)
+        list(entries({"finds": "pebble"}, "finds", ContentError, "find"))
+    with pytest.raises(ContentError, match="^In find 2: .* must be a table"):
+        list(entries({"finds": [{}, "pebble"]}, "finds", ContentError, "find"))
+
+
+def test_entries_in_an_entry_are_named_after_it():
+    den = entry("the den", lines=[{"text": "hi"}])
+    assert [e.where for e in den.entries("lines", "line")] == ["the den, line 1"]
     with pytest.raises(ContentError, match=r"^In the den, 'lines' must be a list"):
-        entry_list({"lines": 3}, "lines", ContentError, "the den")
+        list(entry("the den", lines=3).entries("lines", "line"))
 
 
 def test_the_same_keys_or_what_is_missing_and_unknown():

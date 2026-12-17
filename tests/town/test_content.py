@@ -4,6 +4,7 @@ test_toml_files."""
 
 import pytest
 
+from hearth.toml_files import Entry
 from hearth.town.content import fits_part, parts_of_day
 from hearth.town.world import WorldError, parse_town
 
@@ -13,12 +14,14 @@ class ContentError(Exception):
 
 
 def test_parts_of_the_day_must_be_named_as_the_clock_names_them():
-    assert parts_of_day({}, "a find", ContentError) == frozenset()
-    when = parts_of_day({"when": ["night", "morning"]}, "a find", ContentError)
-    assert when == {"night", "morning"}
+    def when(raw: dict[str, object]) -> frozenset[str]:
+        return parts_of_day(Entry(raw, "a find", ContentError))
+
+    assert when({}) == frozenset()
+    assert when({"when": ["night", "morning"]}) == {"night", "morning"}
     for bad in ("night", ["midnight"], [["night"]], [3]):
         with pytest.raises(ContentError, match="'when' must list parts of the day"):
-            parts_of_day({"when": bad}, "a find", ContentError)
+            when({"when": bad})
 
 
 def test_an_entry_for_no_parts_of_the_day_is_for_any_part():

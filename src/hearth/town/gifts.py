@@ -1,13 +1,8 @@
 """Gifts from visitors: food, a trinket or something to mend, left in the hollow of
-the old willow by the stream.
-
-Each real day each giver is offered EACH_KIND of each kind of their own, made up by
-the small model or picked from content/gifts.toml, none like what they were offered
-within OFFERED_WITHIN. The big model thinks up the day's ideas once a day, and each
-set is dealt a few, so no two sets are alike. A gift left, by name or anonymously,
-waits in the hollow as a find until the resident takes it out. Who left which is
-kept apart from the gift, so one left anonymously still says no one. Nothing written
-goes with a gift.
+the old willow by the stream. Each real day each giver is offered EACH_KIND of each
+kind, made up from the day's ideas or picked from content/gifts.toml, none like what
+they were offered lately. Who left a gift is kept apart from it, so an anonymous one
+says no one; nothing written goes with it.
 """
 
 import json
@@ -23,7 +18,7 @@ from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.remembering.fixation import too_close
 from hearth.storage import columns, db_day, db_time, from_row, transaction
-from hearth.toml_files import choice, entry_list, load_toml, repeated, text
+from hearth.toml_files import Entry, entries, load_toml, repeated
 
 # The gifts to offer when the model cannot make them up.
 GIFTS_FILE = CONTENT_DIR / "gifts.toml"
@@ -37,9 +32,8 @@ EACH_KIND = 2
 HOLLOW_PLACE = "stream"
 # How long an offering is not offered again, nor one much like it.
 OFFERED_WITHIN = timedelta(days=14)
-# How many example gifts of each kind, and how many themes, the big model thinks up
-# each real day; how many of each kind, and how many themes, each set is shown; and
-# how long the ideas are not thought up again, nor ones much like them.
+# How many examples of each kind and themes the big model thinks up each real day,
+# how many each set is shown, and how long none much like them is thought up again.
 IDEAS_EACH_KIND = 10
 IDEA_THEMES = 20
 EXAMPLES_SHOWN = 2
@@ -64,10 +58,8 @@ class GiftsError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class Gift:
-    """Something that can be given, listed or made up: `name` is how it is listed
-    ("a honey cake"), `text` how coming across it reads ("a honey cake wrapped in a
-    fig leaf"), and `wrong` what is wrong with something to mend ("its key will not
-    turn"), as a broken find's is."""
+    """Something that can be given: `name` as listed ("a honey cake"), `text` as
+    coming across it reads, and `wrong` what is wrong with something to mend."""
 
     kind: GiftKind
     name: str
@@ -102,11 +94,9 @@ class GiftIdeas:
     themes: tuple[str, ...]
 
     def dealt(self, turn: int) -> GiftIdeas:
-        """The share of these ideas the day's set number `turn` (from 0) is shown:
-        EXAMPLES_SHOWN of each kind's examples and THEMES_SHOWN themes, each taken
-        in turn from where the set before stopped, and round again from the start
-        once each list runs out. So the day's first sets share none, and later
-        ones not quite the same."""
+        """The ideas the day's set number `turn` (from 0) is shown: EXAMPLES_SHOWN of
+        each kind's examples and THEMES_SHOWN themes, dealt on from where the set
+        before stopped (see _dealt), so the day's first sets share none."""
         return GiftIdeas(
             day=self.day,
             examples={
@@ -145,10 +135,8 @@ def load_gifts(path: Path) -> tuple[Gift, ...]:
 
 
 def parse_gifts(data: Mapping[str, Any]) -> tuple[Gift, ...]:
-    raw_gifts = entry_list(data, "gifts", GiftsError)
     gifts = tuple(
-        _parse_gift(raw, f"gift {number}")
-        for number, raw in enumerate(raw_gifts, start=1)
+        _parse_gift(entry) for entry in entries(data, "gifts", GiftsError, "gift")
     )
     shared = repeated(gift.name for gift in gifts)
     if shared:
@@ -164,19 +152,15 @@ def parse_gifts(data: Mapping[str, Any]) -> tuple[Gift, ...]:
     return gifts
 
 
-def _parse_gift(raw: Any, where: str) -> Gift:
-    if not isinstance(raw, Mapping):
-        raise GiftsError(f"In {where}: a gift must be a table.")
-    kind = choice(raw, "kind", where, GiftsError, GIFT_KINDS)
-    if kind != "mend" and "wrong" in raw:
-        raise GiftsError(
-            f"In {where}, only something to mend says what is wrong with it."
-        )
+def _parse_gift(entry: Entry) -> Gift:
+    kind = entry.choice("kind", GIFT_KINDS)
+    if kind != "mend" and "wrong" in entry.raw:
+        raise entry.mistake("only something to mend says what is wrong with it.")
     return Gift(
         kind=kind,
-        name=text(raw, "name", where, GiftsError),
-        text=text(raw, "text", where, GiftsError),
-        wrong=text(raw, "wrong", where, GiftsError) if kind == "mend" else None,
+        name=entry.text("name"),
+        text=entry.text("text"),
+        wrong=entry.text("wrong") if kind == "mend" else None,
     )
 
 

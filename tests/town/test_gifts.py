@@ -71,7 +71,7 @@ def enough(*entries):
         (entry(text=None), "'text' must be some text"),
         (entry(kind="mend"), "'wrong' must be some text"),
         (entry(wrong="it is bruised"), "only something to mend says"),
-        ("a pear", "a gift must be a table"),
+        ("a pear", "must be a table"),
     ],
 )
 def test_mistakes_in_the_list_are_explained(raw, message):

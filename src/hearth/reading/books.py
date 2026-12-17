@@ -1,11 +1,7 @@
-"""The books on the den's bookshelf (see content/books.toml), each read from its own
-text (see fetching) a few pages a sitting (see loop.bookshelf); its bookmark, its
-notebook of loved lines, and the books' words in each language.
-
-Kept here whatever the reader says: a sitting reads the next PAGE_WORDS words
-(PAGE_CHARS characters in Japanese) to the end of a paragraph, or of a sentence in a
-long one; at most MOST_A_DAY sittings a town day; and a line goes in the notebook
-only if it is word for word in the pages just read, at most MOST_LINE_CHARS long.
+"""The books on the den's bookshelf (content/books.toml), read a few pages a sitting
+from their own texts (see fetching); each one's bookmark and notebook of loved lines,
+and the books' words in each language. Kept here whatever the reader says: how much
+a sitting reads, MOST_A_DAY sittings a town day, notebook lines word for word.
 """
 
 import re
@@ -23,15 +19,7 @@ from hearth.config import CONTENT_DIR
 from hearth.errors import HearthError
 from hearth.languages import LANGUAGES
 from hearth.storage import columns, db_time, from_row, how_many, parse_db_time
-from hearth.toml_files import (
-    choice,
-    entry_list,
-    load_toml,
-    optional_text,
-    repeated,
-    same_keys,
-    text,
-)
+from hearth.toml_files import Entry, entries, load_toml, repeated, same_keys
 from hearth.town.clock import today_span
 from hearth.words import QUOTES, fold_quotes, one_line
 
@@ -211,10 +199,8 @@ def load_books(path: Path = BOOKS_FILE) -> tuple[Book, ...]:
 
 
 def parse_books(data: Mapping[str, Any]) -> tuple[Book, ...]:
-    raw_books = entry_list(data, "books", BooksError)
     books = tuple(
-        _parse_book(raw, f"book {number}")
-        for number, raw in enumerate(raw_books, start=1)
+        _parse_book(entry) for entry in entries(data, "books", BooksError, "book")
     )
     twice = repeated(book.key for book in books)
     if twice:
@@ -225,10 +211,8 @@ def parse_books(data: Mapping[str, Any]) -> tuple[Book, ...]:
 def load_book_words(
     books: Sequence[Book], path: Path = JAPANESE_BOOKS_FILE
 ) -> dict[str, dict[str, BookWords]]:
-    """Each book's words, by language and then by the book's key: in English from
-    the list itself (its translator, if any, after its author), and in Japanese from
-    `path` (see content/ja/books.toml), which must have every book on the list,
-    with all its words, and nothing else. Raises BooksError if it does not."""
+    """Each book's words, by language then key: English from the list (a translator
+    after the author), Japanese from `path`, which must have every book's, no more."""
     english = {
         book.key: BookWords(
             book.title,
@@ -250,35 +234,32 @@ def load_book_words(
         f"{path.name} must have every book's words",
     )
     japanese = {}
-    for key, entry in raw.items():
+    for key, table in raw.items():
         where = f"{path.name}'s {key}"
-        if not isinstance(entry, Mapping):
+        if not isinstance(table, Mapping):
             raise BooksError(f"In {where}: a book's words must be a table.")
+        entry = Entry(table, where, BooksError)
         japanese[key] = BookWords(
-            text(entry, "title", where, BooksError),
-            text(entry, "author", where, BooksError),
-            text(entry, "about", where, BooksError),
+            entry.text("title"), entry.text("author"), entry.text("about")
         )
     return {"en": english, "ja": japanese}
 
 
-def _parse_book(raw: Any, where: str) -> Book:
-    if not isinstance(raw, Mapping):
-        raise BooksError(f"In {where}: a book must be a table.")
-    kind = choice(raw, "kind", where, BooksError, KINDS)
-    language = choice(raw, "language", where, BooksError, LANGUAGES)
-    source = text(raw, "source", where, BooksError)
+def _parse_book(entry: Entry) -> Book:
+    kind = entry.choice("kind", KINDS)
+    language = entry.choice("language", LANGUAGES)
+    source = entry.text("source")
     return Book(
         key=book_key(source),
-        title=text(raw, "title", where, BooksError),
-        author=text(raw, "author", where, BooksError),
-        about=text(raw, "about", where, BooksError),
+        title=entry.text("title"),
+        author=entry.text("author"),
+        about=entry.text("about"),
         kind=kind,
         language=language,
         source=source,
-        translator=optional_text(raw, "translator", where, BooksError),
-        begins=optional_text(raw, "begins", where, BooksError),
-        ends=optional_text(raw, "ends", where, BooksError),
+        translator=entry.optional_text("translator"),
+        begins=entry.optional_text("begins"),
+        ends=entry.optional_text("ends"),
     )
 
 

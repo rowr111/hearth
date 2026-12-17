@@ -1,12 +1,12 @@
-"""Reading hearth's TOML files (the town's content, the list of models, the identity,
-the pages' wording and map): loading one, and the checks their entries share. Each check takes the error to raise, so a mistake
-is reported as that file's own kind of error, saying where it is.
+"""Reading hearth's TOML files, and checking their entries: a mistake is reported as
+that file's own kind of error, saying where it is.
 """
 
 import math
 import tomllib
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeIs
 
@@ -28,9 +28,8 @@ def load_toml(
 
 
 def read_toml(path: Path, error: type[Exception], what: str) -> dict[str, Any]:
-    """A file's data, for a file the pages cannot be shown without. Raises `error`,
-    saying it could not read `what` ("the map"), if the file cannot be opened, for
-    any reason, or is not valid TOML."""
+    """A file's data, for a file the pages need. Raises `error`, saying it could not
+    read `what` ("the map"), if the file cannot be opened or is not valid TOML."""
     try:
         with path.open("rb") as file:
             return tomllib.load(file)
@@ -38,70 +37,94 @@ def read_toml(path: Path, error: type[Exception], what: str) -> dict[str, Any]:
         raise error(f"Could not read {what} in {path}: {problem}") from None
 
 
-def text(raw: Any, key: str, where: str, error: type[Exception]) -> str:
-    """An entry's `key`, which must be some text, trimmed."""
-    value = raw.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise error(f"In {where}, '{key}' must be some text.")
-    return value.strip()
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """A table in a TOML file, being checked: its fields, where it is ("find 3"), and
+    the error its file raises."""
+
+    raw: Mapping[str, Any]
+    where: str
+    error: type[Exception]
+
+    def mistake(self, says: str) -> Exception:
+        """The error for a mistake in the entry, saying where it is."""
+        return self.error(f"In {self.where}, {says}")
+
+    def text(self, key: str) -> str:
+        """Its `key`, which must be some text, trimmed."""
+        value = self.raw.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise self.mistake(f"'{key}' must be some text.")
+        return value.strip()
+
+    def optional_text(self, key: str) -> str | None:
+        """Its `key` as text, if it is there; None if it is not. Never empty, so a
+        default can follow it with `or`."""
+        return self.text(key) if key in self.raw else None
+
+    def choice[T: str](self, key: str, choices: Collection[T]) -> T:
+        """Its `key`, which must be one of `choices`."""
+        value = self.raw.get(key)
+        if not isinstance(value, str) or value not in choices:
+            raise self.mistake(f"'{key}' must be one of {sorted(choices)}.")
+        return value
+
+    def optional_choice[T: str](self, key: str, choices: Collection[T]) -> T | None:
+        """Its `key` as one of `choices`, if it is there; None if it is not."""
+        return self.choice(key, choices) if key in self.raw else None
+
+    def choices[T: str](
+        self, key: str, choices: Collection[T], what: str
+    ) -> frozenset[T]:
+        """Its `key`, a list of some of `choices` (`what` they are, for the mistake);
+        none if it is not there."""
+        value = self.raw.get(key, [])
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) and item in choices for item in value
+        ):
+            raise self.mistake(f"'{key}' must list {what} from {list(choices)}.")
+        return frozenset(value)
+
+    def flag(self, key: str, default: bool = False) -> bool:
+        """Its `key`, which must be true or false; `default` if it is not there."""
+        value = self.raw.get(key, default)
+        if not isinstance(value, bool):
+            raise self.mistake(f"'{key}' must be true or false.")
+        return value
+
+    def words(self, key: str, of: str) -> tuple[str, ...]:
+        """Its `key`, a list of some text each, trimmed (`of` what, for the mistake);
+        none if it is not there."""
+        value = self.raw.get(key, [])
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) and item.strip() for item in value
+        ):
+            raise self.mistake(f"'{key}' must be a list of {of}.")
+        return tuple(item.strip() for item in value)
+
+    def entries(self, key: str, noun: str) -> Iterator[Entry]:
+        """The [[`key`]] entries in it (see entries)."""
+        return entries(self.raw, key, self.error, noun, self.where)
 
 
-def optional_text(raw: Any, key: str, where: str, error: type[Exception]) -> str | None:
-    """An entry's `key`, which must be some text, trimmed, if it is there; None if it
-    is not. Never empty, so a default can follow it with `or`."""
-    return text(raw, key, where, error) if key in raw else None
-
-
-def choice[T: str](
-    raw: Mapping[str, Any],
+def entries(
+    data: Mapping[str, Any],
     key: str,
-    where: str,
     error: type[Exception],
-    choices: Collection[T],
-) -> T:
-    """An entry's `key`, which must be one of `choices`."""
-    value = raw.get(key)
-    if not isinstance(value, str) or value not in choices:
-        raise error(f"In {where}, '{key}' must be one of {sorted(choices)}.")
-    return value
-
-
-def optional_choice[T: str](
-    raw: Mapping[str, Any],
-    key: str,
-    where: str,
-    error: type[Exception],
-    choices: Collection[T],
-) -> T | None:
-    """An entry's `key`, which must be one of `choices`, if it is there; None if it
-    is not."""
-    return choice(raw, key, where, error, choices) if key in raw else None
-
-
-def flag(
-    raw: Mapping[str, Any],
-    key: str,
-    where: str,
-    error: type[Exception],
-    default: bool = False,
-) -> bool:
-    """An entry's `key`, which must be true or false; `default` if it is not there."""
-    value = raw.get(key, default)
-    if not isinstance(value, bool):
-        raise error(f"In {where}, '{key}' must be true or false.")
-    return value
-
-
-def entry_list(
-    data: Mapping[str, Any], key: str, error: type[Exception], where: str = ""
-) -> list[Any]:
-    """The [[`key`]] entries in `data` (in `where`, if that is not the file itself),
-    as a list, each still to be checked; none if there are none."""
+    noun: str,
+    within: str = "",
+) -> Iterator[Entry]:
+    """The [[`key`]] entries in `data` (in `within`, if that is not the file itself),
+    each a table, named `noun` and its number; none if there are none."""
     value = data.get(key, [])
     if not isinstance(value, list):
-        within = f"In {where}, " if where else ""
-        raise error(f"{within}'{key}' must be a list of [[{key}]] entries.")
-    return value
+        where = f"In {within}, " if within else ""
+        raise error(f"{where}'{key}' must be a list of [[{key}]] entries.")
+    for number, raw in enumerate(value, start=1):
+        where = f"{within}, {noun} {number}" if within else f"{noun} {number}"
+        if not isinstance(raw, Mapping):
+            raise error(f"In {where}: each [[{key}]] entry must be a table.")
+        yield Entry(raw, where, error)
 
 
 def same_keys(
