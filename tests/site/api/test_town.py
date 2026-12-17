@@ -25,7 +25,7 @@ from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
 from hearth.making.cabinet import Cabinet
 from hearth.making.tunes import read_tune
-from hearth.making.works import MUSIC, PAINTING, Works
+from hearth.making.works import MUSIC, PAINTING, Occasion, Works
 from hearth.reading.books import Shelf, load_books
 from hearth.remembering.diary import Diary
 from hearth.remembering.lookups import Lookups, Source, Topic
@@ -517,8 +517,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(database):
         "A lamp.",
         "The Lamp",
         "It began.",
-        NOW,
-        "home",
+        Occasion(NOW, "home"),
     )
     context = japanese(database)
     english, words = context.assets.wording["en"], context.words
@@ -918,12 +917,20 @@ def test_each_frame_shows_what_hangs_in_it_and_art_storage_the_rest(database):
     works = Works(conn)
     sun = "circle 1 1 1 fill #000"
     old = works.painting(
-        "a sketch", "Old", "the moon", sun, NOW - timedelta(days=2), "workshop"
+        "a sketch",
+        "Old",
+        "the moon",
+        sun,
+        Occasion(NOW - timedelta(days=2), "workshop"),
     )
     pond = works.painting(
-        "a study", "Pond", "the pond", sun, NOW - timedelta(days=1), "workshop"
+        "a study",
+        "Pond",
+        "the pond",
+        sun,
+        Occasion(NOW - timedelta(days=1), "workshop"),
     )
-    hung = works.painting("a sketch", "Noon", "the sun", sun, NOW, "workshop")
+    hung = works.painting("a sketch", "Noon", "the sun", sun, Occasion(NOW, "workshop"))
     works.put_up(hung.id, PAINTING, 2)
     shown = shown_cards(database)
     frames = shown["frame"]
@@ -969,7 +976,7 @@ def test_art_storage_keeps_each_real_month_apart_the_newest_first(database):
         ("October", datetime(2026, 10, 2, 12).astimezone()),
         ("October 2", datetime(2026, 10, 20, 12).astimezone()),
     ):
-        works.painting("a sketch", title, title.lower(), sun, at, "workshop")
+        works.painting("a sketch", title, title.lower(), sun, Occasion(at, "workshop"))
     storage = shown_cards(database)["storage"]
     assert [
         (month["link"], month["current"], [i["title"]["text"] for i in month["items"]])
@@ -985,7 +992,7 @@ def test_art_storage_keeps_each_real_month_apart_the_newest_first(database):
 def test_art_storage_s_months_are_named_in_the_page_s_language(database):
     _, conn = database
     sun = "circle 1 1 1 fill #000"
-    Works(conn).painting("a sketch", "Noon", "noon", sun, NOW, "workshop")
+    Works(conn).painting("a sketch", "Noon", "noon", sun, Occasion(NOW, "workshop"))
     path, _ = database
     context = in_japanese(load_page_context(path, TOWN, RESIDENT, ManualClock(NOW)))
     [month] = cards(context)["storage"]["months"]
@@ -996,14 +1003,22 @@ def test_art_storage_s_months_are_named_in_the_page_s_language(database):
 def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database):
     _, conn = database
     works = Works(conn)
-    old = works.tune("a march", "Old", "melody C4:1", NOW - timedelta(days=2), "x")
-    rain = works.tune("a lullaby", "Rain", "melody D4:2", NOW - timedelta(days=1), "x")
-    hush = works.tune("a waltz", "Hush", "melody E4:4", NOW, "x")
+    old = works.tune(
+        "a march", "Old", "melody C4:1", Occasion(NOW - timedelta(days=2), "x")
+    )
+    rain = works.tune(
+        "a lullaby", "Rain", "melody D4:2", Occasion(NOW - timedelta(days=1), "x")
+    )
+    hush = works.tune("a waltz", "Hush", "melody E4:4", Occasion(NOW, "x"))
     works.put_up(hush.id, MUSIC, 9)
     works.put_up(old.id, MUSIC, 2)
     # Rain reworked: its latest version is in the crate, its earlier under it.
     rained = works.tune(
-        "a lullaby", "Rain", "melody F4:2", NOW + timedelta(minutes=1), "x", rain
+        "a lullaby",
+        "Rain",
+        "melody F4:2",
+        Occasion(NOW + timedelta(minutes=1), "x"),
+        rain,
     )
     shown = shown_cards(database)
     jukebox = shown["jukebox"]
@@ -1033,8 +1048,10 @@ def test_the_jukebox_plays_what_is_in_it_and_the_record_crate_the_rest(database)
 def test_each_tune_is_read_once_however_often_the_cards_are_made(database, monkeypatch):
     _, conn = database
     works = Works(conn)
-    rain = works.tune("a lullaby", "Rain", "melody D4:2", NOW - timedelta(days=1), "x")
-    works.tune("a lullaby", "Rain", "melody F4:2", NOW, "x", rain)
+    rain = works.tune(
+        "a lullaby", "Rain", "melody D4:2", Occasion(NOW - timedelta(days=1), "x")
+    )
+    works.tune("a lullaby", "Rain", "melody F4:2", Occasion(NOW, "x"), rain)
     read: list[str] = []
 
     def reading(text):
@@ -1051,12 +1068,14 @@ def test_each_tune_is_read_once_however_often_the_cards_are_made(database, monke
 def test_a_tune_reworked_in_the_jukebox_comes_to_its_top(database):
     _, conn = database
     works = Works(conn)
-    old = works.tune("a march", "Old", "melody C4:1", NOW - timedelta(days=2), "x")
-    hush = works.tune("a waltz", "Hush", "melody E4:4", NOW, "x")
+    old = works.tune(
+        "a march", "Old", "melody C4:1", Occasion(NOW - timedelta(days=2), "x")
+    )
+    hush = works.tune("a waltz", "Hush", "melody E4:4", Occasion(NOW, "x"))
     works.put_up(old.id, MUSIC, 1)
     works.put_up(hush.id, MUSIC, 2)
     newer = works.tune(
-        "a march", "Old", "melody G4:1", NOW + timedelta(minutes=1), "x", old
+        "a march", "Old", "melody G4:1", Occasion(NOW + timedelta(minutes=1), "x"), old
     )
     jukebox = shown_cards(database)["jukebox"]
     assert [item["title"]["text"] for item in jukebox["items"]] == ["Old", "Hush"]
@@ -1072,19 +1091,20 @@ def test_the_writing_cabinet_shows_its_writing_newest_first_a_serial_once(databa
         "A lamp.",
         "The Lamp",
         "It began.",
-        NOW - timedelta(days=3),
-        "home",
+        Occasion(NOW - timedelta(days=3), "home"),
     )
     poem = works.piece(
-        "a poem", "Moss", "Moss on the stones.", NOW - timedelta(days=2), "home"
+        "a poem",
+        "Moss",
+        "Moss on the stones.",
+        Occasion(NOW - timedelta(days=2), "home"),
     )
     works.next_part(
         1,
         "The Bridge",
         "Then a bridge.",
         "A lamp, a bridge.",
-        NOW - timedelta(days=1),
-        "home",
+        Occasion(NOW - timedelta(days=1), "home"),
     )
     card = shown_cards(database)["writing"]
     assert card["title"] == "The writing cabinet"
@@ -1119,7 +1139,9 @@ def test_the_writing_cabinet_shows_its_folders_and_what_it_took_out(database):
     _, conn = database
     works, cabinet = Works(conn), Cabinet(conn)
     for days, title in enumerate(["Moss", "Heron", "Rain", "Frost", "Wren"], start=1):
-        works.piece("a poem", title, "Again.", NOW - timedelta(days=days), "home")
+        works.piece(
+            "a poem", title, "Again.", Occasion(NOW - timedelta(days=days), "home")
+        )
 
     def kept(title):
         return next(kept for kept in cabinet.in_cabinet() if kept.title == title)
@@ -1282,7 +1304,9 @@ def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
         f"It is {RISKY}.",
         [Source(f"All about {RISKY}", "https://example.org/")],
     )
-    Works(conn).piece("a poem", f"On {RISKY}", f"I wrote {RISKY}.", NOW, "home")
+    Works(conn).piece(
+        "a poem", f"On {RISKY}", f"I wrote {RISKY}.", Occasion(NOW, "home")
+    )
     thing = shelve(conn, f"a box of {RISKY}", f"its {RISKY} is loose")
     Mending(conn).work(thing, f"Tightened {RISKY}.", NOW)
     shown = shown_cards(database, diary)

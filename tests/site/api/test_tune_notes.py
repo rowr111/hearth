@@ -2,7 +2,7 @@
 
 from api_town import NOW
 
-from hearth.making.works import Works
+from hearth.making.works import Occasion, Works
 from hearth.site.api.tunes import tune_notes
 
 
@@ -13,7 +13,7 @@ def test_a_tune_s_notes_come_timed_with_its_sounds_and_length(town):
         "sound flute\nunder sound pluck\ntempo 120\n# ticking\n"
         "melody D5:1 G5:1 rest:1 B5:1\nunder [G2 D3]:2"
     )
-    ticking = works.tune("a ticking song", "Clock", song, NOW, "workshop")
+    ticking = works.tune("a ticking song", "Clock", song, Occasion(NOW, "workshop"))
     assert tune_notes(works, ticking.id) == {
         "sound": "flute",
         "underSound": "pluck",
@@ -27,7 +27,9 @@ def test_a_tune_s_notes_come_timed_with_its_sounds_and_length(town):
         ],
     }
     # On one sound, its under part is on it too.
-    hush = works.tune("a lullaby", "Hush", "sound bell\nmelody C4:4", NOW, "workshop")
+    hush = works.tune(
+        "a lullaby", "Hush", "sound bell\nmelody C4:4", Occasion(NOW, "workshop")
+    )
     notes = tune_notes(works, hush.id)
     assert notes is not None
     assert (notes["sound"], notes["underSound"]) == ("bell", "bell")
@@ -37,7 +39,7 @@ def test_a_number_that_is_none_of_its_tunes_has_no_notes(town):
     conn, _, _ = town
     works = Works(conn)
     painting = works.painting(
-        "a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", NOW, "x"
+        "a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", Occasion(NOW, "x")
     )
     assert tune_notes(works, painting.id) is None
     assert tune_notes(works, painting.id + 1) is None

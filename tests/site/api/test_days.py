@@ -12,7 +12,7 @@ from hearth import storage
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
-from hearth.making.works import Works
+from hearth.making.works import Occasion, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.nights import Nights
 from hearth.resident.threads import ProposedThread, Threads
@@ -180,18 +180,21 @@ def test_the_noticeboard_in_japanese_shows_translations(world):
 def test_what_it_wrote_today_shows_by_title_its_text_asked_for_when_opened(town):
     conn, owner, _ = town
     works = Works(conn)
-    works.piece("a poem", "Yesterday", "Old words.", NOW - timedelta(days=1), "home")
+    works.piece(
+        "a poem", "Yesterday", "Old words.", Occasion(NOW - timedelta(days=1), "home")
+    )
     works.start_serial(
         "The Lantern Keeper",
         "a little fiction",
         "A lamp.",
         "The Lamp",
         "It began.",
-        NOW - timedelta(days=1),
-        "home",
+        Occasion(NOW - timedelta(days=1), "home"),
     )
-    poem = works.piece("a poem", "Moss", "Moss on the stones.", NOW, "home")
-    part = works.next_part(1, "The Bridge", "Then.", "A lamp, a bridge.", NOW, "home")
+    poem = works.piece("a poem", "Moss", "Moss on the stones.", Occasion(NOW, "home"))
+    part = works.next_part(
+        1, "The Bridge", "Then.", "A lamp, a bridge.", Occasion(NOW, "home")
+    )
     shown = days(owner)["works"]
     assert shown["heading"] == "Written today"
     assert (shown["opening"], shown["close"], shown["before"], shown["after"]) == (
@@ -223,11 +226,17 @@ def test_what_it_painted_today_shows_by_title_with_its_picture_to_open(town):
     works = Works(conn)
     sun = "circle 1 1 1 fill #000000"
     works.painting(
-        "a sketch", "Old", "the moon", sun, NOW - timedelta(days=1), "workshop"
+        "a sketch",
+        "Old",
+        "the moon",
+        sun,
+        Occasion(NOW - timedelta(days=1), "workshop"),
     )
-    works.painting("a sketch", "Noon", "the sun", sun, NOW, "workshop")
-    later = works.painting("a study", "Dusk", "the hill", sun, NOW, "workshop")
-    works.piece("a poem", "Moss", "Moss on the stones.", NOW, "home")
+    works.painting("a sketch", "Noon", "the sun", sun, Occasion(NOW, "workshop"))
+    later = works.painting(
+        "a study", "Dusk", "the hill", sun, Occasion(NOW, "workshop")
+    )
+    works.piece("a poem", "Moss", "Moss on the stones.", Occasion(NOW, "home"))
     shown = days(owner)["paintings"]
     assert (shown["heading"], shown["close"]) == ("Painted today", "Close")
     # Today's paintings alone, newest first, never its writing.
@@ -260,10 +269,18 @@ CLOCK_SONG = (
 def test_what_it_made_up_today_shows_by_title_to_play_by_its_number(town):
     conn, owner, _ = town
     works = Works(conn)
-    works.tune("a march", "Old", "melody C4:1", NOW - timedelta(days=1), "workshop")
-    ticking = works.tune("a ticking song", "Clock", CLOCK_SONG, NOW, "workshop")
-    works.tune("a lullaby", "Hush", "sound bell\nmelody C4:4", NOW, "workshop")
-    works.painting("a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", NOW, "x")
+    works.tune(
+        "a march", "Old", "melody C4:1", Occasion(NOW - timedelta(days=1), "workshop")
+    )
+    ticking = works.tune(
+        "a ticking song", "Clock", CLOCK_SONG, Occasion(NOW, "workshop")
+    )
+    works.tune(
+        "a lullaby", "Hush", "sound bell\nmelody C4:4", Occasion(NOW, "workshop")
+    )
+    works.painting(
+        "a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", Occasion(NOW, "x")
+    )
     shown = days(owner)["tunes"]
     assert (shown["heading"], shown["play"], shown["stop"]) == (
         "Played today",
@@ -297,10 +314,15 @@ def test_a_tune_it_reworked_today_shows_with_its_earlier_versions(town):
     conn, owner, _ = town
     works = Works(conn)
     first = works.tune(
-        "a lullaby", "Hush", "melody C4:4", NOW - timedelta(days=1), "workshop"
+        "a lullaby",
+        "Hush",
+        "melody C4:4",
+        Occasion(NOW - timedelta(days=1), "workshop"),
     )
-    second = works.tune("a lullaby", "Hush", "melody D4:4", NOW, "workshop", first)
-    works.tune("a lullaby", "Hushed", "melody E4:4", NOW, "workshop", second)
+    second = works.tune(
+        "a lullaby", "Hush", "melody D4:4", Occasion(NOW, "workshop"), first
+    )
+    works.tune("a lullaby", "Hushed", "melody E4:4", Occasion(NOW, "workshop"), second)
     # Each version made today shows, the newest saying how often it was reworked.
     hushed, hush = days(owner)["tunes"]["items"]
     assert hushed["title"] == {"text": "Hushed"}
@@ -330,7 +352,7 @@ def test_with_nothing_played_today_it_says_so(town):
 
 def test_what_it_made_up_shows_in_japanese(town):
     conn, owner, _ = town
-    Works(conn).tune("a ticking song", "Clock", CLOCK_SONG, NOW, "workshop")
+    Works(conn).tune("a ticking song", "Clock", CLOCK_SONG, Occasion(NOW, "workshop"))
     translate(conn, "Clock", ja="tokei")
     japanese = in_japanese(owner)
     [clock] = days(japanese)["tunes"]["items"]
@@ -356,7 +378,7 @@ def test_with_nothing_written_today_it_says_so(town):
 
 def test_what_it_wrote_shows_translated_in_japanese(town):
     conn, owner, _ = town
-    Works(conn).piece("a poem", "Moss", "Moss on the stones.", NOW, "home")
+    Works(conn).piece("a poem", "Moss", "Moss on the stones.", Occasion(NOW, "home"))
     translate(conn, "Moss", ja="koke")
     [moss] = days(in_japanese(owner))["works"]["items"]
     assert moss["title"] == {"text": "koke"}

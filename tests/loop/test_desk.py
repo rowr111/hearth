@@ -19,7 +19,7 @@ from loop_town import (
     make_loop,
 )
 
-from hearth.making.works import LET_GO_AFTER, MOST_A_TOWN_DAY, WRITING, Works
+from hearth.making.works import LET_GO_AFTER, MOST_A_TOWN_DAY, WRITING, Occasion, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts
@@ -208,15 +208,14 @@ def test_a_piece_about_what_it_is_into_is_kept_as_about_it(conn, about, kept):
 
 def test_it_is_shown_its_own_writing_and_open_serials_at_the_desk(conn):
     works = Works(conn)
-    works.piece("a poem", "Moss", "Moss on the stones.", MORNING, "home")
+    works.piece("a poem", "Moss", "Moss on the stones.", Occasion(MORNING, "home"))
     works.start_serial(
         "The Lantern Keeper",
         "a little fiction",
         "A lamp.",
         "The Lamp",
         "Lit.",
-        MORNING + timedelta(minutes=1),
-        "home",
+        Occasion(MORNING + timedelta(minutes=1), "home"),
     )
     writer = DeskWriter(
         PieceText(
@@ -244,7 +243,7 @@ def test_it_is_shown_its_own_writing_and_open_serials_at_the_desk(conn):
 def test_a_serial_begun_put_down_and_finished_at_the_desk(conn):
     works = Works(conn)
     works.start_serial(
-        "Old Thing", "an essay", "It was.", "One", "Once.", MORNING, "home"
+        "Old Thing", "an essay", "It was.", "One", "Once.", Occasion(MORNING, "home")
     )
     writer = DeskWriter(
         PieceText(
@@ -283,7 +282,7 @@ def test_a_serial_begun_put_down_and_finished_at_the_desk(conn):
 
 def test_when_nothing_it_writes_can_be_kept_the_feed_says_so(conn):
     works = Works(conn)
-    works.piece("a poem", "Heron", "Earlier.", MORNING, "home")
+    works.piece("a poem", "Heron", "Earlier.", Occasion(MORNING, "home"))
     loop, clock = desk_loop(
         conn, DeskWriter(PieceText("a poem", "heron!", "Grey again."))
     )
@@ -313,8 +312,7 @@ def test_a_serial_left_too_long_is_let_go_at_the_desk(conn):
         "It was.",
         "One",
         "Once.",
-        AFTERNOON - LET_GO_AFTER,
-        "home",
+        Occasion(AFTERNOON - LET_GO_AFTER, "home"),
     )
     loop, clock = desk_loop(conn, DeskWriter())
     sit_at_the_desk(loop, clock)

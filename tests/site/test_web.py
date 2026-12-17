@@ -16,7 +16,7 @@ from hearth.config import PROJECT_ROOT
 from hearth.mail.board import Board
 from hearth.mail.letters import MAX_LETTER_CHARS, Letters
 from hearth.mail.people import KEEPER, People
-from hearth.making.works import Works
+from hearth.making.works import Occasion, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts, ProposedCraft
@@ -449,9 +449,11 @@ def test_without_a_paintings_folder_no_picture_is_served(server):
 def test_a_tune_s_notes_are_served_by_its_number_alone(setup, server):
     conn, _, _ = setup
     works = Works(conn)
-    tune = works.tune("a lullaby", "Hush", "sound bell\nmelody C4:4", MORNING, "x")
+    tune = works.tune(
+        "a lullaby", "Hush", "sound bell\nmelody C4:4", Occasion(MORNING, "x")
+    )
     sketch = works.painting(
-        "a sketch", "Noon", "sun", "circle 1 1 1 fill #000", MORNING, "x"
+        "a sketch", "Noon", "sun", "circle 1 1 1 fill #000", Occasion(MORNING, "x")
     )
     status, headers, body = get(server, f"/tunes/{tune.id}.json")
     assert (status, headers["Content-Type"]) == (200, "application/json")

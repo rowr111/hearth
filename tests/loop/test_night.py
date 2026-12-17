@@ -27,7 +27,7 @@ from hearth.loop.night import TRY_REFLECTING_AGAIN_AFTER
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
-from hearth.making.works import Works
+from hearth.making.works import Occasion, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import KEEP_AFTER_DAYS, PERSON_STRENGTH, Memory
 from hearth.remembering.nights import Nights
@@ -678,7 +678,7 @@ def test_a_hobby_with_enough_of_its_work_gone_out_is_mastered_at_night(conn):
     assert moths.stage == "hobby"
     for back, title in enumerate(["Moth", "Lamp", "Wings"], start=1):
         made = AFTERNOON - timedelta(days=back)
-        works.piece("a poem", title, "Soft wings.", made, "home", interest=moths.id)
+        works.piece("a poem", title, "Soft wings.", Occasion(made, "home", moths.id))
     loop.step()
     assert 'mastered "moths"' in feed(conn, "noticed")
     assert 'mastered "moths"' in kept_texts(conn)

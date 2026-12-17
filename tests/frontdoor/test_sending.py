@@ -52,7 +52,7 @@ from hearth.frontdoor.sending import (
 from hearth.languages import LANGUAGES
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, SOMEONE, People
-from hearth.making.works import Works
+from hearth.making.works import Occasion, Works
 from hearth.site.api.town_state import town_state
 from hearth.site.api.tunes import tune_notes
 from hearth.site.context import PageContext, Viewer, load_page_context, read_only
@@ -288,8 +288,7 @@ def painted(sending, tmp_path, count):
             f"Sun {number}",
             "the sun",
             "circle 1 1 1 fill #000",
-            NOW,
-            "workshop",
+            Occasion(NOW, "workshop"),
         )
         (folder / f"{work.id}.webp").write_bytes(b"RIFF " + bytes([work.id]))
         numbers.append(work.id)
@@ -357,7 +356,7 @@ def made_up(sending, count):
     """`count` tunes it made up: their numbers."""
     works = Works(sending.conn)
     return [
-        works.tune("a song", f"Song {n}", "melody C4:1", NOW, "workshop").id
+        works.tune("a song", f"Song {n}", "melody C4:1", Occasion(NOW, "workshop")).id
         for n in range(count)
     ]
 

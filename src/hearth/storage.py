@@ -988,6 +988,19 @@ def columns(
     )
 
 
+def insert[T](
+    conn: sqlite3.Connection, table: str, cls: type[T], values: Mapping[str, object]
+) -> T:
+    """A new row in `table` from its columns' `values`, read back as stored into the
+    dataclass `cls`."""
+    row = conn.execute(
+        f"INSERT INTO {table} ({', '.join(values)}) VALUES ({marks(len(values))}) "
+        f"RETURNING {columns(cls)}",
+        tuple(values.values()),
+    ).fetchone()
+    return from_row(cls, row)
+
+
 @functools.cache
 def _readers(cls: type) -> tuple[tuple[str, Callable[[Any], object] | None], ...]:
     """A dataclass's fields, each with how its column is read, or None if it is not

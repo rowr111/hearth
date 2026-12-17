@@ -12,7 +12,7 @@ from hearth.making.cabinet import (
     MOST_TOP_FOLDERS,
     Cabinet,
 )
-from hearth.making.works import WorkError, Works
+from hearth.making.works import Occasion, WorkError, Works
 
 
 def test_the_cabinet_shows_the_newest_first_a_serial_once_with_all_its_parts(conn):
@@ -21,7 +21,11 @@ def test_the_cabinet_shows_the_newest_first_a_serial_once_with_all_its_parts(con
     serial(works, at=NOW)
     piece(works, "Moss", at=NOW + timedelta(minutes=1))
     works.next_part(
-        1, "The Bridge", "Then a bridge.", "So far.", NOW + timedelta(minutes=2), "home"
+        1,
+        "The Bridge",
+        "Then a bridge.",
+        "So far.",
+        Occasion(NOW + timedelta(minutes=2), "home"),
     )
     piece(works, "Rain", at=NOW + timedelta(minutes=3))
     rain, lantern, moss = cabinet.in_cabinet()
@@ -64,8 +68,7 @@ def test_past_so_many_the_oldest_go_to_the_archive_a_serial_counting_as_one(conn
             f"Part {minute}",
             "More.",
             "So far.",
-            NOW + timedelta(minutes=minute),
-            "home",
+            Occasion(NOW + timedelta(minutes=minute), "home"),
         )
     for minute in range(4, 8):
         piece(works, f"Piece {minute}", at=NOW + timedelta(minutes=minute))
@@ -113,7 +116,11 @@ def test_writing_is_filed_in_folders_it_names_a_serial_whole(conn):
     ]
     # A new part goes in with the rest.
     part = works.next_part(
-        1, "The Bridge", "A bridge.", "So far.", NOW + timedelta(minutes=3), "home"
+        1,
+        "The Bridge",
+        "A bridge.",
+        "So far.",
+        Occasion(NOW + timedelta(minutes=3), "home"),
     )
     assert part.folder == lantern.folder
 
@@ -192,7 +199,11 @@ def test_a_serial_taken_out_comes_back_loose_when_it_goes_on(conn):
     cabinet.file(lantern, "Fiction", None, NOW)
     cabinet.take_out(cabinet.in_cabinet()[0])
     part = works.next_part(
-        1, "The Bridge", "A bridge.", "So far.", NOW + timedelta(minutes=1), "home"
+        1,
+        "The Bridge",
+        "A bridge.",
+        "So far.",
+        Occasion(NOW + timedelta(minutes=1), "home"),
     )
     assert (part.folder, part.archived) == (None, False)
     assert cabinet.archived() == []

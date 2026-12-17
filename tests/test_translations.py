@@ -9,7 +9,7 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
 from hearth.making.cabinet import Cabinet
-from hearth.making.works import Works
+from hearth.making.works import Occasion, Works
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
 from hearth.remembering.nights import Nights
@@ -80,9 +80,13 @@ def test_every_source_can_be_read_and_a_new_town_has_nothing_waiting(conn):
 def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
     works = Works(conn)
     works.painting(
-        "a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", at(1), "workshop"
+        "a sketch",
+        "Noon",
+        "the sun",
+        "circle 1 1 1 fill #000",
+        Occasion(at(1), "workshop"),
     )
-    works.piece("a poem", "Moss", "Moss on the stones.", at(2), "home")
+    works.piece("a poem", "Moss", "Moss on the stones.", Occasion(at(2), "home"))
     waiting = dict(Translations(conn).waiting(1000))
     assert waiting["Noon"] == "the title of something {resident} painted of its own"
     assert waiting["a sketch"] == (
@@ -97,7 +101,7 @@ def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
 
 def test_the_names_of_the_writing_s_folders_wait(conn):
     works = Works(conn)
-    works.piece("a poem", "Moss", "Moss on the stones.", at(1), "home")
+    works.piece("a poem", "Moss", "Moss on the stones.", Occasion(at(1), "home"))
     cabinet = Cabinet(conn)
     [moss] = cabinet.in_cabinet()
     cabinet.file(moss, "Weather", "Poems", at(2))
@@ -107,7 +111,7 @@ def test_the_names_of_the_writing_s_folders_wait(conn):
 
 
 def test_a_tune_s_title_and_form_wait_but_never_its_notes(conn):
-    Works(conn).tune("a lullaby", "Hush", "melody C4:4", at(1), "workshop")
+    Works(conn).tune("a lullaby", "Hush", "melody C4:4", Occasion(at(1), "workshop"))
     waiting = dict(Translations(conn).waiting(1000))
     assert waiting == {
         "Hush": "the title of a tune {resident} made up of its own",

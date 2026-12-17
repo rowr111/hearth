@@ -8,7 +8,7 @@ from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life, noticed_in
 from hearth.loop.making import Maker
 from hearth.loop.night import EARLIER_NIGHTS
-from hearth.making.works import MOST_OPEN, WRITING, Work, WorkError, Works
+from hearth.making.works import MOST_OPEN, WRITING, Occasion, Work, WorkError, Works
 from hearth.remembering.diary import Diary, Entry
 from hearth.remembering.knowledge import Moment
 from hearth.storage import transaction
@@ -156,7 +156,7 @@ class Desk(Maker):
         its feed line. Raises WorkError if it cannot be kept."""
         works = self.works
         assert works is not None
-        interest = self.life.interest_named(at, written.about)
+        occasion = Occasion(at, place, self.life.interest_named(at, written.about))
         if written.put_down is not None:
             put_down = works.put_down(written.put_down, at)
             if put_down is not None:
@@ -170,9 +170,7 @@ class Desk(Maker):
                 written.so_far,
                 written.title,
                 written.text,
-                at,
-                place,
-                interest=interest,
+                occasion,
             )
             return work, (
                 f'began {written.form}, "{written.new_serial}", with its first '
@@ -184,10 +182,8 @@ class Desk(Maker):
                 written.title,
                 written.text,
                 written.so_far,
-                at,
-                place,
+                occasion,
                 finished=written.finished,
-                interest=interest,
             )
             serial = works.serial(written.serial)
             assert serial is not None
@@ -196,9 +192,7 @@ class Desk(Maker):
                     f'finished "{serial.title}" with its last part, "{work.title}"'
                 )
             return work, f'wrote part {work.part} of "{serial.title}", "{work.title}"'
-        work = works.piece(
-            written.form, written.title, written.text, at, place, interest=interest
-        )
+        work = works.piece(written.form, written.title, written.text, occasion)
         return work, f'wrote {work.form}, "{work.title}"'
 
     def made_lines(self) -> list[str]:

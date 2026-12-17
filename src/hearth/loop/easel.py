@@ -1,6 +1,5 @@
-"""Painting at the workshop's easel (see making.paintings and thinking.painting): what
-it paints, looks at and mends, kept with its picture once it passes its check, and
-hung in the gallery if it chooses."""
+"""Painting at the workshop's easel (see making.paintings and thinking.painting): kept
+with its picture once it passes its check, and hung in the gallery if it chooses."""
 
 import logging
 from datetime import datetime
@@ -19,18 +18,15 @@ from hearth.making.paintings import (
     revised,
     subject_words,
 )
-from hearth.making.works import PAINTING, WorkError, Works
+from hearth.making.works import PAINTING, Occasion, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.painting import LookContext, Painter, PaintingContext
 from hearth.thinking.screening import PictureScreener
 
-# How strong the memory of painting something of its own starts; and how many of
-# its paintings before the last it is shown at the easel, by title and subject.
+# How strongly painting is remembered; paintings shown at the easel besides the last.
 PAINTING_MEMORY_STRENGTH = 0.6
 PAINTINGS_SHOWN = 8
-# How the feed says a painting was hung in the gallery: in the first frame free,
-# left to right, or, every frame full, in place of the one it chose, whose painting
-# goes to art storage (see Life.put_up).
+# How the feed says a painting was hung in the gallery (see Life.put_up).
 HUNG = PutUpWords(
     up='hung "{title}" in the gallery',
     swapped='took "{down}" down to art storage, and hung "{title}" in its place',
@@ -57,8 +53,7 @@ class Easel(Maker):
         self.painter = painter
         self.picture_screener = picture_screener
         self.paintings_folder = paintings_folder
-        # What it made of what it painted just now, looking at it, if anything, for
-        # the note on the go at painting that follows.
+        # What it made of its painting just now, for the note on the go that follows.
         self.looked: str | None = None
 
     def can_paint(self) -> bool:
@@ -168,9 +163,7 @@ class Easel(Maker):
                     title,
                     made.subject,
                     painting.text(),
-                    at,
-                    place,
-                    interest=self.life.interest_named(at, made.about),
+                    Occasion(at, place, self.life.interest_named(at, made.about)),
                 )
                 self._keep_picture(work.id, picture)
                 memory.note(

@@ -24,7 +24,7 @@ from hearth.storage import (
     exists,
     from_row,
     how_many,
-    marks,
+    insert,
     times_by_key,
     transaction,
 )
@@ -435,12 +435,7 @@ class Finds:
     def _add(self, **values: object) -> Found:
         """A new find, from its columns' `values` (as stored), as it is then."""
         with transaction(self.conn):
-            row = self.conn.execute(
-                f"INSERT INTO finds ({', '.join(values)}) "
-                f"VALUES ({marks(len(values))}) RETURNING {columns(Found)}",
-                tuple(values.values()),
-            ).fetchone()
-        return from_row(Found, row)
+            return insert(self.conn, "finds", Found, values)
 
     def _select(self, where: str, values: Sequence[Any] = ()) -> list[Found]:
         rows = self.conn.execute(

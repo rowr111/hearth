@@ -574,3 +574,31 @@ def test_columns_names_a_column_for_each_field():
     assert storage.columns(Grouped) == "name, parts"
     assert storage.columns(Grouped, of="g", leave_out={"parts"}) == "g.name"
     assert storage.columns(Grouped, renamed={"name": "title"}) == "title AS name, parts"
+
+
+def test_a_row_added_comes_back_as_stored():
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            "CREATE TABLE kept (id INTEGER PRIMARY KEY, shade TEXT, note TEXT,"
+            " at TEXT, seen_at TEXT, day TEXT, shown INTEGER, tags TEXT)"
+        )
+        morning = datetime(2026, 12, 17, 9, 0, 0, 500, tzinfo=UTC)
+        values = {
+            "shade": "light",
+            "at": storage.db_time(morning),
+            "day": "2026-12-17",
+            "shown": 0,
+            "tags": '["a"]',
+        }
+        kept = storage.insert(conn, "kept", Kept, values)
+    assert kept == Kept(
+        1,
+        "light",
+        None,
+        morning.replace(microsecond=0),
+        None,
+        date(2026, 12, 17),
+        False,
+        ("a",),
+    )

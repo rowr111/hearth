@@ -5,7 +5,7 @@ from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed, m
 from hearth.loop.keyboard import TUNES_OFFERED
 from hearth.making.tunes import IN_JUKEBOX, describe, read_tune
 from hearth.making.tunes import MOST_A_DAY as MOST_PLAYED_A_DAY
-from hearth.making.works import MUSIC, Works
+from hearth.making.works import MUSIC, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
@@ -146,8 +146,7 @@ def test_it_is_shown_its_last_tune_and_the_ones_before(conn):
             "a lullaby",
             f"Tune {minute}",
             RAIN,
-            MORNING + timedelta(minutes=minute),
-            "workshop",
+            Occasion(MORNING + timedelta(minutes=minute), "workshop"),
         )
     composer = KeyboardComposer(Composed("a march", "Steps", RAIN))
     loop, clock = keyboard_loop(conn, composer)
@@ -164,8 +163,7 @@ def tunes_before(conn, count):
             "a lullaby",
             f"Tune {minute}",
             RAIN,
-            MORNING + timedelta(minutes=minute),
-            "workshop",
+            Occasion(MORNING + timedelta(minutes=minute), "workshop"),
         )
         for minute in range(count)
     ]
@@ -208,7 +206,11 @@ def test_a_tune_it_reworks_is_kept_as_a_new_version_of_it(conn):
 def test_it_never_reworks_the_same_tune_on_two_goes_running(conn):
     rain, moss = tunes_before(conn, 2)
     Works(conn).tune(
-        "a lullaby", "Tune 0", RAIN, MORNING + timedelta(hours=1), "workshop", rain
+        "a lullaby",
+        "Tune 0",
+        RAIN,
+        Occasion(MORNING + timedelta(hours=1), "workshop"),
+        rain,
     )
     composer = KeyboardComposer(Composed("a march", "Steps", RAIN))
     loop, clock = keyboard_loop(conn, composer)
@@ -299,7 +301,7 @@ def test_a_reworking_of_a_tune_in_the_jukebox_takes_its_place(conn):
 
 
 def test_a_tune_titled_as_one_played_lately_is_not_kept(conn):
-    Works(conn).tune("a lullaby", "Rain", RAIN, MORNING, "workshop")
+    Works(conn).tune("a lullaby", "Rain", RAIN, Occasion(MORNING, "workshop"))
     composer = KeyboardComposer(
         Composed("a march", "Rain!", RAIN), listened=Listened("Lovely.", "")
     )

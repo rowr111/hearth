@@ -29,6 +29,7 @@ from hearth.making.works import (
     TITLES_COMPARED,
     WORDS_KEPT,
     WRITING,
+    Occasion,
     WorkError,
     Works,
     room_in_a_real_day,
@@ -38,7 +39,9 @@ from hearth.resident.interests import Interests
 
 def test_a_piece_is_kept_as_written(conn):
     works = Works(conn)
-    work = works.piece(" a poem ", " Moss ", " Moss on the stones.\n", NOW, "home")
+    work = works.piece(
+        " a poem ", " Moss ", " Moss on the stones.\n", Occasion(NOW, "home")
+    )
     assert (work.kind, work.form, work.title, work.body) == (
         "writing",
         "a poem",
@@ -51,7 +54,9 @@ def test_a_piece_is_kept_as_written(conn):
 
 
 def test_a_piece_a_little_over_what_it_is_asked_for_is_kept(conn):
-    work = Works(conn).piece("a poem", "Moss", "word " * (MOST_WORDS + 50), NOW, "home")
+    work = Works(conn).piece(
+        "a poem", "Moss", "word " * (MOST_WORDS + 50), Occasion(NOW, "home")
+    )
     assert len(work.body.split()) == MOST_WORDS + 50
 
 
@@ -69,7 +74,7 @@ def test_a_piece_a_little_over_what_it_is_asked_for_is_kept(conn):
 def test_a_piece_empty_or_too_long_is_not_kept(conn, form, title, body, why):
     works = Works(conn)
     with pytest.raises(WorkError, match=why):
-        works.piece(form, title, body, NOW, "home")
+        works.piece(form, title, body, Occasion(NOW, "home"))
     assert works.latest(5) == []
 
 
@@ -82,7 +87,7 @@ def test_a_title_used_lately_is_not_used_again(conn):
     with pytest.raises(WorkError, match="written lately"):
         piece(works, "The lantern keeper")
     # A part's own title may come again: "The Lamp" begins the serial above.
-    works.next_part(1, "The Lamp", "Again.", "It goes on.", NOW, "home")
+    works.next_part(1, "The Lamp", "Again.", "It goes on.", Occasion(NOW, "home"))
     # Long enough ago, a title is free again.
     for number in range(TITLES_COMPARED):
         piece(works, f"Piece {number}", at=NOW + timedelta(minutes=number + 1))
@@ -108,7 +113,11 @@ def test_a_serial_goes_on_a_part_at_a_time_with_its_summary(conn):
     first = serial(works)
     assert (first.serial, first.part, first.form) == (1, 1, "a little fiction")
     second = works.next_part(
-        1, "The Bridge", "Then the bridge.", "A lamp, a bridge.", NOW, "garden"
+        1,
+        "The Bridge",
+        "Then the bridge.",
+        "A lamp, a bridge.",
+        Occasion(NOW, "garden"),
     )
     assert (second.part, second.form, second.place) == (2, "a little fiction", "garden")
     [open_serial] = works.open_serials()
@@ -118,13 +127,15 @@ def test_a_serial_goes_on_a_part_at_a_time_with_its_summary(conn):
         "A lamp, a bridge.",
     )
     assert [part.title for part in works.parts(1)] == ["The Lamp", "The Bridge"]
-    works.next_part(1, "The End", "And so.", "All of it.", NOW, "home", finished=True)
+    works.next_part(
+        1, "The End", "And so.", "All of it.", Occasion(NOW, "home"), finished=True
+    )
     ended = works.serial(1)
     assert ended is not None
     assert (ended.ended, ended.parts) == (FINISHED, 3)
     assert works.open_serials() == []
     with pytest.raises(WorkError, match="not open"):
-        works.next_part(1, "More", "More.", "More.", NOW, "home")
+        works.next_part(1, "More", "More.", "More.", Occasion(NOW, "home"))
 
 
 def test_so_many_serials_are_open_at_once(conn):
@@ -140,7 +151,7 @@ def test_a_serial_ends_with_its_last_part_allowed(conn):
     works = Works(conn)
     serial(works)
     for part in range(2, MOST_PARTS + 1):
-        works.next_part(1, f"Part {part}", "On.", "On and on.", NOW, "home")
+        works.next_part(1, f"Part {part}", "On.", "On and on.", Occasion(NOW, "home"))
     ended = works.serial(1)
     assert ended is not None
     assert (ended.parts, ended.ended) == (MOST_PARTS, FINISHED)
@@ -181,13 +192,13 @@ PAINTED = "background #e9eef2\ncircle 760 220 80 fill #f2c14e"
 
 
 def painting(works, title="The Pond", at=NOW, subject="the pond at dusk"):
-    return works.painting("a sketch", title, subject, PAINTED, at, "workshop")
+    return works.painting("a sketch", title, subject, PAINTED, Occasion(at, "workshop"))
 
 
 def test_a_painting_is_kept_with_its_subject(conn):
     works = Works(conn)
     work = works.painting(
-        " a sketch ", " The Pond ", " the pond ", PAINTED, NOW, "workshop"
+        " a sketch ", " The Pond ", " the pond ", PAINTED, Occasion(NOW, "workshop")
     )
     assert (work.kind, work.form, work.title, work.subject) == (
         PAINTING,
@@ -210,13 +221,17 @@ def test_a_painting_is_kept_with_its_subject(conn):
 )
 def test_a_painting_needs_its_form_title_and_subject(conn, form, title, subject):
     with pytest.raises(WorkError):
-        Works(conn).painting(form, title, subject, PAINTED, NOW, "workshop")
+        Works(conn).painting(form, title, subject, PAINTED, Occasion(NOW, "workshop"))
 
 
 def test_a_long_form_title_or_subject_is_cut_at_a_word_to_fit(conn):
     subject = "the heron standing very still at the edge of the pond, " * 3
     work = Works(conn).painting(
-        "a quick study " * 10, "Heron " * 30, subject, PAINTED, NOW, "workshop"
+        "a quick study " * 10,
+        "Heron " * 30,
+        subject,
+        PAINTED,
+        Occasion(NOW, "workshop"),
     )
     assert work.subject == "the heron standing very still at the edge of the pond, the"
     assert len(work.subject) <= MOST_SUBJECT_CHARS
@@ -228,7 +243,11 @@ def test_a_long_form_title_or_subject_is_cut_at_a_word_to_fit(conn):
 
 def test_one_long_word_is_cut_where_it_must_be(conn):
     work = Works(conn).painting(
-        "a sketch", "The Pond", "x" * (MOST_SUBJECT_CHARS + 5), PAINTED, NOW, "home"
+        "a sketch",
+        "The Pond",
+        "x" * (MOST_SUBJECT_CHARS + 5),
+        PAINTED,
+        Occasion(NOW, "home"),
     )
     assert work.subject == "x" * MOST_SUBJECT_CHARS
 
@@ -313,12 +332,14 @@ TUNE = "sound bell\ntempo 92\nmelody E5:1 G5:1 A5:2"
 
 
 def tune(works, title="Rain on the Roof", at=NOW):
-    return works.tune("a lullaby", title, TUNE, at, "workshop")
+    return works.tune("a lullaby", title, TUNE, Occasion(at, "workshop"))
 
 
 def test_a_tune_is_kept_as_its_text(conn):
     works = Works(conn)
-    work = works.tune(" a lullaby ", " Rain on the Roof ", TUNE, NOW, "workshop")
+    work = works.tune(
+        " a lullaby ", " Rain on the Roof ", TUNE, Occasion(NOW, "workshop")
+    )
     assert (work.kind, work.form, work.title, work.body) == (
         MUSIC,
         "a lullaby",
@@ -332,10 +353,10 @@ def test_a_tune_is_kept_as_its_text(conn):
 def test_a_tune_needs_its_form_and_title_and_a_long_one_is_cut_to_fit(conn):
     works = Works(conn)
     with pytest.raises(WorkError):
-        works.tune("", "Rain", TUNE, NOW, "workshop")
+        works.tune("", "Rain", TUNE, Occasion(NOW, "workshop"))
     with pytest.raises(WorkError):
-        works.tune("a lullaby", " ", TUNE, NOW, "workshop")
-    work = works.tune("a lullaby " * 10, "Rain " * 30, TUNE, NOW, "workshop")
+        works.tune("a lullaby", " ", TUNE, Occasion(NOW, "workshop"))
+    work = works.tune("a lullaby " * 10, "Rain " * 30, TUNE, Occasion(NOW, "workshop"))
     assert len(work.form) <= MOST_FORM_CHARS
     assert work.title == " ".join(["Rain"] * (MOST_TITLE_CHARS // len("Rain ")))
 
@@ -373,8 +394,7 @@ def rework(works, before, title="Rain on the Roof", minutes=1):
         "a lullaby",
         title,
         TUNE,
-        before.made_at + timedelta(minutes=minutes),
-        "workshop",
+        Occasion(before.made_at + timedelta(minutes=minutes), "workshop"),
         before=before,
     )
 
@@ -552,10 +572,10 @@ def test_what_has_gone_out_about_an_interest_is_counted_each_work_once(conn):
     moths, kites = (interest.id for interest in interests.active(NOW.date()))
     works = Works(conn)
     # Writing goes into the cabinet as it is written, so out into the world.
-    works.piece("a poem", "Moss", "Moss on the stones.", NOW, "home", interest=moths)
+    works.piece("a poem", "Moss", "Moss on the stones.", Occasion(NOW, "home", moths))
     # A painting goes out once it is hung, and stays out once taken down.
     pond = works.painting(
-        "a sketch", "The Pond", "the pond", PAINTED, NOW, "workshop", interest=moths
+        "a sketch", "The Pond", "the pond", PAINTED, Occasion(NOW, "workshop", moths)
     )
     assert works.gone_out_about(moths) == 1
     works.put_up(pond.id, PAINTING, 1)
@@ -567,9 +587,7 @@ def test_what_has_gone_out_about_an_interest_is_counted_each_work_once(conn):
         "A lamp is lit.",
         "The Lamp",
         "It began.",
-        NOW,
-        "home",
-        interest=moths,
+        Occasion(NOW, "home", moths),
     )
     assert first.serial is not None
     works.next_part(
@@ -577,14 +595,12 @@ def test_what_has_gone_out_about_an_interest_is_counted_each_work_once(conn):
         "The Bridge",
         "Then the bridge.",
         "A lamp is lit, and a bridge is crossed.",
-        NOW + timedelta(minutes=1),
-        "home",
-        interest=moths,
+        Occasion(NOW + timedelta(minutes=1), "home", moths),
     )
     assert works.gone_out_about(moths) == 3
     # A tune goes out in the jukebox, and its reworkings count with it.
     rain = works.tune(
-        "a lullaby", "Rain on the Roof", TUNE, NOW, "workshop", interest=moths
+        "a lullaby", "Rain on the Roof", TUNE, Occasion(NOW, "workshop", moths)
     )
     assert works.gone_out_about(moths) == 3
     works.put_up(rain.id, MUSIC, 1)
@@ -592,10 +608,8 @@ def test_what_has_gone_out_about_an_interest_is_counted_each_work_once(conn):
         "a lullaby",
         "Rain on the Roof",
         TUNE,
-        NOW + timedelta(minutes=2),
-        "workshop",
+        Occasion(NOW + timedelta(minutes=2), "workshop", moths),
         before=rain,
-        interest=moths,
     )
     assert again.slot == 1
     assert works.gone_out_about(moths) == 4

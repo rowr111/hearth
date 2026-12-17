@@ -1,7 +1,5 @@
 """Making up tunes at the workshop's keyboard (see making.tunes and
-thinking.composing): what it makes up, or reworks of its own, goes back over and
-mends, kept as a tune, or as a new version of the tune it reworked, and put in the
-gallery's jukebox if it chooses."""
+thinking.composing): new or reworked, kept, and put in the jukebox if it chooses."""
 
 import logging
 from datetime import datetime
@@ -10,21 +8,17 @@ from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life, PutUpWords
 from hearth.loop.making import Maker
 from hearth.making.tunes import TuneError, describe, read_tune, revised
-from hearth.making.works import MUSIC, Work, WorkError, Works
+from hearth.making.works import MUSIC, Occasion, Work, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.answers import by_number
 from hearth.thinking.composing import Composer, ListenContext, TuneContext
 
-# How strong the memory of making up a tune of its own starts; how many of its
-# tunes before the last it is shown at the keyboard, by title and form; and how
-# many of its own it is offered to go back to and rework, at random among those it
-# may (see making.works' to_rework).
+# How strongly making up a tune is remembered; tunes shown at the keyboard besides
+# the last; and tunes of its own offered to rework (see Works.to_rework).
 TUNE_MEMORY_STRENGTH = 0.6
 TUNES_SHOWN = 8
 TUNES_OFFERED = 3
-# How the feed says a tune was put in the gallery's jukebox: in the first place
-# free, or, every place full, in place of the one it chose, whose tune goes to the
-# record crate (see Life.put_up).
+# How the feed says a tune was put in the jukebox (see Life.put_up).
 PUT_IN = PutUpWords(
     up='put "{title}" in the jukebox',
     swapped='took "{down}" out of the jukebox, to the record crate, and put '
@@ -47,11 +41,9 @@ class Keyboard(Maker):
         its crafts."""
         super().__init__(life, crafting, works)
         self.composer = composer
-        # The tune it reworked just now, if it reworked one, for the note on the go
-        # at music that follows (see the crafts' practice_go).
+        # The tune it reworked just now, if any, for the note on the go that follows.
         self.reworked: Work | None = None
-        # What it made of what it made up just now, going back over it, if
-        # anything, for the note on the go at music that follows.
+        # What it made of its tune, going back over it, for the note that follows.
         self.listened: str | None = None
 
     def can_play(self) -> bool:
@@ -141,10 +133,8 @@ class Keyboard(Maker):
                     made.form,
                     title,
                     tune.text(),
-                    at,
-                    place,
+                    Occasion(at, place, self.life.interest_named(at, made.about)),
                     reworks,
-                    interest=self.life.interest_named(at, made.about),
                 )
                 memory.note(
                     at,

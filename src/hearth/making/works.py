@@ -23,6 +23,7 @@ from hearth.storage import (
     exists,
     from_row,
     how_many,
+    insert,
     parse_db_time,
     random_offset,
 )
@@ -64,9 +65,8 @@ class WorkError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Work:
     """Something the resident made, in town time. `slot` is its frame or jukebox
-    place, left to right (None, put away); `before` is the version a reworked tune
-    reworks, and `reworked` how many times it has been; `folder` and `archived`
-    place writing in the cabinet."""
+    place, left to right (None, put away); `before` the tune version it reworks, and
+    `reworked` how many times; `folder` and `archived` place writing in the cabinet."""
 
     id: int
     kind: Kind
@@ -83,6 +83,15 @@ class Work:
     reworked: int = 0
     folder: int | None = None
     archived: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Occasion:
+    """When and where a work is made, and the id of the interest it is about."""
+
+    at: datetime
+    place: str
+    interest: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,31 +115,16 @@ class Works:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
 
-    def piece(
-        self,
-        form: str,
-        title: str,
-        body: str,
-        at: datetime,
-        place: str,
-        interest: int | None = None,
-    ) -> Work:
+    def piece(self, form: str, title: str, body: str, occasion: Occasion) -> Work:
         """Keep a piece written on its own; raises WorkError if it cannot be."""
         form, title, body = self._checked(form, title, body)
         if self.same_title(title):
             raise WorkError(f'"{title}" is the title of something written lately.')
         with storage.transaction(self.conn):
-            return self._add(form, title, body, at, place, interest=interest)
+            return self._write(occasion, form=form, title=title, body=body)
 
     def painting(
-        self,
-        form: str,
-        title: str,
-        subject: str,
-        text: str,
-        at: datetime,
-        place: str,
-        interest: int | None = None,
+        self, form: str, title: str, subject: str, text: str, occasion: Occasion
     ) -> Work:
         """Keep a painting, its text checked already, its long fields cut to fit;
         raises WorkError for an empty field or a title used lately."""
@@ -140,14 +134,9 @@ class Works:
         if self._titled_lately(PAINTING, title):
             raise WorkError(f'"{title}" is the title of something painted lately.')
         with storage.transaction(self.conn):
-            work_id = self.conn.execute(
-                "INSERT INTO works"
-                " (kind, form, title, body, made_at, place, subject, interest)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (PAINTING, form, title, text, db_time(at), place, subject, interest),
-            ).lastrowid
-        assert work_id is not None
-        return Work(work_id, PAINTING, form, title, text, at, place, subject=subject)
+            return self._add(
+                PAINTING, occasion, form=form, title=title, body=text, subject=subject
+            )
 
     def paintings(self, limit: int) -> list[Work]:
         """Its last `limit` paintings, newest first."""
@@ -223,15 +212,12 @@ class Works:
         form: str,
         title: str,
         text: str,
-        at: datetime,
-        place: str,
+        occasion: Occasion,
         before: Work | None = None,
-        interest: int | None = None,
     ) -> Work:
-        """Keep a tune, its text checked already, its long fields cut to fit. With
-        `before`, a new version of that tune, which may keep its title and takes its
-        jukebox place. Raises WorkError for an empty field, a title used lately, or
-        a `before` not latest or reworked MOST_REWORKINGS times."""
+        """Keep a tune, its text checked already, its long fields cut to fit; with
+        `before` as that tune's new version, which may keep its title and place.
+        Raises WorkError if it cannot be kept."""
         form = fitted(form, MOST_FORM_CHARS, "A form")
         title = fitted(title, MOST_TITLE_CHARS, "A title")
         but = before.id if before is not None else None
@@ -251,37 +237,17 @@ class Works:
                         f"A tune can be reworked at most {MOST_REWORKINGS} times."
                     )
                 self.conn.execute("UPDATE works SET slot = NULL WHERE id = ?", (but,))
-            work_id = self.conn.execute(
-                "INSERT INTO works (kind, form, title, body, made_at, place, before,"
-                " reworked, slot, interest, went_out)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    MUSIC,
-                    form,
-                    title,
-                    text,
-                    db_time(at),
-                    place,
-                    but,
-                    reworked,
-                    slot,
-                    interest,
-                    int(slot is not None),
-                ),
-            ).lastrowid
-        assert work_id is not None
-        return Work(
-            work_id,
-            MUSIC,
-            form,
-            title,
-            text,
-            at,
-            place,
-            slot=slot,
-            before=but,
-            reworked=reworked,
-        )
+            return self._add(
+                MUSIC,
+                occasion,
+                form=form,
+                title=title,
+                body=text,
+                before=but,
+                reworked=reworked,
+                slot=slot,
+                went_out=int(slot is not None),
+            )
 
     def tunes(self, limit: int) -> list[Work]:
         """Its last `limit` tunes, newest first, each by its latest version."""
@@ -345,9 +311,7 @@ class Works:
         summary: str,
         title: str,
         body: str,
-        at: datetime,
-        place: str,
-        interest: int | None = None,
+        occasion: Occasion,
     ) -> Work:
         """Begin a serial with its first part; raises WorkError if it cannot."""
         form, title, body = self._checked(form, title, body)
@@ -360,12 +324,15 @@ class Works:
         with storage.transaction(self.conn):
             if len(self.open_serials()) >= MOST_OPEN:
                 raise WorkError(f"There are {MOST_OPEN} serials open already.")
-            serial = self.conn.execute(
+            started = db_time(occasion.at)
+            [(serial,)] = self.conn.execute(
                 "INSERT INTO serials (title, form, summary, started_at, written_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (serial_title, form, summary, db_time(at), db_time(at)),
-            ).lastrowid
-            return self._add(form, title, body, at, place, serial, 1, interest=interest)
+                "VALUES (?, ?, ?, ?, ?) RETURNING id",
+                (serial_title, form, summary, started, started),
+            ).fetchall()
+            return self._write(
+                occasion, form=form, title=title, body=body, serial=serial, part=1
+            )
 
     def next_part(
         self,
@@ -373,10 +340,8 @@ class Works:
         title: str,
         body: str,
         summary: str,
-        at: datetime,
-        place: str,
+        occasion: Occasion,
         finished: bool = False,
-        interest: int | None = None,
     ) -> Work:
         """Write an open serial's next part, ending it if `finished` or at
         MOST_PARTS. It joins the others' folder, and brings an archived serial
@@ -396,15 +361,21 @@ class Works:
                 self.conn.execute(
                     "UPDATE works SET archived = 0 WHERE serial = ?", (serial.id,)
                 )
-            work = self._add(
-                form, title, body, at, place, serial.id, part, folder, interest
+            work = self._write(
+                occasion,
+                form=form,
+                title=title,
+                body=body,
+                serial=serial.id,
+                part=part,
+                folder=folder,
             )
             self.conn.execute(
                 "UPDATE serials SET summary = ?, written_at = ? WHERE id = ?",
-                (summary, db_time(at), serial.id),
+                (summary, db_time(occasion.at), serial.id),
             )
             if finished or part >= MOST_PARTS:
-                self._end(serial.id, at, FINISHED)
+                self._end(serial.id, occasion.at, FINISHED)
             return work
 
     def put_down(self, serial_id: int, at: datetime) -> Serial | None:
@@ -594,39 +565,24 @@ class Works:
         goes = [parse_db_time(row["at"]) for row in rows]
         return room_in_a_real_day(goes, most, now, real_time)
 
-    def _add(
-        self,
-        form: str,
-        title: str,
-        body: str,
-        at: datetime,
-        place: str,
-        serial: int | None = None,
-        part: int | None = None,
-        folder: int | None = None,
-        interest: int | None = None,
-    ) -> Work:
-        # Writing goes straight to the cabinet, so out into the world.
-        work_id = self.conn.execute(
-            "INSERT INTO works (kind, form, title, body, made_at, place, serial, part,"
-            " folder, interest, went_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-            (
-                WRITING,
-                form,
-                title,
-                body,
-                db_time(at),
-                place,
-                serial,
-                part,
-                folder,
-                interest,
-            ),
-        ).lastrowid
-        assert work_id is not None
-        return Work(
-            work_id, WRITING, form, title, body, at, place, serial, part, folder=folder
+    def _add(self, kind: Kind, occasion: Occasion, **values: object) -> Work:
+        """A new work of `kind` made on `occasion`, its other columns from `values`."""
+        return insert(
+            self.conn,
+            "works",
+            Work,
+            {
+                "kind": kind,
+                "made_at": db_time(occasion.at),
+                "place": occasion.place,
+                "interest": occasion.interest,
+                **values,
+            },
         )
+
+    def _write(self, occasion: Occasion, **values: object) -> Work:
+        # Writing goes straight to the cabinet, so out into the world.
+        return self._add(WRITING, occasion, went_out=1, **values)
 
     def _end(self, serial_id: int, at: datetime, how: Ending) -> None:
         self.conn.execute(

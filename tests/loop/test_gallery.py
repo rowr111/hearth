@@ -14,7 +14,7 @@ from loop_town import (
 from hearth.making.cabinet import MOST_TOP_FOLDERS, Cabinet
 from hearth.making.paintings import PICTURE_TYPE, picture_file
 from hearth.making.tunes import describe, read_tune
-from hearth.making.works import MUSIC, PAINTING, Works
+from hearth.making.works import MUSIC, PAINTING, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.state import OnTheBench, on_the_bench
 from hearth.thinking.composing import read_back
@@ -49,7 +49,9 @@ def look_over_work(conn):
 
 def test_at_the_gallery_it_rereads_something_of_its_own(conn):
     when = AFTERNOON - timedelta(days=3)
-    Works(conn).piece("a poem", "Heron", "Grey and still. It waited.", when, "home")
+    Works(conn).piece(
+        "a poem", "Heron", "Grey and still. It waited.", Occasion(when, "home")
+    )
     look_over_work(conn)
     reread = 'reread a poem, "Heron", written 3 days ago: "Grey and still."'
     assert feed(conn, "noticed") == [reread]
@@ -63,8 +65,7 @@ def test_a_part_of_a_serial_reread_says_which_part_it_is(conn):
         "A lamp.",
         "The Lamp",
         "It began.",
-        AFTERNOON - timedelta(days=2),
-        "home",
+        Occasion(AFTERNOON - timedelta(days=2), "home"),
     )
     look_over_work(conn)
     assert feed(conn, "noticed") == [
@@ -79,7 +80,7 @@ def test_with_nothing_written_there_is_nothing_to_look_over(conn):
     loop = gallery_loop(conn, ManualClock(AFTERNOON))
     offered = [move.label for move in loop.world.offered_moves()]
     assert "look over your work" not in offered
-    Works(conn).piece("a poem", "Heron", "Grey.", MORNING, "home")
+    Works(conn).piece("a poem", "Heron", "Grey.", Occasion(MORNING, "home"))
     offered = [move.label for move in loop.world.offered_moves()]
     assert "look over your work" in offered
 
@@ -124,8 +125,7 @@ def write(conn, *titles):
             "a poem",
             title,
             f"{title} all day.",
-            MORNING + timedelta(minutes=minute),
-            "home",
+            Occasion(MORNING + timedelta(minutes=minute), "home"),
         )
 
 
@@ -272,8 +272,10 @@ def in_the_jukebox(conn):
     """ "Rain", made up 3 days ago, second in the jukebox, and "Hush", made up
     yesterday, first."""
     works = Works(conn)
-    rain = works.tune("a lullaby", "Rain", RAIN, AFTERNOON - timedelta(days=3), "x")
-    hush = works.tune("a march", "Hush", "melody C4:4", MORNING, "x")
+    rain = works.tune(
+        "a lullaby", "Rain", RAIN, Occasion(AFTERNOON - timedelta(days=3), "x")
+    )
+    hush = works.tune("a march", "Hush", "melody C4:4", Occasion(MORNING, "x"))
     works.put_up(rain.id, MUSIC, 2)
     works.put_up(hush.id, MUSIC, 1)
     return rain
@@ -316,7 +318,9 @@ def test_on_the_bench_it_puts_a_tune_on_as_it_sits_down_and_takes_it_in(conn):
 def test_on_the_bench_it_looks_at_a_painting_as_its_picture(conn, tmp_path):
     works = Works(conn)
     made = AFTERNOON - timedelta(days=2)
-    noon = works.painting("a sketch", "Noon", "the sun", "circle 1 1 1", made, "x")
+    noon = works.painting(
+        "a sketch", "Noon", "the sun", "circle 1 1 1", Occasion(made, "x")
+    )
     works.put_up(noon.id, PAINTING, 4)
     picture_file(tmp_path, noon.id).write_bytes(b"the picture")
     revisiter = Revisiting("Noon", "The yellow is too loud.")

@@ -5,7 +5,7 @@ from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed, m
 
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import painted, read_painting
-from hearth.making.works import FRAMES, PAINTING, Works
+from hearth.making.works import FRAMES, PAINTING, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
@@ -152,8 +152,7 @@ def test_it_is_shown_its_last_painting_and_what_rests(conn, tmp_path):
             f"Pond {minute}",
             "the pond",
             SUN,
-            MORNING + timedelta(minutes=minute),
-            "workshop",
+            Occasion(MORNING + timedelta(minutes=minute), "workshop"),
         )
     painter = EaselPainter(Painted("a sketch", "Night", "a pond at night", SUN))
     loop, clock = easel_loop(conn, tmp_path, painter)
@@ -234,7 +233,9 @@ def hung(conn):
 
 def test_it_hangs_what_it_chose_to_in_the_first_frame_free(conn, tmp_path):
     works = Works(conn)
-    first = works.painting("a sketch", "Old", "the moon", SUN, MORNING, "workshop")
+    first = works.painting(
+        "a sketch", "Old", "the moon", SUN, Occasion(MORNING, "workshop")
+    )
     works.put_up(first.id, PAINTING, 1)
     painter = EaselPainter(
         Painted("a sketch", "Noon", "the sun", SUN),
@@ -256,8 +257,7 @@ def test_its_walls_full_it_takes_down_the_one_it_named(conn, tmp_path):
             f"Old {frame}",
             f"thing {frame}",
             SUN,
-            MORNING - timedelta(days=1),
-            "workshop",
+            Occasion(MORNING - timedelta(days=1), "workshop"),
         )
         works.put_up(work.id, PAINTING, frame)
     painter = EaselPainter(
@@ -281,8 +281,7 @@ def test_what_it_does_not_hang_or_has_no_room_for_goes_to_storage(conn, tmp_path
             f"Old {frame}",
             f"thing {frame}",
             SUN,
-            MORNING - timedelta(days=1),
-            "workshop",
+            Occasion(MORNING - timedelta(days=1), "workshop"),
         )
         works.put_up(work.id, PAINTING, frame)
     painter = EaselPainter(
