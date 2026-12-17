@@ -12,6 +12,7 @@ from hearth.site.api.shared import (
     Data,
     Page,
     form_id,
+    forms,
     refusal,
     written,
     your_friendship,
@@ -72,11 +73,7 @@ def gift_form(page: Page) -> Data | None:
         for kind in GIFT_KINDS
     ]
     return {
-        # What the form is sent with, and whether it is signed: at the front door.
-        "token": context.token,
-        "signs": context.door,
-        # What it says when hearth cannot be reached to send it.
-        "trouble": words.say("errors.try_again"),
+        **forms(context),
         # The link that opens it, and its popup's heading.
         "heading": words.say("gift.heading", name=name),
         "kinds": [kind for kind in kinds if kind["gifts"]],

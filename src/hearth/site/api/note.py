@@ -2,7 +2,7 @@
 waiting; the form to leave it a note, from the owner or, to try friends' notes on
 this machine, from a friend; the owner's conversations with it, then everyone
 else's (which can be written back in as their friend here, too), earlier ones by
-year and month (see conversation_list); and, when asked, whether to take a letter
+year and month (see Conversations); and, when asked, whether to take a letter
 down. And what its forms do: leave a note, answer the ask, and take a letter down
 (see hiding)."""
 
@@ -17,11 +17,12 @@ from hearth.mail.letters import MAX_LETTER_CHARS, Letter, LetterError, Letters
 from hearth.mail.people import KEEPER, People, Person, name_of
 from hearth.resident.crafts import Craft, Crafts
 from hearth.site.api.shared import (
+    Conversations,
     Data,
     Page,
     Refused,
-    conversation_list,
     form_id,
+    forms,
     note_form,
     notes_again,
     page_data,
@@ -42,7 +43,7 @@ ANSWERS = {"yes": True, "no": False}
 def note(context: PageContext, hiding: str = "", month: str = "") -> Data:
     """The note page's data. `hiding` is the id of a letter to ask whether to take
     down, if it is still shown; `month` names the month ("2026-11") whose
-    conversations are open in each list's earlier ones (see conversation_list)."""
+    conversations are open in each list's earlier ones."""
     return page_data(context, _note_page, hiding, month)
 
 
@@ -60,12 +61,7 @@ def _note_page(page: Page, hiding: str, month: str) -> Data:
         else {friend.id: write_back(words, sender=friend.id) for friend in friends}
     )
     return {
-        # What the page's forms are sent with (see web).
-        "token": context.token,
-        # Whether they are signed on the device: at the front door.
-        "signs": context.door,
-        # What a form says when hearth cannot be reached to send it.
-        "trouble": words.say("errors.try_again"),
+        **forms(context),
         "hiding": None if to_hide is None else _hide_question(page, to_hide),
         "ask": _ask(page, Crafts(conn, context.town).waiting()),
         "write": note_form(
@@ -88,22 +84,17 @@ def _note_page(page: Page, hiding: str, month: str) -> Data:
             # The owner can always write now.
             again=None,
         ),
-        "yours": conversation_list(
-            page,
+        "yours": Conversations(
+            page, yours=KEEPER, write={KEEPER: write_back(words)}
+        ).shown(
             words.say("conversations.yours", name=names.name),
             words.say("conversations.none_yours", name=names.name),
-            month=month,
-            person=KEEPER,
-            you=KEEPER,
-            write={KEEPER: write_back(words)},
+            month,
         ),
-        "letters": conversation_list(
-            page,
+        "letters": Conversations(page, besides=KEEPER, write=as_friends).shown(
             words.say("conversations.others"),
             words.say("conversations.none_others"),
-            month=month,
-            besides=KEEPER,
-            write=as_friends,
+            month,
         ),
         # Each letter's link to take it down (see _hide_question).
         "hide": words.say("note.hide"),

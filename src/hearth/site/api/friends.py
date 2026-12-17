@@ -30,6 +30,7 @@ from hearth.site.api.shared import (
     Data,
     Page,
     Refused,
+    forms,
     friendship_said,
     listed,
     page_data,
@@ -73,13 +74,7 @@ def _friends(page: Page, search: str, revoking: str) -> Data:
             {"link": {"href": FRIENDS, "text": words.say("friends.everyone")}},
         ]
     return {
-        # What the page's forms are sent with (see web).
-        "token": context.token,
-        # Whether they are signed on the device: at the front door (see
-        # frontdoor.devices).
-        "signs": context.door,
-        # What a form says when hearth cannot be reached to send it.
-        "trouble": words.say("errors.try_again"),
+        **forms(context),
         "confirm": (
             _confirm(context, asking)
             if asking is not None and asking.revoked_at is None

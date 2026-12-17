@@ -5,7 +5,7 @@ import functools
 import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Concatenate
@@ -136,6 +136,16 @@ def updated(context: PageContext) -> str:
     """When this was made, in real time, for a page's foot."""
     when = real_when(context.words, real_clock(context.clock).now(), seconds=True)
     return context.words.say("layout.updated", time=when)
+
+
+def forms(context: PageContext) -> Data:
+    """What a page's forms are sent with (see web), whether they are signed on the
+    device (at the front door), and what one says when hearth cannot be reached."""
+    return {
+        "token": context.token,
+        "signs": context.door,
+        "trouble": context.words.say("errors.try_again"),
+    }
 
 
 def listed(heading: str, items: list[object], nothing: str) -> Data:
@@ -350,193 +360,173 @@ def part_of(page: Page, work: Work, serial: Serial | None) -> str | None:
     return page.words.say("works.part", part=work.part, serial=title)
 
 
-def conversation_list(
-    page: Page,
-    heading: str,
-    nothing: str,
-    *,
-    month: str = "",
-    person: str | None = None,
-    besides: str | None = None,
-    own: str | None = None,
-    you: str | None = None,
-    write: Mapping[str, Data] | None = None,
-) -> Data:
-    """A list of conversations, as the note page and Letters show them: the
-    latest, and earlier ones by year and month, with the one `month` names open."""
-    letters = Letters(page.conn)
-    latest = letters.conversations(CONVERSATIONS_SHOWN, person, besides, own)
-    earlier = letters.earlier_conversations(CONVERSATIONS_SHOWN, person, besides, own)
+@dataclass(frozen=True)
+class Conversations:
+    """Conversations as the note page and Letters list them: the reader's own, if
+    `yours` names them (with their notes still waiting or discarded), and none of
+    `besides`'s; `write` gives each person their form to write back."""
 
-    def items(conversations: Sequence[Sequence[Letter]]) -> list[Data]:
-        return conversation_items(page, conversations, you, write)
+    page: Page
+    yours: str | None = None
+    besides: str | None = None
+    write: Mapping[str, Data] = field(default_factory=dict)
 
-    def opened(chosen: list[int]) -> list[Data]:
-        return items(letters.these_conversations(chosen, own))
+    def shown(self, heading: str, nothing: str, month: str = "") -> Data:
+        """The latest conversations, and earlier ones by year and month, with the
+        one `month` names open."""
+        letters, yours, besides = Letters(self.page.conn), self.yours, self.besides
+        latest = letters.conversations(CONVERSATIONS_SHOWN, yours, besides, yours)
+        earlier = letters.earlier_conversations(
+            CONVERSATIONS_SHOWN, yours, besides, yours
+        )
 
-    return {
-        **listed(heading, items(latest), nothing),
-        "earlier": _earlier(page.context, earlier, month, opened),
-    }
+        def opened(chosen: list[int]) -> list[Data]:
+            return self._items(letters.these_conversations(chosen, yours))
 
+        return {
+            **listed(heading, self._items(latest), nothing),
+            "earlier": self._earlier(earlier, month, opened),
+        }
 
-def _earlier(
-    context: PageContext,
-    earlier: Sequence[tuple[int, datetime]],
-    month: str,
-    opened: Callable[[list[int]], list[Data]],
-) -> Data | None:
-    """The conversations before a list's latest, by the real year and month of
-    their latest letter, newest first; the newest year and `month`'s are open, and
-    `opened` makes that month's conversations. None if there are none."""
-    if not earlier:
-        return None
-    words = context.words
-    # Each month's conversations, and a moment to name it by, newest first.
-    months: dict[str, list[int]] = {}
-    named_by: dict[str, datetime] = {}
-    for conversation, latest in earlier:
-        moment = real_time(context.clock, latest)
-        key = f"{to_local(moment):%Y-%m}"
-        months.setdefault(key, []).append(conversation)
-        named_by.setdefault(key, moment)
-    years: dict[str, list[str]] = {}
-    for key in months:
-        years.setdefault(key[:4], []).append(key)
+    def _items(self, conversations: Sequence[Sequence[Letter]]) -> list[Data]:
+        return [self._conversation(letters) for letters in conversations]
 
-    def counted(conversations: int) -> str:
-        return words.say("conversations.count", count=conversations)
+    def _earlier(
+        self,
+        earlier: Sequence[tuple[int, datetime]],
+        month: str,
+        opened: Callable[[list[int]], list[Data]],
+    ) -> Data | None:
+        """The conversations before the latest, by the real month of their latest
+        letter, newest first; the newest year and `month` open, `opened` making
+        that month's. None if there are none."""
+        if not earlier:
+            return None
+        words, clock = self.page.words, self.page.context.clock
+        # Each month's conversations, and a moment to name it by, newest first.
+        months: dict[str, list[int]] = {}
+        named_by: dict[str, datetime] = {}
+        for conversation, latest in earlier:
+            moment = real_time(clock, latest)
+            key = f"{to_local(moment):%Y-%m}"
+            months.setdefault(key, []).append(conversation)
+            named_by.setdefault(key, moment)
+        years: dict[str, list[str]] = {}
+        for key in months:
+            years.setdefault(key[:4], []).append(key)
 
-    return {
-        "heading": words.say("conversations.archive"),
-        "years": [
-            {
-                "year": real_year(words, named_by[keys[0]]),
-                "count": counted(sum(len(months[key]) for key in keys)),
-                "open": index == 0 or month in keys,
-                "months": [
-                    {
-                        "month": key,
-                        "name": real_month_name(words, named_by[key]),
-                        "count": counted(len(months[key])),
-                        "items": opened(months[key]) if key == month else None,
-                    }
-                    for key in keys
-                ],
-            }
-            for index, keys in enumerate(years.values())
-        ],
-    }
+        def counted(conversations: int) -> str:
+            return words.say("conversations.count", count=conversations)
 
+        return {
+            "heading": words.say("conversations.archive"),
+            "years": [
+                {
+                    "year": real_year(words, named_by[keys[0]]),
+                    "count": counted(sum(len(months[key]) for key in keys)),
+                    "open": index == 0 or month in keys,
+                    "months": [
+                        {
+                            "month": key,
+                            "name": real_month_name(words, named_by[key]),
+                            "count": counted(len(months[key])),
+                            "items": opened(months[key]) if key == month else None,
+                        }
+                        for key in keys
+                    ],
+                }
+                for index, keys in enumerate(years.values())
+            ],
+        }
 
-def conversation_items(
-    page: Page,
-    conversations: Sequence[Sequence[Letter]],
-    you: str | None = None,
-    write: Mapping[str, Data] | None = None,
-) -> list[Data]:
-    """Conversations; the one with `you` is the reader's own, and `write` gives
-    each person their form to write back."""
-    board, write = Board(page.conn), write or {}
-    return [
-        _conversation(page, letters, board, you, write) for letters in conversations
-    ]
+    def _conversation(self, letters: Sequence[Letter]) -> Data:
+        """A conversation, from its letters, oldest first."""
+        page = self.page
+        words, name = page.words, page.names.name
+        person = letters[0].person
+        yours = person == self.yours
+        if yours:
+            heading = words.say("conversations.with_you", name=name)
+        else:
+            friend = name_of(person, page.known)
+            heading = words.say("conversations.with", name=name, friend=friend)
+        began = next(
+            (letter.about_wish for letter in letters if letter.about_wish is not None),
+            None,
+        )
+        pin = None if began is None else Board(page.conn).get(began)
+        earlier, latest = letters[:-LETTERS_UNFOLDED], letters[-LETTERS_UNFOLDED:]
 
+        def lines(shown: Sequence[Letter]) -> list[Data]:
+            return [self._letter_line(letter, yours) for letter in shown]
 
-def _conversation(
-    page: Page,
-    letters: Sequence[Letter],
-    board: Board,
-    you: str | None,
-    write: Mapping[str, Data],
-) -> Data:
-    """A conversation, as conversation_items says, from its letters, oldest first."""
-    words, name = page.words, page.names.name
-    person = letters[0].person
-    yours = person == you
-    if yours:
-        heading = words.say("conversations.with_you", name=name)
-    else:
-        friend = name_of(person, page.known)
-        heading = words.say("conversations.with", name=name, friend=friend)
-    began = next(
-        (letter.about_wish for letter in letters if letter.about_wish is not None),
-        None,
-    )
-    pin = None if began is None else board.get(began)
-    earlier, latest = letters[:-LETTERS_UNFOLDED], letters[-LETTERS_UNFOLDED:]
+        return {
+            # Its first letter's id, which the noticeboard links to ("#conversation-3").
+            "id": letters[0].conversation,
+            "heading": heading,
+            "answering": (
+                None
+                if pin is None
+                else words.say("note.answering", pin=page.said.text(pin.text))
+            ),
+            "earlier": (
+                {
+                    "summary": words.say("conversations.earlier", count=len(earlier)),
+                    "items": lines(earlier),
+                }
+                if earlier
+                else None
+            ),
+            "items": lines(latest),
+            "stands": self._stands(latest[-1]),
+            "write": self.write.get(person),
+        }
 
-    def lines(shown: Sequence[Letter]) -> list[Data]:
-        return [_letter_line(page, letter, yours) for letter in shown]
+    def _letter_line(self, letter: Letter, yours: bool) -> Data:
+        """A letter: who wrote it (by name, or as the reader), when, in real time,
+        and what it says; a note only its writer sees says it waits or was
+        discarded."""
+        page = self.page
+        words = page.words
+        reply = letter.direction == "from resident"
+        if reply:
+            who = page.names.name
+        elif yours:
+            who = words.say("conversations.you")
+        else:
+            who = name_of(letter.person, page.known)
+        waiting = letter.screening == "waiting"
+        discarded = letter.screening == "discarded"
+        return {
+            "id": letter.id,
+            "who": who,
+            "at": real_moment_of(words, page.context.clock, letter.at),
+            "reply": reply,
+            "status": words.say("note.waiting") if waiting else None,
+            "waiting": waiting,
+            "discarded": discarded,
+            "said": (
+                {"text": words.say("note.discarded")}
+                if discarded
+                else written(page.said, letter.text)
+            ),
+        }
 
-    return {
-        # Its first letter's id, which the noticeboard links to ("#conversation-3").
-        "id": letters[0].conversation,
-        "heading": heading,
-        "answering": (
-            None
-            if pin is None
-            else words.say("note.answering", pin=page.said.text(pin.text))
-        ),
-        "earlier": (
-            {
-                "summary": words.say("conversations.earlier", count=len(earlier)),
-                "items": lines(earlier),
-            }
-            if earlier
-            else None
-        ),
-        "items": lines(latest),
-        "stands": _stands(page.context, latest[-1]),
-        "write": write.get(person),
-    }
-
-
-def _letter_line(page: Page, letter: Letter, yours: bool) -> Data:
-    """A letter in a conversation: who wrote it, by name or as the reader, when,
-    in real time, and what it says; a note waiting or discarded says so, as only
-    its writer sees those."""
-    words = page.words
-    reply = letter.direction == "from resident"
-    if reply:
-        who = page.names.name
-    elif yours:
-        who = words.say("conversations.you")
-    else:
-        who = name_of(letter.person, page.known)
-    waiting = letter.screening == "waiting"
-    discarded = letter.screening == "discarded"
-    return {
-        "id": letter.id,
-        "who": who,
-        "at": real_moment_of(words, page.context.clock, letter.at),
-        "reply": reply,
-        "status": words.say("note.waiting") if waiting else None,
-        "waiting": waiting,
-        "discarded": discarded,
-        "said": (
-            {"text": words.say("note.discarded")}
-            if discarded
-            else written(page.said, letter.text)
-        ),
-    }
-
-
-def _stands(context: PageContext, latest: Letter) -> str | None:
-    """Where a conversation stands, if its latest letter is a note that passed:
-    in the mailbox, read, or let rest. None otherwise, as the letter says itself."""
-    words, name = context.words, context.names.name
-    if latest.direction == "from resident" or latest.screening != "passed":
-        return None
-    if latest.answered_at is not None:
-        # Answered with no reply: let rest; a reply taken down says nothing.
-        if latest.answered_by is None:
-            return words.say("conversations.resting", name=name)
-        return None
-    if latest.read_at is not None:
-        when = real_when(words, real_time(context.clock, latest.read_at))
-        return words.say("conversations.read", name=name, when=when)
-    return words.say("conversations.in_the_mailbox", name=name)
+    def _stands(self, latest: Letter) -> str | None:
+        """Where a conversation stands, if its latest letter is a note that passed:
+        in the mailbox, read, or let rest; else None."""
+        words, name = self.page.words, self.page.names.name
+        if latest.direction == "from resident" or latest.screening != "passed":
+            return None
+        if latest.answered_at is not None:
+            # Answered with no reply: let rest; a reply taken down says nothing.
+            if latest.answered_by is None:
+                return words.say("conversations.resting", name=name)
+            return None
+        if latest.read_at is not None:
+            when = real_when(words, real_time(self.page.context.clock, latest.read_at))
+            return words.say("conversations.read", name=name, when=when)
+        return words.say("conversations.in_the_mailbox", name=name)
 
 
 def write_back(
