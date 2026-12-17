@@ -265,7 +265,7 @@ def signed_text(
     """What a device signs for a form sent to `kind`, by `device` (0 for the form
     that pairs it), at `at` (milliseconds since 1970, by its clock), with the
     one-time number `nonce`, of the form's `fields`, the signature left out: as the
-    app makes it (its data/signing.ts). Its fields go by name, in the order of
+    app makes it (its asking/signing.ts). Its fields go by name, in the order of
     their UTF-8, each name and value written as its length in bytes, a colon, and
     itself, so no two forms are ever written alike. Raises UnicodeEncodeError for
     text that cannot be UTF-8."""

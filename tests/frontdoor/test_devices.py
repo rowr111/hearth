@@ -32,7 +32,7 @@ from hearth.frontdoor.devices import (
 )
 
 NOTE = {"note": "Hello."}
-# The example the app's own test (data/signing.test.ts) signs too: a form's fields,
+# The example the app's own test (asking/signing.test.ts) signs too: a form's fields,
 # when, by the device's clock, and a one-time number.
 HELLO = "".join(chr(code) for code in (0x3053, 0x3093, 0x306B, 0x3061, 0x306F))
 EXAMPLE = {"note": f"Hello, Juniper! {HELLO}", "from": "keeper", "about": ""}
@@ -65,7 +65,7 @@ SENT_BEFORE = UNREADABLE = "unreadable"
 
 
 def test_signing_is_as_the_app_signs():
-    # The same example as the app's own test (data/signing.test.ts): what a device
+    # The same example as the app's own test (asking/signing.test.ts): what a device
     # signs, its fields by name, each written by its length in UTF-8.
     text = signed_text("/api/note", 3, EXAMPLE_AT, EXAMPLE_NONCE, EXAMPLE)
     assert text == (
