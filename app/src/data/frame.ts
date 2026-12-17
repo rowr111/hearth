@@ -24,16 +24,27 @@ export type SpeakerWords = {
   volume: string;
 };
 
+// The words of the page shown when a page fails to draw (see frame/PageError).
+export type ErrorWords = {
+  title: string;
+  failed: string;
+  retry: string;
+  home: string;
+};
+
 // What every page has around it, and the version of what hearth serves. On a
-// phone-sized screen the menu folds behind a button, named `menuLabel`.
+// phone-sized screen the menu folds behind a button, named `menuLabel`. `owner` is
+// whether the viewer is the owner, who is shown why a page failed.
 export type Frame = {
   version: string;
   lang: string;
   title: string;
   name: string;
   subtitle: string;
+  owner: boolean;
   menu: MenuLink[];
   menuLabel: string;
+  error: ErrorWords;
   languages: { label: string; choices: LanguageChoice[] };
   speaker: SpeakerWords;
 };

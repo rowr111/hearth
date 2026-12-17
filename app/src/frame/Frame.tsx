@@ -16,6 +16,7 @@ import {
   useOutletContext,
 } from "react-router";
 import { useAsked } from "../asking/asking";
+import { reloadPage } from "../browser/reload";
 import {
   FRAME_DATA,
   type Frame as FrameData,
@@ -30,11 +31,12 @@ import { tunePlaying } from "../sound/tunes";
 // often, the version of what hearth serves (see useReloadWhenChanged).
 export const FRAME_EVERY_MS = 30_000;
 
-// What the frame shares with its pages: a way to show the speaker, and who is
-// logged in.
+// What the frame shares with its pages: a way to show the speaker, who is logged
+// in, and the frame itself, once it has come (for the page shown if one fails).
 export type FrameSlots = {
   showSpeaker: (shown: boolean) => void;
   me: Me | undefined;
+  frame: FrameData | undefined;
 };
 
 // A page that makes sound shows the speaker in the frame's corner while it is
@@ -53,13 +55,12 @@ export function useMe(): Me | undefined {
 }
 
 // A page left open across a change to what hearth serves loads itself again, but
-// not under the visitor: once a `version` other than the first has come, `reload`
-// waits for the next change of page (`pathname`), or for the tab to be hidden with
+// not under the visitor: once a `version` other than the first has come, it waits
+// for the next change of page (`pathname`), or for the tab to be hidden with
 // nothing typed and no tune playing.
 export function useReloadWhenChanged(
   version: string | undefined,
   pathname: string,
-  reload: () => void,
 ) {
   const first = useRef<string | null>(null);
   const waiting = useRef(false);
@@ -77,20 +78,20 @@ export function useReloadWhenChanged(
   const page = useRef(pathname);
   useEffect(() => {
     if (pathname !== page.current && waiting.current) {
-      reload();
+      reloadPage();
     }
     page.current = pathname;
-  }, [pathname, reload]);
+  }, [pathname]);
 
   useEffect(() => {
     function hidden() {
       if (waiting.current && document.hidden && !typed() && !tunePlaying()) {
-        reload();
+        reloadPage();
       }
     }
     document.addEventListener("visibilitychange", hidden);
     return () => document.removeEventListener("visibilitychange", hidden);
-  }, [reload]);
+  }, []);
 }
 
 // Whether any text box on the page has something in it, which a reload would lose.
@@ -101,10 +102,6 @@ function typed(): boolean {
   return [...boxes].some((box) => box.value !== "");
 }
 
-function reloadPage() {
-  window.location.reload();
-}
-
 export function Frame() {
   const frame = useAsked<FrameData>(FRAME_DATA, FRAME_EVERY_MS);
   // Who is logged in seldom changes but by logging in or out, which loads the page
@@ -112,7 +109,7 @@ export function Frame() {
   const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
   const [speaker, showSpeaker] = useState(false);
   const { pathname } = useLocation();
-  useReloadWhenChanged(frame?.version, pathname, reloadPage);
+  useReloadWhenChanged(frame?.version, pathname);
 
   // The page says which language it is in, as hearth's error page does: the
   // stylesheet picks fonts for Japanese by it. Its title is the frame's.
@@ -128,7 +125,7 @@ export function Frame() {
   return (
     <>
       {frame ? <Header frame={frame} speaker={speaker} me={me} /> : <Loading />}
-      <Outlet context={{ showSpeaker, me } satisfies FrameSlots} />
+      <Outlet context={{ showSpeaker, me, frame } satisfies FrameSlots} />
       <ScrollRestoration />
     </>
   );

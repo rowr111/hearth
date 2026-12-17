@@ -66,6 +66,11 @@ export function useLoaded<T>(path: string, retryMs: number): T | undefined {
 // What hearth said last at each path, shown at once when a page is shown again.
 const remembered = new Map<string, unknown>();
 
+// What hearth said last at `path`, if anything.
+export function saved<T>(path: string): T | undefined {
+  return remembered.get(path) as T | undefined;
+}
+
 // Forget what hearth said at `path`, with any query ("?q=moss"), or everywhere.
 export function forgetAnswers(path?: string) {
   for (const asked of remembered.keys()) {
@@ -108,13 +113,13 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
   // The answer shown, with the path it is from.
   const [answer, setAnswer] = useState<{ path: string; said: T } | undefined>(
     () => {
-      const known = remembered.get(path) as T | undefined;
+      const known = saved<T>(path);
       return known === undefined ? undefined : { path, said: known };
     },
   );
 
   useEffect(() => {
-    const known = remembered.get(path) as T | undefined;
+    const known = saved<T>(path);
     if (known !== undefined) {
       setAnswer({ path, said: known });
     }
@@ -190,7 +195,7 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
   }, [path, everyMs]);
 
   if (answer?.path !== path) {
-    const known = remembered.get(path) as T | undefined;
+    const known = saved<T>(path);
     if (known !== undefined) {
       return known;
     }

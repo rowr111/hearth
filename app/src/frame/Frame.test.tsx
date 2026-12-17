@@ -5,15 +5,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, it, vi } from "vitest";
+import { reloadPage } from "../browser/reload";
 import type { Frame as FrameData } from "../data/frame";
 import { ME_DATA, type Me } from "../data/me";
 import { tunePlaying } from "../sound/tunes";
-import { fakeHearth, setHidden } from "../testing/testing";
-import { Frame, useMe, useReloadWhenChanged, useSpeaker } from "./Frame";
+import { FRAME, inFrame, JAPANESE } from "../testing/frame";
+import { setHidden } from "../testing/testing";
+import { useMe, useReloadWhenChanged, useSpeaker } from "./Frame";
 
 vi.mock("../sound/tunes");
+vi.mock("../browser/reload", () => ({ reloadPage: vi.fn() }));
 
 // A page that puts the speaker in the frame's corner, as the Town page does.
 function WithSpeaker() {
@@ -26,65 +28,20 @@ function WhoIsIn() {
   return <main>Logged in: {useMe()?.name ?? "no one"}</main>;
 }
 
-// "Japanese", written in Japanese, as the picker shows it.
-const JAPANESE = String.fromCodePoint(0x65e5, 0x672c, 0x8a9e);
-
-const FRAME: FrameData = {
-  version: "first",
-  lang: "en",
-  title: "hearth: Juniper",
-  name: "Juniper",
-  subtitle: "the raccoon, at home in hearth",
-  menu: [
-    { path: "/", label: "Town" },
-    { path: "/details", label: "Details" },
-    { path: "/self", label: "Who Juniper is" },
-    { path: "/friends", label: "Friends" },
-    { path: "/note", label: "Leave a note", phone: true },
-    { path: "/?gift=1", label: "Leave a gift", phone: true, loggedIn: true },
-  ],
-  menuLabel: "Menu",
-  languages: {
-    label: "Language",
-    choices: [
-      { code: "en", label: "ENG", name: "English" },
-      { code: "ja", label: JAPANESE, name: JAPANESE },
-    ],
-  },
-  speaker: {
-    label: "Sound",
-    on: "On",
-    off: "Off",
-    waiting: "Wait",
-    volume: "Volume",
-  },
-};
-
 // The frame at `path`, with who is logged in and the frame hearth gives (null for
 // none yet).
-function showAt(
-  path: string,
-  me: Me = { name: null },
-  frame: FrameData | null = FRAME,
-) {
-  fakeHearth((asked) => (asked === ME_DATA ? me : (frame ?? undefined)));
-  // jsdom cannot scroll, which ScrollRestoration does between pages.
-  vi.stubGlobal("scrollTo", vi.fn());
-  const router = createMemoryRouter(
+function showAt(path: string, me?: Me, frame?: FrameData | null) {
+  inFrame(
     [
-      {
-        Component: Frame,
-        children: [
-          { path: "/", Component: WithSpeaker },
-          { path: "/details", element: <main>The page</main> },
-          { path: "/self", element: <main>Who it is</main> },
-          { path: "/about", Component: WhoIsIn },
-        ],
-      },
+      { path: "/", Component: WithSpeaker },
+      { path: "/details", element: <main>The page</main> },
+      { path: "/self", element: <main>Who it is</main> },
+      { path: "/about", Component: WhoIsIn },
     ],
-    { initialEntries: [path] },
+    path,
+    me,
+    frame,
   );
-  render(<RouterProvider router={router} />);
 }
 
 it("names the resident, and says the page's language and title", async () => {
@@ -261,11 +218,11 @@ it("tells the page it shows who is logged in, once it knows", async () => {
   await screen.findByText("Logged in: Kit");
 });
 
-// The reload on a new version, with `reload` standing in for the browser's, at
-// `version` and `pathname` until rerendered with others.
-function reloading(reload: () => void) {
+// The reload on a new version, at `version` and `pathname` until rerendered with
+// others.
+function reloading() {
   return renderHook(
-    ({ version, pathname }) => useReloadWhenChanged(version, pathname, reload),
+    ({ version, pathname }) => useReloadWhenChanged(version, pathname),
     {
       initialProps: {
         version: undefined as string | undefined,
@@ -276,8 +233,8 @@ function reloading(reload: () => void) {
 }
 
 it("loads the page again once hearth gives another version, at the next page", () => {
-  const reload = vi.fn();
-  const { rerender } = reloading(reload);
+  const reload = vi.mocked(reloadPage);
+  const { rerender } = reloading();
   rerender({ version: "first", pathname: "/" });
   rerender({ version: "first", pathname: "/details" });
   expect(reload).not.toHaveBeenCalled();
@@ -289,8 +246,8 @@ it("loads the page again once hearth gives another version, at the next page", (
 });
 
 it("loads a new version once the tab is hidden, unless that would lose something", async () => {
-  const reload = vi.fn();
-  const { rerender } = reloading(reload);
+  const reload = vi.mocked(reloadPage);
+  const { rerender } = reloading();
   rerender({ version: "first", pathname: "/" });
   await setHidden(true);
   await setHidden(false);

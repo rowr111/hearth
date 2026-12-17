@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { keep, keepList, kept, keptList } from "./kept";
+import { keep, keepForTab, keepList, kept, keptForTab, keptList } from "./kept";
 
 it("keeps text by its name, in place of what was kept by it before", () => {
   expect(kept("hearth test")).toBeNull();
@@ -16,6 +16,15 @@ it("in a browser that keeps nothing, has nothing kept, and never fails", () => {
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(refused);
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(refused);
   expect(() => keep("hearth test", "one")).not.toThrow();
+  expect(kept("hearth test")).toBeNull();
+  expect(() => keepForTab("hearth test", "one")).not.toThrow();
+  expect(keptForTab("hearth test")).toBeNull();
+});
+
+it("keeps text for this tab alone apart from what is kept for good", () => {
+  keepForTab("hearth test", "for now");
+  expect(keptForTab("hearth test")).toBe("for now");
+  expect(window.sessionStorage.getItem("hearth test")).toBe("for now");
   expect(kept("hearth test")).toBeNull();
 });
 

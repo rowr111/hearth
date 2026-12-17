@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import "../../web/style.css";
-import { Frame } from "./frame/Frame";
+import { appRoutes } from "./frame/routes";
 import { About } from "./pages/About";
 import { Days } from "./pages/Days";
 import { Details } from "./pages/Details";
@@ -29,22 +29,19 @@ import {
   WHO_IT_IS,
 } from "./paths";
 
-const router = createBrowserRouter([
-  {
-    Component: Frame,
-    children: [
-      { path: TOWN, Component: Town },
-      { path: DETAILS, Component: Details },
-      { path: WHO_IT_IS, Component: WhoItIs },
-      { path: DAYS, Component: Days },
-      { path: MEMORIES, Component: Memories },
-      { path: NOTE, Component: Note },
-      { path: FRIENDS, Component: Friends },
-      { path: LETTERS, Component: Letters },
-      { path: ABOUT, Component: About },
-    ],
-  },
-]);
+const router = createBrowserRouter(
+  appRoutes([
+    { path: TOWN, Component: Town },
+    { path: DETAILS, Component: Details },
+    { path: WHO_IT_IS, Component: WhoItIs },
+    { path: DAYS, Component: Days },
+    { path: MEMORIES, Component: Memories },
+    { path: NOTE, Component: Note },
+    { path: FRIENDS, Component: Friends },
+    { path: LETTERS, Component: Letters },
+    { path: ABOUT, Component: About },
+  ]),
+);
 
 const root = document.getElementById("root");
 if (root === null) {

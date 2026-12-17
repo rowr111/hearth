@@ -212,14 +212,20 @@ export async function setHidden(hidden: boolean) {
 }
 
 // `page` rendered in a router at `path` (its route is the path without the query),
-// under a frame sharing `frame` (by default, no speaker and no one logged in).
+// under a frame sharing `frame` (by default, no speaker, no one logged in, and no
+// frame come yet).
 export function inApp(
   page: ReactElement,
   path = "/",
   frame: Partial<FrameSlots> = {},
 ) {
   const route = path.split("?")[0];
-  const shared: FrameSlots = { showSpeaker: () => {}, me: undefined, ...frame };
+  const shared: FrameSlots = {
+    showSpeaker: () => {},
+    me: undefined,
+    frame: undefined,
+    ...frame,
+  };
   const router = createMemoryRouter(
     [
       {
