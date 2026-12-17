@@ -1,6 +1,5 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
 import {
   canSign,
   codeKey,
@@ -21,8 +20,8 @@ import {
 } from "../testing/testing";
 import { Friends } from "./Friends";
 
-// Where this device keeps its pairing: the browser's database, which the tests
-// have none of, and what it signs with it, said by each test.
+// The device's kept pairing and its signing stood in for (jsdom has no IndexedDB);
+// each test says what is kept.
 vi.mock("../asking/signing", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../asking/signing")>()),
   canSign: vi.fn(() => true),
@@ -114,16 +113,14 @@ const SEARCHED: FriendsPage = {
   },
 };
 
-// hearth, as the page sees it: the page's data at /api/friends (searched, or asking
-// whether to revoke an invite, as the address asks), and `answer` to whatever the
-// page sends it; every request kept.
+// hearth: the page's data (searched, asking whether to revoke an invite, or both, as
+// the address asks), and `answer` to every form.
 function hearth(
   answer: Posted = {
     status: 200,
     body: { said: "Mossy's invite is revoked." },
   },
 ) {
-  // Searched, asking, or both, as the address asks.
   return fakeHearth(
     (path) => ({
       ...(path.includes("revoke=") ? BUSY : QUIET),
@@ -139,11 +136,7 @@ function showAt(path: string) {
 }
 
 afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-  vi.mocked(canSign).mockReturnValue(true);
-  vi.mocked(keepPairing).mockClear();
+  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 it("shows everyone with an invite on a card of its own when nothing needs the owner", async () => {
@@ -301,7 +294,6 @@ it("at the front door, invites someone new, and shows their link once, to copy",
   expect(writeText).toHaveBeenCalledWith(LINK);
   // Said on the invite's card alone.
   expect(document.querySelector(".friends .sent")).toBeNull();
-  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 it("at the front door, asks a new link for a friend, and shows it on the invite's card", async () => {
@@ -413,9 +405,8 @@ it("at the front door, pairs the device the owner is on with a code typed in", a
   expect(
     await screen.findByText("This device is paired as tablet."),
   ).toBeTruthy();
-  // With the public half of a key of the device's own, signed with the code's
-  // key, as a device not yet paired, which keeps its own key's private half once
-  // hearth has paired it; the code never sent.
+  // Its own key's public half, signed with the code's key (the code never sent);
+  // once paired, it keeps the private half.
   expect(sent(asked)).toEqual([
     [
       "/api/pair",

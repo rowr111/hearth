@@ -1,5 +1,5 @@
 import { cleanup, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { forgetAnswers } from "../asking/asking";
 import type { WhoItIs as WhoItIsData } from "../data/whoItIs";
 import { columns, fakeHearth, inApp, listed } from "../testing/testing";
@@ -116,12 +116,6 @@ function hearthSays(shown: WhoItIsData) {
 function showPage() {
   inApp(<WhoItIs />, "/self");
 }
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
 
 it("shows who it is, as text, each part where the stylesheet expects it", async () => {
   hearthSays(SHOWN);

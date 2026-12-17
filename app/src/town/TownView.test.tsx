@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
+import { expect, it, vi } from "vitest";
 import { putOn } from "../sound/town";
 import { tunePath } from "../sound/tunes";
 import { fakeHearth, TOWN_WORDS } from "../testing/testing";
@@ -13,14 +12,6 @@ vi.mock("../sound/town", () => ({
   playable: () => true,
   putOn: vi.fn(),
 }));
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-  vi.clearAllMocks();
-  window.localStorage.clear();
-});
 
 // The smallest town the frame shows; there is no canvas here to draw it on.
 const ART: Art = { tile: 32, palette: {}, tiles: {}, objects: {}, sprites: {} };

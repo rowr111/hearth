@@ -22,7 +22,6 @@ vi.mock("./tunes", () => ({
 }));
 
 afterEach(() => {
-  window.localStorage.clear();
   sound.on = false;
 });
 

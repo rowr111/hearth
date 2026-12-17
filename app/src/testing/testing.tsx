@@ -1,9 +1,5 @@
-// What the app's tests share: moments as hearth sends them; a list as hearth sends
-// it; a letter, a conversation, and a list of them with the ones before its latest,
-// as hearth sends them; the town's own words;
-// popups the test browser can open; hearth, as a page sees it, answering what the
-// page asks for and what it sends; what a page sent; a page shown at its address in
-// the app, under a frame; and a page's cards, column by column.
+// What the app's tests share: hearth's values (moments, lists, letters, the town's
+// words), a stand-in hearth, and a page rendered in the app.
 
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -51,20 +47,6 @@ export const TOWN_WORDS: TownWords = {
   },
 };
 
-// The test browser has no dialogs to open as popups: here one opens and closes by
-// its open attribute, saying when it closes, as browsers do.
-export function popupDialogs() {
-  HTMLDialogElement.prototype.showModal = function showModal(
-    this: HTMLDialogElement,
-  ) {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
-    this.removeAttribute("open");
-    this.dispatchEvent(new Event("close"));
-  };
-}
-
 // A section that lists things, as hearth sends it.
 export function listed<T>(
   heading: string,
@@ -74,8 +56,7 @@ export function listed<T>(
   return { heading, items, nothing };
 }
 
-// A letter as hearth sends it: a note from Mossy, written in the evening and
-// passed by its check, but for what `letter` says.
+// A letter: Mossy's note, passed, but for what `letter` says.
 export function letterItem(
   letter: Pick<LetterItem, "id" | "said"> & Partial<LetterItem>,
 ): LetterItem {
@@ -90,8 +71,8 @@ export function letterItem(
   };
 }
 
-// A conversation of `items` as hearth sends it: between Juniper and Mossy, short,
-// answering nothing on the noticeboard and with no form, but for what `more` says.
+// A conversation of `items` between Juniper and Mossy, answering no pin and with no
+// form, but for what `more` says.
 export function conversationOf(
   id: number,
   items: LetterItem[],
@@ -109,8 +90,7 @@ export function conversationOf(
   };
 }
 
-// A list of conversations as hearth sends it: under `heading`, or `nothing` with
-// none, and none before them but for what `earlier` says.
+// A list of conversations, none before them unless `earlier` says.
 export function conversationList(
   heading: string,
   items: Conversation[],
@@ -120,9 +100,8 @@ export function conversationList(
   return { ...listed(heading, items, nothing), earlier };
 }
 
-// The conversations before a list's latest as hearth sends them: 2026, open, with
-// November in it, and its `items` if the page has it open; and 2025, folded away,
-// with December in it.
+// The conversations before a list's latest: 2026 open, its November holding
+// `items`; 2025 folded.
 export function earlierLetters(
   items: Conversation[] | null = null,
 ): EarlierLetters {
@@ -159,12 +138,11 @@ export function earlierLetters(
   };
 }
 
-// What hearth says to what a page sends it: its status, and what it says.
+// hearth's answer to a form: its status and body.
 export type Posted = { status: number; body: unknown };
 
-// hearth, as a page sees it: what it says at each path a page asks for (`answers`,
-// nothing for one it does not answer), and what it says to whatever a page sends it
-// (`posted`); every request kept.
+// fetch, stubbed as hearth: `answers` gives what it says at each path (undefined for
+// no answer), `posted` its answer to every form; each request is recorded.
 export function fakeHearth(
   answers: (path: string) => unknown,
   posted: Posted = { status: 200, body: { said: "Done." } },
@@ -184,16 +162,15 @@ export function fakeHearth(
   return asked;
 }
 
-// What a page sent hearth: each request it posted, and its fields.
+// Each form a page posted: its path and fields.
 export function sent(asked: ReturnType<typeof fakeHearth>) {
   return asked.mock.calls
     .filter(([, init]) => init?.method === "POST")
     .map(([path, init]) => [path, JSON.parse(String(init?.body))]);
 }
 
-// `page` shown in the app at `path`, as the browser's address (its route is the
-// path without what it asks), under a frame offering it `frame`'s slots (by
-// default, ones that show nothing).
+// `page` rendered in a router at `path` (its route is the path without the query),
+// under a frame offering it `frame`'s slots.
 export function inApp(
   page: ReactElement,
   path = "/",
@@ -213,8 +190,7 @@ export function inApp(
   return router;
 }
 
-// The page's cards, column by column: each column's cards by class, or a card's own
-// class where it stands alone.
+// Each column's cards by class, or a lone card's own class.
 export function columns() {
   return [...document.querySelectorAll("main > *")].map((part) =>
     part.className === "column"

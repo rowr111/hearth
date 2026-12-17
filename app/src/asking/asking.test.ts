@@ -1,4 +1,4 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   ASK_AGAIN_MS,
@@ -32,10 +32,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
-  forgetAnswers();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "hidden");
 });
 

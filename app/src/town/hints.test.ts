@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   clickedHints,
   hintsSeen,
@@ -6,11 +6,6 @@ import {
   lessMotion,
   seeHints,
 } from "./hints";
-
-afterEach(() => {
-  window.localStorage.clear();
-  vi.unstubAllGlobals();
-});
 
 it("remembers once this browser has seen the hints", () => {
   expect(hintsSeen()).toBe(false);

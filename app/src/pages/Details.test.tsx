@@ -1,6 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
+import { render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
 import type { Details as DetailsData, Told } from "../data/details";
 import { fakeHearth, MORNING } from "../testing/testing";
 import { Details } from "./Details";
@@ -48,12 +47,6 @@ const TOLD: Told = {
 function hearthSays(details: DetailsData) {
   fakeHearth(() => details);
 }
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
 
 it("shows its thinking, what it holds and its feed, as text", async () => {
   hearthSays(DETAILS);

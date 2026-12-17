@@ -44,5 +44,11 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Run with every test file. Before each test, every mock goes back to how it was
+    // made, spies are restored and stubbed globals put back.
+    setupFiles: ["./src/testing/setup.ts"],
+    mockReset: true,
+    restoreMocks: true,
+    unstubGlobals: true,
   },
 });

@@ -1,13 +1,12 @@
 import {
   act,
-  cleanup,
   fireEvent,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { askAgain, forgetAnswers } from "../asking/asking";
+import { expect, it } from "vitest";
+import { askAgain } from "../asking/asking";
 import type { LettersPage } from "../data/letters";
 import type {
   Conversation,
@@ -59,12 +58,6 @@ function showLetters(shown: LettersPage) {
   fakeHearth(() => shown);
   inApp(<Letters />, "/letters");
 }
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
 
 it("shows every conversation everyone may see, on one card", async () => {
   showLetters(SHOWN);
@@ -202,8 +195,8 @@ const YOURS: ConversationList = conversationList(
   "You have not written to Juniper yet.",
 );
 
-// Letters as a friend at the front door sees it: the form to write beside the
-// letters, their own conversations first and everyone else's after.
+// Letters as a friend at the front door sees it: the form, then their own
+// conversations, then everyone else's.
 const FRIENDS: LettersPage = {
   ...SHOWN,
   about: "Everyone who visits can read these, once they have been checked.",

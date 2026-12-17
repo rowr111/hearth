@@ -1,14 +1,9 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
 import { fakeHearth, inApp } from "../testing/testing";
 import { AskedPage, Items, Page, Question, ToPage } from "./shown";
 
 afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
@@ -100,8 +95,7 @@ it("keeps a link to one of the app's pages in the app, its place on it too", () 
       <ToPage link={{ href: "https://open-meteo.com/", text: "Open-Meteo" }} />
     </>,
   );
-  // The app's own (routed: it carries no mark of being loaded as a page), with what
-  // it asks.
+  // The app's own pages go through the router (which marks them), query and all.
   const feed = screen.getByRole("link", { name: "The feed" });
   expect(feed.getAttribute("href")).toBe("/details#feed");
   expect(feed.hasAttribute("data-discover")).toBe(true);

@@ -1,6 +1,5 @@
 import { cleanup, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { TownPanels } from "../data/town";
 import { fakeHearth, inApp, MORNING, TOWN_WORDS } from "../testing/testing";
 import { Town } from "./Town";
@@ -81,8 +80,8 @@ const WAKING: TownPanels = {
 
 let showSpeaker = vi.fn();
 
-// The page under a frame that offers it the header's corner; hearth answering with
-// its panels, and nothing yet for the town itself (jsdom cannot draw it anyway).
+// The page under a frame offering it the header's corner; hearth answering with its
+// panels, and nothing for the town itself.
 function showTown(panels: TownPanels) {
   fakeHearth((path) => (path === "/api/town" ? panels : undefined));
   inApp(<Town />, "/", { showSpeaker });
@@ -90,14 +89,6 @@ function showTown(panels: TownPanels) {
 
 beforeEach(() => {
   showSpeaker = vi.fn();
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-});
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
 it("shows the day, the weather, the needs, its thinking, the feed and what it is doing", async () => {
@@ -120,8 +111,7 @@ it("shows the day, the weather, the needs, its thinking, the feed and what it is
     "considered",
   );
   expect(screen.getByText("a robin sang").className).toBe("what");
-  // Its thought and the feed share the column beside the town, as every page's
-  // columns of cards do.
+  // Its thought and the feed share the column beside the town.
   expect(document.getElementById("panel-right")?.className).toBe(
     "right column",
   );
@@ -132,8 +122,7 @@ it("shows the day, the weather, the needs, its thinking, the feed and what it is
   const bar = document.querySelector("progress");
   expect(bar?.getAttribute("value")).toBe("0.25");
   expect(bar?.getAttribute("aria-label")).toBe("How far along");
-  // When hearth made the page ends the column beside the town, in place of the
-  // page's foot, so the town has the window's whole height.
+  // When hearth made the page ends the column, in place of the page's foot.
   const updated = screen.getByText(PANELS.updated);
   expect(updated.tagName).toBe("FOOTER");
   expect(updated.parentElement?.lastElementChild).toBe(updated);

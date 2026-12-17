@@ -1,5 +1,4 @@
 import {
-  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -7,8 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
+import { expect, it, vi } from "vitest";
 import { FRAME_DATA, type Frame as FrameData } from "../data/frame";
 import { ME_DATA, type Me } from "../data/me";
 import { fakeHearth } from "../testing/testing";
@@ -56,8 +54,7 @@ const FRAME: FrameData = {
 
 function showAt(path: string, me: Me = { name: null }) {
   fakeHearth((asked) => (asked === ME_DATA ? me : FRAME));
-  // jsdom lays nothing out, so it cannot scroll: the frame keeps the reader's
-  // place as they move between pages (see ScrollRestoration).
+  // jsdom cannot scroll, which ScrollRestoration does between pages.
   vi.stubGlobal("scrollTo", vi.fn());
   const router = createMemoryRouter(
     [
@@ -74,12 +71,6 @@ function showAt(path: string, me: Me = { name: null }) {
   );
   render(<RouterProvider router={router} />);
 }
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
 
 it("names the resident, and says the page's language and title", async () => {
   showAt("/details");

@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
 import type { Days as DaysData } from "../data/days";
 import type { PlayedWork, Thought, WorkText } from "../data/shared";
 import { setSound, soundNow } from "../sound/ear";
@@ -11,15 +10,11 @@ import {
   inApp,
   listed,
   MORNING,
-  popupDialogs,
 } from "../testing/testing";
 import { writingPath } from "../works/Works";
 import { Days } from "./Days";
 
-popupDialogs();
-
-// The player makes sound only in a browser, so here it keeps each tune and how to
-// end it.
+// The player stood in for: each tune and how to end it are only noted.
 vi.mock("../sound/tunes", () => ({ playTune: vi.fn(), stopTune: vi.fn() }));
 
 const TUNE: PlayedWork = {
@@ -155,8 +150,7 @@ const OPEN: DaysData = {
   },
 };
 
-// What hearth gives of today's writing: a poem, and a serial's part opening at
-// its own.
+// Today's writing as hearth gives it: a poem, and a serial opening at its part.
 const TEXTS: Record<string, WorkText> = {
   [writingPath(7)]: {
     parts: [
@@ -200,10 +194,9 @@ function showAt(path: string) {
   return inApp(<Days />, path);
 }
 
+// Playing a tune turns the sound on; the ear keeps that past the test.
 afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
+  setSound(false);
 });
 
 it("offers the frame its speaker, for its tunes, and takes it back when it goes", async () => {
@@ -367,14 +360,12 @@ it("plays what it made up with its button, and stops it", async () => {
 });
 
 it("turns the sound on as a tune is played, if it was off, so it is heard", async () => {
-  setSound(false);
   hearthSays(CLOSED);
   showAt("/days");
   fireEvent.click(await screen.findByRole("button", { name: "Play" }));
-  // On (waiting to be heard, as jsdom has no sound to play it with), and kept so.
+  // On (waiting to be heard, as jsdom has no sound), and kept so.
   expect(soundNow()).not.toBe("off");
   expect(window.localStorage.getItem("hearth sound")).toBe("on");
-  setSound(false);
 });
 
 it("lists a reworked tune's earlier versions under it, each to play", async () => {

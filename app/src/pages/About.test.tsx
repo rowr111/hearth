@@ -1,6 +1,5 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect, it } from "vitest";
 import type { AboutPage } from "../data/about";
 import { ME_DATA, type Me } from "../data/me";
 import { fakeHearth, inApp } from "../testing/testing";
@@ -52,14 +51,7 @@ function hearthSays(me: Me) {
   fakeHearth((asked) => (asked === ME_DATA ? me : SHOWN));
 }
 
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
-
-// Click the question `question`, as a reader does, to open its answer or close it:
-// the question's own fold.
+// Click `question`'s heading, opening or closing its fold.
 function click(question: string) {
   const heading = screen.getByRole("heading", { name: question });
   fireEvent.click(heading);

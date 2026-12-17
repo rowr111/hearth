@@ -1,10 +1,5 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { keep, keepList, kept, keptList } from "./kept";
-
-afterEach(() => {
-  window.localStorage.clear();
-  vi.restoreAllMocks();
-});
 
 it("keeps text by its name, in place of what was kept by it before", () => {
   expect(kept("hearth test")).toBeNull();

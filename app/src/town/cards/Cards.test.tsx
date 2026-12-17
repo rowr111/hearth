@@ -1,15 +1,9 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../../asking/asking";
+import { expect, it, vi } from "vitest";
 import type { PlayedWork, WorkText, WrittenWork } from "../../data/shared";
 import type { TownCards } from "../../data/town";
 import { playTune, stopTune } from "../../sound/tunes";
-import {
-  fakeHearth,
-  inApp,
-  MORNING,
-  popupDialogs,
-} from "../../testing/testing";
+import { fakeHearth, inApp, MORNING } from "../../testing/testing";
 import { writingPath } from "../../works/Works";
 import {
   BookshelfPopup,
@@ -22,9 +16,7 @@ import {
   WritingPopup,
 } from "./Cards";
 
-popupDialogs();
-
-// The player makes sound only in a browser, so here it only notes each tune.
+// The player stood in for: each tune is only noted.
 vi.mock("../../sound/tunes", () => ({
   playTune: vi.fn(),
   stopTune: vi.fn(),
@@ -50,8 +42,7 @@ function tune(number: number, title: string, datetime: string) {
   } satisfies PlayedWork;
 }
 
-// A poem on its own; each needs its own `datetime`, as the list tells them apart
-// by it.
+// A poem; each needs its own `datetime`, which the list tells them apart by.
 function piece(number: number, title: string, datetime: string) {
   return {
     number,
@@ -426,12 +417,6 @@ function show(name: CardName, cards: TownCards = CARDS) {
   inApp(<TownCard name={name} cards={cards} />);
 }
 
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
-
 it("shows the mailbox's letters folded to who, when and their start", () => {
   show("mail");
   expect(screen.getByText("The mailbox").tagName).toBe("H3");
@@ -523,7 +508,6 @@ it("says when a card has nothing in it", () => {
 });
 
 it("opens the jukebox's tunes in a popup, each to play, and stops them on close", () => {
-  vi.mocked(stopTune).mockClear();
   const closed = vi.fn();
   inApp(<JukeboxPopup card={CARDS.jukebox} onClose={closed} />);
   expect(screen.getByRole("heading", { name: "The jukebox" })).toBeTruthy();
@@ -547,7 +531,6 @@ it("opens the jukebox's tunes in a popup, each to play, and stops them on close"
 });
 
 it("opens the record crate's tunes by month, each to play, and stops them on close", () => {
-  vi.mocked(stopTune).mockClear();
   const closed = vi.fn();
   inApp(<CratePopup card={CARDS.crate} onClose={closed} />);
   expect(

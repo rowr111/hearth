@@ -1,6 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { forgetAnswers } from "../asking/asking";
+import { render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
 import type { Memories as MemoriesData } from "../data/memories";
 import { fakeHearth, MORNING as LONG_AGO } from "../testing/testing";
 import { Memories } from "./Memories";
@@ -42,12 +41,6 @@ const SHOWN: MemoriesData = {
 function hearthSays(shown: MemoriesData) {
   fakeHearth(() => shown);
 }
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
 
 it("shows each memory with how strong it is, when, what, and how it felt", async () => {
   hearthSays(SHOWN);

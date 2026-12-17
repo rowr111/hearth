@@ -1,11 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { volumeNow } from "./ear";
 import { Speaker } from "./Speaker";
 import { stopTune } from "./tunes";
 
-// The player, which makes sound only in a browser, stood in for: what is stopped
-// is only noted.
+// The player stood in for: what is stopped is only noted.
 vi.mock("./tunes", () => ({ stopTune: vi.fn() }));
 
 const WORDS = {
@@ -16,18 +15,13 @@ const WORDS = {
   volume: "Volume",
 };
 
-afterEach(() => {
-  cleanup();
-  window.localStorage.clear();
-});
-
 it("turns the sound on and off, and remembers the choice", () => {
   render(<Speaker words={WORDS} />);
   const speaker = screen.getByRole("button", { name: "Sound" });
   expect(speaker.getAttribute("aria-pressed")).toBe("false");
   expect(speaker.title).toBe("Sound off");
   fireEvent.click(speaker);
-  // On, but not heard yet (jsdom has no sound to play it with): dimmed, saying so.
+  // On, but not heard yet (jsdom has no sound): dimmed, saying so.
   expect(speaker.getAttribute("aria-pressed")).toBe("true");
   expect(speaker.title).toBe("Click anywhere to hear the sounds");
   expect(speaker.className).toBe("sound-toggle waiting");
@@ -41,7 +35,6 @@ it("turns the sound on and off, and remembers the choice", () => {
 it("never stops a tune playing as the sound is turned on or off (off, it goes on unheard)", () => {
   render(<Speaker words={WORDS} />);
   const speaker = screen.getByRole("button", { name: "Sound" });
-  vi.mocked(stopTune).mockClear();
   fireEvent.click(speaker);
   fireEvent.click(speaker);
   expect(stopTune).not.toHaveBeenCalled();

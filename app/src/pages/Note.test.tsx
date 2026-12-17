@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { forgetAnswers } from "../asking/asking";
 import type { NotePage } from "../data/note";
 import type { WriteBack } from "../data/shared";
@@ -149,9 +149,8 @@ const ASKING: NotePage = {
   },
 };
 
-// hearth, as the page sees it: the page's data at /api/note (with the question
-// whether to take a letter down when it is asked), and `answer` to whatever the
-// page sends it, by its status; every request kept.
+// hearth: the page's data (with the take-down question when the address asks it),
+// and `answer` to every form.
 function hearth(
   answer: Posted = {
     status: 200,
@@ -168,12 +167,6 @@ function hearth(
 function showAt(path: string) {
   return inApp(<Note />, path);
 }
-
-afterEach(() => {
-  cleanup();
-  forgetAnswers();
-  vi.unstubAllGlobals();
-});
 
 it("shows the form, the owner's conversations and everyone else's, each on its own card", async () => {
   hearth();

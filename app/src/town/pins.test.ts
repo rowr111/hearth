@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from "vitest";
 const SEEN_PINS = "hearth seen pins";
 
 afterEach(() => {
-  window.localStorage.clear();
   vi.resetModules();
 });
 

@@ -1,10 +1,8 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { fireEvent, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
 import type { GiftForm } from "../data/town";
-import { fakeHearth, inApp, popupDialogs, sent } from "../testing/testing";
+import { fakeHearth, inApp, sent } from "../testing/testing";
 import { LeaveGift } from "./Gifts";
-
-popupDialogs();
 
 const FORM: GiftForm = {
   token: "the-token",
@@ -52,11 +50,6 @@ const FORM: GiftForm = {
 
 const LEFT =
   "You left a brass bell in the willow's hollow for Juniper to find.";
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
 
 function dialog() {
   return document.querySelector("dialog");

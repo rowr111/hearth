@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { TuneNotes } from "../data/shared";
 import { askTune, hertz, playTune, stopTune, tunePath } from "./tunes";
 
@@ -86,9 +86,12 @@ function started() {
 }
 
 beforeAll(() => {
+  vi.useFakeTimers();
+});
+
+beforeEach(() => {
   vi.stubGlobal("AudioContext", FakeEar);
   vi.stubGlobal("fetch", asked);
-  vi.useFakeTimers();
 });
 
 afterEach(() => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 // A stand-in for the browser's sound, keeping the volume's node: where it goes, and
 // how loud it is set.
@@ -38,11 +38,6 @@ async function loaded() {
 
 beforeEach(() => {
   vi.stubGlobal("AudioContext", FakeEar);
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  window.localStorage.clear();
 });
 
 it("sends everything it plays out through one volume, at the first one until set", async () => {
