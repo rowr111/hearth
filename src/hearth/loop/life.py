@@ -195,8 +195,8 @@ class Life:
             self.memory.note(
                 at,
                 "noticed",
-                text,
                 place,
+                text,
                 REREAD_MEMORY_STRENGTH,
                 person=person,
                 letter=letter,

@@ -47,8 +47,7 @@ class Outdoors:
         now and then, and `chores` how the town's chores stand; each, if any."""
         self.life = life
         self.weather_source = weather
-        # The weather heard before a restart, while it still counts, to tell whether
-        # the first heard has turned.
+        # The weather heard before a restart, if recent, so a turn can be told.
         self.weather: Weather | None = (
             still_counts(weather.known, real_clock(life.clock).now())
             if weather is not None
@@ -57,8 +56,7 @@ class Outdoors:
         # When the sleep it was last woken from began, so a wild night wakes it once.
         self._woken_from: datetime | None = None
         self.happener = happener
-        # When the next happening comes, and the last few days' happenings, which
-        # none may be like; kept, so a restart neither brings one early nor repeats.
+        # The next happening's time, and recent ones not to repeat, kept over restarts.
         saved_happenings = load_state_value(life.conn, "happenings") or {}
         upcoming = saved_happenings.get("next")
         self.next_happening = datetime.fromisoformat(upcoming) if upcoming else None
@@ -120,7 +118,7 @@ class Outdoors:
         if self.weather is None or not self.weather.wet:
             return
         text = f"{WETTED[self.weather.kind]} {outside.where}"
-        self.life.memory.note(at, "noticed", text, place, WET_MEMORY_STRENGTH)
+        self.life.memory.note(at, "noticed", place, text, WET_MEMORY_STRENGTH)
 
     def wake_in_a_wild_night(self, now: datetime) -> bool:
         """A storm or a strong wind wakes it once a sleep, leaving it less rested.
@@ -140,7 +138,7 @@ class Outdoors:
         self.life.advance_needs(self.life.needs, now, underway.move)
         self.life.needs.nudge({"rest": WOKEN_REST})
         self.life.memory.note(
-            now, "noticed", text, self.life.place, WOKEN_MEMORY_STRENGTH
+            now, "noticed", self.life.place, text, WOKEN_MEMORY_STRENGTH
         )
         return True
 
@@ -205,6 +203,6 @@ class Outdoors:
             out = self.chores.newly_out(now)
             for chore in out:
                 self.life.memory.note(
-                    now, "noticed", chore.out, self.life.place, CHORE_MEMORY_STRENGTH
+                    now, "noticed", self.life.place, chore.out, CHORE_MEMORY_STRENGTH
                 )
         return bool(out)

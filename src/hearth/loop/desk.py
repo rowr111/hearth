@@ -145,7 +145,7 @@ class Desk(Maker):
                 )
                 return
             work, text = made
-            memory.note(at, "did", text, place, WORK_MEMORY_STRENGTH)
+            memory.note(at, "did", place, text, WORK_MEMORY_STRENGTH)
         self.made = work
         log.info("Wrote %s of %d words.", work.form, len(work.body.split()))
 

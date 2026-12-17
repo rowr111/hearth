@@ -284,7 +284,7 @@ class Mail:
                 )
                 return
             text = f'pinned a {pin.kind} on the noticeboard: "{pin.text}"'
-            self.life.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
+            self.life.memory.note(at, "did", place, text, PIN_MEMORY_STRENGTH)
 
     def take_down(self, at: datetime, place: str) -> None:
         """Take one thing down from the noticeboard."""
@@ -317,4 +317,4 @@ class Mail:
             return
         answered = ", answered" if pin.answered_at else ""
         text = f'took "{excerpt(pin.text)}" down from the noticeboard{answered}'
-        self.life.memory.note(at, "did", text, place, PIN_MEMORY_STRENGTH)
+        self.life.memory.note(at, "did", place, text, PIN_MEMORY_STRENGTH)

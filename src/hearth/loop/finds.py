@@ -1,7 +1,5 @@
-"""What the resident comes across exploring (see town.finds and thinking.finder):
-what it finds or sees, what it keeps, making room or putting back what it holds, and
-turning over what it kept. A gift (see loop.gifts) is kept or put back the same way;
-food is never kept, and is eaten if still in its paws at bedtime."""
+"""What the resident comes across exploring (see town.finds and thinking.finder),
+keeps, puts back or turns over; a gift (see loop.gifts) is kept the same way."""
 
 import logging
 from datetime import date, datetime
@@ -68,15 +66,13 @@ class Finding:
             text, strength = f"saw {find.text}", SIGHT_MEMORY_STRENGTH
         with transaction(self.life.conn):
             self.finds.record(find, at, made_up)
-            self.life.memory.note(at, "noticed", text, place, strength)
+            self.life.memory.note(at, "noticed", place, text, strength)
         if made_up:
             log.info("Came across something made up: %s.", find.text)
 
     def keep_held(self, at: datetime, at_bedtime: bool = False) -> None:
-        """Keep what it is holding, if anything: on choosing to, or because it is
-        still in its paws at bedtime. Making room for it, keeping it and remembering
-        it go in together, or none of them. Food is never kept: still in its paws at
-        bedtime, it is eaten."""
+        """Keep what it is holding, if anything, by choice or at bedtime (making room,
+        keeping and remembering go in together); food is eaten at bedtime instead."""
         if self.finds is None:
             return
         with transaction(self.life.conn):
@@ -90,8 +86,8 @@ class Finding:
                     self.life.memory.note(
                         at,
                         "noticed",
-                        text,
                         self.life.place,
+                        text,
                         SIGHT_MEMORY_STRENGTH,
                         person=eaten.given_by,
                     )
@@ -125,10 +121,8 @@ class Finding:
             )
 
     def keep_what_is_still_held(self, now: datetime) -> bool:
-        """Keep anything still held from an earlier day (days begin at 4 am), for a
-        night it did not sleep. Returns True if it kept something. Only looked at
-        once a day, when the day changes: only then can a held find be an earlier
-        day's."""
+        """Keep anything still held from an earlier day, for a night it did not sleep;
+        whether it kept something. Looked at once a day, as the day changes."""
         if self.finds is None or self._held_looked_on == reflection_day(now):
             return False
         self._held_looked_on = reflection_day(now)
@@ -148,7 +142,7 @@ class Finding:
         if going is None:
             return
         text = f"let {going.name} go to make room for {keeping.name}"
-        self.life.memory.note(at, "noticed", text, going.place, SIGHT_MEMORY_STRENGTH)
+        self.life.memory.note(at, "noticed", going.place, text, SIGHT_MEMORY_STRENGTH)
         log.info(
             "Made room in the collection: let %s go for %s.", going.name, keeping.name
         )
@@ -172,8 +166,8 @@ class Finding:
             self.life.memory.note(
                 at,
                 "noticed",
-                text,
                 left.place,
+                text,
                 SIGHT_MEMORY_STRENGTH,
                 person=left.given_by,
             )

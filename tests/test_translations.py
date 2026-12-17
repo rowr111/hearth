@@ -382,7 +382,7 @@ def test_what_came_of_a_forgotten_letter_waits_no_more(conn):
     note = Letters(conn).leave(KEEPER, at(1), "Mind the stove.")
     memory = Memory(conn)
     text = "read the Keeper's note about the stove"
-    memory.note(at(2), "noticed", text, "home", 0.5, letter=note.id)
+    memory.note(at(2), "noticed", "home", text, 0.5, letter=note.id)
     assert {(text, FEED), (text, "one of {resident}'s memories")} <= queued(conn)
     memory.forget_letters([note.id])
     assert text not in {source for source, _ in queued(conn)}

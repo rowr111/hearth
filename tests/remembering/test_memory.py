@@ -323,8 +323,8 @@ def test_keeping_puts_a_memory_in_new_words_and_happens_once(memory):
 
 
 def test_a_note_goes_in_the_feed_and_is_remembered_in_the_same_words(memory):
-    memory.note(START, "noticed", "saw a heron", "stream", 0.6)
-    memory.note(START, "did", "kept a blue feather", "garden", 0.6, big=True)
+    memory.note(START, "noticed", "stream", "saw a heron", 0.6)
+    memory.note(START, "did", "garden", "kept a blue feather", 0.6, big=True)
     assert [(e.kind, e.text) for e in memory.recent_feed()] == [
         ("noticed", "saw a heron"),
         ("did", "kept a blue feather"),
@@ -345,7 +345,7 @@ def test_a_big_moment_that_cannot_be_kept_is_not_made_at_all(
     monkeypatch.setattr(Memory, "keep", locked)
     with pytest.raises(sqlite3.OperationalError):
         if noted:
-            memory.note(START, "did", "kept a blue feather", "garden", 0.6, big=True)
+            memory.note(START, "did", "garden", "kept a blue feather", 0.6, big=True)
         else:
             memory.remember(START, "home", "finished the pocket watch", 0.5, big=True)
     assert memories(memory) == []
@@ -354,7 +354,7 @@ def test_a_big_moment_that_cannot_be_kept_is_not_made_at_all(
 
 def test_a_note_is_put_in_the_feed_and_remembered_or_neither(memory):
     with pytest.raises(sqlite3.IntegrityError):  # a strength no memory can have
-        memory.note(START, "noticed", "saw a heron", "stream", -1.0)
+        memory.note(START, "noticed", "stream", "saw a heron", -1.0)
     assert memory.recent_feed() == []
     assert memories(memory) == []
 
@@ -842,7 +842,7 @@ def test_what_came_from_a_letter_is_forgotten_with_it(memory):
     memory.remember(
         START, "home", 'Mossy wrote: "Hi!"', 0.6, person="mossy", letter=mossy
     )
-    memory.note(START, "noticed", "reread a note from Mossy", "home", 0.4, letter=mossy)
+    memory.note(START, "noticed", "home", "reread a note from Mossy", 0.4, letter=mossy)
     memory.remember(START, "home", "watered the herbs", 0.5)
     memory.add_feed(START, "did", "watered the herbs")
     kept = memory.remember(START, "home", "a note from the Keeper", 0.6, letter=keeper)

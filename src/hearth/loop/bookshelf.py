@@ -35,11 +35,8 @@ class Bookshelf:
         return self.reader is not None
 
     def read_book(self, at: datetime, place: str) -> None:
-        """Read a few pages at the den's bookshelf: of the book it has open, or of
-        one it chooses from the shelf (see reading.books and thinking.reading).
-        What struck it goes into its feed and memories, with the line it copied
-        into its notebook, if one moved it; and whether it put the book down or
-        finished it, so the night's look back can make something of it."""
+        """Read a few pages of the open book, or one from the shelf; what struck it, a
+        line copied, and putting it down or finishing it go in the feed and memory."""
         if self.shelf is None or self.reader is None:
             return
         memory = self.life.memory
@@ -79,7 +76,7 @@ class Bookshelf:
             reading = shelf.read(pages, at, sitting.struck, sitting.line, sitting.go_on)
             began = "began" if pages.first else "read on in"
             text = f'{began} "{book.title}" by {book.author}: {sitting.struck}'
-            memory.note(at, "noticed", text, place, READ_MEMORY_STRENGTH)
+            memory.note(at, "noticed", place, text, READ_MEMORY_STRENGTH)
             if reading.line is not None:
                 memory.add_feed(
                     at,
@@ -91,8 +88,8 @@ class Bookshelf:
                 memory.note(
                     at,
                     "did",
-                    f'finished "{book.title}" by {book.author}',
                     place,
+                    f'finished "{book.title}" by {book.author}',
                     READ_MEMORY_STRENGTH,
                 )
             elif reading.standing.status == PUT_DOWN:

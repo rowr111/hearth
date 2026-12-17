@@ -1,7 +1,5 @@
-"""The resident's crafts (see resident.crafts, practice and knowhow): its goes at
-them and its notes on how each went, the crafts of its own it asks the owner to
-learn, and hears the answers to, sets aside or takes up again, and what it works out
-about them."""
+"""The resident's crafts (see resident.crafts, practice and knowhow): its goes, notes
+and tips, and the crafts of its own it asks to learn, sets aside or takes up again."""
 
 import logging
 from collections.abc import Sequence
@@ -63,7 +61,7 @@ class Crafting:
             return
         text = f"asked {self.life.keeper} if it could learn {craft.name}"
         self.life.memory.note(
-            at, "did", text, self.life.place, ASK_MEMORY_STRENGTH, person=KEEPER
+            at, "did", self.life.place, text, ASK_MEMORY_STRENGTH, person=KEEPER
         )
 
     def hear_answers(self, now: datetime) -> bool:
@@ -78,8 +76,8 @@ class Crafting:
                 self.life.memory.note(
                     now,
                     "noticed",
-                    text,
                     self.life.place,
+                    text,
                     ANSWER_MEMORY_STRENGTH,
                     person=KEEPER,
                     # being told yes to a craft is a big moment
@@ -99,11 +97,9 @@ class Crafting:
     def practice_go(
         self, at: datetime, activity: Activity, place: str, made: Sequence[str] = ()
     ) -> str | None:
-        """Credit a go at a craft, and write itself a note on how it went if the go
-        left no written work of its own, or, if it made a work of its own at the
-        desk, the easel or the keyboard, on what it made. `place` is where the go
-        was, and `made` what it made or mended, as the note is told it. Returns the
-        note, if it wrote one."""
+        """Credit a go at a craft at `place`, and write itself a note on how it went,
+        or on what it made (`made`, as the note is told it) if it made a work of its
+        own. Returns the note, if it wrote one."""
         if activity.skill is None:
             return None
         # The go, a new level, and its tips coming and going go in together; the note
@@ -116,7 +112,7 @@ class Crafting:
             new_level = climbed(before, after) if after is not None else None
             if new_level is not None:
                 self.life.memory.note(
-                    at, "noticed", new_level, place, TIP_STRENGTH, big=True
+                    at, "noticed", place, new_level, TIP_STRENGTH, big=True
                 )
             if self.know_how is not None:
                 # A rusty return makes a few tips hazy; each go after it brings one
@@ -155,7 +151,7 @@ class Crafting:
         changes = self.know_how.revise(reflection.know_how, context.day_texts(), at)
         for tip in changes.added:
             text = f'worked out something about {tip.craft}: "{tip.text}"'
-            self.life.memory.note(at, "noticed", text, self.life.place, TIP_STRENGTH)
+            self.life.memory.note(at, "noticed", self.life.place, text, TIP_STRENGTH)
         for tip in changes.dropped:
             text = f'let go of a tip about {tip.craft}: "{tip.text}"'
             self.life.memory.add_feed(at, "noticed", text)
@@ -173,7 +169,7 @@ class Crafting:
             for craft in self.crafts.set_aside_idle(at, last_go):
                 text = f"set {craft.name} aside for now"
                 self.life.memory.note(
-                    at, "noticed", text, self.life.place, SET_ASIDE_STRENGTH
+                    at, "noticed", self.life.place, text, SET_ASIDE_STRENGTH
                 )
 
     def take_up(self, reflection: Reflection, at: datetime) -> None:
@@ -185,7 +181,7 @@ class Crafting:
             log.info("Could not take up %r again: no room.", reflection.take_up)
             return
         text = f"took up {craft.name} again"
-        self.life.memory.note(at, "did", text, self.life.place, SET_ASIDE_STRENGTH)
+        self.life.memory.note(at, "did", self.life.place, text, SET_ASIDE_STRENGTH)
 
     def _note_practice(
         self,
@@ -232,10 +228,8 @@ class Crafting:
         return note.text if note is not None else None
 
     def keep_note(self, at: datetime, craft: str, text: str) -> PracticeNote | None:
-        """Keep a note on `craft` that came of something other than a go at it, as
-        taking in its own work from the gallery's bench does: no go is credited,
-        and nothing goes in the feed. Returns the note, if it was kept (see
-        Crafts.add_note)."""
+        """Keep a note on `craft` from something other than a go at it, crediting no
+        go and adding nothing to the feed: the note, if kept (see Crafts.add_note)."""
         if self.crafts is None:
             return None
         return self.crafts.add_note(at, craft, text)

@@ -169,8 +169,8 @@ class Easel(Maker):
                 memory.note(
                     at,
                     "did",
-                    f'painted {work.form}, "{work.title}", of {work.subject}',
                     place,
+                    f'painted {work.form}, "{work.title}", of {work.subject}',
                     PAINTING_MEMORY_STRENGTH,
                 )
                 if looked is not None and looked.hang:

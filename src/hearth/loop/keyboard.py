@@ -139,9 +139,9 @@ class Keyboard(Maker):
                 memory.note(
                     at,
                     "did",
+                    place,
                     f"{'reworked' if reworks else 'made up'} {work.form}, "
                     f'"{work.title}"',
-                    place,
                     TUNE_MEMORY_STRENGTH,
                 )
                 if listened is not None and listened.jukebox:

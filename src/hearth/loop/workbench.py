@@ -60,7 +60,7 @@ class Workbench:
             if thing is None:
                 return
             text = f"put {thing.found.name} on the shelf of half-mended things"
-            self.life.memory.note(at, "did", text, place, SHELVE_MEMORY_STRENGTH)
+            self.life.memory.note(at, "did", place, text, SHELVE_MEMORY_STRENGTH)
 
     def look_over(self, at: datetime, place: str) -> None:
         """Look over the shelf, if anything is on it: choose what to work on next,
@@ -91,9 +91,7 @@ class Workbench:
 
     def told(self, thing: HalfMended) -> list[str]:
         """The thing a go at the workbench worked on, as the note on the go is told
-        it: what it is, where it was found and what is wrong with it; its note after
-        its last go at it, or that this was its first; and whether this go mended
-        it."""
+        it: what it is, where found, what is wrong, its last note, and if now mended."""
         name, wrong = thing.found.name, thing.found.wrong
         lines = [
             (
@@ -136,7 +134,7 @@ class Workbench:
                 return
             # The first thing it ever mends is a big moment.
             self.life.memory.note(
-                at, "did", f"mended {name}", place, MENDED_MEMORY_STRENGTH, big=first
+                at, "did", place, f"mended {name}", MENDED_MEMORY_STRENGTH, big=first
             )
         log.info("Mended %s.", name)
 
@@ -145,4 +143,4 @@ class Workbench:
         assert self.mending is not None
         self.mending.store(thing, at)
         text = f"put {thing.found.name} in storage, {why}"
-        self.life.memory.note(at, "did", text, place, STORE_MEMORY_STRENGTH)
+        self.life.memory.note(at, "did", place, text, STORE_MEMORY_STRENGTH)

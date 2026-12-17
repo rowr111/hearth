@@ -1,10 +1,6 @@
-"""What the resident does with its own work at the gallery: looks it over, rereading
-something of its own, and tidies the cabinet its writing is kept in (see
-making.cabinet and thinking.tidying); and sits on the long velvet bench with one of
-its paintings hanging there, or one of the tunes in its jukebox, chosen as it sits
-down and taken in as it gets up (see BENCH and thinking.revisiting): a memory,
-bringing back the day it was made, and a note on its craft, which its next go at
-the easel or the keyboard sees."""
+"""What the resident does with its own work at the gallery: looks it over, tidies its
+writing's cabinet (see making.cabinet), and sits on the bench with one of its
+paintings or tunes (see BENCH): a memory of its day, and a note for its craft."""
 
 import logging
 from dataclasses import dataclass, replace
@@ -95,12 +91,9 @@ class Gallery:
         revisiter: Revisiter | None = None,
         paintings_folder: Path | None = None,
     ) -> None:
-        """`works` holds what it made. `tidier` tidies the gallery's cabinet as it
-        looks over its work; without one, it tidies nothing, and the oldest go to
-        the archive past the cabinet's room. `revisiter` chooses what to take in
-        from the bench, and takes it in, by simple rules if not given; a painting
-        is shown as its picture, kept in `paintings_folder`. `crafting` keeps its
-        notes on its crafts."""
+        """`works` holds what it made; `tidier` tidies the cabinet (without one, the
+        oldest go to the archive); `revisiter` chooses and takes in work at the bench
+        (by simple rules, without), a painting shown from `paintings_folder`."""
         self.life = life
         self.crafting = crafting
         self.works = works
@@ -119,10 +112,8 @@ class Gallery:
         return self.chosen
 
     def sit_down(self, at: datetime, reads: Reading) -> None:
-        """Sit down on the gallery's bench, for one of its activities, which reads
-        `reads` (see BENCH): choose which of its works shown there to take in (see
-        thinking.revisiting), kept until it gets up. If it chooses none, the feed
-        says so, and nothing comes of the sitting."""
+        """Sit on the gallery's bench, for the activity that reads `reads` (see BENCH),
+        choosing a work shown there to take in; the feed says if it chose none."""
         bench = BENCH[reads]
         self.chosen = None
         if self.works is None:
@@ -143,12 +134,9 @@ class Gallery:
         log.info('Sat down on the bench with "%s".', work.title)
 
     def take_in(self, at: datetime, place: str, reads: Reading) -> None:
-        """Get up from the gallery's bench, for one of its activities, which reads
-        `reads` (see BENCH), having taken in the work it chose as it sat down (see
-        thinking.revisiting): what it noticed in it now is remembered, bringing
-        back the day it was made, as rereading does, and kept as a note on its
-        craft, which its next go at it sees (see crafts' keep_note); they go in
-        together. If nothing came of it, the feed says so."""
+        """Get up from the gallery's bench (see BENCH): what it noticed in the work it
+        chose is remembered, bringing back its day, and kept as a note on its craft
+        (see crafts' keep_note), together; if nothing came of it, the feed says so."""
         bench = BENCH[reads]
         chosen, self.chosen = self.chosen, None
         if chosen is None or self.works is None:
@@ -223,12 +211,9 @@ class Gallery:
         self.tidy_cabinet(at, place)
 
     def tidy_cabinet(self, at: datetime, place: str) -> None:
-        """Tidy the gallery's cabinet, if there is something to tidy: pieces not
-        filed yet, or more than it has room for (IN_CABINET). The tidier's moves
-        are made as far as the limits allow (see making.cabinet), renaming first, so
-        a piece may be filed under a folder's new name; then, if the cabinet is
-        still over, the oldest are taken out, and every folder left empty is let
-        go. What it did goes in the feed, and is remembered, in a line."""
+        """Tidy the gallery's cabinet if anything is unfiled or past IN_CABINET: the
+        tidier's moves as the limits allow (see making.cabinet), then the oldest out
+        and empty folders let go; what it did goes in the feed and memory."""
         if self.cabinet is None:
             return
         cabinet = self.cabinet
@@ -263,7 +248,7 @@ class Gallery:
             made = [f.name for f in cabinet.folders() if f.id not in names]
             text = _tidied(filed, made, renamed, len(taken_out) + len(oldest))
             if text is not None:
-                self.life.memory.note(at, "did", text, place, TIDY_MEMORY_STRENGTH)
+                self.life.memory.note(at, "did", place, text, TIDY_MEMORY_STRENGTH)
         log.info(
             "Tidied the cabinet: %d filed, %d folders made, %d renamed, %d taken "
             "out, %d oldest taken out.",

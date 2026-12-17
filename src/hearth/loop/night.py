@@ -1,7 +1,6 @@
-"""The night's look back (see thinking.reflection): once a day, on falling asleep or at
-4 am at the latest, the resident looks back on its day, and what it makes of it
-changes what it believes, keeps and lets fade, its lines about itself, its threads,
-interests and crafts, what it has settled about itself, and its views."""
+"""The night's look back (see thinking.reflection): once a day, on falling asleep or by
+4 am, the resident looks back on its day, which changes what it believes, keeps and
+lets fade, its lines, threads, interests and crafts, what it has settled, and views."""
 
 import logging
 from collections.abc import Sequence
@@ -99,13 +98,10 @@ class Reflecting:
         works: Works | None = None,
     ) -> None:
         """`reflector` looks back on the day with it; without one, and the life's
-        `growth`, it does not. `character` keeps its lines about itself, `settled`
-        what it has settled about itself, and `views` what it thinks of the places,
-        crafts and interests in its life. Its diary, and what it wrote in `letters`
-        and pinned on the `board`, are what it looks back on of its own words, with
-        its notes on its crafts, from `crafting`. `works` keeps what it makes, and
-        what of it has gone out into the world, which masters its hobbies (see
-        resident.interests' master); without it, none is mastered."""
+        `growth`, it does not. `character`, `settled` and `views` keep what the night
+        changes; its diary, `letters`, `board` and `crafting` hold the words of its
+        own it looks back on. `works` holds what has gone out into the world, which
+        masters its hobbies (see resident.interests' master); without it, none is."""
         self.life = life
         self.crafting = crafting
         self.reflector = reflector
@@ -133,8 +129,7 @@ class Reflecting:
             return False
         today = reflection_day(now)
         due = today if falling_asleep else today - timedelta(days=1)
-        # Falling asleep soon after the day turns at 4 am ends the night of the day
-        # before: there is nothing yet to look back on of the day just begun.
+        # Just after 4 am there is nothing yet to look back on of the new day.
         start, _ = reflection_span(today)
         if falling_asleep and now - start < STILL_LAST_NIGHT:
             due = today - timedelta(days=1)
@@ -152,11 +147,8 @@ class Reflecting:
         return self._reflect(due, now)
 
     def _reflect(self, day: date, at: datetime) -> bool:
-        """Look back on a day: update what the resident believes, keep the moments
-        that mattered, revise the lines it holds about itself, open, move on and close
-        its threads, feed its interests, settle what it said about itself, form and
-        change its views of what was on its mind, and keep its summary of the day and
-        its notes for tomorrow. Returns False if it could not be done just now."""
+        """Look back on a day, as the module docstring says, keeping its summary and
+        notes for tomorrow. Returns False if it could not be done just now."""
         life, crafting = self.life, self.crafting
         growth, memory = life.growth, life.memory
         if self.reflector is None or growth is None:
@@ -235,7 +227,7 @@ class Reflecting:
                     new = beliefs.replace(reflection.beliefs, at)
                 for belief in new:
                     text = f'came to believe: "{belief.text}"'
-                    memory.note(at, "noticed", text, life.place, BELIEF_MEMORY_STRENGTH)
+                    memory.note(at, "noticed", life.place, text, BELIEF_MEMORY_STRENGTH)
                 self._revise_character(reflection, context, at)
                 self._revise_threads(reflection, context, at)
                 self._revise_interests(reflection, context, at)
@@ -340,8 +332,8 @@ class Reflecting:
             self.life.memory.note(
                 at,
                 "noticed",
-                f'mastered "{interest.name}"',
                 place,
+                f'mastered "{interest.name}"',
                 BIG_STRENGTH,
                 big=True,
             )
@@ -384,8 +376,8 @@ class Reflecting:
             remembering.note(
                 at,
                 "noticed",
-                text,
                 place,
+                text,
                 THREAD_MEMORY_STRENGTH,
                 person=thread.person,
                 big=thread.kind == "project",  # a finished project is a big moment
@@ -439,7 +431,7 @@ class Reflecting:
         place = self.life.place
         for line in revision.added:
             text = f'learned about itself: "{line.text}"'
-            self.life.memory.note(at, "noticed", text, place, CHARACTER_MEMORY_STRENGTH)
+            self.life.memory.note(at, "noticed", place, text, CHARACTER_MEMORY_STRENGTH)
         for line in revision.let_go:
             text = f'changed its mind about itself: "{line.text}"'
             self.life.memory.add_feed(at, "noticed", text)
@@ -486,7 +478,7 @@ class Reflecting:
         ]
         for text in said:
             self.life.memory.note(
-                at, "noticed", text, self.life.place, SETTLED_STRENGTH
+                at, "noticed", self.life.place, text, SETTLED_STRENGTH
             )
 
     def _written_between(self, start: datetime, end: datetime) -> list[Written]:
@@ -592,7 +584,7 @@ class Reflecting:
             for _, new in changes.changed
         ]
         for text in told:
-            self.life.memory.note(at, "noticed", text, self.life.place, VIEW_STRENGTH)
+            self.life.memory.note(at, "noticed", self.life.place, text, VIEW_STRENGTH)
 
     def _hold_and_fade_views(self, day: date, at: datetime) -> None:
         """Its views of what was on its mind today hold up, and those left unthought

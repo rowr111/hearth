@@ -1,13 +1,8 @@
-"""Gifts from visitors (see town.gifts and thinking.offering): the gifts offered each
-real day, to the owner and to each friend who visits, taking one out of the willow's
-hollow, and eating food. Once in its paws, a gift is kept or put back as any find is
-(see loop.finds).
-
-The owner's gifts are offered at the real day's first tick, a friend's the first
-time hearth sees them watching that day, one friend a tick. Each set is made from
-the day's ideas, which the big model thinks up once a real day (the latest kept, if
-it cannot), each set dealt the next share. Taking a gift out eases its need for
-company a little (GIFT_COMPANY), whoever left it."""
+"""Gifts from visitors (see town.gifts and thinking.offering): offered each real day,
+to the owner at its first tick and to each friend the first time they are seen
+watching, one friend a tick, from the day's ideas (the latest kept, if none could be
+made). Once taken out of the willow's hollow, a gift is kept or put back as any find
+is (see loop.finds), and eases its need for company a little (GIFT_COMPANY)."""
 
 import logging
 from collections.abc import Callable, Collection
@@ -41,11 +36,9 @@ class Gifting:
         idea_maker: IdeaMaker | None = None,
         watching: Callable[[], Collection[str]] | None = None,
     ) -> None:
-        """`finding` keeps what it finds, gifts among them (no hollow without its
-        finds). `offerings` keeps each day's gifts and `offerer` makes them, both
-        needed to offer any; `idea_maker` thinks up the day's ideas (the latest kept,
-        without); `watching` says who watches at the front door (the owner alone,
-        without)."""
+        """`finding` keeps finds, gifts among them; `offerings` keeps each day's gifts
+        and `offerer` makes them, both needed for any; `idea_maker` thinks up the
+        day's ideas; `watching` says who watches (without it, the owner alone)."""
         self.life = life
         self.finding = finding
         self.offerings = offerings
@@ -63,10 +56,8 @@ class Gifting:
         return self._offer(KEEPER, "the owner", now)
 
     def offer_to_a_friend(self, now: datetime) -> bool:
-        """Offer the gifts of the real day it is to a friend watching at the front
-        door whose invite is not revoked, the first time they are seen watching that
-        day (see _offer): one friend at most, as each may be a call to the model.
-        Returns True if it offered them now."""
+        """Offer a friend first seen watching today the real day's gifts, one friend
+        a tick, as each may call the model; whether it did."""
         if self.watching is None or self.offerings is None or self.offerer is None:
             return False
         today = self._today()
@@ -79,10 +70,8 @@ class Gifting:
         return False
 
     def _offer(self, giver: str, whose: str, now: datetime) -> bool:
-        """Offer `giver` (an internal key, `whose` in the log) the gifts of the real
-        day it is, unless theirs are offered already: made up with the day's ideas
-        (see _ideas), or picked from the list, none like what they were offered
-        lately (see offering). Returns True if it offered them now."""
+        """Offer `giver` (`whose` in the log) the real day's gifts, if not yet offered,
+        made from the day's ideas or picked from the list; whether it did."""
         if self.offerings is None or self.offerer is None:
             return False
         today = self._today()
@@ -150,8 +139,8 @@ class Gifting:
             self.life.memory.note(
                 at,
                 "noticed",
-                text,
                 place,
+                text,
                 GIFT_MEMORY_STRENGTH,
                 person=taken.given_by,
                 big=first,
@@ -172,8 +161,8 @@ class Gifting:
             self.life.memory.note(
                 at,
                 "noticed",
-                text,
                 place,
+                text,
                 EATEN_MEMORY_STRENGTH,
                 person=eaten.given_by,
             )

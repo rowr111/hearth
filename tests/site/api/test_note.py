@@ -70,7 +70,7 @@ def answered_note(conn, text="Herons are tall."):
     letters.screened(sent, True, NOW)
     letters.mark_read([sent], NOW)
     Memory(conn).note(
-        NOW, "noticed", f'read a note: "{text}"', "home", 0.6, letter=sent.id
+        NOW, "noticed", "home", f'read a note: "{text}"', 0.6, letter=sent.id
     )
     reply = letters.reply([sent], NOW, "Herons are lovely.")
     return sent, reply, mossy

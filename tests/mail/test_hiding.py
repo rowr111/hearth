@@ -28,11 +28,13 @@ def exchange(conn, person, text):
     letters.screened(note, True, MORNING)
     letters.mark_read([note], MORNING)
     memory.add_feed(MORNING, "noticed", f'read a note: "{text}"', letter=note.id)
-    memory.remember(MORNING, "home", f'wrote: "{text}"', 0.6, person, letter=note.id)
+    memory.remember(
+        MORNING, "home", f'wrote: "{text}"', 0.6, person=person, letter=note.id
+    )
     reply = letters.reply([note], MORNING + timedelta(hours=1), f"About {text}")
     memory.add_feed(MORNING, "did", "wrote back", letter=reply.id)
     memory.remember(
-        MORNING, "home", "wrote back about it", 0.6, person, letter=reply.id
+        MORNING, "home", "wrote back about it", 0.6, person=person, letter=reply.id
     )
     return note, reply
 

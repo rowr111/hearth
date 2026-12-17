@@ -958,7 +958,7 @@ def answered_note(setup, text="Herons are tall."):
     letters.screened(note, True, now)
     letters.mark_read([note], now)
     Memory(conn).note(
-        now, "noticed", f'read a note: "{text}"', "home", 0.6, letter=note.id
+        now, "noticed", "home", f'read a note: "{text}"', 0.6, letter=note.id
     )
     reply = letters.reply([note], now, "Herons are lovely.")
     return note, reply

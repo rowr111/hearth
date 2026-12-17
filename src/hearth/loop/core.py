@@ -59,9 +59,8 @@ REMEMBER_A_DAY = 3
 # How the feed's line for such a moment begins, by which they are counted.
 WANTED_TO_REMEMBER = "wanted to remember:"
 
-# A go whose effect on mood is among the biggest LOOK_BACK_SHARE of its latest
-# LOOK_BACK_OVER (once LOOK_BACK_FROM are measured) makes a memory; only the latest
-# count, as its first days swing far more.
+# A go among the biggest LOOK_BACK_SHARE of its latest LOOK_BACK_OVER mood effects
+# (once LOOK_BACK_FROM are measured) makes a memory; the earliest swing too far.
 LOOK_BACK_SHARE = 0.02
 LOOK_BACK_FROM = 50
 LOOK_BACK_OVER = 200
@@ -87,11 +86,9 @@ class Loop:
         backups: Backups | None = None,
         rng: random.Random | None = None,
     ) -> None:
-        """`records` are the tables it keeps and `thinkers` what it thinks with: a
-        part of the loop missing a table or thinker it needs is off, but the finder,
-        mender, revisiter, tidier and idea maker fall back to simple rules. Without
-        `watching`, gifts are offered to the owner alone. `names` are its own and the
-        Keeper's, in every language, never counted toward the fixation ceilings."""
+        """`records` are its tables and `thinkers` what it thinks with: a part missing
+        one is off, unless it has simple rules to fall back on. Without `watching`,
+        gifts go to the owner alone; `names` never count toward fixation ceilings."""
         self.mind = thinkers.mind
         # Its world asks the parts below only as it runs, once they are made.
         self.life = Life.load(
@@ -459,7 +456,7 @@ class Loop:
             return
         how = "much better" if effect > 0 else "worse"
         text = f"felt {how} after {activity.doing}"
-        self.life.memory.note(at, "noticed", text, place, LOOKED_BACK_STRENGTH)
+        self.life.memory.note(at, "noticed", place, text, LOOKED_BACK_STRENGTH)
 
     # --- What it has it in it to do -------------------------------------------------
 
