@@ -1,12 +1,9 @@
-// A popup over the page, to read or look at something whole (a piece of writing),
-// shown while `open`: the browser's own dialog, so Escape closes it and the
-// keyboard stays in it while it is open. Its button (`close` says it), at its top
-// right, closes it too, as does a click outside it; each tells `onClose`. Where
-// what it shows has a way back (to a list it was chosen from), that button (`back`)
-// sits at the top left, in the same row. The browser
-// puts the keyboard on its first button as it opens, so the button comes first,
-// and what it shows opens at its start, not scrolled to its end. Whenever `top`
-// changes (as for the next part of a serial), it goes back to its start.
+// A popup over the page, shown while `open`: the browser's own dialog, so Escape
+// closes it and the keyboard stays in it. Its button (`close` says it) closes it
+// too, as does a click outside it; each tells `onClose`. A way back (`back`), if
+// any, sits at the top left. Its buttons come first, so the browser's focus on the
+// first one opens it at its start; it goes back there whenever `top` changes (as
+// for the next part of a serial).
 
 import { type ReactNode, useEffect, useRef } from "react";
 
@@ -26,6 +23,9 @@ export function Popup({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // Whether the press before a click was on the dialog itself: a drag from inside
+  // it (selecting text) that ends outside it is not a click outside it.
+  const pressedOutside = useRef(false);
 
   useEffect(() => {
     const shown = dialog.current;
@@ -52,9 +52,12 @@ export function Popup({
       ref={dialog}
       className="popup"
       onClose={onClose}
-      // A click outside it is a click on the dialog itself, round its inside.
+      // Outside it is the dialog itself, round its inside.
+      onPointerDown={(event) => {
+        pressedOutside.current = event.target === event.currentTarget;
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        if (pressedOutside.current && event.target === event.currentTarget) {
           onClose();
         }
       }}

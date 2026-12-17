@@ -21,8 +21,19 @@ it("closes on a click outside it, not on one inside it", () => {
   fireEvent.click(screen.getByText("Moss on the stones"));
   expect(onClose).not.toHaveBeenCalled();
   // Outside it is the dialog itself, round its inside.
+  fireEvent.pointerDown(dialog());
   fireEvent.click(dialog());
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("stays open when a press inside it ends outside it, as in selecting text", () => {
+  const onClose = vi.fn();
+  render(poem(onClose));
+  // The browser sends the click to the dialog, where the press and the letting go
+  // meet.
+  fireEvent.pointerDown(screen.getByText("Moss on the stones"));
+  fireEvent.click(dialog());
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it("tells onClose when the browser closes it, as on Escape", () => {
