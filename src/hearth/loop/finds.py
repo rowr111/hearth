@@ -1,5 +1,5 @@
-"""What the resident comes across exploring (see town.finds and thinking.finder),
-keeps, puts back or turns over; a gift (see loop.gifts) is kept the same way."""
+"""What the resident comes across exploring, keeps, puts back or turns over; a gift is
+kept the same way."""
 
 import logging
 from datetime import date, datetime
@@ -37,16 +37,14 @@ class Finding:
             if finds is not None
             else None
         )
-        # What it said it would let go from its full collection, until it keeps
-        # what it holds (see make_room).
+        # What it said to let go of its full collection, until it keeps what it holds.
         self.let_go: str | None = None
         # The day it last looked for a find still held from an earlier one.
         self._held_looked_on: date | None = None
 
     def look_for_finds(self, at: datetime, place: str, activity: Activity) -> None:
         """Maybe come across something, after an activity that explores: plain code
-        decides whether, which kind, and whether an object is broken; the finder
-        what (see finder)."""
+        decides whether, which kind, and if an object is broken; the finder, what."""
         if self.finds is None or self.finder is None:
             return
         if self.life.rng.random() >= activity.may_find or not self.finds.may_find(at):
@@ -70,17 +68,38 @@ class Finding:
         if made_up:
             log.info("Came across something made up: %s.", find.text)
 
-    def keep_held(self, at: datetime, at_bedtime: bool = False) -> None:
-        """Keep what it is holding, if anything, by choice or at bedtime (making room,
-        keeping and remembering go in together); food is eaten at bedtime instead."""
-        if self.finds is None:
+    def keep_held(self, at: datetime) -> None:
+        """Keep what it is holding by choice, if anything but food, making room for it
+        as it said if its collection is full (making room, keeping and remembering go
+        in together)."""
+        finds = self.finds
+        if finds is None:
             return
         with transaction(self.life.conn):
-            held = self.finds.held()
+            held = finds.held()
+            if held is None or held.gift == "food":
+                return
+            if finds.collection_full():
+                self.make_room(at, held, self.let_go)
+                self.let_go = None
+            kept = self._keep(finds, at)
+            if kept is not None:
+                given = self.given(kept)
+                text = f"kept {kept.name}" + (given or f", found {self.where(kept)}")
+                self.life.memory.add_feed(at, "noticed", text)
+
+    def carry_home(self, at: datetime) -> None:
+        """At bedtime, keep what it is still holding, if anything: food is eaten
+        instead, and with its collection full what it carried home goes back."""
+        finds = self.finds
+        if finds is None:
+            return
+        with transaction(self.life.conn):
+            held = finds.held()
             if held is None:
                 return
             if held.gift == "food":
-                eaten = self.finds.eat_held(at) if at_bedtime else None
+                eaten = finds.eat_held(at)
                 if eaten is not None:
                     text = f"ate {eaten.name} at the end of the day{self.given(eaten)}"
                     self.life.memory.note(
@@ -92,33 +111,31 @@ class Finding:
                         person=eaten.given_by,
                     )
                 return
-            if self.finds.collection_full():
-                if at_bedtime:
-                    # It never chose to trade: what it carried home goes back instead.
-                    self.put_back(at, full="its collection")
-                    return
-                self.make_room(at, held, self.let_go)
-                self.let_go = None
-            # the first find it ever keeps is a big moment
-            first = not self.finds.any_kept()
-            kept = self.finds.keep_held(at)
-            if kept is None:
+            if finds.collection_full():
+                # It never chose to trade: what it carried home goes back instead.
+                self.put_back(at, full="its collection")
                 return
-            given = self.given(kept)
-            if at_bedtime:
-                text = f"carried {kept.name} home and kept it{given}"
-            else:
-                text = f"kept {kept.name}" + (given or f", found {self.where(kept)}")
-            self.life.memory.add_feed(at, "noticed", text)
+            kept = self._keep(finds, at)
+            if kept is not None:
+                text = f"carried {kept.name} home and kept it{self.given(kept)}"
+                self.life.memory.add_feed(at, "noticed", text)
+
+    def _keep(self, finds: Finds, at: datetime) -> Found | None:
+        """Keep what it is holding and remember keeping it: what it kept, if any."""
+        # the first find it ever keeps is a big moment
+        first = not finds.any_kept()
+        kept = finds.keep_held(at)
+        if kept is not None:
             # The memory leaves out where: its place is already its cue for recall.
             self.life.memory.remember(
                 at,
                 kept.place,
-                f"kept {kept.name}{given}",
+                f"kept {kept.name}{self.given(kept)}",
                 FIND_MEMORY_STRENGTH,
                 person=kept.given_by,
                 big=first,
             )
+        return kept
 
     def keep_what_is_still_held(self, now: datetime) -> bool:
         """Keep anything still held from an earlier day, for a night it did not sleep;
@@ -129,7 +146,7 @@ class Finding:
         held = self.finds.held()
         if held is None or reflection_day(held.at) >= reflection_day(now):
             return False
-        self.keep_held(now, at_bedtime=True)
+        self.carry_home(now)
         return True
 
     def make_room(self, at: datetime, keeping: Found, named: str | None = None) -> None:

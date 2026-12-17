@@ -1,6 +1,6 @@
-"""The night's look back (see thinking.reflection): once a day, on falling asleep or by
-4 am, the resident looks back on its day, which changes what it believes, keeps and
-lets fade, its lines, threads, interests and crafts, what it has settled, and views."""
+"""The night's look back: once a day, on falling asleep or by 4 am, the resident looks
+back on its day, which changes what it believes, keeps and lets fade, its lines,
+threads, interests and crafts, what it has settled, and views."""
 
 import logging
 from collections.abc import Sequence
@@ -15,10 +15,11 @@ from hearth.making.works import Works
 from hearth.remembering.diary import Diary, Entry
 from hearth.remembering.keys import craft_key, interest_key, place_key
 from hearth.remembering.memory import BIG_STRENGTH, PERSON_STRENGTH
-from hearth.resident.beliefs import Beliefs
+from hearth.resident.beliefs import Belief, Beliefs
 from hearth.resident.character import Character
 from hearth.resident.crafts import PracticeNote
 from hearth.resident.evidence import borne_out_by
+from hearth.resident.growth import Growth
 from hearth.resident.interests import MAX_INTERESTS, TIRED_CAP, TIRED_DAYS, TIRED_REST
 from hearth.resident.settled import Settled
 from hearth.resident.views import (
@@ -54,8 +55,7 @@ EARLIER_NIGHTS = 3
 # before (sleep is only at night, so in practice from 4 to 5 am).
 STILL_LAST_NIGHT = timedelta(hours=8)
 
-# A night's look back that could not be done (the model could not be reached) is
-# tried again this long after, in town time.
+# A look back that could not be done is tried again this long after, in town time.
 TRY_REFLECTING_AGAIN_AFTER = timedelta(hours=1)
 
 # How the feed puts opening a thread, and finishing one, by its kind; and how strong
@@ -90,6 +90,7 @@ class Reflecting:
         life: Life,
         crafting: Crafting,
         reflector: Reflector | None = None,
+        beliefs: Beliefs | None = None,
         character: Character | None = None,
         diary: Diary | None = None,
         letters: Letters | None = None,
@@ -98,12 +99,13 @@ class Reflecting:
         views: Views | None = None,
         works: Works | None = None,
     ) -> None:
-        """`reflector` looks back on the day, with the life's `growth`; `character`,
-        `settled` and `views` keep what the night changes; the diary, `letters`, `board`
-        and `crafting` hold its words to look back on; `works` masters its hobbies."""
+        """`reflector` looks back on the day, with the life's `growth`; `beliefs`,
+        `character`, `settled` and `views` keep what it changes; the diary, `letters`,
+        `board` and `crafting` hold its words; `works` masters its hobbies."""
         self.life = life
         self.crafting = crafting
         self.reflector = reflector
+        self.beliefs = beliefs
         self.character = character
         self.diary = diary
         self.letters = letters
@@ -116,19 +118,23 @@ class Reflecting:
         # to try again; after a restart, 4 am tries it anyway.
         self._try_again: tuple[date, datetime] | None = None
 
-    def reflect_if_due(self, now: datetime, falling_asleep: bool = False) -> bool:
-        """Reflect once a day: on falling asleep, or at 4 am at the latest.
+    def reflect_if_due(self, now: datetime) -> bool:
+        """Look back on yesterday if not yet, by 4 am at the latest; whether it did."""
+        return self._reflect_once(reflection_day(now) - timedelta(days=1), now)
 
-        Returns True if it reflected.
-        """
-        if self.reflector is None or self.life.growth is None:
-            return False
+    def reflect_on_falling_asleep(self, now: datetime) -> bool:
+        """Look back on today, on falling asleep; whether it did."""
         today = reflection_day(now)
-        due = today if falling_asleep else today - timedelta(days=1)
         # Just after 4 am there is nothing yet to look back on of the new day.
         start, _ = reflection_span(today)
-        if falling_asleep and now - start < STILL_LAST_NIGHT:
-            due = today - timedelta(days=1)
+        due = today - timedelta(days=1) if now - start < STILL_LAST_NIGHT else today
+        return self._reflect_once(due, now)
+
+    def _reflect_once(self, due: date, now: datetime) -> bool:
+        """Look back on `due` unless it has already, or a day it could not look back
+        on waits to be tried again; whether it did."""
+        if self.reflector is None or self.life.growth is None:
+            return False
         # A day that could not be looked back on is tried again, once it is time.
         if self._try_again is not None:
             failed, after = self._try_again
@@ -143,36 +149,53 @@ class Reflecting:
         return self._reflect(due, now)
 
     def _reflect(self, day: date, at: datetime) -> bool:
-        """Look back on a day, as the module docstring says, keeping its summary and
-        notes for tomorrow. Returns False if it could not be done just now."""
-        life, crafting = self.life, self.crafting
-        growth, memory = life.growth, life.memory
-        if self.reflector is None or growth is None:
+        """Look back on `day`, as the module docstring says; False if it could not be
+        done just now."""
+        reflector, growth = self.reflector, self.life.growth
+        if reflector is None or growth is None:
             return False
-        beliefs = Beliefs(life.conn)
+        self.crafting.set_aside_idle(at)
+        context = self._context(day, at, growth)
+        try:
+            reflection = reflector.reflect(context)
+        except ReflectionUnavailable:
+            # The day is not marked as looked back on, and nothing else of the
+            # night's is done, until it can be.
+            self._try_again = (day, at + TRY_REFLECTING_AGAIN_AFTER)
+            log.info("Will try looking back on day %d again later.", day_of(day))
+            return False
+        new: list[Belief] = []
+        # Everything the night changes goes in together, or none of it.
+        with transaction(self.life.conn):
+            kept = self._keep_memories(reflection, at)
+            if reflection is not None:
+                new = self._take_in(reflection, context, at)
+            self._let_fade(day, at)
+        # Only once it is all in is the day looked back on: if it fails partway, it
+        # is tried again on a later tick.
+        self._try_again = None
+        self.reflected_day = day
+        self._log_night(day, reflection, kept, new)
+        return True
+
+    def _context(self, day: date, at: datetime, growth: Growth) -> ReflectionContext:
+        """What it has to go on, looking back on `day`, its days kept in `growth`."""
+        life, crafting, memory = self.life, self.crafting, self.life.memory
         crafts, practice, know_how = (
             crafting.crafts,
             crafting.practice,
             crafting.know_how,
         )
         threads, interests, nights = life.threads, life.interests, life.nights
-        crafting.set_aside_idle(at)
-        entries = []
-        if self.diary is not None:
-            for calendar_day in (day, day + timedelta(days=1)):
-                entries += [
-                    entry
-                    for entry in self.diary.entries_on(calendar_day)
-                    if reflection_day(entry.at) == day
-                ]
+        entries = self._diary_entries(day)
         start, end = reflection_span(day)
         written = self._written_between(start, end)
         notes = crafts.notes_between(start, end) if crafts else []
-        context = ReflectionContext(
+        return ReflectionContext(
             day=day,
             diary_entries=entries,
             stats=growth.stats(),
-            beliefs=beliefs.held(),
+            beliefs=self.beliefs.held() if self.beliefs else (),
             practice=practice.described(at) if practice else {},
             memories=memorable(memory.memories_between(start, end, at)),
             lines=self.character.changeable() if self.character else (),
@@ -204,67 +227,96 @@ class Reflecting:
             done=list(growth.time_spent(start, end)),
             year_ago=life.year_ago(day),
         )
-        try:
-            reflection = self.reflector.reflect(context)
-        except ReflectionUnavailable:
-            # The day is not marked as looked back on, and nothing else of the
-            # night's is done, until it can be.
-            self._try_again = (day, at + TRY_REFLECTING_AGAIN_AFTER)
-            log.info("Will try looking back on day %d again later.", day_of(day))
-            return False
-        new = []
-        # Everything the night changes goes in together, or none of it.
-        with transaction(life.conn):
-            kept = memory.keep_well_recalled(at)
-            if reflection is not None:
-                for keep in reflection.keep:
-                    kept += memory.keep(keep.memory_id, at, keep.words)
-                if reflection.beliefs is not None:
-                    new = beliefs.replace(reflection.beliefs, at)
-                for belief in new:
-                    text = f'came to believe: "{belief.text}"'
-                    memory.note(at, "noticed", life.place, text, BELIEF_MEMORY_STRENGTH)
-                self._revise_character(reflection, context, at)
-                self._revise_threads(reflection, context, at)
-                self._revise_interests(reflection, context, at)
-                crafting.ask(reflection, context, at)
-                crafting.take_up(reflection, at)
-                crafting.revise_know_how(reflection, context, at)
-                self._settle(reflection, context, at)
-                self._revise_views(reflection, context, at)
-                for half in reflection.half_remembered:
-                    memory.half_remember(half.memory_id, half.words)
-                self._remember_night(day, reflection, at)
-            # What nothing has borne out, fed or thought of for too long fades, once
-            # the night has taken in what the day did; and hobbies are mastered.
-            self._let_lines_fade(at)
-            self._let_threads_drift(at)
-            self._let_interests_fade(day, at)
-            self._master_interests(day, at)
-            self._hold_and_fade_views(day, at)
-        # Only once it is all in is the day looked back on: if it fails partway, it
-        # is tried again on a later tick.
-        self._try_again = None
-        self.reflected_day = day
+
+    def _diary_entries(self, day: date) -> list[Entry]:
+        """Its diary entries of `day`, which runs on past midnight to 4 am."""
+        if self.diary is None:
+            return []
+        return [
+            entry
+            for calendar_day in (day, day + timedelta(days=1))
+            for entry in self.diary.entries_on(calendar_day)
+            if reflection_day(entry.at) == day
+        ]
+
+    def _keep_memories(self, reflection: Reflection | None, at: datetime) -> int:
+        """Keep the memories recalled well enough, and those the night's reflection
+        chose; how many it kept."""
+        memory = self.life.memory
+        kept = memory.keep_well_recalled(at)
+        if reflection is not None:
+            for keep in reflection.keep:
+                kept += memory.keep(keep.memory_id, at, keep.words)
+        return kept
+
+    def _take_in(
+        self, reflection: Reflection, context: ReflectionContext, at: datetime
+    ) -> list[Belief]:
+        """Take in everything a night's reflection said, each part of the resident its
+        share; returns the beliefs it came to."""
+        new = self._revise_beliefs(reflection, at)
+        self._revise_character(reflection, context, at)
+        self._revise_threads(reflection, context, at)
+        self._revise_interests(reflection, context, at)
+        self.crafting.ask(reflection, context, at)
+        self.crafting.take_up(reflection, at)
+        self.crafting.revise_know_how(reflection, context, at)
+        self._settle(reflection, context, at)
+        self._revise_views(reflection, context, at)
+        for half in reflection.half_remembered:
+            self.life.memory.half_remember(half.memory_id, half.words)
+        self._remember_night(context.day, reflection, at)
+        return new
+
+    def _let_fade(self, day: date, at: datetime) -> None:
+        """What nothing has borne out, fed or thought of for too long fades, once the
+        night has taken in what the day did; and hobbies are mastered."""
+        self._let_lines_fade(at)
+        self._let_threads_drift(at)
+        self._let_interests_fade(day, at)
+        self._master_interests(day, at)
+        self._hold_and_fade_views(day, at)
+
+    def _log_night(
+        self,
+        day: date,
+        reflection: Reflection | None,
+        kept: int,
+        new: Sequence[Belief],
+    ) -> None:
+        """Log how the look back on `day` went."""
         if reflection is None:
             log.info(
                 "Reflected on day %d; beliefs left as they were; %d memories kept.",
                 day_of(day),
                 kept,
             )
-            return True
+            return
+        threads, interests = self.life.threads, self.life.interests
         log.info(
             "Reflected on day %d: %d beliefs held, %d new; %d memories kept; %d lines "
             "of its own; %d threads open; %d interests.",
             day_of(day),
-            len(beliefs.held()),
+            len(self.beliefs.held()) if self.beliefs else 0,
             len(new),
             kept,
             len(self.character.own_lines()) if self.character else 0,
             len(threads.open_threads()) if threads else 0,
             len(interests.active(day)) if interests else 0,
         )
-        return True
+
+    def _revise_beliefs(self, reflection: Reflection, at: datetime) -> list[Belief]:
+        """Take in the beliefs a night's reflection held, unless it left them as they
+        were; the new ones, each remembered."""
+        if self.beliefs is None or reflection.beliefs is None:
+            return []
+        new = self.beliefs.replace(reflection.beliefs, at)
+        for belief in new:
+            text = f'came to believe: "{belief.text}"'
+            self.life.memory.note(
+                at, "noticed", self.life.place, text, BELIEF_MEMORY_STRENGTH
+            )
+        return new
 
     def _revise_interests(
         self, reflection: Reflection, context: ReflectionContext, at: datetime
@@ -319,7 +371,7 @@ class Reflecting:
 
     def _master_interests(self, day: date, at: datetime) -> None:
         """Master the hobbies with enough of what it made about them gone out into
-        the world (see resident.interests' master), each a big memory."""
+        the world, each a big memory."""
         interests, works = self.life.interests, self.works
         if interests is None or works is None:
             return
@@ -533,9 +585,8 @@ class Reflecting:
         written: Sequence[Written],
         notes: Sequence[PracticeNote],
     ) -> list[OnMind]:
-        """Note what was on its mind today, from its own words, and gather what
-        reflection may form a view of or change its mind about: what was on its mind
-        today and on enough days lately, or that it already thinks something of."""
+        """Note what was on its mind today, from its own words; gather what it may form
+        or change a view of: on its mind lately, on enough days or with a view held."""
         if self.views is None:
             return []
         subjects = self._subjects(day)

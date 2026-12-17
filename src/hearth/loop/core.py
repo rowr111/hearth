@@ -157,6 +157,7 @@ class Loop:
             life,
             self.crafting,
             thinkers.reflector,
+            records.beliefs,
             records.character,
             records.diary,
             records.letters,
@@ -337,10 +338,8 @@ class Loop:
                             dict(self.needs.levels),
                         )
                         if event.move.sleep:
-                            self.finding.keep_held(event.at, at_bedtime=True)
-                            self.reflecting.reflect_if_due(
-                                event.at, falling_asleep=True
-                            )
+                            self.finding.carry_home(event.at)
+                            self.reflecting.reflect_on_falling_asleep(event.at)
                         if event.move.reads in BENCH:
                             self.gallery.sit_down(event.at, event.move.reads)
                 case "finished":

@@ -145,7 +145,12 @@ def test_a_new_belief_shows_in_the_feed(conn):
         growth.record(started, nap, Snapshot(nap.label, started, 0.4, {}), 0.6, {}, 0.4)
     reflector = FakeReflector([ProposedBelief("Naps restore me.", nap.label, "lifts")])
     loop = make_loop(
-        conn, clock, Prefer("tidy the den"), growth=growth, reflector=reflector
+        conn,
+        clock,
+        Prefer("tidy the den"),
+        growth=growth,
+        beliefs=Beliefs(conn),
+        reflector=reflector,
     )
     loop.step()
     assert 'came to believe: "Naps restore me."' in feed(conn, "noticed")
@@ -363,6 +368,7 @@ def test_a_night_that_fails_partway_is_undone_and_looked_back_on_again(
         clock,
         Prefer("tidy the den"),
         growth=growth,
+        beliefs=Beliefs(conn),
         reflector=reflector,
         nights=nights,
     )
