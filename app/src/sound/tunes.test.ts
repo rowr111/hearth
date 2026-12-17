@@ -1,66 +1,14 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import type { TuneNotes } from "../data/shared";
+import { earMade, type FakeEar, fakeEar } from "../testing/audio";
+import { fakeHearth } from "../testing/testing";
+import { tuneNotes } from "../testing/works";
+import { wakeEar } from "./ear";
 import { askTune, hertz, playTune, stopTune, tunePath } from "./tunes";
-
-// A stand-in for the browser's sound that keeps every tone made.
-class FakeParam {
-  value = 0;
-  setValueAtTime() {}
-  linearRampToValueAtTime() {}
-  setTargetAtTime() {}
-}
-
-class FakeNode {
-  connect<T>(node: T): T {
-    return node;
-  }
-  disconnect() {}
-}
-
-class FakeOscillator extends FakeNode {
-  type = "sine";
-  frequency = new FakeParam();
-  detune = new FakeParam();
-  started = -1;
-  stopped = -1;
-  start(at: number) {
-    this.started = at;
-  }
-  stop(at: number) {
-    this.stopped = at;
-  }
-}
-
-class FakeGain extends FakeNode {
-  gain = new FakeParam();
-}
-
-let ear: FakeEar;
-
-class FakeEar {
-  currentTime = 0;
-  state = "running";
-  destination = new FakeNode();
-  oscillators: FakeOscillator[] = [];
-  constructor() {
-    ear = this;
-  }
-  createOscillator() {
-    const oscillator = new FakeOscillator();
-    this.oscillators.push(oscillator);
-    return oscillator;
-  }
-  createGain() {
-    return new FakeGain();
-  }
-  addEventListener() {}
-  async resume() {}
-}
 
 // Tune 7, the one hearth has: the melody on the organ, the under part on the bell.
 // The tones sounding a pitch's own frequency are its notes.
 const NUMBER = 7;
-const TUNE: TuneNotes = {
+const TUNE = tuneNotes({
   sound: "organ",
   underSound: "bell",
   seconds: 4,
@@ -70,12 +18,10 @@ const TUNE: TuneNotes = {
     { at: 3, seconds: 1, pitches: [72], under: false },
     { at: 0, seconds: 4, pitches: [48, 55], under: true },
   ],
-};
-const asked = vi.fn(async (path: string) =>
-  path === tunePath(NUMBER)
-    ? { ok: true, json: async () => TUNE }
-    : { ok: false, json: async () => ({}) },
-);
+});
+
+let ear: FakeEar;
+let asked: ReturnType<typeof fakeHearth>;
 
 function started() {
   return ear.oscillators
@@ -89,9 +35,15 @@ beforeAll(() => {
   vi.useFakeTimers();
 });
 
-beforeEach(() => {
-  vi.stubGlobal("AudioContext", FakeEar);
-  vi.stubGlobal("fetch", asked);
+beforeEach(async () => {
+  fakeEar();
+  asked = fakeHearth((path) => (path === tunePath(NUMBER) ? TUNE : undefined));
+  // The page makes its sound once and keeps it: here it is as new for each test.
+  await wakeEar();
+  ear = earMade();
+  ear.currentTime = 0;
+  ear.state = "running";
+  ear.oscillators = [];
 });
 
 afterEach(() => {
@@ -141,9 +93,9 @@ it("stops at once if asked while the sound is still waking", async () => {
   const ended = vi.fn();
   ear.state = "suspended";
   let woke = () => {};
-  const resume = vi
-    .spyOn(ear, "resume")
-    .mockReturnValue(new Promise<void>((done) => (woke = done)));
+  vi.spyOn(ear, "resume").mockReturnValue(
+    new Promise<void>((done) => (woke = done)),
+  );
   const playing = playTune(NUMBER, ended);
   const made = ear.oscillators.length;
   stopTune();
@@ -155,7 +107,6 @@ it("stops at once if asked while the sound is still waking", async () => {
   vi.advanceTimersByTime(1000);
   expect(ear.oscillators.length).toBe(made);
   expect(ended).toHaveBeenCalledOnce();
-  resume.mockRestore();
 });
 
 it("plays one tune at a time: playing another stops the first", async () => {

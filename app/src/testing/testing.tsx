@@ -1,5 +1,6 @@
-// What the app's tests share: hearth's values (moments, lists, letters, the town's
-// words), a stand-in hearth, and a page rendered in the app.
+// What the app's tests share: hearth's values (moments, lists, letters), a stand-in
+// hearth, and a page rendered in the app. The town's and what the resident made
+// are beside it (see town and works).
 
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -10,8 +11,8 @@ import type {
   ConversationList,
   EarlierLetters,
   LetterItem,
+  WriteBack,
 } from "../data/shared";
-import type { TownWords } from "../data/town";
 import type { FrameSlots } from "../frame/Frame";
 
 // A town moment, with the real moment it was in its tooltip.
@@ -30,21 +31,6 @@ export const EVENING = {
 export const MIDNIGHT = {
   shown: "Wed, Dec 2, 2026, 12:00 AM",
   datetime: "2026-12-02T00:00:00+09:00",
-};
-
-// What the town's own parts say, as hearth sends them with the Town page.
-export const TOWN_WORDS: TownWords = {
-  canvas: "Juniper's town, drawn in pixels.",
-  inside: "Inside",
-  outside: "Outside",
-  showTown: "Show the town",
-  showInside: "Show inside",
-  hints: { show: "Show what can be clicked" },
-  follow: "Back to Juniper",
-  names: {
-    cards: { mail: "The mailbox", board: "The noticeboard" },
-    places: { home: "Home", workshop: "The workshop" },
-  },
 };
 
 // A section that lists things, as hearth sends it.
@@ -89,6 +75,15 @@ export function conversationOf(
     ...more,
   };
 }
+
+// The form to write back in a conversation, from whoever's it is.
+export const WRITE_BACK: WriteBack = {
+  from: null,
+  label: "Write back",
+  send: "Send",
+  max: 2000,
+  again: null,
+};
 
 // A list of conversations, none before them unless `earlier` says.
 export function conversationList(
@@ -142,17 +137,25 @@ export function earlierLetters(
 export type Posted = { status: number; body: unknown };
 
 // fetch, stubbed as hearth: `answers` gives what it says at each path (undefined for
-// no answer), `posted` its answer to every form; each request is recorded.
+// no answer), `posted` its answer to every form, or to each by its path and fields
+// (throwing, as when hearth cannot be reached); each request is recorded.
 export function fakeHearth(
   answers: (path: string) => unknown,
-  posted: Posted = { status: 200, body: { said: "Done." } },
+  posted: Posted | ((path: string, fields: unknown) => Posted) = {
+    status: 200,
+    body: { said: "Done." },
+  },
 ) {
   const asked = vi.fn(async (path: string, init?: RequestInit) => {
     if (init?.method === "POST") {
+      const answer =
+        typeof posted === "function"
+          ? posted(path, JSON.parse(String(init.body)))
+          : posted;
       return {
-        ok: posted.status < 300,
-        status: posted.status,
-        json: async () => posted.body,
+        ok: answer.status < 300,
+        status: answer.status,
+        json: async () => answer.body,
       };
     }
     const said = answers(path);

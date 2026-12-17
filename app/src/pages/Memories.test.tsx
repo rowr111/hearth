@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import type { Memories as MemoriesData } from "../data/memories";
-import { fakeHearth, MORNING as LONG_AGO } from "../testing/testing";
+import { fakeHearth, inApp, MORNING as LONG_AGO } from "../testing/testing";
 import { Memories } from "./Memories";
 
 const SHOWN: MemoriesData = {
@@ -38,13 +38,9 @@ const SHOWN: MemoriesData = {
   },
 };
 
-function hearthSays(shown: MemoriesData) {
-  fakeHearth(() => shown);
-}
-
 it("shows each memory with how strong it is, when, what, and how it felt", async () => {
-  hearthSays(SHOWN);
-  render(<Memories />);
+  fakeHearth(() => SHOWN);
+  inApp(<Memories />, "/memories");
   const stones = await screen.findByText(/skipped stones/);
   expect(fetch).toHaveBeenCalledWith("/api/memories", expect.anything());
   expect(stones.textContent).toBe(
@@ -66,19 +62,22 @@ it("shows how strong a memory is as a number only when hearth gives it", async (
     ...memory,
     strength: null,
   }));
-  hearthSays({ ...SHOWN, strongest: { ...SHOWN.strongest, items: strongest } });
-  render(<Memories />);
+  fakeHearth(() => ({
+    ...SHOWN,
+    strongest: { ...SHOWN.strongest, items: strongest },
+  }));
+  inApp(<Memories />, "/memories");
   await screen.findByText("vivid");
   expect(screen.queryByText("0.90")).toBeNull();
 });
 
 it("says when there is nothing yet", async () => {
-  hearthSays({
+  fakeHearth(() => ({
     ...SHOWN,
     kept: { ...SHOWN.kept, items: [] },
     strongest: { ...SHOWN.strongest, items: [] },
-  });
-  render(<Memories />);
+  }));
+  inApp(<Memories />, "/memories");
   expect(await screen.findByText("Nothing kept for good yet.")).toBeTruthy();
   expect(screen.getByText("No memories yet.").tagName).toBe("LI");
 });

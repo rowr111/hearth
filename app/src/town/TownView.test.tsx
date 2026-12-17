@@ -2,8 +2,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { putOn } from "../sound/town";
 import { tunePath } from "../sound/tunes";
-import { fakeHearth, TOWN_WORDS } from "../testing/testing";
-import type { Art, TownMap, TownState } from "./canvas/types";
+import { fakeHearth } from "../testing/testing";
+import { TOWN_WORDS, townMap, townState } from "../testing/town";
+import { tuneNotes } from "../testing/works";
+import type { Art, TownState } from "./canvas/types";
 import { TownView } from "./TownView";
 
 // Only a browser makes sound: here it can play, and a tune put on is only noted.
@@ -15,40 +17,13 @@ vi.mock("../sound/town", () => ({
 
 // The smallest town the frame shows; there is no canvas here to draw it on.
 const ART: Art = { tile: 32, palette: {}, tiles: {}, objects: {}, sprites: {} };
-const MAP: TownMap = {
+const MAP = townMap({
   width: 2,
   height: 2,
   rows: ["..", ".."],
-  legend: {},
-  cells: [],
-  objects: [],
   spots: { home: [0, 0] },
-  routes: {},
-  rooms: {},
-  in_bed: [],
-  bed: "bed",
-  seats: [],
-  animated: [],
-  activity_spots: {},
-  poses: {},
-};
-const STATE: TownState = {
-  place: "home",
-  asleep: false,
-  walk: null,
-  inside: null,
-  activity: null,
-  mail: false,
-  chores: {},
-  finds: 0,
-  gift: false,
-  frames: [null, null, null, null, null, null],
-  pins: [],
-  thought: null,
-  hour: 9,
-  weather: null,
-  jukebox: null,
-};
+});
+const STATE = townState();
 
 function town() {
   fakeHearth(
@@ -125,12 +100,7 @@ it("puts on the tune it chose from the jukebox, by its number, once its notes co
         "/api/town/art": ART,
         "/api/town/map": MAP,
         "/api/town/state": listening,
-        [tunePath(7)]: {
-          sound: "piano",
-          underSound: "piano",
-          seconds: 1,
-          notes: [],
-        },
+        [tunePath(7)]: tuneNotes(),
       })[path],
   );
   render(<TownView words={TOWN_WORDS} />);

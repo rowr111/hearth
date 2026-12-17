@@ -2,51 +2,10 @@ import { fireEvent, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import type { GiftForm } from "../data/town";
 import { fakeHearth, inApp, sent } from "../testing/testing";
+import { giftForm } from "../testing/town";
 import { LeaveGift } from "./Gifts";
 
-const FORM: GiftForm = {
-  token: "the-token",
-  signs: false,
-  trouble: "Try again in a moment.",
-  heading: "Leave a gift for Juniper",
-  kinds: [
-    {
-      kind: "food",
-      label: "Something to eat",
-      gifts: [
-        { id: 1, said: [{ said: { text: "a honey cake" } }], left: false },
-      ],
-    },
-    {
-      kind: "trinket",
-      label: "A trinket",
-      gifts: [
-        { id: 2, said: [{ said: { text: "a brass bell" } }], left: false },
-      ],
-    },
-    {
-      kind: "mend",
-      label: "Something to mend",
-      gifts: [
-        {
-          id: 3,
-          said: [
-            { said: { text: "a wind-up frog" } },
-            ": ",
-            { said: { text: "its key will not turn" } },
-          ],
-          left: false,
-        },
-      ],
-    },
-  ],
-  nothing: "There are no gifts to leave just now.",
-  named: "Juniper will know it is from you, as will anyone watching.",
-  anonymous: "Leave it anonymously",
-  button: "Leave it in the hollow",
-  leftToday: "left today",
-  close: "Close",
-};
+const FORM = giftForm();
 
 const LEFT =
   "You left a brass bell in the willow's hollow for Juniper to find.";

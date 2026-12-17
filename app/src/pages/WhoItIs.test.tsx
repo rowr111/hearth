@@ -108,17 +108,13 @@ const SHOWN: WhoItIsData = {
   },
 };
 
-function hearthSays(shown: WhoItIsData) {
-  fakeHearth(() => shown);
-}
-
 // The page at its address, in the app, as its link to the note page needs.
 function showPage() {
   inApp(<WhoItIs />, "/self");
 }
 
 it("shows who it is, as text, each part where the stylesheet expects it", async () => {
-  hearthSays(SHOWN);
+  fakeHearth(() => SHOWN);
   showPage();
   expect(await screen.findByText("Character sheet")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith("/api/self", expect.anything());
@@ -147,7 +143,7 @@ it("shows who it is, as text, each part where the stylesheet expects it", async 
 });
 
 it("groups its parts in three columns: what it is up to, who it is, and what it believes", async () => {
-  hearthSays(SHOWN);
+  fakeHearth(() => SHOWN);
   showPage();
   await screen.findByText("Character sheet");
   expect(columns()).toEqual([
@@ -158,21 +154,21 @@ it("groups its parts in three columns: what it is up to, who it is, and what it 
 });
 
 it("shows its notes for tomorrow as a card of their own, only when it left some", async () => {
-  hearthSays(SHOWN);
+  fakeHearth(() => SHOWN);
   showPage();
   const heading = await screen.findByText("Juniper's notes for tomorrow");
   expect(heading.tagName).toBe("H2");
   expect(heading.parentElement?.className).toBe("notes-for-tomorrow");
   cleanup();
   forgetAnswers();
-  hearthSays({ ...SHOWN, notes: null });
+  fakeHearth(() => ({ ...SHOWN, notes: null }));
   showPage();
   await screen.findByText("Character sheet");
   expect(document.querySelector(".notes-for-tomorrow")).toBeNull();
 });
 
 it("shows the nights that fed an interest as a strip", async () => {
-  hearthSays(SHOWN);
+  fakeHearth(() => SHOWN);
   showPage();
   const strip = await screen.findByRole("img", {
     name: "fed on 1 of the last 2 nights",
@@ -190,7 +186,7 @@ it("shows the nights that fed an interest as a strip", async () => {
 });
 
 it("asks to learn a craft with a link to answer it", async () => {
-  hearthSays(SHOWN);
+  fakeHearth(() => SHOWN);
   showPage();
   const link = await screen.findByRole("link", {
     name: "answer on the note page",
@@ -203,12 +199,12 @@ it("asks to learn a craft with a link to answer it", async () => {
 });
 
 it("shows what the day costs only when hearth gives it", async () => {
-  hearthSays(SHOWN);
+  fakeHearth(() => SHOWN);
   showPage();
   expect(await screen.findByText(SHOWN.spending?.spent ?? "")).toBeTruthy();
   cleanup();
   forgetAnswers();
-  hearthSays({ ...SHOWN, spending: null });
+  fakeHearth(() => ({ ...SHOWN, spending: null }));
   showPage();
   await screen.findByText("Character sheet");
   expect(screen.queryByText("Today's spending (real time)")).toBeNull();

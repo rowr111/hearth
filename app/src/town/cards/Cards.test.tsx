@@ -1,10 +1,15 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import type { PlayedWork, WorkText, WrittenWork } from "../../data/shared";
+import type { WorkText, WrittenWork } from "../../data/shared";
 import type { TownCards } from "../../data/town";
 import { playTune, stopTune } from "../../sound/tunes";
 import { fakeHearth, inApp, MORNING } from "../../testing/testing";
-import { writingPath } from "../../works/Works";
+import {
+  LANTERN_KEEPER,
+  MOSS,
+  playedTune,
+  writingTexts,
+} from "../../testing/works";
 import {
   BookshelfPopup,
   type CardName,
@@ -16,11 +21,7 @@ import {
   WritingPopup,
 } from "./Cards";
 
-// The player stood in for: each tune is only noted.
-vi.mock("../../sound/tunes", () => ({
-  playTune: vi.fn(),
-  stopTune: vi.fn(),
-}));
+vi.mock("../../sound/tunes");
 
 // The Japanese comma, as its code so this file stays plain ASCII.
 const JAPANESE_COMMA = String.fromCharCode(0x3001);
@@ -29,18 +30,6 @@ const SENT = {
   shown: "Tue, Dec 1, 2026, 3:00 PM",
   datetime: "2026-12-01T15:00:00",
 };
-
-// A tune; each needs its own `datetime`, as the list tells them apart by it.
-function tune(number: number, title: string, datetime: string) {
-  return {
-    number,
-    title: { text: title },
-    at: { ...MORNING, datetime },
-    status: [{ said: { text: "a song" } }, ", ", { time: MORNING }],
-    earlier: [],
-    earlierLabel: null,
-  } satisfies PlayedWork;
-}
 
 // A poem; each needs its own `datetime`, which the list tells them apart by.
 function piece(number: number, title: string, datetime: string) {
@@ -62,46 +51,15 @@ function poem(title: string): WorkText {
   };
 }
 
-// What hearth gives of the cabinet's writing, by number, when it is opened.
-const TEXTS: Record<number, WorkText> = {
-  1: {
-    parts: [
-      {
-        title: { text: "The Lamp" },
-        part: "Part 1 of The Lantern Keeper",
-        said: { text: "It began with a lamp." },
-      },
-      {
-        title: { text: "The Bridge" },
-        part: "Part 2 of The Lantern Keeper",
-        said: { text: "Then came the bridge." },
-      },
-    ],
-    shown: 0,
-  },
-  2: {
-    parts: [
-      {
-        title: { text: "Moss" },
-        part: null,
-        said: { text: "Moss on the stones\nkeeps the rain." },
-      },
-    ],
-    shown: 0,
-  },
+// The cabinet's writing as hearth gives it, by number, when it is opened.
+const TEXTS = writingTexts({
+  1: LANTERN_KEEPER,
+  2: MOSS,
   3: poem("Wren"),
   4: poem("Heron"),
   5: poem("Frost"),
   6: poem("Old Rain"),
-};
-
-// hearth, as the cabinet asks it for a piece's text by its number.
-function hearthGivesTexts() {
-  fakeHearth((path) => {
-    const work = new URLSearchParams(path.split("?")[1]).get("work");
-    return path === writingPath(Number(work)) ? TEXTS[Number(work)] : undefined;
-  });
-}
+});
 
 const CARDS: TownCards = {
   mail: {
@@ -273,8 +231,8 @@ const CARDS: TownCards = {
   jukebox: {
     title: "The jukebox",
     items: [
-      tune(11, "Moss on the Clock Weights", "2026-12-01T09:00:00"),
-      tune(12, "Lantern Waltz", "2026-11-28T09:00:00"),
+      playedTune(11, "Moss on the Clock Weights", "2026-12-01T09:00:00"),
+      playedTune(12, "Lantern Waltz", "2026-11-28T09:00:00"),
     ],
     nothing: "Nothing in the jukebox yet.",
     play: "Play",
@@ -288,13 +246,13 @@ const CARDS: TownCards = {
         month: "December 2026",
         link: "December 2026 (1 tune)",
         current: true,
-        items: [tune(13, "Rain on the Tin Roof", "2026-12-02T09:00:00")],
+        items: [playedTune(13, "Rain on the Tin Roof", "2026-12-02T09:00:00")],
       },
       {
         month: "November 2026",
         link: "November 2026 (1 tune)",
         current: false,
-        items: [tune(14, "The Hill Song", "2026-11-20T09:00:00")],
+        items: [playedTune(14, "The Hill Song", "2026-11-20T09:00:00")],
       },
     ],
     thisMonth: "December 2026",
@@ -563,7 +521,7 @@ it("opens the record crate's tunes by month, each to play, and stops them on clo
 });
 
 it("opens the cabinet's writing in a popup, by title, each read whole there", async () => {
-  hearthGivesTexts();
+  fakeHearth(TEXTS);
   const closed = vi.fn();
   inApp(<WritingPopup card={CARDS.writing} onClose={closed} />);
   const dialog = screen.getByText("The writing cabinet").closest("dialog");
@@ -601,7 +559,7 @@ it("opens the cabinet's writing in a popup, by title, each read whole there", as
 });
 
 it("shows the cabinet's folders down one side, and what is in the one chosen", async () => {
-  hearthGivesTexts();
+  fakeHearth(TEXTS);
   const closed = vi.fn();
   inApp(<WritingPopup card={CARDS.writing} onClose={closed} />);
   const folders = screen.getByRole("navigation", { name: "Folders" });

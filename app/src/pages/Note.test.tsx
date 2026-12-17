@@ -8,7 +8,6 @@ import {
 import { expect, it } from "vitest";
 import { forgetAnswers } from "../asking/asking";
 import type { NotePage } from "../data/note";
-import type { WriteBack } from "../data/shared";
 import {
   columns,
   conversationList,
@@ -20,6 +19,7 @@ import {
   MIDNIGHT,
   type Posted,
   sent,
+  WRITE_BACK,
 } from "../testing/testing";
 import { Note } from "./Note";
 
@@ -60,15 +60,6 @@ const WRITE: NotePage["write"] = {
   },
   label: "Your note",
   send: "Leave it in the mailbox",
-  max: 2000,
-  again: null,
-};
-
-// The form to write back in a conversation: the owner's own.
-const WRITE_BACK: WriteBack = {
-  from: null,
-  label: "Write back",
-  send: "Send",
   max: 2000,
   again: null,
 };
@@ -391,13 +382,12 @@ it("says why a note was refused, with when, and keeps what was written", async (
 });
 
 it("says so when hearth cannot be reached", async () => {
-  const asked = hearth();
-  asked.mockImplementation(async (_path: string, init?: RequestInit) => {
-    if (init?.method === "POST") {
+  fakeHearth(
+    () => SHOWN,
+    () => {
       throw new TypeError("Failed to fetch");
-    }
-    return { ok: true, json: async () => SHOWN };
-  });
+    },
+  );
   showAt("/note");
   fireEvent.change(await screen.findByLabelText("Your note"), {
     target: { value: "Hello?" },

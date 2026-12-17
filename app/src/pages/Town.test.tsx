@@ -1,7 +1,8 @@
 import { cleanup, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { TownPanels } from "../data/town";
-import { fakeHearth, inApp, MORNING, TOWN_WORDS } from "../testing/testing";
+import { fakeHearth, inApp, MORNING } from "../testing/testing";
+import { giftForm, TOWN_WORDS } from "../testing/town";
 import { Town } from "./Town";
 
 const PANELS: TownPanels = {
@@ -160,19 +161,7 @@ it("offers anyone, under the feed, a link to leave a note, and the owner one to 
   expect(note.closest("section")?.className).toBe("leave");
   expect(document.querySelector(".gift-link")).toBeNull();
   cleanup();
-  const gift = {
-    token: "the-token",
-    signs: false,
-    trouble: "Try again in a moment.",
-    heading: "Leave a gift for Juniper",
-    kinds: [],
-    nothing: "There are no gifts to leave just now.",
-    named: "Juniper will know it is from you, as will anyone watching.",
-    anonymous: "Leave it anonymously",
-    button: "Leave it in the hollow",
-    leftToday: "left today",
-    close: "Close",
-  };
+  const gift = giftForm({ kinds: [] });
   showTown({ ...PANELS, right: { ...right, gift } });
   const link = await screen.findByRole("button", {
     name: "Leave a gift for Juniper",

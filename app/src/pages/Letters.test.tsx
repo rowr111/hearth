@@ -8,12 +8,7 @@ import {
 import { expect, it } from "vitest";
 import { askAgain } from "../asking/asking";
 import type { LettersPage } from "../data/letters";
-import type {
-  Conversation,
-  ConversationList,
-  WriteBack,
-  WriteCard,
-} from "../data/shared";
+import type { Conversation, ConversationList, WriteCard } from "../data/shared";
 import {
   columns,
   conversationList,
@@ -23,6 +18,7 @@ import {
   inApp,
   letterItem,
   sent,
+  WRITE_BACK,
 } from "../testing/testing";
 import { Letters } from "./Letters";
 
@@ -161,15 +157,6 @@ const WRITE: WriteCard = {
   },
   label: "Your note",
   send: "Leave it in the mailbox",
-  max: 2000,
-  again: null,
-};
-
-// The form to write back in a friend's own conversation.
-const WRITE_BACK: WriteBack = {
-  from: null,
-  label: "Write back",
-  send: "Send",
   max: 2000,
   again: null,
 };

@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, it, vi } from "vitest";
-import { FRAME_DATA, type Frame as FrameData } from "../data/frame";
+import type { Frame as FrameData } from "../data/frame";
 import { ME_DATA, type Me } from "../data/me";
 import { fakeHearth } from "../testing/testing";
 import { Frame, useReloadWhenChanged, useSpeaker } from "./Frame";
@@ -52,8 +52,14 @@ const FRAME: FrameData = {
   },
 };
 
-function showAt(path: string, me: Me = { name: null }) {
-  fakeHearth((asked) => (asked === ME_DATA ? me : FRAME));
+// The frame at `path`, with who is logged in and the frame hearth gives (null for
+// none yet).
+function showAt(
+  path: string,
+  me: Me = { name: null },
+  frame: FrameData | null = FRAME,
+) {
+  fakeHearth((asked) => (asked === ME_DATA ? me : (frame ?? undefined)));
   // jsdom cannot scroll, which ScrollRestoration does between pages.
   vi.stubGlobal("scrollTo", vi.fn());
   const router = createMemoryRouter(
@@ -189,18 +195,7 @@ it("gives no link to leave a gift while no one is logged in", async () => {
 
 it("covers the page with dots until the frame has come, asking under them", async () => {
   // hearth cannot give the frame yet, as at the front door just after logging in.
-  fakeHearth((asked) => (asked === FRAME_DATA ? undefined : { name: null }));
-  vi.stubGlobal("scrollTo", vi.fn());
-  const router = createMemoryRouter(
-    [
-      {
-        Component: Frame,
-        children: [{ path: "/details", element: <main>The page</main> }],
-      },
-    ],
-    { initialEntries: ["/details"] },
-  );
-  render(<RouterProvider router={router} />);
+  showAt("/details", { name: null }, null);
   const loading = document.querySelector(".loading");
   expect(loading?.querySelectorAll("span")).toHaveLength(3);
   expect(loading?.getAttribute("aria-busy")).toBe("true");

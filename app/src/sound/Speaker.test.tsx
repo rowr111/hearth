@@ -4,8 +4,7 @@ import { volumeNow } from "./ear";
 import { Speaker } from "./Speaker";
 import { stopTune } from "./tunes";
 
-// The player stood in for: what is stopped is only noted.
-vi.mock("./tunes", () => ({ stopTune: vi.fn() }));
+vi.mock("./tunes");
 
 const WORDS = {
   label: "Sound",

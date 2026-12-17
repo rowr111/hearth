@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import type { Details as DetailsData, Told } from "../data/details";
-import { fakeHearth, MORNING } from "../testing/testing";
+import { fakeHearth, inApp, MORNING } from "../testing/testing";
 import { Details } from "./Details";
 
 const DETAILS: DetailsData = {
@@ -44,13 +44,9 @@ const TOLD: Told = {
   feelings: "content",
 };
 
-function hearthSays(details: DetailsData) {
-  fakeHearth(() => details);
-}
-
 it("shows its thinking, what it holds and its feed, as text", async () => {
-  hearthSays(DETAILS);
-  render(<Details />);
+  fakeHearth(() => DETAILS);
+  inApp(<Details />, "/details");
   expect(await screen.findByText("Thinking")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith("/api/details", expect.anything());
   expect(screen.getByText("That loose spring again.")).toBeTruthy();
@@ -72,8 +68,8 @@ it("shows its thinking, what it holds and its feed, as text", async () => {
 });
 
 it("shows what it is told only when hearth gives it", async () => {
-  hearthSays({ ...DETAILS, told: TOLD });
-  render(<Details />);
+  fakeHearth(() => ({ ...DETAILS, told: TOLD }));
+  inApp(<Details />, "/details");
   expect(await screen.findByText("What Juniper is told")).toBeTruthy();
   const observation = document.querySelector("pre.observation");
   expect(observation?.textContent).toBe("It is morning.\nYou are home.");
@@ -84,12 +80,12 @@ it("shows what it is told only when hearth gives it", async () => {
 });
 
 it("says when there is nothing yet", async () => {
-  hearthSays({
+  fakeHearth(() => ({
     ...DETAILS,
     thinking: { ...DETAILS.thinking, thoughts: [], holding: null },
     feed: { ...DETAILS.feed, lines: [] },
-  });
-  render(<Details />);
+  }));
+  inApp(<Details />, "/details");
   await screen.findByText("Thinking");
   expect(screen.getAllByText("Nothing yet.")).toHaveLength(2);
   expect(document.querySelector(".holding")).toBeNull();

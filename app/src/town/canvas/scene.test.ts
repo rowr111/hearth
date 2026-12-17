@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { townState as state, townMap as view } from "../../testing/town";
 import { lightAt, lowLight } from "./light";
 import type { Picture, Pictures } from "./pictures";
 import {
@@ -22,32 +23,11 @@ import {
   whereNow,
   withAsked,
 } from "./scene";
-import type { Placed, TownMap, TownState } from "./types";
+import type { Placed, TownMap } from "./types";
 
 // A picture as the scene sees it: only its size counts.
 function sized(width: number, height: number): Picture {
   return { width, height } as Picture;
-}
-
-function view(more: Partial<TownMap> = {}): TownMap {
-  return {
-    width: 10,
-    height: 8,
-    rows: [],
-    legend: {},
-    cells: [],
-    objects: [],
-    spots: {},
-    routes: {},
-    rooms: {},
-    in_bed: [],
-    bed: "bed",
-    seats: [],
-    animated: [],
-    activity_spots: {},
-    poses: {},
-    ...more,
-  };
 }
 
 const DEN = view({
@@ -104,27 +84,6 @@ const TOWN: Pictures = {
   sleeping: sized(32, 32),
   litAt: { den: [20, 30] },
 };
-
-function state(more: Partial<TownState> = {}): TownState {
-  return {
-    place: "home",
-    asleep: false,
-    walk: null,
-    inside: null,
-    activity: null,
-    mail: false,
-    chores: { lamp: "going", clock: "going" },
-    finds: 0,
-    gift: false,
-    frames: [null, null, null, null, null, null],
-    pins: [],
-    thought: null,
-    hour: 12,
-    weather: null,
-    jukebox: null,
-    ...more,
-  };
-}
 
 it("lets the address ask for a weather and hour, changing only the page", () => {
   const asked = new URLSearchParams("weather=snow&hour=22&wind=strong");

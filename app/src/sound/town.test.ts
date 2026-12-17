@@ -14,12 +14,7 @@ vi.mock("./ear", () => ({
   soundNow: () => (sound.on ? "on" : "off"),
   wakeEar: () => new Promise(() => {}),
 }));
-// The player, stood in for: what it is asked to play is only noted.
-vi.mock("./tunes", () => ({
-  playTune: vi.fn(),
-  stopTune: vi.fn(),
-  tunePlaying: vi.fn(() => false),
-}));
+vi.mock("./tunes");
 
 afterEach(() => {
   sound.on = false;

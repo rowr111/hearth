@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Days as DaysData } from "../data/days";
-import type { PlayedWork, Thought, WorkText } from "../data/shared";
+import type { PlayedWork, Thought } from "../data/shared";
 import { setSound, soundNow } from "../sound/ear";
 import { playTune, stopTune } from "../sound/tunes";
 import {
@@ -11,23 +11,23 @@ import {
   listed,
   MORNING,
 } from "../testing/testing";
-import { writingPath } from "../works/Works";
+import {
+  LANTERN_KEEPER,
+  MOSS,
+  playedTune,
+  writingTexts,
+} from "../testing/works";
 import { Days } from "./Days";
 
-// The player stood in for: each tune and how to end it are only noted.
-vi.mock("../sound/tunes", () => ({ playTune: vi.fn(), stopTune: vi.fn() }));
+vi.mock("../sound/tunes");
 
 const TUNE: PlayedWork = {
-  number: 1,
-  title: { text: "Moss on the Clock Weights" },
-  at: MORNING,
+  ...playedTune(1, "Moss on the Clock Weights"),
   status: [
     { said: { text: "a ticking song" } },
     ", on the flute over the pluck, about 40 seconds, ",
     { time: MORNING },
   ],
-  earlier: [],
-  earlierLabel: null,
 };
 
 const THOUGHT: Thought = {
@@ -151,39 +151,13 @@ const OPEN: DaysData = {
 };
 
 // Today's writing as hearth gives it: a poem, and a serial opening at its part.
-const TEXTS: Record<string, WorkText> = {
-  [writingPath(7)]: {
-    parts: [
-      {
-        title: { text: "Moss" },
-        part: null,
-        said: { text: "Moss on the stones\nkeeps the rain." },
-      },
-    ],
-    shown: 0,
-  },
-  [writingPath(9)]: {
-    parts: [
-      {
-        title: { text: "The Lamp" },
-        part: "Part 1 of The Lantern Keeper",
-        said: { text: "It began with a lamp." },
-      },
-      {
-        title: { text: "The Bridge" },
-        part: "Part 2 of The Lantern Keeper",
-        said: { text: "Then came the bridge." },
-      },
-    ],
-    shown: 1,
-  },
-};
+const TEXTS = writingTexts({ 7: MOSS, 9: { ...LANTERN_KEEPER, shown: 1 } });
 
 // hearth: today's thoughts only when asked for, and writing when opened.
 function hearthSays(closed: DaysData, open: DaysData = OPEN) {
   fakeHearth((path) => {
     if (path.startsWith("/api/writing")) {
-      return TEXTS[path];
+      return TEXTS(path);
     }
     return path.endsWith("?thoughts=1") ? open : closed;
   });

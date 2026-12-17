@@ -1,34 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-
-// A stand-in for the browser's sound, keeping the volume's node: where it goes, and
-// how loud it is set.
-class FakeGain {
-  gain = { value: 0, setTargetAtTime: vi.fn() };
-  to: unknown = null;
-  connect(node: unknown) {
-    this.to = node;
-    return node;
-  }
-}
-
-let ear: FakeEar;
-
-class FakeEar {
-  currentTime = 0;
-  state = "running";
-  destination = {};
-  gains: FakeGain[] = [];
-  constructor() {
-    ear = this;
-  }
-  createGain() {
-    const gain = new FakeGain();
-    this.gains.push(gain);
-    return gain;
-  }
-  addEventListener() {}
-  async resume() {}
-}
+import { earMade, fakeEar } from "../testing/audio";
 
 // The sound's module as a page loads it, reading what this browser keeps afresh.
 async function loaded() {
@@ -37,7 +8,7 @@ async function loaded() {
 }
 
 beforeEach(() => {
-  vi.stubGlobal("AudioContext", FakeEar);
+  fakeEar();
 });
 
 it("sends everything it plays out through one volume, at the first one until set", async () => {
@@ -46,6 +17,7 @@ it("sends everything it plays out through one volume, at the first one until set
   const sound = await loaded();
   expect(sound.volumeNow()).toBe(0.6);
   await sound.wakeEar();
+  const ear = earMade();
   const [out] = ear.gains;
   expect(sound.earOut()).toBe(out);
   expect(out?.to).toBe(ear.destination);
@@ -60,7 +32,7 @@ it("sets the volume, kept in this browser, what is playing changing at once", as
   sound.watchEar(told);
   sound.setVolume(0.25);
   expect(sound.volumeNow()).toBe(0.25);
-  expect(ear.gains[0]?.gain.setTargetAtTime).toHaveBeenCalledWith(
+  expect(earMade().gains[0]?.gain.setTargetAtTime).toHaveBeenCalledWith(
     0.25,
     0,
     expect.any(Number),
@@ -83,7 +55,7 @@ it("turns the sound on and off, kept in this browser, what plays going on unhear
   const sound = await loaded();
   expect(sound.soundNow()).toBe("off");
   await sound.wakeEar();
-  const out = ear.gains[0];
+  const out = earMade().gains[0];
   // Off at first: what plays goes on, unheard.
   expect(out?.gain.value).toBe(0);
   const told = vi.fn();
