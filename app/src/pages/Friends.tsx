@@ -247,8 +247,8 @@ function Everyone({
   );
 }
 
-// Inviting someone new at the front door, by the username they are to have, with
-// what hearth says to it, or to a new link.
+// Inviting someone new at the front door, with what hearth says to it, or to a new
+// link.
 function Invite({
   invite,
   act,
@@ -391,7 +391,8 @@ function ThisDevice({
 }
 
 // What hearth said to an invite or a new link: why not, or the link, shown only
-// now, with a button to copy it where the browser allows.
+// now, with a button to copy it where the browser has a clipboard (not on plain
+// http, but for localhost).
 function Made({
   outcome,
   invite,
@@ -399,15 +400,21 @@ function Made({
   outcome: Outcome;
   invite: NonNullable<FriendsPage["invite"]>;
 }) {
-  const [copied, setCopied] = useState(false);
+  // The link copied, so a new one shown in its place reads Copy again.
+  const [copied, setCopied] = useState<string | null>(null);
   const link = "link" in outcome ? outcome.link : undefined;
   if (link === undefined) {
     return <FormOutcome outcome={outcome} />;
   }
 
   async function copy(text: string) {
-    await navigator.clipboard?.writeText(text);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(text);
+    } catch {
+      // Refused by the browser: it still reads Copy, and the box can be copied
+      // by hand.
+    }
   }
 
   return (
@@ -420,9 +427,11 @@ function Made({
           aria-label={invite.heading}
           onFocus={(event) => event.target.select()}
         />
-        <button type="button" onClick={() => copy(link)}>
-          {copied ? invite.copied : invite.copy}
-        </button>
+        {navigator.clipboard && (
+          <button type="button" onClick={() => copy(link)}>
+            {copied === link ? invite.copied : invite.copy}
+          </button>
+        )}
       </div>
     </div>
   );

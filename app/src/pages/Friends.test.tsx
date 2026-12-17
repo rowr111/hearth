@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   canSign,
@@ -380,6 +386,60 @@ it("at the front door, asks a new link that logs out the devices the old one log
   expect(sent(asked)).toEqual([
     ["/api/link", { token: "the-token", person: "bea-id", devices: "log_out" }],
   ]);
+});
+
+// The button to ask a new link for the friend named `name`.
+function newLinkFor(name: string) {
+  const friend = screen.getByText(name).closest("li") as HTMLElement;
+  return within(friend).getByText("New link");
+}
+
+it("at the front door, reads Copy again for a new link shown in place of one copied", async () => {
+  fakeHearth(
+    () => AT_THE_DOOR,
+    (_path, fields) => {
+      const { person } = fields as { person: string };
+      return {
+        status: 200,
+        body: { said: "A new link.", link: `${LINK}-${person}` },
+      };
+    },
+  );
+  const writeText = clipboard();
+  showAt("/friends");
+  await screen.findByText("Bea");
+  fireEvent.click(newLinkFor("Bea"));
+  fireEvent.click(await screen.findByText("Copy"));
+  expect(await screen.findByText("Copied")).toBeTruthy();
+  fireEvent.click(newLinkFor("Mossy"));
+  expect(await screen.findByDisplayValue(`${LINK}-mossy-id`)).toBeTruthy();
+  fireEvent.click(screen.getByText("Copy"));
+  expect(await screen.findByText("Copied")).toBeTruthy();
+  expect(writeText.mock.calls).toEqual([
+    [`${LINK}-bea-id`],
+    [`${LINK}-mossy-id`],
+  ]);
+});
+
+it("at the front door, offers Copy only where the browser can copy, and says Copied only once it has", async () => {
+  fakeHearth(() => AT_THE_DOOR, {
+    status: 200,
+    body: { said: "A new link for Bea.", link: LINK },
+  });
+  showAt("/friends");
+  await screen.findByText("Bea");
+  // No clipboard, as on plain http: the link to copy by hand, and no button.
+  fireEvent.click(newLinkFor("Bea"));
+  expect(await screen.findByDisplayValue(LINK)).toBeTruthy();
+  expect(screen.queryByText("Copy")).toBeNull();
+  // A clipboard the browser will not let the page write to.
+  const writeText = clipboard();
+  writeText.mockRejectedValue(new Error("Not allowed."));
+  fireEvent.click(newLinkFor("Bea"));
+  fireEvent.click(await screen.findByText("Copy"));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(LINK));
+  expect(screen.getByText("Copy")).toBeTruthy();
+  expect(screen.queryByText("Copied")).toBeNull();
 });
 
 it("says on the invite's card why a username cannot be one", async () => {
