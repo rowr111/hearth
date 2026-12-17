@@ -20,7 +20,7 @@ from hearth.site.api.shared.works import (
 )
 from hearth.site.context import PageContext
 from hearth.site.when import day_label, day_label_of
-from hearth.town.clock import day_of, reflection_day, today_span
+from hearth.town.clock import day_of, today_span
 
 CLOSED_SHOWN = 10
 FINDS_SHOWN = 20
@@ -144,7 +144,7 @@ def _works_today(page: Page) -> list[object]:
         written_work(
             page, work, works.serial(work.serial) if work.serial is not None else None
         )
-        for work in reversed(works.made_on(reflection_day(page.now)))
+        for work in reversed(works.made_on(page.today))
     ]
 
 
@@ -152,7 +152,7 @@ def _paintings_today(page: Page) -> list[object]:
     """What it painted today, newest first."""
     return [
         painted_work(page, work)
-        for work in reversed(Works(page.conn).painted_on(reflection_day(page.now)))
+        for work in reversed(Works(page.conn).painted_on(page.today))
     ]
 
 
@@ -161,7 +161,7 @@ def _tunes_today(page: Page) -> list[object]:
     works = Works(page.conn)
     return [
         played_work(page, work, works.versions(work))
-        for work in reversed(works.played_on(reflection_day(page.now)))
+        for work in reversed(works.played_on(page.today))
     ]
 
 
@@ -172,7 +172,7 @@ def _kept_finds(page: Page) -> list[object]:
             "day": day_label_of(page.words, kept.at),
             "text": found_words(page, kept.found, kept.mended, "days"),
         }
-        for kept in collection(page.conn)[:FINDS_SHOWN]
+        for kept in collection(page)[:FINDS_SHOWN]
     ]
 
 

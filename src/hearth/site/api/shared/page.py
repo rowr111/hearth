@@ -6,7 +6,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from http import HTTPStatus
 from typing import Concatenate
 
@@ -17,7 +17,8 @@ from hearth.site.context import PageContext, Viewer, read_only
 from hearth.site.translated import Translated
 from hearth.site.when import real_when, town_clock, town_when
 from hearth.site.words import Words
-from hearth.town.clock import Clock, real_clock, real_time, to_local
+from hearth.town.clock import Clock, real_clock, real_time, reflection_day, to_local
+from hearth.town.mending import HalfMended, Mending
 
 # An id in a form or question: digits, no leading zero, within SQLite's integers.
 FORM_ID = re.compile(r"[1-9][0-9]{0,17}")
@@ -62,7 +63,8 @@ def status_words(words: Words, status: int) -> str:
 @dataclass(frozen=True)
 class Page:
     """What a page is made from: the request's context, the database read-only,
-    what was written in the page's language, and the town's now."""
+    what was written in the page's language, and the town's now; and what more
+    than one part of a page looks up, looked up once."""
 
     context: PageContext
     conn: sqlite3.Connection
@@ -91,6 +93,16 @@ class Page:
     def known(self) -> dict[str, str]:
         """Everyone it knows, by id, by the names the page gives them."""
         return People(self.conn).known(self.names.keeper)
+
+    @functools.cached_property
+    def today(self) -> date:
+        """The day the diary and the makings count as today."""
+        return reflection_day(self.now)
+
+    @functools.cached_property
+    def mended(self) -> list[HalfMended]:
+        """Everything it has mended, the one mended longest ago first."""
+        return Mending(self.conn).mended()
 
     def moment(self, at: datetime, time_only: bool = False) -> dict[str, str]:
         """A town moment, as town_moment shows it."""

@@ -1,7 +1,5 @@
 """The Town page's data, but for the town itself: the panels around it, and the
-cards its clickable things open. Until the resident has a saved state, the panels
-but the top say it is waking up.
-"""
+cards its clickable things open."""
 
 from collections.abc import Sequence
 from functools import partial
@@ -43,7 +41,7 @@ from hearth.town.clock import (
     real_time,
     years_here,
 )
-from hearth.town.mending import HalfMended, Mending, stage
+from hearth.town.mending import HalfMended, Mending, next_up_on, stage
 from hearth.town.moves import Go
 from hearth.town.weather import Weather
 from hearth.town.world import WorldState
@@ -63,8 +61,7 @@ MENDED_SHOWN = 5
 NOTEBOOK_SHOWN = 10
 # Open-Meteo's data is CC BY 4.0, so it is credited wherever it is shown.
 OPEN_METEO = "https://open-meteo.com/"
-# The needs' gauges, in order: a full gauge means the need is well met. Mood has
-# its own.
+# The needs' gauges, in order; full means well met. Mood has its own.
 GAUGES = ("rest", "curiosity", "company", "expression", "quiet", "novelty")
 # Browsers color a gauge red below GAUGE_LOW and green from GAUGE_HIGH up.
 GAUGE_LOW = 0.3
@@ -309,7 +306,6 @@ def _mail_card(page: Page) -> Data:
         # A letter crosses from the reader's world, so it is told in real time.
         sent = {"time": real_moment_of(words, context.clock, letter.at)}
         whole = written(page.said, letter.text)
-        # Its start, shown only while the letter is folded.
         start = shorten(whole["text"], LETTER_WORDS, LETTER_CHARS)
         items.append(
             {
@@ -318,8 +314,7 @@ def _mail_card(page: Page) -> Data:
                 "said": whole,
             }
         )
-    # The owner or a friend leaves a note (a friend's on Letters); anyone else
-    # reads the letters.
+    # The owner or a friend leaves a note; anyone else reads the letters.
     if page.viewer.person is not None:
         link = {
             "href": note_page(page.viewer.owner),
@@ -341,9 +336,8 @@ def _board_card(page: Page) -> Data:
     words, letters = page.words, Letters(page.conn)
     # Answered once anyone has sent a note about it, read yet or not.
     answered = letters.answered_pins()
-    # Where a note is left: the owner's on the note page, a friend's on Letters.
     form = note_page(page.viewer.owner)
-    # Answering is by note, which the owner or a friend can leave, not anyone.
+    # Only the owner or a friend can answer, by a note.
     writer = page.viewer.person
     yours = {} if writer is None else letters.pin_conversations(writer)
     items = []
@@ -377,7 +371,7 @@ def _finds_card(page: Page) -> Data:
                 "text": found_words(page, thing.found, thing.mended),
                 "at": page.moment(thing.at),
             }
-            for thing in collection(page.conn)
+            for thing in collection(page)
         ],
         "nothing": words.say("cards.finds.nothing"),
     }
@@ -429,14 +423,12 @@ def _terminal_card(page: Page) -> Data:
 
 def _mending_card(page: Page) -> Data:
     """The shelf of half-mended things, oldest first, and what it mended lately."""
-    words, mending = page.words, Mending(page.conn)
-    next_up = mending.next_up()
-    mended = list(reversed(mending.mended()))[:MENDED_SHOWN]
+    words, shelf = page.words, Mending(page.conn).shelf()
+    next_up = next_up_on(shelf)
+    mended = list(reversed(page.mended))[:MENDED_SHOWN]
     return {
         "title": words.say("cards.mending.title"),
-        "items": [
-            _half_mended(page, thing, thing == next_up) for thing in mending.shelf()
-        ],
+        "items": [_half_mended(page, thing, thing == next_up) for thing in shelf],
         "nothing": words.say("cards.mending.nothing"),
         "mendedHeading": words.say("cards.mending.mended"),
         "mended": [

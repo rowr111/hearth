@@ -1,13 +1,10 @@
 """The workshop's shelf of half-mended things.
 
-A broken find (one saying what is wrong with it: see finds) can go on the shelf to be
-mended, while it has room for it (SHELF_ROOM); two are there when the database is
-made. Plain code gives each thing how many goes at the workbench mending it takes,
-LEAST_GOES to MOST_GOES, so none drags on or is mended at once. The resident works on
-one at a time (see next_up), and the last go mends it: it goes into its collection
-with the finds it kept, one let go there to make room if it is full. The resident may
-put a thing in storage (throwing it away, said kindly): to give up on it, or to make
-room on the shelf for another.
+A broken find can go on the shelf while it has room (SHELF_ROOM). Plain code gives
+each thing LEAST_GOES to MOST_GOES goes at the workbench; the resident works on one
+at a time (see next_up_on), and the last go mends it into its collection. It may
+instead put a thing in storage (throwing it away, said kindly), to give up on it or
+to make room for another.
 """
 
 import random
@@ -28,11 +25,8 @@ MOST_GOES = 5
 
 @dataclass(frozen=True, slots=True)
 class HalfMended:
-    """Something on the shelf of half-mended things, or once there: its find
-    (`found`, with its name and what is wrong with it, its status saying where it is
-    now), how many goes mending it takes and how many it has had, its note on the
-    latest, whether the resident chose it to work on next, and when it went on the
-    shelf and was mended."""
+    """Something on the shelf of half-mended things, or once there: its find, the goes
+    mending it takes and has had, its latest note, and whether it was chosen next."""
 
     found: Found
     goes: int
@@ -50,12 +44,21 @@ class HalfMended:
 
 @dataclass(frozen=True, slots=True)
 class Go:
-    """A go at mending something: the thing as it is after it (mended, if the go
-    mended it), and what was let go from its collection to make room for it, if
-    anything."""
+    """A go at mending something: the thing as it is after it, and what was let go
+    from its collection to make room for it, if anything."""
 
     thing: HalfMended
     let_go: Found | None
+
+
+def next_up_on(shelf: Sequence[HalfMended]) -> HalfMended | None:
+    """What its next go at the workbench works on, of `shelf`: the one it chose, else
+    the one it has had the most goes at, else the one on the shelf longest."""
+    chosen = [thing for thing in shelf if thing.chosen]
+    if chosen:
+        return chosen[0]
+    # max keeps the first of equals, so the one on the shelf longest.
+    return max(shelf, key=lambda thing: thing.had, default=None)
 
 
 def goes_to_mend(rng: random.Random) -> int:
@@ -125,14 +128,8 @@ class Mending:
             )
 
     def next_up(self) -> HalfMended | None:
-        """What its next go at the workbench works on: the one it chose, else the
-        one it has had the most goes at, else the one on the shelf longest."""
-        shelf = self.shelf()
-        chosen = [thing for thing in shelf if thing.chosen]
-        if chosen:
-            return chosen[0]
-        # max keeps the first of equals, so the one on the shelf longest.
-        return max(shelf, key=lambda thing: thing.had, default=None)
+        """What its next go at the workbench works on (see next_up_on)."""
+        return next_up_on(self.shelf())
 
     def work(
         self,

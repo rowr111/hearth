@@ -1,13 +1,11 @@
 """What it found and keeps, as the pages name it."""
 
-import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
 from hearth.mail.people import name_of
 from hearth.site.api.shared.page import Page
 from hearth.town.finds import Finds, Found
-from hearth.town.mending import Mending
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,12 +17,12 @@ class Collected:
     mended: bool
 
 
-def collection(conn: sqlite3.Connection) -> list[Collected]:
+def collection(page: Page) -> list[Collected]:
     """What is in its collection, latest in first."""
-    mended = {thing.found.id for thing in Mending(conn).mended()}
+    mended = {thing.found.id for thing in page.mended}
     collected = [
         Collected(found, found.decided_at or found.at, found.id in mended)
-        for found in reversed(Finds(conn, ()).kept())
+        for found in reversed(Finds(page.conn, ()).kept())
     ]
     # A stable sort: of those that went in at once, the latest found first.
     return sorted(collected, key=lambda thing: thing.at, reverse=True)

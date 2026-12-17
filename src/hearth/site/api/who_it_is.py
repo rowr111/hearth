@@ -19,7 +19,7 @@ from hearth.site.context import PageContext
 from hearth.site.paths import NOTE
 from hearth.site.when import day_in_sentence_of, day_label, day_label_of
 from hearth.thinking.budget import Budget
-from hearth.town.clock import day_of, real_clock, reflection_day
+from hearth.town.clock import day_of, real_clock
 
 CHANGES_SHOWN = 30
 FORMER_SHOWN = 10
@@ -35,7 +35,7 @@ def _who_it_is(page: Page) -> Data:
     words, said, conn = page.words, page.said, page.conn
     name, keeper = page.names.name, page.names.keeper
     visitor = not page.viewer.owner
-    day = reflection_day(page.now)
+    day = page.today
     character = Character(conn, page.context.resident)
     owner, own = character.owners_lines(), character.own_lines()
     open_threads = Threads(conn).open_threads()

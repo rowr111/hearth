@@ -8,7 +8,6 @@ from hearth.remembering.thoughts import Thought
 from hearth.site.api.shared.page import Data, Page, written
 from hearth.site.when import real_when
 from hearth.site.words import Words
-from hearth.town.clock import reflection_day
 
 # Feed lines a page shows, unless it says.
 FEED_LIMIT = 40
@@ -52,7 +51,7 @@ def diary_today(page: Page) -> list[object]:
             ),
             "said": written(page.said, entry.text),
         }
-        for entry in reversed(diary.entries_on(reflection_day(page.now)))
+        for entry in reversed(diary.entries_on(page.today))
     ]
 
 

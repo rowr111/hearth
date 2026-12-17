@@ -18,7 +18,6 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-# A plain name for this program, and nothing about who runs it.
 USER_AGENT = "hearth (a personal project)"
 # Seconds to wait before trying again a request that failed in a way that may pass
 # by itself: long enough for a network that has just come back to be ready. It is

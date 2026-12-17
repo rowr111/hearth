@@ -1,10 +1,9 @@
-"""The Letters page: every conversation between the resident and those who write to
-it, as everyone may see them, earlier ones by year and month; writing needs an
-invite. For a friend logged in at the front door it is theirs: their own
-conversations first, with their notes still waiting or discarded and a form to
-write back in each, then everyone else's, and a form to begin one."""
+"""The Letters page: every conversation with the resident, earlier ones by month. A
+friend logged in at the front door sees their own first, with a form to write back
+in each and one to begin another; then everyone else's."""
 
-from hearth.mail.people import Person
+from datetime import datetime
+
 from hearth.site.api.shared.mail import (
     Conversations,
     note_form,
@@ -34,12 +33,12 @@ def _letters(page: Page, month: str) -> Data:
                 words.say("note.between", name=name), words.say("note.no_notes"), month
             ),
         }
-    again = _again(page, friend, "conversations.again")
+    # Once they have left the day's notes, when they can write again.
+    again = notes_again(page.context, page.conn, friend.id)
+    back = write_back(words, again=_said_again(page, again, "conversations.again"))
     return {
         "about": words.say("letters.about_friend", name=name),
-        "yours": Conversations(
-            page, yours=friend.id, write={friend.id: write_back(words, again=again)}
-        ).shown(
+        "yours": Conversations(page, yours=friend.id, write={friend.id: back}).shown(
             words.say("conversations.yours", name=name),
             words.say("conversations.none_yours", name=name),
             month,
@@ -52,23 +51,20 @@ def _letters(page: Page, month: str) -> Data:
         "friendship": your_friendship(page),
         # Its form is sent with no token: the front door checks its own forms.
         **forms(page.context),
-        "write": _write(page, friend),
+        # The form to leave a note, as the note page's but from them alone.
+        "write": note_form(
+            page,
+            words.say("letters.will_find", name=name),
+            friend.id,
+            again=_said_again(page, again, "letters.again"),
+        ),
     }
 
 
-def _write(page: Page, friend: Person) -> Data:
-    """The form for `friend` to leave a note, as the note page's but from them
-    alone, with when they can write again once they have left the day's notes."""
-    again = _again(page, friend, "letters.again")
-    will_find = page.words.say("letters.will_find", name=page.names.name)
-    return note_form(page, will_find, friend.id, again=again)
-
-
-def _again(page: Page, friend: Person, key: str) -> str | None:
-    """Once `friend` has left the day's notes, when they can write again, in hours
-    (they may live in another time zone), as `key` words it; None while they can."""
-    moment = notes_again(page.context, page.conn, friend.id)
-    if moment is None:
+def _said_again(page: Page, again: datetime | None, key: str) -> str | None:
+    """When a friend can write again (`again`, None while they can), in hours (they
+    may live in another time zone), as `key` words it."""
+    if again is None:
         return None
     now = real_clock(page.context.clock).now()
-    return page.words.say(key, when=real_in(page.words, moment, now))
+    return page.words.say(key, when=real_in(page.words, again, now))
