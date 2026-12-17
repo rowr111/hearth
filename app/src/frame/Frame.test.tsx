@@ -10,12 +10,17 @@ import { expect, it, vi } from "vitest";
 import type { Frame as FrameData } from "../data/frame";
 import { ME_DATA, type Me } from "../data/me";
 import { fakeHearth } from "../testing/testing";
-import { Frame, useReloadWhenChanged, useSpeaker } from "./Frame";
+import { Frame, useMe, useReloadWhenChanged, useSpeaker } from "./Frame";
 
 // A page that puts the speaker in the frame's corner, as the Town page does.
 function WithSpeaker() {
   useSpeaker();
   return <main>The town</main>;
+}
+
+// A page that says who the frame says is logged in, as the About page reads it.
+function WhoIsIn() {
+  return <main>Logged in: {useMe()?.name ?? "no one"}</main>;
 }
 
 // "Japanese", written in Japanese, as the picker shows it.
@@ -70,6 +75,7 @@ function showAt(
           { path: "/", Component: WithSpeaker },
           { path: "/details", element: <main>The page</main> },
           { path: "/self", element: <main>Who it is</main> },
+          { path: "/about", Component: WhoIsIn },
         ],
       },
     ],
@@ -244,6 +250,12 @@ it("names who is logged in at the front door, on every page, with a way out", as
   fireEvent.click(screen.getByRole("link", { name: "Who Juniper is" }));
   await screen.findByText("Who it is");
   expect(screen.getByRole("link", { name: "Mossy" })).toBeTruthy();
+});
+
+it("tells the page it shows who is logged in, once it knows", async () => {
+  showAt("/about", { name: "Kit" });
+  expect(screen.getByText("Logged in: no one")).toBeTruthy();
+  await screen.findByText("Logged in: Kit");
 });
 
 it("loads the page again once hearth gives another version", () => {

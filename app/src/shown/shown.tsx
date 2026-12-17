@@ -744,16 +744,18 @@ export function Page({
   );
 }
 
-// A page made from what hearth says at `path`, asked for every few seconds (see
+// A page made from what hearth says at `path`, asked for every `everyMs` (see
 // useAsked): empty until hearth has answered, then what `children` makes of its
 // answer, with when hearth made it at its foot.
 export function AskedPage<T extends { updated: string }>({
   path,
+  everyMs = ASK_EVERY_MS,
   children,
 }: {
   path: string;
+  everyMs?: number;
   children: (shown: T) => ReactNode;
 }) {
-  const shown = useAsked<T>(path, ASK_EVERY_MS);
+  const shown = useAsked<T>(path, everyMs);
   return <Page updated={shown?.updated}>{shown && children(shown)}</Page>;
 }

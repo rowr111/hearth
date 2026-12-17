@@ -1,8 +1,9 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { AboutPage } from "../data/about";
 import { ME_DATA, type Me } from "../data/me";
-import { fakeHearth, inApp } from "../testing/testing";
+import { FRAME_EVERY_MS } from "../frame/Frame";
+import { fakeHearth, inApp, wait } from "../testing/testing";
 import { About } from "./About";
 
 const SHOWN: AboutPage = {
@@ -47,8 +48,10 @@ const SHOWN: AboutPage = {
   ],
 };
 
-function hearthSays(me: Me) {
-  fakeHearth((asked) => (asked === ME_DATA ? me : SHOWN));
+// The About page, under a frame that knows who is logged in.
+function showAbout(me: Me) {
+  fakeHearth(() => SHOWN);
+  inApp(<About />, "/about", { me });
 }
 
 // Click `question`'s heading, opening or closing its fold.
@@ -59,8 +62,7 @@ function click(question: string) {
 }
 
 it("folds each answer under its question until the question is clicked", async () => {
-  hearthSays({ name: null });
-  inApp(<About />, "/about");
+  showAbout({ name: null });
   await screen.findByRole("heading", { name: "Who is Juniper?" });
   expect(document.querySelectorAll("details")).toHaveLength(4);
   expect(document.querySelectorAll("details[open]")).toHaveLength(0);
@@ -74,8 +76,7 @@ it("folds each answer under its question until the question is clicked", async (
 });
 
 it("shows each question with its answer's paragraphs, a link in one", async () => {
-  hearthSays({ name: null });
-  inApp(<About />, "/about");
+  showAbout({ name: null });
   const who = await screen.findByRole("heading", { name: "Who is Juniper?" });
   expect(fetch).toHaveBeenCalledWith("/api/about", expect.anything());
   expect(who.closest("section")?.className).toBe("questions");
@@ -92,12 +93,10 @@ it("shows each question with its answer's paragraphs, a link in one", async () =
 });
 
 it("leaves out how logging in works where there is no front door", async () => {
-  hearthSays({ name: "Kit" }); // the owner's own page, at home
-  inApp(<About />, "/about");
+  showAbout({ name: "Kit" }); // the owner's own page, at home
   await screen.findByText("Watching keeps nothing about you.");
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(ME_DATA, expect.anything()),
-  );
+  // The frame's answer, not one of its own.
+  expect(fetch).not.toHaveBeenCalledWith(ME_DATA, expect.anything());
   click("What is kept about me?");
   expect(screen.queryByText(/For friends who log in/)).toBeNull();
   // In an answer, it is its words alone.
@@ -111,8 +110,7 @@ it("leaves out how logging in works where there is no front door", async () => {
 });
 
 it("points friends to how logging in works at the front door, logged in or not", async () => {
-  hearthSays({ name: null, how: "How logging in works" });
-  inApp(<About />, "/about");
+  showAbout({ name: null, how: "How logging in works" });
   await screen.findByRole("heading", { name: "What is kept about me?" });
   click("How can I interact with Juniper?");
   click("What is kept about me?");
@@ -133,4 +131,19 @@ it("points friends to how logging in works at the front door, logged in or not",
   expect(interact?.closest("p")?.textContent).toBe(
     "Friends log in (see How logging in works).",
   );
+});
+
+it("asks for its words again only as often as the frame is asked for", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  showAbout({ name: null });
+  const asked = () =>
+    vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/about")
+      .length;
+  await wait(FRAME_EVERY_MS - 1);
+  expect(asked()).toBe(1);
+  await wait(1);
+  expect(asked()).toBe(2);
 });

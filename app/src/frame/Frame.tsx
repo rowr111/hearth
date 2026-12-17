@@ -1,16 +1,9 @@
-// What every page has around it: the header, with the resident's name, the menu of
-// pages and the language picker, in the reader's language, from hearth's frame; and,
-// on the pages that make sound (the Town page and Its days), the speaker and its
-// volume beside the picker. When hearth's version changes (a
-// restart with new files, or a new build of the app), the page loads itself again.
-// Whoever is logged in on this device is named at the top right of every page, with
-// a way to log out at the front door. Until the frame has come, the page is covered
-// by a few blinking dots (see Loading), while it asks for its own data under them.
-// On a phone-sized screen the menu folds behind a button (see the stylesheet), which
-// opens it as a list; going to a page, a click elsewhere, or Escape closes it again.
-// Some of its links are only there, folded (where to leave a note, and the form to
-// leave a gift, which a wider screen has in the Town page's column), and some only
-// for someone logged in (the gift's): see MenuLink.
+// What every page has around it, from hearth's frame: the resident's name, the
+// menu, the language picker, the speaker on pages that make sound, and who is
+// logged in, with a way to log out at the front door. A new version of hearth
+// reloads the page. On a phone-sized screen the menu folds behind a button; going
+// to a page, a click elsewhere, or Escape closes it. Some links are only in the
+// folded menu, and some only for someone logged in (see MenuLink).
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -35,8 +28,12 @@ import { Speaker } from "../sound/Speaker";
 // often, the version of what hearth serves (see useReloadWhenChanged).
 export const FRAME_EVERY_MS = 30_000;
 
-// What a page can put in the frame: the speaker, or nothing.
-export type FrameSlots = { showSpeaker: (shown: boolean) => void };
+// What the frame shares with its pages: a way to show the speaker, and who is
+// logged in.
+export type FrameSlots = {
+  showSpeaker: (shown: boolean) => void;
+  me: Me | undefined;
+};
 
 // A page that makes sound shows the speaker in the frame's corner while it is
 // shown, and takes it back as it goes.
@@ -46,6 +43,11 @@ export function useSpeaker() {
     showSpeaker(true);
     return () => showSpeaker(false);
   }, [showSpeaker]);
+}
+
+// Who is logged in, as the frame last heard; undefined until it has.
+export function useMe(): Me | undefined {
+  return useOutletContext<FrameSlots>().me;
 }
 
 // A page left open across a change to what hearth serves loads itself again: once a
@@ -93,7 +95,7 @@ export function Frame() {
   return (
     <>
       {frame ? <Header frame={frame} speaker={speaker} me={me} /> : <Loading />}
-      <Outlet context={{ showSpeaker } satisfies FrameSlots} />
+      <Outlet context={{ showSpeaker, me } satisfies FrameSlots} />
       <ScrollRestoration />
     </>
   );

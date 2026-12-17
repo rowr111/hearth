@@ -197,17 +197,18 @@ export async function wait(ms: number) {
 }
 
 // `page` rendered in a router at `path` (its route is the path without the query),
-// under a frame offering it `frame`'s slots.
+// under a frame sharing `frame` (by default, no speaker and no one logged in).
 export function inApp(
   page: ReactElement,
   path = "/",
-  frame: FrameSlots = { showSpeaker: () => {} },
+  frame: Partial<FrameSlots> = {},
 ) {
   const route = path.split("?")[0];
+  const shared: FrameSlots = { showSpeaker: () => {}, me: undefined, ...frame };
   const router = createMemoryRouter(
     [
       {
-        element: <Outlet context={frame} />,
+        element: <Outlet context={shared} />,
         children: [{ path: route, element: page }],
       },
     ],

@@ -1,25 +1,19 @@
-// The About page, for everyone: what anyone watching may want to know, as
-// questions, each folded over its answer until it is clicked, one after another on
-// its one card, which stands in the middle of the page as a page's single card
-// does. Each starts closed, and stays as it was clicked while the page keeps
-// itself up to date. An answer may have links in it. The one on what is kept ends
-// by pointing friends to the front door's page on how logging in works, but only
-// where that page is: at the front door, which says so when it says who is logged
-// in (see data/me), with no one logged in too. Anywhere else, a link to that page
-// in an answer is its words alone.
+// The About page, for everyone: questions on one card, each folded over its answer
+// until clicked. Links to the front door's page on how logging in works are shown
+// only at the front door (which the frame's answer on who is logged in tells);
+// anywhere else such a link is its words alone. Its words change only with a
+// restart, which reloads the page, so it is asked for as seldom as the frame.
 
-import { useAsked } from "../asking/asking";
 import type { AboutPage, AboutQuestion } from "../data/about";
-import { HOW_LOGGING_IN_WORKS, ME_DATA, type Me } from "../data/me";
+import { HOW_LOGGING_IN_WORKS } from "../data/me";
 import type { Part } from "../data/shared";
-import { FRAME_EVERY_MS } from "../frame/Frame";
+import { FRAME_EVERY_MS, useMe } from "../frame/Frame";
 import { AskedPage, Sentence } from "../shown/shown";
 
 export function About() {
-  const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
-  const atFrontDoor = me?.how !== undefined;
+  const atFrontDoor = useMe()?.how !== undefined;
   return (
-    <AskedPage<AboutPage> path="/api/about">
+    <AskedPage<AboutPage> path="/api/about" everyMs={FRAME_EVERY_MS}>
       {({ questions }) => (
         <section className="questions">
           {questions.map((asked) => (
@@ -35,10 +29,8 @@ export function About() {
   );
 }
 
-// A question and its answer: its paragraphs, then the sentence on how logging in
-// works, for the question that has it. The question is the row that opens and
-// closes it, a heading still, so a screen reader can go from one question to the
-// next.
+// A question and its answer, then the sentence on how logging in works if it has
+// one. Each question stays a heading, so a screen reader can jump between them.
 function Answered({
   asked,
   atFrontDoor,
@@ -71,8 +63,7 @@ function Answered({
 }
 
 // A part of an answer away from the front door: a link to its page on how logging
-// in works is its words alone, as that page is not there; anything else is as it
-// is.
+// in works is its words alone, as that page is not there.
 function withoutTheDoor(part: Part): Part {
   return typeof part === "object" &&
     "link" in part &&
