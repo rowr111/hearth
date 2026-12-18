@@ -1,8 +1,8 @@
-import http.client
 import json
 
 import pytest
 from fakes import built_app
+from http_request import request
 
 from hearth.cli import DEFAULT_PUBLIC_PORT, build_parser
 from hearth.mail.letters import Letters
@@ -20,31 +20,16 @@ def public(visitor, tmp_path):
 
 
 def get(server, path):
-    connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
-    try:
-        connection.request("GET", path)
-        response = connection.getresponse()
-        return response.status, response.read().decode()
-    finally:
-        connection.close()
+    status, _, body = request(server.server_port, path)
+    return status, body.decode()
 
 
 def post(server, path, fields):
-    connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
-    try:
-        connection.request(
-            "POST",
-            path,
-            body=json.dumps(fields),
-            headers={
-                "Content-Type": "application/json",
-                "Origin": f"http://{HOST}:{server.server_port}",
-            },
-        )
-        response = connection.getresponse()
-        return response.status
-    finally:
-        connection.close()
+    headers = {
+        "Content-Type": "application/json",
+        "Origin": f"http://{HOST}:{server.server_port}",
+    }
+    return request(server.server_port, path, "POST", headers, json.dumps(fields))[0]
 
 
 # --- What is served ------------------------------------------------------------------

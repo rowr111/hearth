@@ -1,10 +1,10 @@
-"""What tests/frontdoor shares: the front door on PHP's own test server (skipped
-without PHP: set HEARTH_PHP, or have php on the PATH), and ways to push and log in."""
+"""What tests/frontdoor shares: the front door on PHP's own test server, one per
+test worker (skipped without PHP: set HEARTH_PHP, or have php on the PATH), and ways
+to push and log in."""
 
 import base64
 import hashlib
 import hmac
-import http.client
 import json
 import os
 import re
@@ -14,6 +14,8 @@ import sqlite3
 import subprocess
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import hashes
@@ -21,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fakes import NOW
+from http_request import request
 
 from hearth import storage
 from hearth.config import PROJECT_ROOT
@@ -91,16 +94,43 @@ def wait_for(port: int) -> None:
             time.sleep(0.05)
 
 
-@contextmanager
-def running_front_door(folder, secret=SECRET, src=FRONT_DOOR / "src"):
-    """The front door on PHP's test server, data in `folder` and code in `src`."""
+def write_config(folder, secret=SECRET, src=FRONT_DOOR / "src"):
+    """Write the front door's settings in `folder`, its data there and its code in
+    `src`: their file."""
     config = folder / "config.php"
-    src = src.as_posix()
     config.write_text(
-        f"<?php\nreturn ['src' => '{src}', 'data' => '{folder.as_posix()}', "
+        f"<?php\nreturn ['src' => '{src.as_posix()}', 'data' => '{folder.as_posix()}', "
         f"'secret' => '{secret}'];\n",
         encoding="utf-8",
     )
+    return config
+
+
+# The settings PHP's test server is started with: those in the file its `door` file
+# names. A plain file, read anew each request, where PHP may keep a PHP file it read.
+POINTED = "<?php\nreturn require trim(file_get_contents(__DIR__ . '/door'));\n"
+
+
+@dataclass(frozen=True)
+class PhpServer:
+    """PHP's test server, running the front door with the settings it is pointed at,
+    its own files in `folder`."""
+
+    port: int
+    folder: Path
+
+    def serve(self, folder, secret=SECRET, src=FRONT_DOOR / "src"):
+        """Serve the front door with its settings and data in `folder`: the port."""
+        config = write_config(folder, secret, src)
+        (self.folder / "door").write_text(str(config), encoding="utf-8")
+        return self.port
+
+
+@contextmanager
+def running_php(folder):
+    """PHP's test server, its own files in `folder`, until the block ends."""
+    config = folder / "config.php"
+    config.write_text(POINTED, encoding="utf-8")
     port = free_port()
     public = FRONT_DOOR / "public"
     server = subprocess.Popen(
@@ -119,20 +149,16 @@ def running_front_door(folder, secret=SECRET, src=FRONT_DOOR / "src"):
     )
     wait_for(port)
     try:
-        yield port
+        yield PhpServer(port, folder)
     finally:
         server.terminate()
         server.wait(timeout=10)
 
 
 def ask(port, path, method="GET", headers=None, body=None):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    try:
-        connection.request(method, path, body=body, headers=headers or {})
-        response = connection.getresponse()
-        return response.status, dict(response.getheaders()), response.read().decode()
-    finally:
-        connection.close()
+    """Ask the front door at `port`: the status, headers and body, as text."""
+    status, answered_with, answer = request(port, path, method, headers, body)
+    return status, answered_with, answer.decode()
 
 
 # The moment of the last push, so each is later than the one before.

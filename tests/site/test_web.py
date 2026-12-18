@@ -1,4 +1,3 @@
-import http.client
 import json
 import shutil
 import socket
@@ -10,6 +9,7 @@ from urllib.parse import urlencode
 
 import pytest
 from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, built_app
+from http_request import request
 from loop_town import live, make_loop
 
 from hearth import storage
@@ -79,13 +79,7 @@ def server(context):
 
 
 def get(server, path, method="GET", headers=None):
-    connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
-    try:
-        connection.request(method, path, headers=headers or {})
-        response = connection.getresponse()
-        return response.status, dict(response.getheaders()), response.read()
-    finally:
-        connection.close()
+    return request(server.server_port, path, method, headers)
 
 
 # --- What the page shows ----------------------------------------------------------
@@ -686,13 +680,7 @@ def post(
         headers["Origin"] = origin
     if host is not None:
         headers["Host"] = host
-    connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
-    try:
-        connection.request("POST", path, body=body, headers=headers)
-        response = connection.getresponse()
-        return response.status, dict(response.getheaders()), response.read()
-    finally:
-        connection.close()
+    return request(server.server_port, path, "POST", headers, body)
 
 
 def waiting(conn):
@@ -773,12 +761,7 @@ def test_a_note_from_anywhere_but_this_page_is_refused(server, conn, context, or
 
 
 def test_requests_for_another_host_name_are_refused(server, conn, context):
-    connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
-    try:
-        connection.request("GET", "/", headers={"Host": "evil.example"})
-        assert connection.getresponse().status == 421
-    finally:
-        connection.close()
+    assert get(server, "/", headers={"Host": "evil.example"})[0] == 421
     status, _, _ = post(
         server, {"token": context.token, "note": "hi"}, host="evil.example"
     )

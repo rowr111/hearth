@@ -15,7 +15,6 @@ from front_door import (
     SHELL,
     ask,
     push,
-    running_front_door,
 )
 
 from hearth.frontdoor.sending import packed
@@ -87,7 +86,7 @@ def test_a_push_too_big_is_refused(front_door):
     assert push(front_door, "/from-hearth/data", None, body=big)[0] == 413
 
 
-def test_without_a_secret_it_takes_nothing(tmp_path):
-    with running_front_door(tmp_path, secret="") as port:
-        assert push(port, "/from-hearth/data", DATA, secret="")[0] == 403
-        assert ask(port, "/api/details")[0] == 503
+def test_without_a_secret_it_takes_nothing(php_server, tmp_path):
+    port = php_server.serve(tmp_path, secret="")
+    assert push(port, "/from-hearth/data", DATA, secret="")[0] == 403
+    assert ask(port, "/api/details")[0] == 503

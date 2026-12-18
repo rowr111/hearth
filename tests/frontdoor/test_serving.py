@@ -3,7 +3,6 @@ what hearth last sent, in each visitor's language, over HTTPS alone."""
 
 import base64
 import gzip
-import http.client
 import json
 import re
 import shutil
@@ -21,8 +20,8 @@ from front_door import (
     ask,
     at_front_door,
     push,
-    running_front_door,
 )
+from http_request import request
 
 from hearth.site.language import chosen
 
@@ -127,10 +126,11 @@ def logged_lines(folder, name="errors.log"):
     return [line.split("] ", 1)[1] for line in text.splitlines()]
 
 
-def test_what_goes_wrong_is_logged_in_the_data_folder_and_never_shown(tmp_path):
+def test_what_goes_wrong_is_logged_in_the_data_folder_and_never_shown(
+    php_server, tmp_path
+):
     src, folder = broken_front_door(tmp_path)
-    with running_front_door(folder, src=src) as port:
-        status, _, body = ask(port, "/")
+    status, _, body = ask(php_server.serve(folder, src=src), "/")
     assert status == 500
     for told in ("warning", "broke", "front_door.php"):
         assert told not in body
@@ -154,10 +154,9 @@ function serve(array $config): void
 """
 
 
-def test_the_log_takes_little_of_whatever_a_request_sets_off(tmp_path):
+def test_the_log_takes_little_of_whatever_a_request_sets_off(php_server, tmp_path):
     src, folder = broken_front_door(tmp_path, FLOODING)
-    with running_front_door(folder, src=src) as port:
-        assert ask(port, "/")[0] == 500
+    assert ask(php_server.serve(folder, src=src), "/")[0] == 500
     lines = logged_lines(folder)
     # Twenty entries, each one line, no longer than the most an entry may be, cut
     # short; then that there was more, and nothing after it.
@@ -168,13 +167,12 @@ def test_the_log_takes_little_of_whatever_a_request_sets_off(tmp_path):
     assert "made up" not in (folder / "errors.log").read_text()
 
 
-def test_a_log_grown_too_big_is_moved_aside_for_a_new_one(tmp_path):
+def test_a_log_grown_too_big_is_moved_aside_for_a_new_one(php_server, tmp_path):
     src, folder = broken_front_door(tmp_path)
     old = b"[01-Dec-2026 00:00:00 UTC] old\n" * 40000
     (folder / "errors.log").write_bytes(old)
     (folder / "errors.old.log").write_bytes(b"older still\n")
-    with running_front_door(folder, src=src) as port:
-        ask(port, "/")
+    ask(php_server.serve(folder, src=src), "/")
     # The one before it is let go, and the new one has only this request's.
     assert (folder / "errors.old.log").read_bytes() == old
     assert len(logged_lines(folder)) == 2
@@ -397,31 +395,21 @@ def test_an_address_with_no_path_that_can_be_read_is_not_here(
 PICTURE = b"RIFF\x10\x00\x00\x00WEBPVP8 a picture"
 
 
-def picture_at(port, path):
-    """The status, type and bytes of what the front door serves at `path`."""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    try:
-        connection.request("GET", path)
-        response = connection.getresponse()
-        return response.status, response.getheader("Content-Type"), response.read()
-    finally:
-        connection.close()
-
-
 def painting(number, picture=PICTURE):
     return {"number": number, "picture": base64.b64encode(picture).decode()}
 
 
 def test_a_painting_is_kept_by_its_number_and_served_to_anyone(front_door):
     assert push(front_door, "/from-hearth/painting", painting(7))[0] == 200
-    assert picture_at(front_door, "/paintings/7.webp") == (200, "image/webp", PICTURE)
+    status, headers, body = request(front_door, "/paintings/7.webp")
+    assert (status, headers["Content-Type"], body) == (200, "image/webp", PICTURE)
     for path in (
         "/paintings/8.webp",
         "/paintings/07.webp",
         "/paintings/0.webp",
         "/paintings/7.png",
     ):
-        assert picture_at(front_door, path)[0] == 404, path
+        assert request(front_door, path)[0] == 404, path
     # Taking the shell, it says which paintings it has.
     push(front_door, "/from-hearth/painting", painting(3))
     assert push(front_door, "/from-hearth/shell", SHELL) == (
@@ -447,7 +435,7 @@ def test_a_painting_is_kept_by_its_number_and_served_to_anyone(front_door):
 )
 def test_a_painting_that_is_not_a_numbered_picture_is_refused(front_door, sent):
     assert push(front_door, "/from-hearth/painting", sent)[0] == 400
-    assert picture_at(front_door, "/paintings/7.webp")[0] == 404
+    assert request(front_door, "/paintings/7.webp")[0] == 404
 
 
 # --- The resident's tunes -----------------------------------------------------------
@@ -458,7 +446,8 @@ NOTES = '{"sound":"bell","underSound":"bell","seconds":2.0,"notes":[]}'
 def test_tunes_are_kept_by_their_numbers_and_served_to_anyone(front_door):
     sent = {"tunes": [{"number": 7, "tune": NOTES}, {"number": 3, "tune": NOTES}]}
     assert push(front_door, "/from-hearth/tunes", sent)[0] == 200
-    assert picture_at(front_door, "/tunes/7.json") == (
+    status, headers, body = request(front_door, "/tunes/7.json")
+    assert (status, headers["Content-Type"], body) == (
         200,
         "application/json",
         NOTES.encode(),
@@ -470,7 +459,7 @@ def test_tunes_are_kept_by_their_numbers_and_served_to_anyone(front_door):
         "/tunes/7.js",
         "/paintings/7.webp",
     ):
-        assert picture_at(front_door, path)[0] == 404, path
+        assert request(front_door, path)[0] == 404, path
     # Taking the shell, it says which tunes it has.
     assert push(front_door, "/from-hearth/shell", SHELL)[1]["tunes"] == [3, 7]
 
@@ -491,23 +480,12 @@ def test_tunes_are_kept_by_their_numbers_and_served_to_anyone(front_door):
 )
 def test_tunes_that_are_not_numbered_notes_are_refused_whole(front_door, sent):
     assert push(front_door, "/from-hearth/tunes", sent)[0] == 400
-    assert picture_at(front_door, "/tunes/7.json")[0] == 404
+    assert request(front_door, "/tunes/7.json")[0] == 404
 
 
 # --- How long a browser keeps what it is sent, and compressing it -----------------
 
 GZIP = {"Accept-Encoding": "gzip, deflate, br"}
-
-
-def raw_at(port, path, headers=None):
-    """The status, headers and bytes of what the front door serves at `path`."""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    try:
-        connection.request("GET", path, headers=headers or {})
-        response = connection.getresponse()
-        return response.status, dict(response.getheaders()), response.read()
-    finally:
-        connection.close()
 
 
 def test_the_app_s_files_are_kept_a_year_and_the_rest_checked_each_time(front_door):
@@ -523,29 +501,38 @@ def test_the_app_s_files_are_kept_a_year_and_the_rest_checked_each_time(front_do
         "/tunes/7.json": "no-cache",
     }
     for path, cache in kept.items():
-        status, headers, _ = raw_at(front_door, path)
+        status, headers, _ = request(front_door, path)
         assert (status, headers["Cache-Control"]) == (200, cache), path
         # Asked again with its ETag, it is not sent again while unchanged.
         tag = headers["ETag"]
-        status, headers, body = raw_at(front_door, path, {"If-None-Match": tag})
+        status, headers, body = request(
+            front_door, path, headers={"If-None-Match": tag}
+        )
         assert (status, body, headers["ETag"]) == (304, b"", tag), path
-        assert raw_at(front_door, path, {"If-None-Match": 'W/"other"'})[0] == 200
+        assert (
+            request(front_door, path, headers={"If-None-Match": 'W/"other"'})[0] == 200
+        )
     # The page names the app's files of the moment, so it is never kept.
-    status, headers, _ = raw_at(front_door, "/")
+    status, headers, _ = request(front_door, "/")
     assert headers["Cache-Control"] == "no-store"
     assert "ETag" not in headers
 
 
 def test_data_is_never_kept_but_not_sent_again_while_unchanged(front_door):
     push(front_door, "/from-hearth/data", DATA)
-    status, headers, _ = raw_at(front_door, "/api/details")
+    status, headers, _ = request(front_door, "/api/details")
     assert (status, headers["Cache-Control"]) == (200, "no-store")
     tag = headers["ETag"]
     for named in (tag, tag.removeprefix("W/"), f'W/"other", {tag}'):
-        assert raw_at(front_door, "/api/details", {"If-None-Match": named})[0] == 304
+        assert (
+            request(front_door, "/api/details", headers={"If-None-Match": named})[0]
+            == 304
+        )
     changed = {"data": {"en": {"/api/details": '{"heading": "More details"}'}}}
     push(front_door, "/from-hearth/data", changed)
-    status, headers, body = raw_at(front_door, "/api/details", {"If-None-Match": tag})
+    status, headers, body = request(
+        front_door, "/api/details", headers={"If-None-Match": tag}
+    )
     assert (status, json.loads(body)) == (200, {"heading": "More details"})
     assert headers["ETag"] != tag
 
@@ -555,16 +542,16 @@ def test_text_is_gzipped_for_a_browser_that_takes_it(front_door):
     push(front_door, "/from-hearth/shell", {**SHELL, "art": art})
     big = PICTURE + bytes(2000)
     push(front_door, "/from-hearth/painting", painting(7, big))
-    status, headers, body = raw_at(front_door, "/api/town/art", GZIP)
+    status, headers, body = request(front_door, "/api/town/art", headers=GZIP)
     assert (headers["Content-Encoding"], headers["Vary"]) == ("gzip", "Accept-Encoding")
     assert gzip.decompress(body).decode() == art
     for refusing in ({}, {"Accept-Encoding": "gzip;q=0"}, {"Accept-Encoding": "br"}):
-        status, headers, body = raw_at(front_door, "/api/town/art", refusing)
+        status, headers, body = request(front_door, "/api/town/art", headers=refusing)
         assert "Content-Encoding" not in headers
         assert body.decode() == art
     # Not what is too small to gain by it, nor a painting, compressed already.
-    assert "Content-Encoding" not in raw_at(front_door, "/style.css", GZIP)[1]
-    status, headers, body = raw_at(front_door, "/paintings/7.webp", GZIP)
+    assert "Content-Encoding" not in request(front_door, "/style.css", headers=GZIP)[1]
+    status, headers, body = request(front_door, "/paintings/7.webp", headers=GZIP)
     assert (status, "Content-Encoding" in headers, body) == (200, False, big)
 
 

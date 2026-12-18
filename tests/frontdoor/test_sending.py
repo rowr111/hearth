@@ -10,7 +10,6 @@ import logging
 import re
 import sqlite3
 import threading
-import time
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,7 +55,7 @@ from hearth.site.api.town_state import town_state
 from hearth.site.api.tunes import tune_notes
 from hearth.site.context import PageContext, Viewer, load_page_context, read_only
 from hearth.site.routes import ASKED_DATA, FRIEND_DATA, OWNER_DATA, PUBLIC_DATA
-from hearth.site.web import BuiltApp, as_json, served
+from hearth.site.web import STOP_CHECK_SECONDS, BuiltApp, as_json, served
 from hearth.town.clock import ManualClock
 
 EVERYTHING = {(language, path) for language in LANGUAGES for path in PUBLIC_DATA}
@@ -85,6 +84,8 @@ class FakeFrontDoor:
         self.forgetful = False
         self.watching: list[str] = []
         self.wanted: list[object] = []
+        # Given one each turn hearth takes at the queue, for a test to wait on.
+        self.turned = threading.Semaphore(0)
 
     def __call__(self, path, body, headers):
         if self.up_for is not None:
@@ -105,6 +106,7 @@ class FakeFrontDoor:
         sent = json.loads(raw)
         if path == QUEUE_PATH:
             self.turns.append(sent["answers"])
+            self.turned.release()
             self.revoked = sent["revoked"]
             if not self.forgetful:
                 for item_id, answer in sent["answers"].items():
@@ -514,16 +516,15 @@ def test_a_refusal_is_a_failure_too(sending, caplog):
     assert sending.door.data() == TOWN_STATES
 
 
-def test_it_sends_a_round_every_second_until_stopped(sending):
+def test_it_sends_round_after_round_until_stopped(sending, monkeypatch):
+    monkeypatch.setattr(sending_module, "ROUND_SECONDS", 0.01)
     sending.sender.start()
-    deadline = time.monotonic() + 10
-    while len(sending.door.sent) < 2 and time.monotonic() < deadline:
-        time.sleep(0.02)
+    for _ in range(2):
+        assert sending.door.turned.acquire(timeout=10)
     sending.sender.stop()
     assert sending.door.paths()[:2] == [SHELL_PATH, DATA_PATH]
-    stopped = len(sending.door.sent)
-    time.sleep(1.5)
-    assert len(sending.door.sent) == stopped
+    # Its thread is gone, so nothing more is sent.
+    assert "front door" not in [thread.name for thread in threading.enumerate()]
 
 
 @pytest.mark.parametrize(
@@ -1036,7 +1037,11 @@ class Answering(BaseHTTPRequestHandler):
 def answering():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Answering)
     server.connections, server.closing = 0, False
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever,
+        kwargs={"poll_interval": STOP_CHECK_SECONDS},
+        daemon=True,
+    )
     thread.start()
     yield server
     server.shutdown()

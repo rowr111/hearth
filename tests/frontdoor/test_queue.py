@@ -13,7 +13,7 @@ from front_door import (
     enqueue,
     push,
     queued,
-    running_front_door,
+    write_config,
 )
 
 from hearth.frontdoor.devices import PAIR
@@ -209,8 +209,8 @@ def test_answers_hearth_may_not_send_are_refused(front_door, tmp_path, sent):
     ],
 )
 def test_only_what_hearth_can_be_given_is_queued(tmp_path, item, why):
-    with running_front_door(tmp_path):
-        said = enqueue(tmp_path, item)
+    write_config(tmp_path)
+    said = enqueue(tmp_path, item)
     assert isinstance(said, str)
     assert why in said
     assert queued(tmp_path) == []
