@@ -393,7 +393,7 @@ export class TownDrawing {
       : this.scaleToFit(wide, high, ratio);
     const standsIn = shownAs(town, state, room, view, time);
     const hung = framesOf(view).map((_, i) => {
-      const address = state.frames?.[i];
+      const address = state.frames[i];
       return address ? this.painting(address) : null;
     });
     const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(standsIn)} ${hung

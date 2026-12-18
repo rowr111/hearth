@@ -27,6 +27,7 @@ import {
   signature,
 } from "../asking/signing";
 import type { FriendsPage } from "../data/friends";
+import type { FormsData } from "../data/shared";
 import { FRIENDS, searchOf, withParam } from "../paths";
 import {
   AskedPage,
@@ -298,10 +299,8 @@ function ThisDevice({
   device,
   token,
   trouble,
-}: {
+}: Pick<FormsData, "token" | "trouble"> & {
   device: NonNullable<FriendsPage["device"]>;
-  token: string;
-  trouble: string;
 }) {
   // This device's id as paired: null if none, undefined until known.
   const [kept, setKept] = useState<string | null>();

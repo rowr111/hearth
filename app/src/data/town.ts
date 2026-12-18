@@ -4,6 +4,7 @@
 import type {
   DiaryEntry,
   FeedLine,
+  FormsData,
   PageLink,
   PaintedWork,
   Part,
@@ -27,7 +28,10 @@ export type TownWords = {
   showInside: string;
   hints: { show: string };
   follow: string;
-  names: { cards: Record<string, string>; places: Record<string, string> };
+  names: {
+    cards: Record<keyof TownCards, string>;
+    places: Record<string, string>;
+  };
 };
 
 // The Town page's panels: the day and the weather on top; then, once the resident
@@ -179,15 +183,12 @@ export type TownCards = {
   };
 };
 
-// The form to leave a gift in the willow's hollow, with what useForms sends it
-// with: its heading (also the link that opens it); the day's gifts by kind, each
-// named in a sentence and marked if left already (`leftToday`); whom it is from, or
-// anonymously; and, for a friend who has left a day's worth, what the front door
-// says in the form's place (`spent`, which the front door adds).
-export type GiftForm = {
-  token: string;
-  signs: boolean;
-  trouble: string;
+// The form to leave a gift in the willow's hollow, with what it is sent with: its
+// heading (also the link that opens it); the day's gifts by kind, each named in a
+// sentence and marked if left already (`leftToday`); whom it is from, or
+// anonymously; and for a friend who has left a day's worth, what the front door
+// says in its place (`spent`, which the front door adds).
+export type GiftForm = FormsData & {
   heading: string;
   kinds: {
     kind: string;

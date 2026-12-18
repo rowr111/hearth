@@ -92,11 +92,11 @@ export function signedText(
   const parts = [
     encoder.encode(`${SIGNED_FOR}${path}\n${device}\n${at}\n${nonce}\n`),
   ];
-  const names = Object.keys(fields)
-    .map((name) => ({ name, encoded: encoder.encode(name) }))
+  const named = Object.entries(fields)
+    .map(([name, value]) => ({ name, value, encoded: encoder.encode(name) }))
     .sort((a, b) => compareBytes(a.encoded, b.encoded));
-  for (const { name } of names) {
-    for (const part of [name, fields[name]]) {
+  for (const { name, value } of named) {
+    for (const part of [name, value]) {
       const encoded = encoder.encode(part);
       parts.push(encoder.encode(`${encoded.length}:`), encoded);
     }
@@ -172,9 +172,11 @@ function isPairing(kept: unknown): kept is Pairing {
   return (
     typeof kept === "object" &&
     kept !== null &&
-    typeof (kept as Pairing).device === "string" &&
-    (kept as Pairing).key instanceof CryptoKey &&
-    (kept as Pairing).key.algorithm.name === DEVICE_KEY.name
+    "device" in kept &&
+    typeof kept.device === "string" &&
+    "key" in kept &&
+    kept.key instanceof CryptoKey &&
+    kept.key.algorithm.name === DEVICE_KEY.name
   );
 }
 

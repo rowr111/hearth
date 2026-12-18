@@ -184,7 +184,7 @@ const YOURS: ConversationList = conversationList(
 
 // Letters as a friend at the front door sees it: the form, then their own
 // conversations, then everyone else's.
-const FRIENDS: LettersPage = {
+const FRIENDS = {
   ...SHOWN,
   about: "Everyone who visits can read these, once they have been checked.",
   yours: YOURS,
@@ -192,9 +192,10 @@ const FRIENDS: LettersPage = {
   nothing: "No one else has written yet.",
   friendship: "Juniper knows you.",
   token: "",
+  signs: false,
   trouble: "Try again in a moment.",
   write: WRITE,
-};
+} satisfies LettersPage;
 
 it("shows a friend the form, their letters and everyone else's, each on its own card", async () => {
   showLetters(FRIENDS);

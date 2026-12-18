@@ -203,9 +203,7 @@ export function shownAs(
   const dark = lowLight(state.hour);
   for (const placed of view.objects) {
     const litBy = placed.lit_by;
-    const burning = Boolean(
-      litBy && state.chores && state.chores[litBy] !== "out",
-    );
+    const burning = Boolean(litBy && state.chores[litBy] !== "out");
     const home = Boolean(
       placed.place && placed.place === state.inside && !state.asleep,
     );
@@ -221,11 +219,11 @@ export function shownAs(
     shown.willow = "willow with a gift";
   }
   // As many slips on the noticeboard as there are things pinned, up to three.
-  const pinned = state.pins ? state.pins.length : 0;
+  const pinned = state.pins.length;
   if (pinned > 0) {
     shown.noticeboard = PINNED[Math.min(pinned, PINNED.length) - 1] as string;
   }
-  if (state.chores && state.chores.lamp !== "out") {
+  if (state.chores.lamp !== "out") {
     shown.lamp = "lamp lit";
   }
   if (state.finds > 0) {

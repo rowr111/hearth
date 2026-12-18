@@ -413,9 +413,9 @@ export function TownView({ words }: { words?: TownWords }) {
   }
 
   // Ask hearth for the cards, fresh, and show the one a clicked thing shows.
-  async function showCard(placed: Placed, name: string) {
+  async function showCard(placed: Placed, name: keyof TownCards) {
     const cards = await askOnce<TownCards>(TOWN_CARDS);
-    if (cards === null || !(name in cards)) {
+    if (cards === null) {
       return;
     }
     if (isPopup(name)) {
@@ -424,7 +424,7 @@ export function TownView({ words }: { words?: TownWords }) {
       setPopup({ name, cards, frame: view ? frameNumber(view, placed) : 0 });
       return;
     }
-    setCard({ placed, name: name as CardName, cards });
+    setCard({ placed, name, cards });
     // The noticeboard's card shows what is pinned: none of it is new any more.
     if (placed.name === "noticeboard" && stateNow.current) {
       seePins(stateNow.current.pins);
@@ -583,7 +583,7 @@ export function TownView({ words }: { words?: TownWords }) {
 }
 
 // Whether a card opens in a popup, not beside what was clicked.
-function isPopup(name: string): name is PopupName {
+function isPopup(name: keyof TownCards): name is PopupName {
   return (POPUPS as readonly string[]).includes(name);
 }
 

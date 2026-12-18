@@ -1,6 +1,6 @@
 // The Friends page's data (see hearth's api.friends).
 
-import type { Listed, PageLink, Part } from "./shared";
+import type { FormsData, Listed, PageLink, Part } from "./shared";
 
 // A friend with an invite: their name, when they came and their notes, how well the
 // resident knows them, once they have been in touch, and the way to revoke it.
@@ -12,21 +12,15 @@ export type Friend = {
   revoke: PageLink;
 };
 
-// The Friends page, the owner's alone: the token its forms are sent with, whether
-// they are signed on the device (`signs`, at the front door: see signing), and what
-// a form says when hearth cannot be reached (`trouble`); the question whether to
-// revoke an invite, when the address asks it; everyone with an invite whose name has
-// the search in it, with the search and what it is showing (`showing`, while it
-// searches); the friends whose invites are revoked, if any; and, at the front door
-// alone, what the page needs to make an invite, and a new link for a friend, and to
-// show the link once it is made (`invite`), and to pair the device the owner is on
-// (`device`): what is said of each paired device, by its id, which only the device
-// knows.
-export type FriendsPage = {
+// The Friends page, the owner's alone: what its forms are sent with; the question
+// whether to revoke an invite, when the address asks it; everyone with an invite
+// whose name has the search in it (`showing` says so while it searches); the
+// friends whose invites are revoked, if any; and at the front door alone, the
+// invite form, which also makes a friend a new link (`invite`), and the form to
+// pair the owner's device, with what is said of each paired device by its id,
+// which only that device knows (`device`).
+export type FriendsPage = FormsData & {
   updated: string;
-  token: string;
-  signs: boolean;
-  trouble: string;
   confirm: {
     person: string;
     heading: string;

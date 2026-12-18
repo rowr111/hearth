@@ -7,7 +7,6 @@ import { Link, useSearchParams } from "react-router";
 import { LEAVE_NOTE } from "../asking/api";
 import type { PageData } from "../asking/asking";
 import {
-  type FormsPage,
   type Outcome,
   type SeveralForms,
   useSeveralForms,
@@ -16,6 +15,7 @@ import type {
   Conversation,
   ConversationList,
   EarlierLetters,
+  FormsData,
   LetterItem,
   WriteBack,
   WriteCard,
@@ -34,7 +34,7 @@ export type LetterForms = SeveralForms<number | null> & {
 // friend's note went once it is checked.
 export function useLetterForms(
   data: PageData,
-  page: FormsPage | undefined,
+  page: FormsData | undefined,
   lists: (ConversationList | null)[],
 ): LetterForms {
   const forms = useSeveralForms<number | null>(data, page);
@@ -320,16 +320,17 @@ function checkedYet(outcome: Outcome, conversations: Conversation[]): Outcome {
   if (!("said" in outcome) || outcome.checked === undefined) {
     return outcome;
   }
+  const { letter, said } = outcome.checked;
   const sent = conversations
     .flatMap((conversation) => [
       ...(conversation.earlier?.items ?? []),
       ...conversation.items,
     ])
-    .find((letter) => letter.id === outcome.letter);
+    .find((item) => item.id === letter);
   if (sent?.discarded) {
     return { said: sent.said.text };
   }
-  return sent && !sent.waiting ? { said: outcome.checked } : outcome;
+  return sent && !sent.waiting ? { said } : outcome;
 }
 
 // The form to leave a note: whom it is from, the pin it answers (at first the one

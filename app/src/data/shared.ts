@@ -116,6 +116,11 @@ export type WorksWords = {
   back: string;
 };
 
+// What a page's forms are sent with: its token, whether they are signed on the
+// owner's device (`signs`, at the front door: see signing), and what one says when
+// hearth cannot be reached (`trouble`).
+export type FormsData = { token: string; signs: boolean; trouble: string };
+
 // A choice in a form: what it sends and shows. A pin already `answered` is not
 // `able` for the one who answered it, who carries on in that conversation.
 export type Choice = { value: string; label: string };

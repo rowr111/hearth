@@ -31,9 +31,9 @@ export const INSIDE_LIGHT = 0.6;
 // strong it is where it starts, and how it fades on the way out (as [how far out,
 // share of its strength]), to nothing at its edge.
 const GLOW_REACH = 40;
-const GLOW_COLOR = [255, 190, 110];
+const GLOW_COLOR: [number, number, number] = [255, 190, 110];
 const GLOW_STRENGTH = 0.38;
-const GLOW_FADE = [
+const GLOW_FADE: [number, number][] = [
   [0, 1],
   [0.3, 0.6],
   [0.65, 0.2],
@@ -90,8 +90,8 @@ function glowAround(pen: Pen, x: number, y: number, scale: number) {
   const [red, green, blue] = GLOW_COLOR;
   for (const [out, share] of GLOW_FADE) {
     glow.addColorStop(
-      out as number,
-      `rgba(${red}, ${green}, ${blue}, ${GLOW_STRENGTH * (share as number)})`,
+      out,
+      `rgba(${red}, ${green}, ${blue}, ${GLOW_STRENGTH * share})`,
     );
   }
   pen.save();
@@ -111,7 +111,7 @@ export function drawGlow(
   scale: number,
 ) {
   const lamp = room.objects.find((placed) => placed.name === "lamp");
-  if (!lamp || !state.chores || state.chores.lamp === "out") {
+  if (!lamp || state.chores.lamp === "out") {
     return;
   }
   if (!lowLight(state.hour)) {

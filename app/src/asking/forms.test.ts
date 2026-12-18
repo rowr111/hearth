@@ -48,16 +48,14 @@ it("sends what a page asks hearth to do as JSON, and says what hearth said", asy
 });
 
 it("keeps the note a friend left, and what to say once it has been checked", async () => {
-  const answer = {
-    said: "Your note will be in the mailbox once it has been checked.",
-    letter: 10,
-    checked: "Your note has been checked and is in the mailbox.",
-  };
   vi.mocked(fetch).mockResolvedValueOnce({
     ok: true,
-    json: async () => answer,
+    json: async () => ({ said: "Sent.", letter: 10, checked: "Checked." }),
   } as Response);
-  expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual(answer);
+  expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual({
+    said: "Sent.",
+    checked: { letter: 10, said: "Checked." },
+  });
   // Not without both.
   vi.mocked(fetch).mockResolvedValueOnce({
     ok: true,

@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { townState as state, townMap as view } from "../../testing/town";
+import {
+  townState as state,
+  TOWN_WORDS,
+  townMap as view,
+} from "../../testing/town";
 import { lightAt, lowLight } from "./light";
 import type { Picture, Pictures } from "./pictures";
 import {
@@ -321,7 +325,7 @@ it("finds what a click hits: a thing with a card, or a building with a room", ()
 });
 
 it("puts a card to the right of what was clicked, or to its left without room", () => {
-  const mailbox = { name: "mailbox", x: 4, y: 3, card: "mail" };
+  const mailbox: Placed = { name: "mailbox", x: 4, y: 3, card: "mail" };
   const canvas = { left: 12, top: 12 };
   expect(cardPlace(mailbox, 1, 32, canvas, 200, 600)).toEqual({
     left: 12 + 5 * 32 + 4,
@@ -368,7 +372,7 @@ it("puts a hint's point just above the middle of each clickable thing's own top"
 });
 
 it("lists every clickable thing in the town and its rooms", () => {
-  const desk = { name: "desk", x: 2, y: 1, card: "diary" };
+  const desk: Placed = { name: "desk", x: 2, y: 1, card: "diary" };
   const withDesk = view({
     ...MAP,
     rooms: { home: view({ ...DEN, objects: [...DEN.objects, desk] }) },
@@ -382,10 +386,7 @@ it("lists every clickable thing in the town and its rooms", () => {
 });
 
 it("names a clickable thing by its card, or a building by its place", () => {
-  const names = {
-    cards: { mail: "The mailbox" },
-    places: { home: "Home" },
-  };
+  const names = { ...TOWN_WORDS.names, places: { home: "Home" } };
   const [den, shed, mailbox, bench] = MAP.objects as Placed[];
   expect(nameOf(names, mailbox as Placed)).toBe("The mailbox");
   expect(nameOf(names, den as Placed)).toBe("Home");

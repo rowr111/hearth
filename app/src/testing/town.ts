@@ -46,7 +46,21 @@ export const TOWN_WORDS: TownWords = {
   hints: { show: "Show what can be clicked" },
   follow: "Back to Juniper",
   names: {
-    cards: { mail: "The mailbox", board: "The noticeboard" },
+    cards: {
+      mail: "The mailbox",
+      board: "The noticeboard",
+      finds: "Finds",
+      diary: "The diary",
+      terminal: "The terminal",
+      mending: "Mending",
+      writing: "Writing",
+      jukebox: "The jukebox",
+      crate: "The crate",
+      books: "The bookshelf",
+      frame: "A frame",
+      storage: "Storage",
+      hollow: "The old willow's hollow",
+    },
     places: { home: "Home", workshop: "The workshop" },
   },
 };

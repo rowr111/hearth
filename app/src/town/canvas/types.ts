@@ -2,6 +2,8 @@
 // site/api/town_state.py): its art and its map, with its rooms, once; and how the
 // resident is, every second or so.
 
+import type { TownCards } from "../../data/town";
+
 // A picture in the art: so many tiles wide and high, with a row of palette
 // characters for each row of its pixels.
 export type Drawn = { width: number; height: number; rows: string[] };
@@ -28,7 +30,7 @@ export type Placed = {
   y: number;
   place?: string;
   lit_by?: string;
-  card?: string;
+  card?: keyof TownCards;
 };
 
 // The town's map, or one of its rooms, which are maps of their own: its tiles, each
@@ -70,6 +72,9 @@ export type Animated = {
 
 export type Weather = { kind: string; wind: string | null };
 
+// How a chore stands (see hearth's chores): tended lately, wearing off, or let go.
+export type ChoreState = "going" | "low" | "out";
+
 // How the resident is, as the Town page draws it (see town_state): where it is,
 // whether it is asleep, the walk under way with its start and end in real time
 // (milliseconds), the indoor place it is in, if any, the activity under way, if
@@ -85,7 +90,7 @@ export type TownState = {
   inside: string | null;
   activity: string | null;
   mail: boolean;
-  chores: Record<string, string>;
+  chores: Record<string, ChoreState>;
   finds: number;
   gift: boolean;
   // The picture hanging in each of the gallery's frames, left to right, by its

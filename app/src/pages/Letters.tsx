@@ -25,15 +25,12 @@ export function Letters() {
 // apart from everyone else's.
 function LettersCards({ shown }: { shown: LettersPage }) {
   const [search] = useSearchParams();
-  const { token, trouble, write, yours } = shown;
   const forms = useLetterForms(
     LETTERS_DATA,
-    write && token !== undefined && trouble !== undefined
-      ? { token, trouble }
-      : undefined,
-    [yours, shown],
+    shown.yours === null ? undefined : shown,
+    [shown.yours, shown],
   );
-  if (!write || !yours) {
+  if (shown.yours === null) {
     return (
       <ConversationsSection className="notes letters" listed={shown}>
         <p className="status">{shown.about}</p>
@@ -43,11 +40,11 @@ function LettersCards({ shown }: { shown: LettersPage }) {
   return (
     <>
       <div className="column">
-        <Write write={write} asked={search.get("about")} forms={forms} />
+        <Write write={shown.write} asked={search.get("about")} forms={forms} />
       </div>
       <ConversationsSection
         className="notes letters"
-        listed={yours}
+        listed={shown.yours}
         forms={forms}
       >
         <p className="status">{shown.about}</p>

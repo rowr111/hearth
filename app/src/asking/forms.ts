@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import type { Part } from "../data/shared";
+import type { FormsData, Part } from "../data/shared";
 import {
   askAgain,
   dataPath,
@@ -20,8 +20,7 @@ export type Outcome =
   | {
       said: string;
       link?: string;
-      letter?: number;
-      checked?: string;
+      checked?: { letter: number; said: string };
       device?: string;
     }
   | { refused: Part[] };
@@ -34,10 +33,6 @@ export type Act = (
   then?: string,
 ) => Promise<boolean>;
 
-// What a page's forms take from its data: its token, what to say when hearth cannot
-// be reached, and whether they are signed.
-export type FormsPage = { token: string; trouble: string; signs?: boolean };
-
 // A page's forms: what hearth said to the last one (`outcome`), whether one is
 // being sent, and `act`, which sends one with the page's token, signed if the page
 // `signs` (the owner's, at the front door). Once one is done, what hearth said is
@@ -45,7 +40,7 @@ export type FormsPage = { token: string; trouble: string; signs?: boolean };
 // fetched before the page goes there, if the visitor is still where they sent it,
 // and what hearth said stays through that move (it goes with any other). Every
 // other saved answer is asked again too, as a form may change any page.
-export function useForms(data: PageData, page: FormsPage | undefined) {
+export function useForms(data: PageData, page: FormsData | undefined) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [sending, setSending] = useState(false);
   const navigate = useNavigate();
@@ -116,7 +111,7 @@ export type SeveralForms<K> = {
 
 export function useSeveralForms<K>(
   data: PageData,
-  page: FormsPage | undefined,
+  page: FormsData | undefined,
 ): SeveralForms<K> {
   const { outcome, sending, act } = useForms(data, page);
   const [sentFrom, setSentFrom] = useState<{ key: K }>();
@@ -153,8 +148,7 @@ export async function send(
         typeof answer.letter === "number" &&
         typeof answer.checked === "string"
       ) {
-        said.letter = answer.letter;
-        said.checked = answer.checked;
+        said.checked = { letter: answer.letter, said: answer.checked };
       }
       if (typeof answer.device === "string") {
         said.device = answer.device;
