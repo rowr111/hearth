@@ -1,7 +1,6 @@
 // What every page has around it, from hearth's frame: the resident's name, the
-// menu (folded behind a button on a phone), the language picker, the speaker on
-// pages that make sound, and who is logged in. A new version of hearth reloads the
-// page once that loses nothing (see useReloadWhenChanged).
+// menu, the language picker, the speaker, who is logged in, and the page's title.
+// A new version of hearth reloads the page once that loses nothing.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -19,6 +18,8 @@ import { loadPage, reloadPage } from "../browser/reload";
 import type { Frame as FrameData, MenuLink } from "../data/frame";
 import { HOW_LOGGING_IN_WORKS, LOG_OUT, type Me } from "../data/me";
 import { APP_PAGES, isAppPage, OWNER_PAGES, TOWN } from "../paths";
+import { takeFocus } from "../shown/Popup";
+import { placeNamed } from "../shown/shown";
 import { Speaker } from "../sound/Speaker";
 import { tunePlaying } from "../sound/tunes";
 
@@ -95,9 +96,8 @@ export function useReloadWhenChanged(
   }, []);
 }
 
-// A logout elsewhere (another tab, or a new link), once the frame hears it, loads
-// the page again, or the Town page in place of an owner's page, which the front
-// door would answer "not found".
+// A logout elsewhere (another tab, a new link) loads the page again, or the Town
+// page in place of an owner's page, which the front door would answer "not found".
 export function useLeaveWhenLoggedOut(
   name: string | null | undefined,
   pathname: string,
@@ -115,6 +115,31 @@ export function useLeaveWhenLoggedOut(
   }, [name, pathname]);
 }
 
+// On a change of page, not the first, the focus goes to the address's place if it
+// is there yet (else the page does, once it is), or else the page's main, so
+// reading goes on from there; but not from what the new page gave it to.
+function useFocusOnNewPage(pathname: string, hash: string) {
+  const shown = useRef(pathname);
+  useEffect(() => {
+    if (pathname === shown.current) {
+      return;
+    }
+    shown.current = pathname;
+    const main = document.querySelector<HTMLElement>("main");
+    const place = placeNamed(hash) ?? main;
+    if (place && !main?.contains(document.activeElement)) {
+      takeFocus(place);
+    }
+  }, [pathname, hash]);
+}
+
+// The menu's name for the page at `pathname`: its own link's, before a phone's
+// shortcut there (Leave a note, to Letters).
+function menuName(menu: MenuLink[], pathname: string): string | undefined {
+  const links = menu.filter((link) => link.path === pathname);
+  return (links.find((link) => !link.phone) ?? links[0])?.label;
+}
+
 // Whether any text box on the page has something in it, which a reload would lose.
 function typed(): boolean {
   const boxes = document.querySelectorAll<
@@ -130,17 +155,20 @@ export function Frame() {
   const [speaker, showSpeaker] = useState(false);
   const [pageThere, setPageThere] = useState(false);
   const pageShown = useCallback(() => setPageThere(true), []);
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useReloadWhenChanged(frame?.version, pathname);
   useLeaveWhenLoggedOut(me?.name, pathname);
+  useFocusOnNewPage(pathname, hash);
 
-  // The page's language, which the stylesheet picks Japanese fonts by, and title.
+  // The page's language, which the stylesheet picks Japanese fonts by, and its
+  // title: the page's name in the menu, if it has one, before hearth's.
+  const page = frame && menuName(frame.menu, pathname);
   useEffect(() => {
     if (frame) {
       document.documentElement.lang = frame.lang;
-      document.title = frame.title;
+      document.title = page ? `${page} - ${frame.title}` : frame.title;
     }
-  }, [frame]);
+  }, [frame, page]);
 
   // ScrollRestoration comes once the first page has drawn, as it restores the
   // scroll on a load only as it mounts, and an empty page has nowhere to scroll.
@@ -273,9 +301,8 @@ function MenuItem({
   );
 }
 
-// The language picker: a small dropdown showing the page's language, opening to a
-// link for each; hearth keeps the choice and sends the browser back to the page,
-// with what its address has open. A click elsewhere or Escape closes it.
+// The language picker: a dropdown showing the page's language, opening to a link
+// for each; hearth keeps the choice and sends the browser back to the same address.
 function Languages({ frame }: { frame: FrameData }) {
   const { pathname, search } = useLocation();
   const back = pathname + search;

@@ -156,9 +156,9 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
   return [...dialog.querySelectorAll<HTMLElement>(CONTROLS)];
 }
 
-// Focus `element`, keeping the popup scrolled where it is; a heading takes it from
-// a script alone (tabindex -1), never from the Tab key.
-function takeFocus(element: HTMLElement) {
+// Focus `element` without scrolling; one that is no control (a heading) takes it
+// from a script alone (tabindex -1), never from the Tab key.
+export function takeFocus(element: HTMLElement) {
   if (!element.matches(CONTROLS) && !element.hasAttribute("tabindex")) {
     element.tabIndex = -1;
   }

@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useEffect, useRef } from "react";
 import { expect, it, vi } from "vitest";
 import { ME_DATA } from "../asking/api";
 import { loadPage, reloadPage } from "../browser/reload";
@@ -38,15 +39,29 @@ function WhoIsIn() {
   return <main>Logged in: {useMe()?.name ?? "no one"}</main>;
 }
 
+// A page that gives its heading the focus as it opens, as a question does.
+function Focusing() {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <main>
+      <h2 tabIndex={-1} ref={heading}>
+        Asked
+      </h2>
+    </main>
+  );
+}
+
 // The frame at `path`, with who is logged in and the frame hearth gives (null for
 // none yet).
 function showAt(path: string, me?: Me, frame?: FrameData | null) {
-  inFrame(
+  return inFrame(
     [
       { path: "/", Component: WithSpeaker },
       { path: "/details", element: <main>The page</main> },
       { path: "/self", element: <main>Who it is</main> },
       { path: "/about", Component: WhoIsIn },
+      { path: "/friends", Component: Focusing },
     ],
     path,
     me,
@@ -63,8 +78,35 @@ it("names the resident, and says the page's language and title", async () => {
   // Said once the frame is shown, which may be a moment after it is.
   await waitFor(() => {
     expect(document.documentElement.lang).toBe("en");
-    expect(document.title).toBe("hearth: Juniper");
+    expect(document.title).toBe("Details - hearth: Juniper");
   });
+});
+
+it("titles each page by its name in the menu, before a phone's shortcut there", async () => {
+  const menu = [
+    { path: "/details", label: "Leave a note", phone: true },
+    ...FRAME.menu,
+  ];
+  const router = showAt("/details", undefined, { ...FRAME, menu });
+  await waitFor(() => expect(document.title).toBe("Details - hearth: Juniper"));
+  // A page not in the menu goes by hearth's title alone.
+  await act(() => router.navigate("/about"));
+  await waitFor(() => expect(document.title).toBe("hearth: Juniper"));
+});
+
+it("gives a new page's main the focus, unless the page gave it elsewhere, but not the first page's", async () => {
+  showAt("/details");
+  const link = await screen.findByRole("link", { name: "Who Juniper is" });
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.click(link);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("main")),
+  );
+  expect(screen.getByRole("main").textContent).toBe("Who it is");
+  // A page that gave the focus to something of its own keeps it there.
+  fireEvent.click(screen.getByRole("link", { name: "Friends" }));
+  const asked = await screen.findByRole("heading", { name: "Asked" });
+  await waitFor(() => expect(document.activeElement).toBe(asked));
 });
 
 it("marks the page shown in the menu, and links to hearth's other pages", async () => {

@@ -36,6 +36,7 @@ import type {
 } from "../data/shared";
 import type { FrameSlots } from "../frame/Frame";
 import { isAppPage } from "../paths";
+import { takeFocus } from "./Popup";
 
 // What was written, marked English while it has no translation yet, so a page in
 // another language shows it in a font for English.
@@ -453,21 +454,26 @@ export function Page({
   const { hash } = useLocation();
   const arrival = useNavigationType();
   // Opened by a link before hearth answered, it scrolls to the address's place
-  // ("#feed") once the answer comes; on a load or Back, ScrollRestoration does.
+  // ("#feed") once the answer comes, and gives it the focus; on a load or Back,
+  // ScrollRestoration scrolls.
   const placeLater = useRef(updated === undefined && arrival !== "POP");
   useEffect(() => {
     if (updated === undefined) {
       return;
     }
     pageShown();
-    if (placeLater.current) {
-      placeLater.current = false;
-      placeNamed(hash)?.scrollIntoView();
+    const place = placeLater.current ? placeNamed(hash) : null;
+    placeLater.current = false;
+    if (place) {
+      place.scrollIntoView();
+      takeFocus(place);
     }
   }, [updated, hash, pageShown]);
   return (
     <>
-      <main tabIndex={-1}>{children}</main>
+      <main id="main" tabIndex={-1}>
+        {children}
+      </main>
       {footed && <footer>{updated}</footer>}
     </>
   );
@@ -475,7 +481,7 @@ export function Page({
 
 // The element the address's place names ("#feed"), if any; none for a name that
 // cannot be decoded ("#100%").
-function placeNamed(hash: string): HTMLElement | null {
+export function placeNamed(hash: string): HTMLElement | null {
   if (!hash) {
     return null;
   }

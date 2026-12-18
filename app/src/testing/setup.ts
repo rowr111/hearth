@@ -30,6 +30,9 @@ afterEach(async () => {
   forgetAnswers();
   window.localStorage.clear();
   window.sessionStorage.clear();
+  // The page's title and language, as the frame set them.
+  document.title = "";
+  document.documentElement.removeAttribute("lang");
   // The tab shown again, if a test hid it.
   Reflect.deleteProperty(document, "hidden");
 });

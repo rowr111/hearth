@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { useSearchParams } from "react-router";
 import { expect, it, vi } from "vitest";
@@ -238,14 +244,19 @@ function linkingTo(href: string, details: ReactElement) {
   );
 }
 
-it("scrolls to the place a link names, once the page it opens has its data", async () => {
+it("scrolls to the place a link names, once the page it opens has its data, and gives it the focus", async () => {
   const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
   linkingTo("/details#feed", <LatePage />);
   fireEvent.click(await screen.findByText("To the details"));
+  // Until then, the new page's main has the focus.
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("main")),
+  );
   fireEvent.click(await screen.findByText("Answer"));
   expect(await screen.findByText("Answer 1.")).toBeTruthy();
   expect(scrolled).toHaveBeenCalledTimes(1);
   expect((scrolled.mock.contexts[0] as Element).id).toBe("feed");
+  expect(document.activeElement?.id).toBe("feed");
   // Not again as the page updates, so the reader can scroll away.
   fireEvent.click(screen.getByText("Answer"));
   expect(await screen.findByText("Answer 2.")).toBeTruthy();
@@ -260,10 +271,12 @@ it("leaves the reader where they were on going back, not at the page's place", a
       <section id="feed">The feed</section>
     </Page>,
   );
-  // Its data known already, the router scrolls to the place as it opens.
+  // Its data known already, the router scrolls to the place as it opens, and the
+  // place has the focus.
   fireEvent.click(await screen.findByText("To the details"));
   expect(await screen.findByText("The feed")).toBeTruthy();
   expect(scrolled).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(document.activeElement?.id).toBe("feed"));
   await act(() => router.navigate("/"));
   await act(() => router.navigate(-1));
   expect(await screen.findByText("The feed")).toBeTruthy();
