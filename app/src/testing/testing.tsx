@@ -1,6 +1,5 @@
-// What the app's tests share: hearth's values (moments, lists, letters), a stand-in
-// hearth, a page rendered in the app, time let go by, and the tab hidden. The
-// town's and what the resident made are beside it (see town and works).
+// What the app's tests share: hearth's values, a stand-in hearth, a page in the
+// app, fake time and the hidden tab. The town's and works' helpers are beside it.
 
 import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -145,7 +144,8 @@ export const STILL_QUEUED: Posted = {
   body: { queued: "a1", waiting: WAITING },
 };
 
-// A fetch answer, as the app reads one: `status`, `body` as JSON, and `headers`.
+// A fetch answer: `status`, `headers`, and a fresh copy of `body` at each read, as
+// a browser parses the JSON anew.
 export function answer(
   status: number,
   body: unknown,
@@ -155,15 +155,13 @@ export function answer(
     ok: status >= 200 && status < 300,
     status,
     headers: new Headers(headers),
-    json: async () => body,
+    json: async () => structuredClone(body),
   } as Response;
 }
 
-// fetch, stubbed as hearth: `answers` gives what it says at each path (undefined for
-// no answer), now or later, `posted` its answer to every form, or to each by its
-// path and fields (throwing, as when hearth cannot be reached, or later, as at the
-// front door), and `later` the front door's answer to one it queued, if it has one
-// yet (still queued until then); each request is recorded.
+// fetch stubbed as hearth, recording each request: `answers` by path (undefined for
+// a 404), `posted` for forms (one answer, or one per path and fields), and `later`
+// the front door's answer to a form it queued (still queued while undefined).
 export function fakeHearth(
   answers: (path: string) => unknown,
   posted:
@@ -200,9 +198,8 @@ export function sent(asked: ReturnType<typeof fakeHearth>) {
     .map(([path, init]) => [path, JSON.parse(String(init?.body))]);
 }
 
-// fetch stubbed as the front door: what it queued for hearth (202, with its id and
-// what to say meanwhile) is answered as hearth answered (`status`, `body`) once
-// asked for `times`.
+// fetch stubbed as the front door: a queued form (202) whose answer, `status` and
+// `body`, comes on the `times`th ask.
 export function queuedAtTheDoor(times: number, status: number, body: unknown) {
   let asked = 0;
   const fetching = vi.fn(async (path: string) => {
@@ -237,9 +234,8 @@ export async function setHidden(hidden: boolean) {
   });
 }
 
-// `page` rendered in a router at `path` (its route is the path without the query),
-// under a frame sharing `frame` (by default, no speaker, no one logged in, no
-// frame come yet, and nothing done when the page has its data).
+// `page` rendered in a router at `path`, under a frame sharing `frame` (by default
+// no speaker, no one logged in, and no frame yet).
 export function inApp(
   page: ReactElement,
   path = "/",

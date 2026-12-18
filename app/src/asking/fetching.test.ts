@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fakeHearth, queuedAtTheDoor, wait } from "../testing/testing";
+import { answer, fakeHearth, queuedAtTheDoor, wait } from "../testing/testing";
 import { ANSWER_EVERY_MS, ASK_WAIT_MS, askOnce } from "./fetching";
 
 beforeEach(() => {
@@ -56,11 +56,7 @@ it("at the front door, asks again for hearth's answer when one ask is lost", asy
     "fetch",
     vi.fn((path: string, init?: RequestInit) => {
       if (!path.startsWith("/api/answer?")) {
-        return Promise.resolve({
-          ok: true,
-          status: 202,
-          json: async () => ({ queued: "a1" }),
-        });
+        return Promise.resolve(answer(202, { queued: "a1" }));
       }
       asks += 1;
       if (asks === 1) {
@@ -70,11 +66,7 @@ it("at the front door, asks again for hearth's answer when one ask is lost", asy
           );
         });
       }
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        json: async () => ({ answered: 7 }),
-      });
+      return Promise.resolve(answer(200, { answered: 7 }));
     }),
   );
   const said = askOnce("/api/friends?q=moss");

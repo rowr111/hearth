@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { queuedAtTheDoor, STILL_QUEUED, wait } from "../testing/testing";
+import {
+  answer,
+  queuedAtTheDoor,
+  STILL_QUEUED,
+  wait,
+} from "../testing/testing";
 import { ANSWER_WAIT_MS, LATER_EVERY_MS } from "./fetching";
 import { laterAnswer, send } from "./forms";
 
@@ -13,10 +18,7 @@ afterEach(() => {
 });
 
 it("sends what a page asks hearth to do as JSON, and says what hearth said", async () => {
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: true,
-    json: async () => ({ said: "Done." }),
-  } as Response);
+  vi.mocked(fetch).mockResolvedValueOnce(answer(200, { said: "Done." }));
   expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual({
     said: "Done.",
   });
@@ -25,10 +27,7 @@ it("sends what a page asks hearth to do as JSON, and says what hearth said", asy
     headers: { "Content-Type": "application/json" },
     body: '{"note":"Hi"}',
   });
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: false,
-    json: async () => ({ refused: ["No."] }),
-  } as Response);
+  vi.mocked(fetch).mockResolvedValueOnce(answer(400, { refused: ["No."] }));
   expect(await send("/api/note", {}, "Trouble.")).toEqual({
     refused: ["No."],
   });
@@ -49,19 +48,17 @@ it("sends what a page asks hearth to do as JSON, and says what hearth said", asy
 });
 
 it("keeps the note a friend left, and what to say once it has been checked", async () => {
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: true,
-    json: async () => ({ said: "Sent.", letter: 10, checked: "Checked." }),
-  } as Response);
+  vi.mocked(fetch).mockResolvedValueOnce(
+    answer(200, { said: "Sent.", letter: 10, checked: "Checked." }),
+  );
   expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual({
     said: "Sent.",
     checked: { letter: 10, said: "Checked." },
   });
   // Not without both.
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: true,
-    json: async () => ({ said: "Done.", letter: 10 }),
-  } as Response);
+  vi.mocked(fetch).mockResolvedValueOnce(
+    answer(200, { said: "Done.", letter: 10 }),
+  );
   expect(await send("/api/note", { note: "Hi" }, "Trouble.")).toEqual({
     said: "Done.",
   });
@@ -96,11 +93,7 @@ it("says a form hearth has not answered in time is queued at the front door, tol
   await wait(ANSWER_WAIT_MS + 1000);
   expect(await sent).toEqual(STILL_QUEUED.body);
   // A front door that says nothing to say while it waits: as if not reached.
-  vi.mocked(fetch).mockResolvedValue({
-    ok: true,
-    status: 202,
-    json: async () => ({ queued: "a1" }),
-  } as Response);
+  vi.mocked(fetch).mockResolvedValue(answer(202, { queued: "a1" }));
   const before = send("/api/note", { note: "Hi" }, "Trouble.");
   await wait(ANSWER_WAIT_MS + 1000);
   expect(await before).toEqual({ refused: ["Trouble."] });

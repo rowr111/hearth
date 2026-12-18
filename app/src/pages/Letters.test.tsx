@@ -432,8 +432,7 @@ it("says a friend's note was not passed on once the check discards it", async ()
 });
 
 it("keeps what was said of a note not in the list, as one taken down", async () => {
-  // A new copy each time, as a browser reads each answer afresh.
-  fakeHearth(() => ({ ...FRIENDS }), {
+  fakeHearth(() => FRIENDS, {
     status: 200,
     body: {
       said: "Your note will be in the mailbox once it has been checked.",
