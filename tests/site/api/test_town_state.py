@@ -2,9 +2,8 @@ import random
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fakes import Choose
 from gifting import BELL
-from loop_town import make_loop
+from loop_town import Plans, make_loop
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
@@ -29,7 +28,7 @@ NIGHT = datetime(2026, 11, 27, 23).astimezone()
 
 def stepped(conn, database, label, clock):
     """The town's state after one step of a loop whose mind chooses `label`."""
-    make_loop(conn, clock, Choose(label)).step()
+    make_loop(conn, clock, Plans(label)).step()
     return town_state(load_page_context(database, TOWN, RESIDENT, clock))
 
 

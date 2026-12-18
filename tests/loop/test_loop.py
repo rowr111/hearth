@@ -494,20 +494,9 @@ def test_its_memories_keep_how_it_felt(conn):
 # --- Remember this, and looking back ----------------------------------------------
 
 
-class Remembering:
-    """A mind that always tidies and always asks to remember something."""
-
-    def decide(self, world, needs):
-        offered = [move.label for move in world.offered_moves()]
-        move = "tidy the den" if "tidy the den" in offered else offered[0]
-        return Decision(
-            consider="", moves=(move,), because="", remember="the den, tidy"
-        )
-
-
 def test_a_moment_the_mind_asks_to_remember_is_kept_but_only_so_often(conn):
     clock = ManualClock(AFTERNOON)
-    loop = make_loop(conn, clock, Remembering())
+    loop = make_loop(conn, clock, Prefer("tidy the den", remember="the den, tidy"))
     live(loop, clock, hours=3)
     asked = [t for t in feed(conn, "noticed") if t.startswith("wanted to remember")]
     assert asked == ['wanted to remember: "the den, tidy"'] * REMEMBER_A_DAY

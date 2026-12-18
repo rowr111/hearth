@@ -14,7 +14,6 @@ from hearth.searching.opening import Fetched, OpenError
 from hearth.searching.searxng import Result
 from hearth.site.web import BuiltApp, load_built_app
 from hearth.thinking.budget import Usage
-from hearth.thinking.mind import Decision
 from hearth.thinking.models import load_models
 from hearth.thinking.providers.request import Answer, Bill, Request, Stopped
 from hearth.thinking.screening import Verdict
@@ -160,16 +159,6 @@ class FakeScreener:
     def screen_picture(self, picture: bytes, title: str) -> Verdict | None:
         self.pictures.append((picture, title))
         return self.verdict
-
-
-class Choose:
-    """A mind that always chooses `label`."""
-
-    def __init__(self, label: str) -> None:
-        self.label = label
-
-    def decide(self, world: Any, needs: Any) -> Decision:
-        return Decision(consider="", moves=(self.label,), because="")
 
 
 # The app's page, as small as can be: it only loads its script.

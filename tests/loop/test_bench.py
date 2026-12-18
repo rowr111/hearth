@@ -4,7 +4,7 @@ from loop_town import (
     AFTERNOON,
     MORNING,
     TOWN,
-    ChooseFirst,
+    Prefer,
     feed,
     make_loop,
     offered,
@@ -49,7 +49,7 @@ def bench_loop(conn, label, revisiter, **more):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst(label),
+        Prefer(label),
         works=Works(conn),
         crafts=Crafts(conn, TOWN),
         revisiter=revisiter,
@@ -139,7 +139,7 @@ def test_what_it_chose_on_the_bench_carries_over_a_restart(conn):
     again = make_loop(
         conn,
         clock,
-        ChooseFirst("tidy the den"),
+        Prefer("tidy the den"),
         works=Works(conn),
         revisiter=revisiter,
     )

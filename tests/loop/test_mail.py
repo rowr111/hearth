@@ -8,7 +8,6 @@ import pytest
 from fakes import FakeScreener
 from loop_town import (
     AFTERNOON,
-    ChooseFirst,
     FakeReflector,
     FakeWriter,
     Plans,
@@ -29,7 +28,6 @@ from hearth.mail.people import KEEPER, People
 from hearth.remembering.memory import Memory
 from hearth.resident.threads import ProposedThread
 from hearth.thinking.screening import Verdict
-from hearth.thinking.writer import LetterText, PinText
 from hearth.town.clock import ManualClock
 from hearth.town.finds import Find, Finds
 
@@ -43,7 +41,7 @@ def test_juniper_reads_the_keeper_s_note(conn):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("check the mailbox"),
+        Prefer("check the mailbox"),
         letters=letters,
         keeper="the Keeper",
     )
@@ -68,34 +66,17 @@ def test_with_no_mail_the_mailbox_is_not_on_offer(conn):
     loop = make_loop(
         conn,
         ManualClock(AFTERNOON),
-        ChooseFirst("check the mailbox"),
+        Prefer("check the mailbox"),
         letters=Letters(conn),
     )
     loop.step()
     assert loop.world.state.underway.move.label != "check the mailbox"
 
 
-class LetterWriter(FakeWriter):
-    """Writes back `text` to every letter; with none, writes nothing; or, if
-    `rests`, lets every one rest."""
-
-    def __init__(self, text="Thank you, Keeper.", rests=False):
-        super().__init__()
-        self.letter_text = text
-        self.rests = rests
-        self.letter_contexts = []
-
-    def write_letter(self, context):
-        self.letter_contexts.append(context)
-        if self.rests:
-            return LetterText(None)
-        return None if self.letter_text is None else LetterText(self.letter_text)
-
-
 def test_juniper_reads_the_note_and_writes_back(conn):
     letters = Letters(conn)
     letters.leave(KEEPER, AFTERNOON, "How is the workshop?")
-    writer = LetterWriter()
+    writer = FakeWriter()
     clock = ManualClock(AFTERNOON)
     loop = make_loop(
         conn,
@@ -133,7 +114,7 @@ def test_a_friend_s_note_is_read_and_answered_by_their_username(conn):
     mossy = People(conn).add("Mossy", AFTERNOON - timedelta(days=1))
     letters = Letters(conn)
     letters.leave(mossy.id, AFTERNOON, "Hello from the hill.")
-    writer = LetterWriter(text="Hello, Mossy.")
+    writer = FakeWriter(letter="Hello, Mossy.")
     clock = ManualClock(AFTERNOON)
     loop = make_loop(
         conn,
@@ -174,7 +155,7 @@ def screening_loop(conn, clock, screener):
     return make_loop(
         conn,
         clock,
-        ChooseFirst("check the mailbox"),
+        Prefer("check the mailbox"),
         letters=Letters(conn),
         keeper="the Keeper",
         screener=screener,
@@ -253,7 +234,7 @@ def test_what_it_reads_and_writes_back_is_tied_to_the_letter(conn):
         conn,
         clock,
         Prefer("write a reply", "check the mailbox"),
-        writer=LetterWriter(),
+        writer=FakeWriter(),
         letters=letters,
         keeper="the Keeper",
     )
@@ -296,7 +277,7 @@ def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
         conn,
         clock,
         Prefer("write a reply"),
-        writer=LetterWriter(text=None),
+        writer=FakeWriter(letter=None),
         letters=letters,
     )
     loop.step()
@@ -309,7 +290,7 @@ def test_when_no_reply_comes_the_letter_still_waits_for_one(conn):
 def test_a_letter_is_written_with_the_promises_to_that_person(conn):
     letters = Letters(conn)
     letters.leave(KEEPER, AFTERNOON, "How is the workshop?")
-    writer = LetterWriter()
+    writer = FakeWriter()
     clock = ManualClock(AFTERNOON)
     loop, threads = threads_loop(
         conn,
@@ -350,7 +331,7 @@ def test_what_a_letter_says_brings_back_an_earlier_day(conn):
     )
     letters = Letters(conn)
     letters.leave(KEEPER, AFTERNOON, "Did you ever find another blue feather?")
-    writer = LetterWriter()
+    writer = FakeWriter()
     clock = ManualClock(AFTERNOON)
     loop = make_loop(
         conn,
@@ -459,17 +440,18 @@ def test_writing_back_brings_back_what_its_promises_to_them_were_made_from(conn)
     clock = ManualClock(AFTERNOON)
     yesterday = AFTERNOON - timedelta(days=1)
     Memory(conn).remember(yesterday, "workshop", "the pocket watch finally ticked", 0.6)
-    reflector = FakeReflector()
-    reflector.threads = [
-        ProposedThread(
-            "tell the Keeper about the watch",
-            "the pocket watch finally ticked",
-            kind="promise",
-            person="keeper",
-        )
-    ]
+    reflector = FakeReflector(
+        threads=[
+            ProposedThread(
+                "tell the Keeper about the watch",
+                "the pocket watch finally ticked",
+                kind="promise",
+                person="keeper",
+            )
+        ]
+    )
     letters = Letters(conn)
-    writer = LetterWriter()
+    writer = FakeWriter()
     loop, _ = threads_loop(
         conn,
         clock,
@@ -531,7 +513,7 @@ def test_writing_back_brings_up_what_they_ask_about_but_nobody_else(conn):
     letters.mark_read([other], AFTERNOON - timedelta(days=1))
     letters.reply([other], AFTERNOON - timedelta(days=1), "Yes, a rusty one.")
     letters.leave(KEEPER, AFTERNOON, "Do you still have that key?")
-    writer = LetterWriter()
+    writer = FakeWriter()
     clock = ManualClock(AFTERNOON)
     loop = make_loop(
         conn,
@@ -554,20 +536,6 @@ def test_writing_back_brings_up_what_they_ask_about_but_nobody_else(conn):
         assert not any(words in line for line in context.known)
 
 
-POND = PinText("wish", "I wish the garden had a pond.")
-
-
-class PinWriter(LetterWriter):
-    def __init__(self, pin=POND):
-        super().__init__()
-        self.pin = pin
-        self.pin_contexts = []
-
-    def write_pin(self, context):
-        self.pin_contexts.append(context)
-        return self.pin
-
-
 def board_loop(conn, writer, *favorites):
     clock = ManualClock(AFTERNOON)
     board = Board(conn)
@@ -585,7 +553,7 @@ def board_loop(conn, writer, *favorites):
 
 
 def test_at_the_noticeboard_it_sees_what_is_pinned_and_how_many_answered(conn):
-    loop, _, board, letters = board_loop(conn, PinWriter(), "tidy the den")
+    loop, _, board, letters = board_loop(conn, FakeWriter(), "tidy the den")
     question = board.pin(
         AFTERNOON - timedelta(days=1), "question", "Why is moss green?"
     )
@@ -606,7 +574,7 @@ def test_at_the_noticeboard_it_sees_what_is_pinned_and_how_many_answered(conn):
 
 
 def test_at_home_it_sees_the_mailbox_flag_up_while_mail_is_waiting(conn):
-    loop, _, _, letters = board_loop(conn, PinWriter(), "tidy the den")
+    loop, _, _, letters = board_loop(conn, FakeWriter(), "tidy the den")
     flag = "The mailbox flag is up: there is mail waiting."
     from_afar = (
         "From here you can see the mailbox flag is up at home: there is mail waiting."
@@ -630,13 +598,13 @@ def test_at_home_it_sees_the_mailbox_flag_up_while_mail_is_waiting(conn):
 
 
 def test_an_empty_noticeboard_says_so(conn):
-    loop, _, _, _ = board_loop(conn, PinWriter(), "tidy the den")
+    loop, _, _, _ = board_loop(conn, FakeWriter(), "tidy the den")
     loop.world.state.location = "garden"
     assert "The noticeboard is empty." in loop.world.observe().notices
 
 
 def test_a_pin_brings_up_where_it_is_but_nothing_tied_to_a_person(conn):
-    writer = PinWriter()
+    writer = FakeWriter()
     loop, clock, _, letters = board_loop(
         conn, writer, "pin something on the noticeboard", "go to the garden"
     )
@@ -655,7 +623,7 @@ def test_a_pin_brings_up_where_it_is_but_nothing_tied_to_a_person(conn):
 
 
 def test_juniper_pins_a_wish_in_the_garden(conn):
-    writer = PinWriter()
+    writer = FakeWriter()
     loop, clock, board, _ = board_loop(
         conn, writer, "pin something on the noticeboard", "go to the garden"
     )
@@ -678,7 +646,7 @@ def test_a_second_pin_on_a_board_the_first_filled_is_refused_before_writing(conn
     board = Board(conn)
     for n in range(BOARD_SIZE - 1):
         board.pin(AFTERNOON, "question", f"Question number {n}?")
-    writer = PinWriter()
+    writer = FakeWriter()
     pin = "pin something on the noticeboard"
     loop = make_loop(
         conn,
@@ -709,7 +677,7 @@ def test_a_planned_fourth_go_in_a_row_is_refused_as_had_enough(conn):
 
 
 def test_an_answer_to_a_wish_is_read_as_its_answer(conn):
-    loop, clock, board, letters = board_loop(conn, PinWriter(), "check the mailbox")
+    loop, clock, board, letters = board_loop(conn, FakeWriter(), "check the mailbox")
     pin = board.pin(AFTERNOON, "wish", "I wish the garden had a pond.")
     letters.leave(KEEPER, AFTERNOON, "I will dig one this weekend!", about_wish=pin.id)
     loop.step()
@@ -727,7 +695,7 @@ def test_an_answer_to_a_wish_is_read_as_its_answer(conn):
 def test_taking_something_down_from_the_noticeboard(conn):
     loop, clock, board, _ = board_loop(
         conn,
-        PinWriter(),
+        FakeWriter(),
         "take something down from the noticeboard",
         "go to the garden",
     )
@@ -746,7 +714,7 @@ def test_taking_something_down_from_the_noticeboard(conn):
 def test_when_nothing_comes_to_mind_nothing_is_pinned(conn):
     loop, clock, board, _ = board_loop(
         conn,
-        PinWriter(pin=None),
+        FakeWriter(pin=None),
         "pin something on the noticeboard",
         "go to the garden",
     )
@@ -783,7 +751,7 @@ def test_a_note_left_through_another_connection_is_seen_on_the_next_tick(
 
 
 def test_each_conversation_is_answered_alone_with_what_came_before_it(conn):
-    writer = LetterWriter()
+    writer = FakeWriter()
     loop, _, board, letters = board_loop(conn, writer, "tidy the den")
     pin = board.pin(AFTERNOON - timedelta(days=1), "wish", "I wish for a pond.")
     began = letters.leave(KEEPER, AFTERNOON - timedelta(hours=5), "Dig one!", pin.id)
@@ -807,7 +775,7 @@ def test_each_conversation_is_answered_alone_with_what_came_before_it(conn):
 
 
 def test_juniper_can_let_a_conversation_rest(conn):
-    loop, _, _, letters = board_loop(conn, LetterWriter(rests=True), "tidy the den")
+    loop, _, _, letters = board_loop(conn, FakeWriter(rests=True), "tidy the den")
     note = letters.leave(KEEPER, AFTERNOON, "Thank you for the drawing!")
     letters.mark_read([note], AFTERNOON)
     loop.mail.write_letter(AFTERNOON, "home")
@@ -817,7 +785,7 @@ def test_juniper_can_let_a_conversation_rest(conn):
 
 
 def test_a_pin_comes_down_two_real_days_after_its_first_answer(conn):
-    loop, clock, board, _ = board_loop(conn, PinWriter(), "tidy the den")
+    loop, clock, board, _ = board_loop(conn, FakeWriter(), "tidy the den")
     long_ago = board.pin(AFTERNOON, "wish", "I wish for a pond.")
     lately = board.pin(AFTERNOON, "question", "Why is moss green?")
     board.answered(long_ago.id, AFTERNOON)

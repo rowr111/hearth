@@ -5,7 +5,6 @@ import pytest
 from loop_town import (
     AFTERNOON,
     TOWN,
-    ChooseFirst,
     FakeReflector,
     FakeWriter,
     Prefer,
@@ -40,7 +39,6 @@ from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread
 from hearth.resident.views import ProposedView, Views
 from hearth.state import REFLECTION
-from hearth.thinking.night.reflection import ReflectionUnavailable
 from hearth.town.clock import YEAR_DAYS, ManualClock, TownClock, day_of, reflection_day
 from hearth.town.moves import Activity
 
@@ -60,25 +58,10 @@ def test_falling_asleep_starts_the_night_s_reflection_once(conn):
     assert len(reflector.contexts) == 1
 
 
-class UnreachableAtFirst(FakeReflector):
-    """A reflector whose model cannot be reached the first time it is asked."""
-
-    def __init__(self):
-        super().__init__()
-        self.unreachable = True
-
-    def reflect(self, context):
-        if self.unreachable:
-            self.unreachable = False
-            self.contexts.append(context)
-            raise ReflectionUnavailable
-        return super().reflect(context)
-
-
 def test_a_night_the_model_cannot_be_reached_is_looked_back_on_later(conn):
     night = local(2026, 11, 27, 23)
     clock = ManualClock(night)
-    reflector = UnreachableAtFirst()
+    reflector = FakeReflector(unreachable_at_first=True)
     loop = growth_loop(conn, clock, Prefer("sleep"), reflector)
     loop.step()  # falls asleep, and the model cannot be reached
     assert REFLECTION.load(conn) is None  # not marked as done
@@ -228,8 +211,7 @@ def test_reflection_is_shown_the_owner_s_lines_and_may_let_an_unlocked_one_go(co
         ),
         yesterday - timedelta(days=1),
     )
-    reflector = FakeReflector()
-    reflector.let_go_all, reflector.let_go_evidence = True, "found a blue feather"
+    reflector = FakeReflector(let_go_all=True, let_go_evidence="found a blue feather")
     make_loop(
         conn,
         clock,
@@ -250,15 +232,16 @@ def test_reflection_is_shown_the_owner_s_lines_and_may_let_an_unlocked_one_go(co
 
 def test_each_night_s_summary_and_notes_are_kept_and_carried_forward(conn, tmp_path):
     clock = ManualClock(datetime(2026, 11, 27, 14).astimezone())
-    reflector = FakeReflector()
-    reflector.summary = "I found the old clock."
-    reflector.notes = ["Try the clock spring.", "Write to the Keeper."]
+    reflector = FakeReflector(
+        summary="I found the old clock.",
+        notes=["Try the clock spring.", "Write to the Keeper."],
+    )
     nights = Nights(conn)
     writer = FakeWriter()
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("write in the diary"),
+        Prefer("write in the diary"),
         writer=writer,
         diary=Diary(tmp_path / "diary"),
         growth=Growth(conn),
@@ -272,7 +255,7 @@ def test_each_night_s_summary_and_notes_are_kept_and_carried_forward(conn, tmp_p
     assert 'left itself a note: "Try the clock spring."' in noticed
     clock.advance(timedelta(minutes=10))
     loop.step()
-    [diary_context] = writer.contexts
+    [diary_context] = writer.diary_contexts
     assert diary_context.earlier_nights == [night]
 
     reflector.summary, reflector.notes = "Quiet.", ["Write to the Keeper."]
@@ -295,7 +278,7 @@ def test_the_night_and_the_diary_are_given_the_same_day_a_year_before(conn, tmp_
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("write in the diary"),
+        Prefer("write in the diary"),
         writer=writer,
         diary=Diary(tmp_path / "diary"),
         growth=Growth(conn),
@@ -306,7 +289,7 @@ def test_the_night_and_the_diary_are_given_the_same_day_a_year_before(conn, tmp_
     assert reflector.contexts[-1].year_ago is None
     clock.advance(timedelta(minutes=10))
     loop.step()
-    [diary_context] = writer.contexts
+    [diary_context] = writer.diary_contexts
     assert diary_context.year_ago == kept
     clock.advance(timedelta(days=1))
     loop.step()  # looks back on the 27th
@@ -360,8 +343,10 @@ def test_a_night_that_fails_partway_is_undone_and_looked_back_on_again(
     for number in range(3):
         started = AFTERNOON - timedelta(days=1, minutes=number)
         growth.record(started, nap, Snapshot(nap.label, started, 0.4, {}), 0.6, {}, 0.4)
-    reflector = FakeReflector([ProposedBelief("Naps restore me.", nap.label, "lifts")])
-    reflector.summary = "I found the old clock."
+    reflector = FakeReflector(
+        [ProposedBelief("Naps restore me.", nap.label, "lifts")],
+        summary="I found the old clock.",
+    )
     nights = Nights(conn)
     loop = make_loop(
         conn,
@@ -404,16 +389,17 @@ def test_reflection_opens_threads_and_the_feed_says_so(conn):
     clock = ManualClock(AFTERNOON)
     yesterday = AFTERNOON - timedelta(days=1)
     Memory(conn).remember(yesterday, "workshop", "took the pocket watch apart", 0.6)
-    reflector = FakeReflector()
-    reflector.threads = [
-        ProposedThread("mending the pocket watch", "the pocket watch apart"),
-        ProposedThread(
-            "tell the Keeper about the watch",
-            "took the pocket watch",
-            kind="promise",
-            person="keeper",
-        ),
-    ]
+    reflector = FakeReflector(
+        threads=[
+            ProposedThread("mending the pocket watch", "the pocket watch apart"),
+            ProposedThread(
+                "tell the Keeper about the watch",
+                "took the pocket watch",
+                kind="promise",
+                person="keeper",
+            ),
+        ]
+    )
     loop, threads = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
     loop.step()
 
@@ -483,16 +469,17 @@ def test_a_promise_is_remembered_from_when_it_is_made(conn):
     Memory(conn).remember(
         AFTERNOON - timedelta(days=1), "workshop", "took the pocket watch apart", 0.6
     )
-    reflector = FakeReflector()
-    reflector.threads = [
-        ProposedThread("mending the pocket watch", "the pocket watch apart"),
-        ProposedThread(
-            "tell the Keeper about the watch",
-            "took the pocket watch",
-            kind="promise",
-            person="keeper",
-        ),
-    ]
+    reflector = FakeReflector(
+        threads=[
+            ProposedThread("mending the pocket watch", "the pocket watch apart"),
+            ProposedThread(
+                "tell the Keeper about the watch",
+                "took the pocket watch",
+                kind="promise",
+                person="keeper",
+            ),
+        ]
+    )
     loop, _ = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
     loop.step()
     [(person, strength)] = conn.execute(
@@ -530,10 +517,9 @@ def test_moving_a_thread_on_brings_back_the_memories_it_was_opened_with(conn):
     clock = ManualClock(AFTERNOON)
     yesterday = AFTERNOON - timedelta(days=1)
     Memory(conn).remember(yesterday, "workshop", "took the pocket watch apart", 0.6)
-    reflector = FakeReflector()
-    reflector.threads = [
-        ProposedThread("mending the pocket watch", "the pocket watch apart")
-    ]
+    reflector = FakeReflector(
+        threads=[ProposedThread("mending the pocket watch", "the pocket watch apart")]
+    )
     loop, threads = threads_loop(conn, clock, Prefer("tidy the den"), reflector)
     loop.step()
     [project] = threads.open_threads()
@@ -565,8 +551,9 @@ def test_reflection_feeds_interests_and_the_feed_says_what_changed(conn):
     Memory(conn).remember(
         AFTERNOON - timedelta(days=1), "home", "watched a moth circle the lamp", 0.6
     )
-    reflector = FakeReflector()
-    reflector.interests = [ProposedInterest("moths", "a moth circle the lamp")]
+    reflector = FakeReflector(
+        interests=[ProposedInterest("moths", "a moth circle the lamp")]
+    )
     loop, interests = interests_loop(conn, clock, Prefer("tidy the den"), reflector)
     loop.step()
     assert 'caught a spark of interest in "moths"' in feed(conn, "noticed")
@@ -594,10 +581,13 @@ def test_a_feed_an_activity_made_carries_how_that_activity_left_its_mood(conn):
     Memory(conn).remember(
         AFTERNOON - timedelta(days=1), "home", "watched a moth circle the lamp", 0.6
     )
-    reflector = FakeReflector()
-    reflector.interests = [
-        ProposedInterest("moths", "a moth circle the lamp", None, "curl up by the lamp")
-    ]
+    reflector = FakeReflector(
+        interests=[
+            ProposedInterest(
+                "moths", "a moth circle the lamp", None, "curl up by the lamp"
+            )
+        ]
+    )
     loop, _ = interests_loop(conn, clock, Prefer("tidy the den"), reflector)
     yesterday = AFTERNOON - timedelta(days=1)
     measure(loop.life.growth, "curl up by the lamp", yesterday, 0.04)
@@ -721,13 +711,16 @@ def settling_loop(conn, reflector, settled):
 
 def test_reflection_settles_what_it_said_about_itself_in_its_own_words(conn):
     settled = Settled(conn)
-    reflector = FakeReflector()
-    reflector.settled = [
-        ProposedStatement(
-            "favorite color", "My favorite color is blue.", "My favorite color is blue"
-        ),
-        ProposedStatement("colors", "I like every color.", "What is your favorite"),
-    ]
+    reflector = FakeReflector(
+        settled=[
+            ProposedStatement(
+                "favorite color",
+                "My favorite color is blue.",
+                "My favorite color is blue",
+            ),
+            ProposedStatement("colors", "I like every color.", "What is your favorite"),
+        ]
+    )
     settling_loop(conn, reflector, settled).step()
     [context] = reflector.contexts
     assert [piece.what for piece in context.written] == [
@@ -747,12 +740,15 @@ def test_saying_something_new_about_the_same_thing_is_noticed(conn):
         ["Oh, my favorite is green."],
         AFTERNOON - timedelta(days=5),
     )
-    reflector = FakeReflector()
-    reflector.settled = [
-        ProposedStatement(
-            "favorite color", "My favorite color is blue.", "My favorite color is blue"
-        )
-    ]
+    reflector = FakeReflector(
+        settled=[
+            ProposedStatement(
+                "favorite color",
+                "My favorite color is blue.",
+                "My favorite color is blue",
+            )
+        ]
+    )
     settling_loop(conn, reflector, settled).step()
     [context] = reflector.contexts
     assert [s.text for s in context.settled] == ["Mine is green."]
@@ -788,10 +784,9 @@ def test_a_place_on_its_mind_two_days_in_a_week_is_shown_and_can_get_a_view(
     views = Views(conn)
     yesterday = reflection_day(AFTERNOON - timedelta(days=1))
     views.note_on_mind(yesterday - timedelta(days=3), {"place:stream": "I sat by it."})
-    reflector = FakeReflector()
-    reflector.views = [
-        ProposedView("place:stream", "The stream wakes me up.", "loud and cold")
-    ]
+    reflector = FakeReflector(
+        views=[ProposedView("place:stream", "The stream wakes me up.", "loud and cold")]
+    )
     viewing_loop(conn, tmp_path, reflector, views).step()
     [context] = reflector.contexts
     [item] = context.on_mind

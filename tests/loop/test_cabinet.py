@@ -4,7 +4,7 @@ from datetime import timedelta
 from loop_town import (
     AFTERNOON,
     MORNING,
-    ChooseFirst,
+    Prefer,
     feed,
     make_loop,
 )
@@ -21,7 +21,7 @@ def gallery_loop(conn, clock):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("look over your work"),
+        Prefer("look over your work"),
         works=Works(conn),
         rng=random.Random(1),
     )
@@ -98,7 +98,7 @@ def tidy_over_work(conn, tidier):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("look over your work"),
+        Prefer("look over your work"),
         works=Works(conn),
         tidier=tidier,
         rng=random.Random(1),

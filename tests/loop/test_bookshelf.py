@@ -3,7 +3,7 @@ from datetime import timedelta
 from loop_town import (
     AFTERNOON,
     MORNING,
-    ChooseFirst,
+    Prefer,
     feed,
     make_loop,
     offered,
@@ -58,9 +58,7 @@ def reading_loop(conn, tmp_path, reader, text=LONG_BOOK):
         (folder / f"{WALDEN.key}.txt").write_text(text, encoding="utf-8")
     shelf = Shelf(conn, [WALDEN], folder)
     clock = ManualClock(AFTERNOON)
-    loop = make_loop(
-        conn, clock, ChooseFirst("read a book"), shelf=shelf, reader=reader
-    )
+    loop = make_loop(conn, clock, Prefer("read a book"), shelf=shelf, reader=reader)
     return loop, clock, shelf
 
 

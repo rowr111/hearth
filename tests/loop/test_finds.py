@@ -87,20 +87,9 @@ def fill_collection(finds, before):
         finds.keep_held(at + timedelta(seconds=30))
 
 
-class LetGo(Prefer):
-    """A mind that prefers its moves, and says what it would let go."""
-
-    def __init__(self, let_go, *labels):
-        super().__init__(*labels)
-        self.let_go = let_go
-
-    def decide(self, world, needs):
-        return replace(super().decide(world, needs), let_go=self.let_go)
-
-
 def test_keeping_with_a_full_collection_lets_go_what_it_said(conn):
     clock = ManualClock(AFTERNOON)
-    mind = LetGo("a pebble 5", "keep what you found", "tidy the den")
+    mind = Prefer("keep what you found", "tidy the den", let_go="a pebble 5")
     loop, finds = finds_loop(conn, clock, mind)
     fill_collection(finds, AFTERNOON)
     loop.step()
@@ -276,7 +265,7 @@ def test_keeping_a_find_that_fails_partway_leaves_the_collection_as_it_was(
     conn, monkeypatch
 ):
     clock = ManualClock(AFTERNOON)
-    mind = LetGo("a pebble 5", "keep what you found", "tidy the den")
+    mind = Prefer("keep what you found", "tidy the den", let_go="a pebble 5")
     loop, finds = finds_loop(conn, clock, mind)
     fill_collection(finds, AFTERNOON)
     loop.step()

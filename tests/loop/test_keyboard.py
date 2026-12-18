@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed, make_loop
+from loop_town import AFTERNOON, MORNING, TOWN, FakeWriter, Prefer, feed, make_loop
 
 from hearth.loop.keyboard import TUNES_OFFERED
 from hearth.making.tunes import IN_JUKEBOX, read_tune
@@ -47,8 +47,8 @@ def keyboard_loop(conn, composer, **more):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("make up a tune"),
-        writer=DeskWriter(),
+        Prefer("make up a tune"),
+        writer=FakeWriter(),
         works=Works(conn),
         crafts=Crafts(conn, TOWN),
         practice=Practice(conn),
@@ -100,7 +100,7 @@ def test_at_the_keyboard_it_composes_listens_mends_and_keeps_its_tune(conn):
     assert context.at_work.doing == "making up a tune at the old keyboard"
     assert (context.last, context.earlier) == (None, [])
     # The note on the go at music is told what it made up, and what it made of it.
-    [note] = loop.crafting.writer.practice
+    [note] = loop.crafting.writer.note_contexts
     assert note.craft == "music"
     assert note.made == [
         'What you just made up, a lullaby called "Rain on the Roof".',
@@ -197,7 +197,7 @@ def test_a_tune_it_reworks_is_kept_as_a_new_version_of_it(conn):
     [listen] = composer.listens
     assert listen.reworks == rain
     assert 'reworked a lullaby, "Tune 0"' in feed(conn, "did")
-    [note] = loop.crafting.writer.practice
+    [note] = loop.crafting.writer.note_contexts
     assert note.made == [
         'What you just reworked, a lullaby called "Tune 0", from your tune "Tune 0".',
         "What you made of it, going back over it: Fuller now.",
@@ -311,7 +311,7 @@ def test_a_tune_titled_as_one_played_lately_is_not_kept(conn):
     assert [work.title for work in Works(conn).tunes(5)] == ["Rain"]
     assert "made up a tune at the keyboard, but did not keep it" in feed(conn, "did")
     # Nor is the note on the go told of it.
-    [note] = loop.crafting.writer.practice
+    [note] = loop.crafting.writer.note_contexts
     assert note.made == []
     # The go still counts toward the day's, as it cost.
     assert goes_at_the_keyboard(conn) == 1

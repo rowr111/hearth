@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from fakes import FakeScreener
-from loop_town import AFTERNOON, MORNING, TOWN, ChooseFirst, DeskWriter, feed, make_loop
+from loop_town import AFTERNOON, MORNING, TOWN, FakeWriter, Prefer, feed, make_loop
 
 from hearth.making.paintings import MOST_A_DAY as MOST_PAINTED_A_DAY
 from hearth.making.paintings import painted, read_painting
@@ -48,8 +48,8 @@ def easel_loop(conn, tmp_path, painter, screener=None, **more):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("paint something"),
-        writer=DeskWriter(),
+        Prefer("paint something"),
+        writer=FakeWriter(),
         works=Works(conn),
         crafts=Crafts(conn, TOWN),
         practice=Practice(conn),
@@ -109,7 +109,7 @@ def test_at_the_easel_it_paints_looks_mends_and_keeps_its_painting(conn, tmp_pat
     assert (context.last, context.earlier, context.resting) == (None, [], frozenset())
     # The note on the go at painting is told what it painted, and what it made of
     # it.
-    [note] = loop.crafting.writer.practice
+    [note] = loop.crafting.writer.note_contexts
     assert note.craft == "painting"
     assert note.made == [
         'What you just painted, a sketch of the sun called "Noon Sun".',

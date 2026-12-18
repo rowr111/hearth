@@ -16,9 +16,8 @@ from api_town import (
     translate,
 )
 from api_town import think as think_at
-from fakes import Choose
 from gifting import BELL, FROG, SHELL
-from loop_town import make_loop
+from loop_town import Plans, make_loop
 
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
@@ -66,7 +65,7 @@ def stepped(conn, database, label="tidy the den", at=NOW, later=timedelta()):
     """The panels `later` after one step, at `at`, of a loop whose mind chooses
     `label`."""
     clock = ManualClock(at)
-    make_loop(conn, clock, Choose(label)).step()
+    make_loop(conn, clock, Plans(label)).step()
     clock.advance(later)
     return panels(load_page_context(database, TOWN, RESIDENT, clock))
 
@@ -548,7 +547,7 @@ def test_the_cards_in_japanese_are_worded_in_japanese(conn, database):
 
 
 def test_the_panels_in_japanese_are_worded_in_japanese(conn, database):
-    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Plans("tidy the den")).step()
     context = japanese(database)
     english, words = context.assets.wording["en"], context.words
     shown = panels(context)
@@ -689,7 +688,7 @@ def test_a_friend_answers_the_noticeboard_and_leaves_notes_on_letters(conn, data
 
 
 def test_the_right_leads_everyone_to_where_a_note_is_left(conn, database):
-    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Plans("tidy the den")).step()
     mossy = People(conn).add("Mossy", NOW)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     text = ENGLISH.say("panels.leave_note", name="Juniper")
@@ -1315,7 +1314,7 @@ def test_what_juniper_or_you_wrote_comes_as_text_never_html_in_the_cards(
 def test_under_the_town_in_japanese_tells_the_place_and_activity_in_japanese(
     conn, database
 ):
-    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Plans("tidy the den")).step()
     context = japanese(database)
     words, town_words = context.words, context.town_words
     tidy = next(a for a in TOWN.places["home"].activities if a.label == "tidy the den")
@@ -1330,7 +1329,7 @@ def test_under_the_town_in_japanese_tells_the_place_and_activity_in_japanese(
 
 
 def test_a_walk_under_the_town_in_japanese_reads_as_the_walk_there(conn, database):
-    make_loop(conn, ManualClock(NOW), Choose("go to the garden")).step()
+    make_loop(conn, ManualClock(NOW), Plans("go to the garden")).step()
     context = japanese(database)
     going = context.town_words.places["garden"].going
     said = context.words.say("under.doing", name=JUNIPER_IN_JAPANESE, doing=going)
@@ -1338,7 +1337,7 @@ def test_a_walk_under_the_town_in_japanese_reads_as_the_walk_there(conn, databas
 
 
 def test_a_thought_s_moves_in_japanese(conn, database):
-    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Plans("tidy the den")).step()
     think(conn, 1, "That loose spring again.")
     context = japanese(database)
     move = context.town_words.move("tinker at the workbench")
@@ -1430,7 +1429,7 @@ def test_a_letter_not_yet_translated_is_marked_english_on_japanese_pages(
 
 def test_the_feed_box_in_japanese_shows_its_lines_translated(conn, database):
     Memory(conn).add_feed(NOW - timedelta(minutes=5), "noticed", "a robin sang")
-    make_loop(conn, ManualClock(NOW), Choose("tidy the den")).step()
+    make_loop(conn, ManualClock(NOW), Plans("tidy the den")).step()
     Translations(conn).keep({"a robin sang": {"ja": "komadori ga utatta"}}, NOW)
     lines = panels(japanese(database))["right"]["lately"]["lines"]
     assert {"text": "komadori ga utatta"} in [line["what"] for line in lines]

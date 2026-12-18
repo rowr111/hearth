@@ -7,8 +7,8 @@ from loop_town import (
     TOWN,
     WHITTLING,
     FakeReflector,
+    FakeWriter,
     Plans,
-    PracticeWriter,
     Prefer,
     asked,
     crafts_loop,
@@ -46,8 +46,7 @@ def test_reflection_can_ask_the_keeper_to_learn_a_craft(conn):
 
 def test_an_ask_its_day_does_not_bear_out_is_not_made(conn):
     clock = ManualClock(AFTERNOON)
-    reflector = FakeReflector()
-    reflector.new_craft = WHITTLING
+    reflector = FakeReflector(new_craft=WHITTLING)
     loop, crafts = crafts_loop(conn, clock, Prefer("tidy the den"), reflector)
     loop.step()
     assert crafts.waiting() is None
@@ -56,7 +55,7 @@ def test_an_ask_its_day_does_not_bear_out_is_not_made(conn):
 
 def test_a_yes_is_heard_and_the_craft_is_practiced_with_a_note_after(conn):
     clock = ManualClock(AFTERNOON)
-    writer = PracticeWriter()
+    writer = FakeWriter()
     mind = Prefer("practice whittling", "go to the workshop")
     loop, crafts, _ = asked(conn, clock, mind, writer)
     crafts.answer(crafts.waiting().id, True, clock.now())
@@ -70,7 +69,7 @@ def test_a_yes_is_heard_and_the_craft_is_practiced_with_a_note_after(conn):
     assert crafts.untold() == []
     assert "finished practicing whittling" in feed(conn, "did")
     assert "made a note on how the whittling went" in feed(conn, "did")
-    [first, *_] = writer.practice
+    [first, *_] = writer.note_contexts
     assert (first.craft, first.doing, first.earlier_notes) == (
         "whittling",
         "practicing whittling",
@@ -93,17 +92,17 @@ def test_a_no_is_heard_and_nothing_is_added(conn):
 
 def test_tinkering_leaves_a_note_too(conn):
     clock = ManualClock(AFTERNOON)
-    writer = PracticeWriter()
+    writer = FakeWriter()
     mind = Prefer("tinker at the workbench", "go to the workshop")
     loop, crafts = crafts_loop(conn, clock, mind, writer=writer)
     live(loop, clock, hours=1)
-    assert [context.craft for context in writer.practice] == ["tinkering"]
+    assert [context.craft for context in writer.note_contexts] == ["tinkering"]
     assert crafts.notes("tinkering", 5)[0].text == "The spring held this time."
 
 
 def test_a_go_hands_back_the_note_it_wrote_or_none(conn):
     clock = ManualClock(AFTERNOON)
-    writer = PracticeWriter("  The spring held\nthis time.  ")
+    writer = FakeWriter(note="  The spring held\nthis time.  ")
     loop, _ = crafts_loop(conn, clock, Prefer("sleep"), writer=writer)
     tinker = next(
         a for a in TOWN.places["workshop"].activities if a.skill == "tinkering"
@@ -111,7 +110,7 @@ def test_a_go_hands_back_the_note_it_wrote_or_none(conn):
     note = loop.crafting.practice_go(AFTERNOON, tinker, "workshop", ["Made it."])
     # As it was kept: on one line.
     assert note == "The spring held this time."
-    assert writer.practice[0].made == ["Made it."]
+    assert writer.note_contexts[0].made == ["Made it."]
     writer.note = ""
     assert loop.crafting.practice_go(AFTERNOON, tinker, "workshop") is None
 
@@ -174,11 +173,11 @@ def test_coming_back_after_a_while_the_note_knows_it_was_rusty(conn):
     practice = Practice(conn)
     for go in range(12):
         practice.go("tinkering", AFTERNOON - RUST_AFTER - timedelta(days=2, hours=go))
-    writer = PracticeWriter()
+    writer = FakeWriter()
     mind = Prefer("tinker at the workbench", "go to the workshop")
     loop, _ = crafts_loop(conn, clock, mind, writer=writer, practice=practice)
     live(loop, clock, hours=1)
-    [first, *_] = writer.practice
+    [first, *_] = writer.note_contexts
     assert first.away_days == (RUST_AFTER + timedelta(days=2)).days
     assert first.standing.endswith(", but rusty")
 
@@ -213,8 +212,7 @@ def test_reflection_can_take_a_set_aside_craft_up_again(conn):
     craft = crafts.ask(WHITTLING, ["found a smooth piece of driftwood"], asked_at)
     crafts.answer(craft.id, True, asked_at)
     crafts.set_aside_idle(AFTERNOON - timedelta(days=3), lambda name: None)
-    reflector = FakeReflector()
-    reflector.take_up = "whittling"
+    reflector = FakeReflector(take_up="whittling")
     loop = make_loop(
         conn,
         clock,
@@ -251,10 +249,13 @@ def test_reflection_is_shown_the_tips_of_crafts_practiced_today_and_adds_one(con
     practice.go("tinkering", yesterday)
     crafts = Crafts(conn, TOWN)
     crafts.add_note(yesterday, "tinkering", "The spring slipped until I oiled it.")
-    reflector = FakeReflector()
-    reflector.know_how = [
-        ProposedTip("tinkering", "Oil a spring before fitting it.", "until I oiled it")
-    ]
+    reflector = FakeReflector(
+        know_how=[
+            ProposedTip(
+                "tinkering", "Oil a spring before fitting it.", "until I oiled it"
+            )
+        ]
+    )
     loop = make_loop(
         conn,
         clock,
@@ -293,13 +294,13 @@ def test_a_rusty_return_makes_tips_hazy_and_the_next_go_brings_one_back(conn):
         ["until I oiled it first", "Filing the edge slowly gave"],
         long_ago,
     )
-    writer = PracticeWriter()
+    writer = FakeWriter()
     mind = Prefer("tinker at the workbench", "go to the workshop")
     loop, _ = crafts_loop(
         conn, clock, mind, writer=writer, practice=practice, know_how=know_how
     )
     live(loop, clock, hours=0.9)
-    [first, *_] = writer.practice
+    [first, *_] = writer.note_contexts
     assert first.know_how == [
         "Oil a spring before fitting it. (hazy)",
         "File an edge slowly. (hazy)",

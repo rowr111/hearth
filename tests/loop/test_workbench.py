@@ -3,7 +3,7 @@ broken, looking it over, and mending it into the collection."""
 
 from datetime import timedelta
 
-from loop_town import AFTERNOON, TOWN, ChooseFirst, PracticeWriter, feed, make_loop
+from loop_town import AFTERNOON, TOWN, FakeWriter, Prefer, feed, make_loop
 
 from hearth.resident.crafts import Crafts
 from hearth.resident.practice import Practice
@@ -46,8 +46,8 @@ def workshop_loop(conn, label, writer=None, **more):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst(label),
-        writer=writer if writer is not None else PracticeWriter(),
+        Prefer(label),
+        writer=writer if writer is not None else FakeWriter(),
         finds=finds,
         mending=Mending(conn),
         crafts=Crafts(conn, TOWN),
@@ -80,10 +80,10 @@ def names(things):
 
 
 def test_a_go_at_the_workbench_works_on_the_next_thing_told_to_its_note(conn):
-    writer = PracticeWriter("Opened it up and found the comb bent.")
+    writer = FakeWriter(note="Opened it up and found the comb bent.")
     loop, clock, _ = workshop_loop(conn, TINKER, writer=writer)
     goes(loop, clock, 45)
-    [context] = writer.practice
+    [context] = writer.note_contexts
     assert context.made == [
         (
             "What you worked on at the workbench: a little brass music box, which you "
@@ -99,12 +99,12 @@ def test_a_go_at_the_workbench_works_on_the_next_thing_told_to_its_note(conn):
 
 
 def test_its_last_go_mends_it_into_its_collection_a_big_moment_the_first_time(conn):
-    writer = PracticeWriter("Straightened a rib.")
+    writer = FakeWriter(note="Straightened a rib.")
     loop, clock, finds = workshop_loop(conn, TINKER, writer=writer)
     _, umbrella = Mending(conn).shelf()
     Mending(conn).choose(umbrella)
     goes(loop, clock, 45, times=2)
-    second = writer.practice[1].made
+    second = writer.note_contexts[1].made
     assert 'Your note after your last go at it: "Straightened a rib."' in second
     assert "With this go it is mended: it goes into your collection." in second
     assert [found.name for found in finds.kept()] == ["an umbrella"]
@@ -135,13 +135,13 @@ def test_mended_into_a_full_collection_it_lets_go_what_it_chose(conn):
 
 
 def test_with_nothing_on_the_shelf_a_go_at_the_workbench_is_as_it_always_was(conn):
-    writer = PracticeWriter()
+    writer = FakeWriter()
     loop, clock, _ = workshop_loop(conn, TINKER, writer=writer)
     mending = Mending(conn)
     for thing in mending.shelf():
         mending.store(thing, AFTERNOON - timedelta(days=1))
     goes(loop, clock, 45)
-    [context] = writer.practice
+    [context] = writer.note_contexts
     assert context.made == []
     assert not [text for text in feed(conn) if text.startswith("worked on")]
 

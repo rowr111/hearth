@@ -6,10 +6,7 @@ from loop_town import (
     AFTERNOON,
     MORNING,
     TOWN,
-    ChooseFirst,
-    DeskWriter,
     FakeWriter,
-    PracticeWriter,
     Prefer,
     diary_loop,
     feed,
@@ -41,7 +38,7 @@ def test_finishing_the_diary_writes_an_entry(conn, tmp_path):
 
     [entry] = diary.entries_on(AFTERNOON.date())
     assert entry.text == "Today was a good day."
-    [context] = writer.contexts
+    [context] = writer.diary_contexts
     assert "finished writing in the diary" in [e.text for e in context.today]
     assert context.feelings == loop.needs.describe()
     assert any(line.startswith(f"{loop.world.place.name}:") for line in context.known)
@@ -54,7 +51,7 @@ def test_the_entry_waits_to_be_translated_as_soon_as_it_is_written(conn, tmp_pat
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("write in the diary"),
+        Prefer("write in the diary"),
         writer=FakeWriter(),
         diary=Diary(tmp_path / "diary"),
         translations=translations,
@@ -66,7 +63,7 @@ def test_the_entry_waits_to_be_translated_as_soon_as_it_is_written(conn, tmp_pat
 
 
 def test_when_no_words_come_the_feed_says_so(conn, tmp_path):
-    loop, clock, diary = diary_loop(conn, tmp_path, FakeWriter(text=None))
+    loop, clock, diary = diary_loop(conn, tmp_path, FakeWriter(diary=None))
     loop.step()
     clock.advance(timedelta(minutes=10))
     loop.step()
@@ -81,19 +78,19 @@ def test_the_diary_is_written_with_today_s_practice_notes(conn, tmp_path):
     crafts = Crafts(conn, TOWN)
     crafts.add_note(AFTERNOON - timedelta(days=1), "tinkering", "yesterday's go")
     crafts.add_note(AFTERNOON - timedelta(hours=1), "tinkering", "today's go")
-    writer = PracticeWriter()
+    writer = FakeWriter()
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("write in the diary"),
+        Prefer("write in the diary"),
         writer=writer,
         diary=Diary(tmp_path / "diary"),
         crafts=crafts,
     )
     live(loop, clock, hours=1)
-    [context, *_] = writer.contexts
+    [context, *_] = writer.diary_contexts
     assert [note.text for note in context.practice_notes] == ["today's go"]
-    assert writer.practice == []
+    assert writer.note_contexts == []
 
 
 def test_today_s_own_words_bring_back_an_earlier_day_for_the_diary(conn, tmp_path):
@@ -110,7 +107,7 @@ def test_today_s_own_words_bring_back_an_earlier_day_for_the_diary(conn, tmp_pat
     loop.step()
     clock.advance(timedelta(minutes=10))
     loop.step()
-    [context] = writer.contexts
+    [context] = writer.diary_contexts
     assert [r.text for r in context.recollections] == [
         "found a blue feather by the stream"
     ]
@@ -132,7 +129,7 @@ def test_what_it_did_today_does_not_bring_back_the_first_time_it_did_it(conn, tm
     loop.step()
     clock.advance(timedelta(minutes=10))
     loop.step()
-    [context] = writer.contexts
+    [context] = writer.diary_contexts
     assert context.recollections == []
 
 
@@ -144,7 +141,7 @@ def desk_loop(conn, writer, **more):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("write something of your own"),
+        Prefer("write something of your own"),
         writer=writer,
         works=Works(conn),
         crafts=Crafts(conn, TOWN),
@@ -165,7 +162,7 @@ def sit_at_the_desk(loop, clock):
 
 
 def test_at_the_desk_it_writes_a_piece_and_notes_what_it_thinks_of_it(conn):
-    writer = DeskWriter(PieceText("a poem", "Heron", "Grey and still."))
+    writer = FakeWriter(pieces=[PieceText("a poem", "Heron", "Grey and still.")])
     loop, clock = desk_loop(conn, writer)
     sit_at_the_desk(loop, clock)
     [work] = Works(conn).latest(5)
@@ -179,11 +176,11 @@ def test_at_the_desk_it_writes_a_piece_and_notes_what_it_thinks_of_it(conn):
     assert conn.execute(
         "SELECT 1 FROM memories WHERE text = 'wrote a poem, \"Heron\"'"
     ).fetchone()
-    [context] = writer.contexts
+    [context] = writer.piece_contexts
     assert context.at_work.doing == "writing at the desk"
     assert (context.last, context.older, context.serials) == (None, None, [])
     # The note on the go at writing is told what it wrote.
-    [note] = writer.practice
+    [note] = writer.note_contexts
     assert note.craft == "writing"
     assert note.made == [
         'What you just wrote, a poem called "Heron":',
@@ -195,10 +192,12 @@ def test_at_the_desk_it_writes_a_piece_and_notes_what_it_thinks_of_it(conn):
 def test_a_piece_about_what_it_is_into_is_kept_as_about_it(conn, about, kept):
     interests = Interests(conn, names=["Juniper", "the Keeper"])
     interests.seed(["herons"], MORNING)
-    writer = DeskWriter(PieceText("a poem", "Heron", "Grey and still.", about=about))
+    writer = FakeWriter(
+        pieces=[PieceText("a poem", "Heron", "Grey and still.", about=about)]
+    )
     loop, clock = desk_loop(conn, writer, interests=interests)
     sit_at_the_desk(loop, clock)
-    [context] = writer.contexts
+    [context] = writer.piece_contexts
     assert context.at_work.interests == ["herons"]
     [(herons,)] = conn.execute("SELECT id FROM interests WHERE name = 'herons'")
     [(interest,)] = conn.execute("SELECT interest FROM works")
@@ -217,18 +216,20 @@ def test_it_is_shown_its_own_writing_and_open_serials_at_the_desk(conn):
         "Lit.",
         Occasion(MORNING + timedelta(minutes=1), "home"),
     )
-    writer = DeskWriter(
-        PieceText(
-            "a little fiction",
-            "The Bridge",
-            "Then a bridge.",
-            serial=1,
-            so_far="A lamp, a bridge.",
-        )
+    writer = FakeWriter(
+        pieces=[
+            PieceText(
+                "a little fiction",
+                "The Bridge",
+                "Then a bridge.",
+                serial=1,
+                so_far="A lamp, a bridge.",
+            )
+        ]
     )
     loop, clock = desk_loop(conn, writer)
     sit_at_the_desk(loop, clock)
-    [context] = writer.contexts
+    [context] = writer.piece_contexts
     assert context.last is not None and context.last.title == "The Lamp"
     assert context.older is not None and context.older.title == "Moss"
     [open_serial] = context.serials
@@ -245,23 +246,25 @@ def test_a_serial_begun_put_down_and_finished_at_the_desk(conn):
     works.start_serial(
         "Old Thing", "an essay", "It was.", "One", "Once.", Occasion(MORNING, "home")
     )
-    writer = DeskWriter(
-        PieceText(
-            "a little fiction",
-            "The Lamp",
-            "Lit.",
-            new_serial="The Lantern Keeper",
-            so_far="A lamp.",
-            put_down=1,
-        ),
-        PieceText(
-            "a little fiction",
-            "The End",
-            "Out.",
-            serial=2,
-            so_far="A lamp, out.",
-            finished=True,
-        ),
+    writer = FakeWriter(
+        pieces=[
+            PieceText(
+                "a little fiction",
+                "The Lamp",
+                "Lit.",
+                new_serial="The Lantern Keeper",
+                so_far="A lamp.",
+                put_down=1,
+            ),
+            PieceText(
+                "a little fiction",
+                "The End",
+                "Out.",
+                serial=2,
+                so_far="A lamp, out.",
+                finished=True,
+            ),
+        ]
     )
     loop, clock = desk_loop(conn, writer)
     sit_at_the_desk(loop, clock)
@@ -284,7 +287,7 @@ def test_when_nothing_it_writes_can_be_kept_the_feed_says_so(conn):
     works = Works(conn)
     works.piece("a poem", "Heron", "Earlier.", Occasion(MORNING, "home"))
     loop, clock = desk_loop(
-        conn, DeskWriter(PieceText("a poem", "heron!", "Grey again."))
+        conn, FakeWriter(pieces=[PieceText("a poem", "heron!", "Grey again.")])
     )
     sit_at_the_desk(loop, clock)
     assert "sat at the desk but found no words of its own" in feed(conn, "did")
@@ -298,7 +301,7 @@ def test_the_desk_is_not_offered_once_it_has_had_its_goes_today(conn):
     works = Works(conn)
     for number in range(MOST_A_TOWN_DAY):
         works.went(WRITING, MORNING + timedelta(minutes=number))
-    loop, _ = desk_loop(conn, DeskWriter())
+    loop, _ = desk_loop(conn, FakeWriter())
     offered = [move.label for move in loop.world.offered_moves()]
     assert "write something of your own" not in offered
     assert "write in the diary" in offered
@@ -314,7 +317,7 @@ def test_a_serial_left_too_long_is_let_go_at_the_desk(conn):
         "Once.",
         Occasion(AFTERNOON - LET_GO_AFTER, "home"),
     )
-    loop, clock = desk_loop(conn, DeskWriter())
+    loop, clock = desk_loop(conn, FakeWriter())
     sit_at_the_desk(loop, clock)
     assert 'let "Old Thing" go, after leaving it so long' in feed(conn, "did")
     assert works.open_serials() == []
@@ -330,7 +333,7 @@ def test_an_older_diary_lets_juniper_reread_it(conn, tmp_path):
     loop = make_loop(
         conn,
         clock,
-        ChooseFirst("read the old diary"),
+        Prefer("read the old diary"),
         diary=diary,
         rng=random.Random(1),
     )
@@ -350,7 +353,7 @@ def test_without_older_entries_rereading_is_not_on_offer(conn, tmp_path):
     loop = make_loop(
         conn,
         ManualClock(AFTERNOON),
-        ChooseFirst("read the old diary"),
+        Prefer("read the old diary"),
         diary=diary,
     )
     loop.step()

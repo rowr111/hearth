@@ -3,7 +3,8 @@ and times in it, make_loop, and the stand-ins more than one file uses."""
 
 import random
 import sqlite3
-from dataclasses import fields
+from collections.abc import Sequence
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 
 from hearth import storage
@@ -13,14 +14,28 @@ from hearth.mail.people import KEEPER
 from hearth.records import Records
 from hearth.remembering.diary import Diary
 from hearth.remembering.memory import Memory
-from hearth.resident.character import LetGo
+from hearth.resident.beliefs import ProposedBelief
+from hearth.resident.character import LetGo, ProposedLine
 from hearth.resident.crafts import Crafts, ProposedCraft
 from hearth.resident.growth import Growth
-from hearth.resident.interests import Interests
-from hearth.resident.threads import Threads
+from hearth.resident.interests import Interests, ProposedInterest
+from hearth.resident.knowhow import ProposedTip
+from hearth.resident.settled import ProposedStatement
+from hearth.resident.threads import ProposedThread, Threads
+from hearth.resident.views import ProposedView
+from hearth.thinking.crafts.pieces import PieceContext, PieceText
 from hearth.thinking.mind import Decision, ScriptedMind
-from hearth.thinking.night.reflection_answer import Keep, Reflection
+from hearth.thinking.night.reflection import ReflectionContext, ReflectionUnavailable
+from hearth.thinking.night.reflection_answer import HalfRemembered, Keep, Reflection
 from hearth.thinking.thinkers import Thinkers
+from hearth.thinking.writer import (
+    DiaryContext,
+    LetterContext,
+    LetterText,
+    PinContext,
+    PinText,
+    PracticeContext,
+)
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
 
@@ -68,61 +83,134 @@ def feed(conn, kind=None):
     return [row["text"] for row in rows if kind is None or row["kind"] == kind]
 
 
-# --- Writing the diary ------------------------------------------------------------
+# --- Stand-ins for its thinking -------------------------------------------------
 
 
-class ChooseFirst:
-    """A mind that always picks one particular move when it is on offer."""
+class Prefer:
+    """A mind that picks the first of its favorite moves on offer, or else the first
+    on offer, deciding `more` with it (let_go, remember)."""
 
-    def __init__(self, label):
-        self.label = label
+    def __init__(self, *labels, **more):
+        self.labels = labels
+        self.more = more
 
     def decide(self, world, needs):
         offered = [move.label for move in world.offered_moves()]
-        label = self.label if self.label in offered else offered[0]
-        return Decision(consider="", moves=(label,), because="")
+        label = next((label for label in self.labels if label in offered), offered[0])
+        return Decision(consider="", moves=(label,), because="", **self.more)
 
 
+class Plans:
+    """A mind that always plans the same moves, on offer or not."""
+
+    def __init__(self, *labels):
+        self.labels = labels
+
+    def decide(self, world, needs):
+        return Decision(consider="", moves=self.labels, because="")
+
+
+POND = PinText("wish", "I wish the garden had a pond.")
+
+
+@dataclass
 class FakeWriter:
-    def __init__(self, text="Today was a good day."):
-        self.text = text
-        self.contexts = []
+    """Writes the same each time it is asked (None: nothing), and the desk's `pieces`
+    in turn, keeping what it was asked to write about."""
+
+    diary: str | None = "Today was a good day."
+    letter: str | None = "Thank you, Keeper."
+    # Lets every letter rest instead of writing back.
+    rests: bool = False
+    pin: PinText | None = POND
+    note: str | None = "The spring held this time."
+    pieces: list[PieceText] = field(default_factory=list)
+    diary_contexts: list[DiaryContext] = field(default_factory=list, init=False)
+    letter_contexts: list[LetterContext] = field(default_factory=list, init=False)
+    pin_contexts: list[PinContext] = field(default_factory=list, init=False)
+    note_contexts: list[PracticeContext] = field(default_factory=list, init=False)
+    piece_contexts: list[PieceContext] = field(default_factory=list, init=False)
 
     def write_diary(self, context):
-        self.contexts.append(context)
-        return self.text
+        self.diary_contexts.append(context)
+        return self.diary
 
+    def write_letter(self, context):
+        self.letter_contexts.append(context)
+        if self.rests:
+            return LetterText(None)
+        return None if self.letter is None else LetterText(self.letter)
 
-def diary_loop(conn, tmp_path, writer):
-    clock = ManualClock(AFTERNOON)
-    diary = Diary(tmp_path / "diary")
-    loop = make_loop(
-        conn, clock, ChooseFirst("write in the diary"), writer=writer, diary=diary
-    )
-    return loop, clock, diary
-
-
-# --- Writing of its own at the desk -----------------------------------------------
-
-
-class DeskWriter:
-    """A desk writer giving `pieces` in turn, then None, keeping each context."""
-
-    def __init__(self, *pieces):
-        self.pieces = list(pieces)
-        self.contexts = []
-        self.practice = []
-
-    def write_piece(self, context):
-        self.contexts.append(context)
-        return self.pieces.pop(0) if self.pieces else None
+    def write_pin(self, context):
+        self.pin_contexts.append(context)
+        return self.pin
 
     def write_practice_note(self, context):
-        self.practice.append(context)
-        return "Shorter lines next time."
+        self.note_contexts.append(context)
+        return self.note
+
+    def write_piece(self, context):
+        self.piece_contexts.append(context)
+        return self.pieces.pop(0) if self.pieces else None
 
 
-# --- Reading at the den's bookshelf -----------------------------------------------
+@dataclass
+class FakeReflector:
+    """A night's reflection made of what it is given, keeping each night it was asked
+    about."""
+
+    beliefs: Sequence[ProposedBelief] = ()
+    keep_first: bool = False
+    lines: Sequence[ProposedLine] = ()
+    let_go_all: bool = False
+    # The evidence it lets each line go with, which only the owner's need.
+    let_go_evidence: str = ""
+    summary: str | None = None
+    notes: Sequence[str] = ()
+    threads: Sequence[ProposedThread] = ()
+    interests: Sequence[ProposedInterest] = ()
+    let_go_interests: bool = False
+    new_craft: ProposedCraft | None = None
+    take_up: str | None = None
+    know_how: Sequence[ProposedTip] = ()
+    half_remembered: Sequence[HalfRemembered] = ()
+    settled: Sequence[ProposedStatement] = ()
+    views: Sequence[ProposedView] = ()
+    unreachable_at_first: bool = False
+    contexts: list[ReflectionContext] = field(default_factory=list, init=False)
+
+    def reflect(self, context):
+        self.contexts.append(context)
+        if self.unreachable_at_first:
+            self.unreachable_at_first = False
+            raise ReflectionUnavailable
+        keep = ()
+        if self.keep_first and context.memories:
+            keep = (Keep(context.memories[0].id, "I'll remember this one."),)
+        let_go = (
+            tuple(LetGo(line.id, self.let_go_evidence) for line in context.lines)
+            if self.let_go_all
+            else ()
+        )
+        return Reflection(
+            beliefs=list(self.beliefs),
+            keep=keep,
+            character=tuple(self.lines),
+            let_go=let_go,
+            summary=self.summary,
+            notes=tuple(self.notes),
+            threads=tuple(self.threads),
+            interests=tuple(self.interests),
+            let_go_interests=(
+                tuple(i.id for i in context.interests) if self.let_go_interests else ()
+            ),
+            new_craft=self.new_craft,
+            take_up=self.take_up,
+            know_how=tuple(self.know_how),
+            half_remembered=tuple(self.half_remembered),
+            settled=tuple(self.settled),
+            views=tuple(self.views),
+        )
 
 
 class WaitsThenFails:
@@ -151,87 +239,19 @@ class WaitsThenFails:
         return self._wait()
 
 
-# --- Mail -------------------------------------------------------------------------
+# --- Writing the diary ------------------------------------------------------------
 
 
-class Prefer:
-    """A mind that picks the first of its favorite moves that is on offer."""
-
-    def __init__(self, *labels):
-        self.labels = labels
-
-    def decide(self, world, needs):
-        offered = [move.label for move in world.offered_moves()]
-        label = next((label for label in self.labels if label in offered), offered[0])
-        return Decision(consider="", moves=(label,), because="")
-
-
-# --- The noticeboard --------------------------------------------------------------
-
-
-class Plans:
-    """A mind that always plans the same moves."""
-
-    def __init__(self, *labels):
-        self.labels = labels
-
-    def decide(self, world, needs):
-        return Decision(consider="", moves=self.labels, because="")
+def diary_loop(conn, tmp_path, writer):
+    clock = ManualClock(AFTERNOON)
+    diary = Diary(tmp_path / "diary")
+    loop = make_loop(
+        conn, clock, Prefer("write in the diary"), writer=writer, diary=diary
+    )
+    return loop, clock, diary
 
 
 # --- Measurements and reflection --------------------------------------------------
-
-
-class FakeReflector:
-    def __init__(self, proposed=(), keep_first=False, lines=()):
-        self.proposed = list(proposed)
-        self.keep_first = keep_first
-        self.lines = list(lines)
-        self.let_go_all = False
-        # The evidence it lets each line go with, which only the owner's need.
-        self.let_go_evidence = ""
-        self.take_up = None
-        self.know_how = []
-        self.half_remembered = []
-        self.summary = None
-        self.notes = ()
-        self.threads = []
-        self.interests = []
-        self.let_go_interests = False
-        self.new_craft = None
-        self.settled = []
-        self.views = []
-        self.contexts = []
-
-    def reflect(self, context):
-        self.contexts.append(context)
-        keep = ()
-        if self.keep_first and context.memories:
-            keep = (Keep(context.memories[0].id, "I'll remember this one."),)
-        let_go = (
-            tuple(LetGo(line.id, self.let_go_evidence) for line in context.lines)
-            if self.let_go_all
-            else ()
-        )
-        return Reflection(
-            beliefs=list(self.proposed),
-            keep=keep,
-            character=tuple(self.lines),
-            let_go=let_go,
-            summary=self.summary,
-            notes=tuple(self.notes),
-            threads=tuple(self.threads),
-            interests=tuple(self.interests),
-            let_go_interests=(
-                tuple(i.id for i in context.interests) if self.let_go_interests else ()
-            ),
-            new_craft=self.new_craft,
-            take_up=self.take_up,
-            know_how=tuple(self.know_how),
-            half_remembered=tuple(self.half_remembered),
-            settled=tuple(self.settled),
-            views=tuple(self.views),
-        )
 
 
 def growth_loop(conn, clock, mind, reflector=None):
@@ -276,17 +296,6 @@ def interests_loop(conn, clock, mind, reflector, **more):
 # --- Crafts -----------------------------------------------------------------------
 
 
-class PracticeWriter(FakeWriter):
-    def __init__(self, note="The spring held this time."):
-        super().__init__()
-        self.note = note
-        self.practice = []
-
-    def write_practice_note(self, context):
-        self.practice.append(context)
-        return self.note
-
-
 WHITTLING = ProposedCraft(
     "whittling", "workshop", "I want to shape the driftwood I find.", "a smooth piece"
 )
@@ -316,8 +325,7 @@ def asked(conn, clock, mind=None, writer=None):
         "found a smooth piece of driftwood",
         0.6,
     )
-    reflector = FakeReflector()
-    reflector.new_craft = WHITTLING
+    reflector = FakeReflector(new_craft=WHITTLING)
     loop, crafts = crafts_loop(
         conn, clock, mind or Prefer("tidy the den"), reflector, writer
     )
