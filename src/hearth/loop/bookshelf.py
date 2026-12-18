@@ -1,5 +1,4 @@
-"""Reading the books on the den's bookshelf (see reading.books and
-thinking.reading)."""
+"""Reading the books on the den's bookshelf."""
 
 import logging
 from datetime import datetime
@@ -16,29 +15,15 @@ log = logging.getLogger(__name__)
 
 
 class Bookshelf:
-    def __init__(
-        self,
-        life: Life,
-        shelf: Shelf | None = None,
-        reader: Reader | None = None,
-    ) -> None:
-        """`shelf` is the den's bookshelf, and `reader` reads from it; without both,
-        or with no books fetched onto the shelf, it is not offered a book to
-        read."""
+    def __init__(self, life: Life, shelf: Shelf, reader: Reader) -> None:
+        """`shelf` is the den's bookshelf, and `reader` reads from it."""
         self.life = life
         self.shelf = shelf
         self.reader = reader
 
-    def can_read(self) -> bool:
-        """Whether it has it in it to read (see situation's Able): with a reader;
-        whether it may read a book now is the shelf's to say (see reading.books)."""
-        return self.reader is not None
-
     def read_book(self, at: datetime, place: str) -> None:
         """Read a few pages of the open book, or one from the shelf; what struck it, a
         line copied, and putting it down or finishing it go in the feed and memory."""
-        if self.shelf is None or self.reader is None:
-            return
         memory = self.life.memory
         shelf = self.shelf
         book: Book | None = shelf.open_book()
@@ -97,10 +82,8 @@ class Bookshelf:
         log.info("Read %d characters of %s.", pages.end - pages.start, book.key)
 
     def _on_shelf(self) -> list[OnShelf]:
-        """The books on the shelf, as the resident sees them when choosing one: how
-        far into each it has read, and how it stands with it."""
-        if self.shelf is None:
-            return []
+        """The books on the shelf as it chooses one: how far it has read each, and
+        how it stands with it."""
         books = []
         for book in self.shelf.on_shelf():
             standing = self.shelf.standing(book)

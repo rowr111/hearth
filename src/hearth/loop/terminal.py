@@ -1,5 +1,4 @@
-"""What the resident looks up at the old terminal in the workshop (see
-remembering.lookups and thinking.looking)."""
+"""Looking things up at the old terminal in the workshop."""
 
 import logging
 from datetime import datetime
@@ -17,39 +16,23 @@ log = logging.getLogger(__name__)
 
 
 class Terminal:
-    def __init__(
-        self,
-        life: Life,
-        looker: Looker | None = None,
-        lookups: Lookups | None = None,
-    ) -> None:
-        """`looker` looks things up on the web at the old terminal, and `lookups`
-        keeps what it looked up there: without `lookups` there is nothing to look
-        up, and without a looker it is not offered."""
+    def __init__(self, life: Life, looker: Looker, lookups: Lookups) -> None:
+        """`looker` looks things up on the web, and `lookups` keeps what it found."""
         self.life = life
         self.looker = looker
         self.lookups = lookups
 
-    def can_look_up(self) -> bool:
-        """Whether it has it in it to look things up (see situation's Able):
-        without a looker, the terminal is not offered, nor noticed."""
-        return self.looker is not None
-
     def look_up(self, at: datetime, place: str) -> None:
-        """Look one thing up at the old terminal. What it found goes in the feed,
-        with the sites it read it on, and becomes a memory, linked to the question
-        it was about, if it was one. When it thinks better of it, as not suiting an
-        all-ages town, only that goes in the feed, without the topic, and nothing is
-        remembered. The sitting is kept either way, so it counts toward the day's
-        (see lookups)."""
-        if self.lookups is None:
-            return
+        """Look one thing up: what it found goes in the feed, with its sites, and in
+        memory, linked to its question if any. Thinking better of it (not for an
+        all-ages town) puts only that in the feed. Either way the sitting counts
+        toward the day's."""
         memory, threads = self.life.memory, self.life.threads
         topic = self.lookups.next_topic(at, threads, self.life.interests)
         if topic is None:
             return
         context = LookupContext(topic, self.lookups.found_before(topic))
-        found = self.looker.look_up(context) if self.looker is not None else None
+        found = self.looker.look_up(context)
         done = what_was_looked_up(topic)
         # The sitting, and what it makes of it, go in together.
         with transaction(self.life.conn):

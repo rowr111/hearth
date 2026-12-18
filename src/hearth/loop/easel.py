@@ -43,40 +43,28 @@ class Easel(Maker):
         self,
         life: Life,
         crafting: Crafting,
-        works: Works | None = None,
-        painter: Painter | None = None,
-        picture_screener: PictureScreener | None = None,
-        paintings_folder: Path | None = None,
+        works: Works,
+        painter: Painter,
+        picture_screener: PictureScreener,
+        paintings_folder: Path,
     ) -> None:
         """`painter` paints, kept in `works` once `picture_screener` passes the picture,
-        which goes in `paintings_folder`; without all four, the easel is not offered."""
-        super().__init__(life, crafting, works)
+        which goes in `paintings_folder`."""
+        super().__init__(life, crafting)
+        self.works = works
         self.painter = painter
         self.picture_screener = picture_screener
         self.paintings_folder = paintings_folder
 
     def can_paint(self) -> bool:
-        """Whether it has it in it to paint now: all four parts there, and the allowance
-        allowing it; whether it may paint more today is its works' to say."""
-        return (
-            self.painter is not None
-            and self.picture_screener is not None
-            and self.paintings_folder is not None
-            and self.painter.can_paint()
-        )
+        """Whether the allowance allows painting now (how much today is its works')."""
+        return self.painter.can_paint()
 
     def make(self, at: datetime, place: str, doing: str) -> list[str]:
         """Paint something from its day and earlier paintings, then step back to look
         and mend it if it likes. It is kept with its picture, and remembered, unless
         its subject is resting or the picture fails its check; hung if it chose so."""
         works, painter = self.works, self.painter
-        if (
-            works is None
-            or painter is None
-            or self.picture_screener is None
-            or self.paintings_folder is None
-        ):
-            return []
         memory = self.life.memory
         recent = works.paintings(max(SUBJECTS_COMPARED, PAINTINGS_SHOWN + 1))
         resting_now = resting(work.subject or "" for work in recent[:SUBJECTS_COMPARED])
@@ -166,7 +154,6 @@ class Easel(Maker):
         """Keep a painting's picture as <number>.webp in the paintings folder, written
         whole beside it first, so none is ever half written."""
         folder = self.paintings_folder
-        assert folder is not None
         folder.mkdir(parents=True, exist_ok=True)
         kept = picture_file(folder, number)
         beside = kept.with_name(f"{kept.name}.part")

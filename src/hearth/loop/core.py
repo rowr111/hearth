@@ -11,12 +11,13 @@ from functools import partial
 from pathlib import Path
 
 from hearth.backups import Backups
+from hearth.loop.bench import BENCH, Bench
 from hearth.loop.bookshelf import Bookshelf
+from hearth.loop.cabinet import WritingCabinet
 from hearth.loop.crafts import Crafting
 from hearth.loop.desk import Desk
 from hearth.loop.easel import Easel
 from hearth.loop.finds import Finding
-from hearth.loop.gallery import BENCH, Gallery
 from hearth.loop.gifts import Gifting
 from hearth.loop.keyboard import Keyboard
 from hearth.loop.life import Life
@@ -84,7 +85,7 @@ class Loop:
         names: Collection[str] = (),
         weather: WeatherSource | None = None,
         paintings_folder: Path | None = None,
-        watching: Callable[[], Collection[str]] | None = None,
+        watching: Callable[[], Collection[str]] = frozenset,
         backups: Backups | None = None,
         rng: random.Random | None = None,
     ) -> None:
@@ -128,31 +129,43 @@ class Loop:
         self.mail = Mail(
             life, records.letters, records.board, thinkers.writer, thinkers.screener
         )
-        self.bookshelf = Bookshelf(life, records.shelf, thinkers.reader)
-        self.terminal = Terminal(life, thinkers.looker, records.lookups)
+        # A part lacking a table or thinker it needs is None: off.
+        self.bookshelf = (
+            Bookshelf(life, records.shelf, thinkers.reader)
+            if records.shelf is not None and thinkers.reader is not None
+            else None
+        )
+        self.terminal = (
+            Terminal(life, thinkers.looker, records.lookups)
+            if thinkers.looker is not None and records.lookups is not None
+            else None
+        )
         self.crafting = Crafting(
             life, records.crafts, records.practice, records.know_how, thinkers.writer
-        )
-        self.gallery = Gallery(
-            life,
-            self.crafting,
-            records.works,
-            thinkers.tidier,
-            thinkers.revisiter,
-            paintings_folder,
         )
         self.desk = Desk(
             life, self.crafting, thinkers.writer, records.diary, records.works
         )
-        self.easel = Easel(
-            life,
-            self.crafting,
-            records.works,
-            thinkers.painter,
-            thinkers.picture_screener,
-            paintings_folder,
-        )
-        self.keyboard = Keyboard(life, self.crafting, records.works, thinkers.composer)
+        self.bench: Bench | None = None
+        self.cabinet: WritingCabinet | None = None
+        self.easel: Easel | None = None
+        self.keyboard: Keyboard | None = None
+        if (works := records.works) is not None:
+            self.bench = Bench(
+                life, self.crafting, works, thinkers.revisiter, paintings_folder
+            )
+            self.cabinet = WritingCabinet(life, works, thinkers.tidier)
+            painter, screener = thinkers.painter, thinkers.picture_screener
+            if (
+                painter is not None
+                and screener is not None
+                and paintings_folder is not None
+            ):
+                self.easel = Easel(
+                    life, self.crafting, works, painter, screener, paintings_folder
+                )
+            if thinkers.composer is not None:
+                self.keyboard = Keyboard(life, self.crafting, works, thinkers.composer)
         self.reflecting = Reflecting(
             life,
             self.crafting,
@@ -166,21 +179,23 @@ class Loop:
             records.views,
             records.works,
         )
-        # What finishing an activity does, by what it reads, and by what it makes.
-        self._readers: dict[Reading, Callable[[datetime, str], None]] = {
+        # What finishing an activity does, by what it reads, and by what it makes;
+        # None where that part is off.
+        bench = self.bench
+        self._readers: dict[Reading, Callable[[datetime, str], None] | None] = {
             "diary": self.desk.reread_diary,
             "mail": self.mail.read_mail,
             "finds": self.finding.look_over_finds,
             "notes": self.mail.reread_notes,
-            "web": self.terminal.look_up,
-            "works": self.gallery.look_over_work,
-            "book": self.bookshelf.read_book,
+            "web": self.terminal.look_up if self.terminal else None,
+            "works": self.cabinet.look_over if self.cabinet else None,
+            "book": self.bookshelf.read_book if self.bookshelf else None,
             "mending": self.workbench.look_over,
-            "paintings": partial(self.gallery.take_in, reads="paintings"),
-            "jukebox": partial(self.gallery.take_in, reads="jukebox"),
+            "paintings": partial(bench.take_in, reads="paintings") if bench else None,
+            "jukebox": partial(bench.take_in, reads="jukebox") if bench else None,
             "hollow": self.gifting.look_in_hollow,
         }
-        self._makers: dict[Making, Maker] = {
+        self._makers: dict[Making, Maker | None] = {
             "work": self.desk,
             "painting": self.easel,
             "tune": self.keyboard,
@@ -246,7 +261,7 @@ class Loop:
         now = self.life.clock.now()
         real = self.life.clock.real.now()
         reflected_day = self.reflecting.reflected_day
-        bench = self.gallery.saved()
+        bench = self.bench.saved() if self.bench is not None else None
         happenings = self.outdoors.saved()
         with transaction(conn):
             WORLD.save(conn, self.world.state, now)
@@ -340,8 +355,8 @@ class Loop:
                         if event.move.sleep:
                             self.finding.carry_home(event.at)
                             self.reflecting.reflect_on_falling_asleep(event.at)
-                        if event.move.reads in BENCH:
-                            self.gallery.sit_down(event.at, event.move.reads)
+                        if self.bench is not None and event.move.reads in BENCH:
+                            self.bench.sit_down(event.at, event.move.reads)
                 case "finished":
                     if isinstance(event.move, Activity):
                         self._finished(event.at, event.move, place)
@@ -370,7 +385,8 @@ class Loop:
             case None:
                 pass
             case making:
-                made = self._makers[making].make(at, place, activity.doing)
+                if maker := self._makers[making]:
+                    made = maker.make(at, place, activity.doing)
         if activity.removes == "pin":
             self.mail.take_down(at, place)
         if activity.may_find:
@@ -385,8 +401,8 @@ class Loop:
             case "eat":
                 self.gifting.eat_held(at, place)
         # Read after any find is dealt with, as looking over the mending may find one.
-        if activity.reads is not None:
-            self._readers[activity.reads](at, place)
+        if activity.reads is not None and (read := self._readers[activity.reads]):
+            read(at, place)
         if activity.skill:
             self._practice(at, activity, place, made)
         if activity.tends:
@@ -452,16 +468,16 @@ class Loop:
     # --- What it has it in it to do -------------------------------------------------
 
     def can_look_up(self) -> bool:
-        return self.terminal.can_look_up()
+        return self.terminal is not None
 
     def can_read(self) -> bool:
-        return self.bookshelf.can_read()
+        return self.bookshelf is not None
 
     def can_paint(self) -> bool:
-        return self.easel.can_paint()
+        return self.easel is not None and self.easel.can_paint()
 
     def can_play(self) -> bool:
-        return self.keyboard.can_play()
+        return self.keyboard is not None and self.keyboard.can_play()
 
     def _note_feelings(self) -> None:
         """Put a feeling in the feed only when the strongest feeling changes."""

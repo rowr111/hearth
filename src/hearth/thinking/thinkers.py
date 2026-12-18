@@ -3,7 +3,7 @@ models."""
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Self
 
 from hearth.config import SearchChoice, SearchWay
@@ -60,7 +60,8 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Thinkers:
-    """Its mind, and a thinker for each part of the loop, if it has one."""
+    """Its mind, and a thinker for each part of the loop: one left out is off, but
+    the tidier, mender and revisiter go by simple rules."""
 
     mind: Mind
     writer: Writer | None = None
@@ -68,12 +69,12 @@ class Thinkers:
     # None: the old terminal is not offered.
     looker: Looker | None = None
     reader: Reader | None = None
-    tidier: Tidier | None = None
+    tidier: Tidier = field(default_factory=ScriptedTidier)
     painter: Painter | None = None
     picture_screener: PictureScreener | None = None
     composer: Composer | None = None
-    mender: Mender | None = None
-    revisiter: Revisiter | None = None
+    mender: Mender = field(default_factory=ScriptedMender)
+    revisiter: Revisiter = field(default_factory=ScriptedRevisiter)
     happener: Happener | None = None
     finder: Finder | None = None
     offerer: Offerer | None = None
@@ -93,13 +94,10 @@ class Thinkers:
             reflector=ScriptedReflector(),
             looker=ScriptedLooker(),
             reader=ScriptedReader(),
-            tidier=ScriptedTidier(),
             # Its plain paintings are its own, so they pass their check.
             painter=ScriptedPainter(),
             picture_screener=ScriptedPictureScreener(),
             composer=ScriptedComposer(),
-            mender=ScriptedMender(),
-            revisiter=ScriptedRevisiter(),
             # Happenings and visitors' gifts come from the lists.
             happener=ScriptedHappener(content.happenings),
             offerer=ScriptedOfferer(content.gifts),

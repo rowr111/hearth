@@ -32,11 +32,11 @@ class Gifting:
         offerings: Offerings | None = None,
         offerer: Offerer | None = None,
         idea_maker: IdeaMaker | None = None,
-        watching: Callable[[], Collection[str]] | None = None,
+        watching: Callable[[], Collection[str]] = frozenset,
     ) -> None:
         """`finding` keeps finds, gifts among them; `offerings` keeps each day's gifts
         and `offerer` makes them, both needed for any; `idea_maker` thinks up the
-        day's ideas; `watching` says who watches (without it, the owner alone)."""
+        day's ideas; `watching` says who watches (by default, nobody)."""
         self.life = life
         self.finding = finding
         self.offerings = offerings
@@ -56,7 +56,7 @@ class Gifting:
     def offer_to_a_friend(self, now: datetime) -> bool:
         """Offer a friend first seen watching today the real day's gifts, one friend
         a tick, as each may call the model; whether it did."""
-        if self.watching is None or self.offerings is None or self.offerer is None:
+        if self.offerings is None or self.offerer is None:
             return False
         today = self._today()
         for person in sorted(set(self.watching()) - {KEEPER}):

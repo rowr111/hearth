@@ -39,7 +39,7 @@ class Mender:
         return self.let_go
 
 
-def workshop_loop(conn, label, mender=None, writer=None):
+def workshop_loop(conn, label, writer=None, **more):
     """A loop in the workshop that does `label` whenever it can."""
     clock = ManualClock(AFTERNOON)
     finds = Finds(conn, [])
@@ -52,7 +52,7 @@ def workshop_loop(conn, label, mender=None, writer=None):
         mending=Mending(conn),
         crafts=Crafts(conn, TOWN),
         practice=Practice(conn),
-        mender=mender,
+        **more,
     )
     loop.world.state.location = "workshop"
     return loop, clock, finds

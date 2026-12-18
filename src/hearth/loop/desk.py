@@ -40,9 +40,10 @@ class Desk(Maker):
     ) -> None:
         """`writer` writes into `diary` and `works`; without `works`, it is not
         offered the desk."""
-        super().__init__(life, crafting, works)
+        super().__init__(life, crafting)
         self.writer = writer
         self.diary = diary
+        self.works = works
 
     def reread_diary(self, at: datetime, place: str) -> None:
         """Reread an older entry: note what it said, and bring back that day."""

@@ -88,7 +88,7 @@ def test_a_budget_without_prices_says_what_was_spent_but_records_nothing(conn):
     reading = Budget(conn, ManualClock(MORNING), 1.0)
     assert reading.spent_today() == pytest.approx(0.10)
     assert not reading.knows(SMALL)
-    with pytest.raises(ValueError, match="without prices"):
+    with pytest.raises(ValueError):
         reading.record(SMALL, Usage(1, 1))
 
 

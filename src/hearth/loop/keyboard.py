@@ -33,29 +33,22 @@ class Keyboard(Maker):
     craft = MUSIC
 
     def __init__(
-        self,
-        life: Life,
-        crafting: Crafting,
-        works: Works | None = None,
-        composer: Composer | None = None,
+        self, life: Life, crafting: Crafting, works: Works, composer: Composer
     ) -> None:
-        """`composer` makes up tunes, kept in `works`; without both, it is not offered
-        the keyboard."""
-        super().__init__(life, crafting, works)
+        """`composer` makes up tunes, kept in `works`."""
+        super().__init__(life, crafting)
+        self.works = works
         self.composer = composer
 
     def can_play(self) -> bool:
-        """Whether it has it in it to make up a tune now: a composer, and the allowance
-        allowing it; whether it may make up more today is its works' to say."""
-        return self.composer is not None and self.composer.can_play()
+        """Whether the allowance allows a tune now (how many today is its works')."""
+        return self.composer.can_play()
 
     def make(self, at: datetime, place: str, doing: str) -> list[str]:
         """Make up a tune, or rework one offered, then go back over it and mend it if
         it likes. Kept unless its title was used lately, remembered, and put in the
         jukebox if it chose so, a reworking taking its tune's place."""
         works, composer = self.works, self.composer
-        if works is None or composer is None:
-            return []
         memory = self.life.memory
         recent = works.tunes(TUNES_SHOWN + 1)
         may = works.to_rework()

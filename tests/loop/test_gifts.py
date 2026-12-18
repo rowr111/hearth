@@ -75,7 +75,7 @@ def hollow_loop(conn, mind, clock=None, place="stream", watching=None, idea_make
         offerings=offerings,
         offerer=Offerer(),
         idea_maker=idea_maker,
-        watching=(lambda: frozenset(watching)) if watching is not None else None,
+        watching=lambda: frozenset(watching or ()),
     )
     loop.world.state.location = place
     return loop, clock, finds, offerings

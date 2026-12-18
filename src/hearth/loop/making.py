@@ -7,21 +7,20 @@ from typing import ClassVar
 
 from hearth.loop.crafts import Crafting
 from hearth.loop.life import Life
-from hearth.making.works import WorkKind, Works
+from hearth.making.works import WorkKind
 from hearth.thinking.prompts import AtWork
 
 
 class Maker(ABC):
-    """Where the resident makes something of its own at its `craft`, kept in `works`,
-    one go at a time; `crafting` has its notes on its crafts."""
+    """Where the resident makes something of its own at its `craft`, one go at a
+    time; `crafting` has its notes on its crafts."""
 
     # Its craft, which is also the kind of work it makes.
     craft: ClassVar[WorkKind]
 
-    def __init__(self, life: Life, crafting: Crafting, works: Works | None) -> None:
+    def __init__(self, life: Life, crafting: Crafting) -> None:
         self.life = life
         self.crafting = crafting
-        self.works = works
 
     def _at_work(self, at: datetime, place: str, doing: str) -> AtWork:
         """What it has to go on as it sits down at its craft at `place`, `doing` as the

@@ -255,7 +255,7 @@ class Memory:
         self,
         conn: sqlite3.Connection,
         names: Collection[str] = (),
-        mood: Callable[[], float] | None = None,
+        mood: Callable[[], float | None] = lambda: None,
     ) -> None:
         """`names` never count toward the ceiling or as words to recall by; `mood`
         says how the resident feels now, for each new memory."""
@@ -687,7 +687,7 @@ class Memory:
     ) -> int:
         """Make a memory, or strengthen the same one at the same place, person and
         letter (so a letter taken down takes only its own). Returns its id."""
-        mood = self._mood() if self._mood is not None else None
+        mood = self._mood()
         if person is not None:
             strength = max(strength, PERSON_STRENGTH)
         if feeling(mood) is not None:

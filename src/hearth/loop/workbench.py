@@ -8,7 +8,7 @@ from datetime import datetime
 from hearth.loop.finds import Finding
 from hearth.loop.life import Life
 from hearth.storage import transaction
-from hearth.thinking.mending import Mender, ScriptedMender
+from hearth.thinking.mending import Mender
 from hearth.town.mending import HalfMended, Mending, goes_to_mend, room_on
 
 # How strong the memories of shelving, storing and mending something start.
@@ -25,15 +25,14 @@ class Workbench:
         life: Life,
         finding: Finding,
         mending: Mending | None,
-        mender: Mender | None = None,
+        mender: Mender,
     ) -> None:
-        """`mending` is the shelf, and `finding` keeps what it finds and its
-        collection, where what it mends goes; without both there is no shelf.
-        `mender` makes its choices at the shelf, by simple rules if not given."""
+        """`mending` is the shelf, and `finding` keeps its finds and collection, where
+        what it mends goes; without both, no shelf. `mender` chooses at the shelf."""
         self.life = life
         self.finding = finding
         self.mending = mending
-        self.mender = mender if mender is not None else ScriptedMender()
+        self.mender = mender
 
     def shelve_held(self, at: datetime, place: str) -> None:
         """Put the broken thing it is holding on the shelf, mending it to take as

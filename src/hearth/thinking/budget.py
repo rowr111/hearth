@@ -72,16 +72,20 @@ class Prices:
         return tokens + usage.web_searches * self.search
 
 
+# Prices that know no model, for a budget that only says what has been spent.
+UNPRICED = Prices({})
+
+
 class Budget:
     """`prices` are needed to record calls, and to tell the writing model's share;
-    a budget without them can still say what has been spent."""
+    a budget without them (UNPRICED) can still say what has been spent."""
 
     def __init__(
         self,
         conn: sqlite3.Connection,
         clock: Clock,
         allowance_usd: float,
-        prices: Prices | None = None,
+        prices: Prices = UNPRICED,
     ) -> None:
         self.conn = conn
         self.clock = clock
@@ -117,19 +121,17 @@ class Budget:
 
     def allows(self, model: str) -> bool:
         """Whether a call to this model is still within today's allowance."""
-        writing = self.prices is not None and model == self.prices.writing_model
+        writing = model == self.prices.writing_model
         share = WRITING_SHARE if writing else 1.0
         return self.spent_today() < self.allowance_usd * share
 
     def knows(self, model: str) -> bool:
         """Whether this model's price is known."""
-        return self.prices is not None and self.prices.knows(model)
+        return self.prices.knows(model)
 
     def record(self, model: str, usage: Usage, translating: bool = False) -> float:
         """Add one call's cost to today's total, and to translating's too if it
         was `translating`, save it, and return the cost."""
-        if self.prices is None:
-            raise ValueError("A budget without prices cannot record a call.")
         spent = self.prices.cost(model, usage)
         today = self._today()
         self._spending = replace(
