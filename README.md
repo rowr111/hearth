@@ -2,7 +2,7 @@
 
 A warm place where a small creature lives.
 
-hearth is a small private town where an AI creature lives on its own. It decides what to do from moment to moment, keeps a diary, writes, paints and makes up tunes of its own, remembers what happened, and slowly changes who it is. You watch it on a few web pages, write it notes, which it reads and answers, and leave it gifts to find in the old willow's hollow.  You can also grant invite to friends who can build their friendship over time with notes and gifts.
+hearth is a small private town where an AI creature lives on its own. It decides what to do from moment to moment, keeps a diary, writes, paints and makes up tunes of its own, remembers what happened, and slowly changes who it is. You watch it on a few web pages, write it notes, which it reads and answers, and leave it gifts to find in the old willow's hollow.  You can also grant invites to friends who can build their friendship over time with notes and gifts.
 
 ## Documentation
 
