@@ -1,14 +1,12 @@
 """Searching with SearXNG, faked: these tests never reach a real search service."""
 
 import http.client
-import io
 import json
 import urllib.error
 import urllib.parse
 
 import pytest
 
-from hearth import outbound
 from hearth.outbound import USER_AGENT
 from hearth.searching import searxng as searxng_module
 from hearth.searching.searxng import (
@@ -20,31 +18,14 @@ from hearth.searching.searxng import (
 )
 
 
-@pytest.fixture
-def requests(monkeypatch):
-    """Every request sent, with its time limit, and the replies to give, in order."""
-    sent, replies = [], []
-
-    def urlopen(request, timeout):
-        sent.append((request, timeout))
-        reply = replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return io.BytesIO(reply)
-
-    monkeypatch.setattr(outbound.urllib.request, "urlopen", urlopen)
-    return sent, replies
-
-
 def answer(*results):
     return json.dumps({"query": "moss", "results": list(results)}).encode()
 
 
-def test_it_asks_for_json_in_english_with_the_strictest_safe_search(requests):
-    sent, replies = requests
-    replies.append(answer())
+def test_it_asks_for_json_in_english_with_the_strictest_safe_search(web):
+    web.replies.append(answer())
     SearXNG("http://localhost:8888/").search("moss shady side")
-    [(request, timeout)] = sent
+    [(request, timeout)] = web.sent
     address, query = request.full_url.split("?", 1)
     assert address == "http://localhost:8888/search"
     assert urllib.parse.parse_qs(query) == {
@@ -57,9 +38,8 @@ def test_it_asks_for_json_in_english_with_the_strictest_safe_search(requests):
     assert timeout == searxng_module.TIMEOUT_SECONDS
 
 
-def test_what_it_comes_up_with_is_kept_in_order(requests):
-    _, replies = requests
-    replies.append(
+def test_what_it_comes_up_with_is_kept_in_order(web):
+    web.replies.append(
         answer(
             {"url": "https://a.org/moss", "title": "Moss \n facts", "content": "Damp."},
             {"url": "https://b.org/", "engine": "x"},
@@ -107,9 +87,8 @@ def test_an_answer_without_results_is_a_search_error(data):
         http.client.IncompleteRead(b'{"results": '),
     ],
 )
-def test_a_search_service_failing_is_a_search_error(requests, failure):
-    _, replies = requests
+def test_a_search_service_failing_is_a_search_error(web, failure):
     # Twice, for a failure that is asked again.
-    replies += [failure, failure]
+    web.replies += [failure, failure]
     with pytest.raises(SearchError):
         SearXNG("http://localhost:8888").search("moss")

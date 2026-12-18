@@ -3,7 +3,6 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.resident import views as views_module
 from hearth.resident.views import (
     CHANGED_SHARE,
@@ -35,10 +34,8 @@ LOUD = ProposedView(
 
 
 @pytest.fixture
-def views(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Views(conn)
-    conn.close()
+def views(conn):
+    return Views(conn)
 
 
 # --- On its mind --------------------------------------------------------------------
@@ -233,10 +230,10 @@ def test_views_lapse_all_at_once_or_not_at_all(views):
     assert views.former(5) == []
 
 
-def test_even_a_firm_view_lapses_after_weeks_unthought(views, monkeypatch):
+def test_even_a_firm_view_lapses_after_weeks_unthought(views, conn, monkeypatch):
     monkeypatch.setattr(views_module, "WEAKENS_BY", 0.0)
     views.revise([LOUD], SAID, NAMES, DAY, NIGHT)
-    views.conn.execute("UPDATE views SET firmness = 1.0")
+    conn.execute("UPDATE views SET firmness = 1.0")
     [view] = views.current()
     assert view.firmly(DAY) == "you are sure of it"
     assert views.fade(DAY + LAPSES_AFTER - timedelta(days=1), NIGHT) == []

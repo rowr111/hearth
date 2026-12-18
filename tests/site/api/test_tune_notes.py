@@ -6,8 +6,7 @@ from hearth.making.works import Occasion, Works
 from hearth.site.api.tunes import tune_notes
 
 
-def test_a_tune_s_notes_come_timed_with_its_sounds_and_length(town):
-    conn, _, _ = town
+def test_a_tune_s_notes_come_timed_with_its_sounds_and_length(conn):
     works = Works(conn)
     song = (
         "sound flute\nunder sound pluck\ntempo 120\n# ticking\n"
@@ -35,8 +34,7 @@ def test_a_tune_s_notes_come_timed_with_its_sounds_and_length(town):
     assert (notes["sound"], notes["underSound"]) == ("bell", "bell")
 
 
-def test_a_number_that_is_none_of_its_tunes_has_no_notes(town):
-    conn, _, _ = town
+def test_a_number_that_is_none_of_its_tunes_has_no_notes(conn):
     works = Works(conn)
     painting = works.painting(
         "a sketch", "Noon", "the sun", "circle 1 1 1 fill #000", Occasion(NOW, "x")

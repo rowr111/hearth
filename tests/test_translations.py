@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 import pytest
 from gifting import CAKE, FROG
 
-from hearth import storage
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
@@ -54,14 +53,10 @@ def conn(conn):
     return conn
 
 
-def test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with(tmp_path):
-    fresh = storage.connect(tmp_path / "fresh.sqlite3")
-    try:
-        translations = Translations(fresh)
-        counted = translations.track()
-        waiting = translations.waiting(1000)
-    finally:
-        fresh.close()
+def test_a_new_town_waits_only_on_what_its_mending_shelf_starts_with(new_conn):
+    translations = Translations(new_conn("fresh"))
+    counted = translations.track()
+    waiting = translations.waiting(1000)
     assert sorted(text for text, _ in waiting) == sorted(SEEDED)
     assert counted == len(SEEDED)
 
@@ -342,16 +337,13 @@ def queued(conn):
     return {(row[0], row[1]) for row in rows}
 
 
-def test_what_was_written_before_the_start_waits_once_it_is_tracked(tmp_path):
-    fresh = storage.connect(tmp_path / "fresh.sqlite3")
-    try:
-        Memory(fresh).add_feed(at(1), "did", "tidied the den")
-        translations = Translations(fresh)
-        assert ("tidied the den", FEED) not in translations.waiting(1000)
-        translations.track()
-        assert ("tidied the den", FEED) in translations.waiting(1000)
-    finally:
-        fresh.close()
+def test_what_was_written_before_the_start_waits_once_it_is_tracked(new_conn):
+    fresh = new_conn("fresh")
+    Memory(fresh).add_feed(at(1), "did", "tidied the den")
+    translations = Translations(fresh)
+    assert ("tidied the den", FEED) not in translations.waiting(1000)
+    translations.track()
+    assert ("tidied the den", FEED) in translations.waiting(1000)
 
 
 def test_a_text_leaves_the_queue_once_it_is_in_every_language(conn):

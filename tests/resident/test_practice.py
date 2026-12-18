@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.resident.practice import (
     CATCH_UP,
     MOST_RUST,
@@ -20,10 +19,8 @@ START = datetime(2000, 1, 1, 9, tzinfo=UTC)
 
 
 @pytest.fixture
-def practice(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Practice(conn)
-    conn.close()
+def practice(conn):
+    return Practice(conn)
 
 
 def goes(practice, count, craft="tinkering", start=START):

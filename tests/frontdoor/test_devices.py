@@ -17,7 +17,6 @@ from front_door import (
     signed,
 )
 
-from hearth import storage
 from hearth.frontdoor.devices import (
     CODE_LASTS,
     KEY,
@@ -43,10 +42,8 @@ ANOTHER_KEY = ec.derive_private_key(int.from_bytes(b"another device"), ec.SECP25
 
 
 @pytest.fixture
-def devices(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Devices(conn)
-    conn.close()
+def devices(conn):
+    return Devices(conn)
 
 
 def refused(devices, kind, fields, at=NOW):
@@ -76,10 +73,10 @@ def test_signing_is_as_the_app_signs():
     assert signature == "kx0Y3aJuETVq_ApuBewDNmBVGeS8GYoqMiHojdvE8_I"
 
 
-def test_a_device_s_key_signs_as_browsers_sign(devices):
+def test_a_device_s_key_signs_as_browsers_sign(devices, conn):
     # The same example as the app's own test, which checks this signature by the
     # tests' device's key as browsers check one.
-    paired_device(devices.conn)
+    paired_device(conn)
     signature = (
         "d2jnQaWdzoUSpzA44T09kOOw10yRjRlQU-0QbqvLpfmNLQkERo6_P2w-0NnmxY3YGT4DUTwolz9A"
         "FRYXxc0pRw"
@@ -89,7 +86,7 @@ def test_a_device_s_key_signs_as_browsers_sign(devices):
     assert devices.signer("/api/note", form, at)[1] == EXAMPLE
 
 
-def test_a_code_pairs_a_device_by_the_name_given_it(devices):
+def test_a_code_pairs_a_device_by_the_name_given_it(devices, conn):
     code = devices.new_code(" phone ", NOW)
     assert re.fullmatch(r"([A-Z2-7]{5}-){4}[A-Z2-7]{5}", code)
     (waiting,) = devices.everyone(NOW)
@@ -109,7 +106,7 @@ def test_a_code_pairs_a_device_by_the_name_given_it(devices):
     typed = code.replace("-", "")
     note = signed(NOTE, "/api/note", device=device.id, at=later, key=typed)
     assert refused(devices, "/api/note", note, later) == UNPAIRED
-    kept = devices.conn.execute("SELECT code, key FROM owner_devices").fetchall()
+    kept = conn.execute("SELECT code, key FROM owner_devices").fetchall()
     assert [tuple(row) for row in kept] == [(None, DEVICE_PUBLIC_KEY)]
 
 
@@ -168,14 +165,14 @@ def test_a_device_s_name_is_one_that_can_be_shown(devices, name):
         devices.new_code(name, NOW)
 
 
-def test_a_paired_device_s_name_is_its_own(devices):
-    paired_device(devices.conn, name="laptop")
+def test_a_paired_device_s_name_is_its_own(devices, conn):
+    paired_device(conn, name="laptop")
     with pytest.raises(DeviceError, match='"Laptop" is paired already'):
         devices.new_code("Laptop", NOW)
 
 
-def test_a_device_forgotten_signs_nothing_taken(devices):
-    paired_device(devices.conn)
+def test_a_device_forgotten_signs_nothing_taken(devices, conn):
+    paired_device(conn)
     assert devices.forget(" Laptop ")
     assert not devices.forget("laptop")
     assert devices.paired() == []
@@ -199,40 +196,40 @@ def test_a_device_forgotten_signs_nothing_taken(devices):
         signed(NOTE, "/api/note", key=DEVICE_CODE),
     ],
 )
-def test_a_form_not_signed_by_a_paired_device_is_refused(devices, fields):
-    paired_device(devices.conn)
+def test_a_form_not_signed_by_a_paired_device_is_refused(devices, conn, fields):
+    paired_device(conn)
     assert refused(devices, "/api/note", fields) == UNPAIRED
 
 
-def test_the_form_that_pairs_names_no_device(devices):
-    paired_device(devices.conn)
+def test_the_form_that_pairs_names_no_device(devices, conn):
+    paired_device(conn)
     pairing = signed({}, PAIR, device=1)
     assert refused(devices, PAIR, pairing) == SENT_BEFORE
 
 
 @pytest.mark.parametrize("way", [1, -1])
-def test_a_form_is_taken_within_ten_minutes_of_hearth_s_clock(devices, way):
-    paired_device(devices.conn)
+def test_a_form_is_taken_within_ten_minutes_of_hearth_s_clock(devices, conn, way):
+    paired_device(conn)
     within = signed(NOTE, "/api/note", at=NOW + way * SIGNED_WITHIN)
     devices.signer("/api/note", within, NOW)
     beyond = NOW + way * (SIGNED_WITHIN + timedelta(seconds=1))
     assert refused(devices, "/api/note", signed(NOTE, "/api/note", at=beyond)) == CLOCK
 
 
-def test_each_form_is_taken_once(devices):
-    paired_device(devices.conn)
+def test_each_form_is_taken_once(devices, conn):
+    paired_device(conn)
     note = signed(NOTE, "/api/note")
     devices.signer("/api/note", note, NOW)
     assert refused(devices, "/api/note", note) == SENT_BEFORE
     # Its one-time number is forgotten once the form could no longer be taken.
     much_later = NOW + SIGNED_WITHIN * 3
     devices.signer("/api/note", signed(NOTE, "/api/note", at=much_later), much_later)
-    kept = devices.conn.execute("SELECT COUNT(*) FROM device_nonces").fetchone()[0]
+    kept = conn.execute("SELECT COUNT(*) FROM device_nonces").fetchone()[0]
     assert kept == 1
 
 
-def test_a_signed_form_says_when_its_device_was_last_used(devices):
-    paired_device(devices.conn)
+def test_a_signed_form_says_when_its_device_was_last_used(devices, conn):
+    paired_device(conn)
     later = NOW + timedelta(minutes=5)
     device, _ = devices.signer("/api/note", signed(NOTE, "/api/note", at=later), later)
     assert (device.paired_at, device.used_at) == (NOW, later)

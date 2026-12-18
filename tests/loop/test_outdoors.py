@@ -40,22 +40,20 @@ def weather_loop(conn, clock, mind, skies, **more):
     return make_loop(conn, clock, mind, weather=skies, keeper="the Keeper", **more)
 
 
-def offered_in_the_garden(tmp_path, kind, hour):
-    connection = storage.connect(tmp_path / f"{kind}-{hour}.sqlite3")
+def offered_in_the_garden(new_conn, kind, hour):
+    connection = new_conn(f"{kind}-{hour}")
     clock = ManualClock(local(2026, 11, 27, hour))
     skies = Skies(kind, at=clock.now())  # heard just now, so it counts
     loop = weather_loop(connection, clock, Prefer("tidy the den"), skies)
     loop.world.state.location = "garden"
-    labels = [move.label for move in loop.world.offered_moves()]
-    connection.close()
-    return labels
+    return [move.label for move in loop.world.offered_moves()]
 
 
-def test_stargazing_needs_a_clear_sky_and_watering_needs_dry_weather(tmp_path):
-    assert "watch the stars" not in offered_in_the_garden(tmp_path, "overcast", 22)
-    assert "watch the stars" in offered_in_the_garden(tmp_path, "partly cloudy", 22)
-    assert "water the herbs" in offered_in_the_garden(tmp_path, "overcast", 14)
-    assert "water the herbs" not in offered_in_the_garden(tmp_path, "drizzle", 14)
+def test_stargazing_needs_a_clear_sky_and_watering_needs_dry_weather(new_conn):
+    assert "watch the stars" not in offered_in_the_garden(new_conn, "overcast", 22)
+    assert "watch the stars" in offered_in_the_garden(new_conn, "partly cloudy", 22)
+    assert "water the herbs" in offered_in_the_garden(new_conn, "overcast", 14)
+    assert "water the herbs" not in offered_in_the_garden(new_conn, "drizzle", 14)
 
 
 def test_with_no_weather_the_sky_counts_as_clear_and_dry(conn):
@@ -63,17 +61,15 @@ def test_with_no_weather_the_sky_counts_as_clear_and_dry(conn):
     assert {"clear sky", "dry"} <= loop.world.conditions
 
 
-def test_rain_wears_on_it_outdoors_but_not_indoors(tmp_path):
+def test_rain_wears_on_it_outdoors_but_not_indoors(new_conn):
     def rest_after_an_hour(kind, place):
-        connection = storage.connect(tmp_path / f"{kind}-{place}.sqlite3")
+        connection = new_conn(f"{kind}-{place}")
         clock = ManualClock(AFTERNOON)
         mind = Prefer("look around the garden", "tidy the den")
         loop = weather_loop(connection, clock, mind, Skies(kind))
         loop.world.state.location = place
         live(loop, clock, hours=1)
-        level = loop.needs.levels["rest"]
-        connection.close()
-        return level
+        return loop.needs.levels["rest"]
 
     dry = rest_after_an_hour("overcast", "garden")
     wet = rest_after_an_hour("rain", "garden")
@@ -129,10 +125,10 @@ def test_weather_heard_long_before_a_restart_is_not_taken_for_a_turn(conn):
     assert "it began to rain" not in feed(conn, "noticed")
 
 
-def test_a_wild_night_wakes_it_once(conn, tmp_path):
-    def rest_after_a_night(kind, path):
+def test_a_wild_night_wakes_it_once(new_conn):
+    def rest_after_a_night(kind):
         # Late to bed and tired, so a short night cannot make up for being woken.
-        connection = storage.connect(path)
+        connection = new_conn(kind)
         clock = ManualClock(local(2026, 11, 28, 1))
         mind = Prefer("sleep", "tidy the den")  # and stay in after dawn
         loop = weather_loop(connection, clock, mind, Skies(kind, wind=20.0))
@@ -140,12 +136,10 @@ def test_a_wild_night_wakes_it_once(conn, tmp_path):
         loop.needs.levels["rest"] = 0.84
         live(loop, clock, hours=7, tick=timedelta(minutes=5))
         woken = [t for t in feed(connection, "noticed") if t.startswith("woke")]
-        rest = loop.needs.levels["rest"]
-        connection.close()
-        return woken, rest
+        return woken, loop.needs.levels["rest"]
 
-    calm_woken, calm_rest = rest_after_a_night("clear", tmp_path / "calm.sqlite3")
-    stormy_woken, stormy_rest = rest_after_a_night("storm", tmp_path / "storm.sqlite3")
+    calm_woken, calm_rest = rest_after_a_night("clear")
+    stormy_woken, stormy_rest = rest_after_a_night("storm")
     assert calm_woken == []
     assert stormy_woken == ["woke in the night to thunder"]
     assert stormy_rest == pytest.approx(calm_rest + WOKEN_REST)
@@ -250,14 +244,14 @@ def test_when_the_lamp_goes_out_it_hears_once_and_cannot_curl_up_by_it(conn):
 
 
 def test_ticks_with_nothing_to_write_go_on_while_another_holds_the_write_lock(
-    conn, tmp_path
+    conn, database
 ):
     clock = ManualClock(AFTERNOON)
     mind = ScriptedMind(random.Random(1))
     chores = Chores(conn, TOWN)
     loop = weather_loop(conn, clock, mind, Skies("clear"), chores=chores)
     live(loop, clock, hours=1)
-    with closing(storage.connect(tmp_path / "hearth.sqlite3")) as other:
+    with closing(storage.connect(database)) as other:
         other.execute("BEGIN IMMEDIATE")
         for _ in range(5):
             clock.advance(timedelta(seconds=1))

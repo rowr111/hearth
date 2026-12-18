@@ -23,8 +23,7 @@ def written_by(listed):
     ]
 
 
-def test_the_letters_show_only_what_everyone_may_see(town):
-    conn, _, visitor = town
+def test_the_letters_show_only_what_everyone_may_see(conn, visitor):
     store = Letters(conn)
     mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
     mine = store.leave(KEEPER, NOW - timedelta(hours=4), "Hello from the Keeper.")
@@ -51,8 +50,9 @@ def test_the_letters_show_only_what_everyone_may_see(town):
     assert [conversation["write"] for conversation in shown["items"]] == [None, None]
 
 
-def test_each_letter_says_when_in_real_time_and_what_it_began_by_answering(town):
-    conn, _, visitor = town
+def test_each_letter_says_when_in_real_time_and_what_it_began_by_answering(
+    conn, visitor
+):
     pin = Board(conn).pin(NOW, "wish", "I wish for a pond.")
     Letters(conn).leave(KEEPER, NOW - timedelta(hours=1), "Let us dig one.", pin.id)
     [conversation] = letters(visitor)["items"]
@@ -61,14 +61,12 @@ def test_each_letter_says_when_in_real_time_and_what_it_began_by_answering(town)
     assert "I wish for a pond." in conversation["answering"]
 
 
-def test_with_no_letters_yet_it_says_so(town):
-    _, _, visitor = town
+def test_with_no_letters_yet_it_says_so(visitor):
     shown = letters(visitor)
     assert (shown["items"], shown["nothing"]) == ([], "No notes yet.")
 
 
-def test_the_letters_in_japanese_are_translated_or_marked_english(town):
-    conn, _, visitor = town
+def test_the_letters_in_japanese_are_translated_or_marked_english(conn, visitor):
     store = Letters(conn)
     first = store.leave(KEEPER, NOW, "How is the moss?")
     store.mark_read([first], NOW)
@@ -83,8 +81,7 @@ def test_the_letters_in_japanese_are_translated_or_marked_english(town):
 # --- For a friend at the front door --------------------------------------------------
 
 
-def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
-    conn, _, visitor = town
+def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(conn, visitor):
     words, store = visitor.words, Letters(conn)
     people = People(conn)
     mossy = people.add("Mossy", NOW - timedelta(days=1))
@@ -141,8 +138,9 @@ def test_a_friend_s_letters_have_their_form_and_their_own_notes_waiting(town):
     assert written_by(letters(visitor)) == [[("Hello from Mossy.", "Mossy")]]
 
 
-def test_a_friend_s_own_conversations_come_first_and_everyone_else_s_after(town):
-    conn, _, visitor = town
+def test_a_friend_s_own_conversations_come_first_and_everyone_else_s_after(
+    conn, visitor
+):
     store = Letters(conn)
     people = People(conn)
     mossy = people.add("Mossy", NOW - timedelta(days=1))
@@ -164,8 +162,9 @@ def test_a_friend_s_own_conversations_come_first_and_everyone_else_s_after(town)
     assert [conversation["write"] for conversation in shown["items"]] == [None, None]
 
 
-def test_a_long_conversation_folds_its_earlier_letters_and_says_where_it_stands(town):
-    conn, _, visitor = town
+def test_a_long_conversation_folds_its_earlier_letters_and_says_where_it_stands(
+    conn, visitor
+):
     words, store = visitor.words, Letters(conn)
     first = store.leave(KEEPER, NOW - timedelta(hours=6), "One.")
     for hours, text in ((5, "Two."), (4, "Three."), (3, "Four."), (2, "Five.")):
@@ -203,8 +202,7 @@ def test_a_long_conversation_folds_its_earlier_letters_and_says_where_it_stands(
     )
 
 
-def test_the_conversations_before_the_latest_go_by_year_and_month(town):
-    conn, _, visitor = town
+def test_the_conversations_before_the_latest_go_by_year_and_month(conn, visitor):
     words, store = visitor.words, Letters(conn)
     for hours in range(1, 11):
         store.leave(KEEPER, NOW - timedelta(hours=hours), "Lately.")
@@ -244,8 +242,7 @@ def test_the_conversations_before_the_latest_go_by_year_and_month(town):
         assert letters(visitor, month=month)["earlier"] == earlier
 
 
-def test_a_friend_s_own_earlier_conversations_can_be_written_back_in(town):
-    conn, _, visitor = town
+def test_a_friend_s_own_earlier_conversations_can_be_written_back_in(conn, visitor):
     store = Letters(conn)
     mossy = People(conn).add("Mossy", NOW - timedelta(days=90))
     oldest = store.leave(mossy.id, datetime(2026, 9, 15, 12).astimezone(), "Long ago.")
@@ -261,8 +258,7 @@ def test_a_friend_s_own_earlier_conversations_can_be_written_back_in(town):
     assert shown["earlier"] is None
 
 
-def test_a_friend_s_letters_say_how_well_the_resident_knows_them(town):
-    conn, _, visitor = town
+def test_a_friend_s_letters_say_how_well_the_resident_knows_them(conn, visitor):
     store = Letters(conn)
     mossy = People(conn).add("Mossy", NOW - timedelta(days=10))
     theirs = at_the_door(visitor, mossy)
@@ -287,8 +283,7 @@ def test_a_friend_s_letters_say_how_well_the_resident_knows_them(town):
     assert "friendship" not in letters(visitor)
 
 
-def test_a_friend_may_answer_what_is_on_the_noticeboard_once(town):
-    conn, _, visitor = town
+def test_a_friend_may_answer_what_is_on_the_noticeboard_once(conn, visitor):
     mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
     pin = Board(conn).pin(NOW, "wish", "I wish for a pond.")
     about = letters(at_the_door(visitor, mossy))["write"]["about"]
@@ -301,9 +296,8 @@ def test_a_friend_may_answer_what_is_on_the_noticeboard_once(town):
 
 
 def test_a_friend_who_has_left_the_day_s_notes_is_told_when_they_can_write_again(
-    town,
+    conn, visitor
 ):
-    conn, _, visitor = town
     mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
     for hours in (3, 2, 1):
         Letters(conn).leave(mossy.id, NOW - timedelta(hours=hours), "Hello again.")
@@ -324,8 +318,7 @@ def test_a_friend_who_has_left_the_day_s_notes_is_told_when_they_can_write_again
     assert japanese == ja.say("letters.again", when=ja.say("time.in_hours", count=21))
 
 
-def test_only_a_friend_whose_invite_stands_has_a_form(town):
-    conn, _, visitor = town
+def test_only_a_friend_whose_invite_stands_has_a_form(conn, visitor):
     people = People(conn)
     mossy = people.add("Mossy", NOW - timedelta(days=1))
     Letters(conn).leave(mossy.id, NOW - timedelta(hours=1), "Not checked yet.")

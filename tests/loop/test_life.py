@@ -3,7 +3,6 @@ from datetime import timedelta
 import pytest
 from loop_town import AFTERNOON, TOWN, Prefer, feed, live, local, make_loop
 
-from hearth import storage
 from hearth.loop.life import STALE_EASE
 from hearth.resident.growth import Growth, Snapshot
 from hearth.resident.needs import NEED_RULES
@@ -13,16 +12,14 @@ from hearth.town.clock import ManualClock
 # --- How its needs move -----------------------------------------------------------
 
 
-def test_staying_up_at_night_tires_it_faster_than_the_afternoon(tmp_path):
+def test_staying_up_at_night_tires_it_faster_than_the_afternoon(new_conn):
     def rest_after_an_hour(start):
-        connection = storage.connect(tmp_path / f"{start.hour}.sqlite3")
+        connection = new_conn(f"{start.hour}")
         clock = ManualClock(start)
         loop = make_loop(connection, clock, Prefer("tidy the den"))
         loop.world.state.location = "home"
         live(loop, clock, hours=1)
-        level = loop.needs.levels["rest"]
-        connection.close()
-        return level
+        return loop.needs.levels["rest"]
 
     afternoon = rest_after_an_hour(AFTERNOON)
     night = rest_after_an_hour(local(2026, 11, 27, 22))
@@ -92,9 +89,9 @@ def test_a_little_of_it_yesterday_is_fine(conn):
     assert loop.world.stale == frozenset()
 
 
-def test_a_stale_activity_eases_needs_half_as_much(tmp_path):
-    def expression_after_tinkering(path, stale):
-        connection = storage.connect(path)
+def test_a_stale_activity_eases_needs_half_as_much(new_conn):
+    def expression_after_tinkering(stale):
+        connection = new_conn("stale" if stale else "fresh")
         growth = tinkered_yesterday(connection, hours=4 if stale else 0)
         clock = ManualClock(AFTERNOON)
         loop = make_loop(
@@ -103,10 +100,8 @@ def test_a_stale_activity_eases_needs_half_as_much(tmp_path):
         loop.world.state.location = "workshop"
         loop.needs.levels["expression"] = 0.9
         live(loop, clock, hours=0.75)
-        level = loop.needs.levels["expression"]
-        connection.close()
-        return level
+        return loop.needs.levels["expression"]
 
-    fresh = expression_after_tinkering(tmp_path / "fresh.sqlite3", stale=False)
-    stale = expression_after_tinkering(tmp_path / "stale.sqlite3", stale=True)
+    fresh = expression_after_tinkering(stale=False)
+    stale = expression_after_tinkering(stale=True)
     assert 0.9 - stale == pytest.approx((0.9 - fresh) * STALE_EASE, abs=0.02)

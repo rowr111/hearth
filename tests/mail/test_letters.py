@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.mail.board import Board
 from hearth.mail.letters import (
     MAX_LETTER_CHARS,
@@ -18,10 +17,8 @@ MORNING = datetime(2026, 11, 27, 9, tzinfo=UTC)
 
 
 @pytest.fixture
-def letters(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Letters(conn)
-    conn.close()
+def letters(conn):
+    return Letters(conn)
 
 
 def test_a_note_waits_in_the_mailbox_until_it_is_read(letters):
@@ -121,8 +118,8 @@ def test_a_friend_s_own_notes_not_passed_are_shown_to_them_alone(letters):
     ]
 
 
-def test_only_a_note_that_passed_answers_a_pin(letters):
-    board = Board(letters.conn)
+def test_only_a_note_that_passed_answers_a_pin(letters, conn):
+    board = Board(conn)
     pin = board.pin(MORNING, "wish", "I wish for a lantern.")
     discarded = letters.leave("friend", MORNING, "Here is a lantern.", pin.id)
     letters.screened(discarded, False, MORNING)
@@ -360,8 +357,8 @@ def test_a_reply_needs_the_letters_of_one_conversation(letters):
             letters.reply(answering, MORNING, "Hello both!")
 
 
-def test_a_note_can_answer_something_on_the_noticeboard(letters):
-    pin_id = letters.conn.execute(
+def test_a_note_can_answer_something_on_the_noticeboard(letters, conn):
+    pin_id = conn.execute(
         "INSERT INTO wishes (at, kind, text) VALUES ('2026-11-27T09:00:00+00:00', 'wish', 'a pond')"
     ).lastrowid
     note = letters.leave(KEEPER, MORNING, "I will dig one!", about_wish=pin_id)
@@ -369,8 +366,8 @@ def test_a_note_can_answer_something_on_the_noticeboard(letters):
     assert letters.leave(KEEPER, MORNING, "just hello").about_wish is None
 
 
-def test_a_pin_counts_as_answered_once_a_note_about_it_is_sent(letters):
-    pin_id = letters.conn.execute(
+def test_a_pin_counts_as_answered_once_a_note_about_it_is_sent(letters, conn):
+    pin_id = conn.execute(
         "INSERT INTO wishes (at, kind, text) VALUES ('2026-11-27T09:00:00+00:00', 'wish', 'a pond')"
     ).lastrowid
     assert letters.answered_pins() == set()
@@ -403,17 +400,17 @@ def test_only_notes_it_has_read_from_that_person_can_be_reread(letters):
     assert letters.read_from("friend") == []
 
 
-def test_one_person_s_read_note_times_are_found_by_their_index(letters):
+def test_one_person_s_read_note_times_are_found_by_their_index(letters, conn):
     mine = letters.leave(KEEPER, MORNING, "Mine.")
     theirs = letters.leave("friend", MORNING + timedelta(hours=1), "Theirs.")
     letters.mark_read([mine, theirs], MORNING + timedelta(hours=2))
     ran = []
-    letters.conn.set_trace_callback(ran.append)
+    conn.set_trace_callback(ran.append)
     assert letters.read_note_times(KEEPER) == {KEEPER: [MORNING]}
-    letters.conn.set_trace_callback(None)
+    conn.set_trace_callback(None)
 
     [query] = ran
-    plan = letters.conn.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()
+    plan = conn.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()
     assert any("letters_by_person" in row["detail"] for row in plan)
 
 
@@ -514,8 +511,8 @@ def test_the_conversations_before_the_latest_are_found_and_then_their_letters(
     assert ids(letters.these_conversations([waiting.id])) == [[]]
 
 
-def test_each_person_who_answers_a_pin_has_a_conversation_of_their_own(letters):
-    pin = Board(letters.conn).pin(MORNING, "question", "Which tree do you like?")
+def test_each_person_who_answers_a_pin_has_a_conversation_of_their_own(letters, conn):
+    pin = Board(conn).pin(MORNING, "question", "Which tree do you like?")
     mine = letters.leave(KEEPER, MORNING, "The willow.", about_wish=pin.id)
     theirs = letters.leave("friend", MORNING, "An oak.", about_wish=pin.id)
     discarded = letters.leave("other", MORNING, "Something else.", about_wish=pin.id)

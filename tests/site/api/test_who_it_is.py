@@ -50,12 +50,11 @@ from hearth.thinking.budget import Budget, Usage
 from hearth.town.clock import ManualClock, day_number, day_of, reflection_day
 
 
-def test_the_character_sheet_shows_yours_beside_its_own(world):
-    conn, context = world
+def test_the_character_sheet_shows_yours_beside_its_own(conn, after_a_turn):
     Character(conn, RESIDENT).revise(
         [ProposedLine("I hum when I am busy.", "hummed the whole time")], [], DAY, NOW
     )
-    sheet = who_it_is(context)["sheet"]
+    sheet = who_it_is(after_a_turn)["sheet"]
     assert sheet["count"] == "2 written, 1 added by Juniper"
     assert sheet["written"]["items"] == [
         {
@@ -65,7 +64,7 @@ def test_the_character_sheet_shows_yours_beside_its_own(world):
         },
         {"said": {"text": "Juniper fears boredom."}, "locked": None, "first": None},
     ]
-    since = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
+    since = day_in_sentence(after_a_turn.words, day_of(date(2026, 11, 27)))
     assert sheet["own"]["items"] == [
         {
             "said": {"text": "I hum when I am busy."},
@@ -74,40 +73,37 @@ def test_the_character_sheet_shows_yours_beside_its_own(world):
     ]
 
 
-def test_the_sheet_in_japanese_shows_translations_or_marks_english(world):
-    conn, context = world
+def test_the_sheet_in_japanese_shows_translations_or_marks_english(conn, after_a_turn):
     translate(conn, "Juniper mends broken things.", ja="Juniper wa naosu.")
-    lines = who_it_is(in_japanese(context))["sheet"]["written"]["items"]
+    lines = who_it_is(in_japanese(after_a_turn))["sheet"]["written"]["items"]
     assert [line["said"] for line in lines] == [
         {"text": "Juniper wa naosu."},
         {"text": "Juniper fears boredom.", "lang": "en"},
     ]
 
 
-def test_a_line_of_yours_it_reworded_shows_how_it_was_first_written(world):
-    conn, context = world
+def test_a_line_of_yours_it_reworded_shows_how_it_was_first_written(conn, after_a_turn):
     character = Character(conn, RESIDENT)
     _, boredom = character.owners_lines()
     words = "Juniper fears boredom, most of all on rainy days."
     reworded = ProposedLine(words, "hummed the whole time", boredom.id)
     character.revise([reworded], [], DAY, NOW)
-    [_, line] = who_it_is(context)["sheet"]["written"]["items"]
+    [_, line] = who_it_is(after_a_turn)["sheet"]["written"]["items"]
     assert line == {
         "said": {"text": words},
         "locked": None,
         "first": 'As you first wrote it: "Juniper fears boredom."',
     }
-    anyone = replace(context, viewer=Viewer(person=None))
+    anyone = replace(after_a_turn, viewer=Viewer(person=None))
     [_, seen] = who_it_is(anyone)["sheet"]["written"]["items"]
     assert seen["first"] == 'As the Keeper first wrote it: "Juniper fears boredom."'
 
 
-def test_a_line_of_yours_it_let_go_of_shows_in_how_it_changed(world):
-    conn, context = world
+def test_a_line_of_yours_it_let_go_of_shows_in_how_it_changed(conn, after_a_turn):
     character = Character(conn, RESIDENT)
     _, boredom = character.owners_lines()
     character.revise([], [LetGo(boredom.id, "a pale moth circling")], DAY, NOW)
-    shown = who_it_is(context)
+    shown = who_it_is(after_a_turn)
     [line] = shown["sheet"]["written"]["items"]
     assert line["said"] == {"text": "Juniper mends broken things."}
     # Only its letting go: writing the owner's lines in was no change of its.
@@ -118,12 +114,13 @@ def test_a_line_of_yours_it_let_go_of_shows_in_how_it_changed(world):
     )
     why = 'which "a pale moth circling" showed no longer fit'
     assert change["detail"] == f"a line you wrote, {why}"
-    [seen] = who_it_is(replace(context, viewer=Viewer(person=None)))["changes"]["items"]
+    [seen] = who_it_is(replace(after_a_turn, viewer=Viewer(person=None)))["changes"][
+        "items"
+    ]
     assert seen["detail"] == f"a line the Keeper wrote, {why}"
 
 
-def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
-    conn, context = world
+def test_how_it_changed_lists_lines_and_beliefs_newest_first(conn, after_a_turn):
     character = Character(conn, RESIDENT)
     character.revise(
         [
@@ -143,7 +140,7 @@ def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
         growth.record(NOW, nap, Snapshot(nap.label, NOW, 0.4, {}), 0.6, {}, 0.4)
     Beliefs(conn).replace([ProposedBelief("Naps restore me.", nap.label, "lifts")], NOW)
 
-    shown = who_it_is(context)
+    shown = who_it_is(after_a_turn)
     changes = shown["changes"]["items"]
     kinds = [(change["kind"], change["said"]["text"]) for change in changes]
     assert kinds.index(("came to believe", "Naps restore me.")) < kinds.index(
@@ -161,8 +158,9 @@ def test_how_it_changed_lists_lines_and_beliefs_newest_first(world):
     )
 
 
-def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes_stand_apart(world):
-    conn, context = world
+def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes_stand_apart(
+    conn, after_a_turn
+):
     Threads(conn).revise(
         [
             ProposedThread(
@@ -176,12 +174,12 @@ def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes_stand_apart(world):
         NOW - timedelta(days=1),
     )
     # Until it leaves itself notes, there are none to show.
-    assert who_it_is(context)["notes"] is None
+    assert who_it_is(after_a_turn)["notes"] is None
     Nights(conn).record(
         NOW.date() - timedelta(days=1), NOW, "A good day.", ("Oil the hinge.",)
     )
-    shown = who_it_is(context)
-    since = day_in_sentence(context.words, day_of(date(2026, 11, 26)))
+    shown = who_it_is(after_a_turn)
+    since = day_in_sentence(after_a_turn.words, day_of(date(2026, 11, 26)))
     assert shown["mind"]["items"] == [
         {
             "text": "tell the Keeper about the lamp (a promise to the Keeper)",
@@ -194,8 +192,7 @@ def test_on_its_mind_shows_open_threads_and_tomorrow_s_notes_stand_apart(world):
     }
 
 
-def test_a_promise_to_a_friend_names_them_by_their_username(world):
-    conn, context = world
+def test_a_promise_to_a_friend_names_them_by_their_username(conn, after_a_turn):
     mossy = People(conn).add("Mossy", NOW - timedelta(days=2))
     Threads(conn).revise(
         [
@@ -206,12 +203,11 @@ def test_a_promise_to_a_friend_names_them_by_their_username(world):
         ["I said I would."],
         NOW - timedelta(days=1),
     )
-    [thread] = who_it_is(context)["mind"]["items"]
+    [thread] = who_it_is(after_a_turn)["mind"]["items"]
     assert thread["text"] == "draw Mossy the stream (a promise to Mossy)"
 
 
-def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
-    conn, context = world
+def test_interests_show_their_stage_and_the_nights_that_fed_them(conn, after_a_turn):
     interests = Interests(conn)
     day = reflection_day(NOW)
     for offset in (3, 1):
@@ -231,25 +227,24 @@ def test_interests_show_their_stage_and_the_nights_that_fed_them(world):
     gone = interests.fade(day, NOW)
     assert [i.name for i in gone.dropped] == ["the moon"]
     interests.revise([ProposedInterest("lamps", "fixed the lamp")], [], DAY, day, NOW)
-    into = who_it_is(context)["into"]
+    into = who_it_is(after_a_turn)["into"]
     stages = {item["said"]["text"]: item["stage"] for item in into["items"]}
     assert stages == {"moths": "curious", "lamps": "a spark"}
     moths = next(item for item in into["items"] if item["said"]["text"] == "moths")
     assert moths["label"] == "fed on 2 of the last 14 nights"
     assert len(moths["nights"]) == HOBBY_WITHIN.days
-    assert moths["nights"][-1]["day"] == day_label(context.words, day_of(day))
+    assert moths["nights"][-1]["day"] == day_label(after_a_turn.words, day_of(day))
     fed = [night["fed"] for item in into["items"] for night in item["nights"]]
     assert fed.count(True) == 3
-    until = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
+    until = day_in_sentence(after_a_turn.words, day_of(date(2026, 11, 27)))
     assert into["former"] == f"Used to be into: the moon (until {until})"
     interests.hold_to(1, day)
-    into = who_it_is(context)["into"]
+    into = who_it_is(after_a_turn)["into"]
     stages = {item["said"]["text"]: item["stage"] for item in into["items"]}
     assert stages["lamps"] == "fading, too tired to keep it up"
 
 
-def test_mastered_interests_say_so_fading_or_let_go(world):
-    conn, context = world
+def test_mastered_interests_say_so_fading_or_let_go(conn, after_a_turn):
     interests = Interests(conn)
     day = reflection_day(NOW)
 
@@ -268,22 +263,21 @@ def test_mastered_interests_say_so_fading_or_let_go(world):
     interests.seed(["the moon"], NOW - timedelta(days=70))
     conn.execute("UPDATE interests SET mastered_at = formed_at WHERE name = 'the moon'")
     assert [i.name for i in interests.fade(day, NOW).dropped] == ["the moon"]
-    into = who_it_is(context)["into"]
+    into = who_it_is(after_a_turn)["into"]
     stages = {item["said"]["text"]: item["stage"] for item in into["items"]}
     assert stages == {"moths": "mastered, fading", "kites": "mastered"}
-    until = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
+    until = day_in_sentence(after_a_turn.words, day_of(date(2026, 11, 27)))
     assert into["former"] == f"Used to be into: the moon (mastered, until {until})"
 
 
-def test_practice_and_today_s_spending(world):
-    conn, context = world
+def test_practice_and_today_s_spending(conn, after_a_turn):
     practice = Practice(conn)
     for hours in (2, 1):
         practice.go("tinkering", NOW - timedelta(hours=hours))
     Budget(conn, ManualClock(NOW), 3.0, PRICES).record(
         SMALL, Usage(input_tokens=1_000_000, output_tokens=0)
     )
-    shown = who_it_is(context)
+    shown = who_it_is(after_a_turn)
     [tinkering] = shown["practice"]["items"]
     assert tinkering["said"] == {"text": "tinkering"}
     assert tinkering["status"] == "2 goes, new to it"
@@ -294,24 +288,22 @@ def test_practice_and_today_s_spending(world):
     }
 
 
-def test_what_translating_the_pages_has_cost_today(world):
-    conn, context = world
+def test_what_translating_the_pages_has_cost_today(conn, after_a_turn):
     Budget(conn, ManualClock(NOW), 3.0, PRICES).record(
         SMALL, Usage(input_tokens=0, output_tokens=100_000), True
     )
-    spending = who_it_is(context)["spending"]
+    spending = who_it_is(after_a_turn)["spending"]
     assert spending["translating"] == (
         "Translating the pages: $0.05 of at most $0.30 today."
     )
     assert spending["spent"] == "$0.05 of $3.00 so far today, over 1 call."
-    japanese = in_japanese(context)
+    japanese = in_japanese(after_a_turn)
     said = japanese.words.say("self.translating", spent="$0.05", ceiling="$0.30")
     assert who_it_is(japanese)["spending"]["translating"] == said
 
 
-def test_the_sheet_count_and_spending_in_japanese(world):
-    _, context = world
-    japanese = in_japanese(context)
+def test_the_sheet_count_and_spending_in_japanese(after_a_turn):
+    japanese = in_japanese(after_a_turn)
     words = japanese.words
     shown = who_it_is(japanese)
     assert shown["sheet"]["count"] == words.say(
@@ -322,8 +314,7 @@ def test_the_sheet_count_and_spending_in_japanese(world):
     assert shown["sheet"]["written"]["items"][0]["locked"] == words.say("self.locked")
 
 
-def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):
-    conn, context = world
+def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(conn, after_a_turn):
     crafts = Crafts(conn, TOWN)
     day = [*DAY, "I found a smooth piece of driftwood."]
     for name in ("whittling", "weaving"):
@@ -335,8 +326,8 @@ def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):
     Practice(conn).go("whittling", NOW - timedelta(hours=1))
     crafts.add_note(NOW, "whittling", "The knife <slipped> & I nicked the bark.")
     crafts.add_note(NOW, "tinkering", "The spring held.")
-    practice = who_it_is(context)["practice"]
-    since = day_in_sentence(context.words, day_of(date(2026, 11, 27)))
+    practice = who_it_is(after_a_turn)["practice"]
+    since = day_in_sentence(after_a_turn.words, day_of(date(2026, 11, 27)))
     [whittling] = [c for c in practice["items"] if c["said"]["text"] == "whittling"]
     assert whittling["status"] == f"1 go, new to it, its own since {since}"
     assert whittling["note"] == {"text": "The knife <slipped> & I nicked the bark."}
@@ -351,21 +342,19 @@ def test_its_own_crafts_with_its_latest_note_and_an_ask_waiting(world):
     ]
 
 
-def test_a_craft_of_its_own_not_yet_tried_is_shown_too(world):
-    conn, context = world
+def test_a_craft_of_its_own_not_yet_tried_is_shown_too(conn, after_a_turn):
     crafts = Crafts(conn, TOWN)
     craft = crafts.ask(
         ProposedCraft("whittling", "workshop", "why", "a pale moth circling"), DAY, NOW
     )
     crafts.answer(craft.id, True, NOW)
-    practice = who_it_is(context)["practice"]
+    practice = who_it_is(after_a_turn)["practice"]
     [whittling] = practice["items"]
     assert whittling["status"].startswith("not tried yet, its own since")
     assert practice["asking"] is None
 
 
-def test_crafts_show_their_level_rust_and_when_one_was_set_aside(world):
-    conn, context = world
+def test_crafts_show_their_level_rust_and_when_one_was_set_aside(conn, after_a_turn):
     practice = Practice(conn)
     for go in range(12):
         practice.go("tinkering", NOW - timedelta(days=20, hours=go))
@@ -379,17 +368,16 @@ def test_crafts_show_their_level_rust_and_when_one_was_set_aside(world):
     crafts.set_aside_idle(NOW - timedelta(days=2), lambda name: None)
     statuses = {
         item["said"]["text"]: item["status"]
-        for item in who_it_is(context)["practice"]["items"]
+        for item in who_it_is(after_a_turn)["practice"]["items"]
     }
-    aside = day_in_sentence(context.words, day_number(NOW - timedelta(days=2)))
+    aside = day_in_sentence(after_a_turn.words, day_number(NOW - timedelta(days=2)))
     assert statuses == {
         "tinkering": "12 goes, getting the hang of it, but rusty",
         "whittling": f"not tried yet, set aside since {aside}",
     }
 
 
-def test_each_craft_shows_what_it_has_worked_out(world):
-    conn, context = world
+def test_each_craft_shows_what_it_has_worked_out(conn, after_a_turn):
     Practice(conn).go("tinkering", NOW - timedelta(hours=2))
     know_how = KnowHow(conn)
     know_how.revise(
@@ -401,16 +389,17 @@ def test_each_craft_shows_what_it_has_worked_out(world):
         NOW,
     )
     know_how.go_hazy("tinkering", count=1)
-    [tinkering] = who_it_is(context)["practice"]["items"]
+    [tinkering] = who_it_is(after_a_turn)["practice"]["items"]
     assert tinkering["tips"] == [
         {"said": {"text": "Oil a <spring> first."}, "hazy": "(hazy)"},
         {"said": {"text": "Work by the lamp."}, "hazy": None},
     ]
 
 
-def test_what_it_has_said_about_itself_is_shown_with_what_it_is_about(world):
-    conn, context = world
-    settled = who_it_is(context)["settled"]
+def test_what_it_has_said_about_itself_is_shown_with_what_it_is_about(
+    conn, after_a_turn
+):
+    settled = who_it_is(after_a_turn)["settled"]
     assert settled["items"] == []
     assert settled["nothing"] == "Nothing settled yet."
     Settled(conn).revise(
@@ -422,8 +411,8 @@ def test_what_it_has_said_about_itself_is_shown_with_what_it_is_about(world):
         DAY,
         NOW,
     )
-    since = day_in_sentence(context.words, day_number(NOW))
-    assert who_it_is(context)["settled"]["items"] == [
+    since = day_in_sentence(after_a_turn.words, day_number(NOW))
+    assert who_it_is(after_a_turn)["settled"]["items"] == [
         {
             "said": {"text": "I like moths."},
             "status": f"moths <at night>, since {since}",
@@ -431,9 +420,8 @@ def test_what_it_has_said_about_itself_is_shown_with_what_it_is_about(world):
     ]
 
 
-def test_what_it_thinks_and_used_to_think_are_shown(world):
-    conn, context = world
-    thinks = who_it_is(context)["thinks"]
+def test_what_it_thinks_and_used_to_think_are_shown(conn, after_a_turn):
+    thinks = who_it_is(after_a_turn)["thinks"]
     assert (thinks["items"], thinks["nothing"], thinks["usedTo"]) == (
         [],
         "No views yet.",
@@ -448,8 +436,8 @@ def test_what_it_thinks_and_used_to_think_are_shown(world):
         "place:garden", "The garden is quiet.", "I hummed the whole time", "it rained"
     )
     views.revise([second], said, names, reflection_day(NOW), NOW)
-    thinks = who_it_is(context)["thinks"]
-    day = day_in_sentence(context.words, day_number(NOW))
+    thinks = who_it_is(after_a_turn)["thinks"]
+    day = day_in_sentence(after_a_turn.words, day_number(NOW))
     assert thinks["items"] == [
         {
             "said": {"text": "The garden is quiet."},
@@ -467,24 +455,26 @@ def test_what_it_thinks_and_used_to_think_are_shown(world):
     }
 
 
-def test_who_it_is_names_the_keeper_and_keeps_what_the_day_costs_to_the_owner(world):
-    _, owner = world
-    visitor = replace(owner, viewer=Viewer(person=None))
+def test_who_it_is_names_the_keeper_and_keeps_what_the_day_costs_to_the_owner(
+    after_a_turn,
+):
+    visitor = replace(after_a_turn, viewer=Viewer(person=None))
     shown = who_it_is(visitor)
     assert shown["sheet"]["own"]["nothing"] == (
         "Nothing yet: Juniper is still who the Keeper wrote."
     )
     assert shown["spending"] is None
     assert "so far today" not in json.dumps(shown)
-    shown = who_it_is(owner)
+    shown = who_it_is(after_a_turn)
     assert shown["sheet"]["own"]["nothing"] == (
         "Nothing yet: Juniper is still who you wrote."
     )
     assert shown["spending"] is not None
 
 
-def test_the_ask_to_learn_a_craft_asks_the_keeper_with_no_way_to_answer(world):
-    conn, owner = world
+def test_the_ask_to_learn_a_craft_asks_the_keeper_with_no_way_to_answer(
+    conn, after_a_turn
+):
     asked = Crafts(conn, TOWN).ask(
         ProposedCraft(
             "whittling", "workshop", "I want to shape sticks.", "a smooth piece of"
@@ -493,7 +483,7 @@ def test_the_ask_to_learn_a_craft_asks_the_keeper_with_no_way_to_answer(world):
         NOW,
     )
     assert asked is not None
-    visitor = replace(owner, viewer=Viewer(person=None))
+    visitor = replace(after_a_turn, viewer=Viewer(person=None))
     assert who_it_is(visitor)["practice"]["asking"] == [
         "Asking the Keeper if it can learn ",
         {"said": {"text": "whittling"}},
@@ -501,5 +491,5 @@ def test_the_ask_to_learn_a_craft_asks_the_keeper_with_no_way_to_answer(world):
     ]
     assert "/note" not in json.dumps(who_it_is(visitor))
     assert {"link": {"href": "/note", "text": "answer on the note page"}} in (
-        who_it_is(owner)["practice"]["asking"]
+        who_it_is(after_a_turn)["practice"]["asking"]
     )

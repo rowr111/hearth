@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import datetime, timedelta
 
 import pytest
@@ -148,20 +149,16 @@ def test_nothing_is_allowed_on_a_zero_allowance(conn):
     assert not budget.allows(SMALL)
 
 
-def test_recording_a_cost_after_someone_else_wrote_meanwhile_still_saves(tmp_path):
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
-    other = storage.connect(path)
-    try:
-        budget = budget_of(conn, 3.0)
+def test_recording_a_cost_after_someone_else_wrote_meanwhile_still_saves(
+    conn, database
+):
+    budget = budget_of(conn, 3.0)
+    with closing(storage.connect(database)) as other:
         conn.execute("SELECT name FROM state").fetchall()  # a read, left open
         with other:  # meanwhile, as the note page might
             storage.save_state(other, "elsewhere", {"wrote": True}, MORNING)
         budget.record(SMALL, Usage(input_tokens=1200, output_tokens=300))
         assert Budget(other, ManualClock(MORNING), 3.0).calls_today() == 1
-    finally:
-        conn.close()
-        other.close()
 
 
 # --- Translating the pages --------------------------------------------------------

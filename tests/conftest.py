@@ -1,7 +1,12 @@
-"""Fixtures every test can use: a fresh database of its own. And in every test, a
-request tried again is tried again at once, so no test waits."""
+"""Fixtures every test can use: a new database of its own, copied from one migrated
+once, and the web, faked. And in every test, a request tried again is tried again at
+once, so no test waits."""
+
+import shutil
+from contextlib import ExitStack, closing
 
 import pytest
+from fakes import FakeWeb
 
 from hearth import outbound, storage
 
@@ -12,18 +17,43 @@ def no_waiting(monkeypatch):
     monkeypatch.setattr(outbound, "TRY_AGAIN_AFTER", 0)
 
 
-@pytest.fixture
-def conn(tmp_path):
-    """A connection to a new database, closed after the test."""
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
+@pytest.fixture(scope="session")
+def migrated(tmp_path_factory):
+    """A new database, made once per test worker for the tests to copy."""
+    path = tmp_path_factory.mktemp("migrated") / "hearth.sqlite3"
+    storage.connect(path).close()
+    return path
 
 
 @pytest.fixture
-def database(tmp_path):
-    """A new database's path, and a connection to it, closed after the test."""
-    path = tmp_path / "hearth.sqlite3"
-    connection = storage.connect(path)
-    yield path, connection
-    connection.close()
+def database(tmp_path, migrated):
+    """The path of the test's own new database."""
+    return shutil.copyfile(migrated, tmp_path / "hearth.sqlite3")
+
+
+@pytest.fixture
+def conn(database):
+    """A connection to the test's database, closed after the test."""
+    with closing(storage.connect(database)) as connection:
+        yield connection
+
+
+@pytest.fixture
+def new_conn(tmp_path, migrated):
+    """Opens another new database of the test's own, by name; each is closed after
+    the test."""
+    with ExitStack() as opened:
+
+        def open_new(name):
+            path = shutil.copyfile(migrated, tmp_path / f"{name}.sqlite3")
+            return opened.enter_context(closing(storage.connect(path)))
+
+        yield open_new
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """The web, faked, so no request leaves the machine."""
+    fake = FakeWeb()
+    monkeypatch.setattr(outbound.urllib.request, "urlopen", fake.urlopen)
+    return fake

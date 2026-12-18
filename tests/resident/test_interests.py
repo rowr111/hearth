@@ -2,7 +2,6 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.resident.interests import (
     DROPPED_AFTER,
     FADED_DROPPED_AFTER,
@@ -33,10 +32,8 @@ def night(day):
 
 
 @pytest.fixture
-def interests(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Interests(conn, names=["Juniper", "the Keeper"])
-    conn.close()
+def interests(conn):
+    return Interests(conn, names=["Juniper", "the Keeper"])
 
 
 def new(name, evidence="a pale moth circling"):

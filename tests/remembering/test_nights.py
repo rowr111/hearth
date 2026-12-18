@@ -2,17 +2,14 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.remembering.nights import Night, Nights
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
 
 
 @pytest.fixture
-def nights(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Nights(conn)
-    conn.close()
+def nights(conn):
+    return Nights(conn)
 
 
 def test_a_night_is_kept_with_its_summary_and_notes(nights):

@@ -5,7 +5,6 @@ import pytest
 from fakes import RESIDENT as IDENTITY
 from fakes import RESIDENT_LINES
 
-from hearth import storage
 from hearth.resident.character import (
     MAX_LINE_CHARS,
     MAX_OWN_LINES,
@@ -25,11 +24,9 @@ DAY = [
 
 
 @pytest.fixture
-def unseeded(tmp_path):
+def unseeded(conn):
     """Its character before the owner's lines are written in."""
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Character(conn, IDENTITY)
-    conn.close()
+    return Character(conn, IDENTITY)
 
 
 @pytest.fixture
@@ -247,15 +244,15 @@ def test_a_new_line_that_copies_a_locked_one_is_not_taken(unseeded, text):
 # --- Fading -----------------------------------------------------------------------
 
 
-def test_a_line_nothing_bears_out_for_too_long_fades_but_is_kept_on_record(character):
+def test_a_line_nothing_bears_out_for_too_long_fades_but_is_kept_on_record(
+    character, conn
+):
     character.revise([new("I hum when I am busy.")], [], DAY, NIGHT)
     assert character.drop_unsupported(NIGHT + UNSUPPORTED_FOR) == []
     [faded] = character.drop_unsupported(NIGHT + UNSUPPORTED_FOR + timedelta(hours=1))
     assert faded.text == "I hum when I am busy."
     assert character.own_lines() == []
-    [row] = character.conn.execute(
-        "SELECT dropped_at FROM character_lines WHERE given IS NULL"
-    )
+    [row] = conn.execute("SELECT dropped_at FROM character_lines WHERE given IS NULL")
     assert row["dropped_at"] is not None
 
 
@@ -288,16 +285,14 @@ def test_names_never_count_toward_the_ceiling(character):
     assert len(character.revise(lines, [], DAY, NIGHT).added) == MAX_OWN_LINES
 
 
-def test_its_names_in_other_languages_never_count_either(tmp_path):
+def test_its_names_in_other_languages_never_count_either(conn):
     named = replace(IDENTITY, names={"ja": {"name": "June", "keeper": "Kitty"}})
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
     lines = [
         new("June likes Kitty's handwriting."),
         new("June writes to Kitty often."),
         new("June wonders what Kitty is like."),
     ]
     added = Character(conn, named).revise(lines, [], DAY, NIGHT).added
-    conn.close()
     assert len(added) == MAX_OWN_LINES
 
 

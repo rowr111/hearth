@@ -308,7 +308,7 @@ def test_a_rejected_key_is_logged_as_an_error(budget, caplog):
 # --- With a job ---------------------------------------------------------------------
 
 
-def test_the_translator_reads_its_json_through_a_local_model_s_thinking(tmp_path):
+def test_the_translator_reads_its_json_through_a_local_model_s_thinking(conn):
     answer = {
         "texts": [
             {"number": 1, "language": "en", "en": "", "ja": "mizu o yatta."},
@@ -322,22 +322,18 @@ def test_the_translator_reads_its_json_through_a_local_model_s_thinking(tmp_path
     provider = OpenAICompatibleProvider(
         client, local.writing, local.routine, effort=False, length="max_tokens"
     )
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    try:
-        budget = Budget(conn, ManualClock(NOW), 3.0, MODELS.prices(local))
-        resident = Identity("Juniper", "raccoon")
-        translator = ModelTranslator(Brain(provider, budget), resident, {})
-        texts = [("I watered the herbs.", "a line in {resident}'s feed")]
-        translated = translator.translate(texts)
-        assert translated == {
-            "I watered the herbs.": {
-                "en": "I watered the herbs.",
-                "ja": "mizu o yatta.",
-            }
+    budget = Budget(conn, ManualClock(NOW), 3.0, MODELS.prices(local))
+    resident = Identity("Juniper", "raccoon")
+    translator = ModelTranslator(Brain(provider, budget), resident, {})
+    texts = [("I watered the herbs.", "a line in {resident}'s feed")]
+    translated = translator.translate(texts)
+    assert translated == {
+        "I watered the herbs.": {
+            "en": "I watered the herbs.",
+            "ja": "mizu o yatta.",
         }
-        sent = client.calls[0]
-        assert sent["model"] == "qwen"
-        assert sent["response_format"]["type"] == "json_schema"
-        assert (budget.calls_today(), budget.spent_today()) == (1, 0.0)
-    finally:
-        conn.close()
+    }
+    sent = client.calls[0]
+    assert sent["model"] == "qwen"
+    assert sent["response_format"]["type"] == "json_schema"
+    assert (budget.calls_today(), budget.spent_today()) == (1, 0.0)

@@ -9,7 +9,6 @@ from datetime import datetime
 import pytest
 from fakes import PRICES, RESIDENT, ROUTINE_MODEL, FakeProvider
 
-from hearth import storage
 from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
 from hearth.thinking.prompts import Surroundings
@@ -55,13 +54,6 @@ def made(name="a blue feather", rest="caught in the reeds"):
 
 def answer(text, stopped="done"):
     return Answer(text, stopped, "end")
-
-
-@pytest.fixture
-def conn(tmp_path):
-    connection = storage.connect(tmp_path / "hearth.sqlite3")
-    yield connection
-    connection.close()
 
 
 def finder(conn, *answers, allowance=3.0):

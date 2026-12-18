@@ -33,8 +33,7 @@ def unchecked_note(conn):
     Letters(conn).leave(mossy.id, NOW, "Call me on 555-0100!")
 
 
-def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(town):
-    _, owner, _ = town
+def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(owner):
     shown = frame(owner)
     assert shown["lang"] == "en"
     assert shown["title"] == "hearth: Juniper"
@@ -45,14 +44,12 @@ def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(town):
     assert shown["menu"][-1] == {"path": "/about", "label": "About"}
 
 
-def test_the_owner_s_menu_says_nothing_of_a_note_not_checked_yet(town):
-    conn, owner, _ = town
+def test_the_owner_s_menu_says_nothing_of_a_note_not_checked_yet(conn, owner):
     unchecked_note(conn)
     assert {"path": "/friends", "label": "Friends"} in frame(owner)["menu"]
 
 
-def test_the_public_frame_has_the_letters_and_none_of_the_owner_s_pages(town):
-    conn, _, visitor = town
+def test_the_public_frame_has_the_letters_and_none_of_the_owner_s_pages(conn, visitor):
     unchecked_note(conn)
     menu = frame(visitor)["menu"]
     assert [link["path"] for link in menu] == [
@@ -64,17 +61,16 @@ def test_the_public_frame_has_the_letters_and_none_of_the_owner_s_pages(town):
     ]
 
 
-@pytest.mark.parametrize(("who", "note"), [(1, "/note"), (2, "/letters")])
+@pytest.mark.parametrize(("who", "note"), [("owner", "/note"), ("visitor", "/letters")])
 def test_where_a_note_and_a_gift_are_left_are_in_the_menu_only_on_a_phone(
-    town, who, note
+    request, who, note
 ):
-    menu = frame(town[who])["menu"]
+    menu = frame(request.getfixturevalue(who))["menu"]
     assert [link["path"] for link in menu if link.get("phone")] == [note, "/?gift=1"]
     assert [link["path"] for link in menu if link.get("loggedIn")] == ["/?gift=1"]
 
 
-def test_the_language_picker_s_choices_come_as_text_not_html(town):
-    _, owner, _ = town
+def test_the_language_picker_s_choices_come_as_text_not_html(owner):
     assert frame(owner)["languages"] == {
         "label": "Language",
         "choices": [
@@ -84,8 +80,7 @@ def test_the_language_picker_s_choices_come_as_text_not_html(town):
     }
 
 
-def test_the_frame_gives_the_speaker_s_words_for_the_pages_that_show_it(town):
-    _, owner, visitor = town
+def test_the_frame_gives_the_speaker_s_words_for_the_pages_that_show_it(owner, visitor):
     speaker = {
         "label": "Sound",
         "on": "Sound on",
@@ -97,8 +92,7 @@ def test_the_frame_gives_the_speaker_s_words_for_the_pages_that_show_it(town):
     assert frame(visitor)["speaker"] == speaker
 
 
-def test_the_frame_in_japanese_is_worded_in_japanese(town):
-    _, owner, _ = town
+def test_the_frame_in_japanese_is_worded_in_japanese(owner):
     japanese = in_japanese(owner)
     english = owner.words
     shown = frame(japanese)
@@ -114,8 +108,9 @@ def test_the_frame_in_japanese_is_worded_in_japanese(town):
         assert shown["speaker"][key] != english.say(f"speaker.{key}")
 
 
-def test_the_frame_gives_the_words_for_a_page_that_fails_and_who_is_shown_why(town):
-    _, owner, visitor = town
+def test_the_frame_gives_the_words_for_a_page_that_fails_and_who_is_shown_why(
+    owner, visitor
+):
     words = owner.words
     for viewer in (owner, visitor):
         assert frame(viewer)["error"] == {
@@ -130,14 +125,12 @@ def test_the_frame_gives_the_words_for_a_page_that_fails_and_who_is_shown_why(to
     assert japanese["failed"] != words.say("errors.page_failed")
 
 
-def test_the_frame_gives_the_version_of_what_hearth_serves(town):
-    _, owner, visitor = town
+def test_the_frame_gives_the_version_of_what_hearth_serves(owner, visitor):
     assert frame(owner)["version"] == owner.assets.version
     assert frame(visitor)["version"] == owner.assets.version
 
 
-def test_the_version_follows_what_an_open_page_holds_on_to(town):
-    _, owner, _ = town
+def test_the_version_follows_what_an_open_page_holds_on_to(owner):
     again = load_page_context(owner.database, TOWN, RESIDENT, owner.clock)
     assets = owner.assets
     assert len(assets.version) == 12
@@ -149,8 +142,7 @@ def test_the_version_follows_what_an_open_page_holds_on_to(town):
 
 
 @pytest.mark.parametrize("language", ["de", "en"])
-def test_naming_the_resident_in_a_language_the_pages_lack_is_refused(town, language):
-    _, owner, _ = town
+def test_naming_the_resident_in_a_language_the_pages_lack_is_refused(owner, language):
     resident = replace(RESIDENT, names={language: {"name": "Junie"}})
     with pytest.raises(IdentityError, match=rf"in \['{language}'\]"):
         load_page_context(owner.database, TOWN, resident, owner.clock)

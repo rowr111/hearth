@@ -1,7 +1,6 @@
 """The weather, with a fake Open-Meteo: these tests never reach the real service."""
 
 import http.client
-import io
 import json
 import urllib.error
 from concurrent.futures import Future
@@ -9,7 +8,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import outbound
 from hearth.outbound import USER_AGENT
 from hearth.town import weather as weather_module
 from hearth.town.weather import (
@@ -270,27 +268,10 @@ def test_a_saved_kind_of_weather_no_longer_known_reads_as_none():
 # --- Open-Meteo itself, with the network faked --------------------------------------
 
 
-@pytest.fixture
-def requests(monkeypatch):
-    sent = []
-    replies = []
-
-    def urlopen(request, timeout):
-        sent.append((request, timeout))
-        reply = replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return io.BytesIO(reply)
-
-    monkeypatch.setattr(outbound.urllib.request, "urlopen", urlopen)
-    return sent, replies
-
-
-def test_open_meteo_is_asked_for_only_what_is_needed(requests):
-    sent, replies = requests
-    replies.append(json.dumps(answer()).encode())
+def test_open_meteo_is_asked_for_only_what_is_needed(web):
+    web.replies.append(json.dumps(answer()).encode())
     assert open_meteo(51.5, -0.1)()["current"]["weather_code"] == 61
-    [(request, timeout)] = sent
+    [(request, timeout)] = web.sent
     url = request.full_url
     assert url.startswith("https://api.open-meteo.com/v1/forecast?")
     assert "latitude=51.5&longitude=-0.1&" in url
@@ -312,9 +293,8 @@ def test_open_meteo_is_asked_for_only_what_is_needed(requests):
         http.client.BadStatusLine(""),
     ],
 )
-def test_open_meteo_failing_is_a_weather_error(requests, failure):
-    _, replies = requests
+def test_open_meteo_failing_is_a_weather_error(web, failure):
     # Twice, for a failure that is asked again.
-    replies += [failure, failure]
+    web.replies += [failure, failure]
     with pytest.raises(WeatherError):
         open_meteo(51.5, -0.1)()

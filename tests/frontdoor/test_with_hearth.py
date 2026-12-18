@@ -23,7 +23,6 @@ from front_door import (
     wait_for,
 )
 
-from hearth import storage
 from hearth.frontdoor.devices import PAIR, Devices
 from hearth.frontdoor.local import start_front_door
 from hearth.frontdoor.sending import Sender
@@ -39,10 +38,10 @@ from hearth.town.clock import ManualClock
 pytestmark = NEEDS_PHP
 
 
-def test_what_hearth_sends_it_is_served_as_the_public_view_serves_it(tmp_path):
+def test_what_hearth_sends_it_is_served_as_the_public_view_serves_it(
+    conn, database, tmp_path
+):
     """The door run as `hearth front-door serve` runs it, beside the public view."""
-    database = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(database)
     Letters(conn).leave(KEEPER, NOW, "Good morning, Juniper.")
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     app = built_app(tmp_path / "dist")
@@ -76,12 +75,11 @@ def test_what_hearth_sends_it_is_served_as_the_public_view_serves_it(tmp_path):
         door.wait(timeout=10)
         public.shutdown()
         public.server_close()
-        conn.close()
 
 
-def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(tmp_path):
-    database = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(database)
+def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(
+    conn, database, tmp_path
+):
     mossy = People(conn).add("Mossy", NOW)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     folder, port = tmp_path / "door", free_port()
@@ -114,15 +112,12 @@ def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(tmp_p
     finally:
         door.terminate()
         door.wait(timeout=10)
-        conn.close()
 
 
 def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view(
-    tmp_path,
+    conn, database, tmp_path
 ):
     """Hearth then sends the watching owner's view, which the door gives them alone."""
-    database = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(database)
     paired_device(conn)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     folder, port = tmp_path / "door", free_port()
@@ -161,12 +156,9 @@ def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view
         sender.close()
         door.terminate()
         door.wait(timeout=10)
-        conn.close()
 
 
-def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
-    database = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(database)
+def test_an_invite_made_at_the_front_door_logs_the_friend_in(conn, database, tmp_path):
     paired_device(conn)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     folder, port = tmp_path / "door", free_port()
@@ -197,13 +189,12 @@ def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
         sender.close()
         door.terminate()
         door.wait(timeout=10)
-        conn.close()
 
 
-def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
+def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(
+    conn, database, tmp_path
+):
     """A code made at home pairs it; a form it did not sign is refused, and not done."""
-    database = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(database)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))
     code = Devices(conn).new_code("phone", NOW)
     folder, port = tmp_path / "door", free_port()
@@ -239,4 +230,3 @@ def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
         sender.close()
         door.terminate()
         door.wait(timeout=10)
-        conn.close()

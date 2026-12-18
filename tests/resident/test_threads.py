@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.remembering.memory import Memory
 from hearth.resident.threads import (
     DRIFTS_AFTER,
@@ -25,10 +24,8 @@ PEOPLE = {"keeper": "the Keeper"}
 
 
 @pytest.fixture
-def threads(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Threads(conn, names=["Juniper", "the Keeper"])
-    conn.close()
+def threads(conn):
+    return Threads(conn, names=["Juniper", "the Keeper"])
 
 
 def new(text, evidence="laid every piece out", **kind):
@@ -160,13 +157,13 @@ def test_a_new_thread_cannot_be_born_done(threads):
     assert threads.open_threads() == []
 
 
-def test_a_thread_left_untouched_drifts_closed_but_stays_on_record(threads):
+def test_a_thread_left_untouched_drifts_closed_but_stays_on_record(threads, conn):
     opened(threads)
     assert threads.drift(NIGHT + DRIFTS_AFTER) == []
     [drifted] = threads.drift(NIGHT + DRIFTS_AFTER + timedelta(hours=1))
     assert drifted.text == "mending the pocket watch"
     assert threads.open_threads() == []
-    [row] = threads.conn.execute("SELECT outcome FROM threads")
+    [row] = conn.execute("SELECT outcome FROM threads")
     assert row["outcome"] == "drifted"
 
 
@@ -229,18 +226,16 @@ def test_threads_of_different_kinds_may_share_an_idea_but_only_two_of_them(threa
     assert len(threads.open_threads()) == 2
 
 
-def test_memories_can_be_linked_to_a_thread(threads):
+def test_memories_can_be_linked_to_a_thread(threads, conn):
     [thread] = threads.revise(
         [ProposedThread("mending the pocket watch", "the pocket watch apart")],
         ["took the pocket watch apart"],
         NIGHT,
     ).opened
-    memory = Memory(threads.conn)
+    memory = Memory(conn)
     for text in ("took the watch apart", "found a gear", "oiled the spring"):
         memory.remember(NIGHT, "workshop", text, 0.5)
-    first, _, third = [
-        row[0] for row in threads.conn.execute("SELECT id FROM memories")
-    ]
+    first, _, third = [row[0] for row in conn.execute("SELECT id FROM memories")]
     threads.link(thread.id, [third, first, third])
     assert threads.memories_of(thread.id) == [third, first]
     assert threads.memories_of(thread.id + 1) == []

@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.resident import settled as settled_module
 from hearth.resident.settled import (
     MAX_ABOUT_CHARS,
@@ -30,10 +29,8 @@ MARBLE = ProposedStatement(
 
 
 @pytest.fixture
-def settled(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Settled(conn, names=("Juniper", "the Keeper"))
-    conn.close()
+def settled(conn):
+    return Settled(conn, names=("Juniper", "the Keeper"))
 
 
 def test_what_its_own_words_show_is_settled(settled):
@@ -65,7 +62,7 @@ def test_a_statement_needs_sensible_words(settled, item):
     assert settled.revise([item], OWN_WORDS, NIGHT).added == ()
 
 
-def test_saying_something_new_about_the_same_thing_replaces_it(settled):
+def test_saying_something_new_about_the_same_thing_replaces_it(settled, conn):
     settled.revise([BLUE], OWN_WORDS, NIGHT)
     later = NIGHT + timedelta(days=2)
     green = ProposedStatement(
@@ -78,13 +75,13 @@ def test_saying_something_new_about_the_same_thing_replaces_it(settled):
     assert old.text == BLUE.text
     assert settled.held() == [new]
     assert new.text == "My favorite color is green now."
-    [row] = settled.conn.execute(
+    [row] = conn.execute(
         "SELECT replaced_at FROM settled WHERE id = ?", (old.id,)
     ).fetchall()
     assert row["replaced_at"] is not None
 
 
-def test_a_replacement_that_fails_partway_changes_nothing(settled, monkeypatch):
+def test_a_replacement_that_fails_partway_changes_nothing(settled, conn, monkeypatch):
     settled.revise([BLUE], OWN_WORDS, NIGHT)
     before = settled.held()
     green = ProposedStatement(
@@ -103,7 +100,7 @@ def test_a_replacement_that_fails_partway_changes_nothing(settled, monkeypatch):
             NIGHT + timedelta(days=2),
         )
     assert settled.held() == before
-    assert settled.conn.execute("SELECT count(*) FROM settled").fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM settled").fetchone()[0] == 1
 
 
 def test_saying_the_same_again_changes_nothing(settled):

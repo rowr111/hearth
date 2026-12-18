@@ -43,10 +43,8 @@ START = datetime(2026, 11, 27, 14, tzinfo=UTC)
 
 
 @pytest.fixture
-def memory(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Memory(conn)
-    conn.close()
+def memory(conn):
+    return Memory(conn)
 
 
 def memories(memory):
@@ -359,14 +357,13 @@ def test_a_note_is_put_in_the_feed_and_remembered_or_neither(memory):
     assert memories(memory) == []
 
 
-def test_memories_recalled_on_different_days_are_kept(memory):
+def test_memories_recalled_on_different_days_are_kept(memory, conn):
     memory.remember(START, "garden", "saw a heron", 0.6)
     memory.remember(START, "garden", "watched the rain", 0.6)
-    memory.conn.execute(
+    conn.execute(
         "UPDATE memories SET recall_days = ? WHERE text = 'saw a heron'",
         (KEEP_AFTER_DAYS,),
     )
-    memory.conn.commit()
     assert memory.keep_well_recalled(START) == 1
     assert memory.keep_well_recalled(START) == 0
     kept = [m.text for m in memory.memories_between(START, START + HALF_LIFE, START)]
@@ -375,14 +372,15 @@ def test_memories_recalled_on_different_days_are_kept(memory):
     assert (heron.kept, rain.kept) == (True, False)
 
 
-def test_a_memory_kept_for_being_recalled_is_kept_as_strongly_as_one_chosen(memory):
+def test_a_memory_kept_for_being_recalled_is_kept_as_strongly_as_one_chosen(
+    memory, conn
+):
     memory.remember(START, "garden", "watched the rain", 0.5)
     memory.remember(START, "garden", "saw a heron", 0.3)  # faint, but it came back
-    memory.conn.execute(
+    conn.execute(
         "UPDATE memories SET recall_days = ? WHERE text = 'saw a heron'",
         (KEEP_AFTER_DAYS,),
     )
-    memory.conn.commit()
     assert memory.keep_well_recalled(START) == 1
     [heron] = [row for row in memories(memory) if row["text"] == "saw a heron"]
     assert heron["strength"] == KEEP_STRENGTH  # not left under the faded line
@@ -469,8 +467,8 @@ def test_names_never_count_toward_the_ceiling(memory):
     assert unnamed == MEMORY_CEILING.words  # "keeper" counts as an ordinary word
 
 
-def test_with_names_given_the_keeper_is_left_out_of_the_count(memory):
-    kind = Memory(memory.conn, names=["Juniper", "the Keeper"])
+def test_with_names_given_the_keeper_is_left_out_of_the_count(memory, conn):
+    kind = Memory(conn, names=["Juniper", "the Keeper"])
     for thing in ["rain", "moths", "bread", "stars", "snow", "tea"]:
         kind.remember(START, "home", f"the Keeper wrote about {thing}", 0.7)
     assert all(kind.keep(memory_id, START) for memory_id in ids(kind))
@@ -478,11 +476,11 @@ def test_with_names_given_the_keeper_is_left_out_of_the_count(memory):
 
 def test_memories_recalled_on_different_days_are_kept_only_within_the_ceiling(
     memory,
+    conn,
 ):
     for text in CLOCKS:
         memory.remember(START, "workshop", text, 0.5)
-    memory.conn.execute("UPDATE memories SET recall_days = ?", (KEEP_AFTER_DAYS,))
-    memory.conn.commit()
+    conn.execute("UPDATE memories SET recall_days = ?", (KEEP_AFTER_DAYS,))
     assert memory.keep_well_recalled(START) == MEMORY_CEILING.words
 
 
@@ -594,9 +592,9 @@ def test_rereading_a_day_brings_back_what_last_happened_then(memory):
     ],
 )
 def test_a_memory_keeps_how_it_felt_and_strong_feelings_stand_out(
-    memory, mood, boost, felt
+    memory, conn, mood, boost, felt
 ):
-    moody = Memory(memory.conn, mood=lambda: mood)
+    moody = Memory(conn, mood=lambda: mood)
     moody.remember(START, "stream", "skipped a stone six times", 0.5)
     [row] = memories(memory)
     assert row["mood"] == mood
@@ -604,8 +602,8 @@ def test_a_memory_keeps_how_it_felt_and_strong_feelings_stand_out(
     assert feeling(mood) == felt
 
 
-def test_a_recollection_says_how_often_and_how_it_felt(memory):
-    moody = Memory(memory.conn, mood=lambda: 0.75)
+def test_a_recollection_says_how_often_and_how_it_felt(memory, conn):
+    moody = Memory(conn, mood=lambda: 0.75)
     morning = local(2026, 11, 27, 9)
     for hours in (0, 1, 2):
         moody.remember(
@@ -741,8 +739,8 @@ def test_recall_by_words_adds_to_recall_by_place_without_repeating(memory):
     assert "found a blue feather by the stream" in texts
 
 
-def test_names_are_not_words_to_recall_by(memory):
-    kind = Memory(memory.conn, names=["Juniper", "the Keeper"])
+def test_names_are_not_words_to_recall_by(memory, conn):
+    kind = Memory(conn, names=["Juniper", "the Keeper"])
     remember_all(kind, [*RAINY, "the Keeper wrote back"], START - timedelta(days=2))
     assert kind.recall("workshop", START, "Juniper wrote to the Keeper") == []
 
@@ -834,8 +832,8 @@ def test_a_faded_memory_comes_back_half_remembered(memory):
 # --- Forgetting what came from a letter -------------------------------------------
 
 
-def test_what_came_from_a_letter_is_forgotten_with_it(memory):
-    letters = Letters(memory.conn)
+def test_what_came_from_a_letter_is_forgotten_with_it(memory, conn):
+    letters = Letters(conn)
     mossy = letters.leave("mossy", START, "Hi!").id
     keeper = letters.leave(KEEPER, START, "Good morning.").id
     memory.add_feed(START, "noticed", 'read a note from Mossy: "Hi!"', letter=mossy)
@@ -846,15 +844,15 @@ def test_what_came_from_a_letter_is_forgotten_with_it(memory):
     memory.remember(START, "home", "watered the herbs", 0.5)
     memory.add_feed(START, "did", "watered the herbs")
     kept = memory.remember(START, "home", "a note from the Keeper", 0.6, letter=keeper)
-    memory.conn.execute(
+    conn.execute(
         "INSERT INTO threads (kind, text, evidence, opened_at, moved_at) "
         "VALUES ('question', 'who is Mossy?', 'Hi!', ?, ?)",
         (storage.db_time(START), storage.db_time(START)),
     )
-    [(from_mossy,)] = memory.conn.execute(
+    [(from_mossy,)] = conn.execute(
         "SELECT id FROM memories WHERE text LIKE 'Mossy wrote%'"
     ).fetchall()
-    memory.conn.execute(
+    conn.execute(
         "INSERT INTO thread_memories (thread, memory) VALUES (1, ?)", (from_mossy,)
     )
     assert memory.forget_letters([mossy]) == 2
@@ -863,13 +861,13 @@ def test_what_came_from_a_letter_is_forgotten_with_it(memory):
         "a note from the Keeper",
     ]
     assert [entry.text for entry in memory.recent_feed()] == ["watered the herbs"]
-    assert memory.conn.execute("SELECT * FROM thread_memories").fetchall() == []
+    assert conn.execute("SELECT * FROM thread_memories").fetchall() == []
     assert memory.forget_letters([]) == 0
     assert [m["id"] for m in memories(memory)][-1] == kept
 
 
-def test_the_same_words_from_two_letters_are_two_memories(memory):
-    letters = Letters(memory.conn)
+def test_the_same_words_from_two_letters_are_two_memories(memory, conn):
+    letters = Letters(conn)
     one, other = (letters.leave("mossy", START, "Hi!").id for _ in range(2))
     first = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=one)
     second = memory.remember(START, "home", 'Mossy wrote: "Hi!"', 0.6, letter=other)

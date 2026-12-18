@@ -1,14 +1,16 @@
 import http.client
 import json
+import shutil
 import socket
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
 from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, built_app
-from loop_town import make_loop
+from loop_town import live, make_loop
 
 from hearth import storage
 from hearth.cli import build_parser
@@ -42,26 +44,34 @@ from hearth.town.world import load_town
 TOWN = load_town()
 RESIDENT = Identity(name="Juniper", species="raccoon")
 MORNING = datetime(2026, 11, 27, 9).astimezone()
+LIVED_UNTIL = MORNING + timedelta(hours=3)
 
 
-@pytest.fixture
-def setup(tmp_path):
-    """A database with a loop that has run for a while, and a page context for it."""
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
+@pytest.fixture(scope="session")
+def lived(tmp_path_factory):
+    """A database the loop has lived in from MORNING to LIVED_UNTIL, made once per
+    test worker for the tests here to copy."""
+    path = tmp_path_factory.mktemp("lived") / "hearth.sqlite3"
     clock = ManualClock(MORNING)
-    loop = make_loop(conn, clock)
-    for _ in range(180):
-        clock.advance(timedelta(minutes=1))
-        loop.step()
-    context = load_page_context(path, TOWN, RESIDENT, clock)
-    yield conn, loop, context
-    conn.close()
+    with closing(storage.connect(path)) as conn:
+        live(make_loop(conn, clock), clock, hours=3)
+    return path
 
 
 @pytest.fixture
-def server(setup):
-    _, _, context = setup
+def database(tmp_path, lived):
+    """The test's own copy of the lived-in database."""
+    return shutil.copyfile(lived, tmp_path / "hearth.sqlite3")
+
+
+@pytest.fixture
+def context(database):
+    """The owner's page context for it, at LIVED_UNTIL."""
+    return load_page_context(database, TOWN, RESIDENT, ManualClock(LIVED_UNTIL))
+
+
+@pytest.fixture
+def server(context):
     page_server = start_page_server(context, port=0)
     yield page_server
     page_server.shutdown()
@@ -81,8 +91,10 @@ def get(server, path, method="GET", headers=None):
 # --- What the page shows ----------------------------------------------------------
 
 
-def test_the_details_show_what_juniper_is_told_thinking_and_doing(setup):
-    _, loop, context = setup
+def test_the_details_show_what_juniper_is_told_thinking_and_doing(conn, context):
+    loop = make_loop(conn, context.clock)
+    context.clock.advance(timedelta(minutes=1))
+    loop.step()
     shown = details(context)
     [told] = shown["told"]["observation"]
     assert "You could:" in told["text"] or "with " in told["text"]  # idle, or busy
@@ -92,15 +104,13 @@ def test_the_details_show_what_juniper_is_told_thinking_and_doing(setup):
     assert "did" in [line["kind"] for line in shown["feed"]["lines"]]
 
 
-def test_everything_on_the_page_made_here_is_escaped(setup):
-    _, _, context = setup
+def test_everything_on_the_page_made_here_is_escaped(context):
     page = error_page(context.words, 404, "<script>alert('hi')</script> & more")
     assert "<script>alert" not in page
     assert "&lt;script&gt;alert(&#x27;hi&#x27;)&lt;/script&gt; &amp; more" in page
 
 
-def test_showing_memories_does_not_count_as_recalling_them(setup):
-    conn, _, context = setup
+def test_showing_memories_does_not_count_as_recalling_them(conn, context):
     before = conn.execute("SELECT id, strength, recall_days FROM memories").fetchall()
     assert before
     memories(context)
@@ -254,9 +264,8 @@ def test_the_picker_s_choice_wins_over_the_browser_s(server):
 
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
 def test_an_error_page_is_hearth_s_own_in_the_reader_s_language(
-    server, setup, browser, language
+    server, context, browser, language
 ):
-    _, _, context = setup
     words = context.assets.wording[language]
     status, headers, body = get(
         server, "/nowhere", headers={"Accept-Language": browser}
@@ -284,8 +293,9 @@ def test_an_error_page_is_hearth_s_own_in_the_reader_s_language(
         ("x" * (MAX_LETTER_CHARS + 1), "errors.letter.too_long"),
     ],
 )
-def test_a_note_refused_says_why_in_the_reader_s_language(server, setup, note, key):
-    _, _, context = setup
+def test_a_note_refused_says_why_in_the_reader_s_language(
+    server, conn, context, note, key
+):
     words = context.assets.wording["ja"]
     fields = {"token": context.token, "note": note}
     status, headers, body = post(server, fields, language="ja-JP")
@@ -293,11 +303,10 @@ def test_a_note_refused_says_why_in_the_reader_s_language(server, setup, note, k
     # Said to the app, which keeps what was written, in JSON.
     assert headers["Content-Type"] == "application/json"
     assert json.loads(body) == {"refused": [words.say(key, max=MAX_LETTER_CHARS)]}
-    assert waiting(setup) == []
+    assert waiting(conn) == []
 
 
-def test_an_expired_form_says_so_in_the_reader_s_language(server, setup):
-    _, _, context = setup
+def test_an_expired_form_says_so_in_the_reader_s_language(server, context):
     words = context.assets.wording["ja"]
     status, _, body = post(server, {"token": "old", "note": "Hi"}, language="ja")
     assert status == 403
@@ -395,8 +404,7 @@ def built(tmp_path):
 
 
 @pytest.fixture
-def app_server(setup, built):
-    _, _, context = setup
+def app_server(context, built):
     page_server = start_page_server(context, port=0, app=built)
     yield page_server
     page_server.shutdown()
@@ -436,8 +444,7 @@ def test_hearth_s_own_page_with_the_app_built_may_still_run_no_script(app_server
     assert "script-src" not in headers["Content-Security-Policy"]
 
 
-def test_a_painting_s_picture_is_served_by_its_number_alone(setup, tmp_path):
-    _, _, context = setup
+def test_a_painting_s_picture_is_served_by_its_number_alone(context, tmp_path):
     folder = tmp_path / "paintings"
     folder.mkdir()
     (folder / "7.webp").write_bytes(b"RIFF picture")
@@ -468,8 +475,7 @@ def test_without_a_paintings_folder_no_picture_is_served(server):
     assert get(server, "/paintings/1.webp")[0] == 404
 
 
-def test_a_tune_s_notes_are_served_by_its_number_alone(setup, server):
-    conn, _, _ = setup
+def test_a_tune_s_notes_are_served_by_its_number_alone(conn, server):
     works = Works(conn)
     tune = works.tune(
         "a lullaby", "Hush", "sound bell\nmelody C4:4", Occasion(MORNING, "x")
@@ -492,9 +498,8 @@ def test_a_tune_s_notes_are_served_by_its_number_alone(setup, server):
 @pytest.mark.parametrize(("browser", "language"), [("en-US", "en"), ("ja-JP", "ja")])
 @pytest.mark.parametrize("path", [*APP_PAGES, "/letters"])
 def test_the_app_s_pages_say_how_to_build_it_until_it_is_built(
-    server, setup, path, browser, language
+    server, context, path, browser, language
 ):
-    _, _, context = setup
     status, headers, body = get(server, path, headers={"Accept-Language": browser})
     assert status == 503
     said = context.assets.wording[language].say("errors.app_not_built")
@@ -551,8 +556,7 @@ def test_the_app_s_data_is_served_fresh_as_json(server, path):
     assert json.loads(body)
 
 
-def test_the_town_s_art_and_map_are_served_as_they_were_read(server, setup):
-    _, _, context = setup
+def test_the_town_s_art_and_map_are_served_as_they_were_read(server, context):
     for path, made in [
         ("/api/town/art", context.assets.art),
         ("/api/town/map", context.assets.town_map),
@@ -563,8 +567,7 @@ def test_the_town_s_art_and_map_are_served_as_they_were_read(server, setup):
         assert body == made
 
 
-def test_the_version_covers_the_app_s_build_too(setup, tmp_path):
-    _, _, context = setup
+def test_the_version_covers_the_app_s_build_too(context, tmp_path):
     first = built_app(tmp_path / "first")
     built_app(tmp_path / "second")
     (tmp_path / "second" / "assets" / "index-abc.js").write_bytes(b"console.log(2);")
@@ -591,8 +594,7 @@ def test_today_s_thoughts_come_only_when_asked_for(server):
     assert len(thoughts["items"]) == thoughts["count"] > 0
 
 
-def test_the_app_s_data_comes_in_the_reader_s_language(server, setup):
-    _, _, context = setup
+def test_the_app_s_data_comes_in_the_reader_s_language(server, context):
     _, _, body = get(server, "/api/frame", headers={"Accept-Language": "ja"})
     frame = json.loads(body)
     assert frame["lang"] == "ja"
@@ -647,16 +649,14 @@ def test_posting_is_only_for_the_forms(server):
     assert status == 501
 
 
-def test_today_s_diary_is_on_the_days_page_as_text(setup, tmp_path):
-    _, _, context = setup
+def test_today_s_diary_is_on_the_days_page_as_text(context, tmp_path):
     diary = Diary(tmp_path / "diary")
     diary.write(context.clock.now(), "I found a <shiny> thing & kept it.")
     [entry] = days(replace(context, diary=diary))["diary"]["items"]
     assert entry["said"] == {"text": "I found a <shiny> thing & kept it."}
 
 
-def test_no_diary_yet(setup):
-    _, _, context = setup
+def test_no_diary_yet(context):
     diary = days(context)["diary"]
     assert (diary["items"], diary["nothing"]) == ([], "Nothing written today yet.")
 
@@ -695,21 +695,17 @@ def post(
         connection.close()
 
 
-def waiting(setup):
+def waiting(conn):
     """The notes in the mailbox, as the page's own connection left them."""
-    conn, _, _ = setup
-    conn.commit()  # see what the server wrote through its own connection
     return [letter.text for letter in Letters(conn).unread()]
 
 
-def test_the_note_page_is_a_tab_of_the_menu(setup):
-    _, _, context = setup
+def test_the_note_page_is_a_tab_of_the_menu(context):
     note = {"path": "/note", "label": "Leave a note", "phone": True}
     assert note in frame(context)["menu"]
 
 
-def test_the_note_page_s_data_carries_the_token_for_its_forms(server, setup):
-    _, _, context = setup
+def test_the_note_page_s_data_carries_the_token_for_its_forms(server, context):
     status, headers, body = get(server, "/api/note")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
@@ -719,9 +715,8 @@ def test_the_note_page_s_data_carries_the_token_for_its_forms(server, setup):
 
 
 def test_the_note_page_s_data_asks_whether_to_take_a_letter_down_when_asked(
-    server, setup
+    server, conn, context
 ):
-    conn, _, context = setup
     note = Letters(conn).leave(KEEPER, context.clock.now(), "Hello!")
     _, _, body = get(server, f"/api/note?hide={note.id}")
     assert json.loads(body)["hiding"]["letter"] == note.id
@@ -729,8 +724,9 @@ def test_the_note_page_s_data_asks_whether_to_take_a_letter_down_when_asked(
     assert json.loads(body)["hiding"] is None
 
 
-def test_letters_and_the_note_page_open_the_month_their_address_names(server, setup):
-    conn, _, context = setup
+def test_letters_and_the_note_page_open_the_month_their_address_names(
+    server, conn, context
+):
     for hours in range(11, 0, -1):
         Letters(conn).leave(KEEPER, context.clock.now() - timedelta(hours=hours), "Hi")
     for path in ("/api/letters", "/api/note"):
@@ -745,29 +741,27 @@ def test_letters_and_the_note_page_open_the_month_their_address_names(server, se
         assert len(earlier["years"][0]["months"][0]["items"]) == 1
 
 
-def test_a_good_note_lands_in_the_mailbox_and_says_so(server, setup):
-    _, _, context = setup
+def test_a_good_note_lands_in_the_mailbox_and_says_so(server, conn, context):
     status, headers, body = post(
         server, {"token": context.token, "note": "Hello <Juniper> & good night"}
     )
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert json.loads(body) == {"said": "Your note is in the mailbox."}
-    assert waiting(setup) == ["Hello <Juniper> & good night"]
+    assert waiting(conn) == ["Hello <Juniper> & good night"]
 
 
 @pytest.mark.parametrize(
     "token", ["", "wrong", "caf\N{LATIN SMALL LETTER E WITH ACUTE}"]
 )
-def test_a_note_without_the_right_token_is_refused(server, setup, token):
+def test_a_note_without_the_right_token_is_refused(server, conn, token):
     status, _, _ = post(server, {"token": token, "note": "hi"})
     assert status == 403
-    assert waiting(setup) == []
+    assert waiting(conn) == []
 
 
 @pytest.mark.parametrize("origin", [None, "https://example.com", "null"])
-def test_a_note_from_anywhere_but_this_page_is_refused(server, setup, origin):
-    _, _, context = setup
+def test_a_note_from_anywhere_but_this_page_is_refused(server, conn, context, origin):
     status, _, body = post(
         server, {"token": context.token, "note": "hi"}, origin=origin
     )
@@ -775,11 +769,10 @@ def test_a_note_from_anywhere_but_this_page_is_refused(server, setup, origin):
     assert json.loads(body) == {
         "refused": ["This can only be sent from the hearth page."]
     }
-    assert waiting(setup) == []
+    assert waiting(conn) == []
 
 
-def test_requests_for_another_host_name_are_refused(server, setup):
-    _, _, context = setup
+def test_requests_for_another_host_name_are_refused(server, conn, context):
     connection = http.client.HTTPConnection(HOST, server.server_port, timeout=5)
     try:
         connection.request("GET", "/", headers={"Host": "evil.example"})
@@ -790,29 +783,28 @@ def test_requests_for_another_host_name_are_refused(server, setup):
         server, {"token": context.token, "note": "hi"}, host="evil.example"
     )
     assert status == 421
-    assert waiting(setup) == []
+    assert waiting(conn) == []
 
 
-def test_a_full_length_note_in_japanese_gets_through(server, setup):
+def test_a_full_length_note_in_japanese_gets_through(server, conn, context):
     # Each of these characters takes 3 bytes.
-    _, _, context = setup
     note = "\N{CJK UNIFIED IDEOGRAPH-732B}" * MAX_LETTER_CHARS
     status, _, _ = post(server, {"token": context.token, "note": note})
     assert status == 200
-    assert waiting(setup) == [note]
+    assert waiting(conn) == [note]
 
 
-def test_a_huge_request_is_refused_without_reading_it(server, setup):
-    _, _, context = setup
+def test_a_huge_request_is_refused_without_reading_it(server, conn, context):
     body = json.dumps({"token": context.token, "note": "x" * 40_000})
     status, _, answer = post(server, {}, body=body)
     assert status == 413
     assert json.loads(answer) == {"refused": ["That note is far too long."]}
-    assert waiting(setup) == []
+    assert waiting(conn) == []
 
 
-def test_the_app_s_forms_are_taken_only_as_json_of_a_few_fields_of_text(server, setup):
-    _, _, context = setup
+def test_the_app_s_forms_are_taken_only_as_json_of_a_few_fields_of_text(
+    server, conn, context
+):
     fields = {"token": context.token, "note": "hi"}
     status, _, _ = post(
         server,
@@ -825,12 +817,11 @@ def test_the_app_s_forms_are_taken_only_as_json_of_a_few_fields_of_text(server, 
     for body in ("[]", '"hi"', "{nonsense", json.dumps({**fields, "about": 3})):
         assert post(server, {}, body=body)[0] == 400, body
     assert post(server, too_many)[0] == 400
-    assert waiting(setup) == []
+    assert waiting(conn) == []
 
 
-def test_a_refusal_comes_with_its_status_and_why_in_parts(server, setup):
-    mossy, _ = friend(setup, "Mossy")
-    _, _, context = setup
+def test_a_refusal_comes_with_its_status_and_why_in_parts(server, conn, context):
+    mossy, _ = friend(conn, context, "Mossy")
     for number in range(3):
         fields = {"token": context.token, "note": f"Note {number}.", "from": mossy.id}
         assert post(server, fields)[0] == 200
@@ -854,9 +845,8 @@ def test_the_referrer_policy_lets_browsers_send_the_form_s_real_origin(server):
 # --- The Friends page ---------------------------------------------------------------
 
 
-def friend(setup, username="Mossy"):
+def friend(conn, context, username="Mossy"):
     """A friend with an invite, and a way to see whether the server revoked it."""
-    conn, _, context = setup
     people = People(conn)
     person = people.add(username, context.clock.now())
 
@@ -867,17 +857,15 @@ def friend(setup, username="Mossy"):
     return person, revoked
 
 
-def test_the_friends_page_is_a_tab_of_the_menu(setup):
-    _, _, context = setup
+def test_the_friends_page_is_a_tab_of_the_menu(context):
     assert {"path": "/friends", "label": "Friends"} in frame(context)["menu"]
 
 
 def test_the_friends_page_s_data_carries_the_token_its_search_and_its_question(
-    server, setup
+    server, conn, context
 ):
-    _, _, context = setup
-    mossy, _ = friend(setup, "Mossy")
-    friend(setup, "Bea")
+    mossy, _ = friend(conn, context, "Mossy")
+    friend(conn, context, "Bea")
     status, headers, body = get(server, f"/api/friends?q=MOSS&revoke={mossy.id}")
     assert status == 200
     assert headers["Content-Type"] == "application/json"
@@ -887,9 +875,8 @@ def test_the_friends_page_s_data_carries_the_token_its_search_and_its_question(
     assert shown["confirm"]["person"] == mossy.id
 
 
-def test_a_friend_s_invite_is_revoked_and_says_so(server, setup):
-    _, _, context = setup
-    mossy, revoked = friend(setup)
+def test_a_friend_s_invite_is_revoked_and_says_so(server, conn, context):
+    mossy, revoked = friend(conn, context)
     fields = {"token": context.token, "person": mossy.id}
     status, _, body = post(server, fields, path="/api/revoke")
     assert status == 200
@@ -898,8 +885,8 @@ def test_a_friend_s_invite_is_revoked_and_says_so(server, setup):
 
 
 @pytest.mark.parametrize("token", ["", "wrong"])
-def test_a_revoke_without_the_right_token_is_refused(server, setup, token):
-    mossy, revoked = friend(setup)
+def test_a_revoke_without_the_right_token_is_refused(server, conn, context, token):
+    mossy, revoked = friend(conn, context)
     status, _, _ = post(
         server, {"token": token, "person": mossy.id}, path="/api/revoke"
     )
@@ -908,9 +895,8 @@ def test_a_revoke_without_the_right_token_is_refused(server, setup, token):
 
 
 @pytest.mark.parametrize("origin", [None, "https://example.com", "null"])
-def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
-    _, _, context = setup
-    mossy, revoked = friend(setup)
+def test_a_revoke_from_anywhere_but_this_page_is_refused(server, conn, context, origin):
+    mossy, revoked = friend(conn, context)
     status, _, _ = post(
         server,
         {"token": context.token, "person": mossy.id},
@@ -921,8 +907,7 @@ def test_a_revoke_from_anywhere_but_this_page_is_refused(server, setup, origin):
     assert not revoked()
 
 
-def test_revoking_no_one_s_invite_says_so(server, setup):
-    _, _, context = setup
+def test_revoking_no_one_s_invite_says_so(server, context):
     fields = {"token": context.token, "person": "nobody"}
     status, _, body = post(server, fields, path="/api/revoke")
     assert status == 404
@@ -932,10 +917,9 @@ def test_revoking_no_one_s_invite_says_so(server, setup):
 # --- Friends' notes not passed ----------------------------------------------------------
 
 
-def unpassed_note(setup, text="Call me on 555-0100!", checked=True):
+def unpassed_note(conn, context, text="Call me on 555-0100!", checked=True):
     """A friend's note the check discarded (or not checked yet), and the friend."""
-    conn, _, context = setup
-    mossy, _ = friend(setup)
+    mossy, _ = friend(conn, context)
     letters = Letters(conn)
     note = letters.leave(mossy.id, context.clock.now(), text)
     if checked:
@@ -943,16 +927,16 @@ def unpassed_note(setup, text="Call me on 555-0100!", checked=True):
     return note, mossy
 
 
-def screening_of(setup, note):
-    conn, _, _ = setup
-    conn.commit()  # see what the server wrote through its own connection
+def screening_of(conn, note):
     [row] = conn.execute("SELECT screening FROM letters WHERE id = ?", (note.id,))
     return row[0]
 
 
 @pytest.mark.parametrize("checked", [True, False])
-def test_a_friend_s_note_not_passed_never_reaches_the_owner(server, setup, checked):
-    unpassed_note(setup, checked=checked)
+def test_a_friend_s_note_not_passed_never_reaches_the_owner(
+    server, conn, context, checked
+):
+    unpassed_note(conn, context, checked=checked)
     for path in ("/api/frame", "/api/friends", "/api/note"):
         _, _, body = get(server, path)
         assert b"555-0100" not in body, path
@@ -960,21 +944,19 @@ def test_a_friend_s_note_not_passed_never_reaches_the_owner(server, setup, check
     assert {"path": "/friends", "label": "Friends"} in json.loads(body)["menu"]
 
 
-def test_there_is_no_deciding_what_becomes_of_a_friend_s_note(server, setup):
-    _, _, context = setup
-    note, _ = unpassed_note(setup, checked=False)
+def test_there_is_no_deciding_what_becomes_of_a_friend_s_note(server, conn, context):
+    note, _ = unpassed_note(conn, context, checked=False)
     fields = {"token": context.token, "letter": str(note.id), "decision": "let_through"}
     assert post(server, fields, path="/api/decide")[0] == 404
-    assert screening_of(setup, note) == "waiting"
+    assert screening_of(conn, note) == "waiting"
 
 
 # --- Taking letters down ------------------------------------------------------------
 
 
-def answered_note(setup, text="Herons are tall."):
+def answered_note(conn, context, text="Herons are tall."):
     """A note from Mossy that Juniper read, remembered and answered, and the reply."""
-    conn, _, context = setup
-    mossy, _ = friend(setup, "Mossy")
+    mossy, _ = friend(conn, context, "Mossy")
     letters, now = Letters(conn), context.clock.now()
     note = letters.leave(mossy.id, now, text)
     letters.screened(note, True, now)
@@ -986,22 +968,19 @@ def answered_note(setup, text="Herons are tall."):
     return note, reply
 
 
-def shown_on_the_note_page(server, setup, text):
-    conn, _, _ = setup
-    conn.commit()  # see what the server wrote through its own connection
+def shown_on_the_note_page(server, text):
     _, _, body = get(server, "/api/note")
     return text.encode() in body
 
 
-def test_a_letter_taken_down_is_gone_and_forgotten(server, setup):
-    conn, _, context = setup
-    note, _ = answered_note(setup)
+def test_a_letter_taken_down_is_gone_and_forgotten(server, conn, context):
+    note, _ = answered_note(conn, context)
     fields = {"token": context.token, "letter": str(note.id)}
     status, _, body = post(server, fields, path="/api/hide")
     assert status == 200
     assert json.loads(body) == {"said": "Hidden."}
-    assert not shown_on_the_note_page(server, setup, "Herons are tall.")
-    assert not shown_on_the_note_page(server, setup, "Herons are lovely.")
+    assert not shown_on_the_note_page(server, "Herons are tall.")
+    assert not shown_on_the_note_page(server, "Herons are lovely.")
     assert (
         conn.execute(
             "SELECT count(*) FROM memories WHERE letter = ?", (note.id,)
@@ -1021,25 +1000,26 @@ def test_a_letter_taken_down_is_gone_and_forgotten(server, setup):
 
 
 @pytest.mark.parametrize("token", ["", "wrong"])
-def test_a_letter_cannot_be_taken_down_without_the_right_token(server, setup, token):
-    note, _ = answered_note(setup)
+def test_a_letter_cannot_be_taken_down_without_the_right_token(
+    server, conn, context, token
+):
+    note, _ = answered_note(conn, context)
     status, _, _ = post(
         server, {"token": token, "letter": str(note.id)}, path="/api/hide"
     )
     assert status == 403
-    assert shown_on_the_note_page(server, setup, "Herons are tall.")
+    assert shown_on_the_note_page(server, "Herons are tall.")
 
 
-def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
-    conn, _, context = setup
-    note, _ = answered_note(setup)
+def test_revoking_a_friend_takes_down_everything_of_theirs(server, conn, context):
+    note, _ = answered_note(conn, context)
     [mossy] = People(conn).search("Mossy")
     Memory(conn).remember(
         context.clock.now(), "home", "Mossy likes herons", 0.6, person=mossy.id
     )
     fields = {"token": context.token, "person": mossy.id}
     assert post(server, fields, path="/api/revoke")[0] == 200
-    assert not shown_on_the_note_page(server, setup, "Herons are")
+    assert not shown_on_the_note_page(server, "Herons are")
     assert (
         conn.execute(
             "SELECT count(*) FROM memories WHERE person = ? OR letter = ?",
@@ -1055,8 +1035,7 @@ def test_revoking_a_friend_takes_down_everything_of_theirs(server, setup):
 # --- The noticeboard --------------------------------------------------------------
 
 
-def test_the_noticeboard_is_on_the_days_page_as_text(setup):
-    conn, _, context = setup
+def test_the_noticeboard_is_on_the_days_page_as_text(conn, context):
     Board(conn).pin(context.clock.now(), "wish", "I wish for <b>cake</b> & tea")
     [pin] = days(context)["board"]["items"]
     assert pin["said"] == {"text": "I wish for <b>cake</b> & tea"}
@@ -1065,9 +1044,8 @@ def test_the_noticeboard_is_on_the_days_page_as_text(setup):
 # --- Answering an ask to learn a craft ----------------------------------------------
 
 
-def ask(setup):
+def ask(conn, context):
     """An ask to learn whittling, waiting for an answer."""
-    conn, _, context = setup
     craft = Crafts(conn, TOWN).ask(
         ProposedCraft(
             "whittling",
@@ -1082,8 +1060,7 @@ def ask(setup):
     return craft
 
 
-def answer(server, setup, craft, value="yes", **more):
-    _, _, context = setup
+def answer(server, context, craft, value="yes", **more):
     fields = {"token": context.token, "craft": str(craft.id), "answer": value}
     return post(server, fields, path="/api/craft", **more)
 
@@ -1103,25 +1080,24 @@ def fails_for_now(error):
     ],
 )
 def test_a_note_that_cannot_be_saved_just_now_says_to_try_again(
-    server, setup, monkeypatch, error
+    server, conn, context, monkeypatch, error
 ):
-    _, _, context = setup
     monkeypatch.setattr(Letters, "leave", fails_for_now(error))
     status, _, body = post(server, {"token": context.token, "note": "Hello"})
     assert status == 503
     assert json.loads(body) == {"refused": ["Try again in a moment."]}
-    assert waiting(setup) == []
+    assert waiting(conn) == []
 
 
 def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
-    server, setup, monkeypatch
+    server, conn, context, monkeypatch
 ):
-    craft = ask(setup)
+    craft = ask(conn, context)
     locked = sqlite3.OperationalError("database is locked")
     monkeypatch.setattr(Crafts, "answer", fails_for_now(locked))
-    status, _, _ = answer(server, setup, craft)
+    status, _, _ = answer(server, context, craft)
     assert status == 503
-    assert still_waiting(setup) is not None
+    assert still_waiting(conn) is not None
 
 
 @pytest.mark.parametrize(
@@ -1137,8 +1113,7 @@ def test_an_answer_that_cannot_be_saved_just_now_says_to_try_again(
         "/api/letters",
     ],
 )
-def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):
-    _, _, context = setup
+def test_what_cannot_be_read_just_now_says_to_try_again(context, tmp_path, path):
     unreadable = replace(context, database=tmp_path / "not-there.sqlite3")
     page_server = start_page_server(unreadable, port=0)
     try:
@@ -1150,54 +1125,52 @@ def test_what_cannot_be_read_just_now_says_to_try_again(setup, tmp_path, path):
     assert b"Try again in a moment" in body
 
 
-def still_waiting(setup):
-    conn, _, _ = setup
-    conn.commit()  # see what the server wrote through its own connection
+def still_waiting(conn):
     return Crafts(conn, TOWN).waiting()
 
 
 @pytest.mark.parametrize("value", ["yes", "no"])
-def test_an_answer_is_given_and_says_so(server, setup, value):
-    conn, _, _ = setup
-    craft = ask(setup)
-    status, _, body = answer(server, setup, craft, value)
+def test_an_answer_is_given_and_says_so(server, conn, context, value):
+    craft = ask(conn, context)
+    status, _, body = answer(server, context, craft, value)
     assert status == 200
     assert json.loads(body) == {
         "said": "Your answer is given. Juniper will hear it in a moment."
     }
-    assert still_waiting(setup) is None
+    assert still_waiting(conn) is None
     [heard] = Crafts(conn, TOWN).untold()
     assert heard.answer == value
 
 
-def test_an_answer_to_an_ask_no_longer_waiting_is_refused(server, setup):
-    craft = ask(setup)
-    assert answer(server, setup, craft)[0] == 200
-    status, _, body = answer(server, setup, craft, "no")
+def test_an_answer_to_an_ask_no_longer_waiting_is_refused(server, conn, context):
+    craft = ask(conn, context)
+    assert answer(server, context, craft)[0] == 200
+    status, _, body = answer(server, context, craft, "no")
     assert status == 409
     assert json.loads(body) == {
         "refused": ["That ask is no longer waiting for an answer."]
     }
 
 
-def test_an_answer_without_the_right_token_is_refused(server, setup):
-    craft = ask(setup)
+def test_an_answer_without_the_right_token_is_refused(server, conn, context):
+    craft = ask(conn, context)
     fields = {"token": "wrong", "craft": str(craft.id), "answer": "yes"}
     assert post(server, fields, path="/api/craft")[0] == 403
-    assert still_waiting(setup) == craft
+    assert still_waiting(conn) == craft
 
 
 @pytest.mark.parametrize("origin", [None, "https://example.com", "null"])
-def test_an_answer_from_anywhere_but_this_page_is_refused(server, setup, origin):
-    craft = ask(setup)
-    assert answer(server, setup, craft, origin=origin)[0] == 403
-    assert still_waiting(setup) == craft
+def test_an_answer_from_anywhere_but_this_page_is_refused(
+    server, conn, context, origin
+):
+    craft = ask(conn, context)
+    assert answer(server, context, craft, origin=origin)[0] == 403
+    assert still_waiting(conn) == craft
 
 
 @pytest.mark.parametrize("path", ["/api/invite", "/api/link"])
-def test_invites_and_new_links_are_not_made_at_home(server, setup, path):
+def test_invites_and_new_links_are_not_made_at_home(server, conn, context, path):
     """Only the front door checks links, so only it makes them (see DOOR_ACTIONS)."""
-    conn, _, context = setup
     fields = {"token": context.token, "username": "Moss", "person": "x"}
     assert post(server, fields, path=path)[0] == 404
     conn.commit()

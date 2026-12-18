@@ -78,20 +78,18 @@ from hearth.town.clock import ManualClock, TownClock, to_local
         ),
     ],
 )
-def test_each_page_in_japanese_is_worded_in_japanese(world, make, keys):
-    _, context = world
-    wording = context.assets.wording
+def test_each_page_in_japanese_is_worded_in_japanese(after_a_turn, make, keys):
+    wording = after_a_turn.assets.wording
     english, words = wording["en"], wording["ja"]
-    shown = strings(make(in_japanese(context)))
+    shown = strings(make(in_japanese(after_a_turn)))
     for key in keys:
         assert words.say(key, name=JUNIPER_IN_JAPANESE) in shown, key
         assert english.say(key, name="Juniper") not in shown, key
 
 
-def test_the_data_is_sent_as_plain_ascii(world):
-    conn, context = world
+def test_the_data_is_sent_as_plain_ascii(conn, after_a_turn):
     think(conn, NOW, "That loose spring again.")
-    japanese = in_japanese(context)
+    japanese = in_japanese(after_a_turn)
     for data in (
         frame(japanese),
         details(japanese),
@@ -102,8 +100,7 @@ def test_the_data_is_sent_as_plain_ascii(world):
         assert json.dumps(data).isascii()
 
 
-def test_what_it_wrote_comes_as_text_never_html(world):
-    conn, context = world
+def test_what_it_wrote_comes_as_text_never_html(conn, after_a_turn):
     risky = "<script>x</script>"
     day = [f"I saw {risky} by the lamp today."]
     Character(conn, RESIDENT).revise(
@@ -114,14 +111,13 @@ def test_what_it_wrote_comes_as_text_never_html(world):
     )
     Nights(conn).record(NOW.date() - timedelta(days=1), NOW, risky, (risky,))
     # The app shows it as text, as it is: never escaped here, never read as HTML.
-    assert f"I like {risky}." in strings(who_it_is(context))
-    assert risky in strings(days(context))
+    assert f"I like {risky}." in strings(who_it_is(after_a_turn))
+    assert risky in strings(days(after_a_turn))
     for make in (details, who_it_is, days, memories):
-        assert "&lt;" not in json.dumps(make(context))
+        assert "&lt;" not in json.dumps(make(after_a_turn))
 
 
-def test_a_town_moment_carries_the_real_moment_it_was(town):
-    _, owner, _ = town
+def test_a_town_moment_carries_the_real_moment_it_was(owner):
     words = owner.words
     real = ManualClock(datetime(2026, 11, 28, 3, tzinfo=UTC))
     clock = TownClock.carry_on(real, 4)
@@ -140,8 +136,7 @@ def test_a_town_moment_carries_the_real_moment_it_was(town):
     assert shown == town_clock(words, moment)
 
 
-def test_a_real_moment_says_when_it_was_for_machines_too(town):
-    _, owner, _ = town
+def test_a_real_moment_says_when_it_was_for_machines_too(owner):
     assert real_moment(owner.words, NOW) == {
         "shown": real_when(owner.words, NOW),
         "datetime": to_local(NOW).isoformat(),

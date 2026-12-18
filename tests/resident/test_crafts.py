@@ -2,7 +2,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.resident.crafts import (
     ASK_AGAIN_AFTER,
     MAX_NOTE_CHARS,
@@ -28,10 +27,8 @@ DAY_TEXTS = [
 
 
 @pytest.fixture
-def crafts(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Crafts(conn, TOWN)
-    conn.close()
+def crafts(conn):
+    return Crafts(conn, TOWN)
 
 
 def proposed(
@@ -217,8 +214,7 @@ def test_notes_between_two_times(crafts):
     assert [note.text for note in notes] == ["today"]
 
 
-def test_after_a_no_it_waits_a_real_week_however_fast_the_town_runs(tmp_path):
-    conn = storage.connect(tmp_path / "town.sqlite3")
+def test_after_a_no_it_waits_a_real_week_however_fast_the_town_runs(conn):
     real = ManualClock(NOW)
     town = TownClock.carry_on(real, 4)
     crafts = Crafts(conn, TOWN, real_time=town.real_of)
@@ -228,7 +224,6 @@ def test_after_a_no_it_waits_a_real_week_however_fast_the_town_runs(tmp_path):
     assert crafts.ask(proposed(), DAY_TEXTS, town.now()) is None
     real.advance(ASK_AGAIN_AFTER)
     assert crafts.ask(proposed(), DAY_TEXTS, town.now()) is not None
-    conn.close()
 
 
 # --- Setting aside and taking up ------------------------------------------------------

@@ -7,16 +7,13 @@ from dataclasses import replace
 import pytest
 from fakes import NOW, RESIDENT, TOWN
 
-from hearth import storage
 from hearth.mail.people import KEEPER, SOMEONE
 from hearth.site.context import PageContext, Viewer, open_read_only, read_only
 from hearth.town.clock import ManualClock
 
 
 @pytest.fixture
-def context(tmp_path):
-    database = tmp_path / "hearth.sqlite3"
-    storage.connect(database).close()
+def context(database):
     return PageContext(database, TOWN, RESIDENT, ManualClock(NOW))
 
 

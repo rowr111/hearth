@@ -100,12 +100,12 @@ def test_falling_asleep_just_after_4_am_looks_back_on_the_day_before_once(conn):
     assert [c.day for c in reflector.contexts] == [date(2026, 11, 27)]
 
 
-def test_a_failed_reflection_call_while_a_note_arrives_does_not_stop_it(conn, tmp_path):
+def test_a_failed_reflection_call_while_a_note_arrives_does_not_stop_it(conn, database):
     night = datetime(2026, 11, 27, 23).astimezone()
     Memory(conn).remember(night - timedelta(hours=2), "home", "the lamp flickered", 0.6)
     with conn:  # recalled on enough days to be kept tonight, after the reflection
         conn.execute("UPDATE memories SET recall_days = ?", (KEEP_AFTER_DAYS,))
-    reflector = WaitsThenFails(conn, tmp_path / "hearth.sqlite3")
+    reflector = WaitsThenFails(conn, database)
     loop = growth_loop(conn, ManualClock(night), Prefer("sleep"), reflector)
     loop.step()  # falls asleep and reflects, and the call fails
     assert conn.execute("SELECT kept_at FROM memories").fetchone()[0] is not None

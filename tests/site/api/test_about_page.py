@@ -43,8 +43,7 @@ def at_pace(context, pace):
     return replace(context, clock=TownClock.carry_on(ManualClock(NOW), pace))
 
 
-def test_the_questions_come_in_order_each_with_its_answer_filled_in(town):
-    _, owner, visitor = town
+def test_the_questions_come_in_order_each_with_its_answer_filled_in(owner, visitor):
     for context in (owner, visitor):
         shown = about(context)
         assert [q["question"] for q in shown["questions"]] == ASKED
@@ -61,8 +60,7 @@ def test_the_questions_come_in_order_each_with_its_answer_filled_in(town):
     assert "discarded" in text(safety)
 
 
-def test_how_it_changes_links_to_who_it_is_now_and_tells_of_its_needs(town):
-    _, _, visitor = town
+def test_how_it_changes_links_to_who_it_is_now_and_tells_of_its_needs(visitor):
     grows, needs = answer(about(visitor), "Does Juniper")
     assert {"link": {"href": "/self", "text": "Who Juniper is"}} in grows
     assert text(grows).endswith(
@@ -82,9 +80,8 @@ def test_how_it_changes_links_to_who_it_is_now_and_tells_of_its_needs(town):
     ],
 )
 def test_what_friends_can_do_says_how_many_notes_and_gifts_in_real_time(
-    town, limits, said
+    visitor, limits, said
 ):
-    _, _, visitor = town
     _, friends, _ = answer(about(replace(visitor, friends=limits)), "How can I")
     assert f"{said} of real time (not Juniper's days)" in text(friends)
     # And how one becomes a friend, with no link: the answer on what is kept has the
@@ -95,9 +92,8 @@ def test_what_friends_can_do_says_how_many_notes_and_gifts_in_real_time(
 
 @pytest.mark.parametrize("searching", [True, False])
 def test_safety_says_it_looks_things_up_only_where_it_can_and_what_it_makes(
-    town, searching
+    visitor, searching
 ):
-    _, _, visitor = town
     _, *said = [
         text(paragraph)
         for paragraph in answer(about(replace(visitor, searching=searching)), "Safety")
@@ -113,8 +109,7 @@ def test_safety_says_it_looks_things_up_only_where_it_can_and_what_it_makes(
     assert said == ([search, limits] if searching else [limits])
 
 
-def test_what_is_kept_points_friends_to_how_logging_in_works(town):
-    _, owner, visitor = town
+def test_what_is_kept_points_friends_to_how_logging_in_works(owner, visitor):
     for context in (owner, visitor):
         shown = about(context)
         kept = shown["questions"][-1]
@@ -136,14 +131,12 @@ def test_what_is_kept_points_friends_to_how_logging_in_works(town):
         (5000, "1 minute"),
     ],
 )
-def test_the_town_s_day_is_told_in_real_time_at_its_pace_now(town, pace, day):
-    _, _, visitor = town
+def test_the_town_s_day_is_told_in_real_time_at_its_pace_now(visitor, pace, day):
     [time] = answer(about(at_pace(visitor, pace)), "Daytime")
     assert f"a day there lasts {day} of real time" in text(time)
 
 
-def test_a_clock_that_is_not_the_town_s_keeps_real_time(town):
-    _, _, visitor = town
+def test_a_clock_that_is_not_the_town_s_keeps_real_time(visitor):
     assert isinstance(visitor.clock, ManualClock)
     [time] = answer(about(visitor), "Daytime")
     assert "a day there lasts 24 hours of real time" in text(time)
@@ -165,9 +158,8 @@ def test_a_clock_that_is_not_the_town_s_keeps_real_time(town):
     ],
 )
 def test_the_weather_is_said_to_be_real_and_where_from_if_named(
-    town, weather, places, said
+    visitor, weather, places, said
 ):
-    _, _, visitor = town
     context = replace(visitor, weather=weather, weather_places=places)
     _, *weather_said = answer(about(context), "Daytime")
     assert [text(paragraph) for paragraph in weather_said] == said
@@ -177,16 +169,16 @@ def test_the_weather_is_said_to_be_real_and_where_from_if_named(
     ("places", "named"),
     [({"en": "Tokyo", "ja": TOKYO}, TOKYO), ({"en": "Tokyo"}, "Tokyo")],
 )
-def test_the_page_in_japanese_names_the_place_in_japanese_if_given(town, places, named):
-    _, _, visitor = town
+def test_the_page_in_japanese_names_the_place_in_japanese_if_given(
+    visitor, places, named
+):
     context = replace(in_japanese(visitor), weather=True, weather_places=places)
     [_, weather] = about(context)["questions"][4]["answer"]
     assert named in text(weather)
     assert ("Tokyo" in text(weather)) == (named == "Tokyo")
 
 
-def test_the_page_in_japanese_is_worded_in_japanese(town):
-    _, _, visitor = town
+def test_the_page_in_japanese_is_worded_in_japanese(visitor):
     everything = {"weather": True, "weather_places": {"en": "Tokyo"}, "searching": True}
     english = about(replace(at_pace(visitor, 7), **everything))
     japanese = in_japanese(at_pace(visitor, 7))

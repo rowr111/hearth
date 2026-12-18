@@ -2,17 +2,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.mail.board import BOARD_SIZE, MAX_PIN_CHARS, Board, BoardError
 
 MORNING = datetime(2026, 11, 27, 9, tzinfo=UTC)
 
 
 @pytest.fixture
-def board(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Board(conn)
-    conn.close()
+def board(conn):
+    return Board(conn)
 
 
 def later(minutes):

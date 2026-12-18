@@ -39,8 +39,7 @@ def form_for(context, conn):
 # --- The card -----------------------------------------------------------------------
 
 
-def test_the_card_says_how_many_gifts_wait_to_anyone(town):
-    conn, owner, visitor = town
+def test_the_card_says_how_many_gifts_wait_to_anyone(conn, owner, visitor):
     nothing = {
         "title": "The willow's hollow",
         "waiting": "Nothing is tucked in the hollow.",
@@ -60,8 +59,7 @@ def test_the_card_says_how_many_gifts_wait_to_anyone(town):
     )
 
 
-def test_a_friend_s_card_says_how_well_the_resident_knows_them(town):
-    conn, owner, visitor = town
+def test_a_friend_s_card_says_how_well_the_resident_knows_them(conn, owner, visitor):
     [cake, _, _] = offer(conn)
     people = People(conn)
     mossy = people.add("Mossy", NOW)
@@ -84,8 +82,7 @@ def test_a_friend_s_card_says_how_well_the_resident_knows_them(town):
 # --- The form ------------------------------------------------------------------------
 
 
-def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
-    conn, owner, _ = town
+def test_the_owner_is_offered_the_day_s_gifts_by_kind(conn, owner):
     cake, bell, frog = offer(conn)
     form = form_for(owner, conn)
     assert (form["token"], form["signs"]) == (owner.token, False)
@@ -123,8 +120,7 @@ def test_the_owner_is_offered_the_day_s_gifts_by_kind(town):
     assert form["leftToday"] == "left today"
 
 
-def test_each_gift_the_owner_left_already_is_marked_named_or_not(town):
-    conn, owner, _ = town
+def test_each_gift_the_owner_left_already_is_marked_named_or_not(conn, owner):
     [cake, bell, _] = offer(conn)
     leave_gift(owner, conn, {"offering": str(cake.id)})
     leave_gift(owner, conn, {"offering": str(bell.id), "anonymous": ANONYMOUS})
@@ -133,15 +129,15 @@ def test_each_gift_the_owner_left_already_is_marked_named_or_not(town):
     assert left == [True, True, False]
 
 
-def test_before_the_day_s_gifts_are_offered_there_is_nothing_to_leave(town):
-    conn, owner, _ = town
+def test_before_the_day_s_gifts_are_offered_there_is_nothing_to_leave(conn, owner):
     form = form_for(owner, conn)
     assert form["kinds"] == []
     assert form["nothing"] == "There are no gifts to leave just now."
 
 
-def test_the_day_before_s_gifts_may_be_left_until_the_new_day_s_are_offered(town):
-    conn, owner, _ = town
+def test_the_day_before_s_gifts_may_be_left_until_the_new_day_s_are_offered(
+    conn, owner
+):
     offer(conn, TODAY - timedelta(days=1))
     [food, _, _] = form_for(owner, conn)["kinds"]
     [yesterdays] = food["gifts"]
@@ -153,21 +149,24 @@ def test_the_day_before_s_gifts_may_be_left_until_the_new_day_s_are_offered(town
     assert yesterdays["id"] != cake.id
 
 
-def test_the_form_is_the_owner_s_and_friends_under_the_thought_and_the_feed(world):
-    conn, owner = world
+def test_the_form_is_the_owner_s_and_friends_under_the_thought_and_the_feed(
+    conn, after_a_turn
+):
     offer(conn)
     mossy = People(conn).add("Mossy", NOW)
     heading = "Leave a gift for Juniper"
-    for context in (owner, at_the_door(owner, mossy)):
+    for context in (after_a_turn, at_the_door(after_a_turn, mossy)):
         assert panels(context)["right"]["gift"]["heading"] == heading
     # Not for anyone else watching, nor a friend whose invite is revoked.
-    assert panels(replace(owner, viewer=Viewer(person=None)))["right"]["gift"] is None
+    assert (
+        panels(replace(after_a_turn, viewer=Viewer(person=None)))["right"]["gift"]
+        is None
+    )
     People(conn).revoke(mossy.id, NOW)
-    assert panels(at_the_door(owner, mossy))["right"]["gift"] is None
+    assert panels(at_the_door(after_a_turn, mossy))["right"]["gift"] is None
 
 
-def test_a_friend_is_offered_their_own_gifts_not_the_owner_s(town):
-    conn, _, visitor = town
+def test_a_friend_is_offered_their_own_gifts_not_the_owner_s(conn, visitor):
     people = People(conn)
     mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
     offer(conn)
@@ -182,8 +181,9 @@ def test_a_friend_is_offered_their_own_gifts_not_the_owner_s(town):
     ]
 
 
-def test_a_friend_s_form_marks_none_left_as_the_front_door_marks_theirs(town):
-    conn, owner, visitor = town
+def test_a_friend_s_form_marks_none_left_as_the_front_door_marks_theirs(
+    conn, owner, visitor
+):
     mossy = People(conn).add("Mossy", NOW)
     [cake, _, _] = offer(conn, giver=mossy.id)
     leave_gift(owner, conn, {"offering": str(offer(conn)[0].id)})
@@ -196,8 +196,7 @@ def test_a_friend_s_form_marks_none_left_as_the_front_door_marks_theirs(town):
     assert form["named"] == "Juniper will know it is from you, as will anyone watching."
 
 
-def test_the_gifts_are_named_as_the_translations_have_them(town):
-    conn, owner, _ = town
+def test_the_gifts_are_named_as_the_translations_have_them(conn, owner):
     offer(conn)
     kane = "".join(map(chr, (0x771F, 0x936E, 0x306E, 0x9234)))
     translate(conn, "a brass bell", en="a brass bell", ja=kane)
@@ -213,8 +212,7 @@ def test_the_gifts_are_named_as_the_translations_have_them(town):
 # --- Leaving a gift -----------------------------------------------------------------
 
 
-def test_the_owner_leaves_a_gift_in_the_hollow(town):
-    conn, owner, _ = town
+def test_the_owner_leaves_a_gift_in_the_hollow(conn, owner):
     [_, bell, frog] = offer(conn)
     done = leave_gift(owner, conn, {"offering": str(bell.id)})
     left = "You left a brass bell in the willow's hollow for Juniper to find."
@@ -230,8 +228,7 @@ def test_the_owner_leaves_a_gift_in_the_hollow(town):
     assert len(Finds(fresh(conn), ()).waiting()) == 2
 
 
-def test_a_gift_the_owner_left_already_is_refused_named_or_not(town):
-    conn, owner, _ = town
+def test_a_gift_the_owner_left_already_is_refused_named_or_not(conn, owner):
     [cake, bell, _] = offer(conn)
     leave_gift(owner, conn, {"offering": str(cake.id), "anonymous": ANONYMOUS})
     leave_gift(owner, conn, {"offering": str(bell.id)})
@@ -245,16 +242,14 @@ def test_a_gift_the_owner_left_already_is_refused_named_or_not(town):
     assert len(Finds(fresh(conn), ()).waiting()) == 2
 
 
-def test_a_gift_left_anonymously_says_no_one(town):
-    conn, owner, _ = town
+def test_a_gift_left_anonymously_says_no_one(conn, owner):
     [cake, _, _] = offer(conn)
     leave_gift(owner, conn, {"offering": str(cake.id), "anonymous": ANONYMOUS})
     [waiting] = Finds(fresh(conn), ()).waiting()
     assert waiting.given_by is None
 
 
-def test_what_was_left_is_named_as_the_translations_have_it(town):
-    conn, owner, _ = town
+def test_what_was_left_is_named_as_the_translations_have_it(conn, owner):
     [_, bell, _] = offer(conn)
     kane = "".join(map(chr, (0x771F, 0x936E, 0x306E, 0x9234)))
     translate(conn, "a brass bell", en="a brass bell", ja=kane)
@@ -265,8 +260,7 @@ def test_what_was_left_is_named_as_the_translations_have_it(town):
     assert kane in done["said"]
 
 
-def test_a_gift_no_longer_on_offer_is_refused(town):
-    conn, owner, _ = town
+def test_a_gift_no_longer_on_offer_is_refused(conn, owner):
     [yesterdays, _, _] = offer(conn, TODAY - timedelta(days=1))
     [todays, _, _] = offer(conn)
     gone = ["That gift is no longer on offer; there are new ones today."]
@@ -282,8 +276,7 @@ def test_a_gift_no_longer_on_offer_is_refused(town):
     assert Finds(fresh(conn), ()).waiting() == []
 
 
-def test_a_friend_leaves_a_gift_by_name_counted_at_the_front_door_not_here(town):
-    conn, owner, _ = town
+def test_a_friend_leaves_a_gift_by_name_counted_at_the_front_door_not_here(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     [_, bell, _] = offer(conn, giver=mossy.id)
     theirs = at_the_door(owner, mossy)
@@ -302,8 +295,9 @@ def test_a_friend_leaves_a_gift_by_name_counted_at_the_front_door_not_here(town)
     assert len(Finds(fresh(conn), ()).waiting()) == 2
 
 
-def test_someone_the_front_door_does_not_name_leaves_one_only_anonymously(town):
-    conn, _, visitor = town
+def test_someone_the_front_door_does_not_name_leaves_one_only_anonymously(
+    conn, visitor
+):
     people = People(conn)
     mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
     [cake, _, _] = offer(conn, giver=mossy.id)
@@ -321,8 +315,7 @@ def test_someone_the_front_door_does_not_name_leaves_one_only_anonymously(town):
     assert len(Finds(fresh(conn), ()).waiting()) == 1
 
 
-def test_a_gift_is_left_only_from_the_sender_s_own(town):
-    conn, owner, visitor = town
+def test_a_gift_is_left_only_from_the_sender_s_own(conn, owner, visitor):
     people = People(conn)
     mossy, bea = people.add("Mossy", NOW), people.add("Bea", NOW)
     [owners, _, _] = offer(conn)
@@ -357,8 +350,7 @@ def test_a_gift_is_left_only_from_the_sender_s_own(town):
     assert Finds(fresh(conn), ()).waiting() == []
 
 
-def test_the_refusal_is_in_the_page_s_language(town):
-    _, owner, _ = town
+def test_the_refusal_is_in_the_page_s_language(owner):
     context = in_japanese(owner)
     status, said_back = refused(leave_gift, context, {"offering": "1"})
     assert status == HTTPStatus.CONFLICT

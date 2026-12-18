@@ -3,17 +3,14 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.remembering.thoughts import Thought, Thoughts
 
 MORNING = datetime(2026, 11, 27, 9).astimezone()
 
 
 @pytest.fixture
-def thoughts(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Thoughts(conn)
-    conn.close()
+def thoughts(conn):
+    return Thoughts(conn)
 
 
 def thought(at, consider="Hmm.", made_by="claude", moves=("take a nap",)):

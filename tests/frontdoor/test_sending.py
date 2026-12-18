@@ -19,7 +19,6 @@ import pytest
 from fakes import APP_PAGE, APP_SCRIPT, APP_STYLES, NOW, RESIDENT, TOWN, built_app
 from front_door import NEEDS_PHP, SECRET, door_constant, item, paired_device
 
-from hearth import storage
 from hearth.cli import build_parser
 from hearth.config import (
     DEFAULT_FRIEND_GIFTS_A_DAY,
@@ -200,20 +199,17 @@ class Sending:
 
 
 @pytest.fixture
-def sending(tmp_path):
-    """A database with the device that signs the tests' items paired in it, the owner's
-    page context, the app built, and a sender to a fake front door."""
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
+def sending(conn, database, tmp_path):
+    """The device that signs the tests' items paired, the owner's page context, the app
+    built, and a sender to a fake front door."""
     paired_device(conn)
     clock = ManualClock(NOW)
-    context = replace(load_page_context(path, TOWN, RESIDENT, clock), allowance=3.0)
+    context = replace(load_page_context(database, TOWN, RESIDENT, clock), allowance=3.0)
     app = built_app(tmp_path / "dist")
     sending = Sending(conn, context, app, clock, Ticking(), FakeFrontDoor())
     yield sending
     for sender in sending.made:
         sender.close()
-    conn.close()
 
 
 # --- What is sent ------------------------------------------------------------------

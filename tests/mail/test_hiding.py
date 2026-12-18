@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.mail.hiding import hide_letter, take_down
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
@@ -11,13 +10,6 @@ from hearth.remembering.memory import Memory
 from hearth.resident.threads import ProposedThread, Threads
 
 MORNING = datetime(2026, 11, 30, 9, tzinfo=UTC)
-
-
-@pytest.fixture
-def conn(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield conn
-    conn.close()
 
 
 def exchange(conn, person, text):

@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.mail.people import (
     KEEPER,
     MAX_USERNAME_CHARS,
@@ -17,10 +16,8 @@ MORNING = datetime(2026, 11, 30, 9, tzinfo=UTC)
 
 
 @pytest.fixture
-def people(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield People(conn, taken=("Juniper", "the Keeper", "Jun"))
-    conn.close()
+def people(conn):
+    return People(conn, taken=("Juniper", "the Keeper", "Jun"))
 
 
 def test_a_new_person_gets_a_uuid_and_keeps_their_username(people):

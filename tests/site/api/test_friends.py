@@ -38,8 +38,7 @@ def unchecked_note(conn, text="Call me on 555-0100!"):
 # --- What the page shows ------------------------------------------------------------
 
 
-def test_with_no_friends_yet_the_page_says_so(town):
-    _, owner, _ = town
+def test_with_no_friends_yet_the_page_says_so(owner):
     shown = friends(owner)
     assert shown["token"] == owner.token
     assert shown["trouble"] == "Try again in a moment."
@@ -53,8 +52,7 @@ def test_with_no_friends_yet_the_page_says_so(town):
     assert "held" not in shown
 
 
-def test_each_friend_is_listed_with_when_they_came_and_their_notes(town):
-    conn, owner, _ = town
+def test_each_friend_is_listed_with_when_they_came_and_their_notes(conn, owner):
     people = People(conn)
     came = NOW - timedelta(days=3)
     mossy = people.add("Mossy", came)
@@ -85,8 +83,7 @@ def test_each_friend_is_listed_with_when_they_came_and_their_notes(town):
     assert [item["friendship"] for item in listed["items"]] == [None, None]
 
 
-def test_each_friend_says_how_well_the_resident_knows_them(town):
-    conn, owner, _ = town
+def test_each_friend_says_how_well_the_resident_knows_them(conn, owner):
     people = People(conn)
     mossy = people.add("Mossy", NOW - timedelta(days=20))
     bea = people.add("Bea", NOW - timedelta(days=20))
@@ -109,8 +106,7 @@ def test_each_friend_says_how_well_the_resident_knows_them(town):
     assert "friendship" not in revoked
 
 
-def test_a_search_shows_only_the_names_with_its_words_in_them(town):
-    conn, owner, _ = town
+def test_a_search_shows_only_the_names_with_its_words_in_them(conn, owner):
     people = People(conn)
     people.add("Moss Y", NOW)
     people.add("Bea", NOW)
@@ -128,8 +124,7 @@ def test_a_search_shows_only_the_names_with_its_words_in_them(town):
     assert listed["showing"] is None
 
 
-def test_the_way_to_revoke_an_invite_keeps_the_search(town):
-    conn, owner, _ = town
+def test_the_way_to_revoke_an_invite_keeps_the_search(conn, owner):
     mossy = People(conn).add("Moss Y", NOW)
     shown = friends(owner, search="moss y")
     [listed] = shown["friends"]["items"]
@@ -140,8 +135,7 @@ def test_the_way_to_revoke_an_invite_keeps_the_search(town):
         assert listed["revoke"]["href"] == f"/friends?revoke={mossy.id}"
 
 
-def test_revoking_asks_once_more(town):
-    conn, owner, _ = town
+def test_revoking_asks_once_more(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     assert friends(owner, revoking=mossy.id)["confirm"] == {
         "person": mossy.id,
@@ -158,8 +152,7 @@ def test_revoking_asks_once_more(town):
     assert friends(owner, revoking="nobody")["confirm"] is None
 
 
-def test_a_revoked_friend_is_listed_apart_and_cannot_be_revoked_again(town):
-    conn, owner, _ = town
+def test_a_revoked_friend_is_listed_apart_and_cannot_be_revoked_again(conn, owner):
     people = People(conn)
     came, revoked_at = NOW - timedelta(days=3), NOW - timedelta(days=1)
     mossy = people.add("Mossy", came)
@@ -185,8 +178,7 @@ def test_a_revoked_friend_is_listed_apart_and_cannot_be_revoked_again(town):
     }
 
 
-def test_the_owner_never_sees_a_friend_s_note_before_it_has_passed(town):
-    conn, owner, _ = town
+def test_the_owner_never_sees_a_friend_s_note_before_it_has_passed(conn, owner):
     unchecked_note(conn, "Not checked yet: 555-0100")
     bea = People(conn).add("Bea", NOW)
     letters = Letters(conn)
@@ -196,8 +188,7 @@ def test_the_owner_never_sees_a_friend_s_note_before_it_has_passed(town):
         assert "555-01" not in str(shown)
 
 
-def test_the_page_comes_in_japanese_too(town):
-    conn, owner, _ = town
+def test_the_page_comes_in_japanese_too(conn, owner):
     People(conn).add("Mossy", NOW)
     japanese = replace(owner, language="ja")
     listed = friends(japanese)["friends"]
@@ -209,8 +200,7 @@ def test_the_page_comes_in_japanese_too(town):
 # --- What its forms do ----------------------------------------------------------------
 
 
-def test_revoking_an_invite_is_for_good_and_says_so(town):
-    conn, owner, _ = town
+def test_revoking_an_invite_is_for_good_and_says_so(conn, owner):
     mossy = People(conn).add("Mossy", NOW - timedelta(days=1))
     assert revoke(owner, conn, {"person": mossy.id}) == {
         "said": "Mossy's invite is revoked."
@@ -225,9 +215,8 @@ def test_revoking_an_invite_is_for_good_and_says_so(town):
 
 
 def test_a_revoke_that_fails_partway_changes_nothing_and_can_be_tried_again(
-    town, monkeypatch
+    conn, owner, monkeypatch
 ):
-    conn, owner, _ = town
     sent, mossy = unchecked_note(conn)
 
     def hidden():
@@ -258,8 +247,9 @@ def test_a_revoke_that_fails_partway_changes_nothing_and_can_be_tried_again(
 # --- Invites, made at the front door ---------------------------------------------------
 
 
-def test_an_invite_keeps_someone_new_and_says_who_for_the_front_door_s_link(town):
-    conn, owner, _ = town
+def test_an_invite_keeps_someone_new_and_says_who_for_the_front_door_s_link(
+    conn, owner
+):
     said = invite(owner, conn, {"username": "  Moss  "})
     (moss,) = People(fresh(conn)).everyone()
     assert said == {
@@ -284,9 +274,8 @@ def test_an_invite_keeps_someone_new_and_says_who_for_the_front_door_s_link(town
     ],
 )
 def test_an_invite_refuses_a_username_that_cannot_be_and_keeps_no_one(
-    town, username, status, why
+    conn, owner, username, status, why
 ):
-    conn, owner, _ = town
     People(conn).add("Mossy", NOW)
     named = replace(
         owner,
@@ -298,8 +287,7 @@ def test_an_invite_refuses_a_username_that_cannot_be_and_keeps_no_one(
     assert [person.username for person in People(fresh(conn)).everyone()] == ["Mossy"]
 
 
-def test_a_new_link_is_asked_for_a_friend_whose_invite_stands(town):
-    conn, owner, _ = town
+def test_a_new_link_is_asked_for_a_friend_whose_invite_stands(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     assert new_link(owner, conn, {"person": mossy.id}) == {
         "said": (
@@ -325,8 +313,7 @@ def test_a_new_link_is_asked_for_a_friend_whose_invite_stands(town):
         assert refused(new_link, owner, {"person": person})[0] == HTTPStatus.NOT_FOUND
 
 
-def test_invites_are_offered_at_the_front_door_alone(town):
-    _, owner, _ = town
+def test_invites_are_offered_at_the_front_door_alone(owner):
     assert friends(owner)["invite"] is None
     offered = friends(replace(owner, viewer=Viewer(door=True)))["invite"]
     assert offered["button"] == "Make an invite"
@@ -341,8 +328,9 @@ def test_invites_are_offered_at_the_front_door_alone(town):
 # --- Pairing the owner's devices, at the front door -------------------------------
 
 
-def test_the_page_pairs_devices_and_signs_its_forms_at_the_front_door_alone(town):
-    conn, owner, _ = town
+def test_the_page_pairs_devices_and_signs_its_forms_at_the_front_door_alone(
+    conn, owner
+):
     at_home = friends(owner)
     assert (at_home["signs"], at_home["device"]) == (False, None)
     devices = Devices(conn)

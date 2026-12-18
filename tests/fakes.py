@@ -1,6 +1,8 @@
 """Fakes the tests share, none of which reach the network or a real model, and the
 town, resident, moment and model prices most tests use."""
 
+import io
+import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -178,6 +180,22 @@ class FakeOpener:
         if isinstance(page, Exception):
             raise page
         return page
+
+
+class FakeWeb:
+    """The web, faked: every request sent, with its time limit, and the replies to
+    give, in order: a reply's bytes, or a failure, raised."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[urllib.request.Request, float]] = []
+        self.replies: list[bytes | Exception] = []
+
+    def urlopen(self, request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        self.sent.append((request, timeout))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return io.BytesIO(reply)
 
 
 PASSES = Verdict(True)

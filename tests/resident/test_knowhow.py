@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.resident.knowhow import (
     HAZY_ON_RETURN,
     MAX_PER_CRAFT,
@@ -21,10 +20,8 @@ DAY = [
 
 
 @pytest.fixture
-def know_how(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield KnowHow(conn, names=["Juniper", "the Keeper"])
-    conn.close()
+def know_how(conn):
+    return KnowHow(conn, names=["Juniper", "the Keeper"])
 
 
 def new(text, evidence="until I oiled it", craft="tinkering"):

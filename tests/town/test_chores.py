@@ -2,7 +2,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth import storage
 from hearth.town.chores import Chores
 from hearth.town.world import load_town
 
@@ -12,10 +11,8 @@ NOW = datetime(2026, 11, 28, 14, tzinfo=UTC)
 
 
 @pytest.fixture
-def chores(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Chores(conn, TOWN)
-    conn.close()
+def chores(conn):
+    return Chores(conn, TOWN)
 
 
 def test_the_real_town_has_a_lamp_and_a_clock_that_keeps_time():

@@ -1,34 +1,18 @@
 import http.client
 import json
-from dataclasses import replace
 
 import pytest
-from fakes import NOW, RESIDENT, TOWN, built_app
+from fakes import built_app
 
-from hearth import storage
 from hearth.cli import DEFAULT_PUBLIC_PORT, build_parser
 from hearth.mail.letters import Letters
 from hearth.site.api.frame import me
-from hearth.site.context import Viewer, load_page_context
 from hearth.site.web import HOST, start_page_server
-from hearth.town.clock import ManualClock
 
 
 @pytest.fixture
-def town(tmp_path):
-    """A database, and the owner's page context and a visitor's for it."""
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
-    loaded = load_page_context(path, TOWN, RESIDENT, ManualClock(NOW))
-    owner = replace(loaded, allowance=3.0)
-    yield conn, owner, replace(owner, viewer=Viewer(person=None))
-    conn.close()
-
-
-@pytest.fixture
-def public(town, tmp_path):
+def public(visitor, tmp_path):
     """The public view, served as hearth serves it, with the app built."""
-    _, _, visitor = town
     server = start_page_server(visitor, port=0, app=built_app(tmp_path / "dist"))
     yield server
     server.shutdown()
@@ -95,8 +79,7 @@ def test_the_public_pages_are_served(public, path):
     "path",
     ["/api/note", "/api/craft", "/api/hide", "/api/revoke", "/note"],
 )
-def test_nothing_can_be_sent_to_the_public_view(town, public, path):
-    conn, _, visitor = town
+def test_nothing_can_be_sent_to_the_public_view(conn, visitor, public, path):
     fields = {"token": visitor.token, "note": "Hello!", "person": "x"}
     assert post(public, path, fields) == 404
     assert Letters(conn).latest() == []
@@ -126,8 +109,9 @@ def test_the_public_view_is_served_on_its_own_port_by_default():
     )
 
 
-def test_who_is_logged_in_here_is_the_owner_and_in_the_public_view_no_one(town, public):
-    _, owner, visitor = town
+def test_who_is_logged_in_here_is_the_owner_and_in_the_public_view_no_one(
+    owner, visitor, public
+):
     assert me(owner) == {"name": owner.names.keeper}
     assert me(visitor) == {"name": None}
     status, body = get(public, "/api/me")

@@ -8,7 +8,6 @@ from api_town import NOW, RESIDENT, TOWN, in_japanese, think, translate
 from gifting import BELL, SHELL
 from loop_town import make_loop
 
-from hearth import storage
 from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, People
@@ -31,8 +30,7 @@ def texts(section):
     return [item["said"]["text"] for item in section["items"]]
 
 
-def test_the_days_page_shows_nights_finds_and_closed_threads(world):
-    conn, context = world
+def test_the_days_page_shows_nights_finds_and_closed_threads(conn, after_a_turn):
     nights = Nights(conn)
     nights.record(NOW.date() - timedelta(days=2), NOW, "Rain all day.", ())
     nights.record(NOW.date() - timedelta(days=1), NOW, "I fixed the lamp.", ())
@@ -51,10 +49,10 @@ def test_the_days_page_shows_nights_finds_and_closed_threads(world):
         ["I fixed the lamp today."],
         NOW - timedelta(days=1),
     )
-    shown = days(context)
+    shown = days(after_a_turn)
     assert shown["lastNight"]["said"] == {"text": "I fixed the lamp."}
     yesterday = day_of(NOW.date() - timedelta(days=1))
-    assert shown["lastNight"]["day"] == day_label(context.words, yesterday)
+    assert shown["lastNight"]["day"] == day_label(after_a_turn.words, yesterday)
     assert texts(shown["week"]) == ["Rain all day."]
     [found] = shown["finds"]["items"]
     assert found["text"] == "a blue feather, in the garden"
@@ -62,8 +60,9 @@ def test_the_days_page_shows_nights_finds_and_closed_threads(world):
     assert (closed["outcome"], closed["said"]) == ("done", {"text": "mend the lamp"})
 
 
-def test_what_it_mended_is_found_and_kept_from_the_day_it_was_mended(world):
-    conn, context = world
+def test_what_it_mended_is_found_and_kept_from_the_day_it_was_mended(
+    conn, after_a_turn
+):
     finds = Finds(conn, [Find("a blue feather", "garden", "object", "a feather")])
     finds.come_across("garden", NOW - timedelta(days=2), random.Random(1))
     finds.keep_held(NOW - timedelta(days=2))
@@ -72,17 +71,16 @@ def test_what_it_mended_is_found_and_kept_from_the_day_it_was_mended(world):
     _, umbrella = mending.shelf()
     while umbrella.mended_at is None:
         umbrella = mending.work(umbrella, "A go.", NOW - timedelta(days=1)).thing
-    mended, feather = days(context)["finds"]["items"]
+    mended, feather = days(after_a_turn)["finds"]["items"]
     yesterday = day_of(NOW.date() - timedelta(days=1))
     assert mended == {
-        "day": day_label(context.words, yesterday),
+        "day": day_label(after_a_turn.words, yesterday),
         "text": "an umbrella, in the workshop, mended",
     }
     assert feather["text"] == "a blue feather, in the garden"
 
 
-def test_a_gift_it_kept_says_who_gave_it(world):
-    conn, context = world
+def test_a_gift_it_kept_says_who_gave_it(conn, after_a_turn):
     mossy = People(conn).add("Mossy", NOW)
     offered = Offerings(conn).offer(
         KEEPER, NOW.date(), [(BELL, False), (SHELL, True)], NOW
@@ -92,30 +90,28 @@ def test_a_gift_it_kept_says_who_gave_it(world):
         finds.leave_gift(offering, by, NOW - timedelta(hours=hours))
         finds.take_waiting()
         finds.keep_held(NOW - timedelta(hours=hours))
-    shell, bell = days(context)["finds"]["items"]
+    shell, bell = days(after_a_turn)["finds"]["items"]
     assert bell["text"] == "a brass bell, from Mossy"
     assert shell["text"] == "a spiral shell, from someone who didn't say"
 
 
-def test_before_it_has_looked_back_it_says_so(town):
-    _, owner, _ = town
+def test_before_it_has_looked_back_it_says_so(owner):
     last_night = days(owner)["lastNight"]
     assert (last_night["day"], last_night["said"]) == (None, None)
     assert last_night["nothing"] == "Juniper has not looked back on a day yet."
 
 
-def test_today_s_thoughts_are_sent_only_when_asked_for(world):
-    conn, context = world
+def test_today_s_thoughts_are_sent_only_when_asked_for(conn, after_a_turn):
     # The fixture's turn left one thought today.
-    thoughts = days(context)["thoughts"]
+    thoughts = days(after_a_turn)["thoughts"]
     assert (thoughts["count"], thoughts["items"]) == (1, None)
     assert thoughts["show"] == "Show today's thought"
     think(conn, NOW - timedelta(days=1), "A thought from yesterday.")
     think(conn, NOW + timedelta(minutes=1), "A thought from today.")
-    closed = days(context)["thoughts"]
+    closed = days(after_a_turn)["thoughts"]
     assert (closed["count"], closed["items"]) == (2, None)
     assert closed["show"] == "Show all 2 of today's thoughts"
-    opened = days(context, thoughts=True)["thoughts"]
+    opened = days(after_a_turn, thoughts=True)["thoughts"]
     assert opened["hide"] == "Hide today's thoughts"
     # Newest first: before the fixture's, which the scripted mind made earlier.
     shown = [thought["considered"]["text"] for thought in opened["items"]]
@@ -124,17 +120,16 @@ def test_today_s_thoughts_are_sent_only_when_asked_for(world):
     assert "A thought from yesterday." not in shown
 
 
-def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(tmp_path):
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
+def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(
+    conn, database, tmp_path
+):
     real = ManualClock(datetime(2026, 11, 28, 3, tzinfo=UTC))
     town = TownClock.carry_on(real, 4)
     real.advance(timedelta(hours=1))
     diary = Diary(tmp_path / "diary", real_time=town.real_of)
     diary.write(town.now(), "Day one, and the lamp is lit.")
     make_loop(conn, town).step()
-    conn.close()
-    context = replace(load_page_context(path, TOWN, RESIDENT, town), diary=diary)
+    context = replace(load_page_context(database, TOWN, RESIDENT, town), diary=diary)
     words = context.words
     shown = days(context)
     [entry] = shown["diary"]["items"]
@@ -146,39 +141,36 @@ def test_today_s_diary_shows_the_town_time_and_when_it_was_really_written(tmp_pa
     assert shown["updated"] == f"Updated {real_when(words, real.now(), True)}."
 
 
-def test_the_noticeboard_says_what_was_answered(world):
-    conn, context = world
+def test_the_noticeboard_says_what_was_answered(conn, after_a_turn):
     board = Board(conn)
     board.pin(NOW, "wish", "a new spring")
     answered = board.pin(NOW, "question", "Who rings the bell?")
     # Answered as soon as a note about it is sent, before Juniper reads it.
     Letters(conn).leave(KEEPER, NOW, "The wind does.", answered.id)
-    pins = days(context)["board"]["items"]
+    pins = days(after_a_turn)["board"]["items"]
     assert [(pin["kind"], pin["said"]["text"]) for pin in pins] == [
         ("wish", "a new spring"),
         ("question", "Who rings the bell?"),
     ]
-    assert pins[0]["kindShown"] == context.words.say("cards.board.kinds.wish")
-    words = context.words
+    assert pins[0]["kindShown"] == after_a_turn.words.say("cards.board.kinds.wish")
+    words = after_a_turn.words
     assert [pin["answered"] for pin in pins] == [
         None,
         words.say("cards.board.answered"),
     ]
 
 
-def test_the_noticeboard_in_japanese_shows_translations(world):
-    conn, context = world
+def test_the_noticeboard_in_japanese_shows_translations(conn, after_a_turn):
     Board(conn).pin(NOW, "wish", "a new spring")
     translate(conn, "a new spring", ja="atarashii bane")
-    [pin] = days(in_japanese(context))["board"]["items"]
+    [pin] = days(in_japanese(after_a_turn))["board"]["items"]
     assert pin["said"] == {"text": "atarashii bane"}
 
 
 # --- What it wrote today --------------------------------------------------------------
 
 
-def test_what_it_wrote_today_shows_by_title_its_text_asked_for_when_opened(town):
-    conn, owner, _ = town
+def test_what_it_wrote_today_shows_by_title_its_text_asked_for_when_opened(conn, owner):
     works = Works(conn)
     works.piece(
         "a poem", "Yesterday", "Old words.", Occasion(NOW - timedelta(days=1), "home")
@@ -221,8 +213,7 @@ def test_what_it_wrote_today_shows_by_title_its_text_asked_for_when_opened(town)
     ]
 
 
-def test_what_it_painted_today_shows_by_title_with_its_picture_to_open(town):
-    conn, owner, _ = town
+def test_what_it_painted_today_shows_by_title_with_its_picture_to_open(conn, owner):
     works = Works(conn)
     sun = "circle 1 1 1 fill #000000"
     works.painting(
@@ -253,8 +244,7 @@ def test_what_it_painted_today_shows_by_title_with_its_picture_to_open(town):
     assert [item["title"]["text"] for item in days(owner)["works"]["items"]] == ["Moss"]
 
 
-def test_with_nothing_painted_today_it_says_so(town):
-    _, owner, _ = town
+def test_with_nothing_painted_today_it_says_so(owner):
     shown = days(owner)["paintings"]
     assert shown["items"] == []
     assert shown["nothing"] == "Nothing painted today yet."
@@ -266,8 +256,7 @@ CLOCK_SONG = (
 )
 
 
-def test_what_it_made_up_today_shows_by_title_to_play_by_its_number(town):
-    conn, owner, _ = town
+def test_what_it_made_up_today_shows_by_title_to_play_by_its_number(conn, owner):
     works = Works(conn)
     works.tune(
         "a march", "Old", "melody C4:1", Occasion(NOW - timedelta(days=1), "workshop")
@@ -310,8 +299,7 @@ def test_what_it_made_up_today_shows_by_title_to_play_by_its_number(town):
     ]
 
 
-def test_a_tune_it_reworked_today_shows_with_its_earlier_versions(town):
-    conn, owner, _ = town
+def test_a_tune_it_reworked_today_shows_with_its_earlier_versions(conn, owner):
     works = Works(conn)
     first = works.tune(
         "a lullaby",
@@ -343,15 +331,13 @@ def test_a_tune_it_reworked_today_shows_with_its_earlier_versions(town):
     assert [version["earlier"] for version in hushed["earlier"]] == [[], []]
 
 
-def test_with_nothing_played_today_it_says_so(town):
-    _, owner, _ = town
+def test_with_nothing_played_today_it_says_so(owner):
     shown = days(owner)["tunes"]
     assert shown["items"] == []
     assert shown["nothing"] == "Nothing played today yet."
 
 
-def test_what_it_made_up_shows_in_japanese(town):
-    conn, owner, _ = town
+def test_what_it_made_up_shows_in_japanese(conn, owner):
     Works(conn).tune("a ticking song", "Clock", CLOCK_SONG, Occasion(NOW, "workshop"))
     translate(conn, "Clock", ja="tokei")
     japanese = in_japanese(owner)
@@ -369,15 +355,13 @@ def test_what_it_made_up_shows_in_japanese(town):
     assert days(japanese)["tunes"]["play"] == words.say("tunes.play")
 
 
-def test_with_nothing_written_today_it_says_so(town):
-    _, owner, _ = town
+def test_with_nothing_written_today_it_says_so(owner):
     shown = days(owner)["works"]
     assert shown["items"] == []
     assert shown["nothing"] == "Nothing of its own written today yet."
 
 
-def test_what_it_wrote_shows_translated_in_japanese(town):
-    conn, owner, _ = town
+def test_what_it_wrote_shows_translated_in_japanese(conn, owner):
     Works(conn).piece("a poem", "Moss", "Moss on the stones.", Occasion(NOW, "home"))
     translate(conn, "Moss", ja="koke")
     [moss] = days(in_japanese(owner))["works"]["items"]

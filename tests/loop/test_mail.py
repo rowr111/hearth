@@ -1,6 +1,7 @@
 import logging
 import random
 import sqlite3
+from contextlib import closing
 from datetime import timedelta
 
 import pytest
@@ -761,7 +762,7 @@ def test_when_nothing_comes_to_mind_nothing_is_pinned(conn):
 
 
 def test_a_note_left_through_another_connection_is_seen_on_the_next_tick(
-    conn, tmp_path
+    conn, database
 ):
     loop = make_loop(
         conn,
@@ -771,11 +772,8 @@ def test_a_note_left_through_another_connection_is_seen_on_the_next_tick(
     )
     loop.step()
     loop.mail.letters.unread()  # a read left open after the tick's last write
-    page = storage.connect(tmp_path / "hearth.sqlite3")  # the note page's connection
-    try:
+    with closing(storage.connect(database)) as page:  # the note page's connection
         Letters(page).leave(KEEPER, AFTERNOON, "Hello from the page!")
-    finally:
-        page.close()
     loop.world.state.underway = None  # free to choose again right away
     loop.step()
     assert loop.world.state.underway.move.label == "check the mailbox"

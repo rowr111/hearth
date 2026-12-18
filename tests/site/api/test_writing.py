@@ -9,8 +9,7 @@ from hearth.making.works import Occasion, Works
 from hearth.site.api.writing import writing
 
 
-def test_a_piece_on_its_own_comes_whole(town):
-    conn, owner, visitor = town
+def test_a_piece_on_its_own_comes_whole(conn, owner, visitor):
     poem = Works(conn).piece(
         "a poem", "Moss", "Moss on the stones\nrain.", Occasion(NOW, "home")
     )
@@ -26,8 +25,7 @@ def test_a_piece_on_its_own_comes_whole(town):
         assert shown["shown"] == 0
 
 
-def test_a_part_of_a_serial_comes_with_every_part_opening_at_itself(town):
-    conn, owner, _ = town
+def test_a_part_of_a_serial_comes_with_every_part_opening_at_itself(conn, owner):
     works = Works(conn)
     first = works.start_serial(
         "The Lantern Keeper",
@@ -51,8 +49,7 @@ def test_a_part_of_a_serial_comes_with_every_part_opening_at_itself(town):
         assert shown["shown"] == opens
 
 
-def test_it_comes_translated_as_far_as_the_translations_go(town):
-    conn, owner, _ = town
+def test_it_comes_translated_as_far_as_the_translations_go(conn, owner):
     poem = Works(conn).piece(
         "a poem", "Moss", "Moss on the stones.", Occasion(NOW, "home")
     )
@@ -64,8 +61,7 @@ def test_it_comes_translated_as_far_as_the_translations_go(town):
 
 
 @pytest.mark.parametrize("number", ["", "0", "07", "x", "-1", "99", "2"])
-def test_nothing_comes_for_a_number_that_is_none_of_its_writing(town, number):
-    conn, owner, _ = town
+def test_nothing_comes_for_a_number_that_is_none_of_its_writing(conn, owner, number):
     works = Works(conn)
     works.piece("a poem", "Moss", "Moss on the stones.", Occasion(NOW, "home"))
     # The second work is a painting, whose text is its picture.

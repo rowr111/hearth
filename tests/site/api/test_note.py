@@ -18,7 +18,6 @@ from api_town import (
     translate,
 )
 
-from hearth import storage
 from hearth.config import FriendLimits
 from hearth.mail.board import Board
 from hearth.mail.letters import MAX_LETTER_CHARS, Letters
@@ -79,8 +78,7 @@ def answered_note(conn, text="Herons are tall."):
 # --- What the page shows ------------------------------------------------------------
 
 
-def test_the_page_carries_the_token_and_the_form_to_leave_a_note(town):
-    _, owner, _ = town
+def test_the_page_carries_the_token_and_the_form_to_leave_a_note(owner):
     shown = note(owner)
     assert shown["token"] == owner.token
     assert shown["trouble"] == "Try again in a moment."
@@ -100,8 +98,9 @@ def test_the_page_carries_the_token_and_the_form_to_leave_a_note(town):
     assert shown["hide"] == "Hide"
 
 
-def test_the_owner_s_conversations_come_latest_first_saying_where_each_stands(town):
-    conn, owner, _ = town
+def test_the_owner_s_conversations_come_latest_first_saying_where_each_stands(
+    conn, owner
+):
     words, letters = owner.words, Letters(conn)
     first = letters.leave(KEEPER, NOW - timedelta(hours=3), "How is the moss?")
     letters.mark_read([first], NOW - timedelta(hours=2))
@@ -130,23 +129,19 @@ def test_the_owner_s_conversations_come_latest_first_saying_where_each_stands(to
     assert newest["write"] == write_back(words)
 
 
-def test_letters_show_at_the_real_time_they_were_written(tmp_path):
-    path = tmp_path / "hearth.sqlite3"
-    conn = storage.connect(path)
+def test_letters_show_at_the_real_time_they_were_written(conn, database):
     real = ManualClock(datetime(2026, 11, 28, 3, tzinfo=UTC))
     clock = TownClock.carry_on(real, 4)
     real.advance(timedelta(hours=7))
     Letters(conn).leave(KEEPER, clock.now(), "Hello from the real world.")
-    conn.close()
-    context = load_page_context(path, TOWN, RESIDENT, clock)
+    context = load_page_context(database, TOWN, RESIDENT, clock)
     [conversation] = note(context)["yours"]["items"]
     [item] = conversation["items"]
     # In full, as the browser would write it, at the real moment, not the town's.
     assert item["at"] == real_moment(context.words, real.now())
 
 
-def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
-    conn, owner, _ = town
+def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(conn, owner):
     people, letters = People(conn), Letters(conn)
     mossy, bea, wren = (people.add(name, NOW) for name in ("Mossy", "Bea", "Wren"))
     letters.leave(mossy.id, NOW, "Not checked yet.")
@@ -165,8 +160,7 @@ def test_a_friend_s_note_says_who_it_is_from_and_what_became_of_it(town):
     ]
 
 
-def test_the_earlier_conversations_of_both_lists_open_by_month(town):
-    conn, owner, _ = town
+def test_the_earlier_conversations_of_both_lists_open_by_month(conn, owner):
     people, letters = People(conn), Letters(conn)
     wren = people.add("Wren", NOW - timedelta(days=90))
     september = datetime(2026, 9, 15, 12).astimezone()
@@ -190,8 +184,7 @@ def test_the_earlier_conversations_of_both_lists_open_by_month(town):
     assert opened["letters"]["write"] == write_back(owner.words, sender=wren.id)
 
 
-def test_the_owner_can_write_back_as_a_friend_on_this_machine_alone(town):
-    conn, owner, _ = town
+def test_the_owner_can_write_back_as_a_friend_on_this_machine_alone(conn, owner):
     people, letters = People(conn), Letters(conn)
     wren, bea = people.add("Wren", NOW), people.add("Bea", NOW)
     for friend in (wren, bea):
@@ -205,8 +198,7 @@ def test_the_owner_can_write_back_as_a_friend_on_this_machine_alone(town):
     assert [c["write"] for c in note(at_the_door_)["letters"]["items"]] == [None, None]
 
 
-def test_the_owner_can_write_as_a_friend_whose_invite_is_not_revoked(town):
-    conn, owner, _ = town
+def test_the_owner_can_write_as_a_friend_whose_invite_is_not_revoked(conn, owner):
     people = People(conn)
     mossy = people.add("Mossy", NOW)
     bea = people.add("Bea", NOW)
@@ -222,9 +214,8 @@ def test_the_owner_can_write_as_a_friend_whose_invite_is_not_revoked(town):
 
 
 def test_a_friend_who_has_written_the_day_s_notes_can_be_chosen_again_a_day_on(
-    town,
+    conn, owner
 ):
-    conn, owner, _ = town
     mossy = People(conn).add("Mossy", NOW)
     letters = Letters(conn)
     # Those over a day old do not count.
@@ -244,8 +235,7 @@ def test_a_friend_who_has_written_the_day_s_notes_can_be_chosen_again_a_day_on(
     assert able == {"value": mossy.id, "label": "Mossy", "able": True}
 
 
-def test_the_form_offers_what_is_pinned_and_says_which_are_answered(town):
-    conn, owner, _ = town
+def test_the_form_offers_what_is_pinned_and_says_which_are_answered(conn, owner):
     words, board, letters = owner.words, Board(conn), Letters(conn)
     moon = board.pin(NOW, "question", "Why is the moon <round>?")
     pond = board.pin(NOW, "wish", "I wish for a pond.")
@@ -277,8 +267,7 @@ def test_the_form_offers_what_is_pinned_and_says_which_are_answered(town):
     assert sent["answering"] == words.say("note.answering", pin="I wish for a pond.")
 
 
-def test_the_page_asks_whether_to_take_a_letter_down_when_asked(town):
-    conn, owner, _ = town
+def test_the_page_asks_whether_to_take_a_letter_down_when_asked(conn, owner):
     sent, reply, _ = answered_note(conn)
     question = note(owner, hiding=str(sent.id))["hiding"]
     assert question == {
@@ -301,8 +290,7 @@ def test_the_page_asks_whether_to_take_a_letter_down_when_asked(town):
         assert note(owner, hiding=nothing)["hiding"] is None
 
 
-def test_an_ask_waiting_comes_with_its_answers(town):
-    conn, owner, _ = town
+def test_an_ask_waiting_comes_with_its_answers(conn, owner):
     craft = ask(conn)
     assert note(owner)["ask"] == {
         "craft": craft.id,
@@ -318,8 +306,7 @@ def test_an_ask_waiting_comes_with_its_answers(town):
 # --- In Japanese ----------------------------------------------------------------------
 
 
-def test_the_page_in_japanese_is_worded_in_japanese(town):
-    conn, owner, _ = town
+def test_the_page_in_japanese_is_worded_in_japanese(conn, owner):
     People(conn).add("Mossy", NOW)
     ask(conn)
     Board(conn).pin(NOW, "wish", "I wish for a pond.")
@@ -349,8 +336,7 @@ def test_the_page_in_japanese_is_worded_in_japanese(town):
     assert shown["ask"]["heading"] == words.say("note.asking", name="Juniper")
 
 
-def test_the_letters_in_japanese_are_translated_or_marked_english(town):
-    conn, owner, _ = town
+def test_the_letters_in_japanese_are_translated_or_marked_english(conn, owner):
     letters = Letters(conn)
     first = letters.leave(KEEPER, NOW, "How is the moss?")
     letters.mark_read([first], NOW)
@@ -370,15 +356,13 @@ def unread(conn):
     return [letter.text for letter in Letters(fresh(conn)).unread()]
 
 
-def test_a_note_is_left_in_the_mailbox_and_says_so(town):
-    conn, owner, _ = town
+def test_a_note_is_left_in_the_mailbox_and_says_so(conn, owner):
     said = leave_note(owner, conn, {"note": "Hello <Juniper> & good night"})
     assert said == {"said": "Your note is in the mailbox."}
     assert unread(conn) == ["Hello <Juniper> & good night"]
 
 
-def test_a_friend_s_note_waits_to_be_checked_and_says_so(town):
-    conn, owner, _ = town
+def test_a_friend_s_note_waits_to_be_checked_and_says_so(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     said = leave_note(owner, conn, {"note": "Hi Juniper!", "from": mossy.id})
     assert said == {
@@ -390,8 +374,7 @@ def test_a_friend_s_note_waits_to_be_checked_and_says_so(town):
     assert waiting.text == "Hi Juniper!"
 
 
-def test_a_friend_s_own_note_at_the_front_door_is_answered_to_them(town):
-    conn, owner, _ = town
+def test_a_friend_s_own_note_at_the_front_door_is_answered_to_them(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     theirs = at_the_door(owner, mossy)
     said = leave_note(theirs, conn, {"note": "Hi Juniper!", "from": mossy.id})
@@ -419,8 +402,7 @@ def test_a_friend_s_own_note_at_the_front_door_is_answered_to_them(town):
         ),
     ],
 )
-def test_a_note_its_writer_can_fix_is_refused_saying_why(town, text, said):
-    conn, owner, _ = town
+def test_a_note_its_writer_can_fix_is_refused_saying_why(conn, owner, text, said):
     assert refused(leave_note, owner, {"note": text}) == (
         HTTPStatus.BAD_REQUEST,
         [said],
@@ -429,8 +411,7 @@ def test_a_note_its_writer_can_fix_is_refused_saying_why(town, text, said):
 
 
 @pytest.mark.parametrize("about", ["999", "not a number"])
-def test_a_note_cannot_answer_something_not_pinned(town, about):
-    conn, owner, _ = town
+def test_a_note_cannot_answer_something_not_pinned(conn, owner, about):
     status, said = refused(leave_note, owner, {"note": "hi", "about": about})
     assert (status, said) == (
         HTTPStatus.BAD_REQUEST,
@@ -439,8 +420,7 @@ def test_a_note_cannot_answer_something_not_pinned(town, about):
     assert unread(conn) == []
 
 
-def test_a_note_can_answer_a_pin(town):
-    conn, owner, _ = town
+def test_a_note_can_answer_a_pin(conn, owner):
     pin = Board(conn).pin(NOW, "wish", "I wish for a pond.")
     leave_note(owner, conn, {"note": "Digging tomorrow!", "about": str(pin.id)})
     [sent] = Letters(fresh(conn)).unread()
@@ -455,8 +435,7 @@ def test_a_note_can_answer_a_pin(town):
     )
 
 
-def test_a_note_carries_on_its_writer_s_own_conversation(town):
-    conn, owner, _ = town
+def test_a_note_carries_on_its_writer_s_own_conversation(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     letters = Letters(conn)
     first = letters.leave(KEEPER, NOW, "How is the moss?")
@@ -477,8 +456,7 @@ def test_a_note_carries_on_its_writer_s_own_conversation(town):
 
 
 @pytest.mark.parametrize("revoke", [True, False])
-def test_a_revoked_or_unknown_friend_cannot_leave_a_note(town, revoke):
-    conn, owner, _ = town
+def test_a_revoked_or_unknown_friend_cannot_leave_a_note(conn, owner, revoke):
     mossy = People(conn).add("Mossy", NOW)
     if revoke:
         People(conn).revoke(mossy.id, NOW)
@@ -489,8 +467,7 @@ def test_a_revoked_or_unknown_friend_cannot_leave_a_note(town, revoke):
     assert Letters(fresh(conn)).latest(10) == []
 
 
-def test_a_friend_may_leave_three_notes_a_real_day_and_is_told_when_again(town):
-    conn, owner, _ = town
+def test_a_friend_may_leave_three_notes_a_real_day_and_is_told_when_again(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     for number in range(3):
         leave_note(owner, conn, {"note": f"Note {number}.", "from": mossy.id})
@@ -523,8 +500,7 @@ def test_a_friend_may_leave_three_notes_a_real_day_and_is_told_when_again(town):
     assert len(Letters(fresh(conn)).waiting_to_screen()) == 4
 
 
-def test_a_friend_s_notes_since_a_stop_of_more_than_a_day_count(town):
-    conn, owner, _ = town
+def test_a_friend_s_notes_since_a_stop_of_more_than_a_day_count(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     real = ManualClock(NOW)
     first = TownClock.carry_on(real, 8)
@@ -541,8 +517,7 @@ def test_a_friend_s_notes_since_a_stop_of_more_than_a_day_count(town):
     assert status == HTTPStatus.TOO_MANY_REQUESTS
 
 
-def test_a_friend_may_leave_as_many_notes_a_day_as_set(town):
-    conn, owner, _ = town
+def test_a_friend_may_leave_as_many_notes_a_day_as_set(conn, owner):
     mossy = People(conn).add("Mossy", NOW)
     one_a_day = replace(owner, friends=FriendLimits(notes=1))
     leave_note(one_a_day, conn, {"note": "Hello.", "from": mossy.id})
@@ -551,15 +526,13 @@ def test_a_friend_may_leave_as_many_notes_a_day_as_set(town):
     assert said[0].startswith("Mossy has left a note in the last day")
 
 
-def test_the_keeper_has_no_daily_limit(town):
-    conn, owner, _ = town
+def test_the_keeper_has_no_daily_limit(conn, owner):
     for number in range(5):
         leave_note(owner, conn, {"note": f"Note {number}."})
     assert len(unread(conn)) == 5
 
 
-def test_the_refusals_come_in_the_reader_s_language(town):
-    _, owner, _ = town
+def test_the_refusals_come_in_the_reader_s_language(owner):
     japanese = replace(owner, language="ja")
     _, said = refused(leave_note, japanese, {"note": ""})
     assert said == [japanese.words.say("errors.letter.empty")]
@@ -568,8 +541,7 @@ def test_the_refusals_come_in_the_reader_s_language(town):
 
 
 @pytest.mark.parametrize("value", ["yes", "no"])
-def test_an_answer_is_given_and_says_so(town, value):
-    conn, owner, _ = town
+def test_an_answer_is_given_and_says_so(conn, owner, value):
     craft = ask(conn)
     said = answer_craft(owner, conn, {"craft": str(craft.id), "answer": value})
     assert said == {"said": "Your answer is given. Juniper will hear it in a moment."}
@@ -580,8 +552,7 @@ def test_an_answer_is_given_and_says_so(town, value):
 
 
 @pytest.mark.parametrize("value", ["maybe", "", "YES"])
-def test_an_answer_not_on_offer_is_refused(town, value):
-    conn, owner, _ = town
+def test_an_answer_not_on_offer_is_refused(conn, owner, value):
     craft = ask(conn)
     status, said = refused(
         answer_craft, owner, {"craft": str(craft.id), "answer": value}
@@ -593,8 +564,7 @@ def test_an_answer_not_on_offer_is_refused(town, value):
     assert Crafts(fresh(conn), TOWN).waiting() == craft
 
 
-def test_an_answer_to_an_ask_no_longer_waiting_is_refused(town):
-    conn, owner, _ = town
+def test_an_answer_to_an_ask_no_longer_waiting_is_refused(conn, owner):
     craft = ask(conn)
     answer_craft(owner, conn, {"craft": str(craft.id), "answer": "yes"})
     assert (
@@ -607,8 +577,7 @@ def test_an_answer_to_an_ask_no_longer_waiting_is_refused(town):
     )
 
 
-def test_a_letter_taken_down_is_gone_and_forgotten(town):
-    conn, owner, _ = town
+def test_a_letter_taken_down_is_gone_and_forgotten(conn, owner):
     sent, _, _ = answered_note(conn)
     assert hide(owner, conn, {"letter": str(sent.id)}) == {"said": "Hidden."}
     # The note and its reply are gone from the page, and Juniper forgets the note.

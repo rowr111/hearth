@@ -3,16 +3,13 @@ from datetime import timedelta
 import pytest
 from measuring import START, SWEEP, TINKER, measure
 
-from hearth import storage
 from hearth.resident.growth import Growth, Snapshot
 from hearth.town.moves import Activity
 
 
 @pytest.fixture
-def growth(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Growth(conn)
-    conn.close()
+def growth(conn):
+    return Growth(conn)
 
 
 def test_measurements_add_up_to_stats(growth):

@@ -40,23 +40,15 @@ def test_reopening_does_not_run_migrations_again(tmp_path):
         second.close()
 
 
-def test_writes_commit_together(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    try:
-        with pytest.raises(RuntimeError), storage.transaction(conn):
-            conn.execute("INSERT INTO meta (key, value) VALUES ('a', '1')")
-            raise RuntimeError("something went wrong half way")
-        assert (
-            conn.execute("SELECT count(*) FROM meta WHERE key = 'a'").fetchone()[0] == 0
-        )
+def test_writes_commit_together(conn):
+    with pytest.raises(RuntimeError), storage.transaction(conn):
+        conn.execute("INSERT INTO meta (key, value) VALUES ('a', '1')")
+        raise RuntimeError("something went wrong half way")
+    assert conn.execute("SELECT count(*) FROM meta WHERE key = 'a'").fetchone()[0] == 0
 
-        with storage.transaction(conn):
-            conn.execute("INSERT INTO meta (key, value) VALUES ('b', '2')")
-        assert (
-            conn.execute("SELECT value FROM meta WHERE key = 'b'").fetchone()[0] == "2"
-        )
-    finally:
-        conn.close()
+    with storage.transaction(conn):
+        conn.execute("INSERT INTO meta (key, value) VALUES ('b', '2')")
+    assert conn.execute("SELECT value FROM meta WHERE key = 'b'").fetchone()[0] == "2"
 
 
 def _write(conn: sqlite3.Connection, key: str) -> None:
@@ -348,18 +340,12 @@ def test_an_upgrade_that_would_leave_a_row_referring_to_none_is_refused(
         assert raw.execute("SELECT count(*) FROM device_nonces").fetchone()[0] == 0
 
 
-def test_version_one_has_every_table(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    try:
-        tables = {
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-        assert {"meta", "state", "feed", "memories"} <= tables
-    finally:
-        conn.close()
+def test_version_one_has_every_table(conn):
+    tables = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    assert {"meta", "state", "feed", "memories"} <= tables
 
 
 def test_version_two_puts_the_letters_from_before_in_conversations(
@@ -496,36 +482,25 @@ def test_values_for_an_in_list_come_in_parts_each_without_repeats():
     assert list(storage.in_parts([])) == []
 
 
-def test_state_values_are_saved_and_replaced(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
+def test_state_values_are_saved_and_replaced(conn, database):
     moment = datetime(2026, 11, 27, 9, tzinfo=UTC)
-    try:
-        assert storage.load_state_value(conn, "thing") is None
-        storage.save_state(conn, "thing", {"a": 1}, moment)
-        assert storage.load_state_value(conn, "thing") == {"a": 1}
-        storage.save_state(conn, "thing", [2, 3], moment)
-        assert storage.load_state_value(conn, "thing") == [2, 3]
-        assert conn.execute("SELECT count(*) FROM state").fetchone()[0] == 1
-        # Saved alone, it is committed: another connection sees it.
-        other = storage.connect(tmp_path / "hearth.sqlite3")
-        try:
-            assert storage.load_state_value(other, "thing") == [2, 3]
-        finally:
-            other.close()
-    finally:
-        conn.close()
+    assert storage.load_state_value(conn, "thing") is None
+    storage.save_state(conn, "thing", {"a": 1}, moment)
+    assert storage.load_state_value(conn, "thing") == {"a": 1}
+    storage.save_state(conn, "thing", [2, 3], moment)
+    assert storage.load_state_value(conn, "thing") == [2, 3]
+    assert conn.execute("SELECT count(*) FROM state").fetchone()[0] == 1
+    # Saved alone, it is committed: another connection sees it.
+    with closing(storage.connect(database)) as other:
+        assert storage.load_state_value(other, "thing") == [2, 3]
 
 
-def test_state_saved_inside_a_failed_transaction_is_not_kept(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
+def test_state_saved_inside_a_failed_transaction_is_not_kept(conn):
     moment = datetime(2026, 11, 27, 9, tzinfo=UTC)
-    try:
-        with pytest.raises(RuntimeError), storage.transaction(conn):
-            storage.save_state(conn, "thing", "half saved", moment)
-            raise RuntimeError("something went wrong")
-        assert storage.load_state_value(conn, "thing") is None
-    finally:
-        conn.close()
+    with pytest.raises(RuntimeError), storage.transaction(conn):
+        storage.save_state(conn, "thing", "half saved", moment)
+        raise RuntimeError("something went wrong")
+    assert storage.load_state_value(conn, "thing") is None
 
 
 def test_a_database_missing_tables_is_refused_with_a_plain_message(tmp_path):

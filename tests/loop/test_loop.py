@@ -1,6 +1,7 @@
 import logging
 import random
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
@@ -176,8 +177,10 @@ def test_nothing_saved_yet_means_a_fresh_start(conn):
     assert loop.world.place.key == TOWN.start
 
 
-def test_a_failed_writing_call_while_a_note_arrives_does_not_stop_it(conn, tmp_path):
-    writer = WaitsThenFails(conn, tmp_path / "hearth.sqlite3")
+def test_a_failed_writing_call_while_a_note_arrives_does_not_stop_it(
+    conn, database, tmp_path
+):
+    writer = WaitsThenFails(conn, database)
     loop, clock, _ = diary_loop(conn, tmp_path, writer)
     loop.step()
     clock.advance(timedelta(minutes=10))
@@ -186,8 +189,8 @@ def test_a_failed_writing_call_while_a_note_arrives_does_not_stop_it(conn, tmp_p
     assert Letters(conn).unread()
 
 
-def test_stopping_in_the_middle_of_a_writing_call_still_saves(conn, tmp_path):
-    writer = WaitsThenFails(conn, tmp_path / "hearth.sqlite3", then=KeyboardInterrupt)
+def test_stopping_in_the_middle_of_a_writing_call_still_saves(conn, database, tmp_path):
+    writer = WaitsThenFails(conn, database, then=KeyboardInterrupt)
     loop, clock, _ = diary_loop(conn, tmp_path, writer)
     loop.step()
 
@@ -402,13 +405,10 @@ def test_the_scripted_mind_s_thoughts_are_kept_as_its_own(conn):
     assert thoughts[0].because == loop.last_decision.because
 
 
-def test_a_note_left_while_the_mind_thinks_does_not_stop_the_loop(conn, tmp_path):
+def test_a_note_left_while_the_mind_thinks_does_not_stop_the_loop(conn, database):
     def leave_a_note():
-        page = storage.connect(tmp_path / "hearth.sqlite3")  # the note page's
-        try:
+        with closing(storage.connect(database)) as page:  # the note page's
             Letters(page).leave(KEEPER, AFTERNOON, "Hello from the page!")
-        finally:
-            page.close()
 
     mind = Thinks(conn, "take a nap", meanwhile=leave_a_note)
     loop = make_loop(conn, ManualClock(AFTERNOON), mind)
