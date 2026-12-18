@@ -8,7 +8,7 @@ from hearth.mail.board import Board
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER, name_of
 from hearth.making.cabinet import Cabinet, Folder, Kept
-from hearth.making.works import MUSIC, PAINTING, Work, Works
+from hearth.making.works import FRAMES, MUSIC, PAINTING, Work, Works
 from hearth.reading.books import Book, Shelf
 from hearth.remembering.fixation import content_words
 from hearth.remembering.lookups import Lookups
@@ -125,7 +125,8 @@ def _panels(page: Page) -> Data:
 
 def _words(context: PageContext) -> Data:
     """What the town's own parts say: the drawing for whoever cannot see it, its
-    buttons, and the names shown on hover (a card's title, or a place's name)."""
+    buttons, and the names of its things (a card's title, a place's name, or a
+    gallery frame's number)."""
     words, names = context.words, context.names
     if names.town:
         canvas = words.say("town.canvas_town", name=names.name, town=names.town)
@@ -145,6 +146,10 @@ def _words(context: PageContext) -> Data:
                 key: place.name[:1].upper() + place.name[1:]
                 for key, place in context.town_words.places.items()
             },
+            "frames": [
+                words.say("town.frame", number=number)
+                for number in range(1, FRAMES + 1)
+            ],
         },
     }
 

@@ -1,11 +1,11 @@
 // The town on a canvas, as hearth says the resident is (asked every second while
-// the tab shows), its walks smooth between askings. The view follows it into a room
-// and out; a building clicked shows its room. A clicked thing opens its card; a "!"
-// marks news on the noticeboard, a "?" each thing for a newcomer. On a phone a
-// camera follows the resident, dragged and pinched, with a button to bring it back.
+// the tab shows). The view follows it into a room and out; a building clicked shows
+// its room, a thing its card, and a list of buttons does the same by keyboard. On a
+// phone a camera follows the resident, dragged and pinched.
 
 import {
   type MouseEvent,
+  type RefObject,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -27,7 +27,9 @@ import { type Pictures, townPictures } from "./canvas/pictures";
 import {
   cardPlace,
   clickableAt,
+  clickables,
   frameNumber,
+  middleOf,
   nameOf,
   roomIn,
   roomOf,
@@ -47,7 +49,13 @@ const RETRY_MS = 2000;
 // Where a thing's name shows from the pointer, in pixels.
 const BY_POINTER = { left: 14, top: 20 };
 
-type Card = { placed: Placed; name: CardName; cards: TownCards };
+// An open card, and the button in the list of things it was chosen by, if any.
+type Card = {
+  placed: Placed;
+  name: CardName;
+  cards: TownCards;
+  from: HTMLElement | null;
+};
 
 export function TownView({ words }: { words?: TownWords }) {
   const art = useLoaded<Art>(TOWN_ART, RETRY_MS);
@@ -79,6 +87,7 @@ export function TownView({ words }: { words?: TownWords }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   // Where the mouse last was over the frame, for the name by it.
   const pointer = useRef({ left: 0, top: 0 });
   const drawing = useRef<TownDrawing | null>(null);
@@ -271,8 +280,9 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }, [card]);
 
-  // A click anywhere but the town and the card, or Escape, closes the card.
-  useDismiss(card !== null, [canvasRef, cardRef], closeCard);
+  // A click anywhere but the town, the card and the list of things, or Escape,
+  // closes the card.
+  useDismiss(card !== null, [canvasRef, cardRef, listRef], closeCard);
 
   // The card beside the thing clicked, as soon as it shows.
   useLayoutEffect(() => {
@@ -315,9 +325,13 @@ export function TownView({ words }: { words?: TownWords }) {
     setFollowing(true);
   }
 
-  // Ask hearth for the cards, fresh, and show the one a clicked thing shows, unless
-  // the visitor has clicked again or moved on meanwhile.
-  async function showCard(placed: Placed, name: keyof TownCards) {
+  // Ask hearth for the cards, fresh, and show the one a thing shows, unless the
+  // visitor has clicked again or moved on meanwhile.
+  async function showCard(
+    placed: Placed,
+    name: keyof TownCards,
+    from: HTMLElement | null,
+  ) {
     clicks.current += 1;
     const click = clicks.current;
     // A gallery frame's number, in the view clicked.
@@ -332,31 +346,39 @@ export function TownView({ words }: { words?: TownWords }) {
       setPopup({ name, cards, frame });
       return;
     }
-    setCard({ placed, name, cards });
+    setCard({ placed, name, cards, from });
     // The noticeboard's card shows its pins: none of them is new any more.
     if (name === "board") {
       seePins(cards.board.items.map((pin) => pin.id));
     }
   }
 
-  function clicked(event: MouseEvent<HTMLCanvasElement>) {
-    // The end of a drag or a pinch is not a click on what is under it.
-    if (gestures.wasDrag()) {
-      return;
-    }
-    const placed = hit(event);
-    // Something marked, clicked: its "?" goes, the rest stay.
+  // A thing clicked, or chosen by its button in the list (`from`): its "?" goes, a
+  // thing shows its card and a building its room; nothing chosen closes the card.
+  // On a phone the camera turns to a thing chosen in the list.
+  function choose(placed: Placed | null, from: HTMLElement | null = null) {
     if (placed && hinting) {
       hintFound(placed);
     }
     if (placed?.card) {
-      void showCard(placed, placed.card);
+      const middle = town && middleOf(town, placed);
+      if (from && narrow && middle) {
+        drawing.current?.camera.lookAt(middle);
+        setFollowing(false);
+      }
+      void showCard(placed, placed.card, from);
     } else if (placed?.place) {
-      // A building: its room, whether the resident is there or not.
       closeCard();
       setChosen(placed.place);
     } else {
       closeCard();
+    }
+  }
+
+  function clicked(event: MouseEvent<HTMLCanvasElement>) {
+    // The end of a drag or a pinch is not a click on what is under it.
+    if (!gestures.wasDrag()) {
+      choose(hit(event));
     }
   }
 
@@ -379,11 +401,23 @@ export function TownView({ words }: { words?: TownWords }) {
   const away = room !== null && chosen !== state?.inside;
   // The frame shows once there is a town to draw, not as an empty square before.
   const drawable = town !== null && chosen !== null;
+  const view = town && chosen !== null ? (room ?? town.map) : null;
   // The name shown beside what the mouse is over, but not beside its card.
   const name =
-    hovered && words && card?.placed !== hovered
-      ? nameOf(words.names, hovered)
+    hovered && words && view && card?.placed !== hovered
+      ? nameOf(words.names, view, hovered)
       : undefined;
+  // The things to choose in the view shown, top to bottom, by name.
+  const things =
+    town && view && words
+      ? clickables(town, view)
+          .map(({ placed }) => placed)
+          .sort((a, b) => a.y - b.y || a.x - b.x)
+          .flatMap((placed) => {
+            const said = nameOf(words.names, view, placed);
+            return said ? [{ placed, name: said }] : [];
+          })
+      : [];
   return (
     <div className={drawable ? "frame" : "frame waiting"} ref={frameRef}>
       <canvas
@@ -414,6 +448,14 @@ export function TownView({ words }: { words?: TownWords }) {
       >
         {words?.canvas}
       </canvas>
+      {words && view && (
+        <TownThings
+          label={(room && chosen && words.names.places[chosen]) || words.canvas}
+          things={things}
+          choose={choose}
+          ref={listRef}
+        />
+      )}
       <button
         type="button"
         className="hint-toggle"
@@ -450,18 +492,106 @@ export function TownView({ words }: { words?: TownWords }) {
           {name}
         </div>
       )}
-      <div
-        className="town-card"
-        id="town-card"
-        aria-live="polite"
-        hidden={!card}
-        ref={cardRef}
-      >
-        {card && <TownCard name={card.name} cards={card.cards} />}
+      <div className="town-card" id="town-card" hidden={!card} ref={cardRef}>
+        {card && <OpenCard card={card} box={cardRef} />}
       </div>
       {popup && <TownPopup popup={popup} onClose={() => setPopup(null)} />}
     </div>
   );
+}
+
+// The things to choose in the view shown, as buttons for a keyboard or a screen
+// reader, unseen until one has the focus. A button gone with the focus (its view
+// changed) leaves the focus on the first of the new view's.
+function TownThings({
+  label,
+  things,
+  choose,
+  ref,
+}: {
+  label: string;
+  things: { placed: Placed; name: string }[];
+  choose: (placed: Placed, from: HTMLElement) => void;
+  ref: RefObject<HTMLUListElement | null>;
+}) {
+  const lost = useRef(false);
+  useLayoutEffect(() => {
+    if (lost.current) {
+      lost.current = false;
+      ref.current?.querySelector("button")?.focus();
+    }
+  });
+  return (
+    <ul className="town-things visually-hidden" aria-label={label} ref={ref}>
+      {things.map(({ placed, name }) => (
+        <Thing
+          key={`${placed.name} ${placed.x} ${placed.y}`}
+          name={name}
+          lost={lost}
+          chosen={(from) => choose(placed, from)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+// One thing's button; gone while it has the focus, it sets `lost`.
+function Thing({
+  name,
+  lost,
+  chosen,
+}: {
+  name: string;
+  lost: RefObject<boolean>;
+  chosen: (from: HTMLElement) => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const shown = button.current;
+    return () => {
+      if (shown !== null && shown === document.activeElement) {
+        lost.current = true;
+      }
+    };
+  }, [lost]);
+  return (
+    <li>
+      <button
+        type="button"
+        ref={button}
+        onClick={(event) => chosen(event.currentTarget)}
+      >
+        {name}
+      </button>
+    </li>
+  );
+}
+
+// An open card. Chosen in the list of things, it takes the focus, and gives it back
+// to that thing's button as it closes with the focus in it (Escape, say).
+function OpenCard({
+  card,
+  box,
+}: {
+  card: Card;
+  box: RefObject<HTMLDivElement | null>;
+}) {
+  useLayoutEffect(() => {
+    const shown = box.current;
+    const from = card.from;
+    const heading = shown?.querySelector("h3");
+    if (!shown || !from || !heading) {
+      return;
+    }
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    return () => {
+      if (shown.contains(document.activeElement) && from.isConnected) {
+        from.focus();
+      }
+    };
+  }, [card, box]);
+  return <TownCard name={card.name} cards={card.cards} />;
 }
 
 // Put `element` beside `placed`, as a card is: to its right, or else its left.

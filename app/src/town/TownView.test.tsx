@@ -227,17 +227,21 @@ describe("going in and out", () => {
   });
 });
 
-// A street of a mailbox and a building with a room, each a tile's picture; drawn
-// at the smallest scale, a tile is 32 of the page's pixels.
+// A street of a mailbox, a building whose room has a shelf, and a noticeboard below
+// the building, each a tile's picture; drawn at the smallest scale, a tile is 32 of
+// the page's pixels.
 const TILE: Drawn = { width: 1, height: 1, rows: [] };
 const STREET = townMap({
   width: 2,
   height: 2,
   objects: [
+    { name: "noticeboard", x: 1, y: 1, card: "board" },
     { name: "mailbox", x: 0, y: 0, card: "mail" },
     { name: "den", x: 1, y: 0, place: "home" },
   ],
-  rooms: { home: townMap() },
+  rooms: {
+    home: townMap({ objects: [{ name: "shelf", x: 0, y: 1, card: "finds" }] }),
+  },
 });
 const MAIL = {
   title: "The mailbox",
@@ -246,15 +250,23 @@ const MAIL = {
   link: { href: "/note", text: "Leave a note" },
 };
 
-// The street drawn, with `cards`: its canvas, sized to its two tiles across.
-async function streetDrawn(cards: unknown = { mail: MAIL }) {
+// The street, with `cards`, on the page.
+function street(cards: unknown = { mail: MAIL, board: CARDS.board }) {
   drawableTown();
   town({
-    "/api/town/art": { ...ART, objects: { mailbox: TILE, den: TILE } },
+    "/api/town/art": {
+      ...ART,
+      objects: { mailbox: TILE, den: TILE, shelf: TILE, noticeboard: TILE },
+    },
     "/api/town/map": STREET,
     [TOWN_CARDS]: cards,
   });
   inApp(<TownView words={TOWN_WORDS} />);
+}
+
+// The street drawn, with `cards`: its canvas, sized to its two tiles across.
+async function streetDrawn(cards?: unknown) {
+  street(cards);
   const canvas = document.getElementById("town") as HTMLCanvasElement;
   await vi.waitFor(() => expect(canvas.width).toBe(64));
   return canvas;
@@ -369,4 +381,61 @@ it("shows a building's room when it is clicked", async () => {
   expect(viewToggle().hidden).toBe(true);
   clickAt(canvas, 40, 10);
   expect(viewToggle().textContent).toBe(TOWN_WORDS.outside);
+});
+
+it("lists the things to choose for a keyboard, a card chosen there taking the focus and giving it back", async () => {
+  street();
+  const things = await screen.findByRole("list", { name: TOWN_WORDS.canvas });
+  expect(
+    within(things)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["The mailbox", "Home", "The noticeboard"]);
+  const mailbox = within(things).getByRole("button", { name: "The mailbox" });
+  mailbox.focus();
+  fireEvent.click(mailbox);
+  const card = document.getElementById("town-card") as HTMLElement;
+  const heading = await within(card).findByRole("heading", {
+    name: MAIL.title,
+  });
+  expect(document.activeElement).toBe(heading);
+  // Another chosen while it is open takes its place.
+  const board = within(things).getByRole("button", {
+    name: "The noticeboard",
+  });
+  board.focus();
+  fireEvent.click(board);
+  const pinned = await within(card).findByRole("heading", {
+    name: CARDS.board.title,
+  });
+  expect(document.activeElement).toBe(pinned);
+  fireEvent.keyDown(pinned, { key: "Escape" });
+  expect(card.hidden).toBe(true);
+  expect(document.activeElement).toBe(board);
+});
+
+it("shows a building's room when it is chosen in the list, the focus on the room's things", async () => {
+  street();
+  const home = await screen.findByRole("button", { name: "Home" });
+  home.focus();
+  fireEvent.click(home);
+  const room = screen.getByRole("list", { name: "Home" });
+  expect(document.activeElement).toBe(
+    within(room).getByRole("button", { name: TOWN_WORDS.names.cards.finds }),
+  );
+});
+
+it("turns the phone's camera to a thing chosen in the list", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  street();
+  const mailbox = await screen.findByRole("button", { name: "The mailbox" });
+  const follow = document.getElementById("follow-toggle") as HTMLButtonElement;
+  expect(follow.hidden).toBe(true);
+  fireEvent.click(mailbox);
+  expect(follow.hidden).toBe(false);
 });

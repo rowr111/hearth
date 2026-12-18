@@ -1,13 +1,11 @@
-// The town's camera on a phone-sized screen: a window as wide as the page onto the
-// town drawn closer. It glides after the resident until the town is dragged, then
-// stays until asked to follow again. A pinch zooms a level at a time, each a whole
-// number of screen pixels to a town pixel, so the pixels stay crisp.
+// The town's camera on a phone: a window onto the town drawn closer, gliding after
+// the resident until dragged. A pinch zooms a level at a time, each a whole number
+// of screen pixels to a town pixel, so the pixels stay crisp.
 
 export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
 
-// A phone-sized screen, as the stylesheet has it (see its end): there, the town is
-// seen through the camera.
+// A phone-sized screen, as the stylesheet has it.
 export const NARROW = "(max-width: 40rem)";
 // The camera's window onto the town is at most this much of the window's height.
 export const WINDOW_DOWN = 0.55;
@@ -23,10 +21,9 @@ const THERE = 0.25;
 // a sleeper's bobbing z's leave it still.
 const STIRS = 1.5;
 
-// The zoom levels for a screen with `ratio` of its pixels to each of the page's, for
-// a view `wide` town pixels across, in a window `across` page pixels wide: from the
-// largest at which all of the view's width shows (at least 1), up to about CLOSEST;
-// and the level it starts at, about STARTS.
+// The zoom levels for a screen of pixel ratio `ratio`, a view `wide` town pixels
+// across and a window `across` page pixels wide: from the view's whole width (at
+// least 1) up to about CLOSEST; and the level it starts at, about STARTS.
 export function zooms(
   ratio: number,
   wide: number,
@@ -61,10 +58,9 @@ export function pinched(
   return nearest(levels, (from * apart) / began);
 }
 
-// Where the camera's window starts on the view drawn at `zoom`, in the screen's
-// pixels, for a window `shown` big (in the screen's pixels) around `center` (in the
-// town's pixels) on a view `view` big (in the town's pixels): centered on it as
-// nearly as the view's edges allow, never past them, in whole screen pixels.
+// Where the camera's window (`shown`, in screen pixels) starts on the view drawn at
+// `zoom`, around `center` (in town pixels): as centered as the view's edges allow,
+// in whole screen pixels.
 export function shownPart(
   center: Point,
   zoom: number,
@@ -82,9 +78,8 @@ function along(center: number, zoom: number, length: number, shown: number) {
   return Math.min(most, Math.max(0, Math.round(center * zoom - shown / 2)));
 }
 
-// Where the camera is after gliding `elapsed` milliseconds from `from` toward `to`:
-// most of the way in about GLIDE_MS, easing in rather than jumping, and there once
-// it is nearly there.
+// Where the camera is after gliding `elapsed` ms from `from` toward `to`: most of
+// the way in about GLIDE_MS, and there once nearly there.
 export function glide(from: Point, to: Point, elapsed: number): Point {
   if (Math.abs(to.x - from.x) < THERE && Math.abs(to.y - from.y) < THERE) {
     return to;
@@ -136,9 +131,8 @@ export class Camera {
     this.ratio = ratio;
   }
 
-  // Where its window, `shown` big in the screen's pixels, starts at `time` on a view
-  // `view` big in the town's pixels: while it follows, and is not held, it glides
-  // toward `target`, in the town's pixels (or goes straight there; see jump).
+  // Where its window starts at `time` (see shownPart): following and not held, it
+  // glides toward `target`, in town pixels, or goes straight there (see jump).
   look(time: number, target: Point, view: Size, shown: Size): Point {
     const elapsed = this.last === null ? 0 : time - this.last;
     this.last = time;
@@ -200,6 +194,12 @@ export class Camera {
       };
     }
     this.zoom = level;
+  }
+
+  // Look at `point`, in the town's pixels, straight away, no longer following.
+  lookAt(point: Point) {
+    this.following = false;
+    this.center = point;
   }
 
   // Follow the resident again, going straight to it.

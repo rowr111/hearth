@@ -250,6 +250,7 @@ def test_the_town_s_own_parts_say_what_they_are(database):
                 "garden": "The garden",
                 "stream": "The path by the stream",
             },
+            "frames": [f"Frame {number}" for number in range(1, 7)],
         },
     }
 
@@ -269,6 +270,9 @@ def test_every_card_is_named_for_the_hover_and_every_clickable_thing_has_one(dat
             assert thing["card"] in words["names"]["cards"]
         elif thing.get("place") in town_map["rooms"]:
             assert thing["place"] in words["names"]["places"]
+    # Each of the gallery's frames by its own number.
+    frames = [thing for thing in placed if thing.get("card") == "frame"]
+    assert len(frames) == len(words["names"]["frames"])
 
 
 def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):

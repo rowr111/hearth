@@ -89,6 +89,15 @@ it("is left where it is dragged, then goes straight back to follow", () => {
   expect(seen.look(48, { x: 256, y: 160 }, VIEW, WINDOW)).toEqual(at);
 });
 
+it("turns straight to what it is asked to look at, and stays there", () => {
+  const seen = camera();
+  seen.lookAt({ x: 300, y: 180 });
+  expect(seen.following).toBe(false);
+  const there = shownPart({ x: 300, y: 180 }, 4, VIEW, WINDOW);
+  expect(seen.look(16, { x: 256, y: 160 }, VIEW, WINDOW)).toEqual(there);
+  expect(seen.look(1016, { x: 50, y: 50 }, VIEW, WINDOW)).toEqual(there);
+});
+
 it("moves back at once when dragged past an edge and back", () => {
   const seen = camera({ x: 10, y: 160 });
   // Far past the left edge, then a little to the right: the town moves.

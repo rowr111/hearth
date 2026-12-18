@@ -44,6 +44,7 @@ show_town = "町を見る"
 show_inside = "中を見る"
 hints_show = "クリックできるものを見る"
 follow = "{name}のところへ"
+frame = "額縁{number}"
 
 [panels]
 when = "{when}（{part}）"

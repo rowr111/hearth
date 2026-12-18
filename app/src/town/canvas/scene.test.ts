@@ -514,13 +514,13 @@ it("lists every clickable thing in the town and its rooms", () => {
 it("names a clickable thing by its card, or a building by its place", () => {
   const names = { ...TOWN_WORDS.names, places: { home: "Home" } };
   const [den, shed, mailbox, bench] = MAP.objects as Placed[];
-  expect(nameOf(names, mailbox as Placed)).toBe("The mailbox");
-  expect(nameOf(names, den as Placed)).toBe("Home");
-  expect(nameOf(names, shed as Placed)).toBeUndefined();
-  expect(nameOf(names, bench as Placed)).toBeUndefined();
+  expect(nameOf(names, MAP, mailbox as Placed)).toBe("The mailbox");
+  expect(nameOf(names, MAP, den as Placed)).toBe("Home");
+  expect(nameOf(names, MAP, shed as Placed)).toBeUndefined();
+  expect(nameOf(names, MAP, bench as Placed)).toBeUndefined();
 });
 
-it("counts the gallery's frames left to right, as hearth does", () => {
+it("counts the gallery's frames left to right, as hearth does, and names them so", () => {
   const frame = (x: number): Placed => ({
     name: "frame",
     x,
@@ -534,4 +534,9 @@ it("counts the gallery's frames left to right, as hearth does", () => {
   expect(framesOf(room).map((placed) => placed.x)).toEqual([2, 6, 10]);
   expect(frameNumber(room, frame(6))).toBe(2);
   expect(frameNumber(room, frame(4))).toBe(0);
+  const names = TOWN_WORDS.names;
+  expect(nameOf(names, room, frame(6))).toBe("Frame 2");
+  // A frame past those hearth names goes by the card's title.
+  const fewer = { ...names, frames: ["Frame 1"] };
+  expect(nameOf(fewer, room, frame(6))).toBe(names.cards.frame);
 });

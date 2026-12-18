@@ -165,13 +165,10 @@ function lookOf(
   return { name: "idle", frames: town.idle };
 }
 
-// Which picture stands in for an object while something is true: the mailbox with
-// mail waiting, the willow with a gift, the noticeboard with a slip per pin (up to
-// three), the lamp lit, the shelf with finds, the bed with it asleep (see inBed),
-// a seat with it in it and an object come to life, their frames taking turns by
-// `time` (see seatOf, animatedOf); and, when the light is low, a building of `view`
-// lit: by its chore while that is going (a lamp left burning lights the window), or
-// else while it is inside, awake.
+// Which picture stands in for an object while something is true: mail waiting, a
+// gift, pins, the lamp lit, finds, it asleep in the bed, a seat it sits in and an
+// object come to life (their frames by `time`); and, in low light, a building lit
+// by its chore while that goes, or else while it is inside, awake.
 export function shownAs(
   town: Pictures,
   state: TownState,
@@ -385,7 +382,19 @@ export type FrameContents = {
   focus: Point;
 };
 
-// The middle of the seat the resident sits in, in `room`, by its own picture.
+// The middle of `placed`, by its own picture, in the town's pixels.
+export function middleOf(town: Pictures, placed: Placed): Point | null {
+  const own = town.objects[placed.name];
+  if (!own) {
+    return null;
+  }
+  return {
+    x: placed.x * town.size + own.width / 2,
+    y: placed.y * town.size + own.height / 2,
+  };
+}
+
+// The middle of the seat the resident sits in, in `room`.
 function seatMiddle(
   town: Pictures,
   state: TownState,
@@ -393,15 +402,7 @@ function seatMiddle(
 ): Point | null {
   const seat = seatOf(town.map, state, room);
   const placed = room?.objects.find((shown) => shown.name === seat?.object);
-  const own = placed && town.objects[placed.name];
-  if (!placed || !own) {
-    return null;
-  }
-  const size = town.size;
-  return {
-    x: placed.x * size + own.width / 2,
-    y: placed.y * size + own.height / 2,
-  };
+  return placed ? middleOf(town, placed) : null;
 }
 
 // What the frame at `time` (`now` in real time) shows of `room`, or of the town
@@ -506,9 +507,8 @@ export function everyClickable(town: Pictures): string[] {
   );
 }
 
-// The clickable thing (an object with a card, or a building that opens its room)
-// under a point on the canvas, in the page's pixels, in `view` drawn at `scale`
-// with the screen's `ratio`, or null.
+// The clickable thing under a point on the canvas, in page pixels, in `view` drawn
+// at `scale` with the screen's `ratio`.
 export function clickableAt(
   town: Pictures,
   view: TownMap,
@@ -538,8 +538,7 @@ export function framesOf(view: TownMap): Placed[] {
     .sort((a, b) => a.x - b.x || a.y - b.y);
 }
 
-// Which of the gallery's frames `placed` is, counting from 1, left to right, as
-// hearth counts them (see framesOf); 0 for anything else.
+// Which of the gallery's frames `placed` is, from 1 (see framesOf); 0 if none.
 export function frameNumber(view: TownMap, placed: Placed): number {
   return (
     framesOf(view).findIndex(
@@ -548,13 +547,16 @@ export function frameNumber(view: TownMap, placed: Placed): number {
   );
 }
 
-// The name of a clickable thing, shown beside it on hover, from `names` as the town's
-// words give them: a thing with a card by its card's title, a building by its
-// place's name; or none.
+// The name of a clickable thing in `view`: a gallery frame by its number, another
+// thing with a card by the card's title, a building by its place's name.
 export function nameOf(
   names: TownWords["names"],
+  view: TownMap,
   placed: Placed,
 ): string | undefined {
+  if (placed.card === "frame") {
+    return names.frames[frameNumber(view, placed) - 1] ?? names.cards.frame;
+  }
   if (placed.card) {
     return names.cards[placed.card];
   }
@@ -566,12 +568,10 @@ export function nameOf(
 const HINT_POINT = 22;
 const HINT_GAP = 2;
 
-// Where a "?" shows over each clickable thing in `view` while the hints show, in the
-// town's pixels: its point just above the top of the thing's own pixels, in the
-// middle of them (see inkedBoxes: its picture may have clear room around it), and
-// no higher than the top of the view; but none over the things named in `skip` (as
-// those clicked, and the noticeboard while its "!" shows, so the two never sit on
-// each other).
+// Where a "?" shows over each clickable thing in `view`, in the town's pixels: its
+// point just above the middle of the thing's inked pixels (see inkedBoxes), no
+// higher than the view's top; none over those named in `skip` (clicked, or the
+// noticeboard under its "!").
 export function hintMarks(
   town: Pictures,
   view: TownMap,

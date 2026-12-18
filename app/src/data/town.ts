@@ -18,9 +18,9 @@ import type {
   WrittenWork,
 } from "./shared";
 
-// What the town's own parts say: the drawing, for whoever cannot see it; the
-// inside-or-out button; the hints button's title; the phone's button to follow the
-// resident again; and the names shown by the pointer, by card and by place.
+// What the town's own parts say: the drawing, for whoever cannot see it; its
+// buttons; and the names of the things in it, by card, by place, and the gallery's
+// frames by number.
 export type TownWords = {
   canvas: string;
   inside: string;
@@ -32,6 +32,7 @@ export type TownWords = {
   names: {
     cards: Record<keyof TownCards, string>;
     places: Record<string, string>;
+    frames: string[];
   };
 };
 

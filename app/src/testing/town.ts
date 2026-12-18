@@ -109,6 +109,7 @@ export const TOWN_WORDS: TownWords = {
       hollow: "The old willow's hollow",
     },
     places: { home: "Home", workshop: "The workshop" },
+    frames: ["Frame 1", "Frame 2", "Frame 3"],
   },
 };
 
